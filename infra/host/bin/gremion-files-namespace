@@ -172,10 +172,10 @@ read_folders() {
     out="$(nc_api GET "${OCS_FOLDERS}?format=json")" || die "Nextcloud: the group folder list could not be read" "$GREMION_EXIT_ASSERT"
     ocs_ok "$out" || die "Nextcloud: the group folder list was refused or unreadable (check that the Nextcloud container carries NEXTCLOUD_ADMIN_USER and NEXTCLOUD_ADMIN_PASSWORD)" "$GREMION_EXIT_ASSERT"
     FOLDERS_JSON="$(jq -ec '
-        def bits: (if type == "object" then (.permissions // 31) else . end)
-                  | (if type == "number" then . elif type == "string" then (try tonumber catch 31) else 31 end);
+        def bits: (if type == "object" then (.permissions // 31) else (.) end)
+                  | (if type == "number" then (.) elif type == "string" then (try tonumber catch 31) else 31 end);
         .ocs.data
-        | (if type == "object" then [.[]] elif type == "array" then . else error("no folder list") end)
+        | (if type == "object" then [.[]] elif type == "array" then (.) else error("no folder list") end)
         | map({
             id: (.id | tonumber),
             mount_point: (.mount_point // ""),
