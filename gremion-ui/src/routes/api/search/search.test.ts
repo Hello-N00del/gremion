@@ -389,6 +389,51 @@ describe('people', () => {
   })
 })
 
+describe('people in a large realm', () => {
+  // Every account shares one mail domain, so a query that is also a piece of that domain matches all of
+  // them in Keycloak; the displayed name decides what the person finds. The colleague who sorts last by
+  // user name must still be found, and the search must stop asking once the cap is filled.
+  const FILLERS = 60
+  const withFillers = async (run: () => Promise<void>) => {
+    const rows = [
+      ...Array.from({ length: FILLERS }, (_, i) => user(`a-fill${String(i).padStart(3, '0')}`, 'Filler', `Nummer${i}`)),
+      user('z-early', 'Alexa', 'Zimmer'),
+      ...Array.from({ length: 7 }, (_, i) => user(`z-late${i}`, 'Alexandra', `Spaet${i}`)),
+    ]
+    REALMS['realm-a']!.push(...rows)
+    for (const r of rows) MEMBERSHIPS[r.id] = ['u-fin']
+    try {
+      await run()
+    } finally {
+      REALMS['realm-a']!.splice(-rows.length)
+      for (const r of rows) delete MEMBERSHIPS[r.id]
+    }
+  }
+
+  it('finds a person whose account sorts after more than fifty accounts that match only by e-mail address', async () => {
+    await withFillers(async () => {
+      const found = (await search('exa')).people
+      expect(ids(found)).toContain('z-early')
+      expect(found.every((p) => /alexa/i.test(p.label))).toBe(true)
+    })
+  })
+
+  it('asks Keycloak page by page until the cap is filled, and no further', async () => {
+    await withFillers(async () => {
+      expect((await search('exa')).people).toHaveLength(5)
+      // 50 name-less matches, then one page holding the eight Alexa accounts: two pages, not the realm.
+      expect(adminUrls).toHaveLength(2)
+    })
+  })
+
+  it('the admin view stays one page: Keycloak answers the match itself, no paging', async () => {
+    await withFillers(async () => {
+      await search('exa', ADMIN)
+      expect(adminUrls).toHaveLength(1)
+    })
+  })
+})
+
 describe('events', () => {
   const rows = (n: number) =>
     Array.from({ length: n }, (_, i) => ({

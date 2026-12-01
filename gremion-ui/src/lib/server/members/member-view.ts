@@ -168,9 +168,11 @@ export interface PersonHit {
   units: string[]
 }
 
-/** How many accounts one search asks Keycloak for: the non-admin name filter and the placement check
- *  run on these, so a few that do not qualify do not empty the result. */
-const PEOPLE_FETCH_MAX = 50
+/** How many accounts one request to Keycloak asks for. */
+const PEOPLE_PAGE = 50
+
+/** How many matching accounts the basic view reads in all, the same bound as listMembers. */
+const PEOPLE_SCAN_MAX = 500
 
 /**
  * People search for the command palette, the same audience as listMembers.
@@ -182,6 +184,9 @@ const PEOPLE_FETCH_MAX = 50
  * name here: matching on an address would let a typed address confirm that somebody holds it. No address
  * is returned, and an account whose user name is an e-mail address is shown by its first and last name only
  * (no handle; without a name it is left out), so the address cannot come out through a label or a link.
+ * Because the narrowing happens after Keycloak answered, one page can consist of accounts matched through
+ * the shared mail domain alone: the basic view therefore reads page after page until `limit` people
+ * qualify, the realm has no more matches, or PEOPLE_SCAN_MAX accounts have been read.
  * `words` are searchWords() output, already free of Keycloak's wildcard and quote characters.
  */
 export async function searchMembers(
@@ -189,25 +194,20 @@ export async function searchMembers(
   opts: { words: readonly string[]; adminView: boolean; viewer: Viewer | null; limit: number },
 ): Promise<PersonHit[]> {
   if (opts.words.length === 0 || opts.limit < 1) return []
-  const found = await kc.listUsers({
-    search: infixSearch(opts.words),
-    max: PEOPLE_FETCH_MAX,
-    first: 0,
-    enabled: opts.adminView ? undefined : true,
-  })
-  const accounts = found
-    .filter((u) => !u.username.startsWith('service-account-'))
-    .map((u) => ({ u, fullName: [u.firstName, u.lastName].filter(Boolean).join(' ').trim() }))
+  const search = infixSearch(opts.words)
+  const isAccount = (u: KcUser) => !u.username.startsWith('service-account-')
 
   if (opts.adminView) {
-    return accounts
+    const found = await kc.listUsers({ search, max: PEOPLE_PAGE, first: 0 })
+    return found
+      .filter(isAccount)
       .slice(0, opts.limit)
-      .map(({ u, fullName }) => ({ handle: u.username, name: fullName || u.username, email: u.email || null, units: [] }))
+      .map((u) => {
+        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+        return { handle: u.username, name: fullName || u.username, email: u.email || null, units: [] }
+      })
   }
 
-  const named = accounts
-    .map(({ u, fullName }) => ({ u, name: fullName || (u.username.includes('@') ? '' : u.username) }))
-    .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
   const own = new Set(
     opts.viewer
       ? await getOrgUnitIdsForUser(opts.viewer.id).catch((err) => {
@@ -218,15 +218,26 @@ export async function searchMembers(
   )
   const unitCache = new Map<string, Awaited<ReturnType<typeof getOrgUnit>>>()
   const hits: PersonHit[] = []
-  for (const { u, name } of named) {
-    if (hits.length >= opts.limit) break
-    const units: string[] = []
-    for (const id of await getOrgUnitIdsForUser(u.id)) {
-      if (!unitCache.has(id)) unitCache.set(id, await getOrgUnit(id))
-      const unit = unitCache.get(id)
-      if (unit && canSeeOrgUnit(opts.viewer, unit, own.has(id))) units.push(unit.name)
+  for (let first = 0; first < PEOPLE_SCAN_MAX && hits.length < opts.limit; first += PEOPLE_PAGE) {
+    const page = await kc.listUsers({ search, max: PEOPLE_PAGE, first, enabled: true })
+    const named = page
+      .filter(isAccount)
+      .map((u) => {
+        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+        return { u, name: fullName || (u.username.includes('@') ? '' : u.username) }
+      })
+      .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
+    for (const { u, name } of named) {
+      if (hits.length >= opts.limit) break
+      const units: string[] = []
+      for (const id of await getOrgUnitIdsForUser(u.id)) {
+        if (!unitCache.has(id)) unitCache.set(id, await getOrgUnit(id))
+        const unit = unitCache.get(id)
+        if (unit && canSeeOrgUnit(opts.viewer, unit, own.has(id))) units.push(unit.name)
+      }
+      if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })
     }
-    if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })
+    if (page.length < PEOPLE_PAGE) break
   }
   return hits
 }
