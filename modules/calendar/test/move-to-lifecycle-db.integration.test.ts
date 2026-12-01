@@ -419,6 +419,41 @@ describe('move-to-lifecycle-db (operator script)', () => {
     expect(await comment(src(T1))).toBe('')
   }, 180_000)
 
+  it('a catalogue update that fails for one customer is reported as that customer\'s failure: the others are still moved and the exit code is 1', async () => {
+    await world({ lifecycleFor: [T1, T3], tenants: [{ ...T1, rows: 1 }, { ...T3, rows: 2 }] })
+    // T1 has nothing to move (its source is gone), so the catalogue update is all that is left for it
+    await admin.unsafe(`DROP DATABASE "${src(T1)}" WITH (FORCE)`)
+    mkdirSync(backups, { recursive: true })
+    const { moveAll, dockerRunner } = await loadScript()
+    const real = dockerRunner(CONTAINER, 'postgres')
+    const runner: Runner = {
+      ...real,
+      psql(db, sql, opts) {
+        if (sql.startsWith('UPDATE tenant_catalog') && sql.includes(T1.id)) throw new Error('psql on control failed: the catalogue is read-only just now')
+        return real.psql(db, sql, opts)
+      },
+    }
+    const lines: string[] = []
+    const code = await moveAll({ runner, prefix: PREFIX, apply: true, backupDir: backups, log: (l) => lines.push(l) })
+    const out = lines.join('\n')
+    expect(code, out).toBe(1)
+    expect(out).toContain(`customer ${T1.id}: FAILED (the catalogue could not be updated: psql on control failed`)
+    expect(out).toContain(`customer ${T3.id}: copied ${src(T3)} -> ${fixtureDb(T3.id)}; counts equal`)
+    expect(await comment(src(T3))).toContain('gremion-retired')
+    const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
+    expect(row!.db_name).toBe(src(T1))
+  }, 180_000)
+
+  it('a failure that is not one customer\'s (the catalogue cannot be read) ends the CLI with exit 2 and one line, not an unhandled rejection', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 1 }] })
+    // a catalogue database whose table is not there
+    await onDb(PREFIX + 'control', (sql) => sql.unsafe('DROP TABLE tenant_catalog'))
+    const r = run([])
+    expect(r.status, r.out).toBe(2)
+    expect(r.out).toContain('the move stopped:')
+    expect(r.out).not.toContain('UnhandledPromiseRejection')
+  }, 180_000)
+
   it('the script never creates or drops a database, whatever it does', async () => {
     await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 1 }, { ...T2, rows: 1 }] })
     const before = (await admin<{ datname: string }[]>`SELECT datname FROM pg_database ORDER BY datname`).map((d) => d.datname)

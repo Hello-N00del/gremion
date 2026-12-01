@@ -2505,7 +2505,13 @@
       "path": "modules/calendar/test/move-to-lifecycle-db.integration.test.ts",
       "reason": "added by fu7 calendar lifecycle database: test or helper for the lifecycle database seam",
       "owner": "TASK-152",
-      "blob": "fa16beb225f5e6cb18b9639c726d0ea49c5a308e"
+      "blob": "62a6aec3f9d75657e2265b8d93ad19dd1affa0f8"
+    },
+    {
+      "path": "modules/calendar/vitest.integration.config.ts",
+      "reason": "R29-BOARD-STORE-K: Vitest 5 ignores test.poolOptions; fileParallelism false keeps the suites serial on the shared scratch server (as board)",
+      "owner": "TASK-152",
+      "blob": "ea0083f4ac3ad64bc9295821797e7e9caf916f26"
     },
     {
       "path": "modules/calendar/test/integration-config.test.ts",
