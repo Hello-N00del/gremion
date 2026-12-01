@@ -103,6 +103,13 @@ function isRepointRefusal(err: unknown): boolean {
 // contract for whoever adds the first real one.
 
 async function main(): Promise<void> {
+  // The customer databases are opened as the module's app role (GREMION_CALENDAR_PG_URL). Without it the leaf
+  // would boot healthy and fail every request: refuse at boot, naming the variable (as the board leaf does).
+  if (!process.env.GREMION_CALENDAR_PG_URL) {
+    console.error('[calendar] GREMION_CALENDAR_PG_URL is unset: the module app role URL is required. Exiting.')
+    return process.exit(1)
+  }
+
   const secret = process.env.INTERNAL_CALENDAR_SECRET
   if (!secret) {
     // Boot anyway (health probe is exempt); every guarded route will 403.

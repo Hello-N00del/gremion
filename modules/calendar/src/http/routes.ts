@@ -113,6 +113,19 @@ async function refusalOf(tenantId: string, err: unknown): Promise<TenantNotProvi
   return classifyQueryFailure(tenantId, err)
 }
 
+/**
+ * One warn line per refused request, so an operator can see which customers are being answered 404/503 and why
+ * (for instance a customer whose data has not been moved yet). It names the tenant id (a uuid), the refusal class
+ * and, when the refusal came out of a failed query, the driver's error code: never the slug or the error text.
+ */
+function logRefusal(tenantId: string, refusal: TenantNotProvisionedError | TenantUnavailableError, original: unknown): void {
+  const reason = refusal instanceof TenantNotProvisionedError ? 'not_provisioned' : refusal.reason
+  const fromQuery = original !== refusal
+  const rawCode = fromQuery && original instanceof Error ? (original as { code?: unknown }).code : undefined
+  const code = typeof rawCode === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(rawCode) ? ` code=${rawCode}` : ''
+  console.warn(`[calendar:api] tenant refused: tenant=${tenantId} reason=${reason}${code}`)
+}
+
 // ── body reader ───────────────────────────────────────────────────────────────
 
 async function readBody(req: http.IncomingMessage): Promise<unknown> {
@@ -252,6 +265,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           // The customer's calendar database is not there (the module is switched off), not current, or
           // went away under the query: the customer's state, never a server fault. The body names nothing.
           const refusal = await refusalOf(extended.tenant.id, err)
+          if (refusal !== null) logRefusal(extended.tenant.id, refusal, err)
           if (refusal instanceof TenantNotProvisionedError) {
             sendError(extended.res, 404, 'tenant_not_provisioned')
           } else if (refusal !== null) {

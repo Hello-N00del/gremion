@@ -12,13 +12,15 @@
 // What it does, per customer of the catalogue (calendar_control.tenant_catalog):
 //   - reads the source (calendar_<slug>) and the target (t_<hex32>__calendar) and refuses, by name of the
 //     problem, when the target does not exist (the lifecycle creates it: enable the module first; this script
-//     NEVER creates a database), when the two schemas differ, or when the target holds data that is not the
-//     source's;
+//     NEVER creates a database), when the two schemas differ, when the target holds data that is not the
+//     source's, or when another session is connected to the source (a leaf that is still running would commit
+//     writes into a database that is about to be retired: stop it first);
 //   - --apply only: takes a pg_dump -Fc backup of the source into --backup-dir FIRST and checks that
 //     pg_restore reads it, then copies every table in ONE transaction (the seeded system event types of the
 //     target are replaced by the source's, whose ids the events reference) and compares, inside that
 //     transaction, the row count and a checksum of every table with the source's: any difference rolls the
-//     whole copy back;
+//     whole copy back. Just before the commit the source is read once more: a write or a new connection that
+//     arrived while the copy ran rolls the copy back as well;
 //   - then marks the source retired with a database comment the script itself reads on the next run, and
 //     records the lifecycle name in the catalogue row LAST. The new leaf answers 503 move_pending for a
 //     customer whose catalogue row still names calendar_<slug>, so a release that starts before the script ran
@@ -47,11 +49,12 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const MARK_PREFIX = 'gremion-retired: moved to '
+const VERIFIED = 'gremion-move-verified'
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const SLUG = /^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/
@@ -96,6 +99,16 @@ function rows(runner, db, sql) {
 
 function databaseExists(runner, name) {
   return rows(runner, 'postgres', `SELECT 1 FROM pg_database WHERE datname = ${sqlLiteral(name)}`).length === 1
+}
+
+/** Backends of other sessions on a database (autovacuum and the like are not clients, and this one's own are not counted). */
+function otherConnections(runner, name) {
+  const r = rows(
+    runner,
+    'postgres',
+    `SELECT count(*) FROM pg_stat_activity WHERE datname = ${sqlLiteral(name)} AND pid <> pg_backend_pid() AND backend_type = 'client backend'`,
+  )
+  return Number(r[0]?.[0] ?? 0)
 }
 
 function databaseComment(runner, name) {
@@ -181,6 +194,15 @@ export function planTenant(runner, row) {
   if (!databaseExists(runner, target)) {
     return { action: 'refused', source, target, reason: 'the lifecycle database does not exist: enable the calendar module for this customer first (this script never creates a database)' }
   }
+  const connections = otherConnections(runner, source)
+  if (connections > 0) {
+    return {
+      action: 'refused',
+      source,
+      target,
+      reason: `${source} still has ${connections} other connection(s): stop the calendar service (and whatever else uses the old database), then run again`,
+    }
+  }
   const sourceSchema = schemaOf(runner, source)
   const targetSchema = schemaOf(runner, target)
   const sameTables = JSON.stringify([...sourceSchema]) === JSON.stringify([...targetSchema])
@@ -256,7 +278,9 @@ END
 $verify$;
 `
   await new Promise((resolveDone, reject) => {
-    const psql = spawn('docker', [...runner.base, 'psql', '-X', '-q', '-U', runner.adminUser, '-d', plan.target, '-v', 'ON_ERROR_STOP=1', '-1'], { stdio: ['pipe', 'ignore', 'pipe'] })
+    // One explicit transaction (no -1): after the verification has passed, psql says so on stdout, and only then
+    // is the source looked at once more. The commit or the rollback is the last thing sent.
+    const psql = spawn('docker', [...runner.base, 'psql', '-X', '-q', '-U', runner.adminUser, '-d', plan.target, '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] })
     const dump = spawn('docker', [...runner.base, 'pg_dump', '-U', runner.adminUser, '-a', '--disable-triggers', '-Fp', '--exclude-table=schema_migrations', '-d', plan.source], {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -270,20 +294,56 @@ $verify$;
     // not the failure, and the dump has nothing left to write to.
     psql.stdin.on('error', () => {})
     psql.on('close', () => dump.kill())
-    psql.stdin.write('DELETE FROM public.event_types WHERE is_system = true;\n')
+    psql.stdin.write('BEGIN;\nDELETE FROM public.event_types WHERE is_system = true;\n')
     dump.stdout.pipe(psql.stdin, { end: false })
     let dumpCode
+    let sourceChanged = ''
+    let verified = false
+    let psqlOut = ''
+    // The verification passed inside the transaction. A session that wrote to the source after the plan was made
+    // (the old leaf, still running) is not in the dump: look at the source once more, and roll back on any change.
+    const onVerified = () => {
+      try {
+        if (!sameFingerprint(plan.sourceFp, fingerprint(runner, plan.source, plan.tables))) {
+          sourceChanged = 'the source changed while it was copied'
+        } else if (otherConnections(runner, plan.source) > 0) {
+          sourceChanged = 'a session connected to the source while it was copied'
+        }
+      } catch (err) {
+        sourceChanged = `the source could not be read again (${err.message})`
+      }
+      if (!psql.stdin.destroyed && !psql.stdin.writableEnded) psql.stdin.end(sourceChanged === '' ? 'COMMIT;\n' : 'ROLLBACK;\n')
+    }
+    psql.stdout.on('data', (c) => {
+      psqlOut += c
+      if (!verified && psqlOut.includes(VERIFIED)) {
+        verified = true
+        onVerified()
+      }
+    })
     dump.on('close', (code) => {
       dumpCode = code
       // A dump that did not end cleanly must not be committed: an error statement aborts the transaction.
-      if (!psql.stdin.destroyed && !psql.stdin.writableEnded) psql.stdin.end(code === 0 ? verify : 'SELECT 1/0;\n')
+      if (psql.stdin.destroyed || psql.stdin.writableEnded) return
+      if (code === 0) psql.stdin.write(`${verify}\\echo ${VERIFIED}\n`)
+      else psql.stdin.end('ROLLBACK;\nSELECT 1/0;\n')
     })
     psql.on('close', (code) => {
-      if (code === 0 && dumpCode === 0) return resolveDone()
-      const why = psqlErr.trim() !== '' ? psqlErr : `pg_dump: ${dumpErr}`
-      reject(new Error(`the copy was rolled back: ${why.trim().split('\n').slice(-1)[0]}`))
+      if (code === 0 && dumpCode === 0 && verified) {
+        if (sourceChanged !== '') return reject(new Error(`the copy was rolled back: ${sourceChanged}`))
+        return resolveDone()
+      }
+      reject(new Error(`the copy was rolled back: ${firstError(psqlErr, dumpErr)}`))
     })
   })
+}
+
+/** The first server error of a psql run (not its CONTEXT line), or the dump's, or a generic note. */
+function firstError(psqlErr, dumpErr) {
+  const line = psqlErr.split('\n').find((l) => /ERROR:/.test(l))
+  if (line) return line.replace(/^.*?ERROR:\s*/, '').trim()
+  const other = psqlErr.trim() !== '' ? psqlErr : `pg_dump: ${dumpErr}`
+  return other.trim().split('\n').filter((l) => l !== '')[0] ?? 'the copy did not finish'
 }
 
 function recordInCatalogue(runner, controlDb, tenantId, target) {
@@ -322,13 +382,22 @@ export async function moveAll({ runner, prefix = 'calendar_', apply = false, bac
     if (plan.action === 'refused') {
       log(`${label}: REFUSED (${plan.reason})`)
       refused++
-    } else if (plan.action === 'retired' || plan.action === 'absent' || plan.action === 'same') {
+    } else if (plan.action === 'same') {
       log(`${label}: nothing to do (${plan.reason})`)
-      if (apply && (plan.action === 'retired' || plan.action === 'absent')) {
-        // retired: a run that stopped after the mark and before the catalogue update; absent: a catalogue row
-        // whose source is gone (there is nothing to move). Either way the leaf refuses the customer (503
-        // move_pending) until the catalogue names the lifecycle database, so that one statement is finished here.
-        recordInCatalogue(runner, controlDb, row.tenantId, plan.target)
+    } else if (plan.action === 'retired' || plan.action === 'absent') {
+      // retired: a run that stopped after the mark and before the catalogue update; absent: a catalogue row whose
+      // source is gone (there is nothing to move). Either way the catalogue still names the old database, and the
+      // leaf answers 503 move_pending for the customer until it names the lifecycle database: one statement is left.
+      if (!apply) {
+        log(`${label}: nothing to move (${plan.reason}); WOULD RECORD ${plan.target} in the catalogue`)
+      } else {
+        try {
+          recordInCatalogue(runner, controlDb, row.tenantId, plan.target)
+          log(`${label}: nothing to move (${plan.reason}); the catalogue now names ${plan.target}`)
+        } catch (err) {
+          log(`${label}: FAILED (the catalogue could not be updated: ${err.message})`)
+          refused++
+        }
       }
     } else if (!apply) {
       log(`${label}: WOULD ${plan.action === 'copy' ? 'COPY' : 'MARK'} ${plan.source} -> ${plan.target} (${plan.reason}; ${describeFp(plan.sourceFp)})`)
@@ -389,8 +458,10 @@ async function main() {
       return 2
     }
     const dir = resolve(args.backupDir)
-    if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
-      console.error('--backup-dir must be an empty directory or not exist yet')
+    // An existing directory is fine (a second --apply with the same directory is a no-op); a backup file is
+    // never overwritten (it is created exclusively and its name carries the customer and the time).
+    if (existsSync(dir) && !statSync(dir).isDirectory()) {
+      console.error('--backup-dir must be a directory or not exist yet')
       return 2
     }
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -403,7 +474,12 @@ async function main() {
     console.error(`cannot reach the database in container ${args.container}: ${err.message}`)
     return 2
   }
-  return moveAll({ runner, prefix: args.prefix, apply: args.apply, backupDir: args.backupDir })
+  try {
+    return await moveAll({ runner, prefix: args.prefix, apply: args.apply, backupDir: args.backupDir })
+  } catch (err) {
+    console.error(`the move stopped: ${err.message}`)
+    return 2
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

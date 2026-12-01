@@ -702,7 +702,8 @@ customers are not left on 503 longer than the move takes. So:
    node modules/calendar/scripts/move-to-lifecycle-db.mjs --container "${STACK}-state-calendar-postgres-1"
    ```
 
-4. `--apply`, with an empty or new backup directory:
+4. `--apply`, with a backup directory (it is created when absent; an existing one is fine, and
+   a second `--apply` with the same directory is a no-op that takes no new backup):
 
    ```bash
    node modules/calendar/scripts/move-to-lifecycle-db.mjs --container "${STACK}-state-calendar-postgres-1" \
@@ -712,9 +713,14 @@ customers are not left on 503 longer than the move takes. So:
    Per customer it takes a `pg_dump -Fc` of `calendar_<slug>` into the directory first and
    checks that `pg_restore` reads it, copies every table in one transaction, compares the
    row count and a checksum of every table with the source inside that transaction (any
-   difference rolls the whole copy back), then marks the source database retired (a
+   difference rolls the whole copy back; the source is read once more just before the
+   commit, and a write or a new connection that arrived meanwhile rolls it back too), then
+   marks the source database retired (a
    database comment it reads on the next run) and records the lifecycle name in the
-   catalogue. It never drops, renames or empties a database. It is idempotent: a second
+   catalogue. It refuses a customer (dry run and `--apply` alike) while another session is
+   connected to `calendar_<slug>`: the message names the number of connections, so a
+   `calendar-service` that is still running cannot commit a write into a database that is
+   about to be retired. It never drops, renames or empties a database. It is idempotent: a second
    run skips what is marked, and finishes a customer whose run stopped between the copy
    and the mark. Exit 0 means every customer is moved or was already; 1 means at least
    one was refused (nothing refused was changed); 2 is a usage error or an unreachable
@@ -737,7 +743,7 @@ new leaf wrote since).
   so the three leaves run with `NATS_URL` unset (relay off): their outbox rows
   accumulate and no event from these leaves reaches the kernel in this install.
 - **Leaf databases.** The calendar leaf now uses the lifecycle database (see
-  "Calendar: move to the lifecycle database" below); an install that ran an earlier
+  "Calendar: move to the lifecycle database" above); an install that ran an earlier
   release moves its customers once with the operator script. The content and
   publishing leaves, and the finance leaf, still create their own
   `<module>_<slug>` database while the module enable gate creates a different, empty
@@ -750,6 +756,12 @@ new leaf wrote since).
   date) and the panel's `DISABLE_LOCKED` for calendar stay in force on purpose: lift them
   only after the check owed below (a switch-off exports the moved rows and the next request
   answers 404) has been seen on the running install.
+- **Calendar catalogue login.** `calendar-service` still holds the module server's admin login
+  next to the app-role URL, for the catalogue database `calendar_control` only (the id-to-slug
+  binding and the tenant list). A customer's calendar is opened with the app-role URL alone, and
+  the tests pin that. A catalogue-only role (owner of `calendar_control`, no CONNECT on any
+  `t_*__calendar`) would let the service drop the admin login altogether; it needs that role
+  created at bootstrap and is a follow-up.
 - **Calendar move.** The calendar leaf stays in the CD leaf step's fixed list with a
   `--migrate-only` entry that answers zero counts and opens no database, so the
   retired `calendar_<slug>` databases and `calendar_control` stay in the dump set until

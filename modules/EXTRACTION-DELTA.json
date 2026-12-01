@@ -951,13 +951,13 @@
       "path": "modules/calendar/src/http/routes.ts",
       "reason": "kernel-ahead of f2: d2cfe36c fix(calendar): validate RRULE BYDAY and fold ICS lines at 75 octets (F1-FIX-08-K K4#21); StuRaOS#534 hardening: the typed tenant id and slug refusals answer 400 (invalid_tenant_id, invalid_tenant_slug); fu7 calendar lifecycle database: 404 tenant_not_provisioned and 503 with Retry-After for the lifecycle refusals and for a query that fails because the database went away; /healthz/tenants does not count a switched-off customer as a failure",
       "owner": "TASK-205",
-      "blob": "50c086cd0f6c09fd5ad7e1bf96e06bb11272571a"
+      "blob": "22794d3308acbeee0df1fdd046d5bbb88af8fdf1"
     },
     {
       "path": "modules/calendar/src/index.ts",
       "reason": "kernel-ahead of f2: e291d8d1 fix(calendar): resolve the CalDAV target per tenant and refuse to drain without one (F1-FIX-08-K H06 ; RELAY-ISOLATION: the relay tick isolates each tenant (a store that refuses, e.g. TenantIdentityMismatchError, is logged by tenant id and the tick moves on to the next tenant); the same change in the content, calendar and newsletter leaves; fu7 calendar lifecycle database: --migrate-only takes no store opener (the entry opens no database)",
       "owner": "TASK-205",
-      "blob": "f53475d66218ead6bb985b39eb339d46022924bb"
+      "blob": "0b6986b08032b896bbf9d05738561b80dbda91a8"
     },
     {
       "path": "modules/calendar/src/store/events.ts",
@@ -1971,7 +1971,7 @@
       "path": "modules/calendar/test/identity-mismatch-http.test.ts",
       "reason": "added in the kernel after f2: fix(security) bind storeFor to the catalogued tenant identity (audit #534), regression test; StuRaOS#534 hardening: hardening tests; fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-205",
-      "blob": "0a8aee11e5a244a66cf8ff1384a16654d5dc2ac2"
+      "blob": "4306a71da83283d5150c0a0635b84c2a7d412dcc"
     },
     {
       "path": "modules/calendar/test/tenant-store.identity-binding.test.ts",
@@ -2457,7 +2457,7 @@
       "path": "modules/calendar/scripts/move-to-lifecycle-db.mjs",
       "reason": "added by fu7 calendar lifecycle database: the operator script that moves calendar_<slug> into t_<hex32>__calendar (dry run first, backup, one transaction, counts and checksums compared, retired mark)",
       "owner": "TASK-152",
-      "blob": "f83087ef3f77532142534a771ca3562bf0c387ea"
+      "blob": "be1e7114a688414b36fe69792015344c99389420"
     },
     {
       "path": "modules/calendar/src/migrate-only.ts",
@@ -2499,13 +2499,19 @@
       "path": "modules/calendar/test/migrate-only.test.ts",
       "reason": "fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-152",
-      "blob": "6a8594f7a3ca5e795384021c0ea5f4e0cb23a2ee"
+      "blob": "0ebf33b2c16b1a62a4663c90aef4fb0aed7adb50"
     },
     {
       "path": "modules/calendar/test/move-to-lifecycle-db.integration.test.ts",
       "reason": "added by fu7 calendar lifecycle database: test or helper for the lifecycle database seam",
       "owner": "TASK-152",
-      "blob": "76ef541687267d46fe5c1fc7790c98103e65577f"
+      "blob": "fa16beb225f5e6cb18b9639c726d0ea49c5a308e"
+    },
+    {
+      "path": "modules/calendar/test/integration-config.test.ts",
+      "reason": "added by fu7 calendar lifecycle database: pins that the integration suites run one file at a time (they share one scratch server)",
+      "owner": "TASK-152",
+      "blob": "d9297a3530e010ab28ee50d84db8a0f87ac23322"
     },
     {
       "path": "modules/calendar/test/outbox.integration.test.ts",

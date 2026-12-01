@@ -197,6 +197,37 @@ describe('calendar http: the lifecycle refusals', () => {
     expect(await res.json()).toEqual({ success: false, error: 'tenant_unavailable' })
   })
 
+  const refusalLines = (): string[] =>
+    vi.mocked(console.warn).mock.calls.map((c) => c.map(String).join(' ')).filter((l) => l.includes('tenant refused'))
+
+  it('every refusal leaves one warn line naming the tenant id and the class, so a customer left on 503 is visible to the operator', async () => {
+    vi.mocked(console.warn).mockClear()
+    next = () => Promise.reject(new TenantUnavailableError('move_pending', 30))
+    expect((await get()).status).toBe(503)
+    expect(refusalLines()).toEqual([`[calendar:api] tenant refused: tenant=${BOUND.id} reason=move_pending`])
+
+    vi.mocked(console.warn).mockClear()
+    next = () => Promise.reject(new TenantNotProvisionedError())
+    expect((await get()).status).toBe(404)
+    expect(refusalLines()).toEqual([`[calendar:api] tenant refused: tenant=${BOUND.id} reason=not_provisioned`])
+
+    // a refusal that came out of a failed query also names the driver's error code
+    vi.mocked(console.warn).mockClear()
+    next = () => Promise.reject(Object.assign(new Error('terminating connection'), { code: '57P01' }))
+    expect((await get()).status).toBe(503)
+    expect(refusalLines()).toEqual([`[calendar:api] tenant refused: tenant=${BOUND.id} reason=tenant_unavailable code=57P01`])
+  })
+
+  it('the refusal line carries no slug and no error text of the database', async () => {
+    vi.mocked(console.warn).mockClear()
+    next = () => Promise.reject(Object.assign(new Error('secret-detail-in-message'), { code: '3D000' }))
+    expect((await get()).status).toBe(404)
+    const lines = refusalLines().join('\n')
+    expect(lines).toContain('reason=not_provisioned code=3D000')
+    expect(lines).not.toContain('secret-detail-in-message')
+    expect(lines).not.toContain(BOUND.slug)
+  })
+
   it('any other database error is still a 500: only the availability of the database is mapped', async () => {
     next = () => Promise.reject(Object.assign(new Error('permission denied for table x'), { code: '42501' }))
     expect((await get()).status).toBe(500)
