@@ -1,26 +1,23 @@
 import type { LayoutServerLoad } from './$types'
-import { currentMountSuffix } from '$lib/server/files/workspace-roots'
-import { stripMountSuffix } from '$lib/files/mount-label'
+import { getOrgUnit } from '$lib/server/governance/org-units-db'
+import { isUnitSegment } from '$lib/server/files/unit-folders'
 
-// A group folder's mount point on the shared Nextcloud ends in the customer's key (" (<key>)",
-// lib/server/files/namespace.ts). Every page under /files shows the plain unit name instead, so the key
-// is handed down once, here: it is a string derived from the tenant, no Nextcloud call. The top bar names
-// the folder from the URL, so the segment of the group folder is named here too (crumbOverrides).
-export const load: LayoutServerLoad = ({ url }) => {
-  const mountSuffix = currentMountSuffix()
+// A unit's folder is addressed by the unit id (/files/<unit id>/..., lib/server/files/unit-folders.ts), so the
+// address never carries the customer's key and survives a rename. Every page under /files shows the unit's
+// plain NAME instead: the layout looks the name up once, for the top bar (crumbOverrides: the bar names the
+// folder from the URL) and for the breadcrumb of the file browser (unitNames: address segment -> name).
+export const load: LayoutServerLoad = async ({ url }) => {
   const crumbOverrides: Record<string, string | null> = {}
-  // /files/<group folder>/... and /files/edit/<group folder>/...: the mount point is the first or second segment below /files
+  const unitNames: Record<string, string> = {}
+  // /files/<unit>/... and /files/edit/<unit>/...: the unit is the first or second segment below /files
   const segments = url.pathname.split('/').filter(Boolean)
   for (const segment of segments.slice(1, 3)) {
-    if (mountSuffix === '') break
-    let decoded = segment
-    try {
-      decoded = decodeURIComponent(segment)
-    } catch {
-      // a segment that is not valid percent-encoding is shown as it is
-    }
-    const plain = stripMountSuffix(decoded, mountSuffix)
-    if (plain !== decoded) crumbOverrides[segment] = plain
+    if (!isUnitSegment(segment)) continue
+    // a name that cannot be looked up leaves the segment as it is; the page itself does not depend on it
+    const unit = await getOrgUnit(segment.toLowerCase()).catch(() => null)
+    if (!unit) continue
+    crumbOverrides[segment] = unit.name
+    unitNames[segment] = unit.name
   }
-  return { mountSuffix, crumbOverrides }
+  return { crumbOverrides, unitNames }
 }

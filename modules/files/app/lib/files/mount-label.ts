@@ -3,6 +3,13 @@
 // made by the first namespace release. Members are shown the plain unit name: this removes the suffix again.
 // Client-safe (no server imports).
 
+const UNIT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** True for an address segment that names a unit's folder: the unit id (lib/server/files/unit-folders.ts). */
+export function isUnitSegment(segment: string): boolean {
+  return UNIT_ID.test(segment)
+}
+
 /** The tail after a key inside the brackets: the optional unit fragment, then the closing bracket at the end of the name. */
 const SUFFIX_TAIL = '(?:-[0-9a-f]{8})?\\)$'
 

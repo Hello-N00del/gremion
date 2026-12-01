@@ -11,10 +11,12 @@
   const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
 
   let workspaces = $derived(data.workspaces ?? [])
+  // the address of a unit's folder is its id: the breadcrumb names it by the unit
+  const rootLabels = $derived(Object.fromEntries(workspaces.map((w) => [w.rootPath, w.label])))
 
   // Active workspace (a folder's path) drives the FileBrowser rootPath. '' = the Nextcloud root
   // ("Alle Dateien"). Selecting a committee scopes into its provisioned folder,
-  // which Nextcloud exposes under its mount point (not the plain unit name). Tags are presentational
+  // which is addressed by the unit id (the server finds its mount point on Nextcloud). Tags are presentational
   // filters (Nextcloud systemtags have no WebDAV-path equivalent here) so they
   // don't change the path — they remain a forward-looking affordance.
   // initialWorkspace (#157) is the loader-resolved folder path for a `?ou=` deep-link
@@ -54,7 +56,7 @@
       onSelect={(id) => (activeWorkspace = id)}
     />
     <div class="files-browser">
-      <FileBrowser rootPath={activeWorkspace} {readonly} mountSuffix={data.mountSuffix ?? ''} />
+      <FileBrowser rootPath={activeWorkspace} {readonly} {rootLabels} />
     </div>
   </div>
 </div>

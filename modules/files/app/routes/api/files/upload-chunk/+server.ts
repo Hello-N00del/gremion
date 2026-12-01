@@ -3,6 +3,7 @@ import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { sanitizeRelPath } from '$lib/server/files/webdav-path'
+import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 
 function requireAuth(event: RequestEvent): SessionUser {
@@ -46,7 +47,10 @@ export const POST: RequestHandler = async (event) => {
 
   // Apply the same path-traversal guard as `routes/api/files/[...path]`:
   // decodeURIComponent → reject `..` segments → strip leading slashes.
-  const sanitizedPath = sanitizeRelPath(finalPath)
+  // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
+  const sanitizedPath = sanitizeRelPath(
+    (await resolveAddress(finalPath, '[files:upstream]', { op: 'upload-chunk', requestPath: finalPath })).path
+  )
 
   const body = event.request.body
   if (!body && totalChunks > 1) throw error(400, 'Empty chunk')

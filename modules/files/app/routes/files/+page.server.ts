@@ -2,13 +2,12 @@ import type { PageServerLoad } from './$types'
 import type { SessionUser } from '$lib/auth'
 import { listOrgUnits } from '$lib/server/governance/org-units-db'
 import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
-import { resolveWorkspaceRoots } from '$lib/server/files/workspace-roots'
 
 export interface FileWorkspace {
   id: string
   /** The unit's plain name, as members are shown it. */
   label: string
-  /** The folder's path on Nextcloud (its mount point, found by the ledger's folder id): what the browser opens. */
+  /** The address of the unit's folder: the unit id. The server turns it into the folder's mount point, which is never shown. */
   rootPath: string
   abbr: string
   hue: number
@@ -22,13 +21,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // list degrades to empty and the sidebar shows only the "Alle Dateien" root.
   const units = await listOrgUnits().catch(() => [])
   const withFolder = units.filter((u) => u.wants_nextcloud_folder)
-  // The folder of a unit is NOT named after it: on the Nextcloud shared by every customer its mount point
-  // carries the customer's key. It is found by the folder id the ledger stores, never by name.
-  const roots = await resolveWorkspaceRoots(withFolder)
+  // The folder of a unit is addressed by the unit's id, not by a name: its mount point on the Nextcloud shared by
+  // every customer carries the customer's key and follows the unit when it is renamed. The files API finds the
+  // folder by the id the ledger stores (lib/server/files/unit-folders.ts), so this page asks Nextcloud for nothing.
   const workspaces: FileWorkspace[] = withFolder.map((u) => ({
     id: u.id,
     label: u.name,
-    rootPath: roots.get(u.id) ?? u.name,
+    rootPath: u.id,
     abbr: deriveAbbr(u.name),
     hue: deriveHue(u.id),
   }))
@@ -37,7 +36,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // `/files?ou=<orgUnitId>` so "Dokumente" lands directly in that committee's
   // folder. The active workspace (and thus the FileBrowser rootPath + sidebar
   // highlight) is keyed by the folder's path, so we resolve the incoming id to
-  // its workspace's rootPath. Unknown id or no param → '' ("Alle Dateien"
+  // its workspace's rootPath (the same id). Unknown id or no param → '' ("Alle Dateien"
   // root), which is also the no-deep-link default.
   const ou = url.searchParams.get('ou')
   const initialWorkspace = ou ? (workspaces.find((w) => w.id === ou)?.rootPath ?? '') : ''
