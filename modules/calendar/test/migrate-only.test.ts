@@ -93,11 +93,25 @@ describe('index.ts --migrate-only starts nothing', () => {
 
   it('the argument is absent: the service starts as before and the entry is not run (control for the spies above)', async () => {
     process.argv = [process.argv[0]!, 'dist/index.js']
+    process.env.GREMION_CALENDAR_PG_URL = 'postgres://m_calendar_app@127.0.0.1:1/postgres'
     await import('../src/index.ts')
     await vi.waitFor(() => expect(spies.startScheduler).toHaveBeenCalledTimes(1))
     expect(spies.createServer).toHaveBeenCalledTimes(1)
     expect(spies.runMigrateOnlyCli).not.toHaveBeenCalled()
     expect(process.exit).not.toHaveBeenCalled()
+  })
+
+  it('the service refuses to boot without GREMION_CALENDAR_PG_URL: one error naming it, exit 1, no server, no scheduler', async () => {
+    process.argv = [process.argv[0]!, 'dist/index.js']
+    delete process.env.GREMION_CALENDAR_PG_URL
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // the boot handler's exit must not throw out of a promise callback here: record it
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    await import('../src/index.ts')
+    await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(1))
+    expect(errors.mock.calls.map((c) => c.map(String).join(' ')).join('\n')).toContain('GREMION_CALENDAR_PG_URL')
+    expect(spies.createServer).not.toHaveBeenCalled()
+    expect(spies.startScheduler).not.toHaveBeenCalled()
   })
 })
 

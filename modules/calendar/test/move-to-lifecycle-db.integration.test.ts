@@ -9,11 +9,11 @@
 // target is provisioned like enableModule does (test/support/scratch-pg.ts). Needs CALENDAR_TEST_PG_URL and
 // CALENDAR_TEST_PG_CONTAINER (the container running it).
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import postgres from 'postgres'
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
@@ -117,6 +117,22 @@ function run(args: string[]): { status: number | null; out: string } {
   const r = spawnSync(process.execPath, [SCRIPT, '--container', CONTAINER, '--admin-user', 'postgres', '--db-prefix', PREFIX, ...args], { encoding: 'utf8' })
   return { status: r.status, out: `${r.stdout}${r.stderr}` }
 }
+
+interface Runner {
+  psql: (db: string, sql: string, opts?: { input?: string }) => string
+}
+interface MoveModule {
+  moveAll: (o: { runner: Runner; prefix: string; apply: boolean; backupDir?: string; log: (line: string) => void }) => Promise<number>
+  dockerRunner: (container: string, adminUser: string) => Runner
+}
+const loadScript = async (): Promise<MoveModule> => (await import(pathToFileURL(SCRIPT).href)) as MoveModule
+
+/** One statement on a database through the scratch container, as the script's own runner does it. */
+function execIn(db: string, sql: string): void {
+  const r = spawnSync('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`psql ${db}: ${r.stderr}`)
+}
+const INSERT_EVENT = `INSERT INTO calendar_events (title, start_at, end_at, created_by) VALUES ('Spaet', now(), now(), 'old-leaf')`
 
 /** T1 (data) and T3 (no customer data) with their lifecycle databases; T2 has data and NO lifecycle database. */
 async function world(opts: { lifecycleFor: { id: string; slug: string }[]; tenants: { id: string; slug: string; rows: number }[] }): Promise<void> {
@@ -224,12 +240,19 @@ describe('move-to-lifecycle-db (operator script)', () => {
     expect(r.out).toContain('nothing to do (the catalogue already names the lifecycle database)')
     expect(await fingerprint(fixtureDb(T1.id))).toEqual(after)
     expect(readdirSync(second)).toEqual([])
+    // the documented directory is not used up by the first run: the same --apply again is a no-op, not a usage error
+    const again = run(['--apply', '--backup-dir', backups])
+    expect(again.status, again.out).toBe(0)
+    expect(again.out).toContain('nothing to do (the catalogue already names the lifecycle database)')
 
     // a run that stopped after the mark and before the catalogue update: the mark decides, the catalogue is healed
     await onDb(PREFIX + 'control', (sql) => sql`UPDATE tenant_catalog SET db_name = ${src(T1)} WHERE tenant_id = ${T1.id}`)
+    const healedDry = run([])
+    expect(healedDry.status, healedDry.out).toBe(0)
+    expect(healedDry.out).toContain('nothing to move (the source carries the retired mark); WOULD RECORD')
     const healed = run(['--apply', '--backup-dir', join(work, 'second-heal')])
     expect(healed.status, healed.out).toBe(0)
-    expect(healed.out).toContain('nothing to do (the source carries the retired mark)')
+    expect(healed.out).toContain('nothing to move (the source carries the retired mark); the catalogue now names')
     const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
     expect(row!.db_name).toBe(fixtureDb(T1.id))
     expect(await fingerprint(fixtureDb(T1.id))).toEqual(after)
@@ -257,7 +280,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
     await admin.unsafe(`DROP DATABASE "${src(T1)}" WITH (FORCE)`)
     const dry = run([])
     expect(dry.status, dry.out).toBe(0)
-    expect(dry.out).toContain('nothing to do (there is no source database)')
+    expect(dry.out).toContain('nothing to move (there is no source database); WOULD RECORD')
     const [before] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
     expect(before!.db_name).toBe(src(T1))
     const r = run(['--apply', '--backup-dir', backups])
@@ -302,6 +325,98 @@ describe('move-to-lifecycle-db (operator script)', () => {
     expect(await fingerprint(fixtureDb(T1.id))).toEqual(before)
     expect(await comment(src(T1))).toBe('')
     expect(await exists(src(T1))).toBe(true)
+  }, 180_000)
+
+  it('a source that another session is connected to is refused, by a dry run and by --apply, and nothing is changed', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
+    const holder = postgres(urlFor(src(T1)), { max: 1, prepare: false, onnotice: () => {} })
+    try {
+      await holder`SELECT 1`
+      const before = await fingerprint(fixtureDb(T1.id))
+      const dry = run([])
+      expect(dry.status, dry.out).toBe(1)
+      expect(dry.out).toContain(`REFUSED (${src(T1)} still has 1 other connection(s): stop the calendar service`)
+      const r = run(['--apply', '--backup-dir', backups])
+      expect(r.status, r.out).toBe(1)
+      expect(r.out).toContain('other connection(s)')
+      expect(r.out).not.toContain('copied ')
+      expect(await fingerprint(fixtureDb(T1.id))).toEqual(before)
+      expect(await comment(src(T1))).toBe('')
+      expect(existsSync(backups) ? readdirSync(backups) : []).toEqual([])
+      const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
+      expect(row!.db_name).toBe(src(T1))
+    } finally {
+      await holder.end({ timeout: 5 })
+    }
+    // with the session gone the same run goes through
+    const ok = run(['--apply', '--backup-dir', backups])
+    expect(ok.status, ok.out).toBe(0)
+    expect(ok.out).toContain('counts equal')
+  }, 180_000)
+
+  it('a write that lands in the source while it is being copied rolls the copy back: nothing is marked, the target keeps its seeded rows', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
+    mkdirSync(backups, { recursive: true })
+    const { moveAll, dockerRunner } = await loadScript()
+    const real = dockerRunner(CONTAINER, 'postgres')
+    let armed = false
+    let fired = false
+    const runner: Runner = {
+      ...real,
+      psql(db, sql, opts) {
+        // the first read of the source after the dump has finished: the old leaf's late commit
+        if (armed && !fired && db === src(T1) && sql.startsWith('SELECT count(*)')) {
+          fired = true
+          execIn(src(T1), INSERT_EVENT)
+        }
+        return real.psql(db, sql, opts)
+      },
+    }
+    const before = await fingerprint(fixtureDb(T1.id))
+    const lines: string[] = []
+    const code = await moveAll({
+      runner,
+      prefix: PREFIX,
+      apply: true,
+      backupDir: backups,
+      log: (l) => {
+        lines.push(l)
+        if (l.includes(': backup ')) armed = true
+      },
+    })
+    const out = lines.join('\n')
+    expect(fired, out).toBe(true)
+    expect(code).toBe(1)
+    expect(out).toContain('FAILED (the copy was rolled back: the source changed while it was copied')
+    expect(await fingerprint(fixtureDb(T1.id))).toEqual(before)
+    expect(await comment(src(T1))).toBe('')
+    const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
+    expect(row!.db_name).toBe(src(T1))
+  }, 180_000)
+
+  it('a verification that fails names the table that differed, not the PL/pgSQL context line', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
+    mkdirSync(backups, { recursive: true })
+    const { moveAll, dockerRunner } = await loadScript()
+    const runner = dockerRunner(CONTAINER, 'postgres')
+    const lines: string[] = []
+    const code = await moveAll({
+      runner,
+      prefix: PREFIX,
+      apply: true,
+      backupDir: backups,
+      // the source gains a row after the plan was made and before the dump: the copy holds one row more than the plan said
+      log: (l) => {
+        lines.push(l)
+        if (l.includes(': backup ')) execIn(src(T1), INSERT_EVENT)
+      },
+    })
+    const out = lines.join('\n')
+    expect(code).toBe(1)
+    expect(out).toContain('FAILED (the copy was rolled back: ')
+    expect(out).toContain('verification failed for table calendar_events')
+    expect(out).not.toContain('inline_code_block')
+    expect(await comment(src(T1))).toBe('')
   }, 180_000)
 
   it('the script never creates or drops a database, whatever it does', async () => {

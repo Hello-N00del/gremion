@@ -11,14 +11,11 @@ export default defineConfig({
     include: ['test/**/*.integration.test.ts', 'test/relay.test.ts'],
     environment: 'node',
     globals: true,
-    // Integration tests are sequential within a file; no parallel workers
-    // needed here (small set, each test is IO-bound on PG).
+    // The suites share ONE scratch server and drop the shared calendar_test_% databases and the module
+    // roles, so the files must run one after the other. vitest 5 ignores pool options such as singleFork:
+    // the top-level fileParallelism switch is what serialises the files.
+    fileParallelism: false,
     pool: 'forks',
-    poolOptions: {
-      forks: {
-        singleFork: true,
-      },
-    },
     testTimeout: 30_000,
   },
 })
