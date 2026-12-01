@@ -4,13 +4,13 @@ import { readConfig } from '../../config'
 import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
-  getOrgUnit, listOrgUnitMembers,
+  getOrgUnit, updateOrgUnit, listOrgUnitMembers,
   addOrgUnitMember, removeOrgUnitMember, getOrgUnitIdsForUser, setSubsystemWanted
 } from '../org-units-db'
-import type { MembershipType, OrgUnit } from '../org-units-db'
+import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
-  markResourceOk, markResourceFailed, recordResourceExternalId
+  markResourceOk, markResourceFailed, recordResourceExternalId, requestResync
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -174,6 +174,45 @@ async function provisionOrgUnitLocked(
   }
 
   return buildReport(unitId, results)
+}
+
+/** The subsystems that name their external resource after the unit and so have to follow a rename. */
+const FOLLOWS_UNIT_NAME: readonly Subsystem[] = ['nextcloud']
+
+/**
+ * Update a unit and, when its NAME changed, carry the new name to the external resources that bear it.
+ *
+ * A resource the ledger holds as 'ok' is never asked again (ensureOne returns early), so a rename that only
+ * wrote org_units would never reach the Nextcloud folder. The name and the ledger mark commit in ONE
+ * transaction: the Nextcloud row goes back to 'pending' keeping its external id, and the unit is due. The
+ * adapter then reconciles the folder it finds BY THAT ID against the new name. The provisioning pass runs
+ * right after the commit, so the rename shows at once; when it fails the row is 'failed' with its id kept and
+ * the worker retries it with backoff. The saved name is never rolled back over a refused rename.
+ *
+ * While the row is not 'ok', fanOut skips direct member adds for that subsystem; reconcileMembers in the next
+ * pass catches them up.
+ */
+export async function updateOrgUnitProvisioned(
+  unitId: string, patch: UpdateOrgUnitPatch, adapters?: Adapters
+): Promise<OrgUnit | null> {
+  const { unit, renamed } = await getDb().begin(async (tx) => {
+    const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
+    const updated = await updateOrgUnit(tx, unitId, patch)
+    const renamed = updated !== null && before !== null && before.name !== updated.name
+    if (renamed) {
+      await requestResync(tx, unitId, wantedSubsystems(updated).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+    }
+    return { unit: updated, renamed }
+  })
+  if (renamed) {
+    try {
+      await provisionOrgUnit(unitId, adapters ?? defaultAdapters())
+    } catch (err) {
+      // the name is saved and the ledger row is due: the worker carries it on
+      console.error(`[provisioning] the rename of ${unitId} was saved, but the provisioning pass failed:`, err)
+    }
+  }
+  return unit
 }
 
 /** FLOW-MSG-001 (TASK-009 lane B): turn on one optional subsystem and provision it

@@ -100,6 +100,22 @@ export async function recordResourceExternalId(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
+/** Marks finished resources due again WITHOUT forgetting what they hold: status back to 'pending', retry state cleared,
+ *  the external id kept, so the next pass hands it to the adapter as `existing`. For a change the adapter has to carry
+ *  to an external resource that already exists (a renamed unit). Only rows that hold an external id: a row without one
+ *  is not finished and is due anyway. Runs on the caller's transaction so it commits with the change that needs it. */
+export async function requestResync(
+  tx: PgTransaction | undefined, orgUnitId: string, subsystems: readonly Subsystem[]
+): Promise<void> {
+  if (subsystems.length === 0) return
+  const sql = getRunner(tx, getDb)
+  await sql`
+    UPDATE provisioning_resources SET
+      status = 'pending', last_error = NULL, attempts = 0,
+      next_attempt_at = NULL, first_failed_at = NULL, updated_at = now()
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ANY(${subsystems as string[]}) AND external_id IS NOT NULL`
+}
+
 /** Mark failed, increment attempts, and schedule the next retry with capped backoff. */
 export async function markResourceFailed(
   orgUnitId: string, subsystem: Subsystem, error: string
