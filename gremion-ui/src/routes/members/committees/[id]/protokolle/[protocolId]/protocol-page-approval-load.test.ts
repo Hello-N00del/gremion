@@ -1,7 +1,7 @@
 // The load of the protocol page and the two-person publish: it hands the page whether THIS
 // viewer may approve (the same function the publish route uses), whether anybody else could,
 // and the names of who submitted and who approved, read live from Keycloak.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const h = vi.hoisted(() => ({
   listOrgUnitMembers: vi.fn(),
@@ -11,9 +11,18 @@ const h = vi.hoisted(() => ({
 vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnitMembers: h.listOrgUnitMembers }))
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClient: () => ({ getUser: h.getUser, listRealmRoleMembers: h.listRealmRoleMembers }),
+  KcAdminError: class KcAdminError extends Error {
+    readonly status: number
+    constructor(status: number, body: string) {
+      super(`Keycloak Admin API error: ${status} ${body}`)
+      this.name = 'KcAdminError'
+      this.status = status
+    }
+  },
 }))
 
 import { load } from './+page.server'
+import { KcAdminError } from '$lib/server/keycloak-admin'
 
 const member = (id: string, voting = true) => ({ user_keycloak_id: id, voting })
 const person = (id: string, first: string, enabled = true) => ({
@@ -42,6 +51,8 @@ function run(userId: string, roles: string[]) {
       submitted: { name: string; at: string | null } | null
       approved: { name: string; at: string | null } | null
     }
+    attendance: { user_id: string; displayName: string }[]
+    advisoryAttendance: { user_id: string; displayName: string }[]
   }>
 }
 
@@ -107,5 +118,62 @@ describe('protocol page load: approval', () => {
     const { approval } = await run('admin2', ['council-admin'])
     expect(approval.submitted).toBeNull()
     expect(approval.approved).toBeNull()
+  })
+})
+
+describe('protocol page load: names that cannot be resolved', () => {
+  let warn: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => warn.mockRestore())
+
+  const lines = () => warn.mock.calls.map((c) => c.map(String).join(' '))
+
+  it('answers "Unbekannt" and logs one line for a submitter outside the roster whose lookup fails', async () => {
+    protocol = { ...protocol, submitted_by: 'gone-user' }
+    h.getUser.mockImplementation(async (id: string) => {
+      if (id === 'gone-user') throw new KcAdminError(404, 'User not found')
+      return person(id, 'Ben')
+    })
+    const { approval } = await run('admin2', ['council-admin'])
+    expect(approval.submitted?.name).toBe('Unbekannt')
+    const mine = lines().filter((l) => l.includes('gone-user'))
+    expect(mine).toHaveLength(1)
+    expect(mine[0]).toMatch(/submitter/)
+    expect(mine[0]).toMatch(/404/)
+  })
+
+  it('never hands a member the raw id: a roster member whose lookup fails is "Unbekannt" in the record and the roster, logged once', async () => {
+    h.getUser.mockImplementation(async (id: string) => {
+      if (id === 'submitter') throw new KcAdminError(503, 'down')
+      return person(id, 'Ben')
+    })
+    const out = await run('admin2', ['council-admin'])
+    expect(out.approval.submitted?.name).toBe('Unbekannt')
+    const names = [...out.attendance, ...out.advisoryAttendance].map((a) => a.displayName)
+    expect(names).not.toContain('submitter')
+    expect(names).toContain('Unbekannt')
+    expect(lines().filter((l) => l.includes('submitter'))).toHaveLength(1)
+    expect(JSON.stringify(out)).not.toMatch(/"name":"submitter"/)
+  })
+
+  it('names an approver whose lookup fails "Unbekannt" and logs which lookup it was, without a token or a message body', async () => {
+    protocol = { ...protocol, status: 'published', approved_by: 'gone-approver', approved_at: '2026-06-23T10:15:00.000Z' }
+    h.getUser.mockImplementation(async (id: string) => {
+      if (id === 'gone-approver') throw new Error('Bearer abc.def secret body')
+      return person(id, 'Ben')
+    })
+    const { approval } = await run('admin2', ['council-admin'])
+    expect(approval.approved?.name).toBe('Unbekannt')
+    const mine = lines().filter((l) => l.includes('gone-approver'))
+    expect(mine).toHaveLength(1)
+    expect(mine[0]).toMatch(/approver/)
+    expect(mine[0]).not.toMatch(/Bearer|secret/)
+  })
+
+  it('logs nothing when every name resolves', async () => {
+    await run('admin2', ['council-admin'])
+    expect(warn).not.toHaveBeenCalled()
   })
 })

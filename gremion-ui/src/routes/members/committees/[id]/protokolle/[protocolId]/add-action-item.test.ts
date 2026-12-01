@@ -219,6 +219,42 @@ describe('minutes editor — editing a task', () => {
   })
 })
 
+describe('minutes editor — a refused save belongs to its own row', () => {
+  const two = [stored({ id: 'a1', text: 'Kasse prüfen' }), stored({ id: 'a2', text: 'Raum buchen' })]
+
+  it('a refused save of one task does not show in the form of another task opened afterwards', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Ungültiges Fälligkeitsdatum.' }), { status: 400 }),
+    )
+    render(Page, { props: { data: { ...DATA, actionItems: two } } as never })
+    const [editA, editB] = screen.getAllByText('✎')
+    await fireEvent.click(editA)
+    await fireEvent.click(screen.getByText('Speichern'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Fälligkeitsdatum/))
+
+    await fireEvent.click(editB)
+    const forms = screen.getAllByPlaceholderText('Aufgabe').map((i) => i.closest('div.rounded-md') as HTMLElement)
+    expect(forms).toHaveLength(2)
+    expect(forms[0].querySelector('[role="alert"]')?.textContent).toMatch(/Fälligkeitsdatum/)
+    expect(forms[1].querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('cancelling a refused row drops its message, so reopening it starts clean', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Ungültiges Fälligkeitsdatum.' }), { status: 400 }),
+    )
+    render(Page, { props: { data: { ...DATA, actionItems: two } } as never })
+    await fireEvent.click(screen.getAllByText('✎')[0])
+    await fireEvent.click(screen.getByText('Speichern'))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    await fireEvent.click(screen.getByText('Abbrechen'))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await fireEvent.click(screen.getAllByText('✎')[0])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('minutes editor — the Nextcloud draft', () => {
   it('says so when the draft document could not be created', () => {
     render(Page, {

@@ -101,6 +101,9 @@ describe('protocol page: publishing needs a second person', () => {
       },
     })
     expect(screen.getByTestId('no-second-approver').textContent).toMatch(/keine zweite Person/)
+    // the count reads direct role holders only: the text says what was counted
+    expect(screen.getByTestId('no-second-approver').textContent).toMatch(/direkt zugewiesen/)
+    expect(screen.getByTestId('no-second-approver').textContent).toMatch(/Gruppen/)
     expect(screen.queryByRole('button', { name: /veröffentlichen/i })).toBeNull()
   })
 
