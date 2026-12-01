@@ -13,8 +13,8 @@
 //   - reads the source (calendar_<slug>) and the target (t_<hex32>__calendar) and refuses, by name of the
 //     problem, when the target does not exist (the lifecycle creates it: enable the module first; this script
 //     NEVER creates a database), when the two schemas differ, when the target holds data that is not the
-//     source's, or when another session is connected to the source (a leaf that is still running would commit
-//     writes into a database that is about to be retired: stop it first);
+//     source's, or when another session is connected to the source (the check sees only sessions open at that moment: stop
+//     a running leaf first, or it could write into a database that is retired);
 //   - --apply only: takes a pg_dump -Fc backup of the source into --backup-dir FIRST and checks that
 //     pg_restore reads it, then copies every table in ONE transaction (the seeded system event types of the
 //     target are replaced by the source's, whose ids the events reference) and compares, inside that
@@ -44,7 +44,8 @@
 //   node modules/calendar/scripts/move-to-lifecycle-db.mjs --container <postgres container> [--admin-user calendar]
 //        [--backup-dir <dir>] [--apply] [--db-prefix calendar_]
 // Exit codes: 0 everything moved, already moved, or (dry run) ready; 1 at least one customer was refused or a
-// verification failed (the others are still processed; nothing refused was changed); 2 usage or a database
+// verification failed (the others are still processed; nothing refused was changed; a failure after the copy
+// committed leaves the copy in place and the next run finishes it); 2 usage or a database
 // that cannot be reached.
 
 import { spawn, spawnSync } from 'node:child_process'

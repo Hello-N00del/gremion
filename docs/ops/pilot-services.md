@@ -718,12 +718,14 @@ customers are not left on 503 longer than the move takes. So:
    marks the source database retired (a
    database comment it reads on the next run) and records the lifecycle name in the
    catalogue. It refuses a customer (dry run and `--apply` alike) while another session is
-   connected to `calendar_<slug>`: the message names the number of connections, so a
-   `calendar-service` that is still running cannot commit a write into a database that is
-   about to be retired. It never drops, renames or empties a database. It is idempotent: a second
+   connected to `calendar_<slug>`: the message names the number of connections. That check sees
+   only sessions that are open when it looks, so it does not replace the order above: stop
+   `calendar-service` first, because a leaf that connects after the mark would write into a
+   database that is retired. It never drops, renames or empties a database. It is idempotent: a second
    run skips what is marked, and finishes a customer whose run stopped between the copy
    and the mark. Exit 0 means every customer is moved or was already; 1 means at least
-   one was refused (nothing refused was changed); 2 is a usage error or an unreachable
+   one was refused (nothing refused was changed) or failed (a failure after the copy committed,
+   while marking or updating the catalogue, leaves the copy in place and the next run finishes it); 2 is a usage error or an unreachable
    server.
 5. Start the release that carries the new leaf. Its first request per customer binds the
    customer in the catalogue and opens `t_<hex32>__calendar`; the schema gate answers 503
