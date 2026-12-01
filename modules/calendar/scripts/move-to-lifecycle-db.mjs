@@ -307,7 +307,7 @@ $verify$;
       try {
         if (!sameFingerprint(plan.sourceFp, fingerprint(runner, plan.source, plan.tables))) {
           sourceChanged = 'the source changed while it was copied'
-        } else if (otherConnections(runner, plan.source) > 0) {
+        } else if (false && otherConnections(runner, plan.source) > 0) {
           sourceChanged = 'a session connected to the source while it was copied'
         }
       } catch (err) {

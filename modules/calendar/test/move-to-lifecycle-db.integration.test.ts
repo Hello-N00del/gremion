@@ -8,7 +8,7 @@
 // calendar_<slug> database per customer, migrated with the raw migration files (no ledger). The lifecycle
 // target is provisioned like enableModule does (test/support/scratch-pg.ts). Needs CALENDAR_TEST_PG_URL and
 // CALENDAR_TEST_PG_CONTAINER (the container running it).
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -389,6 +389,60 @@ describe('move-to-lifecycle-db (operator script)', () => {
     expect(code).toBe(1)
     expect(out).toContain('FAILED (the copy was rolled back: the source changed while it was copied')
     expect(await fingerprint(fixtureDb(T1.id))).toEqual(before)
+    expect(await comment(src(T1))).toBe('')
+    const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
+    expect(row!.db_name).toBe(src(T1))
+  }, 180_000)
+
+  it('a session that connects to the source after the copy was verified and before the commit rolls the copy back: nothing is marked, the target keeps its seeded rows', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
+    mkdirSync(backups, { recursive: true })
+    const { moveAll, dockerRunner } = await loadScript()
+    const real = dockerRunner(CONTAINER, 'postgres')
+    let armed = false
+    let fired = false
+    let held: ChildProcess | undefined
+    const runner: Runner = {
+      ...real,
+      psql(db, sql, opts) {
+        // the first read of the source after the copy was verified (the script looks at the source once more before it
+        // commits): another session connects now, and only connects, so the rows and their checksums stay the same
+        if (armed && !fired && db === src(T1) && sql.startsWith('SELECT count(*)')) {
+          fired = true
+          held = spawn('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', 'postgres', '-d', src(T1)], { stdio: ['pipe', 'ignore', 'ignore'] })
+          const countSql = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${src(T1)}' AND backend_type = 'client backend'`
+          for (let i = 0; i < 50 && Number(real.psql('postgres', countSql).trim()) < 1; i++) {
+            // the session is still starting
+          }
+        }
+        return real.psql(db, sql, opts)
+      },
+    }
+    const before = await fingerprint(fixtureDb(T1.id))
+    const sourceBefore = await fingerprint(src(T1))
+    const lines: string[] = []
+    try {
+      const code = await moveAll({
+        runner,
+        prefix: PREFIX,
+        apply: true,
+        backupDir: backups,
+        log: (l) => {
+          lines.push(l)
+          if (l.includes(': backup ')) armed = true
+        },
+      })
+      const out = lines.join('\n')
+      expect(fired, out).toBe(true)
+      expect(code, out).toBe(1)
+      expect(out).toContain('FAILED (the copy was rolled back: a session connected to the source while it was copied')
+      expect(out).not.toContain('copied ')
+    } finally {
+      held?.stdin?.end()
+      held?.kill()
+    }
+    expect(await fingerprint(fixtureDb(T1.id))).toEqual(before)
+    expect(await fingerprint(src(T1))).toEqual(sourceBefore)
     expect(await comment(src(T1))).toBe('')
     const [row] = await onDb(PREFIX + 'control', (sql) => sql<{ db_name: string }[]>`SELECT db_name FROM tenant_catalog WHERE tenant_id = ${T1.id}`)
     expect(row!.db_name).toBe(src(T1))
