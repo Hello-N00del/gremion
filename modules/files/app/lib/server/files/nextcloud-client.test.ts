@@ -109,6 +109,20 @@ describe('NextcloudClient groupfolders methods', () => {
     expect(calls[0].body).toContain('permissions=31')
   })
 
+  it('renameGroupFolder POSTs the new mount point to the folder\'s mountpoint route, by folder id', async () => {
+    const calls: Array<{ url: string; method: string; body: string }> = []
+    const c = clientWithFetch((async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), method: String(init.method), body: String(init.body) })
+      return new Response(JSON.stringify({ ocs: { meta: { statuscode: 100 }, data: { success: true } } }), { status: 200 })
+    }) as typeof fetch)
+    await c.renameGroupFolder(42, 'Präsidium (k1-0a1b2c3d)')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].method).toBe('POST')
+    expect(calls[0].url).toContain('/index.php/apps/groupfolders/folders/42/mountpoint')
+    expect(calls[0].url).not.toContain('/ocs/v2.php/apps/groupfolders/')
+    expect(calls[0].body).toBe(`mountpoint=${encodeURIComponent('Präsidium (k1-0a1b2c3d)')}`)
+  })
+
   it('deleteGroupFolder sends DELETE to index.php groupfolders route', async () => {
     const calls: Array<{ url: string; method: string }> = []
     const v21DeleteResponse = JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 100, message: 'OK' }, data: { success: true } } })

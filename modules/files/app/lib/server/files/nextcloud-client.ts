@@ -373,6 +373,18 @@ export class NextcloudClient {
     await this.setGroupFolderPermissions(folderId, groupId, permissions)
   }
 
+  /** Give a group folder a new mount point (groupfolders Folder#renameFolder route). The folder keeps its id, its groups and its files. */
+  async renameGroupFolder(folderId: number, mountPoint: string): Promise<void> {
+    await this.request(
+      'POST',
+      `/index.php/apps/groupfolders/folders/${folderId}/mountpoint`,
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `mountpoint=${encodeURIComponent(mountPoint)}`
+      }
+    )
+  }
+
   /** Set the permission level of a group that is already on the folder (groupfolders Folder#setPermissions route). */
   async setGroupFolderPermissions(folderId: number, groupId: string, permissions = 31): Promise<void> {
     await this.request(

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createNextcloudSubsystem } from './nextcloud-subsystem'
 import { NextcloudClient } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
+import { unitMountPoint } from '../namespace'
 
 const unit: OrgUnit = {
   id: 'abc', parent_id: null, kind: 'committee', name: 'Vorstand',
@@ -9,6 +10,10 @@ const unit: OrgUnit = {
   visibility: 'all_members',
   wants_matrix_room: true, wants_nextcloud_folder: true, created_at: new Date()
 }
+
+/** The mount point a folder of this unit has today, in the customer `key`. */
+const mp = (key: string, u: { id: string; name: string } = unit) => unitMountPoint(key, u.name, u.id)
+const MP = mp('k1')
 
 type FakeFolder = { id: number; mountPoint: string; groups: string[]; groupPermissions?: Record<string, number> }
 
@@ -67,6 +72,20 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
       if (!folder) throw new Error('no such folder')
       folder.groupPermissions = { ...folder.groupPermissions, [groupId]: permissions }
     },
+    /** every rename Nextcloud accepted: [folder id, new mount point] */
+    renames: [] as Array<[number, string]>,
+    /** number of upcoming renames Nextcloud refuses */
+    failRenames: 0,
+    async renameGroupFolder(folderId: number, mp: string) {
+      if (this.failRenames > 0) { this.failRenames--; throw new Error('groupfolders: rename refused') }
+      if (this._existingFolders.some((f) => f.mountPoint === mp && f.id !== folderId)) {
+        throw new Error('Nextcloud POST /index.php/apps/groupfolders/folders/mountpoint → 400: Mount point already exists')
+      }
+      const folder = this._existingFolders.find((f) => f.id === folderId)
+      if (!folder) throw new Error('no such folder')
+      folder.mountPoint = mp
+      this.renames.push([folderId, mp])
+    },
     async deleteGroupFolder(id: number) {
       this.deleted.push(id)
       this._existingFolders = this._existingFolders.filter((f) => f.id !== id)
@@ -106,14 +125,14 @@ describe('nextcloud subsystem', () => {
 
   describe('adopt-by-name (idempotent folder creation)', () => {
     it('adopts an existing folder by mountpoint instead of minting a duplicate', async () => {
-      const nc = fakeNc([{ id: 42, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'] }])
+      const nc = fakeNc([{ id: 42, mountPoint: MP, groups: ['ou-k1-abc'] }])
       const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
       expect(nc.folders).toHaveLength(0) // createGroupFolder NOT called
       expect(r.externalId).toContain('42')
     })
 
     it('calls createGroupFolder once when no existing folder matches (normal path)', async () => {
-      const nc = fakeNc([{ id: 5, mountPoint: 'OtherCommittee', groups: ['ou-k1-abc'] }])
+      const nc = fakeNc([{ id: 5, mountPoint: 'OtherCommittee', groups: ['ou-k1-other'] }])
       const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
       expect(nc.folders).toHaveLength(1) // createGroupFolder called exactly once
       expect(r.externalId).toContain('77')
@@ -122,15 +141,15 @@ describe('nextcloud subsystem', () => {
     it("does not adopt another unit's folder of the same name (its group is not ours): creates its own", async () => {
       const nc = fakeNc([{ id: 42, mountPoint: 'Vorstand', groups: ['ou-other'] }])
       const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(r.externalId).toBe('77:ou-k1-abc')
     })
 
     it('adopts the LOWEST id when two folders share the mountpoint and warns', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const nc = fakeNc([
-        { id: 10, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'] },
-        { id: 3, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'] }
+        { id: 10, mountPoint: MP, groups: ['ou-k1-abc'] },
+        { id: 3, mountPoint: MP, groups: ['ou-k1-abc'] }
       ])
       const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
       expect(nc.folders).toHaveLength(0) // createGroupFolder NOT called
@@ -160,12 +179,12 @@ describe('nextcloud subsystem', () => {
       const sub = subsystem(nc)
 
       await expect(sub.ensureResource(unit, ctx, row.externalId)).rejects.toThrow('add group refused')
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(recordedWhenGrantStarted).toBe('77:ou-k1-abc') // recorded BEFORE the grant was attempted
       expect(row.externalId).toBe('77:ou-k1-abc') // and it survived the failure
 
       const r = await sub.ensureResource(unit, ctx, row.externalId)
-      expect(nc.folders).toEqual(['Vorstand (k1)']) // still exactly one folder
+      expect(nc.folders).toEqual([MP]) // still exactly one folder
       expect(nc.grants).toEqual([[77, 'ou-k1-abc']])
       expect(r.externalId).toBe('77:ou-k1-abc')
     })
@@ -188,7 +207,7 @@ describe('nextcloud subsystem', () => {
       const { row, ctx } = ledgerRow()
       row.externalId = '41:ou-abc' // no folder 41 in Nextcloud
       const r = await subsystem(nc).ensureResource(unit, ctx, row.externalId)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(r.externalId).toBe('77:ou-k1-abc')
       expect(row.externalId).toBe('77:ou-k1-abc')
       expect(nc.grants).toEqual([[77, 'ou-k1-abc']])
@@ -199,7 +218,7 @@ describe('nextcloud subsystem', () => {
       const { row, ctx } = ledgerRow()
       row.externalId = '41:ou-abc'
       const r = await subsystem(nc).ensureResource(unit, ctx, row.externalId)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(r.externalId).toBe('77:ou-k1-abc')
       expect(row.externalId).toBe('77:ou-k1-abc')
       expect(nc.grants).toEqual([[77, 'ou-k1-abc']])
@@ -241,7 +260,7 @@ describe('nextcloud subsystem', () => {
 
       const r = await sub.ensureResource(unit, ctx, row.externalId)
       expect(r.externalId).toBe('77:ou-k1-abc')
-      expect(nc.folders).toEqual(['Vorstand (k1)']) // still exactly one folder
+      expect(nc.folders).toEqual([MP]) // still exactly one folder
       expect(nc.grants).toHaveLength(1) // the group is not added a second time
       expect(nc.permissionSets).toEqual([[77, 'ou-k1-abc', 31]])
     })
@@ -265,14 +284,14 @@ describe('nextcloud subsystem', () => {
       expect(nc.grants).toHaveLength(0)
     })
 
-    it('does not grant a recorded group-less folder whose mount point is another name: it makes its own', async () => {
+    it('finishes a recorded group-less folder whatever it is called: the ledger names it, so it belongs to this unit', async () => {
       const nc = fakeNc([{ id: 41, mountPoint: 'Fremd', groups: [] }, { id: 5, mountPoint: 'X', groups: ['ou-x'] }])
       const { row, ctx } = ledgerRow()
       row.externalId = '41:ou-abc'
       const r = await subsystem(nc).ensureResource(unit, ctx, row.externalId)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
-      expect(r.externalId).toBe('77:ou-k1-abc')
-      expect(nc.grants).toEqual([[77, 'ou-k1-abc']]) // folder 41 was not granted
+      expect(nc.folders).toEqual([]) // no second folder
+      expect(r.externalId).toBe('41:ou-abc')
+      expect(nc.grants).toEqual([[41, 'ou-abc']])
     })
 
     it('does not adopt a recorded folder that carries only another group: it makes its own', async () => {
@@ -280,7 +299,7 @@ describe('nextcloud subsystem', () => {
       const { row, ctx } = ledgerRow()
       row.externalId = '41:ou-abc'
       const r = await subsystem(nc).ensureResource(unit, ctx, row.externalId)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(r.externalId).toBe('77:ou-k1-abc')
       expect(nc.grants).toEqual([[77, 'ou-k1-abc']]) // the other group's folder was not granted
     })
@@ -288,7 +307,7 @@ describe('nextcloud subsystem', () => {
     it('never adopts a folder by name alone: a same-name folder without any group is not reused when nothing is recorded', async () => {
       const nc = fakeNc([{ id: 42, mountPoint: 'Vorstand', groups: [] }])
       const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
-      expect(nc.folders).toEqual(['Vorstand (k1)'])
+      expect(nc.folders).toEqual([MP])
       expect(r.externalId).toBe('77:ou-k1-abc')
       expect(nc.grants).toEqual([[77, 'ou-k1-abc']])
     })
@@ -338,7 +357,7 @@ describe('nextcloud subsystem', () => {
       const b = await subsystem(nc, fakeKc(), 1, 'kb').ensureResource({ ...unit, id: 'def' }, ctx, null)
       expect(a.externalId).toBe('77:ou-ka-abc')
       expect(b.externalId).toBe('78:ou-kb-def')
-      expect(nc.folders).toEqual(['Vorstand (ka)', 'Vorstand (kb)'])
+      expect(nc.folders).toEqual([mp('ka'), mp('kb', { id: 'def', name: unit.name })])
       expect(unit.name).toBe('Vorstand') // the unit keeps its plain name; only the Nextcloud mount point carries the key
     })
 
@@ -353,17 +372,17 @@ describe('nextcloud subsystem', () => {
 
     it("customer B never adopts customer A's folder of the same unit name, however it is named", async () => {
       const nc = fakeNc([
-        { id: 12, mountPoint: 'Vorstand (ka)', groups: ['ou-ka-abc'] },
+        { id: 12, mountPoint: mp('ka'), groups: ['ou-ka-abc'] },
         { id: 13, mountPoint: 'Vorstand', groups: ['ou-abc'] }, // an earlier, plain-named folder of another customer
       ])
       const r = await subsystem(nc, fakeKc(), 1, 'kb').ensureResource(unit, ctx, null)
       expect(r.externalId).toBe('77:ou-kb-abc')
-      expect(nc.folders).toEqual(['Vorstand (kb)'])
+      expect(nc.folders).toEqual([mp('kb')])
       expect(nc.grants).toEqual([[77, 'ou-kb-abc']]) // neither folder of A was granted to B's group
     })
 
     it('a customer finds its own folder again by the namespaced mount point and its own group', async () => {
-      const nc = fakeNc([{ id: 12, mountPoint: 'Vorstand (ka)', groups: ['ou-ka-abc'] }])
+      const nc = fakeNc([{ id: 12, mountPoint: mp('ka'), groups: ['ou-ka-abc'] }])
       const r = await subsystem(nc, fakeKc(), 1, 'ka').ensureResource(unit, ctx, null)
       expect(r.externalId).toBe('12:ou-ka-abc')
       expect(nc.folders).toHaveLength(0)
@@ -400,5 +419,134 @@ describe('nextcloud subsystem', () => {
       expect(nc.membership).toEqual([['uuid-1', 'ou-abc']])
       expect(removed).toEqual([['uuid-1', 'ou-abc']])
     })
+  })
+})
+
+// A unit that is renamed keeps its folder: the folder is found by the id the ledger records (or by the
+// unit's own group when the row is lost), never by the unit's current name, and its mount point follows
+// the name. Two units of one customer never ask for the same mount point.
+describe('a renamed unit (the folder is bound by id; the mount point follows the name)', () => {
+  const ctx = { parentKeycloakGroupId: null }
+  const renamed: OrgUnit = { ...unit, name: 'Präsidium' }
+  const renamedMp = mp('k1', renamed)
+
+  it('renames the recorded folder to the new name: same folder id, no second folder, groups untouched', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    const r = await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.renames).toEqual([[77, renamedMp]])
+    expect(nc.folders).toHaveLength(0)
+    expect(nc.grants).toHaveLength(0)
+    expect((await nc.listGroupFolders())[0].mountPoint).toBe(renamedMp)
+  })
+
+  it('does nothing to a folder whose mount point is already the computed one', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(nc).ensureResource(unit, ctx, '77:ou-k1-abc')
+    expect(nc.renames).toHaveLength(0)
+  })
+
+  it('a refused rename fails the pass (so the ledger retries it) and the next pass heals it on the same folder', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    nc.failRenames = 1
+    const sub = subsystem(nc)
+    await expect(sub.ensureResource(renamed, ctx, '77:ou-k1-abc')).rejects.toThrow('rename refused')
+    expect(nc.folders).toHaveLength(0)
+    const r = await sub.ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.renames).toEqual([[77, renamedMp]])
+  })
+
+  it('refuses to report a rename done that Nextcloud did not carry out', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    nc.renameGroupFolder = (async () => undefined) as never // accepted, but the folder keeps its name
+    await expect(subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')).rejects.toThrow('is not named')
+  })
+
+  it('a name another unit held before it was renamed is free for a new unit: both units get a folder', async () => {
+    // unit A (abc) was renamed to "Präsidium" but its folder still carries the old mount point
+    const nc = fakeNc([{ id: 70, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    const second: OrgUnit = { ...unit, id: 'def', name: 'Vorstand' }
+    const made = await subsystem(nc).ensureResource(second, ctx, null)
+    expect(made.externalId).toBe('77:ou-k1-def')
+    expect(nc.folders).toEqual([mp('k1', second)])
+    expect(mp('k1', second)).not.toBe(MP)
+    // and A's rename still goes through afterwards
+    const a = await subsystem(nc).ensureResource(renamed, ctx, '70:ou-k1-abc')
+    expect(a.externalId).toBe('70:ou-k1-abc')
+    expect((await nc.listGroupFolders()).map((f) => f.mountPoint).sort()).toEqual([mp('k1', second), renamedMp].sort())
+  })
+
+  it('two units of one customer with the same name each get a folder', async () => {
+    const nc = fakeNc()
+    const other: OrgUnit = { ...unit, id: 'def' }
+    const a = await subsystem(nc).ensureResource(unit, ctx, null)
+    const b = await subsystem(nc).ensureResource(other, ctx, null)
+    expect(a.externalId).toBe('77:ou-k1-abc')
+    expect(b.externalId).toBe('78:ou-k1-def')
+  })
+
+  it('two customers with the same unit name stay separate through a rename', async () => {
+    const nc = fakeNc([
+      { id: 77, mountPoint: mp('ka'), groups: ['ou-ka-abc'], groupPermissions: { 'ou-ka-abc': 31 } },
+      { id: 78, mountPoint: mp('kb'), groups: ['ou-kb-abc'], groupPermissions: { 'ou-kb-abc': 31 } },
+    ])
+    await subsystem(nc, fakeKc(), 1, 'ka').ensureResource(renamed, ctx, '77:ou-ka-abc')
+    expect(nc.renames).toEqual([[77, mp('ka', renamed)]])
+    expect((await nc.listGroupFolders()).find((f) => f.id === 78)?.mountPoint).toBe(mp('kb')) // B untouched
+  })
+
+  it('finishes a half-made folder after a rename: it is granted and renamed, no second folder is made', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: [] }])
+    const r = await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.folders).toHaveLength(0)
+    expect(nc.grants).toEqual([[77, 'ou-k1-abc']])
+    expect(nc.renames).toEqual([[77, renamedMp]])
+  })
+
+  it("with the ledger row lost, adopts the folder by the unit's own group after a rename, and renames it", async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    const r = await subsystem(nc).ensureResource(renamed, ctx, null)
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.folders).toHaveLength(0) // no new empty folder with the same group
+    expect(nc.renames).toEqual([[77, renamedMp]])
+  })
+
+  it('with the ledger row lost, never adopts a folder by the name of the unit alone', async () => {
+    const nc = fakeNc([{ id: 76, mountPoint: MP, groups: [] }])
+    const other = { ...unit, name: 'Präsidium (anders)' }
+    const r = await subsystem(nc).ensureResource(other, ctx, null)
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.folders).toEqual([mp('k1', other)])
+  })
+
+  it("never renames or finishes a folder that carries another customer's key", async () => {
+    const foreign = 'Vorstand (f6ddcbee9b-0a1b2c3d)'
+    const nc = fakeNc([{ id: 41, mountPoint: foreign, groups: [] }])
+    const r = await subsystem(nc).ensureResource(renamed, ctx, '41:ou-k1-abc')
+    expect(nc.renames).toHaveLength(0)
+    expect(nc.grants).not.toContainEqual([41, 'ou-k1-abc'])
+    expect(r.externalId).toBe('77:ou-k1-abc') // made its own
+  })
+
+  it('renames a folder made by the first namespace release (" (<key>)") to today\'s form, found by id', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(nc).ensureResource(unit, ctx, '77:ou-k1-abc')
+    expect(nc.renames).toEqual([[77, MP]])
+  })
+
+  it('leaves a folder from before the namespace (plain mount point) alone while the unit keeps its name: the operator script moves it', async () => {
+    const nc = fakeNc([{ id: 12, mountPoint: 'Vorstand', groups: ['ou-abc'], groupPermissions: { 'ou-abc': 31 } }])
+    await subsystem(nc).ensureResource(unit, ctx, '12:ou-abc')
+    expect(nc.renames).toHaveLength(0)
+  })
+
+  it('renames a plain-named folder once its unit has another name, keeping the recorded group', async () => {
+    const nc = fakeNc([{ id: 12, mountPoint: 'Vorstand', groups: ['ou-abc'], groupPermissions: { 'ou-abc': 31 } }])
+    const r = await subsystem(nc).ensureResource(renamed, ctx, '12:ou-abc')
+    expect(r.externalId).toBe('12:ou-abc')
+    expect(nc.renames).toEqual([[12, renamedMp]])
+    expect(nc.groups.size).toBe(0)
   })
 })
