@@ -95,7 +95,7 @@ import {
   _resetRuntimeRegistryForTests,
 } from '$lib/server/modules/runtime-registry'
 import { searchProtocols } from '$lib/server/governance/protocols-db'
-import { getOrgUnitIdsForUser } from '$lib/server/governance/org-units-db'
+import { getOrgUnitIdsForUser, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { searchForPalette } from '$lib/server/search/palette-search'
 
 type FakeUser = { id: string; username: string; email: string; firstName: string; lastName: string; enabled: boolean }
@@ -177,7 +177,7 @@ function event(q: string | null, caller: Caller | null = STRANGER, tenant: 'a' |
 }
 
 interface Hit { id: string; label: string; hint: string | null; href: string }
-interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[] }
+interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[]; degraded?: string[] }
 
 async function search(q: string, caller: Caller | null = STRANGER, tenant: 'a' | 'b' | null = 'a'): Promise<Found> {
   const res = await GET(event(q, caller, tenant))
@@ -497,5 +497,54 @@ describe('a failed membership lookup', () => {
       vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
       quiet.mockRestore()
     }
+  })
+})
+
+describe('a kind that could not answer is reported, not passed off as no hits', () => {
+  // The palette tells "no matches" from "search unavailable" by this list: a kind that threw answers empty
+  // AND is named in `degraded`, so an unanswered search is never read as an answer without hits.
+  it('names every kind that failed when the tenant backends are unavailable', async () => {
+    const realUnits = vi.mocked(listOrgUnits).getMockImplementation()!
+    const realProtocols = vi.mocked(searchProtocols).getMockImplementation()!
+    const realMembership = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    vi.mocked(listOrgUnits).mockRejectedValue(new Error('db down'))
+    vi.mocked(searchProtocols).mockRejectedValue(new Error('db down'))
+    vi.mocked(getOrgUnitIdsForUser).mockRejectedValue(new Error('db down'))
+    registerDataProvider('calendar:search-events', async () => {
+      throw new Error('db down')
+    })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const found = await search('mira')
+      expect(found.minutes).toEqual([])
+      expect(found.units).toEqual([])
+      expect(found.people).toEqual([])
+      expect(found.events).toEqual([])
+      expect([...(found.degraded ?? [])].sort()).toEqual(['events', 'minutes', 'people', 'units'])
+    } finally {
+      vi.mocked(listOrgUnits).mockImplementation(realUnits)
+      vi.mocked(searchProtocols).mockImplementation(realProtocols)
+      vi.mocked(getOrgUnitIdsForUser).mockImplementation(realMembership)
+      quiet.mockRestore()
+    }
+  })
+
+  it('names only the kind that failed; the others keep their hits', async () => {
+    registerDataProvider('calendar:search-events', async () => {
+      throw new Error('provider down')
+    })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const found = await search('haushaltsplan')
+      expect(ids(found.minutes)).toEqual(['p1'])
+      expect(found.degraded).toEqual(['events'])
+    } finally {
+      quiet.mockRestore()
+    }
+  })
+
+  it('a healthy answer, with or without hits, carries no degraded list', async () => {
+    expect('degraded' in (await search('haushaltsplan'))).toBe(false)
+    expect('degraded' in (await search('zzzkeintreffer'))).toBe(false)
   })
 })

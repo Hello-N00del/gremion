@@ -14,7 +14,8 @@ import {
 } from '$lib/server/search/palette-search'
 
 // GET /api/search?q=<text>  -> { success: true, data: { minutes, events, units, people } }
-// Each kind is a list of { id, label, hint, href }, at most five per kind.
+// Each kind is a list of { id, label, hint, href }, at most five per kind. A kind that could not answer is
+// an empty list AND named in data.degraded (present only then), so an unanswered kind is told from no hits.
 //
 // The command palette (Ctrl+K) searches minutes (title, body, date), calendar events (title, date), units
 // (name) and people (name) with this one endpoint. What a person finds is what the page each result links

@@ -46,11 +46,17 @@ export interface SearchHit {
   href: string
 }
 
+export type SearchKind = 'minutes' | 'events' | 'units' | 'people'
+
 export interface SearchResults {
   minutes: SearchHit[]
   events: SearchHit[]
   units: SearchHit[]
   people: SearchHit[]
+  /** The kinds that could not answer (their list above is empty because they failed, not because nothing
+   *  matched). Present only when at least one kind failed, so the palette can say "search unavailable"
+   *  instead of "no matches". */
+  degraded?: SearchKind[]
 }
 
 export function emptyResults(): SearchResults {
@@ -80,12 +86,13 @@ function berlinDay(at: Date): string {
   return `${get('year')}-${get('month')}-${get('day')}`
 }
 
-/** One failing kind answers empty and is logged by its class only: a search term (or an address typed
- *  into it) can be echoed by the error text, so neither it nor the message is logged. */
-async function degrade<T>(kind: string, run: () => Promise<T[]>): Promise<T[]> {
+/** One failing kind answers empty, is named in `failed` and is logged by its class only: a search term (or
+ *  an address typed into it) can be echoed by the error text, so neither it nor the message is logged. */
+async function degrade<T>(kind: SearchKind, failed: SearchKind[], run: () => Promise<T[]>): Promise<T[]> {
   try {
     return await run()
   } catch (err) {
+    failed.push(kind)
     console.error(`[search] ${kind} degraded to empty:`, err instanceof Error ? err.name : 'error')
     return []
   }
@@ -173,11 +180,12 @@ export async function searchForPalette(input: PaletteSearchInput): Promise<Searc
   const calendar = calendarOn && pageAccess['calendar'] !== undefined && canAccess(roles, 'calendar', pageAccess)
   const isAdmin = hasRole(roles, Role.CouncilAdmin) || hasRole(roles, Role.ITAdmin)
 
+  const failed: SearchKind[] = []
   const [minutes, units, people, events] = await Promise.all([
-    members ? degrade('minutes', () => findMinutes(query, viewer)) : [],
-    members ? degrade('units', () => findUnits(query, viewer)) : [],
-    members ? degrade('people', () => findPeople(query, viewer, kc, isAdmin)) : [],
-    calendar ? degrade('events', () => findEvents(query)) : [],
+    members ? degrade('minutes', failed, () => findMinutes(query, viewer)) : [],
+    members ? degrade('units', failed, () => findUnits(query, viewer)) : [],
+    members ? degrade('people', failed, () => findPeople(query, viewer, kc, isAdmin)) : [],
+    calendar ? degrade('events', failed, () => findEvents(query)) : [],
   ])
-  return { minutes, events, units, people }
+  return failed.length > 0 ? { minutes, events, units, people, degraded: failed } : { minutes, events, units, people }
 }

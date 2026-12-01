@@ -59,7 +59,7 @@
 
   // The server search starts at two characters (the endpoint answers empty below that) and waits for a
   // pause in the typing. Each new query cancels the one before, so a slow older answer can never replace a
-  // newer one. A failed search leaves the page matches alone and says so instead of reporting no matches.
+  // newer one. A failed (or wholly degraded) search leaves the page matches alone and says so instead of reporting no matches.
   const SEARCH_MIN_LENGTH = 2
   // The most the endpoint takes; the input stops here so the request cannot be refused for its length.
   const SEARCH_MAX_LENGTH = 100
@@ -110,6 +110,10 @@
             units: readHits(data.units),
             people: readHits(data.people)
           }
+          // A kind the server could not ask answers empty and is named in `degraded`: with no hit from any
+          // other kind, that is an unanswered search, not an answer without hits.
+          const noHits = GROUPS.every((g) => next[g.group].length === 0)
+          failed = noHits && Array.isArray(data.degraded) && data.degraded.length > 0
         } else {
           failed = true
           console.warn(`[palette] search answered ${res.status}`)

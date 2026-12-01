@@ -224,6 +224,22 @@ describe('CommandPalette search results', () => {
     warn.mockRestore()
   })
 
+  test('an answer that names a degraded kind and carries no hits says the search is unavailable, never "no matches"', async () => {
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    fetchMock.mockImplementation(() => answer({ ...none, degraded: ['minutes', 'units'] }))
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'haushalt')
+    expect(queryByText(/Keine Treffer/)).toBeNull()
+    expect(getByText('Suche nicht verfügbar')).toBeTruthy()
+  })
+
+  test('a degraded kind next to hits from another kind keeps the hits and shows no "unavailable" note', async () => {
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    fetchMock.mockImplementation(() => answer({ ...none, people: [PERSON], degraded: ['events'] }))
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'haushalt')
+    expect(getByText(PERSON.label)).toBeTruthy()
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+  })
+
   test('a genuine empty answer still says "no matches", and a new query clears the unavailable note', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('boom', { status: 500 })))
