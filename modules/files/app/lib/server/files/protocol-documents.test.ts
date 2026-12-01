@@ -132,6 +132,18 @@ describe('protocolDocumentPort.publishFile', () => {
       `${DAV_ROOT}/published/${PROTOCOL_ID}`,
     ])
   })
+
+  it('does not hide a published folder that could not be created: nothing is moved', async () => {
+    mockMkcol.mockRejectedValue(Object.assign(new Error('conflict'), { status: 409 }))
+    await expect(protocolDocumentPort.publishFile(PROTOCOL_ID, DRAFT_PATH)).rejects.toMatchObject({ status: 409 })
+    expect(mockMove).not.toHaveBeenCalled()
+  })
+
+  it('continues when the published folders already exist (405)', async () => {
+    mockMkcol.mockRejectedValue(Object.assign(new Error('exists'), { status: 405 }))
+    await expect(protocolDocumentPort.publishFile(PROTOCOL_ID, DRAFT_PATH)).resolves.toBe(`/protocols/published/${PROTOCOL_ID}`)
+    expect(mockMove).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('protocolDocumentPort.restoreDraftFile (R33b no-orphan compensation)', () => {

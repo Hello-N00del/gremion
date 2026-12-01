@@ -799,7 +799,8 @@ sec_cross_host() {
     # the control route is any route of a section whose route takes a Bearer on this release
     if ! no_bearer calendar; then cand+=("/api/calendar/events?from=${FROM}&to=${TO}"); fi
     if ! no_bearer polls; then cand+=("/api/polls"); fi
-    if ! no_bearer files; then cand+=("/api/files/${UNIT}"); fi
+    # the files route is per customer: each asks its own mount point (MP, set by the files section), never the plain name
+    if ! no_bearer files; then cand+=("/api/files/@MP@"); fi
     if ! no_bearer chat; then cand+=("/api/auth/matrix-token"); fi
     if (( ${#cand[@]} == 0 )); then s_ne "no route that takes a Bearer is left to use as the control"; sec_end; return 0; fi
     for x in 0 1; do
@@ -807,6 +808,7 @@ sec_cross_host() {
         own_path=""
         off=0
         for p in "${cand[@]}"; do
+            p="${p//@MP@/$(enc_seg "${MP[$x]:-$UNIT}")}"
             api_get "$x" "$p"
             if [[ "$R_CODE" == 200 ]]; then own_path="$p"; break; fi
             if [[ "$R_CODE" == 403 && "$R_BODY" == *"Module disabled"* ]]; then off=$((off + 1)); fi

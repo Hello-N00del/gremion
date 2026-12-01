@@ -34,6 +34,8 @@ const DATA = {
   resolutions: [],
   actionItems: [],
   pendingApprovals: [],
+  // the two-person publish record (#165): nothing submitted or approved yet on a draft
+  approval: { canApprove: false, refusal: null, otherEligibleCount: null, submitted: null, approved: null },
   wopiToken: null,
   quorum: { eligibleVotingCount: 2, presentVotingCount: 1, quorate: false },
 }

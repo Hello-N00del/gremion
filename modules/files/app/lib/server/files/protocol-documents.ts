@@ -85,9 +85,9 @@ async function publishFile(protocolId: string, draftPath: string): Promise<strin
   const user = sysUser()
   const publishedDir = `${PUBLISHED_BASE}/${protocolId}`
   const publishedOdt = `${publishedDir}/protocol.odt`
-  try { await nc.mkcol(davPath(PROTOCOLS_ROOT), user) } catch (_e: unknown) { /* may already exist */ }
-  try { await nc.mkcol(davPath(PUBLISHED_BASE), user) } catch (_e: unknown) { /* may already exist */ }
-  try { await nc.mkcol(davPath(publishedDir), user) } catch (_e: unknown) { /* may already exist */ }
+  await mkcolIfMissing(nc, PROTOCOLS_ROOT, user)
+  await mkcolIfMissing(nc, PUBLISHED_BASE, user)
+  await mkcolIfMissing(nc, publishedDir, user)
   await nc.move(davPath(draftPath), davPath(publishedOdt), user)
   return publishedDir
 }

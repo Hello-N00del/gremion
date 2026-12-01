@@ -24,13 +24,13 @@ let protocol: Record<string, unknown>
 
 function run(userId: string, roles: string[]) {
   const fetch = vi.fn(async (url: string) => {
-    if (url.startsWith('/api/protocols/p1')) {
+    if (url.startsWith('/api/protocols/22222222-2222-4222-8222-222222222222')) {
       return new Response(JSON.stringify({ protocol, attendance: [], resolutions: [], actionItems: [] }))
     }
     return new Response(JSON.stringify({ protocols: [] }))
   })
   return load({
-    params: { id: 'c1', protocolId: 'p1' },
+    params: { id: '11111111-1111-4111-8111-111111111111', protocolId: '22222222-2222-4222-8222-222222222222' },
     fetch,
     locals: { user: { id: userId, roles }, tenant: {} },
     parent: async () => ({}),
@@ -48,7 +48,7 @@ function run(userId: string, roles: string[]) {
 beforeEach(() => {
   Object.values(h).forEach((m) => m.mockReset())
   protocol = {
-    id: 'p1', committee_id: 'c1', status: 'submitted', created_by: 'author',
+    id: '22222222-2222-4222-8222-222222222222', committee_id: '11111111-1111-4111-8111-111111111111', status: 'submitted', created_by: 'author',
     submitted_by: 'submitter', submitted_at: '2026-06-22T08:30:00.000Z', approved_by: null, approved_at: null,
   }
   h.listOrgUnitMembers.mockResolvedValue([member('submitter'), member('v2'), member('guest', false)])
@@ -103,7 +103,7 @@ describe('protocol page load: approval', () => {
   })
 
   it('has no record for a protocol from before the two people were recorded', async () => {
-    protocol = { id: 'p1', committee_id: 'c1', status: 'published', created_by: 'author' }
+    protocol = { id: '22222222-2222-4222-8222-222222222222', committee_id: '11111111-1111-4111-8111-111111111111', status: 'published', created_by: 'author' }
     const { approval } = await run('admin2', ['council-admin'])
     expect(approval.submitted).toBeNull()
     expect(approval.approved).toBeNull()

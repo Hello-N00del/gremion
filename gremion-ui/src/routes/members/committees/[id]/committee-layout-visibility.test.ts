@@ -129,7 +129,8 @@ describe('/members/committees/[id] layout follows D-3', () => {
 
   it('a Guest is still sent to login, an unknown unit is still 404', async () => {
     expect(await layoutStatus(GUEST, 'c0a1b2c3-0000-4000-8000-0000000000a1')).toBe(303)
-    expect(await layoutStatus(ADMIN, 'u-missing')).toBe(404)
+    // a well-formed id that names no unit, so the unknown-unit branch is reached (not the malformed-id guard)
+    expect(await layoutStatus(ADMIN, 'c0a1b2c3-0000-4000-8000-00000000ffff')).toBe(404)
   })
 
   it('the CouncilAdmin needs no membership query', async () => {

@@ -611,6 +611,16 @@ all_sections_pass() {
     section_is cross-host FAIL
 }
 
+@test "cross-host: with the files route as the only control, a namespaced folder is asked by its own mount point and PASSes" {
+    sw_on namespaced
+    GREMION_ISOLATION_NO_BEARER='calendar,polls,chat'
+    export GREMION_ISOLATION_NO_BEARER
+    probe "$A" "$B"
+    section_is cross-host PASS
+    # the control path carries the caller's own percent-encoded mount point (a space and a key)
+    assert_recorded curl "https://beta.example.org/api/files/isoprobe%20"
+}
+
 # ---------------------------------------------------------------- exit codes
 
 @test "exit codes: NOT-READY with no FAIL exits 3, a FAIL beside it exits 1" {
