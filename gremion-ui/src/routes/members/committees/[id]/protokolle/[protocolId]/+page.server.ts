@@ -2,11 +2,15 @@ import { error } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
 import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { requireCommitteeId, requireProtocolId } from '$lib/server/governance/route-ids'
-import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
+import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin'
 import { hasRole, Role } from '$lib/auth'
 import { evaluateApprover, countOtherEligible } from '$lib/governance/protocol-approval'
 
 type AttendanceStatus = 'present' | 'absent' | 'excused'
+
+/** What a member sees for a person whose name cannot be read: never the raw Keycloak id. */
+const UNKNOWN_NAME = 'Unbekannt'
+type NameLookup = 'roster' | 'submitter' | 'approver'
 
 interface RosterAttendance {
   user_id: string
@@ -50,25 +54,34 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
   )
 
   // Names are resolved live from Keycloak — never cached in the DB (GDPR §7).
-  // Mirrors the committee detail page's resolver; a lookup miss degrades to the
-  // raw id rather than throwing.
+  // One resolver serves the roster and the submitter / approver record: a name, or
+  // 'Unbekannt' when it cannot be read (never the raw id). A failed lookup is logged
+  // once per person with its kind and status, never a message body or a token.
+  const kc = getKeycloakAdminClient(locals.tenant)
   const nameMap: Record<string, string> = {}
-  await Promise.allSettled(
-    members.map(async (m) => {
-      try {
-        const kc = await getKeycloakAdminClient(locals.tenant).getUser(m.user_keycloak_id)
-        nameMap[m.user_keycloak_id] =
-          [kc.firstName, kc.lastName].filter(Boolean).join(' ') || kc.username
-      } catch {
-        nameMap[m.user_keycloak_id] = m.user_keycloak_id
-      }
-    }),
-  )
+  const unresolved = new Set<string>()
+  const resolveName = async (id: string, lookup: NameLookup): Promise<string> => {
+    if (nameMap[id]) return nameMap[id]
+    if (unresolved.has(id)) return UNKNOWN_NAME
+    try {
+      const u = await kc.getUser(id)
+      const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username
+      if (!name) throw new Error('empty name')
+      nameMap[id] = name
+      return name
+    } catch (e) {
+      unresolved.add(id)
+      const kind = e instanceof KcAdminError ? `status ${e.status}` : e instanceof Error ? e.name : 'unknown'
+      console.warn(`[protocol-page] name lookup failed (${lookup}) for user ${id}: ${kind}`)
+      return UNKNOWN_NAME
+    }
+  }
+  await Promise.allSettled(members.map((m) => resolveName(m.user_keycloak_id, 'roster')))
 
   const toEntry = (m: (typeof members)[number]): RosterAttendance => ({
     user_id: m.user_keycloak_id,
     status: recorded.get(m.user_keycloak_id) ?? 'absent',
-    displayName: nameMap[m.user_keycloak_id] ?? m.user_keycloak_id,
+    displayName: nameMap[m.user_keycloak_id] ?? UNKNOWN_NAME,
   })
 
   const votingAttendance = members.filter((m) => m.voting).map(toEntry)
@@ -88,17 +101,8 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
   // Two-person publish: who submitted and who approved (names live from Keycloak, never
   // stored), whether THIS viewer may approve, and whether anybody else could. The publish
   // route decides with the same function; the page only reflects the answer.
-  const kc = getKeycloakAdminClient(locals.tenant)
-  const nameOf = async (id: string | null | undefined): Promise<string | null> => {
-    if (!id) return null
-    if (nameMap[id]) return nameMap[id]
-    try {
-      const u = await kc.getUser(id)
-      return [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username
-    } catch {
-      return 'Unbekannt'
-    }
-  }
+  const nameOf = (id: string | null | undefined, lookup: NameLookup): Promise<string | null> =>
+    id ? resolveName(id, lookup) : Promise.resolve(null)
   const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
   const votingMemberIds = members.filter((m) => m.voting).map((m) => m.user_keycloak_id)
   const verdict = evaluateApprover(protocol, {
@@ -129,10 +133,10 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
     refusal: verdict.ok ? null : verdict.reason,
     otherEligibleCount,
     submitted: protocol.submitted_by
-      ? { name: await nameOf(protocol.submitted_by), at: protocol.submitted_at as string | null }
+      ? { name: await nameOf(protocol.submitted_by, 'submitter'), at: protocol.submitted_at as string | null }
       : null,
     approved: protocol.approved_by
-      ? { name: await nameOf(protocol.approved_by), at: protocol.approved_at as string | null }
+      ? { name: await nameOf(protocol.approved_by, 'approver'), at: protocol.approved_at as string | null }
       : null,
   }
 

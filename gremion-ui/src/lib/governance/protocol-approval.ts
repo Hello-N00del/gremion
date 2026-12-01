@@ -59,10 +59,12 @@ export function evaluateApprover(subject: ApprovalSubject, actor: ApprovalActor)
 }
 
 /**
- * How many people other than the submitter and the creator could approve:
- * customer admins plus voting members of the body, each counted once. A body
- * where this is 0 cannot publish; the page says so instead of showing a button
- * nobody can press.
+ * How many people other than the submitter and the creator could approve,
+ * among the ids passed in: customer admins plus voting members of the body, each
+ * counted once. The caller passes the holders of the admin role as Keycloak lists
+ * them, that is the directly assigned ones; a role held through a group or a
+ * composite role is not in that list, so the count is a lower bound and the page
+ * words its 0 accordingly.
  */
 export function countOtherEligible(
   subject: ApprovalSubject,

@@ -1,7 +1,7 @@
 // The load of the protocol page and the two-person publish: it hands the page whether THIS
 // viewer may approve (the same function the publish route uses), whether anybody else could,
 // and the names of who submitted and who approved, read live from Keycloak.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 
 const h = vi.hoisted(() => ({
   listOrgUnitMembers: vi.fn(),
@@ -122,7 +122,7 @@ describe('protocol page load: approval', () => {
 })
 
 describe('protocol page load: names that cannot be resolved', () => {
-  let warn: ReturnType<typeof vi.spyOn>
+  let warn: MockInstance<typeof console.warn>
   beforeEach(() => {
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
