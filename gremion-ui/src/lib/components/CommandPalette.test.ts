@@ -202,6 +202,47 @@ describe('CommandPalette search results', () => {
     expect(queryByText(/boom/)).toBeNull()
   })
 
+  test('a failed search with no page match says the search is unavailable, never "no matches"', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (const failing of [
+      () => Promise.resolve(new Response('boom', { status: 500 })),
+      () => Promise.resolve(new Response('{}', { status: 401 })),
+      () => Promise.reject(new TypeError('network down'))
+    ]) {
+      fetchMock.mockReset()
+      fetchMock.mockImplementation(failing)
+      const { getByLabelText, getByText, queryByText, container, unmount } = render(CommandPalette, { props: { open: true, nav } })
+      await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'haushalt')
+      expect(queryByText(/Keine Treffer/)).toBeNull()
+      expect(getByText('Suche nicht verfügbar')).toBeTruthy()
+      expect(container.textContent).not.toMatch(/boom|network down/)
+      unmount()
+    }
+    // The failure is logged, without the typed text.
+    expect(warn).toHaveBeenCalled()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('haushalt')
+    warn.mockRestore()
+  })
+
+  test('a genuine empty answer still says "no matches", and a new query clears the unavailable note', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('boom', { status: 500 })))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    const input = getByLabelText('Suche … Protokoll, Termin, Person')
+    await type(input, 'haushalt')
+    expect(getByText('Suche nicht verfügbar')).toBeTruthy()
+    fetchMock.mockImplementation(() => answer(none))
+    await type(input, 'haushalts')
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+    expect(getByText(/Keine Treffer/)).toBeTruthy()
+  })
+
+  test('the input cannot take more than the endpoint accepts (100 characters)', () => {
+    const { getByLabelText } = render(CommandPalette, { props: { open: true, nav } })
+    const input = getByLabelText('Suche … Protokoll, Termin, Person') as HTMLInputElement
+    expect(input.maxLength).toBe(100)
+  })
+
   test('a slower answer to an older query never replaces the newer one', async () => {
     let releaseOld!: (r: Response) => void
     fetchMock

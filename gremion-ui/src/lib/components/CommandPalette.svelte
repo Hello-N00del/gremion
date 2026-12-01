@@ -52,13 +52,17 @@
   let activeIndex = $state(0)
   let remote = $state<Record<ResultGroup, SearchHit[]>>(emptyRemote())
   let searching = $state(false)
+  // The last server search could not be answered (not the same as an answer without hits).
+  let searchFailed = $state(false)
   let inputEl = $state<HTMLInputElement | null>(null)
   const listboxId = 'command-palette-listbox'
 
   // The server search starts at two characters (the endpoint answers empty below that) and waits for a
   // pause in the typing. Each new query cancels the one before, so a slow older answer can never replace a
-  // newer one. A failed search leaves the page matches alone.
+  // newer one. A failed search leaves the page matches alone and says so instead of reporting no matches.
   const SEARCH_MIN_LENGTH = 2
+  // The most the endpoint takes; the input stops here so the request cannot be refused for its length.
+  const SEARCH_MAX_LENGTH = 100
   const SEARCH_DEBOUNCE_MS = 200
   const GROUPS: { group: ResultGroup; icon: string; titleKey: string }[] = [
     { group: 'minutes', icon: 'file', titleKey: 'palette.section.minutes' },
@@ -84,12 +88,15 @@
     if (!open || q.length < SEARCH_MIN_LENGTH) {
       remote = emptyRemote()
       searching = false
+      searchFailed = false
       return
     }
     const ctrl = new AbortController()
     searching = true
+    searchFailed = false
     const timer = setTimeout(async () => {
       let next = emptyRemote()
+      let failed = false
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
           signal: ctrl.signal,
@@ -103,12 +110,20 @@
             units: readHits(data.units),
             people: readHits(data.people)
           }
+        } else {
+          failed = true
+          console.warn(`[palette] search answered ${res.status}`)
         }
-      } catch {
-        // Aborted or unreachable: the page matches stay as they are.
+      } catch (err) {
+        // Aborted: a newer query took over. Anything else: unreachable or unreadable; the page matches stay.
+        if (!ctrl.signal.aborted) {
+          failed = true
+          console.warn('[palette] search failed', err instanceof Error ? err.name : 'unknown')
+        }
       }
       if (ctrl.signal.aborted) return
       remote = next
+      searchFailed = failed
       searching = false
     }, SEARCH_DEBOUNCE_MS)
     return () => {
@@ -264,13 +279,16 @@
           aria-controls={listboxId}
           aria-activedescendant={flatResults.length > 0 ? `cp-opt-${activeIndex}` : undefined}
           autocomplete="off"
+          maxlength={SEARCH_MAX_LENGTH}
           spellcheck="false"
         />
         <kbd class="cp-esc">ESC</kbd>
       </div>
 
       <div class="cp-results" id={listboxId} role="listbox" aria-label={$t('palette.results')}>
-        {#if flatResults.length === 0 && !searching}
+        {#if searchFailed}
+          <div class="cp-empty" role="status">{$t('palette.searchFailed')}</div>
+        {:else if flatResults.length === 0 && !searching}
           <div class="cp-empty">{$t('palette.noMatches.before')}{query}{$t('palette.noMatches.after')}</div>
         {/if}
 

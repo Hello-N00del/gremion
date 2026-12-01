@@ -124,6 +124,7 @@
   "palette.results": "Ergebnisse",
   "palette.noMatches.before": "Keine Treffer für „",
   "palette.noMatches.after": "“",
+  "palette.searchFailed": "Suche nicht verfügbar",
   "palette.section.pages": "Seiten",
   "palette.section.actions": "Aktionen",
   "palette.section.minutes": "Protokolle",

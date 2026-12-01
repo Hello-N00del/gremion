@@ -124,6 +124,7 @@
   "palette.results": "Results",
   "palette.noMatches.before": "No matches for “",
   "palette.noMatches.after": "”",
+  "palette.searchFailed": "Search unavailable",
   "palette.section.pages": "Pages",
   "palette.section.actions": "Actions",
   "palette.section.minutes": "Minutes",
