@@ -6,6 +6,7 @@
   import { Dialog, DialogHeader, DialogTitle } from '$lib/components/ui/dialog'
   import { DateTimeFieldDe } from '$lib/components/ui/date-field'
   import { buildRevokeRequest } from '$lib/governance/recall-action'
+  import { unitKindLabel } from '$lib/governance/unit-kind-label'
 
   let { data }: { data: PageData } = $props()
 
@@ -144,6 +145,11 @@
   let removeError = $state('')
   let deleting = $state(false)
   let removingId = $state<string | null>(null)
+  // The person whose removal waits for its confirmation, and the unit delete's dialog.
+  let removeTarget = $state<{ id: string; name: string } | null>(null)
+  let deleteDialogOpen = $state(false)
+  // What this unit is called in running text: its own label, else its kind ("Gruppe", "Referat", ...).
+  const kindLabel = $derived(unitKindLabel(data.committee))
 
   async function removeMember(memberId: string) {
     if (removingId) return
@@ -276,7 +282,7 @@
   }
 
   async function deleteCommittee() {
-    if (!confirm(`Gremium „${data.committee.name}" wirklich löschen? Dies entfernt auch, soweit vorhanden, die zugehörige Keycloak-Gruppe, den Nextcloud-Ordner und den Matrix-Raum.`)) return
+    deleteDialogOpen = false
     deleteError = ''
     deleting = true
     try {
@@ -363,12 +369,12 @@
       <div class="flex shrink-0 items-center gap-2">
         <button
           type="button"
-          onclick={deleteCommittee}
+          onclick={() => (deleteDialogOpen = true)}
           disabled={deleting}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
           title="Löscht dieses Gremium (nur möglich, wenn nichts mehr daran hängt: Mitglieder, Untergruppen, Wahlen, Protokolle, Beschlüsse, Fraktionen, laufende Ämter, Boards, Termine, Finanzdaten)"
         >
-          {deleting ? 'Löscht…' : 'Gremium löschen'}
+          {deleting ? 'Löscht…' : `${kindLabel} löschen`}
         </button>
       </div>
     {/if}
@@ -549,7 +555,8 @@
                     class="text-xs text-rust hover:underline disabled:opacity-50"
                     disabled={removingId === row.memberId}
                     lang={$lang}
-                    onclick={() => removeMember(row.memberId!)}
+                    aria-label={`${$t('members.action.remove')}: ${row.displayName ?? ''}`}
+                    onclick={() => (removeTarget = { id: row.memberId!, name: row.displayName ?? '' })}
                   >{removingId === row.memberId ? '…' : $t('members.action.remove')}</button>
                 {/if}
               </td>
@@ -608,6 +615,66 @@
       {/each}
     </div>
   {/if}
+
+  <!-- ── Remove-member confirmation ───────────────────────────────────────── -->
+  <Dialog open={removeTarget !== null} onClose={() => (removeTarget = null)}>
+    <DialogHeader>
+      <DialogTitle class="text-rust">Mitglied entfernen?</DialogTitle>
+    </DialogHeader>
+    {#if removeTarget}
+      <p class="mt-2 text-sm text-ink-muted">
+        <strong>{removeTarget.name}</strong> wird aus „{data.committee.name}" entfernt und verliert damit den Chatraum
+        und den Ordner dieser Einheit.
+      </p>
+      <div class="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          onclick={() => (removeTarget = null)}
+          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+        >
+          Abbrechen
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            const id = removeTarget?.id
+            removeTarget = null
+            if (id) void removeMember(id)
+          }}
+          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
+        >
+          Entfernen
+        </button>
+      </div>
+    {/if}
+  </Dialog>
+
+  <!-- ── Delete-unit confirmation ─────────────────────────────────────────── -->
+  <Dialog open={deleteDialogOpen} onClose={() => (deleteDialogOpen = false)}>
+    <DialogHeader>
+      <DialogTitle class="text-rust">{kindLabel} löschen?</DialogTitle>
+    </DialogHeader>
+    <p class="mt-2 text-sm text-ink-muted">
+      {kindLabel} „{data.committee.name}" wird gelöscht. Die Gruppe der Mitglieder, der gemeinsame Ordner und der
+      Chatraum werden, soweit vorhanden, mit entfernt. Das lässt sich nicht rückgängig machen.
+    </p>
+    <div class="mt-4 flex justify-end gap-2">
+      <button
+        type="button"
+        onclick={() => (deleteDialogOpen = false)}
+        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+      >
+        Abbrechen
+      </button>
+      <button
+        type="button"
+        onclick={deleteCommittee}
+        class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
+      >
+        Endgültig löschen
+      </button>
+    </div>
+  </Dialog>
 
   <!-- ── Recall confirmation dialog (required reason) ─────────────────────── -->
   <Dialog open={recallTarget !== null} onClose={() => { if (!recalling) recallTarget = null }}>
