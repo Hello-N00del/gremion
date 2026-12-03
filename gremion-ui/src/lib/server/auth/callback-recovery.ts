@@ -12,7 +12,7 @@ import { sameOriginPath } from '$lib/safe-redirect'
  *  - authCallbackLogger: the Auth.js logger of one request. It is the only place that still
  *    sees the real error kind (the redirect only says "Configuration"). It logs the kind once
  *    (never a token, code or cookie value; for the two kinds that wrap an arbitrary failure
- *    the library's message and stack follow, as before) and marks the request when the kind
+ *    the library's record including the wrapped root cause follows) and marks the request when the kind
  *    is one a fresh sign-in is offered for.
  *  - withCallbackRecovery: wraps the Auth.js handle and, for a marked callback, answers with
  *    a redirect to /auth/login?error=callback and the check cookies cleared.
@@ -28,7 +28,7 @@ export const RECOVERABLE_CALLBACK_ERRORS: ReadonlySet<string> = new Set([
 
 /** Of those, the kinds that wrap an arbitrary failure (a rejected code exchange, a throw from a
  *  callback of ours): the visitor still gets the restart, but the log keeps the library's own
- *  kind, message and stack, exactly as before, so a server-side fault stays visible.
+ *  record (kind, message, wrapped root cause and stack), so a server-side fault stays visible.
  *  InvalidCheck carries a fixed text and needs only its kind. */
 const WRAPS_ARBITRARY_FAILURE: ReadonlySet<string> = new Set(['OAuthCallbackError', 'CallbackRouteError'])
 
@@ -68,10 +68,29 @@ export function authCallbackLogger(event: RequestEvent): { error: (error: Error)
         console.warn(`[auth] sign-in callback failed, restarting sign-in tenant=${String(tenant?.id ?? '').slice(0, 64)} kind=${kind}`)
         if (!WRAPS_ARBITRARY_FAILURE.has(kind)) return
       }
-      // The library's own shape: kind, message and stack.
-      console.error(`[auth][error] ${kind}: ${error.message}`)
-      if (error.stack) console.error(error.stack.replace(/.*/, '').substring(1))
+      logLikeLibrary(kind, error)
     },
+  }
+}
+
+/** The library's own error log (@auth/core lib/utils/logger.js), without colour codes: kind and
+ *  message, then the wrapped root cause with its stack and details when there is one (the
+ *  message of a wrapped failure is only a pointer to the library docs), else the stack. */
+function logLikeLibrary(kind: string, error: Error): void {
+  console.error(`[auth][error] ${kind}: ${error.message}`)
+  const cause: unknown = error.cause
+  if (cause && typeof cause === 'object' && 'err' in cause && cause.err instanceof Error) {
+    const { err, ...details } = cause
+    console.error('[auth][cause]:', err.stack)
+    let text = ''
+    try {
+      text = JSON.stringify(details, null, 2)
+    } catch {
+      text = '(not serialisable)'
+    }
+    console.error('[auth][details]:', text)
+  } else if (error.stack) {
+    console.error(error.stack.replace(/.*/, '').substring(1))
   }
 }
 

@@ -157,7 +157,7 @@
   "auth.login.loggedOut.body": "Your session has ended. You can sign in again at any time.",
   "auth.login.loggedOut.again": "Sign in again",
   "auth.login.callbackFailed.title": "Sign-in interrupted",
-  "auth.login.callbackFailed.body": "The sign-in could not be completed, for example because the page was reloaded or left open too long. Please sign in again.",
+  "auth.login.callbackFailed.body": "The sign-in could not be completed. Please sign in again. If the problem persists, please contact your administration.",
   "auth.login.callbackFailed.again": "Sign in again",
   "auth.login.legal.impressum": "Legal notice",
   "auth.login.legal.datenschutz": "Privacy",

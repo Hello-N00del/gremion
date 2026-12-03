@@ -131,7 +131,8 @@ export const GET: RequestHandler = async (event) => {
           roomId, error: err instanceof Error ? err.message : String(err),
         })
       }
-      const encrypted = await readRoomEncrypted(roomId, matrixToken)
+      // Started together with the name read below; readRoomEncrypted never rejects.
+      const encryptedRead = readRoomEncrypted(roomId, matrixToken)
       try {
         const base = matrixBase()
         const res = await fetch(
@@ -145,12 +146,12 @@ export const GET: RequestHandler = async (event) => {
           unreadCount: unreadByRoom.get(roomId) ?? 0,
           lastMessageTs: 0,
           archived,
-          encrypted
+          encrypted: await encryptedRead
         }
       } catch {
         return {
           roomId, name: roomId, unreadCount: unreadByRoom.get(roomId) ?? 0, lastMessageTs: 0,
-          archived, encrypted
+          archived, encrypted: await encryptedRead
         }
       }
     })

@@ -25,6 +25,13 @@ describe('/auth/login?error=callback', () => {
     expect(getByRole('button').textContent).toContain('Erneut anmelden')
   })
 
+  test('the notice does not put the blame on the visitor and says what to do when it repeats', () => {
+    mockPage.url = new URL('http://localhost/auth/login?error=callback')
+    const { container } = render(Page)
+    expect(container.textContent).not.toContain('zu lange offen')
+    expect(container.textContent).toContain('Besteht das Problem weiter')
+  })
+
   test('the button restarts the sign-in at the wanted same-origin page', () => {
     mockPage.url = new URL('http://localhost/auth/login?error=callback&callbackUrl=%2Ffinance')
     const { getByRole } = render(Page)

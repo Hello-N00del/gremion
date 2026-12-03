@@ -6,6 +6,7 @@
 // These tests drive the REAL Auth.js handle (SvelteKitAuth wired in ../../../auth) through the
 // recovery wrapper; only the tenant row and the env are stubbed.
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
+import { format } from 'node:util'
 import type { Handle, RequestEvent } from '@sveltejs/kit'
 import { AccessDenied, InvalidCheck } from '@auth/core/errors'
 
@@ -40,8 +41,11 @@ const locationOf = (res: Response) => new URL(res.headers.get('location') ?? '',
 const errorRedirect: Handle = async () =>
   new Response(null, { status: 302, headers: { location: '/auth/error?error=Configuration' } })
 
-let warn: ReturnType<typeof vi.spyOn>
-let error: ReturnType<typeof vi.spyOn>
+type Spy = { mock: { calls: unknown[][] } }
+let warn: Spy
+let error: Spy
+/** Every line the given console spies received, formatted as the console would. */
+const logged = (...spies: Spy[]): string[] => spies.flatMap((s) => s.mock.calls.map((c) => format(...c)))
 beforeEach(() => {
   envMock.AUTH_SECRET = 'test-secret'
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -69,9 +73,12 @@ describe('a failed sign-in callback restarts the sign-in', () => {
   })
 
   test('a state cookie that cannot be read (wrong key, damaged) takes the same way', async () => {
-    const res = await run(eventFor('/auth/callback/keycloak?code=abc&state=def', 'authjs.state=SECRETVALUE123'))
+    // The test origin is https, so the cookie the library reads is the __Secure- one.
+    const res = await run(eventFor('/auth/callback/keycloak?code=abc&state=def', '__Secure-authjs.state=SECRETVALUE123'))
     expect(res.status).toBe(302)
     expect(locationOf(res).pathname).toBe('/auth/login')
+    const lines = logged(warn)
+    expect(lines.filter((l) => l.includes('kind=InvalidCheck'))).toHaveLength(1)
   })
 
   test('the check cookies are cleared, in the plain and the __Secure- form', async () => {
@@ -100,9 +107,11 @@ describe('a failed sign-in callback restarts the sign-in', () => {
   })
 
   test('the error kind is logged once, with no cookie or code value', async () => {
-    await run(eventFor('/auth/callback/keycloak?code=CODEVALUE&state=STATEVALUE', 'authjs.state=SECRETVALUE123'))
-    const lines = [...warn.mock.calls, ...error.mock.calls].map((c) => c.map(String).join(' '))
-    expect(lines.filter((l) => l.includes('InvalidCheck'))).toHaveLength(1)
+    await run(eventFor('/auth/callback/keycloak?code=CODEVALUE&state=STATEVALUE', '__Secure-authjs.state=SECRETVALUE123'))
+    // One line from our logger; the library's own error logging for the same failure is replaced.
+    expect(logged(warn).filter((l) => l.includes('kind=InvalidCheck'))).toHaveLength(1)
+    expect(error).not.toHaveBeenCalled()
+    const lines = logged(warn, error)
     for (const l of lines) {
       expect(l).not.toContain('SECRETVALUE123')
       expect(l).not.toContain('CODEVALUE')
@@ -111,8 +120,11 @@ describe('a failed sign-in callback restarts the sign-in', () => {
   })
 
   test('other auth paths are left alone', async () => {
-    const res = await run(eventFor('/auth/providers'))
-    expect(res.status).toBe(200)
+    // A recoverable kind raised outside the callback route must not turn into a restart.
+    const event = eventFor('/auth/signin/keycloak')
+    ;(authCallbackLogger(event) as { error?: (e: Error) => void }).error?.(new InvalidCheck('x'))
+    const res = await withCallbackRecovery(errorRedirect)({ event, resolve })
+    expect(res.headers.get('location')).toBe('/auth/error?error=Configuration')
     expect(res.headers.getSetCookie().some((c) => /Max-Age=0/i.test(c))).toBe(false)
   })
 
@@ -123,20 +135,27 @@ describe('a failed sign-in callback restarts the sign-in', () => {
     expect(res.headers.get('location')).toBe('/auth/error?error=Configuration')
   })
 
-  test.each(['OAuthCallbackError', 'CallbackRouteError'] as const)(
-    '%s restarts the sign-in AND keeps the library message and stack in the log, so a server fault stays visible',
-    async (kind) => {
-      const { OAuthCallbackError, CallbackRouteError } = await import('@auth/core/errors')
-      const failure = new Error('token endpoint answered 500')
-      const err = kind === 'OAuthCallbackError' ? new OAuthCallbackError(failure) : new CallbackRouteError(failure, { provider: 'keycloak' })
-      const event = eventFor('/auth/callback/keycloak?code=a&state=b')
-      ;(authCallbackLogger(event) as { error?: (e: Error) => void }).error?.(err)
-      expect((await withCallbackRecovery(errorRedirect)({ event, resolve })).headers.get('location')).toContain('/auth/login')
-      const lines = [...warn.mock.calls, ...error.mock.calls].map((c) => c.map(String).join(' '))
-      expect(lines.some((l) => l.includes(`kind=${kind}`))).toBe(true)
-      expect(lines.some((l) => l.includes(`[auth][error] ${kind}:`))).toBe(true)
-    },
-  )
+  // The wrapped failure is the only place the real cause of a server-side fault is recorded: the
+  // error's own message is just a pointer to the library docs. It must reach the log on the
+  // callback route (where the visitor is restarted) and on every other auth route.
+  type WrapError = new (cause: Error, details?: object) => Error
+  test.each([
+    ['OAuthCallbackError', '/auth/callback/keycloak?code=a&state=b'],
+    ['CallbackRouteError', '/auth/callback/keycloak?code=a&state=b'],
+    ['CallbackRouteError', '/auth/signin/keycloak'],
+  ] as const)('%s on %s keeps the root cause (message and stack) in the log', async (kind, path) => {
+    const errors = await import('@auth/core/errors')
+    const failure = new Error('token endpoint answered 500 ROOTCAUSE')
+    const Ctor = (kind === 'OAuthCallbackError' ? errors.OAuthCallbackError : errors.CallbackRouteError) as unknown as WrapError
+    const event = eventFor(path)
+    ;(authCallbackLogger(event) as { error?: (e: Error) => void }).error?.(new Ctor(failure, { provider: 'keycloak' }))
+    const lines = logged(warn, error)
+    expect(lines.some((l) => l.includes(`[auth][error] ${kind}:`))).toBe(true)
+    expect(lines.some((l) => l.includes('ROOTCAUSE'))).toBe(true)
+    const restarted = (await withCallbackRecovery(errorRedirect)({ event, resolve })).headers.get('location')
+    const onCallback = path.startsWith('/auth/callback/')
+    expect(restarted?.startsWith(onCallback ? '/auth/login' : '/auth/error')).toBe(true)
+  })
 
   test('the logger marks only its own request', async () => {
     const mine = eventFor('/auth/callback/keycloak?code=a&state=b')
