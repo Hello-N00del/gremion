@@ -6,3 +6,7 @@ const label = (n: number, singular: string, plural: string): string => `${n} ${n
 
 export const cardCount = (n: number): string => label(n, 'Karte', 'Karten')
 export const stackCount = (n: number): string => label(n, 'Stack', 'Stacks')
+
+// The header's second number: the cards assigned to the member. The words stay as they are for one and
+// for several ("1 dir zugewiesen", "4 dir zugewiesen"), so only the number changes.
+export const assignedToYouCount = (n: number): string => `${n} dir zugewiesen`

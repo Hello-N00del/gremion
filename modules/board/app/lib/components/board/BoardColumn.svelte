@@ -96,27 +96,40 @@
     <span class="t">{stack.name}</span>
     <span class="c">{items.length}</span>
   </div>
-  <div
-    class="deck-list"
-    use:dndzone={{ items, flipDurationMs: 120 }}
-    onconsider={(e) => (items = e.detail.items)}
-    onfinalize={onFinalize}
-  >
-    {#each items as c (c.id)}
-      <Card card={c} {done} {onopen} />
-    {/each}
+  <!-- An empty stack's drop zone fills the stack (`fill`), judged on the cards the server sent: a card
+       dragged over it adds a shadow item to `items`, and a zone that shrank under the pointer would
+       let go of it. The hint sits beside the zone, not in it: the zone's children are its items. -->
+  <div class="deck-list-wrap" class:fill={cards.length === 0}>
+    <div
+      class="deck-list"
+      use:dndzone={{ items, flipDurationMs: 120 }}
+      onconsider={(e) => (items = e.detail.items)}
+      onfinalize={onFinalize}
+    >
+      {#each items as c (c.id)}
+        <Card card={c} {done} {onopen} />
+      {/each}
+    </div>
+    {#if items.length === 0}
+      <div class="deck-empty-hint" aria-hidden="true">Karte hierher ziehen</div>
+    {/if}
   </div>
 
   {#if composing}
     <div class="deck-compose">
       <!-- svelte-ignore a11y_autofocus -->
-      <textarea bind:value={draft} placeholder="Kartentitel…" rows="2" autofocus onkeydown={onComposeKey}></textarea>
+      <textarea
+        bind:value={draft}
+        placeholder="Kartentitel…"
+        aria-label="Titel der neuen Karte in {stack.name}"
+        rows="2"
+        autofocus onkeydown={onComposeKey}></textarea>
       <div class="deck-compose-actions">
         <button class="btn btn-primary btn-sm" onclick={addCard}>Hinzufügen</button>
         <button class="btn btn-ghost btn-sm" onclick={() => { composing = false; draft = '' }}>Abbrechen</button>
       </div>
     </div>
   {:else}
-    <button class="deck-add" onclick={() => (composing = true)}><Icon name="plus" size={13} /> Karte</button>
+    <button class="deck-add" aria-label="Karte zu {stack.name} hinzufügen" onclick={() => (composing = true)}><Icon name="plus" size={13} /> Karte</button>
   {/if}
 </section>

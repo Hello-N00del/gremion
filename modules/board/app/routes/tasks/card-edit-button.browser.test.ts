@@ -46,7 +46,7 @@ function cards(stack: number) {
 
 function pageData(stackNames: string[]) {
   return {
-    boards: [{ id: 'b1', org_unit_id: 'u1', name: 'Aufgaben', archived: false }],
+    boards: [{ id: 'b1', org_unit_id: 'u1', name: 'Aufgaben', archived: false, org_unit_name: 'Vorstand' }],
     creatable: [],
     archivedCount: 0,
     members: [],
