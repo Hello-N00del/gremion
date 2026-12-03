@@ -47,6 +47,13 @@
     })
   }
 
+  // The button shows only the day number; its name is the whole date ("Dienstag, 15. Dezember 2026").
+  // The cells are local calendar days, so the name is formatted in local time too.
+  const dayNameFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' })
+  function dayName(d: Date): string {
+    return dayNameFormat.format(d)
+  }
+
   function isToday(d: Date): boolean {
     const t = new Date()
     return (
@@ -81,7 +88,11 @@
         </div>
       {/if}
       <div class="cal-cell-head">
-        <button class="cal-daynum" onclick={() => !readonly && onDayClick?.(cell)}>
+        <button
+          class="cal-daynum"
+          aria-label={dayName(cell)}
+          onclick={() => !readonly && onDayClick?.(cell)}
+        >
           {cell.getDate()}
         </button>
       </div>

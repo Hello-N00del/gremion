@@ -8,9 +8,32 @@
     readonly: boolean
     onClose?: () => void
     onDeleted?: () => void
+    /** "Bearbeiten": the page opens the form for this event (and closes these details). */
+    onEdit?: (event: CalendarViewEvent) => void
+    /** The units (committees) the page knows, to name the ones an event belongs to. */
+    committees?: Array<{ key: string; label: string }>
+    /** The tenant's word for one unit / several units. */
+    committeeLabel?: string
+    committeesLabel?: string
   }
 
-  let { event, readonly, onClose, onDeleted }: Props = $props()
+  let {
+    event,
+    readonly,
+    onClose,
+    onDeleted,
+    onEdit,
+    committees = [],
+    committeeLabel = 'Gremium',
+    committeesLabel = 'Gremien',
+  }: Props = $props()
+
+  // An id the page does not know (a unit the list lacks) is left out rather than shown as a raw id.
+  const unitNames = $derived(
+    (event?.committeeIds ?? [])
+      .map((id) => committees.find((c) => c.key === id)?.label)
+      .filter((name): name is string => !!name),
+  )
 
   const open = $derived(event !== null)
 
@@ -83,6 +106,12 @@
       {#if event.eventTypeName}
         <div><span class="font-medium">Typ:</span> {event.eventTypeName}</div>
       {/if}
+      {#if unitNames.length > 0}
+        <div>
+          <span class="font-medium">{unitNames.length === 1 ? committeeLabel : committeesLabel}:</span>
+          {unitNames.join(', ')}
+        </div>
+      {/if}
       {#if event.description}
         <div class="whitespace-pre-wrap"><span class="font-medium">Beschreibung:</span> {event.description}</div>
       {/if}
@@ -114,6 +143,7 @@
           Einladung generieren
         </a>
         {#if mayEdit}
+          <Button variant="outline" size="sm" onclick={() => event && onEdit?.(event)}>Bearbeiten</Button>
           <Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>Löschen</Button>
         {/if}
         <Button variant="outline" size="sm" onclick={onClose}>Schließen</Button>
