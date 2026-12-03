@@ -136,7 +136,7 @@ export async function createCard(
   const rows = await sql<Card[]>`
     INSERT INTO card (stack_id, title, description, assignee_keycloak_id, due_date, label, sort_order, protocol_action_item_id, created_by)
     VALUES (${data.stackId}, ${data.title}, ${data.description ?? null}, ${data.assigneeKeycloakId ?? null},
-            ${data.dueDate ?? null}, ${data.label ?? null}, ${data.order ?? 0}, ${data.protocolActionItemId ?? null}, ${data.createdBy ?? null})
+            ${data.dueDate ?? null}, ${data.label ?? null}, ${data.order ?? sql`(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM card WHERE stack_id = ${data.stackId})`}, ${data.protocolActionItemId ?? null}, ${data.createdBy ?? null})
     RETURNING *`
   return rows[0]!
 }
@@ -194,8 +194,9 @@ export async function promoteActionItem(
   const first = stacks[0]
   if (!first) throw new Error('board has no stacks')
   const rows = await sql<Card[]>`
-    INSERT INTO card (stack_id, title, assignee_keycloak_id, due_date, label, protocol_action_item_id, created_by)
-    VALUES (${first.id}, ${item.text}, ${item.assigneeKeycloakId}, ${item.dueDate}, 'Sitzung', ${item.id}, ${createdBy})
+    INSERT INTO card (stack_id, title, assignee_keycloak_id, due_date, label, sort_order, protocol_action_item_id, created_by)
+    VALUES (${first.id}, ${item.text}, ${item.assigneeKeycloakId}, ${item.dueDate}, 'Sitzung',
+            (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM card WHERE stack_id = ${first.id}), ${item.id}, ${createdBy})
     ON CONFLICT (protocol_action_item_id) WHERE protocol_action_item_id IS NOT NULL DO UPDATE SET title = EXCLUDED.title
     RETURNING *`
   return rows[0]!
