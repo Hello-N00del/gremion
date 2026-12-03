@@ -264,6 +264,19 @@ describe('unit folders', () => {
     expect(await findUnitFolder(U1)).toBeNull()
   })
 
+  describe('the first load after a rename, before the provisioning pass renamed the mount point (a pin)', () => {
+    it('lists the folder under the unit\'s NEW name at its address, and finds it below at the OLD mount point', async () => {
+      // the unit row says "Präsidium" at once (the rename commits name and mark together); Nextcloud still calls the folder "Vorstand (...)"
+      setup([[U1, 'Präsidium']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1]])
+      const folders = await inTenant(() => listUnitFolders(h.units))
+      const old = unitMountPoint(KEY, 'Vorstand', U1)
+      const row = toAddressEntry({ path: encodeURIComponent(old), name: old, is_dir: true }, byMountPoint(folders))
+      expect(row).toMatchObject({ path: U1, name: 'Präsidium' })
+      expect((await inTenant(() => resolveUrlPath(`${U1}/Protokolle`))).path).toBe(`${old}/Protokolle`)
+      expect(JSON.stringify(row)).not.toContain('Vorstand')
+    })
+  })
+
   describe('one look-up per request', () => {
     beforeEach(() => {
       h.listCalls = 0

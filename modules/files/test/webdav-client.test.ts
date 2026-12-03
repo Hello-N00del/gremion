@@ -269,7 +269,7 @@ describe('WebdavClient propfind sizes', () => {
   it('asks Nextcloud for the folder size and reports it; a folder with no reported size is null, a file keeps its length', async () => {
     const bodies: string[] = []
     vi.stubGlobal('fetch', (async (_url: string, init: RequestInit) => {
-      bodies.push(String(init.body))
+      bodies.push(typeof init.body === 'string' ? init.body : '')
       return new Response(xml, { status: 207 })
     }) as unknown as typeof fetch)
     try {

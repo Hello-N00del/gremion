@@ -52,7 +52,7 @@ function stubFetch(listing: () => Reply, write: () => Reply = () => ({ status: 2
   )
   return calls
 }
-const writes = (calls: Array<{ method: string }>) => calls.filter((c) => c.method !== 'GET')
+const writes = <T extends { method: string }>(calls: T[]): T[] => calls.filter((c) => c.method !== 'GET')
 
 describe('the new catalogue keys', () => {
   it('exist in German and English, and the German ones address the person as du', () => {

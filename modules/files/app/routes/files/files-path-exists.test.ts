@@ -29,12 +29,12 @@ const upstream = (status: number) =>
   new NextcloudResponseError({ method: 'PROPFIND', path: '/x', status, contentType: 'application/xml', bodySnippet: '' })
 
 function run(path: string, user: { id: string; roles: string[] } | null = { id: UID, roles: ['member'] }) {
-  return load({
+  const event = {
     locals: { auth: async () => (user ? { user } : null), accessToken: 'tok' },
     params: { path },
     url: new URL(`http://localhost/files/${path}`),
-    // @ts-expect-error partial event mock
-  }) as Promise<{ user?: unknown }>
+  }
+  return (load as unknown as (e: typeof event) => Promise<{ user?: unknown }>)(event)
 }
 
 async function failure(p: Promise<unknown>): Promise<{ status?: number; body?: { message?: string } }> {

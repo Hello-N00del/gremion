@@ -291,7 +291,7 @@ describe('NextcloudClient propfind sizes', () => {
   it('asks Nextcloud for the folder size and reports it; a folder with no reported size is null, a file keeps its length', async () => {
     const bodies: string[] = []
     const c = clientWithFetch((async (_url: string, init: RequestInit) => {
-      bodies.push(String(init.body))
+      bodies.push(typeof init.body === 'string' ? init.body : '')
       return new Response(xml, { status: 207 })
     }) as unknown as typeof fetch)
     const entries = await c.propfind('/remote.php/dav/files/u-1/', 'u-1')
