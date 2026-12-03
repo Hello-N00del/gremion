@@ -22,7 +22,13 @@
   let confirming = $state<'close' | 'delete' | null>(null)
   let managing = $state(false)
   let manageMsg = $state('')
-  let isLocked = $derived(poll.status.expired || poll.currentUserStatus.isLocked || voted)
+  // Set the moment the server confirms the close, so the page says "Beendet" at once; the reload that follows
+  // refreshes the rest, but its answer never turns the page back to running.
+  let closedHere = $state(false)
+  let closed = $derived(poll.status.expired || closedHere)
+  let isLocked = $derived(closed || poll.currentUserStatus.isLocked || voted)
+  // The results show once the viewer voted or the poll is closed (the confirmation promises they stay visible).
+  let showCounts = $derived(voted || closed)
 
   async function manage(action: 'close' | 'delete') {
     managing = true
@@ -38,6 +44,7 @@
           : await fetch(`/api/polls/${poll.id}`, { method: 'DELETE' })
       if (res.ok) {
         confirming = null
+        if (action === 'close') closedHere = true
         if (action === 'delete') await goto('/votes', { invalidateAll: true })
         else await invalidateAll()
         return
@@ -104,8 +111,8 @@
       <div class="flex items-start justify-between gap-2">
         <span class="text-lg font-semibold">{poll.configuration.title}</span>
         <div class="flex gap-1 shrink-0">
-          {#if poll.status.expired}
-            <Pill tone="neutral" icon="clock">Abgelaufen</Pill>
+          {#if closed}
+            <Pill tone="neutral" icon="clock">Beendet</Pill>
           {:else if voted}
             <Pill tone="success">Abgestimmt</Pill>
           {:else}
@@ -149,7 +156,7 @@
                   class="h-4 w-4 accent-accent"
                 />
                 <span id={`poll-option-${option.id}`} class="flex-1 text-sm">{option.text}</span>
-                {#if voted}
+                {#if showCounts}
                   <span class="text-sm text-ink-muted">{voteCount(option.votes.count)}</span>
                 {/if}
               </label>
@@ -169,8 +176,8 @@
         >
           {submitting ? 'Wird abgestimmt…' : 'Abstimmen'}
         </Button>
-      {:else if poll.status.expired}
-        <p class="text-sm text-center text-ink-muted">Diese Umfrage ist abgelaufen.</p>
+      {:else if closed}
+        <p class="text-sm text-center text-ink-muted">Diese Umfrage ist beendet.</p>
       {:else if voted}
         <p class="text-sm text-center text-ink-muted">Du hast bereits abgestimmt.</p>
       {/if}
@@ -194,7 +201,7 @@
             </div>
           {:else}
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
-              {#if !poll.status.expired}
+              {#if !closed}
                 <Button size="sm" variant="outline" onclick={() => (confirming = 'close')}>Umfrage beenden</Button>
               {/if}
               <Button size="sm" variant="outline" onclick={() => (confirming = 'delete')}>Umfrage löschen</Button>

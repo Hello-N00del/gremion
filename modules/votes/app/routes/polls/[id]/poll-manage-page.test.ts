@@ -137,3 +137,44 @@ describe('the load', () => {
     expect(data.canManage).toBe(expected)
   })
 })
+
+describe('the closed state', () => {
+  const closeNow = async () => {
+    await fireEvent.click(screen.getByRole('button', { name: 'Umfrage beenden' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Jetzt beenden' }))
+  }
+
+  test('shows at once after the confirmation, even while the reloaded data still says running', async () => {
+    // invalidateAll is a no-op here: the page must not wait for the reload to say the poll is closed.
+    const { container } = open()
+    await closeNow()
+    await waitFor(() => expect(screen.getByText('Beendet')).toBeTruthy())
+    expect(screen.queryByText('Offen')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Jetzt beenden' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Umfrage beenden' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Abstimmen' })).toBeNull()
+    expect(container.querySelector('fieldset')?.disabled).toBe(true)
+    expect(container.textContent).toContain('Diese Umfrage ist beendet.')
+  })
+
+  test('a failed close leaves the poll running', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 500 }))
+    open()
+    await closeNow()
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Beendet')).toBeNull()
+    expect(screen.getByText('Offen')).toBeTruthy()
+  })
+
+  test('a closed poll says "Beendet" everywhere, never "Abgelaufen"', () => {
+    const { container } = open({ expired: true })
+    expect(screen.getByText('Beendet')).toBeTruthy()
+    expect(container.textContent).toContain('Diese Umfrage ist beendet.')
+    expect(container.textContent).not.toMatch(/bgelaufen/)
+  })
+
+  test('a closed poll shows its results to a member who did not vote, as the confirmation promises', () => {
+    const { container } = open({ expired: true, canManage: false })
+    expect(container.textContent).toContain('0 Stimmen')
+  })
+})
