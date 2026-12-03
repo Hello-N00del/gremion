@@ -11,6 +11,7 @@ import { env } from '$env/dynamic/private'
 import { evidenceFromRequest } from '$lib/server/auth'
 import { loadConfig, newCustomerDisabledReason, type PanelConfig } from '$lib/server/config'
 import { platformDb } from '$lib/server/customers'
+import { expectedHost, secondaryHosts, secondaryModules } from '$lib/server/host-class'
 import { heartbeatAgeSeconds, listModuleChoices, reservedHostCheck, submitCreate, SubmitRefused, validateNewCustomer, type ModuleChoice, type NewCustomerInput } from '$lib/server/requests'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -47,58 +48,12 @@ async function situation(c: PanelConfig) {
   return { disabled: newCustomerDisabledReason(c, age), modules }
 }
 
-/**
- * The customer host this install is built for (PILOT_TENANT_HOST, passed to the panel by the app compose file),
- * shown on the form; the host-side create refuses any other. Null when it is unset or still the operator placeholder.
- */
-function expectedHost(): string | null {
-  const v = (env.PILOT_TENANT_HOST ?? '').trim().toLowerCase()
-  return /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/.test(v) ? v : null
-}
-
-/**
- * The further customer hosts this install allows (SECONDARY_TENANT_HOSTS, passed to the panel by the app compose file
- * like PILOT_TENANT_HOST), each for a core-only customer. Shown on the form only: the host-side create reads the
- * list from state.env and decides, and the panel enforces nothing. Entries are lower-cased; one that is not a host
- * name, a repeat and the customer host itself are left out. Empty when unset.
- */
-function secondaryHosts(): string[] {
-  const own = expectedHost()
-  const out: string[] = []
-  for (const part of (env.SECONDARY_TENANT_HOSTS ?? '').split(',')) {
-    const h = part.trim().toLowerCase()
-    if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/.test(h) || h === own || out.includes(h)) continue
-    out.push(h)
-  }
-  return out
-}
-
-/**
- * The modules a secondary-host customer may have by opt-in: a FIXED set, as the host-side create knows it. It is a copy
- * of SECONDARY_TENANT_MODULES_SET in infra/host/lib/common.sh; scripts/check-panel-optin-list.test.mjs pins the two to
- * each other, so change both together.
- */
-const SECONDARY_OPT_IN = ['files', 'votes', 'messaging', 'content', 'publishing']
-
-/**
- * The modules the install opts in for customers on a secondary host (SECONDARY_TENANT_MODULES, space-separated, passed
- * to the panel by the app compose file like SECONDARY_TENANT_HOSTS). Shown on the form only: the host-side create
- * reads state.env and decides. An id outside the fixed set and a repeat are left out; empty when unset.
- */
-function secondaryModules(): string[] {
-  const out: string[] = []
-  for (const part of (env.SECONDARY_TENANT_MODULES ?? '').split(/\s+/)) {
-    if (SECONDARY_OPT_IN.includes(part) && !out.includes(part)) out.push(part)
-  }
-  return out
-}
-
 export const load: PageServerLoad = async () => {
   const r = loadConfig(env)
   if (!r.ok) error(503, 'the control panel is not configured')
   const s = await situation(r.config)
   // the idempotency key of THIS form: a re-post of it never writes a second row
-  return { disabled: s.disabled, modules: s.modules, key: randomUUID(), expectedHost: expectedHost(), secondaryHosts: secondaryHosts(), secondaryModules: secondaryModules() }
+  return { disabled: s.disabled, modules: s.modules, key: randomUUID(), expectedHost: expectedHost(env), secondaryHosts: secondaryHosts(env), secondaryModules: secondaryModules(env) }
 }
 
 export const actions: Actions = {

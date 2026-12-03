@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
+import { moduleUnavailability } from '../module-availability'
 import { createArgs, DENY_REASONS, listModuleChoices, PRINTABLE, PROVEN_MODULES, RESERVED_PLATFORM_LABELS, RESERVED_SLUGS, reservedHostCheck, submitCreate, submitRefusal, SubmitRefused, validateNewCustomer, type Evidence, type NewCustomerInput } from './requests'
 
 const OP = '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
@@ -49,9 +50,10 @@ describe('only the modules with isolation evidence can be ticked at creation', (
     expect(by.calendar).toBeNull()
     expect(by.files).toBeNull()
     expect(by.votes).toBeNull()
-    expect(by.elections).toMatch(/Isolationspr/)
-    expect(by.handover).toMatch(/Isolationspr/)
-    expect(by.vault).toBe(DENY_REASONS.vault)
+    // what the install cannot run is said first, with the reason of the one helper (module-availability.ts)
+    for (const id of ['elections', 'handover', 'vault']) expect(by[id]).toBe(`Auf dieser Installation nicht verfügbar: ${moduleUnavailability(id)!.reason}`)
+    // the gate's deny list still refuses vault by name for a request that names it
+    expect(Object.keys(DENY_REASONS)).toContain('vault')
     expect(out).toHaveLength(rows.length)
   })
 })
