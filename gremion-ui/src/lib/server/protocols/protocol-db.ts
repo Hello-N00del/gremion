@@ -3,7 +3,7 @@ import { getRunner as genericGetRunner, type PgTransaction } from '$lib/server/d
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { isUntalliedResolution } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError } from './untallied-resolution'
-import { ProtocolStatusChangedError } from './protocol-status-changed'
+import { ProtocolStatusChangedError, ProtocolNotDeletableError } from './protocol-status-changed'
 
 // #235 (defects 2 & 3): the publish flow runs updateProtocol + the per-resolution
 // global_nr assignment + setProtocolStatus inside ONE getDb().begin(...) tx. These
@@ -280,7 +280,7 @@ export async function deleteProtocol(
     WHERE id = ${id} AND (${allowPublished} OR status != 'published') AND (NOT ${draftOnly} OR status = 'draft')
     RETURNING id
   `
-  if (!rows[0]) throw new Error(`Protocol ${id} not found or is published`)
+  if (!rows[0]) throw new ProtocolNotDeletableError(id)
 }
 
 /**

@@ -7,6 +7,18 @@ export const PROTOCOL_STATUS_CHANGED_MESSAGE =
   'Das Protokoll ist nicht mehr eingereicht, es wurde gerade zurückgezogen. Bitte die Seite neu laden.'
 
 /**
+ * Thrown by deleteProtocol when its guarded statement matched no row: the protocol does not
+ * exist (any more), is published, or (with the draft-only flag) is no longer a draft. The
+ * delete route answers 409; any other failure stays a server error.
+ */
+export class ProtocolNotDeletableError extends Error {
+  constructor(public readonly protocolId: string) {
+    super(`Protocol ${protocolId} not found or is published`)
+    this.name = 'ProtocolNotDeletableError'
+  }
+}
+
+/**
  * Thrown by setProtocolStatus when the protocol is no longer in the status the caller
  * expected. The publish route passes 'submitted': the throw rolls the publish transaction
  * back and the route answers 409.

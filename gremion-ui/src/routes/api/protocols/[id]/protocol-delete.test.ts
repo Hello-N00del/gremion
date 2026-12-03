@@ -23,6 +23,7 @@ vi.mock('$lib/server/governance/visibility', () => ({
 vi.mock('$lib/auth', () => ({ hasRole: h.isAdmin, Role: { CouncilAdmin: 'council-admin' } }))
 
 import { DELETE } from './+server'
+import { ProtocolNotDeletableError } from '$lib/server/protocols/protocol-status-changed'
 
 const draft = {
   id: 'p1', committee_id: 'c1', title: 'VV', meeting_date: '2026-04-16', status: 'draft',
@@ -93,8 +94,15 @@ describe('DELETE /api/protocols/[id]', () => {
 
   it('answers 409 when the draft was submitted or deleted between the check and the delete', async () => {
     h.isAdmin.mockReturnValue(true)
-    h.deleteProtocol.mockRejectedValue(new Error('Protocol p1 not found or is published'))
+    h.deleteProtocol.mockRejectedValue(new ProtocolNotDeletableError('p1'))
     expect(await statusOf('a')).toBe(409)
+  })
+
+  it('does not call a database failure a change of state: it stays a server error', async () => {
+    h.isAdmin.mockReturnValue(true)
+    h.deleteProtocol.mockRejectedValue(new Error('connection terminated'))
+    expect(await statusOf('a')).toBe(500)
+    expect(h.deleteDraftFile).not.toHaveBeenCalled()
   })
 
   it('removes the draft document after the row, and a failing removal does not fail the delete', async () => {

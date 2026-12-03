@@ -12,6 +12,7 @@ import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { canDeleteDraft, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
+import { ProtocolNotDeletableError } from '$lib/server/protocols/protocol-status-changed'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -122,10 +123,13 @@ export async function DELETE(event: RequestEvent) {
 
   try {
     await deleteProtocol(protocol.id, { draftOnly: true })
-  } catch {
+  } catch (e) {
     // The guarded statement matched no row: the protocol was submitted, published or deleted
-    // after it was read above.
-    throw error(409, 'Das Protokoll wurde in der Zwischenzeit geändert und kann nicht mehr gelöscht werden. Bitte die Seite neu laden.')
+    // after it was read above. Any other failure (the database) stays a server error.
+    if (e instanceof ProtocolNotDeletableError) {
+      throw error(409, 'Das Protokoll wurde in der Zwischenzeit geändert und kann nicht mehr gelöscht werden. Bitte die Seite neu laden.')
+    }
+    throw e
   }
 
   // The draft document goes with the row. Best effort: the minutes are gone either way, and
