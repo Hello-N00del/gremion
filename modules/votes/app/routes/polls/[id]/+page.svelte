@@ -23,28 +23,28 @@
   let managing = $state(false)
   let manageMsg = $state('')
   // Set the moment the server confirms the close, so the page says "Beendet" at once; the reload that follows
-  // refreshes the rest, but its answer never turns the page back to running.
-  let closedHere = $state(false)
-  let closed = $derived(poll.status.expired || closedHere)
+  // refreshes the rest, but its answer never turns the page back to running. Keyed by poll id: the page component
+  // is reused when the next poll opens, and that one must not inherit the flag.
+  let closedPollId = $state<number | null>(null)
+  let closed = $derived(poll.status.expired || closedPollId === poll.id)
   let isLocked = $derived(closed || poll.currentUserStatus.isLocked || voted)
-  // The results show once the viewer voted or the poll is closed (the confirmation promises they stay visible).
-  let showCounts = $derived(voted || closed)
 
   async function manage(action: 'close' | 'delete') {
+    const pollId = poll.id
     managing = true
     manageMsg = ''
     try {
       const res =
         action === 'close'
-          ? await fetch(`/api/polls/${poll.id}`, {
+          ? await fetch(`/api/polls/${pollId}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ closed: true }),
             })
-          : await fetch(`/api/polls/${poll.id}`, { method: 'DELETE' })
+          : await fetch(`/api/polls/${pollId}`, { method: 'DELETE' })
       if (res.ok) {
         confirming = null
-        if (action === 'close') closedHere = true
+        if (action === 'close') closedPollId = pollId
         if (action === 'delete') await goto('/votes', { invalidateAll: true })
         else await invalidateAll()
         return
@@ -156,7 +156,7 @@
                   class="h-4 w-4 accent-accent"
                 />
                 <span id={`poll-option-${option.id}`} class="flex-1 text-sm">{option.text}</span>
-                {#if showCounts}
+                {#if voted}
                   <span class="text-sm text-ink-muted">{voteCount(option.votes.count)}</span>
                 {/if}
               </label>

@@ -9,6 +9,7 @@ import { retainedViewsForPage } from '$lib/server/module-karenz/retained/views'
 import { dedupeDegradedUuids, deriveHeliosStatus } from '$lib/votes/helios-status'
 import type { VoteItem } from '$lib/votes/types'
 import { duplicateOptionMessage, parsePollOptions } from '$lib/components/polls/options'
+import { forgetRunningPolls } from '$lib/server/polls/running-polls-cache'
 
 /**
  * A tracked Helios election whose ballot could not be reached on the external
@@ -165,6 +166,7 @@ export const actions: Actions = {
 
     try {
       await getVotesBackend().createPoll({ title, type: 'textPoll', options, anonymous })
+      forgetRunningPolls()
     } catch (e) {
       console.error('[votes] poll create failed:', e instanceof Error ? e.message : e)
       return fail(502, { error: 'Umfrage konnte nicht erstellt werden' })

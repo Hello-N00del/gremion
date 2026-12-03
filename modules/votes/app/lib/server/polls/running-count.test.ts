@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 vi.mock('$lib/server/elections/backend', () => ({ getVotesBackend: () => ({ listVotes: h.listVotes }) }))
 vi.mock('$lib/server/tenant/context', () => ({ getTenantOrNull: () => h.tenant }))
 
-const { countRunningPolls, _resetRunningPollsForTests, RUNNING_POLLS_TTL_MS, RUNNING_POLLS_CAP_MS } = await import('./running-count')
+const { countRunningPolls, forgetRunningPolls, _resetRunningPollsForTests, RUNNING_POLLS_TTL_MS, RUNNING_POLLS_CAP_MS } = await import('./running-count')
 
 const item = (kind: 'poll' | 'helios', lifecycle: 'open' | 'planned' | 'closed') => ({ kind, lifecycle })
 const answer = (votes: unknown[], pollError: string | null = null) => ({ votes, degradedUuids: [], pollError })
@@ -108,5 +108,62 @@ describe('countRunningPolls', () => {
       expect(await countRunningPolls()).toBe(1)
       expect(h.listVotes).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('after this module changed a poll', () => {
+  it('forgetRunningPolls makes the next shell load count again (create a poll, open the overview)', async () => {
+    h.listVotes.mockResolvedValueOnce(answer([])).mockResolvedValueOnce(answer([item('poll', 'open')]))
+    expect(await countRunningPolls()).toBe(0)
+    forgetRunningPolls()
+    expect(await countRunningPolls()).toBe(1)
+    expect(h.listVotes).toHaveBeenCalledTimes(2)
+  })
+
+  it('forgets only the calling tenant', async () => {
+    h.listVotes.mockResolvedValue(answer([item('poll', 'open')]))
+    await countRunningPolls()
+    forgetRunningPolls('t-2')
+    await countRunningPolls()
+    expect(h.listVotes).toHaveBeenCalledTimes(1)
+  })
+
+  it('a read that was already running when the change happened does not put its older answer back', async () => {
+    let finish: (v: unknown) => void = () => {}
+    h.listVotes.mockReturnValueOnce(new Promise((r) => (finish = r)))
+    const stale = countRunningPolls()
+    forgetRunningPolls()
+    h.listVotes.mockResolvedValueOnce(answer([item('poll', 'open'), item('poll', 'open')]))
+    expect(await countRunningPolls()).toBe(2)
+    finish(answer([]))
+    await stale
+    expect(await countRunningPolls()).toBe(2)
+  })
+})
+
+describe('a Nextcloud that hangs', () => {
+  it('only the first reader waits the cap; the next navigations get the last number at once', async () => {
+    h.listVotes.mockResolvedValueOnce(answer([item('poll', 'open'), item('poll', 'open')]))
+    expect(await countRunningPolls()).toBe(2)
+    vi.advanceTimersByTime(RUNNING_POLLS_TTL_MS + 1)
+    h.listVotes.mockReturnValueOnce(new Promise(() => {}))
+    const first = countRunningPolls()
+    await vi.advanceTimersByTimeAsync(RUNNING_POLLS_CAP_MS + 1)
+    expect(await first).toBe(2)
+    // No timer is advanced from here: a second reader that had to wait would never come back.
+    expect(await countRunningPolls()).toBe(2)
+    expect(await countRunningPolls()).toBe(2)
+    expect(h.listVotes).toHaveBeenCalledTimes(2)
+  })
+
+  it('a read that never comes back is given up on after a whole window, and a new one starts', async () => {
+    h.listVotes.mockReturnValueOnce(new Promise(() => {}))
+    const first = countRunningPolls()
+    await vi.advanceTimersByTimeAsync(RUNNING_POLLS_CAP_MS + 1)
+    expect(await first).toBe(0)
+    await vi.advanceTimersByTimeAsync(RUNNING_POLLS_TTL_MS)
+    h.listVotes.mockResolvedValueOnce(answer([item('poll', 'open')]))
+    expect(await countRunningPolls()).toBe(1)
+    expect(h.listVotes).toHaveBeenCalledTimes(2)
   })
 })

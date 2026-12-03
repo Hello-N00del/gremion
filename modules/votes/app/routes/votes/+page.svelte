@@ -612,11 +612,10 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    /* R25-FX (WCAG 1.4.10): a council admin sees a THIRD item here (the
-       manager-only "Neue Schnellumfrage" button, alongside the Helios status
-       pill and "Neue Abstimmung") whose combined min-content does not fit
-       320/390 px once `.page-head` itself has already wrapped this row onto
-       its own line below the title. */
+    /* R25-FX (WCAG 1.4.10): the Helios status pill and "Neue Abstimmung" sit side
+       by side here, and their combined min-content can exceed 320/390 px once
+       `.page-head` itself has already wrapped this row onto its own line below
+       the title, so the row must be allowed to wrap. */
     flex-wrap: wrap;
   }
 
