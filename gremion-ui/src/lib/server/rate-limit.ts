@@ -203,8 +203,9 @@ export const SEARCH_RATE_LIMIT_MESSAGE = 'Zu viele Suchanfragen. Bitte warte ein
  * Command-palette search gate — keyed on the tenant and the authenticated user's id.
  *
  * Each search reads every minutes body and asks the directory for pages of people, so one person's
- * budget is 60 a minute: far above what typing into the palette sends (a request per pause), far below
- * a script. Call AFTER the sign-in check so the bucket only tracks signed-in people. The tenant id is
+ * budget is 60 a minute. The palette sends a request after each short pause in typing (and cancels the one
+ * before), so steady searching spends the budget faster than reading alone; tune the number or the palette's
+ * pause together. Call AFTER the sign-in check so the bucket only tracks signed-in people. The tenant id is
  * passed in (the endpoint has it in `locals.tenant`) rather than read from the async context.
  */
 export function requireSearchRateLimit(tenantId: string, userId: string): Response | null {

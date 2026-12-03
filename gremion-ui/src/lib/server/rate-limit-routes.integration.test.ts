@@ -62,7 +62,7 @@ function drain(fn: () => Response | null, n: number): Array<Response | null> {
 
 describe('T3.1 rate-limit tiers', () => {
   describe('config table', () => {
-    it('publishes the three documented tiers with matching limits', () => {
+    it('publishes the documented tiers with matching limits', () => {
       // The table in docs/rate-limit.md is the contract; if these change,
       // the doc must change too. The numeric values are intentionally
       // hard-coded here rather than re-imported from RATE_LIMITS — that
@@ -70,7 +70,7 @@ describe('T3.1 rate-limit tiers', () => {
       expect(RATE_LIMITS.setup.limit).toBe(5)
       expect(RATE_LIMITS.unsubscribe.limit).toBe(10)
       expect(RATE_LIMITS.newsletterSendNow.limit).toBe(3)
-      // All tiers share a 1-hour window.
+      // The setup, unsubscribe and send-now tiers share a 1-hour window (the palette search has its own, below).
       const oneHour = 60 * 60 * 1000
       expect(RATE_LIMITS.setup.windowMs).toBe(oneHour)
       expect(RATE_LIMITS.unsubscribe.windowMs).toBe(oneHour)

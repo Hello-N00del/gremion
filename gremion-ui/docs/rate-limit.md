@@ -63,8 +63,10 @@ above.)
 
 - **Palette search (60/minute, user):** every search reads the minutes of the
   customer as text and asks the directory for pages of people, so it costs
-  more than a plain read. The palette sends one request per pause in typing;
-  60 a minute is far above that and far below a script. The bucket is keyed by
+  more than a plain read. The palette sends one request after each short pause in
+  typing and cancels the one before, so steady searching spends the budget
+  faster than reading alone; the number and the palette's pause are tuned
+  together. The bucket is keyed by
   customer and user id and counted after the sign-in check, so a refused
   sign-in spends nothing. The window is fixed (see the operational notes), and
   the palette tells the person to wait a moment.
