@@ -26,6 +26,9 @@
 # check_marker_discriminates() asserts (b) at run time so the pin universal can
 # never pass vacuously.
 #
+# A check whose tool the host lacks is NOT CHECKED: printed as such, listed in
+# last-verify.json (notChecked), never an OK and never a failure.
+#
 # Exit codes: 0 ok · 1 an assertion failed · 2 usage or missing precondition.
 
 set -euo pipefail
@@ -204,6 +207,11 @@ usage: gremion-verify [--colour <blue|green>] [--hosts FILE] [--reboot] [--contr
                router on the control host, a file without the opt-in, every check
                of an existing router) is still held. The step-11 verify and every
                later run pass no flag and hold the whole path.
+
+For every host it probes over HTTPS it also requires the edge to complete a TLS 1.3
+handshake that offers only X25519MLKEM768; where the host's openssl cannot speak that
+group (older than 3.5) the check is printed as NOT CHECKED, which is neither a pass nor
+a failure (last-verify.json: notChecked).
 
 It refuses to run without the signed waiver ledger docs/ops/release-1-waivers.md
 and reads it from $GREMION_WAIVER_LEDGER if set, else from its own checkout, else
