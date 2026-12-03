@@ -83,7 +83,7 @@
     "node-cron": "^4.6.0",
     "nodemailer": "^10.0.9",
     "postgres": "^3.4.9",
-    "satori": "^0.12.2",
+    "satori": "^0.33.5",
     "svelte-dnd-action": "^0.9.69",
     "svelte-sonner": "^1.1.1",
     "tailwind-merge": "^3.7.0",
