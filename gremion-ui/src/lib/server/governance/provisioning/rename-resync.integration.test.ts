@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { getDb } from '../../db'
-import { createOrgUnit, getOrgUnit } from '../org-units-db'
+import { createOrgUnit } from '../org-units-db'
 import { getResource, listDueOrgUnitIds } from './ledger'
 import { provisionOrgUnit, updateOrgUnitProvisioned } from './orchestrator'
 import type { Adapters, ProvisioningSubsystem } from './types'

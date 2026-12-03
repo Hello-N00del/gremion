@@ -1003,14 +1003,15 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     expect(fake.folders.size).toBe(1)
     expect(fake.folders.get(folderId)?.mount_point).toBe(mount(KEY_A, 'Präsidium', UNIT_A))
     // the same files, under the new mount point (Nextcloud moves the folder with its content)
-    for (const k of [...nc.files.keys()]) if (k.startsWith(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`)) nc.files.delete(k)
+    for (const k of nc.files.keys()) if (k.startsWith(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`)) nc.files.delete(k)
     nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/`, '')
     nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/Plan.txt`, 'canary-plan')
     db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
 
-    const root = (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: '' })))) .json()) as { files: Array<{ name: string; path: string }> }
+    const list = async (path: string) => (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path })))) as Response).json() as Promise<{ files: Array<{ name: string; path: string }> }>
+    const root = await list('')
     expect(root.files.find((f) => f.path === UNIT_A)?.name).toBe('Präsidium')
-    const inside = (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: UNIT_A })))).json()) as { files: Array<{ name: string; path: string }> }
+    const inside = await list(UNIT_A)
     expect(inside.files).toEqual([expect.objectContaining({ name: 'Plan.txt', path: `${UNIT_A}/Plan.txt` })])
   })
 
