@@ -4,6 +4,9 @@
 //
 // Retry policy: ONE retry on idempotent GET/HEAD requests only (never on
 // POST/PATCH/DELETE). Retry only on network errors or 503. Timeout 5000ms/attempt.
+// Every timeout and every retry leaves a console.warn line (method, path, attempt): a
+// timed-out GET that is then repeated adds a whole timeout to the request, and without the
+// line nothing explains a slow write afterwards.
 
 import { getTenant } from '$lib/server/tenant/context'
 import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
@@ -52,6 +55,18 @@ export interface ServiceBoardClientOptions {
 
 const REQUEST_TIMEOUT_MS = 5000
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** The path of a leaf call for a log line: no query string (it may carry unit ids from a filter). */
+function logPath(path: string): string {
+  const q = path.indexOf('?')
+  return q === -1 ? path : path.slice(0, q)
+}
+
+function warnLeaf(what: string, method: string, path: string, attempt: number, extra = ''): void {
+  console.warn(
+    `[board-service-client] leaf request ${what} method=${method.toUpperCase()} path=${logPath(path)} attempt=${attempt}${extra}`,
+  )
+}
 
 function resolveServiceUrl(): string {
   const url = process.env.BOARD_SERVICE_URL
@@ -170,6 +185,7 @@ export class ServiceBoardClient implements BoardBackendPort {
     path: string,
     body: unknown,
     headers: Record<string, string>,
+    attempt: number,
   ): Promise<unknown> {
     const url = `${resolveServiceUrl()}${path}`
     const controller = new AbortController()
@@ -196,6 +212,10 @@ export class ServiceBoardClient implements BoardBackendPort {
         throw new BoardServiceError(res.status, errMsg, code)
       }
       return res.json()
+    } catch (err) {
+      // our own timer fired: the leaf did not answer in time (the abort is the only way it fires)
+      if (controller.signal.aborted) warnLeaf('timed out', method, path, attempt, ` timeoutMs=${REQUEST_TIMEOUT_MS}`)
+      throw err
     } finally {
       clearTimeout(timer)
     }
@@ -212,10 +232,12 @@ export class ServiceBoardClient implements BoardBackendPort {
     try {
       let result: unknown
       try {
-        result = await this.doLeafFetch(method, path, body, headers)
+        result = await this.doLeafFetch(method, path, body, headers, 1)
       } catch (err) {
         if (isIdempotent && (!(err instanceof BoardServiceError) || err.status === 503)) {
-          result = await this.doLeafFetch(method, path, body, headers)
+          const reason = err instanceof BoardServiceError ? `status ${err.status}` : 'no answer'
+          warnLeaf('retried', method, path, 1, ` reason="${reason}"`)
+          result = await this.doLeafFetch(method, path, body, headers, 2)
         } else {
           throw err
         }
