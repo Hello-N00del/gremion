@@ -26,6 +26,13 @@ describe('loadCustomerModules: a module that cannot run on this install is marke
     const out = await loadCustomerModules(sql, 'c1')
     expect(out.available.find((m) => m.id === id)?.denied).toBe(moduleUnavailability(id)!.reason)
   })
+  it('a customer on a secondary host: a module the install does not allow there is listed with the reason, the allowed ones are unaffected', async () => {
+    const out = await loadCustomerModules(sql, 'c1', undefined, ['board', 'calendar'])
+    expect(out.available.find((m) => m.id === 'votes')?.denied).toBe(moduleUnavailability('votes', ['board', 'calendar'])!.reason)
+    expect(out.available.find((m) => m.id === 'board')?.denied).toBeNull()
+    // the install-wide reason wins where both apply
+    expect(out.available.find((m) => m.id === 'elections')?.denied).toBe(moduleUnavailability('elections')!.reason)
+  })
   it('a module that can run is unaffected: listed without a reason', async () => {
     const out = await loadCustomerModules(sql, 'c1')
     expect(out.available.filter((m) => m.denied === null).map((m) => m.id)).toEqual(['board', 'votes'])

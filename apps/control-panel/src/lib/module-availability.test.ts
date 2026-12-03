@@ -69,6 +69,31 @@ describe('moduleUnavailability', () => {
     expect(moduleUnavailability('nosuch')).toBeNull()
     expect(moduleUnavailability('')).toBeNull()
   })
+  describe('for a customer on a secondary host (the allowed ids are passed in)', () => {
+    const allowed = ['board', 'calendar', 'votes']
+    it.each(['content', 'files', 'messaging', 'publishing'])('%s is unavailable when the install does not allow it there, with one German line', (id) => {
+      const u = moduleUnavailability(id, allowed)
+      expect(u).not.toBeNull()
+      expect(u!.label).toBe(UNAVAILABLE_LABEL)
+      expect(u!.reason).toMatch(/weiteren Kundenserver/)
+      expect(u!.reason).not.toMatch(/\n/)
+      expect(u!.reason.length).toBeLessThan(200)
+    })
+    it.each(allowed)('%s stays available when the install allows it there', (id) => {
+      expect(moduleUnavailability(id, allowed)).toBeNull()
+    })
+    it('an id the install allows is still unavailable when the install itself cannot run it', () => {
+      expect(moduleUnavailability('elections', ['elections'])?.reason).toBe(moduleUnavailability('elections')!.reason)
+      expect(moduleUnavailability('finance', ['finance'])?.reason).toBe(moduleUnavailability('finance')!.reason)
+    })
+    it('without the list (own host) the answer is the install-wide one', () => {
+      expect(moduleUnavailability('content')).toBeNull()
+      expect(moduleUnavailability('content', null)).toBeNull()
+    })
+    it('an empty list allows nothing', () => {
+      expect(moduleUnavailability('board', [])).not.toBeNull()
+    })
+  })
   it('reads only own keys (no prototype names)', () => {
     expect(moduleUnavailability('constructor')).toBeNull()
     expect(moduleUnavailability('__proto__')).toBeNull()

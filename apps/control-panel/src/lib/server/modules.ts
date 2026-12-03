@@ -22,7 +22,13 @@ export interface CustomerModules {
 }
 
 /** The customer's enabled modules and the ones that could be enabled. */
-export async function loadCustomerModules(sql: postgres.Sql, customerId: string, deny: Readonly<Record<string, string>> = DENY_REASONS): Promise<CustomerModules> {
+/** `secondaryHostModules`: the modules the customer may have when it sits on a secondary host (host-class.ts), else null. */
+export async function loadCustomerModules(
+  sql: postgres.Sql,
+  customerId: string,
+  deny: Readonly<Record<string, string>> = DENY_REASONS,
+  secondaryHostModules: readonly string[] | null = null,
+): Promise<CustomerModules> {
   const rows = await sql<{ module_key: string; name: string; enabled: boolean }[]>`
     SELECT m.module_key, m.name, coalesce(e.state = 'enabled', false) AS enabled
       FROM plt.module m
@@ -33,7 +39,7 @@ export async function loadCustomerModules(sql: postgres.Sql, customerId: string,
     enabled: rows.filter((r) => r.enabled).map((r) => ({ id: r.module_key, name: r.name })),
     // `denied` is the reason the module cannot be enabled: what the install cannot run first (module-availability.ts,
     // the one source), then the gate's by-name refusal
-    available: rows.filter((r) => !r.enabled).map((r) => ({ id: r.module_key, name: r.name, denied: moduleUnavailability(r.module_key)?.reason ?? deny[r.module_key] ?? null })),
+    available: rows.filter((r) => !r.enabled).map((r) => ({ id: r.module_key, name: r.name, denied: moduleUnavailability(r.module_key, secondaryHostModules)?.reason ?? deny[r.module_key] ?? null })),
   }
 }
 

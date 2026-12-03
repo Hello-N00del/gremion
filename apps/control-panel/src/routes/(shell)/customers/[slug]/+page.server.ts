@@ -13,6 +13,7 @@ import { describeRequest } from '$lib/request-state'
 import { evidenceFromRequest } from '$lib/server/auth'
 import { loadConfig } from '$lib/server/config'
 import { customerRequests, customerStatus, platformDb } from '$lib/server/customers'
+import { secondaryHostModulesFor } from '$lib/server/host-class'
 import { submitLifecycle } from '$lib/server/lifecycle'
 import { LIST_TOO_BIG, loadImportState, memberArgs, readCsvList, submitMemberRequest, type ImportState, type MemberKind, type ValidatedList } from '$lib/server/members'
 import { loadCustomerModules, moduleArgs, parseDpiaForm, requestEvents, submitModuleRequest, type CustomerModules, type EventLine } from '$lib/server/modules'
@@ -50,7 +51,7 @@ export const load: PageServerLoad = async ({ params }) => {
   // the "Module" section: what is enabled and what could be, and whether an action can be queued now
   let moduleSection: { canAct: boolean; enabled: CustomerModules['enabled']; available: CustomerModules['available'] } | null = null
   if (status) {
-    const mods = p ? await loadCustomerModules(p, status.id).catch(() => null) : null
+    const mods = p ? await loadCustomerModules(p, status.id, undefined, secondaryHostModulesFor(env, status.host)).catch(() => null) : null
     moduleSection = { canAct: mods !== null && moduleActionsOffered(status.status, newestLite), enabled: mods?.enabled ?? [], available: mods?.available ?? [] }
   }
   // the "Vertikale und Mitglieder" section: the verticals, whether an action can be queued now, the list the
@@ -145,11 +146,13 @@ const moduleAction =
     if (kind === 'reconcile') {
       args = moduleArgs.reconcile(params.slug, field(form, 'apply') === 'true')
     } else {
-      // a module that cannot run on this install is refused with its reason, before anything else is read or
-      // asked (not 500, not a request that fails later); the helper is the one the page's list is drawn from
-      const unavailable = kind === 'enable_module' ? moduleUnavailability(module) : null
+      // a module that cannot run on this install, or for this customer's host class, is refused with its reason, before
+      // anything else is read or asked (not 500, not a request that fails later on the host); the helper is the one the
+      // page's list is drawn from
+      const secondary = secondaryHostModulesFor(env, status.host)
+      const unavailable = kind === 'enable_module' ? moduleUnavailability(module, secondary) : null
       if (unavailable) return fail(409, { moduleError: `${unavailable.label}: ${unavailable.reason}` })
-      const mods = await loadCustomerModules(p, status.id).catch(() => null)
+      const mods = await loadCustomerModules(p, status.id, undefined, secondary).catch(() => null)
       if (!mods) return fail(503, { moduleError: 'Die Module des Mandanten sind nicht lesbar (Plattform-Datenbank; Details im Panel-Log).' })
       if (kind === 'enable_module') {
         const offered = mods.available.find((m) => m.id === module)
