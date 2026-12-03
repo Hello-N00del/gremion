@@ -22,7 +22,7 @@ afterEach(() => {
   warn.mockRestore()
 })
 
-const lines = () => warn.mock.calls.map((c: unknown[]) => c.map(String).join(' '))
+const lines = (): string[] => (warn.mock.calls as unknown[][]).map((c) => c.map(String).join(' '))
 
 /** A fetch that never answers: it fails only when the client's own timeout aborts it. */
 function hangingFetch() {

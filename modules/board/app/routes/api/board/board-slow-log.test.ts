@@ -62,7 +62,7 @@ afterEach(() => {
   warn.mockRestore()
 })
 
-const lines = () => warn.mock.calls.map((c: unknown[]) => c.map(String).join(' '))
+const lines = (): string[] => (warn.mock.calls as unknown[][]).map((c) => c.map(String).join(' '))
 
 describe('card requests: slow-request log line', () => {
   it('a slow move logs one line with the stage durations, board and method', async () => {
