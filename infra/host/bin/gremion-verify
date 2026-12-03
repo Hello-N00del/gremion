@@ -26,6 +26,9 @@
 # check_marker_discriminates() asserts (b) at run time so the pin universal can
 # never pass vacuously.
 #
+# A check whose tool the host lacks is NOT CHECKED: printed as such, listed in
+# last-verify.json (notChecked), never an OK and never a failure.
+#
 # Exit codes: 0 ok · 1 an assertion failed · 2 usage or missing precondition.
 
 set -euo pipefail
@@ -204,6 +207,11 @@ usage: gremion-verify [--colour <blue|green>] [--hosts FILE] [--reboot] [--contr
                router on the control host, a file without the opt-in, every check
                of an existing router) is still held. The step-11 verify and every
                later run pass no flag and hold the whole path.
+
+For every host it probes over HTTPS it also requires the edge to complete a TLS 1.3
+handshake that offers only X25519MLKEM768; where the host's openssl cannot speak that
+group (older than 3.5) the check is printed as NOT CHECKED, which is neither a pass nor
+a failure (last-verify.json: notChecked).
 
 It refuses to run without the signed waiver ledger docs/ops/release-1-waivers.md
 and reads it from $GREMION_WAIVER_LEDGER if set, else from its own checkout, else
@@ -1575,6 +1583,63 @@ check_marker_discriminates() {
     return 0
 }
 
+# ── Post-quantum key exchange ────────────────────────────────────────────────
+# The edge is expected to negotiate the hybrid group X25519MLKEM768 with a client
+# that offers it. The probe is a real handshake through the edge (EDGE_BIND_IP,
+# EDGE_HTTPS_PORT, SNI = the host) in which the client offers ONLY that group over
+# TLS 1.3, so the handshake either completes on it or does not complete at all:
+# an edge that has gone back to classical groups only cannot satisfy it. The verdict
+# is read from the group openssl reports, never from its exit status.
+#
+# THREE outcomes, told apart on purpose:
+#   - the host's openssl cannot speak the group (OpenSSL older than 3.5): NOT CHECKED,
+#     said once per run with the reason. It is not a failure, because the client is
+#     what is missing, and it is never printed by ok(): a probe that did not run
+#     proves nothing about the edge. It lands in last-verify.json as `notChecked`;
+#   - the handshake completes on the group: ok;
+#   - anything else (no handshake, another group, no answer in HTTP_TIMEOUT): failure.
+# Judged for every host the run probes over HTTPS. The client-certificate control host
+# is not among them: a connection to it without a certificate is expected to be
+# refused (check_control_host), so a handshake there is not a probe of the edge's
+# key exchange. The check belongs to the live edge, so it is part of the host pass and
+# not of --colour, whose own probes go through the loopback internaltest entrypoint.
+PQ_GROUP="${PQ_GROUP:-X25519MLKEM768}"
+PQ_TOOL=""    # "" = not asked yet, yes, no
+declare -a NOT_CHECKED=()
+
+# A third printer beside ok()/bad(): dim, never green, never counted as a pass.
+notchecked() { NOT_CHECKED+=("$1"); printf '%s  NOT CHECKED%s %s\n' "$C_DIM" "$C_OFF" "$1"; }
+
+# Whether the host's openssl lists the group. Asked once per run.
+pq_tool_supported() {
+    local kems
+    if [[ -z "$PQ_TOOL" ]]; then
+        kems="$(openssl list -kem-algorithms 2>/dev/null || true)"
+        if grep -qwF -- "$PQ_GROUP" <<<"$kems"; then
+            PQ_TOOL=yes
+        else
+            PQ_TOOL=no
+            notchecked "TLS key exchange ${PQ_GROUP} through the edge: this host's openssl ($(openssl version 2>/dev/null | cut -d' ' -f1-2)) does not list ${PQ_GROUP} (needs OpenSSL 3.5 or newer), so the edge was not probed"
+        fi
+    fi
+    [[ "$PQ_TOOL" == yes ]]
+}
+
+check_pq_group() {   # <host>
+    local h="$1" out err got
+    pq_tool_supported || return 0
+    err="$(mktemp)"
+    out="$(timeout "$HTTP_TIMEOUT" openssl s_client -tls1_3 -groups "$PQ_GROUP" \
+            -servername "$h" -connect "${EDGE_BIND_IP}:${EDGE_HTTPS_PORT}" </dev/null 2>"$err" || true)"
+    got="$(sed -n 's/^Negotiated TLS1\.3 group: *//p' <<<"$out" | head -1)"
+    if [[ "$got" == "$PQ_GROUP" ]]; then
+        ok "${h} negotiated ${PQ_GROUP} through the edge"
+    else
+        fail "TLS key exchange for ${h} did not negotiate ${PQ_GROUP} through the edge (negotiated: ${got:-none}; $(tr '\n' ' ' < "$err" | cut -c1-160)): the edge no longer completes the hybrid post-quantum handshake"
+    fi
+    rm -f "$err"
+}
+
 check_hosts() {
     local hosts=() i h other
     mapfile -t hosts < <(host_list)
@@ -1595,6 +1660,7 @@ check_hosts() {
         else
             check_cert "$h"
             check_host_http "$h" "$other"
+            check_pq_group "$h"
         fi
     done
     check_marker_discriminates
@@ -1708,7 +1774,7 @@ build_rows() {
 }
 
 write_report() {
-    local ts okflag rows fjson foreign
+    local ts okflag rows fjson foreign notchecked_json
     ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     if (( ${#FAILURES[@]} == 0 )); then
         okflag=true
@@ -1728,10 +1794,16 @@ write_report() {
         foreign="$(printf '%s\n' "${FOREIGN_LISTED[@]}" \
             | jq -Rsc 'split("\n") | map(select(length > 0) | split("|") | {kind: .[0], name: .[1], project: .[2]})')"
     fi
+    if (( ${#NOT_CHECKED[@]} == 0 )); then
+        notchecked_json='[]'
+    else
+        notchecked_json="$(printf '%s\n' "${NOT_CHECKED[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')"
+    fi
     jq -nc --arg ts "$ts" --argjson ok "$okflag" \
            --argjson routers "$rows" --argjson failures "$fjson" \
            --argjson waivers "$(waivers_json)" --argjson foreign "$foreign" \
-        '{ts: $ts, ok: $ok, routers: $routers, failures: $failures, waivers: $waivers, foreign: $foreign}' \
+           --argjson notchecked "$notchecked_json" \
+        '{ts: $ts, ok: $ok, routers: $routers, failures: $failures, waivers: $waivers, foreign: $foreign, notChecked: $notchecked}' \
         | atomic_write "$(gremion_root)/runtime/last-verify.json" 0644
 }
 
@@ -1992,6 +2064,7 @@ run_pass() {
     FAILURES=(); ROUTER_ROWS=()
     ROUTER_CLASS=(); ROUTER_HOST=(); ROUTER_SERVICE=()
     SERVICES_TO_CHECK=(); SERVICE_HEALTHY=(); SAN_OK=(); MARKER_SHA=()
+    NOT_CHECKED=(); PQ_TOOL=""
     load_waivers
     fetch_api
     classify_foreign_docker_objects
@@ -2014,7 +2087,7 @@ run_pass() {
 # Split out of main so the reboot gate can reach it when there is no installed
 # verifier to re-invoke.
 prepare_verify() {
-    need_cmd curl jq openssl docker sha256sum
+    need_cmd curl jq openssl docker sha256sum timeout
     load_env "$(gremion_root)/etc/env/state.env"
     VERIFY_MARKER_PATH="${VERIFY_MARKER_PATH_OVERRIDE:-${VERIFY_MARKER_PATH:-/healthz}}"
     local k
@@ -2053,7 +2126,11 @@ main() {
     prepare_verify
 
     if run_pass; then
-        ok "gremion-verify: all checks passed"
+        if (( ${#NOT_CHECKED[@]} > 0 )); then
+            ok "gremion-verify: all checks passed (${#NOT_CHECKED[@]} not checked, listed above)"
+        else
+            ok "gremion-verify: all checks passed"
+        fi
         exit 0
     fi
     bad "gremion-verify: ${#FAILURES[@]} failure(s)"
