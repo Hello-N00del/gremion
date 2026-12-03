@@ -121,6 +121,72 @@ describe('protocol page load: approval', () => {
   })
 })
 
+type Lifecycle = {
+  canWithdraw: boolean
+  canDelete: boolean
+  eligibleApprovers: { name: string; roles: string[] }[] | null
+  unnamedApprovers: number
+}
+const lifecycle = async (userId: string, roles: string[]) =>
+  (await run(userId, roles)).approval as unknown as Lifecycle
+
+describe('protocol page load: withdraw, delete and who could approve', () => {
+  it('offers the submitter and an admin the withdrawal of a submitted protocol, and nobody else', async () => {
+    expect((await lifecycle('submitter', ['member'])).canWithdraw).toBe(true)
+    expect((await lifecycle('admin2', ['council-admin'])).canWithdraw).toBe(true)
+    // a voting member who may approve is not thereby allowed to take the submission back
+    expect((await lifecycle('v2', ['member'])).canWithdraw).toBe(false)
+    expect((await lifecycle('author', ['member'])).canWithdraw).toBe(false)
+  })
+
+  it('offers no withdrawal on a draft or on published minutes', async () => {
+    protocol = { ...protocol, status: 'draft', submitted_by: null, submitted_at: null }
+    expect((await lifecycle('admin2', ['council-admin'])).canWithdraw).toBe(false)
+    protocol = { ...protocol, status: 'published', submitted_by: 'submitter' }
+    expect((await lifecycle('admin2', ['council-admin'])).canWithdraw).toBe(false)
+  })
+
+  it('offers the deletion of a draft to an admin and to its author, never of a submitted or published record', async () => {
+    protocol = { ...protocol, status: 'draft', submitted_by: null, submitted_at: null }
+    expect((await lifecycle('admin2', ['council-admin'])).canDelete).toBe(true)
+    expect((await lifecycle('author', ['member'])).canDelete).toBe(true)
+    expect((await lifecycle('v2', ['member'])).canDelete).toBe(false)
+    protocol = { ...protocol, status: 'submitted', submitted_by: 'submitter' }
+    expect((await lifecycle('admin2', ['council-admin'])).canDelete).toBe(false)
+    protocol = { ...protocol, status: 'published' }
+    expect((await lifecycle('admin2', ['council-admin'])).canDelete).toBe(false)
+  })
+
+  it('names the people who could approve with the way they may, in the order of the count', async () => {
+    const out = await lifecycle('submitter', ['council-admin'])
+    expect(out.eligibleApprovers).toEqual([
+      { name: 'Cora Beispiel', roles: ['admin'] },
+      { name: 'Ben Beispiel', roles: ['voting'] },
+    ])
+    expect(out.unnamedApprovers).toBe(0)
+  })
+
+  it('counts a person without a real name instead of showing an account name or an address', async () => {
+    h.listRealmRoleMembers.mockImplementation(async (role: string) =>
+      role === 'council-admin'
+        ? [person('submitter', 'Anna'), { id: 'admin3', username: 'dana@example.org', enabled: true }]
+        : [],
+    )
+    const out = await lifecycle('submitter', ['council-admin'])
+    expect(out.eligibleApprovers).toEqual([{ name: 'Ben Beispiel', roles: ['voting'] }])
+    expect(out.unnamedApprovers).toBe(1)
+    expect(JSON.stringify(out)).not.toContain('example.org')
+  })
+
+  it('names nobody when Keycloak cannot be asked, and when the protocol is not submitted', async () => {
+    h.listRealmRoleMembers.mockRejectedValue(new Error('down'))
+    expect((await lifecycle('submitter', ['council-admin'])).eligibleApprovers).toBeNull()
+    h.listRealmRoleMembers.mockResolvedValue([])
+    protocol = { ...protocol, status: 'published' }
+    expect((await lifecycle('submitter', ['council-admin'])).eligibleApprovers).toBeNull()
+  })
+})
+
 describe('protocol page load: names that cannot be resolved', () => {
   let warn: MockInstance<typeof console.warn>
   beforeEach(() => {

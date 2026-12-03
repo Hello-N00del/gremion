@@ -4,7 +4,8 @@ import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { requireCommitteeId, requireProtocolId } from '$lib/server/governance/route-ids'
 import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin'
 import { hasRole, Role } from '$lib/auth'
-import { evaluateApprover, countOtherEligible } from '$lib/governance/protocol-approval'
+import { evaluateApprover, listOtherEligible } from '$lib/governance/protocol-approval'
+import { canDeleteDraft, canWithdrawSubmission } from '$lib/governance/protocol-lifecycle'
 
 type AttendanceStatus = 'present' | 'absent' | 'excused'
 
@@ -111,6 +112,8 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
     isVotingMember: votingMemberIds.includes(user.id),
   })
   let otherEligibleCount: number | null = null
+  let eligibleApprovers: { name: string; roles: ('admin' | 'voting')[] }[] | null = null
+  let unnamedApprovers = 0
   if (protocol.status === 'submitted') {
     try {
       // hasRole() counts an IT admin as a council admin too, so both roles' holders may approve.
@@ -118,20 +121,47 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
         kc.listRealmRoleMembers(Role.CouncilAdmin),
         kc.listRealmRoleMembers(Role.ITAdmin),
       ])
-      otherEligibleCount = countOtherEligible(
+      const admins = [...council, ...it].filter((a) => a.enabled)
+      const others = listOtherEligible(
         protocol,
-        [...council, ...it].filter((a) => a.enabled).map((a) => a.id),
+        admins.map((a) => a.id),
         votingMemberIds,
       )
+      otherEligibleCount = others.length
+      // Who they are, for the page: a real name (first and last name) or nothing. The roster's
+      // names are already shown to this viewer; for an admin outside the roster only the
+      // first and last name of the role list is used, never the account name, which can be an
+      // e-mail address. A person without a usable name is only counted.
+      const realName = (u: { firstName?: string; lastName?: string } | undefined): string | null => {
+        const name = [u?.firstName, u?.lastName].filter(Boolean).join(' ').trim()
+        return name && !name.includes('@') ? name : null
+      }
+      const adminById = new Map(admins.map((a) => [a.id, a]))
+      const named: { name: string; roles: ('admin' | 'voting')[] }[] = []
+      for (const o of others) {
+        const rosterName = nameMap[o.id]
+        const name = rosterName && !rosterName.includes('@') ? rosterName : realName(adminById.get(o.id))
+        if (name) named.push({ name, roles: [...o.roles] })
+        else unnamedApprovers++
+      }
+      eligibleApprovers = named
     } catch {
       // Keycloak unreachable: the page makes no claim about other approvers.
       otherEligibleCount = null
+      eligibleApprovers = null
+      unnamedApprovers = 0
     }
   }
+  // Delete a draft / take a submission back: the routes decide with the same functions.
+  const lifecycleActor = { userId: user.id, isAdmin }
   const approval = {
     canApprove: protocol.status === 'submitted' && verdict.ok,
     refusal: verdict.ok ? null : verdict.reason,
     otherEligibleCount,
+    eligibleApprovers,
+    unnamedApprovers,
+    canWithdraw: canWithdrawSubmission(protocol, lifecycleActor).ok,
+    canDelete: canDeleteDraft(protocol, lifecycleActor).ok,
     submitted: protocol.submitted_by
       ? { name: await nameOf(protocol.submitted_by, 'submitter'), at: protocol.submitted_at as string | null }
       : null,
