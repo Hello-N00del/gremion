@@ -70,3 +70,54 @@ describe('TabGeneral — semester start months', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('TabGeneral — a customer made by the panel has no long name, only the short one', () => {
+  const NO_NAME = { name: '', domain: 'x.example.org', logo_path: null }
+  const nameField = () => screen.getByLabelText('Name des Studierendenrats') as HTMLInputElement
+
+  it('prefills the field with the short name and saves the semester months without renaming the customer', async () => {
+    render(TabGeneral, { props: { org: NO_NAME, fallbackName: 'Beispielrat', termMonths: null } })
+    expect(nameField().value).toBe('Beispielrat')
+    await fireEvent.change(winter(), { target: { value: '9' } })
+    await fireEvent.change(summer(), { target: { value: '3' } })
+    await save()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sent().brand).toEqual({ term_months: { winter: 9, summer: 3 } })
+    expect('name' in (sent().org as object)).toBe(false)
+  })
+
+  it('saves months when there is no name at all, and does not invent one', async () => {
+    render(TabGeneral, { props: { org: NO_NAME, termMonths: null } })
+    await fireEvent.change(winter(), { target: { value: '10' } })
+    await fireEvent.change(summer(), { target: { value: '4' } })
+    await save()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect('name' in (sent().org as object)).toBe(false)
+  })
+
+  it('requires a name only once the person edits the field: emptying it is refused', async () => {
+    render(TabGeneral, { props: { org: NO_NAME, fallbackName: 'Beispielrat', termMonths: null } })
+    await fireEvent.input(nameField(), { target: { value: '   ' } })
+    await save()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Organisationsname/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a name the person types is sent', async () => {
+    render(TabGeneral, { props: { org: NO_NAME, fallbackName: 'Beispielrat', termMonths: null } })
+    await fireEvent.input(nameField(), { target: { value: ' Studierendenrat der Beispielhochschule ' } })
+    await save()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect((sent().org as { name: string }).name).toBe('Studierendenrat der Beispielhochschule')
+  })
+
+  it('a stored name that is emptied is still refused', async () => {
+    render(TabGeneral, { props: { org: ORG, termMonths: null } })
+    await fireEvent.input(nameField(), { target: { value: '' } })
+    await save()
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

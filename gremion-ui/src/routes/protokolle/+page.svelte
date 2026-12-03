@@ -5,7 +5,9 @@
   // the table renders when rows exist, otherwise the first-class empty state.
   import type { PageData } from './$types'
   import Icon from '$lib/components/ui/Icon.svelte'
+  import Pill from '$lib/components/pills/Pill.svelte'
   import { deriveHue } from '$lib/governance/committee-color'
+  import { protocolStatusView } from '$lib/governance/protocol-status'
 
   let { data }: { data: PageData } = $props()
 
@@ -42,12 +44,13 @@
         <div>Datum</div>
         <div>Sitzung</div>
         <div>Gremium</div>
-        <div>TOPs</div>
+        <div>Beschlüsse &amp; Aufgaben</div>
         <div>Anwesend</div>
         <div>Status</div>
       </div>
       {#each protocols as p (p.id)}
         {@const hue = deriveHue(p.committeeId)}
+        {@const view = protocolStatusView(p.status)}
         <div class="tbl-row">
           <div class="mono td-muted">{fmtDate(p.meetingDate)}</div>
           <div class="td-primary td-trunc">{p.title}</div>
@@ -56,14 +59,15 @@
               <span class="bar"></span>{p.committeeName}
             </span>
           </div>
-          <div class="mono">{p.tops}</div>
+          <!-- tops = resolutions + action items (see listProtocols), so the cell
+               names that for a screen reader instead of a bare number. -->
+          <div class="mono">
+            <span aria-hidden="true">{p.tops}</span>
+            <span class="sr-only">{p.tops} Beschlüsse und Aufgaben</span>
+          </div>
           <div class="mono td-muted">{p.attended}/{p.total}</div>
           <div class="status-cell">
-            {#if p.status === 'published'}
-              <span class="pill pill-success">Final</span>
-            {:else}
-              <span class="pill pill-warn">Entwurf</span>
-            {/if}
+            <Pill tone={view.tone} icon={view.icon}>{view.compactLabel}</Pill>
             <!-- TASK-009 kernel lane (F1 drift): points at the real,
                  already-working per-committee editor. Gated on
                  data.isAdmin — the exact permission that route itself
@@ -73,7 +77,7 @@
                  navigating by a links list (same class of fix as
                  OrgDetailPanel's "Verwalten" link, 008372e). -->
             {#if data.isAdmin}
-              {@const label = p.status === 'draft' ? 'Bearbeiten' : 'Öffnen'}
+              {@const label = view.linkLabel}
               <a
                 class="row-link"
                 href={`/members/committees/${p.committeeId}/protokolle/${p.id}`}
@@ -121,7 +125,7 @@
   }
   .tbl-row {
     display: grid;
-    grid-template-columns: 90px 1fr 200px 80px 100px 90px;
+    grid-template-columns: 90px 1fr 200px 150px 100px 150px;
     gap: 12px;
     align-items: center;
     padding: 11px 16px;

@@ -272,10 +272,17 @@
     return false
   }
 
-  let actionItemError = $state<string | null>(null)
+  // A refusal belongs to the row it came from: kept per task id, so a message about one task
+  // never shows in the form of another, and dropped when that row is cancelled.
+  let actionItemErrors = $state<Record<string, string>>({})
+  const setActionItemError = (id: string, message: string | null) => {
+    const { [id]: _dropped, ...rest } = actionItemErrors
+    actionItemErrors = message === null ? rest : { ...rest, [id]: message }
+  }
 
   async function saveActionItem(i: TaskInput): Promise<boolean> {
-    actionItemError = null
+    const rowId = i.id as string
+    setActionItemError(rowId, null)
     const failed = 'Aufgabe konnte nicht gespeichert werden.'
     try {
       const res = await fetch(`/api/protocols/${data.protocol.id}/action-items/${i.id}`, {
@@ -289,9 +296,9 @@
         actionItems = actionItems.map((x) => (x.id === saved.id ? saved : x))
         return true
       }
-      actionItemError = await refusalMessage(res, failed)
+      setActionItemError(rowId, await refusalMessage(res, failed))
     } catch {
-      actionItemError = failed
+      setActionItemError(rowId, failed)
     }
     return false
   }
@@ -446,8 +453,9 @@
           {item}
           isAdmin={isAdmin && isEditable}
           members={assignees}
-          error={actionItemError}
+          error={actionItemErrors[item.id] ?? null}
           onSave={saveActionItem}
+          onCancel={() => setActionItemError(item.id, null)}
           onToggle={async (id, completed) => {
             const res = await fetch(`/api/protocols/${data.protocol.id}/action-items/${id}`, {
               method: 'PATCH',
@@ -543,8 +551,9 @@
       <div class="font-medium">Wartet auf Freigabe durch eine zweite Person</div>
       {#if approval.otherEligibleCount === 0}
         <p class="mt-1 text-ink-muted" data-testid="no-second-approver">
-          In diesem Gremium gibt es keine zweite Person, die freigeben darf. Ohne sie kann das Protokoll nicht
-          veröffentlicht werden.
+          Unter den direkt zugewiesenen Admin-Rollen und den stimmberechtigten Mitgliedern dieses Gremiums gibt es
+          keine zweite Person, die freigeben darf. Rollen, die über Gruppen oder verschachtelte Rollen vergeben
+          sind, zählt diese Anzeige nicht mit.
         </p>
       {/if}
     </div>

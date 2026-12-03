@@ -6,6 +6,7 @@
 // assign.admin-only.test.ts.
 import { describe, it, expect, vi } from 'vitest'
 
+vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: async () => [],
   isMemberOf: async () => false,

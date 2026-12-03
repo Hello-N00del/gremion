@@ -5,24 +5,12 @@
   import Pill from '$lib/components/pills/Pill.svelte'
   import { hasRole, Role } from '$lib/auth'
   import { page } from '$app/stores'
+  import { protocolStatusView } from '$lib/governance/protocol-status'
 
   let { data }: { data: PageData } = $props()
 
   const user = $derived($page.data.user)
   const isAdmin = $derived(user && hasRole(user.roles, Role.CouncilAdmin))
-
-  const STATUS_LABELS: Record<string, string> = {
-    draft: 'Entwurf',
-    submitted: 'Eingereicht',
-    published: 'Veröffentlicht',
-  }
-  // Status → Pill tone (pill-icon contract): submitted/published carry the
-  // mandated state glyph automatically; draft is neutral with an explicit one.
-  const STATUS_TONES: Record<string, 'neutral' | 'warn' | 'success'> = {
-    draft: 'neutral',
-    submitted: 'warn',
-    published: 'success',
-  }
 </script>
 
 <PageTitle title={`Protokolle – ${data.committee.name}`} />
@@ -40,6 +28,7 @@
   {:else}
     <div class="divide-y rounded-md border">
       {#each data.protocols as protocol}
+        {@const view = protocolStatusView(protocol.status)}
         <a href="protokolle/{protocol.id}" class="flex items-center justify-between px-4 py-3 hover:bg-surface-2 transition-colors">
           <div>
             <div class="font-medium">{protocol.title}</div>
@@ -48,12 +37,7 @@
               {#if protocol.location} · {protocol.location}{/if}
             </div>
           </div>
-          <Pill
-            tone={STATUS_TONES[protocol.status]}
-            icon={protocol.status === 'draft' ? 'edit' : undefined}
-          >
-            {STATUS_LABELS[protocol.status]}
-          </Pill>
+          <Pill tone={view.tone} icon={view.icon}>{view.label}</Pill>
         </a>
       {/each}
     </div>

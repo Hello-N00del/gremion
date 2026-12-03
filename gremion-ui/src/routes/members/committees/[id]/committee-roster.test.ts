@@ -117,7 +117,8 @@ describe('committee roster: add and remove show without a reload', () => {
     responder = () => ({ status: 200, body: { success: true } })
     mount()
     const benRow = screen.getByText('Ben Hoffmann').closest('tr')!
-    await fireEvent.click(within(benRow).getByRole('button', { name: 'Entfernen' }))
+    await fireEvent.click(within(benRow).getByRole('button', { name: 'Entfernen: Ben Hoffmann' }))
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Entfernen' }))
     await waitFor(() => expect(rows().join('|')).not.toContain('Ben Hoffmann'))
     expect(calls.find((c) => c.method === 'DELETE')!.url).toBe('/api/governance/committees/ou-1/members/u-ben')
   })
@@ -126,7 +127,8 @@ describe('committee roster: add and remove show without a reload', () => {
     responder = () => ({ status: 500, body: { success: false, error: 'Fehlgeschlagen' } })
     mount()
     const benRow = screen.getByText('Ben Hoffmann').closest('tr')!
-    await fireEvent.click(within(benRow).getByRole('button', { name: 'Entfernen' }))
+    await fireEvent.click(within(benRow).getByRole('button', { name: 'Entfernen: Ben Hoffmann' }))
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Entfernen' }))
     await waitFor(() => expect(document.body.textContent).toContain('Fehlgeschlagen'))
     expect(rows().join('|')).toContain('Ben Hoffmann')
   })

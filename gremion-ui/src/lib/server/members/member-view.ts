@@ -16,7 +16,9 @@
 // (Karenz phase 1; council-admin used to be shown as "Vorstand"). The labels.ts
 // util stays the source of truth for hidden-plumbing rules elsewhere.
 import { roleLabel } from '$lib/auth/labels'
-import { getKeycloakAdminClientForCurrentTenant, type KcUser } from '$lib/server/keycloak-admin'
+import { getKeycloakAdminClientForCurrentTenant, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
+import { infixSearch } from './search-words'
+import { foldedIncludes } from '$lib/server/search/fold'
 import { getOrgUnitIdsForUser, getOrgUnit, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
 import { canSeeOrgUnit, seesAllGovernance, type Viewer } from '$lib/server/governance/visibility'
@@ -153,6 +155,91 @@ async function redactHiddenMemberships(viewer: Viewer | null, members: Member[])
       }),
     }))
     .filter((m) => m.memberships.length > 0)
+}
+
+export interface PersonHit {
+  /** The opaque username handle, as in Member.id: never the Keycloak UUID. Null in the basic view for an
+   *  account whose user name is an e-mail address: the handle would be that address. */
+  handle: string | null
+  name: string
+  /** Set for the admin view only. */
+  email: string | null
+  /** The visible units of the person (non-admin view); empty for the admin view. */
+  units: string[]
+}
+
+/** How many accounts one request to Keycloak asks for. */
+const PEOPLE_PAGE = 50
+
+/** How many matching accounts the basic view reads in all, the same bound as listMembers. */
+const PEOPLE_SCAN_MAX = 500
+
+/**
+ * People search for the command palette, the same audience as listMembers.
+ *
+ * Admin view: enabled or not, placed or not, found by name, user name or e-mail address (Keycloak's own
+ * match); the e-mail address is returned. Basic view: only enabled, placed people with at least one unit
+ * the viewer may see (the rule redactHiddenMemberships applies to the directory), found by their DISPLAYED
+ * NAME alone. Keycloak also matches the e-mail address and the user name, so the hits are narrowed to the
+ * name here: matching on an address would let a typed address confirm that somebody holds it. No address
+ * is returned, and an account whose user name is an e-mail address is shown by its first and last name only
+ * (no handle; without a name it is left out), so the address cannot come out through a label or a link.
+ * Because the narrowing happens after Keycloak answered, one page can consist of accounts matched through
+ * the shared mail domain alone: the basic view therefore reads page after page until `limit` people
+ * qualify, the realm has no more matches, or PEOPLE_SCAN_MAX accounts have been read.
+ * `words` are searchWords() output, already free of Keycloak's wildcard and quote characters.
+ */
+export async function searchMembers(
+  kc: KeycloakAdminClient,
+  opts: { words: readonly string[]; adminView: boolean; viewer: Viewer | null; limit: number },
+): Promise<PersonHit[]> {
+  if (opts.words.length === 0 || opts.limit < 1) return []
+  const search = infixSearch(opts.words)
+  const isAccount = (u: KcUser) => !u.username.startsWith('service-account-')
+
+  if (opts.adminView) {
+    const found = await kc.listUsers({ search, max: PEOPLE_PAGE, first: 0 })
+    return found
+      .filter(isAccount)
+      .slice(0, opts.limit)
+      .map((u) => {
+        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+        return { handle: u.username, name: fullName || u.username, email: u.email || null, units: [] }
+      })
+  }
+
+  const own = new Set(
+    opts.viewer
+      ? await getOrgUnitIdsForUser(opts.viewer.id).catch((err) => {
+          tlog('warn', 'people search: viewer unit lookup failed, hiding committee_only units', { error: err instanceof Error ? err.name : 'error' })
+          return [] as readonly string[]
+        })
+      : [],
+  )
+  const unitCache = new Map<string, Awaited<ReturnType<typeof getOrgUnit>>>()
+  const hits: PersonHit[] = []
+  for (let first = 0; first < PEOPLE_SCAN_MAX && hits.length < opts.limit; first += PEOPLE_PAGE) {
+    const page = await kc.listUsers({ search, max: PEOPLE_PAGE, first, enabled: true })
+    const named = page
+      .filter(isAccount)
+      .map((u) => {
+        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+        return { u, name: fullName || (u.username.includes('@') ? '' : u.username) }
+      })
+      .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
+    for (const { u, name } of named) {
+      if (hits.length >= opts.limit) break
+      const units: string[] = []
+      for (const id of await getOrgUnitIdsForUser(u.id)) {
+        if (!unitCache.has(id)) unitCache.set(id, await getOrgUnit(id))
+        const unit = unitCache.get(id)
+        if (unit && canSeeOrgUnit(opts.viewer, unit, own.has(id))) units.push(unit.name)
+      }
+      if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })
+    }
+    if (page.length < PEOPLE_PAGE) break
+  }
+  return hits
 }
 
 export async function listMembers(opts: { adminView: boolean; viewer: Viewer | null }): Promise<Member[]> {

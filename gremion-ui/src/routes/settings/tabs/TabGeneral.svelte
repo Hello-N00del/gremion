@@ -6,12 +6,19 @@
   import Icon from '$lib/components/ui/Icon.svelte'
 
   export let org: { name: string; domain: string; logo_path: string | null }
+  /**
+   * What the customer is called when it has no long name: a customer made by the panel carries only
+   * the short name (brand.org_short), the same one the sidebar shows. It fills the field so the form
+   * is not blank, but it is never written back as the long name unless the person types it.
+   */
+  export let fallbackName = ''
   /** The months the winter and the summer semester start (config brand.term_months); null: not set, the portal shows the static label. */
   export let termMonths: { winter: number; summer: number } | null = null
 
   const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 
-  let name = org.name
+  const initialName = org.name || fallbackName
+  let name = initialName
   // '' = not set. Once a customer has months they can be changed but not removed (a PATCH cannot unset a key).
   let winter = termMonths ? String(termMonths.winter) : ''
   let summer = termMonths ? String(termMonths.summer) : ''
@@ -20,10 +27,14 @@
   let error = ''
 
   async function save() {
-    if (!name.trim()) {
+    // The name is required only once the person has changed it: saving the months of a customer that
+    // has no long name must work, and must not rename the customer to its short name.
+    const nameEdited = name.trim() !== initialName.trim()
+    if (nameEdited && !name.trim()) {
       error = $t('settings.general.org.name.required')
       return
     }
+    const sendName = org.name !== '' || nameEdited
     // both months or neither; two different ones (the server holds the same rule)
     if ((winter === '') !== (summer === '') || (winter !== '' && winter === summer)) {
       error = 'Semesterbeginn: Winter- und Sommersemester beginnen in zwei verschiedenen Monaten.'
@@ -42,7 +53,7 @@
         // clobbers the canonical value.
         // brand is sent only when both months are set, so a customer without months cannot be given any by accident
         body: JSON.stringify({
-          org: { name: name.trim(), domain: org.domain, logo_path: org.logo_path },
+          org: { ...(sendName ? { name: name.trim() } : {}), domain: org.domain, logo_path: org.logo_path },
           ...(winter !== '' ? { brand: { term_months: { winter: Number(winter), summer: Number(summer) } } } : {}),
         }),
       })

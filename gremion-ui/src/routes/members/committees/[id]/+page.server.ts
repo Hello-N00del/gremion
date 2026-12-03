@@ -3,9 +3,24 @@ import type { PageServerLoad } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { listOrgUnitMembers, isMemberOf } from '$lib/server/governance/org-units-db'
+import { loadOrgSchema } from '$lib/server/governance/org-schema'
 import { listRoles, listHistory, getActiveAssignment } from '$lib/server/governance/governance-db'
 import { getResources } from '$lib/server/governance/provisioning/ledger'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
+
+// The label the customer's kind catalogue gives this unit's kind, for the page's running text
+// ("Fachbereich löschen"). Only a name: a catalogue that cannot be read leaves the page with the
+// standard names, and the failure is logged as a summary (a database error carries query values).
+async function catalogLabelOf(kind: string | null | undefined): Promise<string | null> {
+  if (!kind) return null
+  try {
+    const schema = await loadOrgSchema()
+    return schema.kinds[kind]?.label ?? null
+  } catch (err) {
+    console.warn(`committee page: kind catalogue not read (${err instanceof Error ? err.name : 'error'})`)
+    return null
+  }
+}
 
 export const load: PageServerLoad = async ({ params, locals, parent }) => {
   const { committee } = await parent() // an OrgUnit, supplied by the layout
@@ -25,6 +40,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 
   const isMember = await isMemberOf(params.id, user.id)
   const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+  const kindCatalogLabel = await catalogLabelOf(committee.kind)
 
   const memberIds = members.map((m) => m.user_keycloak_id)
   const assignedIds = rolesWithAssignment
@@ -63,6 +79,6 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     resources: resources.map((r) => ({
       subsystem: r.subsystem, status: r.status, last_error: r.last_error, updated_at: r.updated_at
     })),
-    user, isAdmin
+    user, isAdmin, kindCatalogLabel
   }
 }

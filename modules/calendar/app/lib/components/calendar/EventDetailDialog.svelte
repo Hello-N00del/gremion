@@ -25,12 +25,36 @@
     }).format(d)
   }
 
+  // "Löschen" only asks; the event goes when the second step is confirmed.
+  let confirmingDelete = $state(false)
+  let deleting = $state(false)
+  let deleteError = $state('')
+
+  // A different event (or none) starts without a pending question.
+  $effect(() => {
+    void event?.id
+    confirmingDelete = false
+    deleteError = ''
+  })
+
   async function handleDelete() {
-    if (!event) return
-    const res = await fetch(`/api/calendar/events/${event.id}`, { method: 'DELETE' })
-    if (!res.ok) return
-    onDeleted?.()
-    onClose?.()
+    if (!event || deleting) return
+    deleting = true
+    deleteError = ''
+    try {
+      const res = await fetch(`/api/calendar/events/${event.id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        deleteError = 'Der Termin wurde nicht gelöscht. Bitte später erneut versuchen.'
+        return
+      }
+      confirmingDelete = false
+      onDeleted?.()
+      onClose?.()
+    } catch {
+      deleteError = 'Der Termin wurde nicht gelöscht: keine Verbindung. Bitte später erneut versuchen.'
+    } finally {
+      deleting = false
+    }
   }
 
   const mayEdit = $derived(!readonly && event !== null && !event.readOnly)
@@ -68,17 +92,32 @@
         </div>
       {/if}
     </div>
-    <DialogFooter>
-      <a
-        href={`/calendar/invite/${event.id}`}
-        class="text-sm text-accent underline"
-      >
-        Einladung generieren
-      </a>
-      {#if mayEdit}
-        <Button variant="destructive" size="sm" onclick={handleDelete}>Löschen</Button>
-      {/if}
-      <Button variant="outline" size="sm" onclick={onClose}>Schließen</Button>
-    </DialogFooter>
+    {#if confirmingDelete}
+      <div class="space-y-3 border-t border-border pt-3">
+        <p class="text-sm text-ink-muted">
+          Der Termin „{event.title}“ wird für alle gelöscht. Das lässt sich nicht rückgängig machen.
+        </p>
+        {#if deleteError}
+          <p class="text-sm text-rust" role="alert">{deleteError}</p>
+        {/if}
+        <DialogFooter>
+          <Button variant="destructive" size="sm" disabled={deleting} onclick={handleDelete}>Endgültig löschen</Button>
+          <Button variant="outline" size="sm" disabled={deleting} onclick={() => (confirmingDelete = false)}>Nicht löschen</Button>
+        </DialogFooter>
+      </div>
+    {:else}
+      <DialogFooter>
+        <a
+          href={`/calendar/invite/${event.id}`}
+          class="text-sm text-accent underline"
+        >
+          Einladung generieren
+        </a>
+        {#if mayEdit}
+          <Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>Löschen</Button>
+        {/if}
+        <Button variant="outline" size="sm" onclick={onClose}>Schließen</Button>
+      </DialogFooter>
+    {/if}
   {/if}
 </Dialog>
