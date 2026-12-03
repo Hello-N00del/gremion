@@ -3,6 +3,9 @@
 **Date:** 2026-11-26
 **Status:** Draft for operator approval
 **Amended:** 2026-12-03: every public-key wrap is hybrid post-quantum (X25519 + ML-KEM-768); see 5.6
+**Amended:** 2026-12-03 (second pass): operator decisions recorded (section 7); after reading
+BSI TR-02102-1 2026-01 itself, the classical half is brainpoolP256r1 and the combiner is CatKDF
+(BSI Table 2.1), replacing X25519 / X-Wing
 **Scope:** modules/vault (rewrite of the data and key model), gremion-ui pages, the host
 
 ## 1. Intent and why
@@ -83,15 +86,18 @@ recovery key for the council itself (chosen).
 ### 5.1 Keys
 
 - **Personal key pair** per user per customer, created in the browser on first vault use. Its
-  private half is stored on the server only encrypted under a key derived from the user's **vault
-  passphrase** (a slow key derivation such as Argon2id) or protected by a **passkey** where the
-  browser supports the needed extension. The vault passphrase is separate from the Gremion login.
+  private half (a 32-byte seed, 5.6) is stored on the server only encrypted under a key that the
+  user's **passkey** yields through the WebAuthn PRF extension (decided: passkey first). A
+  **vault passphrase** (Argon2id) follows later as a fallback for browsers or authenticators without
+  PRF; until then such a user cannot open the vault and sees why. Both are separate from the
+  Gremion login.
 - **Unit key** (symmetric) per unit, created in the browser when the unit's vault is first used.
   The server stores it only **wrapped**: once per member with access (under that member's public
   key, a hybrid post-quantum wrap, 5.6) and once under the **parent unit's key** (a symmetric wrap,
   already quantum-safe). The council's key is the root.
 - **Entries** are encrypted in the browser under their unit's key (an authenticated cipher); the
-  server stores ciphertext plus the minimum metadata needed to list (see open question 3).
+  server stores ciphertext plus the minimum metadata needed to list. Titles and URLs are encrypted
+  too (decided); the list decrypts in the browser and search runs there.
 
 ### 5.2 Recovery
 
@@ -104,6 +110,15 @@ recovery key for the council itself (chosen).
   rotated council key can be re-wrapped to the recovery key without anyone entering the words. It restores the council key when the
   whole council has rotated out. A "replace recovery key" action re-wraps under a new one and
   invalidates the old wrap.
+- **Custody is shared, and the design says so.** A printout ends up in an archive or a folder that
+  several council members know about. There is no single named holder and the app does not pretend
+  otherwise. What that means: anyone who can reach the folder can take or photograph the page
+  without trace and, together with the stored ciphertext (which only the host or a backup holds),
+  unwrap the council key and with it every unit key. The recovery key protects against *loss*, not
+  against a council member with access to the folder. Mitigations: the app shows the council when
+  the key was created and last replaced; replacing it (after a term change, or when someone who left
+  may know the folder) is one action; every use is in the access log; the printout says what it is
+  and asks to be kept in a sealed envelope whose seal is checked at each term change.
 
 ### 5.3 Granting access
 
@@ -130,60 +145,86 @@ recovery key for the council itself (chosen).
 
 ### 5.6 Cryptography: hybrid post-quantum wrapping
 
-Grounding: NIST FIPS 203 (ML-KEM, August 2024) and BSI TR-02102-1. TR-02102-1 recommends
-post-quantum key establishment only in hybrid combination with a classical method, and names
-ML-KEM-768 and ML-KEM-1024 as suitable (editions 2025-01 and 2026-01). Unverified: the 2026-01
-edition was read only through secondary reports, not the BSI PDF itself; see open question 4.
+**Grounding.** NIST FIPS 203 (ML-KEM, August 2024) and BSI TR-02102-1 *Cryptographic Mechanisms:
+Recommendations and Key Lengths*, **Version 2026-01** (23 January 2026), read in the PDF itself on
+2026-12-03. Page numbers are the PDF's printed page numbers:
+
+- Section 2.1, p. 28: the quantum-safe mechanisms "should be used in 'hybrid' form", combined with
+  a classical method; sole classical key agreement is recommended only until the end of 2031 (end of
+  2030 for very high protection needs).
+- Section 2.2 and Table 2.1, p. 29: the recommended **hybridisation mechanisms** are *CatKDF*
+  (ETSI TS 103 744, reference [38]) and *KeyCombine* (NIST SP 800-227, Section 4.6.1 Eq. (9) with
+  Section 4.6.2 Eq. (15), reference [113]). CatKDF is recommended with KMAC or HKDF; with HKDF the
+  input layout must follow ETSI TS 103 744 Section 8.2.3. The combination must include
+  "context-dependent information" and stay secure while either method is secure.
+- Section 2.4.3 and Table 2.7, p. 38: **ML-KEM-768 and ML-KEM-1024** are suitable for long-term
+  protection of confidential information.
+- Appendix B.3 and Table B.3, p. 75: the recommended EC parameters are **brainpoolP256r1,
+  brainpoolP320r1, brainpoolP384r1, brainpoolP512r1**. The guideline does not name Curve25519 /
+  X25519, Curve448, or the NIST curves (P-256 and so on) anywhere in the text.
+- Section 3 (Table 3.2 and remarks): GCM is a recommended mode, with 96-bit IVs and tags of at least
+  96 bits. The 2022-01 revision added Argon2id for password-based key derivation (change log).
+
+**Consequence (decided by the operator: follow BSI if it does not accept X25519).** The first
+draft of this amendment used X-Wing (X25519 + ML-KEM-768 with its own SHA3 combiner). Neither
+X25519 nor the X-Wing combiner is in TR-02102-1 2026-01, so the design now uses
+**brainpoolP256r1 ECDH + ML-KEM-768, combined with CatKDF over HKDF-SHA-256**. P-256 was the other
+candidate the operator named; BSI does not list it either, so brainpool is the only choice that is
+literally TR-conformant. brainpoolP256r1 meets the TR's ECDH key length (Table 1.2) and is only the
+fallback half: the post-quantum strength comes from ML-KEM-768.
 
 **Algorithms**
 
-| Use | Algorithm | Why |
+| Use | Algorithm | BSI TR-02102-1 2026-01 |
 |---|---|---|
-| Public-key wrap (personal key, recovery key) | X-Wing: X25519 + ML-KEM-768, combined | hybrid per BSI; holds while either holds |
-| Symmetric wrap (unit key under parent unit key) | AES-256-GCM | Grover leaves ~128-bit strength |
-| Entry encryption | AES-256-GCM, 96-bit random nonce per encryption | WebCrypto native, FIPS-approved |
-| Passphrase to key | Argon2id (parameters: builder, at least the OWASP baseline) | memory-hard, unaffected by quantum |
-| Seed expansion | HKDF-SHA-256 with a fixed context label | standard, WebCrypto native |
+| Public-key wrap (personal key, recovery key) | brainpoolP256r1 ECDH + ML-KEM-768, CatKDF (HKDF-SHA-256) | Tables 2.1, 2.7, B.3 |
+| Symmetric wrap (unit key under parent unit key) | AES-256-GCM | Table 3.2; Grover leaves ~128-bit strength |
+| Entry encryption | AES-256-GCM, 96-bit random IV per encryption, 128-bit tag | Table 3.2 and remarks |
+| Unlock key (passkey) | WebAuthn PRF output → HKDF-SHA-256 | HKDF per Section B.1.1 (builder to cite exact line) |
+| Unlock key (passphrase, later) | Argon2id | change log 2022-01; parameters left to builder |
 
-**The hybrid KEM and its combiner.** Every public-key wrap uses **X-Wing**
-(IETF draft `draft-connolly-cfrg-xwing-kem`, CFRG): encapsulation runs ML-KEM-768 and X25519 and
-derives the shared secret as
+**The hybrid KEM.** To wrap a key to a recipient with public key `pk = (pk_EC, pk_ML)`:
 
-`ss = SHA3-256(ss_MLKEM || ss_X25519 || ct_X25519 || pk_X25519 || XWingLabel)`
+1. `ct_ML, ss_ML = ML-KEM-768.Encaps(pk_ML)` (FIPS 203).
+2. Ephemeral brainpoolP256r1 key pair `(e, E)`; `ss_EC = ECDH(e, pk_EC)` (x-coordinate, 32 bytes).
+3. `K = CatKDF-HKDF-SHA-256(ss_EC || ss_ML, context)` with the input layout of ETSI TS 103 744
+   Section 8.2.3, where `context` contains the algorithm id, `E`, `ct_ML`, `pk_EC`, `pk_ML` (or its
+   SHA-256), the recipient key id, the unit id and the unit key version. This is the
+   "context-dependent information" Section 2.2 asks for; hashing both ciphertexts and both public
+   keys makes the binding hold without relying on ML-KEM-specific properties.
+4. The wrapped key is `AES-256-GCM(key = K, plaintext = unit key, aad = context)`; stored are
+   `E`, `ct_ML`, the IV, the ciphertext and tag, and the header.
 
-(label last, as in the draft; the pinned draft section and its test vectors are authoritative)
+`K` depends on both secrets, so unwrapping needs both private halves, and it stays secret while
+either brainpoolP256r1 ECDH or ML-KEM-768 is unbroken. The reader builds `context` **from its own
+side** (the unit and version it asked for, its own key id and public key), never from the stored
+header; only then does a wrap that the server moved onto another unit or recipient fail. The
+symmetric wrap of a unit key under its parent unit key (`aes256gcm-kw/v1`) binds child unit id,
+parent unit id and both key versions in its AAD the same way.
 
-The shared secret depends on both secrets, so recovering a wrapped key needs both private halves,
-and it stays secret as long as either ML-KEM-768 or X25519 is unbroken. Including the X25519
-ciphertext and public key binds the result to the transcript. The ML-KEM ciphertext and public key
-are left out deliberately: the X-Wing paper (Barbosa et al., 2024) shows that ML-KEM-768 is
-ciphertext-binding by construction (its Fujisaki-Okamoto transform with implicit rejection hashes
-the ciphertext), so hashing them again adds nothing; this is a result of the paper, not a property
-FIPS 203 states. It is why X-Wing is cheaper than the generic combiners.
+Unverified: the exact byte layout of CatKDF in ETSI TS 103 744 Section 8.2.3 (the ETSI document was
+not read; only its citation in the TR). The builder reads it and pins it with test vectors. KeyCombine
+from NIST SP 800-227 is the TR's other option and an acceptable substitute behind a different
+algorithm id.
 
-Why X-Wing rather than the alternatives:
-- the generic combiners of the CFRG hybrid-KEM draft (`draft-irtf-cfrg-hybrid-kems`) and the LAMPS
-  composite KEM (`draft-ietf-lamps-pq-composite-kem`) cover the same ground, but they hash more of
-  the transcript and leave more parameters to choose; X-Wing is one fixed instance of the same idea;
-- the X-Wing private key is a single 32-byte seed, from which the ML-KEM-768 seed (d, z) and the
-  X25519 scalar are expanded with SHAKE-256; that makes "derive both halves from one secret"
-  (recovery key, passphrase-protected personal key) exact rather than ad hoc;
-- it is implemented by `@noble/post-quantum`. Unverified: whether X-Wing (not only ML-KEM) is in
-  Chrome's experimental WebCrypto set; one search result said so, the WICG draft was not read.
-- The TLS group `X25519MLKEM768` (`draft-ietf-tls-ecdhe-mlkem`) concatenates the two secrets and
-  relies on the TLS key schedule as its combiner; it is not reusable outside TLS, so it is not used here.
+**Private keys and seeds.** Each key pair is derived from one 32-byte seed:
+`seed_ML (64 bytes: d || z) = HKDF-SHA-256(ikm = seed, salt = empty, info = "gremion-vault/mlkem768/v1", L = 64)`
+and the brainpool scalar is
+`HKDF-SHA-256(ikm = seed, salt = empty, info = "gremion-vault/bp256/v1", L = 48)` reduced mod n
+and mapped into [1, n-1] (the FIPS 186-5 "extra random bits" method; 48 bytes leave a bias below
+2^-128). `ML-KEM.KeyGen_internal(d, z)` from FIPS 203 is deterministic, so the seed restores both
+halves exactly. Only the seed is ever stored (encrypted) or printed.
 
-Unverified: X-Wing and the CFRG hybrid-KEM draft were still Internet-Drafts when last checked;
-the builder pins the draft version (and its test vectors) in the algorithm id below.
+**Personal key.** The browser generates the 32-byte seed; the server stores it only as AES-256-GCM
+ciphertext under a key from the passkey's PRF output (HKDF, `info = "gremion-vault/unlock-prf/v1"`),
+plus the public key. Later, a second copy under Argon2id(vault passphrase) for the fallback.
 
-**Wrapping a key to a public key.** `(ct, ss) = XWing.Encaps(pk)`; the wrapped key is
-`AES-256-GCM(key = HKDF-SHA-256(ikm = ss, salt = empty, info = "gremion-vault/wrap/v1", L = 32),
-plaintext = unit key, aad = header)` where the header holds the algorithm id, the recipient key id,
-the unit id and the unit key version. The reader builds the AAD **from its own context** (the unit
-and version it asked for, its own key id), never from the header stored with the wrap; only then
-does a wrap moved by the server onto another unit or recipient fail. The symmetric wrap of a unit
-key under its parent unit key (`aes256gcm-kw/v1`) binds child unit id, parent unit id and both key
-versions the same way.
+**Council recovery key.** 24 words = 256 bits of entropy (BIP-39 word list and checksum). The seed
+is `HKDF-SHA-256(ikm = entropy, salt = empty, info = "gremion-vault/recovery/v1", L = 32)`, and the
+seed gives both halves as above, so the 24 words restore both secrets and nothing else has to be
+printed. This deliberately differs from the BIP-39 PBKDF2 wallet seed; a builder must not "fix" it
+to the wallet derivation. The QR code carries the same 256-bit entropy. Only the public key reaches
+the server.
 
 **Public-key authenticity.** Encrypting to a public key is only as good as knowing whose key it is,
 and the server delivers every public key. A host that substitutes its own key at a grant, or as the
@@ -193,62 +234,54 @@ not help here; this needs its own mechanism:
   `HMAC-SHA-256(council key, "gremion-vault/recovery-pk/v1" || pk)` next to it. Every re-wrap to the
   recovery key checks that tag first; "replace recovery key" issues a new tag. The server cannot
   forge it without the council key.
-- *Member public keys:* each user's public key is stored with
-  `HMAC-SHA-256(K_self, "gremion-vault/member-pk/v1" || user id || pk)`, which protects only against
-  silent replacement after the user's own verification; it does not help the granter. The granter
-  therefore sees a short fingerprint of the newcomer's key (the same one the newcomer sees on their
-  own vault page) and confirms it out of band before the first grant; a key already granted once in
-  the customer is pinned per user in the granter's wrapped key store and a later change is flagged.
-  Open question 6 asks whether the fingerprint check is mandatory or optional.
+- *Member public keys (decided: mandatory check):* before a person's **first** grant in a customer,
+  the granter sees a short fingerprint of the newcomer's public key (SHA-256 over the encoded key,
+  shown as words or digit groups; the newcomer sees the same on their own vault page) and confirms
+  it out of band. The confirmed key is then pinned for that person in the granter's encrypted key
+  store, and a later change is flagged and blocks grants until re-confirmed.
 
-**Sizes and storage.** X-Wing (FIPS 203 sizes for the ML-KEM part):
+**Sizes and storage.**
 
 | Item | Bytes |
 |---|---|
-| X-Wing public key (ML-KEM-768 ek 1184 + X25519 32) | 1216 |
-| X-Wing ciphertext (ML-KEM-768 ct 1088 + X25519 32) | 1120 |
-| X-Wing private key (seed) | 32 |
-| One wrap: ct + nonce 12 + wrapped key 32 + tag 16 + header (~40) | about 1.2 KB |
+| Public key: ML-KEM-768 ek 1184 + brainpoolP256r1 point 65 (uncompressed) | 1249 |
+| Wrap: ct_ML 1088 + ephemeral point 65 + IV 12 + wrapped key 32 + tag 16 + header (~40) | about 1.25 KB |
+| Private key (seed) | 32 |
 
-A classical X25519 wrap is about 0.1 KB, so the hybrid costs about 1.1 KB more per member per unit.
-A council of 100 people in 20 units with every member in every unit is 2000 wraps, about 2.4 MB per
-customer; real numbers are far lower. Public keys add 1.2 KB per user. Negligible next to entries.
-
-**Personal key.** The browser generates a 32-byte X-Wing seed; the server stores the seed only as
-AES-256-GCM ciphertext under a key from Argon2id(vault passphrase) (or the passkey path), plus the
-public key. Never the seed in clear.
-
-**Council recovery key.** 24 words = 256 bits of entropy (BIP-39 word list and checksum).
-The X-Wing seed is `HKDF-SHA-256(ikm = entropy, salt = empty, info = "gremion-vault/recovery/v1",
-L = 32)`. This deliberately differs from the BIP-39 PBKDF2 wallet seed (no passphrase, no 2048
-rounds needed for 256 bits of entropy); a builder must not "fix" it to the wallet derivation; X-Wing expands that
-seed into both the ML-KEM-768 and the X25519 secret, so the 24 words restore both halves and
-nothing else has to be printed. The QR code carries the same 256-bit entropy. Only the public key
-reaches the server.
+A classical-only wrap is about 0.15 KB, so the hybrid costs about 1.1 KB more per member per unit.
+A council of 100 people in 20 units with every member in every unit is 2000 wraps, about 2.5 MB
+per customer; real numbers are far lower. Negligible next to entries.
 
 **Versioning and migration.** Every wrapped key, public key and entry carries an algorithm id
-(for example `xwing-draft06+aes256gcm/v1`, `aes256gcm-kw/v1`, `aes256gcm-entry/v1`). Readers
-dispatch on it; writers use the current id. Switching later (a final X-Wing RFC, a pure ML-KEM
-wrap, ML-KEM-1024) adds an id and re-wraps lazily on the next grant, rotation or login of the
-key holder, without a format break and without re-encrypting entries (they sit under the unit key,
-which does not change). Rejecting unknown or retired ids is a test.
+(for example `bp256+mlkem768+catkdf-hkdf256+aes256gcm/v1`, `aes256gcm-kw/v1`,
+`aes256gcm-entry/v1`). Readers dispatch on it; writers use the current id. A later switch (KeyCombine,
+ML-KEM-1024, a larger brainpool curve, pure ML-KEM once BSI recommends it alone) adds an id and
+re-wraps lazily on the next grant, rotation or unlock of the key holder, without a format break and
+without re-encrypting entries (they sit under the unit key, which does not change). Unknown or
+retired ids are refused, and that is tested.
 
 **Libraries.**
 
 | Option | Status (checked 2026-12-03) | Use |
 |---|---|---|
-| `@noble/post-quantum` (ML-KEM, X-Wing) | no independent audit found; the maintainer states no side-channel protection in JS; the sibling `@noble/curves` and `@noble/hashes` have been audited | chosen for the browser, version pinned, test vectors in CI |
-| WebCrypto ML-KEM / X-Wing (WICG "Modern Algorithms") | Chrome experimental, Edge origin trial; none found for Firefox or Safari | not usable as the only path; adopt behind the algorithm id once it ships in all target browsers |
-| WebCrypto AES-GCM, HKDF, X25519 | shipped in all current browsers | used for every symmetric step |
-| Argon2id (WASM, e.g. `hash-wasm`) | builder evaluates | passphrase only |
+| `@noble/post-quantum` (ML-KEM-768) | no independent audit found; the maintainer states no side-channel protection in JS | chosen for the browser, version pinned, FIPS 203 vectors in CI |
+| brainpoolP256r1 ECDH | **not in WebCrypto** (which offers only P-256/384/521 and X25519); needs a JS implementation such as `@noble/curves` | Unverified: that the pinned `@noble/curves` release includes brainpool, and the audit scope of that part; the builder checks before starting |
+| WebCrypto ML-KEM (WICG "Modern Algorithms") | Chrome experimental, Edge origin trial; none found for Firefox or Safari | not usable as the only path; adopt behind the algorithm id once it ships in all target browsers |
+| WebCrypto AES-GCM, HKDF, HMAC | shipped in all current browsers | every symmetric step |
+| WebAuthn PRF extension | supported by current major browsers and platform authenticators, not by every security key | unlock; passphrase fallback later |
 
 Server side holds ciphertext, wrapped keys and public keys only and runs no KEM. Should a server
-step ever need one (for example validating a public key's length and encoding), Node 26 with
-OpenSSL 3.5 provides ML-KEM natively (unverified for Node 26 specifically; Node exposes ML-KEM
-through `crypto.encapsulate` since the 24.x line).
+step ever need one (for example validating a public key's encoding), OpenSSL 3.5 provides ML-KEM
+natively (unverified for Node 26 specifically; Node exposes ML-KEM through `crypto.encapsulate`
+since the 24.x line), and OpenSSL supports the brainpool curves.
 
 **Side channels.** The browser computes on the user's own device for the user's own keys; a timing
 side channel would need code running beside it. Accepted for now and recorded here.
+
+**Transport note.** The edge TLS group `X25519MLKEM768` uses X25519, which TR-02102-1 Part 1 does
+not list; TLS is covered by TR-02102-2, which was not read here. The vault does not depend on it
+either way. A `gremion-verify` check that the edge keeps negotiating a hybrid group and fails on a
+classical-only fallback is being built separately (decision 7).
 
 ## 6. Testing
 
@@ -261,34 +294,30 @@ side channel would need code running beside it. Accepted for now and recorded he
   printed key and with the word list; replace the recovery key and prove the old one fails.
 - Step-up before reveal and the access log, as today.
 - Import of a Vaultwarden export with folders and special characters.
-- Cryptography: X-Wing and ML-KEM known-answer test vectors from the draft and FIPS 203 pass in CI;
-  a wrap fails to open with only the X25519 secret or only the ML-KEM secret; the 24 words
+- Cryptography: ML-KEM (FIPS 203) and brainpoolP256r1 ECDH known-answer vectors and CatKDF
+  vectors (where ETSI publishes them) pass in CI; a wrap fails to open with only the brainpool
+  secret or only the ML-KEM secret; the 24 words
   regenerate the stored recovery public key byte for byte; a wrap moved to another unit or recipient
   fails its AAD check (public-key and parent wraps alike); an unknown algorithm id is refused; a
   substituted recovery public key is refused at re-wrap; a changed member key is flagged to the granter.
 
-## 7. Open questions only the operator can answer
+## 7. Operator decisions (2026-12-03)
 
-1. **Vault passphrase or passkey first?** A passphrase works everywhere; passkeys are smoother but
-   the needed browser support is not universal. My call: passphrase first, passkey as an option.
-2. **Who holds the printed recovery key** by default (the office safe, the finance officer, the
-   Vorstand)? The design only records that one exists and when it was last replaced.
-3. **Entry titles and URLs:** encrypt them too (the list then decrypts in the browser) or keep them
-   readable on the server for search? My call: encrypt them; units are small enough.
-4. **BSI conformance of the classical half.** TR-02102-1 has historically listed NIST and Brainpool
-   curves; whether the current edition names X25519 as the classical partner could not be verified.
-   The hybrid holds through ML-KEM-768 either way. My call: keep X25519 (X-Wing); if strict
-   TR-02102-1 wording is required, a later algorithm id can switch the classical half.
-5. **ML-KEM-768 or ML-KEM-1024?** BSI lists both; 768 is the TLS default and smaller. My call: 768,
-   as approved; 1024 stays one algorithm id away.
-6. **Fingerprint check at grants: mandatory or optional?** Mandatory is the only defence against a
-   host that swaps a newcomer's key, but it adds a step for every grant. My call: mandatory for the
-   first grant of a person in a customer, pinned afterwards.
-7. **Follow-up, not part of this module:** a small `gremion-verify` check that the edge still
-   negotiates `X25519MLKEM768` and fails on a downgrade to classical-only key exchange.
+1. **Unlock:** passkey first (WebAuthn PRF); a vault passphrase (Argon2id) follows later as a fallback.
+2. **Printed recovery key:** no named single holder. Custody is shared by default, and 5.2 says
+   plainly what that means.
+3. **Entry titles and URLs:** encrypted, like everything else; the list decrypts in the browser.
+4. **BSI conformance:** verify against the TR itself and switch if X25519 is not accepted. Done:
+   TR-02102-1 2026-01 lists only brainpool curves (Table B.3, p. 75) and CatKDF / KeyCombine as
+   combiners (Table 2.1, p. 29), so the design uses brainpoolP256r1 + ML-KEM-768 with CatKDF.
+5. **ML-KEM-768** (Table 2.7, p. 38 lists 768 and 1024).
+6. **Fingerprint check before a member's first grant:** mandatory.
+7. **`gremion-verify` check against a classical-only TLS fallback:** yes, now; built separately as
+   its own code unit, not part of this module.
 
 ## 8. Left to the builder
 
-The algorithms, combiner, wrap format and versioning are now fixed in 5.6. Left: the Argon2id
-parameters, the exact byte layout of the header, the pinned X-Wing draft version, the migration path from today's vault tables (none hold
-real data), and the page design.
+The algorithms, combiner, wrap format and versioning are fixed in 5.6. Left: the exact CatKDF byte
+layout from ETSI TS 103 744 Section 8.2.3, a brainpool implementation and its audit status, the
+fingerprint format, the Argon2id parameters, the exact byte layout of the header, the migration path
+from today's vault tables (none hold real data), and the page design.
