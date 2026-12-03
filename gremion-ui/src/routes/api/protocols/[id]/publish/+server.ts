@@ -18,6 +18,7 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { untalliedResolutionsMessage, UNTALLIED_RESOLUTION_CODE } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError, UNTALLIED_RESOLUTION_MESSAGE } from '$lib/server/protocols/untallied-resolution'
+import { ProtocolStatusChangedError, PROTOCOL_STATUS_CHANGED_MESSAGE } from '$lib/server/protocols/protocol-status-changed'
 
 // G-011: Collabora-converted HTML is stored in body_html and rendered via
 // {@html} in the protocol detail page. The sanitizer + allowlist now lives
@@ -188,7 +189,14 @@ export async function POST(event: RequestEvent) {
       await recordResolutionAdoptions(user.id, current, tx)
       // Returned last so `updated` reflects the final published row.
       // The approver is recorded with the time, on the same transaction as the flip.
-      const published = await setProtocolStatus(protocol.id, 'published', { tx, actorId: user.id })
+      // expectFrom: the row is locked by the updateProtocol above, so a withdraw that committed
+      // after the early status check is seen here and refuses the publish (409 below) instead
+      // of publishing a draft that nobody submitted.
+      const published = await setProtocolStatus(protocol.id, 'published', {
+        tx,
+        actorId: user.id,
+        expectFrom: 'submitted',
+      })
       stmtsDone = true
       return published
     })
@@ -197,6 +205,7 @@ export async function POST(event: RequestEvent) {
     // The adoption record found a row without a vote that the check above did
     // not see (it changed in between). The transaction rolled back; answer like
     // the early check instead of a 500.
+    if (e instanceof ProtocolStatusChangedError) throw error(409, PROTOCOL_STATUS_CHANGED_MESSAGE)
     if (e instanceof UntalliedResolutionError) {
       throw error(422, { message: UNTALLIED_RESOLUTION_MESSAGE, code: UNTALLIED_RESOLUTION_CODE })
     }

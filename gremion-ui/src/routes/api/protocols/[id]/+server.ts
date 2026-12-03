@@ -4,13 +4,14 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import {
   getProtocol, updateProtocol, upsertAttendance,
-  listAttendance, listResolutions, listActionItems,
+  listAttendance, listResolutions, listActionItems, deleteProtocol,
 } from '$lib/server/protocols/protocol-db'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
+import { canDeleteDraft, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -99,4 +100,43 @@ export async function PATCH(event: RequestEvent) {
     guestEditEnabled: body.guestEditEnabled,
   })
   return json({ protocol: updated })
+}
+
+// A draft that was started by mistake, or a test record, can be removed. Only a draft: a
+// submitted protocol is withdrawn first, a published one stays for good (the statement
+// itself refuses both, so a submit or a publish landing right before the delete wins).
+// An admin or the person who created the draft may delete it; the page's button reflects
+// the same function.
+export async function DELETE(event: RequestEvent) {
+  const user = requireAuth(event)
+  requireUuidParams(event, 'id')
+  const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+
+  const protocol = await getProtocol(event.params.id!)
+  // Someone who may not delete at all gets the same answer whether or not the protocol exists.
+  if (!protocol) {
+    throw error(isAdmin ? 404 : 403, isAdmin ? 'Protokoll nicht gefunden' : LIFECYCLE_MESSAGES.deleteNotAllowed)
+  }
+  const verdict = canDeleteDraft(protocol, { userId: user.id, isAdmin })
+  if (!verdict.ok) throw error(verdict.reason === 'wrong-state' ? 400 : 403, verdict.message)
+
+  try {
+    await deleteProtocol(protocol.id, { draftOnly: true })
+  } catch {
+    // The guarded statement matched no row: the protocol was submitted, published or deleted
+    // after it was read above.
+    throw error(409, 'Das Protokoll wurde in der Zwischenzeit geändert und kann nicht mehr gelöscht werden. Bitte die Seite neu laden.')
+  }
+
+  // The draft document goes with the row. Best effort: the minutes are gone either way, and
+  // a leftover draft file is not served anywhere.
+  const draftPath = protocol.nextcloud_draft_path
+  if (draftPath) {
+    try {
+      await getTenantProtocolDocumentPort()?.deleteDraftFile(draftPath)
+    } catch (e) {
+      console.error('[api/protocols] draft document removal failed after the protocol was deleted:', e)
+    }
+  }
+  return json({ ok: true })
 }

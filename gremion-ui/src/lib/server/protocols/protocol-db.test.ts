@@ -31,7 +31,9 @@ import {
   assignGlobalNrs,
   updateActionItem,
   protocolReferencesPoll,
+  withdrawSubmission,
 } from './protocol-db'
+import { ProtocolStatusChangedError } from './protocol-status-changed'
 
 describe('createProtocol', () => {
   beforeEach(() => mockSql.mockReset())
@@ -372,6 +374,73 @@ describe('atomic publish lock (#433, #454)', () => {
       await expect(deleteProtocol('p1', { tx: tx as never, allowPublished: true })).resolves.toBeUndefined()
       expect(tx).toHaveBeenCalledOnce()
       expect(mockSql).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('deleteProtocol draftOnly', () => {
+  beforeEach(() => mockSql.mockReset())
+
+  it('carries the draft guard in the emitted DELETE and refuses when no draft matched', async () => {
+    mockSql.mockImplementation(() => Promise.resolve([]))
+    await expect(deleteProtocol('p1', { draftOnly: true })).rejects.toThrow('Protocol p1 not found or is published')
+    const text = (mockSql.mock.calls[0][0] as TemplateStringsArray).join('?')
+    expect(text).toContain("status = 'draft'")
+    // the flag is a bound parameter, true for the delete route
+    expect(mockSql.mock.calls[0].slice(1)).toContain(true)
+  })
+})
+
+describe('withdrawSubmission', () => {
+  beforeEach(() => mockSql.mockReset())
+
+  const sqlOf = (i: number) => (mockSql.mock.calls[i][0] as TemplateStringsArray).join('?')
+
+  it('locks the submitted row, clears submitter and time in one guarded UPDATE, and audits it', async () => {
+    mockSql
+      .mockResolvedValueOnce([{ submitted_by: 'user-a', submitted_at: '2026-06-22T08:30:00.000Z' }])
+      .mockResolvedValueOnce([{ id: 'p1', status: 'draft', submitted_by: null, submitted_at: null }])
+      .mockResolvedValueOnce([])
+    const result = await withdrawSubmission('p1', 'user-b')
+    expect(result).toMatchObject({ status: 'draft', submitted_by: null, submitted_at: null })
+    expect(sqlOf(0)).toContain("status = 'submitted'")
+    expect(sqlOf(0)).toContain('FOR UPDATE')
+    expect(sqlOf(1)).toContain("status       = 'draft'")
+    expect(sqlOf(1)).toContain('submitted_by = NULL')
+    expect(sqlOf(1)).toContain('submitted_at = NULL')
+    expect(sqlOf(1)).toContain("status = 'submitted'")
+    // the audit row keeps who submitted and who withdrew, on the same handle
+    expect(sqlOf(2)).toContain('audit_log')
+    const audit = mockSql.mock.calls[2].slice(1)
+    expect(audit[0]).toBe('user-b')
+    expect(audit[1]).toBe('protocol.submission_withdrawn')
+    expect(JSON.parse(audit[3] as string)).toEqual({
+      protocolId: 'p1', submittedBy: 'user-a', submittedAt: '2026-06-22T08:30:00.000Z',
+    })
+  })
+
+  it('returns null and writes nothing when the protocol is not submitted any more', async () => {
+    mockSql.mockResolvedValueOnce([])
+    expect(await withdrawSubmission('p1', 'user-b')).toBeNull()
+    expect(mockSql).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('setProtocolStatus expectFrom', () => {
+  beforeEach(() => mockSql.mockReset())
+
+  it('refuses the change when the row is not in the expected status, before any UPDATE', async () => {
+    mockSql.mockResolvedValueOnce([{ status: 'draft' }])
+    await expect(setProtocolStatus('p1', 'published', { actorId: 'u', expectFrom: 'submitted' })).rejects.toThrow(
+      ProtocolStatusChangedError,
+    )
+    expect(mockSql).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes ahead when the row is in the expected status', async () => {
+    mockSql.mockResolvedValueOnce([{ status: 'submitted' }]).mockResolvedValueOnce([{ id: 'p1', status: 'published' }])
+    await expect(setProtocolStatus('p1', 'published', { actorId: 'u', expectFrom: 'submitted' })).resolves.toMatchObject({
+      status: 'published',
     })
   })
 })
