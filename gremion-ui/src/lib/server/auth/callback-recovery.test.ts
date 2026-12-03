@@ -123,6 +123,21 @@ describe('a failed sign-in callback restarts the sign-in', () => {
     expect(res.headers.get('location')).toBe('/auth/error?error=Configuration')
   })
 
+  test.each(['OAuthCallbackError', 'CallbackRouteError'] as const)(
+    '%s restarts the sign-in AND keeps the library message and stack in the log, so a server fault stays visible',
+    async (kind) => {
+      const { OAuthCallbackError, CallbackRouteError } = await import('@auth/core/errors')
+      const failure = new Error('token endpoint answered 500')
+      const err = kind === 'OAuthCallbackError' ? new OAuthCallbackError(failure) : new CallbackRouteError(failure, { provider: 'keycloak' })
+      const event = eventFor('/auth/callback/keycloak?code=a&state=b')
+      ;(authCallbackLogger(event) as { error?: (e: Error) => void }).error?.(err)
+      expect((await withCallbackRecovery(errorRedirect)({ event, resolve })).headers.get('location')).toContain('/auth/login')
+      const lines = [...warn.mock.calls, ...error.mock.calls].map((c) => c.map(String).join(' '))
+      expect(lines.some((l) => l.includes(`kind=${kind}`))).toBe(true)
+      expect(lines.some((l) => l.includes(`[auth][error] ${kind}:`))).toBe(true)
+    },
+  )
+
   test('the logger marks only its own request', async () => {
     const mine = eventFor('/auth/callback/keycloak?code=a&state=b')
     const other = eventFor('/auth/callback/keycloak?code=a&state=b')

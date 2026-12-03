@@ -11,19 +11,26 @@ import { sameOriginPath } from '$lib/safe-redirect'
  * Two parts, wired in auth.ts and hooks.server.ts:
  *  - authCallbackLogger: the Auth.js logger of one request. It is the only place that still
  *    sees the real error kind (the redirect only says "Configuration"). It logs the kind once
- *    (never a message, token, code or cookie value) and marks the request when the kind is
- *    one a fresh sign-in can fix.
+ *    (never a token, code or cookie value; for the two kinds that wrap an arbitrary failure
+ *    the library's message and stack follow, as before) and marks the request when the kind
+ *    is one a fresh sign-in is offered for.
  *  - withCallbackRecovery: wraps the Auth.js handle and, for a marked callback, answers with
  *    a redirect to /auth/login?error=callback and the check cookies cleared.
  */
 
-/** Kinds a fresh sign-in can fix. A refusal by the provider (AccessDenied) or a broken
- *  configuration is not one: starting over would only repeat it. */
+/** Kinds a fresh sign-in is offered for. A refusal by the provider (AccessDenied) is not one:
+ *  starting over would only repeat it. */
 export const RECOVERABLE_CALLBACK_ERRORS: ReadonlySet<string> = new Set([
   'InvalidCheck',
   'OAuthCallbackError',
   'CallbackRouteError',
 ])
+
+/** Of those, the kinds that wrap an arbitrary failure (a rejected code exchange, a throw from a
+ *  callback of ours): the visitor still gets the restart, but the log keeps the library's own
+ *  kind, message and stack, exactly as before, so a server-side fault stays visible.
+ *  InvalidCheck carries a fixed text and needs only its kind. */
+const WRAPS_ARBITRARY_FAILURE: ReadonlySet<string> = new Set(['OAuthCallbackError', 'CallbackRouteError'])
 
 /** Auth.js check cookies (state, PKCE verifier, nonce), each in its plain and __Secure- form. */
 const CHECK_COOKIES = ['state', 'pkce.code_verifier', 'nonce'].flatMap((n) => [`authjs.${n}`, `__Secure-authjs.${n}`])
@@ -59,9 +66,9 @@ export function authCallbackLogger(event: RequestEvent): { error: (error: Error)
         marked.add(event.request)
         const tenant = (event.locals as { tenant?: { id?: string } }).tenant
         console.warn(`[auth] sign-in callback failed, restarting sign-in tenant=${String(tenant?.id ?? '').slice(0, 64)} kind=${kind}`)
-        return
+        if (!WRAPS_ARBITRARY_FAILURE.has(kind)) return
       }
-      // Everything else keeps the library's own shape: kind, message and stack.
+      // The library's own shape: kind, message and stack.
       console.error(`[auth][error] ${kind}: ${error.message}`)
       if (error.stack) console.error(error.stack.replace(/.*/, '').substring(1))
     },
