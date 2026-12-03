@@ -1023,7 +1023,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/Plan.txt`, 'canary-plan')
     db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
 
-    const list = async (path: string) => (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path })))) as Response).json() as Promise<{ files: Array<{ name: string; path: string }> }>
+    const list = async (path: string) => ((await asA(() => call(listOrDownload, event(A, 'tok-A', { path })))) as Response).json() as Promise<{ files: Array<{ name: string; path: string }> }>
     const root = await list('')
     expect(root.files.find((f) => f.path === UNIT_A)?.name).toBe('Präsidium')
     const inside = await list(UNIT_A)
