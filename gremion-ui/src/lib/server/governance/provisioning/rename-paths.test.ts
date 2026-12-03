@@ -35,6 +35,13 @@ describe('every path that can rename a unit goes through updateOrgUnitProvisione
     expect(/updateOrgUnit\([^)]*\bname\b/.test(childTerm.text)).toBe(false)
   })
 
+  it('nothing reaches the bare update through the orgUnitsDb object (its update is updateOrgUnit under another name)', () => {
+    const users = sources(SRC)
+      .map((f) => ({ file: relative(SRC, f).replaceAll('\\', '/'), text: readFileSync(f, 'utf8') }))
+      .filter((f) => /\borgUnitsDb\b/.test(f.text) && f.file !== 'lib/server/governance/org-units-db.ts')
+    expect(users.map((u) => u.file)).toEqual([])
+  })
+
   it('the committee PATCH route renames through updateOrgUnitProvisioned', () => {
     const route = readFileSync(join(SRC, 'routes/api/governance/committees/[id]/+server.ts'), 'utf8')
     expect(route).toMatch(/updateOrgUnitProvisioned\(params\.id, parsed\.data\)/)

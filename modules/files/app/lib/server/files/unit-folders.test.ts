@@ -9,7 +9,7 @@ import { runWithTenant } from '$lib/server/tenant/context'
 const h = vi.hoisted(() => ({
   units: [] as Array<{ id: string; name: string; wants_nextcloud_folder: boolean }>,
   ledger: new Map<string, string | null>(),
-  folders: [] as Array<{ id: number; mountPoint: string }>,
+  folders: [] as Array<{ id: number; mountPoint: string; groups?: string[] }>,
   listFails: false,
   ledgerFails: false,
 }))
@@ -27,7 +27,7 @@ vi.mock('./nextcloud-client', () => ({
   createNextcloudClient: () => ({
     listGroupFolders: async () => {
       if (h.listFails) throw new Error('nextcloud down')
-      return h.folders.map((f) => ({ ...f, groups: [] }))
+      return h.folders.map((f) => ({ ...f, groups: f.groups ?? [] }))
     },
   }),
 }))
@@ -79,6 +79,24 @@ describe('unit folders', () => {
       setup([[U1, 'A'], [U2, 'B']], [[12, 'A', null]])
       h.ledger.set(U2, '99:ou-x')
       expect(await listUnitFolders(h.units)).toEqual([])
+    })
+
+    it('a unit named like a key suffix keeps its folder: ten hex digits in brackets at the end of a name are no other customer', async () => {
+      h.units = [{ id: U1, name: 'Projekt (2024123456)', wants_nextcloud_folder: true }]
+      h.folders = [{ id: 12, mountPoint: 'Projekt (2024123456)', groups: ['ou-' + U1] }]
+      h.ledger.set(U1, `12:ou-${U1}`)
+      expect(await inTenant(() => listUnitFolders(h.units))).toEqual([{ unitId: U1, name: 'Projekt (2024123456)', mountPoint: 'Projekt (2024123456)' }])
+      // the address of that unit resolves too, with no rename involved
+      expect((await inTenant(() => resolveUrlPath(`${U1}/x`))).path).toBe('Projekt (2024123456)/x')
+    })
+
+    it("still leaves out a folder another customer's key marks, whatever the ledger row says", async () => {
+      h.units = [{ id: U1, name: 'Vorstand', wants_nextcloud_folder: true }]
+      h.folders = [{ id: 12, mountPoint: 'Vorstand (f6ddcbee9b-0a1b2c3d)', groups: [] }, { id: 13, mountPoint: 'Vorstand (f6ddcbee9b)', groups: [] }]
+      h.ledger.set(U1, '12:ou-x')
+      expect(await inTenant(() => listUnitFolders(h.units))).toEqual([])
+      h.ledger.set(U1, '13:ou-x')
+      expect(await inTenant(() => listUnitFolders(h.units))).toEqual([])
     })
 
     it('fails when Nextcloud or the ledger cannot answer: "no folders" is never read from an answer that was not given', async () => {

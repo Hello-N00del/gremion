@@ -67,6 +67,17 @@ export function unitMountPoint(key: string, unitName: string, unitId: string): s
   return `${unitName}${mountSuffix(key, unitId)}`.trim()
 }
 
+/**
+ * True when a mount point can be carried in a files address: the files API refuses a path with a "%" left after
+ * decoding, a backslash or a control character (webdav-path.ts), and a slash would make a nested path of it. A
+ * unit may be called anything, so a name with such a character never becomes a mount point: the folder keeps the
+ * name it has, which members never see (they are shown the unit's name).
+ */
+export function isAddressableMountPoint(mountPoint: string): boolean {
+  // oxlint-disable-next-line no-control-regex -- the pattern exists to REFUSE control characters
+  return !/[%/\\\u0000-\u001f\u007f]/.test(mountPoint)
+}
+
 /** The Nextcloud group of a unit made today: `ou-<key>-<unit id>` (50 characters for a uuid; Nextcloud allows 64). */
 export function unitGroupId(key: string, unitId: string): string {
   return `ou-${key}-${unitId}`

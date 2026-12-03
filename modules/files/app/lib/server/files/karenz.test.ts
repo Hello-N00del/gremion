@@ -73,6 +73,12 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
     ledger.set(unitId, { status: 'ok', external_id: externalId })
     order.push(`ok:${unitId}:${externalId}`)
   },
+  // marks a finished row due again and keeps its id, like the real ledger function
+  requestResync: async (_tx: unknown, unitId: string) => {
+    const row = ledger.get(unitId)
+    if (row?.external_id) ledger.set(unitId, { ...row, status: 'pending' })
+    order.push(`resync:${unitId}`)
+  },
   // writes the id and leaves the status alone, like the real ledger function
   recordResourceExternalId: async (unitId: string, _s: string, externalId: string) => {
     const row = ledger.get(unitId)
@@ -308,6 +314,22 @@ describe('filesKarenz', () => {
     expect(nc.createGroup).not.toHaveBeenCalled()
     expect(nc.assignGroupFolderPermissions).not.toHaveBeenCalled()
     expect(nc.renameGroupFolder).not.toHaveBeenCalled()
+  })
+
+  it('a unit renamed while its binding was released is brought back due, so the folder follows the new name; an unrenamed one comes back ok', async () => {
+    const a = addBoundUnit('a', 7)
+    const b = addBoundUnit('b', 8)
+    await karenz.filesKarenz.switchOff(ctx)
+    units.find((u) => u.id === 'a')!.name = 'Neuer Name'
+
+    await karenz.filesKarenz.restore(ctx)
+
+    // the id is kept and the row is due: the provisioning pass hands it to the adapter, which renames the folder
+    expect(ledger.get('a')).toEqual({ status: 'pending', external_id: a })
+    expect(order).toContain('resync:a')
+    expect(ledger.get('b')).toEqual({ status: 'ok', external_id: b })
+    expect(order).not.toContain('resync:b')
+    expect(itemOf(a)?.state).toBe('restored')
   })
 
   it('restore does not mark a folder ok that was recorded but never granted: the provisioning pass still grants it', async () => {

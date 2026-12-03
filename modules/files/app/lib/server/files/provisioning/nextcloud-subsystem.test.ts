@@ -575,6 +575,60 @@ describe('a renamed unit (the folder is bound by id; the mount point follows the
     expect(nc.renames).toHaveLength(0)
   })
 
+  it('a rename to a name the files address cannot carry ("%", a slash, a control character) leaves the folder under its reachable name', async () => {
+    for (const name of ['Rate 50%', 'A/B', 'Zeile\nzwei', 'A\\B']) {
+      const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const r = await subsystem(nc).ensureResource({ ...unit, name }, ctx, '77:ou-k1-abc')
+      expect(r.externalId).toBe('77:ou-k1-abc')
+      expect(nc.renames).toHaveLength(0)
+      expect(nc.folders).toHaveLength(0)
+      expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
+    }
+  })
+
+  // A unit name may end in ten hex digits in brackets ("Projekt (2024123456)"): that is a name, not another
+  // customer's key. A folder is this unit's by the group the ledger records, whatever its mount point ends in.
+  describe('a unit name that looks like a customer key suffix', () => {
+    const numbered: OrgUnit = { ...unit, name: 'Projekt (2024123456)' }
+
+    it('keeps a folder from before the namespace that the ledger names and that carries the recorded group', async () => {
+      const nc = fakeNc([{ id: 12, mountPoint: 'Projekt (2024123456)', groups: ['ou-abc'], groupPermissions: { 'ou-abc': 31 } }])
+      const r = await subsystem(nc).ensureResource(numbered, ctx, '12:ou-abc')
+      expect(r.externalId).toBe('12:ou-abc')
+      expect(nc.folders).toHaveLength(0)
+      expect(nc.renames).toHaveLength(0)
+      expect(nc.groups.size).toBe(0)
+    })
+
+    it('renames that folder when the unit is renamed: same folder id, recorded group', async () => {
+      const nc = fakeNc([{ id: 12, mountPoint: 'Projekt (2024123456)', groups: ['ou-abc'], groupPermissions: { 'ou-abc': 31 } }])
+      const r = await subsystem(nc).ensureResource({ ...unit, name: 'Projekt' }, ctx, '12:ou-abc')
+      expect(r.externalId).toBe('12:ou-abc')
+      expect(nc.renames).toEqual([[12, mp('k1', { id: unit.id, name: 'Projekt' })]])
+      expect(nc.folders).toHaveLength(0)
+    })
+
+    it('finishes a half-made folder that bears the unit name as it is, no second folder', async () => {
+      const nc = fakeNc([{ id: 12, mountPoint: 'Projekt (2024123456)', groups: [] }])
+      const r = await subsystem(nc).ensureResource(numbered, ctx, '12:ou-abc')
+      expect(r.externalId).toBe('12:ou-abc')
+      expect(nc.grants).toEqual([[12, 'ou-abc']])
+      expect(nc.folders).toHaveLength(0)
+    })
+
+    it("still never takes another customer's folder: bare key without the recorded group, and key with a unit fragment", async () => {
+      const bare = fakeNc([{ id: 41, mountPoint: 'Vorstand (f6ddcbee9b)', groups: [] }])
+      const a = await subsystem(bare).ensureResource(unit, ctx, '41:ou-k1-abc')
+      expect(bare.grants).not.toContainEqual([41, 'ou-k1-abc'])
+      expect(a.externalId).toBe('77:ou-k1-abc')
+      const withGroup = fakeNc([{ id: 42, mountPoint: 'Vorstand (f6ddcbee9b-0a1b2c3d)', groups: ['ou-abc'] }])
+      const b = await subsystem(withGroup).ensureResource(unit, ctx, '42:ou-abc')
+      expect(b.externalId).toBe('77:ou-k1-abc')
+    })
+  })
+
   it('renames a plain-named folder once its unit has another name, keeping the recorded group', async () => {
     const nc = fakeNc([{ id: 12, mountPoint: 'Vorstand', groups: ['ou-abc'], groupPermissions: { 'ou-abc': 31 } }])
     const r = await subsystem(nc).ensureResource(renamed, ctx, '12:ou-abc')

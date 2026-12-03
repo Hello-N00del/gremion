@@ -7,7 +7,7 @@
 // the row and the flag go, the external id is recorded in the Karenz item, and the Nextcloud folder, its
 // group and every file stay untouched (the teardown handed to releaseSubsystem is a no-op). Restore puts
 // the SAME external id back, so the unit is provisioned again by reusing the folder (ensureResource gets
-// it as `existing`). A row that had reached ok comes back as ok; a row that had not (its folder was made
+// it as `existing`). A row that had reached ok comes back as ok (due again when its unit was renamed meanwhile, so the folder follows the name); a row that had not (its folder was made
 // but the grant may be missing) comes back pending with the id, so the provisioning pass checks the folder. The final day deletes nothing in Nextcloud. The only Nextcloud operations in this
 // file are reading the member list of ONE unit group and removing a person from that group (see
 // "membership" below); it deletes no folder, no group, no account and no file.
@@ -25,7 +25,7 @@
 // a failure is a KarenzPartialError whose labels carry the org unit id only, never a folder or group id
 // or a unit name.
 import { getOrgUnit, listOrgUnitMembers, listOrgUnits, setSubsystemWanted } from '$lib/server/governance/org-units-db'
-import { enqueueResources, getResource, markResourceOk, recordResourceExternalId } from '$lib/server/governance/provisioning/ledger'
+import { enqueueResources, getResource, markResourceOk, recordResourceExternalId, requestResync } from '$lib/server/governance/provisioning/ledger'
 import { withUnitLock } from '$lib/server/governance/provisioning/mutex'
 import { provisionOrgUnit, releaseSubsystem } from '$lib/server/governance/provisioning/orchestrator'
 import { getDb } from '$lib/server/db'
@@ -64,6 +64,13 @@ function wasBound(item: KarenzItemRow): boolean {
 function wasFinished(item: KarenzItemRow): boolean {
   const p = item.payload
   return !(p && typeof p === 'object' && !Array.isArray(p) && (p as { finished?: unknown }).finished === false)
+}
+
+/** The unit's name when the binding was released; undefined for an item written before the name was recorded. */
+function nameWhenReleased(item: KarenzItemRow): string | undefined {
+  const p = item.payload
+  const name = p && typeof p === 'object' && !Array.isArray(p) ? (p as { name?: unknown }).name : undefined
+  return typeof name === 'string' ? name : undefined
 }
 
 /** A label for the operator log that names the unit, never the folder or the group. */
@@ -154,7 +161,7 @@ async function switchOff(ctx: KarenzContext): Promise<void> {
       state: 'recorded',
       // `finished`: the row had reached ok. A failed or pending row can hold the id of a folder that was made
       // but not yet granted; restore must hand that one back to the provisioning pass, not call it done.
-      payload: { unitId: unit.id, bound, finished: row.status === 'ok' },
+      payload: { unitId: unit.id, bound, finished: row.status === 'ok', name: unit.name },
     })
   }
 
@@ -198,7 +205,8 @@ async function restore(ctx: KarenzContext): Promise<void> {
       continue
     }
     try {
-      if ((await getOrgUnit(unitId)) === null) {
+      const unit = await getOrgUnit(unitId)
+      if (unit === null) {
         // the unit was deleted meanwhile: nothing to bind, and the item is a fact, not a failure
         if (!(await trySetState(ctx, item, 'gone', 'the org unit no longer exists'))) failures.push(unitLabel(unitId))
         continue
@@ -221,7 +229,13 @@ async function restore(ctx: KarenzContext): Promise<void> {
         await getDb().begin(async (tx) => {
           await enqueueResources(tx, unitId, ['nextcloud'])
           await setSubsystemWanted(tx, unitId, 'nextcloud', true)
-          if (bound && finished) await markResourceOk(unitId, 'nextcloud', item.externalId, tx)
+          if (bound && finished) {
+            await markResourceOk(unitId, 'nextcloud', item.externalId, tx)
+            // renamed while the binding was released: the folder still has the old name. Due again, id kept, so the
+            // pass below hands it to the adapter, which gives the folder the name of the unit.
+            const before = nameWhenReleased(item)
+            if (before !== undefined && before !== unit.name) await requestResync(tx, unitId, ['nextcloud'])
+          }
           else if (bound) await recordResourceExternalId(unitId, 'nextcloud', item.externalId, tx)
         })
       }

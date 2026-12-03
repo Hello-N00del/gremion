@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { mountKeyOf, stripMountSuffix } from './mount-label'
+import { isOtherCustomersMount, mountKeyOf, stripMountSuffix } from './mount-label'
+
+describe('isOtherCustomersMount', () => {
+  const key = '1efb7da1c9'
+  it('is false for this customer, for plain names and for names with another bracket', () => {
+    expect(isOtherCustomersMount('Vorstand (1efb7da1c9-0a1b2c3d)', key)).toBe(false)
+    expect(isOtherCustomersMount('Vorstand', key)).toBe(false)
+    expect(isOtherCustomersMount('Sitzung (2026)', key)).toBe(false)
+  })
+
+  it("is true for another customer's key with a unit fragment, whatever else is known", () => {
+    expect(isOtherCustomersMount('Vorstand (f6ddcbee9b-0a1b2c3d)', key, { ownsGroup: true, unitName: 'Vorstand (f6ddcbee9b-0a1b2c3d)' })).toBe(true)
+  })
+
+  it("reads the bare form as a unit name when the recorded group or the unit name shows the folder is the unit's", () => {
+    const mount = 'Projekt (2024123456)'
+    expect(isOtherCustomersMount(mount, key)).toBe(true)
+    expect(isOtherCustomersMount(mount, key, { ownsGroup: true })).toBe(false)
+    expect(isOtherCustomersMount(mount, key, { unitName: 'Projekt (2024123456)' })).toBe(false)
+    expect(isOtherCustomersMount(mount, key, { unitName: 'Projekt' })).toBe(true)
+  })
+})
 
 // A group folder's mount point carries its customer's key and a fragment of the unit id; members are shown the plain unit name.
 describe('stripMountSuffix', () => {

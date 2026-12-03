@@ -17,7 +17,7 @@ import { error, isHttpError } from '@sveltejs/kit'
 import { getTenantOrNull } from '$lib/server/tenant/context'
 import { getOrgUnit, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { getResource } from '$lib/server/governance/provisioning/ledger'
-import { stripMountSuffix, mountKeyOf, isUnitSegment } from '$lib/files/mount-label'
+import { stripMountSuffix, mountKeyOf, isOtherCustomersMount, isUnitSegment } from '$lib/files/mount-label'
 import { describeUpstreamFailure } from './upstream-failure'
 import { createNextcloudClient } from './nextcloud-client'
 import { currentTenantKey, unitFragment } from './namespace'
@@ -69,17 +69,18 @@ function ownKey(): string {
 export async function listUnitFolders(units: ReadonlyArray<{ readonly id: string; readonly name: string }>): Promise<UnitFolder[]> {
   if (units.length === 0) return []
   const key = ownKey()
-  // a folder that carries the key of ANOTHER customer is not this customer's, whatever a ledger row says
-  const mountOf = new Map(
-    (await createNextcloudClient().listGroupFolders())
-      .filter((f) => key === '' || (mountKeyOf(f.mountPoint) ?? key) === key)
-      .map((f) => [f.id, f.mountPoint]),
-  )
+  const byId = new Map((await createNextcloudClient().listGroupFolders()).map((f) => [f.id, f]))
   const out: UnitFolder[] = []
   for (const u of units) {
-    const folderId = folderIdOf((await getResource(u.id, 'nextcloud'))?.external_id)
-    const mountPoint = folderId === null ? undefined : mountOf.get(folderId)
-    if (mountPoint) out.push({ unitId: u.id, name: u.name, mountPoint })
+    const externalId = (await getResource(u.id, 'nextcloud'))?.external_id
+    const folderId = folderIdOf(externalId)
+    const folder = folderId === null ? undefined : byId.get(folderId)
+    if (!folder) continue
+    // a folder that carries the key of ANOTHER customer is not this customer's, whatever a ledger row says; a unit
+    // name that merely ends like a key suffix is not such a key (the recorded group, or the unit's own name, shows it)
+    const recordedGroup = externalId ? externalId.slice(externalId.indexOf(':') + 1) : ''
+    if (key !== '' && isOtherCustomersMount(folder.mountPoint, key, { ownsGroup: folder.groups.includes(recordedGroup), unitName: u.name })) continue
+    if (folder.mountPoint) out.push({ unitId: u.id, name: u.name, mountPoint: folder.mountPoint })
   }
   return out
 }
@@ -92,7 +93,8 @@ export async function listAllUnitFolders(): Promise<UnitFolder[]> {
 /** The folder of one unit, or null when the unit or its folder does not exist (for this customer). */
 export async function findUnitFolder(unitId: string): Promise<UnitFolder | null> {
   const unit = await getOrgUnit(unitId)
-  if (!unit) return null
+  // only a unit that keeps a Nextcloud folder has one: the same set the sidebar lists
+  if (!unit || !unit.wants_nextcloud_folder) return null
   return (await listUnitFolders([unit]))[0] ?? null
 }
 
@@ -155,7 +157,7 @@ export function plainTopLevelNames<T extends ListingEntry>(entries: readonly T[]
  * before a rename, a plain name from before the namespace) as the current address, or null when the first
  * segment does not carry this customer's key or is not recognised as one of its folders. Matches the current
  * mount point of a unit's folder, then the unit fragment of the mount point, then a unit of that plain name when
- * exactly one has it. That last step is a guess by design: the first release's bookmarks carry no unit fragment,
+ * exactly one has it. That last step matches by name only: the first release's bookmarks carry no unit fragment,
  * and once a unit is renamed nothing records the name its folder had, so a bookmark of a renamed unit can lead
  * to a unit that took the old name later. The address it leads to is only an address: Nextcloud lets a member
  * into the folders of their own units and answers anything else as not found.

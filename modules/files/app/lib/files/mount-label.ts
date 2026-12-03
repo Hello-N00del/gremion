@@ -22,6 +22,23 @@ export function mountKeyOf(name: string): string | null {
   return / \(([0-9a-f]{10})(?:-[0-9a-f]{8})?\)$/.exec(name)?.[1] ?? null
 }
 
+/**
+ * True when a mount point is another customer's folder by the key it ends in. A name that merely ends in ten hex
+ * digits in brackets ("Projekt (2024123456)") is not: the form with a unit fragment is only ever written by the
+ * app, but the bare " (<key>)" form (the first namespace release) reads like such a name, so it counts as another
+ * customer's only when nothing shows the folder is this unit's: the group it carries is the one the ledger records
+ * (`ownsGroup`), or its mount point is the unit's own name (`unitName`).
+ */
+export function isOtherCustomersMount(
+  mountPoint: string, key: string, proof: { ownsGroup?: boolean; unitName?: string } = {},
+): boolean {
+  const match = / \(([0-9a-f]{10})(-[0-9a-f]{8})?\)$/.exec(mountPoint)
+  if (!match || match[1] === key) return false
+  if (match[2] !== undefined) return true
+  if (proof.ownsGroup === true) return false
+  return proof.unitName === undefined || mountPoint.trim() !== proof.unitName.trim()
+}
+
 /** `name` without this customer's key suffix; unchanged when it does not end in it, when there is no key, or when nothing would be left. */
 export function stripMountSuffix(name: string, key: string): string {
   if (key === '') return name

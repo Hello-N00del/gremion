@@ -7,8 +7,8 @@ import type { KeycloakAdminClient } from '../../keycloak-admin'
 import type { NextcloudClient, GroupFolderListing } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
 import type { ProvisioningSubsystem } from '../../governance/provisioning/types'
-import { mountKeyOf, stripMountSuffix } from '$lib/files/mount-label'
-import { unitGroupId, unitMountPoint } from '../namespace'
+import { isOtherCustomersMount, stripMountSuffix } from '$lib/files/mount-label'
+import { isAddressableMountPoint, unitGroupId, unitMountPoint } from '../namespace'
 
 interface NextcloudDeps {
   nc: NextcloudClient
@@ -62,10 +62,11 @@ export function createNextcloudSubsystem(
     })
   }
 
-  /** A folder that carries the key of ANOTHER customer is not this customer's to touch, whatever a ledger says. */
-  function isForeign(folder: GroupFolderListing, key: string): boolean {
-    const own = mountKeyOf(folder.mountPoint)
-    return own !== null && own !== key
+  /** A folder that carries the key of ANOTHER customer is not this customer's to touch, whatever a ledger says.
+   *  A unit name that ends like a key suffix is no proof: the group the ledger records, or the unit's own name as
+   *  the mount point, shows the folder is this unit's (mount-label.ts isOtherCustomersMount). */
+  function isForeign(folder: GroupFolderListing, key: string, unit: OrgUnit, groupId: string): boolean {
+    return isOtherCustomersMount(folder.mountPoint, key, { ownsGroup: folder.groups.includes(groupId), unitName: unit.name })
   }
 
   /**
@@ -81,6 +82,11 @@ export function createNextcloudSubsystem(
     if (folder.mountPoint === mountPoint) return
     // Nextcloud trims the mount points it stores, so the names are compared trimmed
     if (stripMountSuffix(folder.mountPoint, key).trim() === unit.name.trim()) return
+    if (!isAddressableMountPoint(mountPoint)) {
+      // the files address cannot carry this name: the folder keeps the name it has (members are shown the unit's name)
+      console.warn(`[nextcloud] unit ${unit.id}: its name cannot be a mount point, group folder ${folder.id} keeps its name`)
+      return
+    }
     await nc.renameGroupFolder(folder.id, mountPoint)
     const after = (await nc.listGroupFolders()).find((f) => f.id === folder.id)
     if (after?.mountPoint !== mountPoint) {
@@ -110,7 +116,9 @@ export function createNextcloudSubsystem(
         const recorded = decodeRef(existing)
         const folders = await nc.listGroupFolders()
         const folder = folders.find((f) => f.id === recorded.folderId)
-        if (folder && !isForeign(folder, key)) {
+        // a folder that carries the group the ledger records is this unit's, whatever a bare "(<ten hex digits>)" at
+        // the end of its mount point may look like; only a mount point the app wrote for another customer is refused
+        if (folder && !isForeign(folder, key, unit, recorded.groupId)) {
           if (folder.groups.includes(recorded.groupId)) {
             // The group is on the folder, but an earlier grant may have stopped between adding it and setting
             // its permissions. Finish that only when Nextcloud reports no bits at all: any other value is
@@ -142,7 +150,7 @@ export function createNextcloudSubsystem(
       // same and then given the new name. Anything else (another customer's folder, a folder nobody was
       // granted on) is not ours.
       const allFolders = await nc.listGroupFolders()
-      const matches = allFolders.filter((f) => f.groups.includes(groupId) && !isForeign(f, key))
+      const matches = allFolders.filter((f) => f.groups.includes(groupId) && !isForeign(f, key, unit, groupId))
       let folderId: number
       if (matches.length > 1) {
         console.warn(

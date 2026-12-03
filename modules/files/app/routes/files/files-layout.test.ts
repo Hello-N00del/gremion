@@ -5,7 +5,7 @@ import { crumbsFor } from '$lib/components/layout/crumbs'
 // Every page under /files shows a unit's folder by the unit's plain name. The address carries the unit id,
 // not the mount point, so it holds no customer key: the layout names the unit once, for the top bar and for
 // the breadcrumb of the file browser.
-const h = vi.hoisted(() => ({ units: new Map<string, { id: string; name: string }>(), fails: false }))
+const h = vi.hoisted(() => ({ units: new Map<string, { id: string; name: string; wants_nextcloud_folder: boolean }>(), fails: false }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => {
     if (h.fails) throw new Error('database down')
@@ -23,7 +23,7 @@ const run = (path = '/files') => (load as unknown as (e: { url: URL }) => Promis
 
 describe('LOAD /files layout: the top bar names a unit folder by the unit name', () => {
   beforeEach(() => {
-    h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand' }]])
+    h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true }]])
     h.fails = false
   })
   const crumbs = async (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides })
@@ -37,7 +37,7 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
   })
 
   it('follows a rename: the address is the same, the name is the unit\'s current one', async () => {
-    h.units.set(UNIT, { id: UNIT, name: 'Präsidium' })
+    h.units.set(UNIT, { id: UNIT, name: 'Präsidium', wants_nextcloud_folder: true })
     expect(await crumbs(`/files/${UNIT}`)).toEqual(['Dokumente', 'Präsidium'])
     expect((await run(`/files/${UNIT}`)).unitNames).toEqual({ [UNIT]: 'Präsidium' })
   })
@@ -51,6 +51,11 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
     expect(out.unitNames[mine]).toBe('Altlast')
     const other = await runWithTenant(tenant, () => run(`/files/${encodeURIComponent(theirs)}/x`))
     expect(other).toEqual({ crumbOverrides: {}, unitNames: {} })
+  })
+
+  it('names no unit that keeps no folder: an id alone does not give a name', async () => {
+    h.units.set(UNIT, { id: UNIT, name: 'Geheimes Gremium', wants_nextcloud_folder: false })
+    expect(await run(`/files/${UNIT}`)).toEqual({ crumbOverrides: {}, unitNames: {} })
   })
 
   it('names nothing for the root, the member\'s own folders, an unknown id or a lookup that fails', async () => {
