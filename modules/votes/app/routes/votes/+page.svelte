@@ -5,7 +5,7 @@
   import { page } from '$app/state'
   import { invalidateAll } from '$app/navigation'
   import { resolveBrand } from '$lib/brand'
-  import { lang, t } from '$lib/i18n'
+  import { t } from '$lib/i18n'
   import { Dialog } from '$lib/components/ui/dialog'
   import PollCreateForm from '$lib/components/polls/PollCreateForm.svelte'
   import RetainedRecords from '$lib/components/RetainedRecords.svelte'
@@ -38,10 +38,18 @@
   let activeFilter = $state<FilterTab>('open')
   let selectedId = $state<string>('')
   let showNewDialog = $state(false)
-  // Quick-poll create dialog (relocated from /polls, #197). Opened either from
-  // the "Neue Schnellumfrage" head action or the kind-picker in the new-vote
-  // dialog; on success we re-run the loader so the new poll appears in the list.
+  // Quick-poll create dialog (relocated from /polls, #197). Opened from the kind-picker in the new-vote
+  // dialog, or straight from "Neue Abstimmung" while the elections module is off (a poll is then the only
+  // kind there is); on success we re-run the loader so the new poll appears in the list.
   let showPollCreate = $state(false)
+
+  // The one way in. Without the elections module there is nothing to choose, so a manager lands on the poll
+  // form directly; a member who may create neither does not see the button at all.
+  let canStartVote = $derived(data.electionsEnabled || data.isManager)
+  function startVote() {
+    if (data.electionsEnabled) showNewDialog = true
+    else showPollCreate = true
+  }
   let copied = $state(false)
 
   // Cache poll options once fetched, keyed by VoteItem.id.
@@ -60,9 +68,22 @@
   const TABS: { key: FilterTab; label: string }[] = [
     { key: 'open',    label: 'Laufend'  },
     { key: 'planned', label: 'Geplant'  },
-    { key: 'closed',  label: 'Geschlossen' },
+    { key: 'closed',  label: 'Beendet'  },
     { key: 'all',     label: 'Alle'     },
   ]
+
+  // What an empty filter says, so a list with no rows next to nothing never reads as "no polls at all".
+  const EMPTY_FILTER: Record<Exclude<FilterTab, 'all'>, string> = {
+    open: 'Keine laufenden Abstimmungen.',
+    planned: 'Keine geplanten Abstimmungen.',
+    closed: 'Keine beendeten Abstimmungen.',
+  }
+
+  function selectFilter(key: FilterTab) {
+    activeFilter = key
+    const first = votes.find((v) => key === 'all' || v.lifecycle === key)
+    if (first) selectedId = first.id
+  }
 
   let counts = $derived({
     open: votes.filter((v) => v.lifecycle === 'open').length,
@@ -75,8 +96,9 @@
     activeFilter === 'all' ? votes : votes.filter((v) => v.lifecycle === activeFilter),
   )
 
+  // The detail card belongs to the list beside it: a poll that the active filter hides is not shown.
   let selected = $derived<VoteItem | undefined>(
-    votes.find((v) => v.id === selectedId) ?? filtered[0],
+    filtered.find((v) => v.id === selectedId) ?? filtered[0],
   )
 
   // Lazy-load poll options when a poll is selected. A failed load is remembered in `optionsError` and
@@ -133,7 +155,7 @@
   }
 
   function lifecycleLabel(lc: VoteItem['lifecycle']) {
-    return lc === 'open' ? 'Laufend' : lc === 'planned' ? 'Geplant' : 'Geschlossen'
+    return lc === 'open' ? 'Laufend' : lc === 'planned' ? 'Geplant' : 'Beendet'
   }
 
   function turnoutPct(v: VoteItem): number {
@@ -197,14 +219,11 @@
           class:pill-warn={data.heliosStatus.tone === 'warn'}
         ><Icon name={data.heliosStatus.icon} size={12} /> {data.heliosStatus.label}</span>
       {/if}
-      {#if data.isManager}
-        <button type="button" class="btn btn-sm" lang={$lang} onclick={() => (showPollCreate = true)}>
-          <Icon name="poll" size={14} /> {$t('votes.poll.new')}
+      {#if canStartVote}
+        <button type="button" class="btn btn-sm btn-primary" onclick={startVote}>
+          <Icon name="plus" size={14} /> Neue Abstimmung
         </button>
       {/if}
-      <button type="button" class="btn btn-sm btn-primary" onclick={() => (showNewDialog = true)}>
-        <Icon name="plus" size={14} /> Neue Abstimmung
-      </button>
     </div>
   </div>
 
@@ -216,11 +235,8 @@
           type="button"
           class="seg-btn"
           class:on={activeFilter === tab.key}
-          onclick={() => {
-            activeFilter = tab.key
-            const f = votes.filter((v) => tab.key === 'all' || v.lifecycle === tab.key)
-            if (f.length) selectedId = f[0]!.id
-          }}
+          aria-pressed={activeFilter === tab.key}
+          onclick={() => selectFilter(tab.key)}
         >
           <span>{tab.label}</span>
           <span class="mono seg-n">{counts[tab.key]}</span>
@@ -274,7 +290,7 @@
           {/if}
           <div class="vote-card-meta">
             <div class="vote-meta-col">
-              <div class="vote-meta-label">Frist</div>
+              <div class="vote-meta-label">{vote.lifecycle === 'closed' ? 'Beendet am' : 'Frist'}</div>
               <div class="vote-meta-val mono">{fmt(vote.closes)}</div>
             </div>
             <div class="vote-meta-col">
@@ -294,7 +310,14 @@
           {/if}
         </button>
       {:else}
-        {#if degradedItems.length === 0}
+        {#if activeFilter !== 'all' && votes.length > 0}
+          <!-- Rows exist, the filter hides them all: say which filter, and the way out. -->
+          <div class="empty-card">
+            <Icon name="vote" size={26} />
+            <span>{EMPTY_FILTER[activeFilter]}</span>
+            <button type="button" class="btn btn-sm" onclick={() => selectFilter('all')}>Alle anzeigen</button>
+          </div>
+        {:else if degradedItems.length === 0}
           <div class="empty-card">
             <Icon name="vote" size={26} />
             <span>Keine Abstimmungen</span>
@@ -431,16 +454,18 @@
           <div class="poll-section">
             <div class="eyebrow">Antwortoptionen</div>
 
-            {#if optionsLoading[s.id]}
-              <div class="poll-note mono">Optionen werden geladen…</div>
-            {:else if optionsError[s.id]}
+            {#if optionsError[s.id]}
               <div class="poll-note error" role="alert" data-testid="poll-options-error">
                 {optionsError[s.id]}
                 <button type="button" class="btn" data-testid="poll-options-retry" onclick={() => retryOptions(s.id)}>
                   Erneut versuchen
                 </button>
               </div>
-            {:else if s.options && s.options.length > 0}
+            {:else if !s.options}
+              <!-- Not here yet: the first paint (server HTML) never has them, the fetch starts in the browser.
+                   "Keine Optionen" is only true once an answer came back empty. -->
+              <div class="poll-note mono">Optionen werden geladen…</div>
+            {:else if s.options.length > 0}
               {@const tv = totalVotes}
               <div class="poll-options">
                 {#each s.options as opt (opt.label)}
@@ -469,9 +494,7 @@
 
         <div class="detail-foot mono">
           {#if s.opens}<span>Öffnet {fmt(s.opens)}</span>{/if}
-          {#if s.closes}<span>Schließt {fmt(s.closes)}</span>{/if}
-          <span class="detail-foot-spacer"></span>
-          <span class="dim">ID: {s.id}</span>
+          {#if s.closes}<span>{s.lifecycle === 'closed' ? 'Beendet' : 'Schließt'} {fmt(s.closes)}</span>{/if}
         </div>
       {:else}
         <div class="empty-card">
@@ -518,26 +541,26 @@
             <Icon name="arrow-right" size={14} />
           </a>
         {/if}
-        <button
-          type="button"
-          class="dialog-choice"
-          onclick={() => { showNewDialog = false; showPollCreate = true }}
-        >
-          <div class="dialog-choice-icon poll"><Icon name="poll" size={18} /></div>
-          <div class="dialog-choice-text">
-            <div class="dialog-choice-title">Nextcloud-Umfrage</div>
-            <div class="dialog-choice-sub">Schnelle, nicht-anonyme Terminabstimmung oder Meinungsbild. Ergebnis live.</div>
-          </div>
-          <Icon name="arrow-right" size={14} />
-        </button>
+        {#if data.isManager}
+          <!-- Creating a poll needs the council-admin role (the create action refuses anyone else), so
+               only they are offered it. -->
+          <button
+            type="button"
+            class="dialog-choice"
+            onclick={() => { showNewDialog = false; showPollCreate = true }}
+          >
+            <div class="dialog-choice-icon poll"><Icon name="poll" size={18} /></div>
+            <div class="dialog-choice-text">
+              <div class="dialog-choice-title">Nextcloud-Umfrage</div>
+              <div class="dialog-choice-sub">Schnelles Meinungsbild mit Textoptionen, wahlweise anonym. Das Ergebnis ist sofort sichtbar.</div>
+            </div>
+            <Icon name="arrow-right" size={14} />
+          </button>
+        {/if}
       </div>
       <div class="dialog-foot mono">
         <Icon name="info" size={12} />
-        {#if data.electionsEnabled}
-          <span>Nur <b>Vorstand</b> und <b>Wahlausschuss</b> dürfen Helios-Wahlen starten. Umfragen kann jedes Mitglied erstellen.</span>
-        {:else}
-          <span>Umfragen kann jedes Mitglied erstellen.</span>
-        {/if}
+        <span>Nur <b>Vorstand</b> und <b>Wahlausschuss</b> dürfen Helios-Wahlen starten. Umfragen legt die Verwaltung des Gremiums an.</span>
       </div>
     </div>
   </div>
@@ -1070,12 +1093,6 @@
     border-top: 1px solid var(--border);
     font-size: 11px;
     color: var(--ink-muted);
-  }
-  .detail-foot-spacer {
-    flex: 1;
-  }
-  .detail-foot .dim {
-    color: var(--ink-faint);
   }
 
   /* New-vote dialog */
