@@ -43,6 +43,8 @@ export interface NcPoll {
      *  Nextcloud reports the flag as `isExpired` (Polls 8+) or `expired` (older), and may report neither. */
     expired: boolean
     countOptions: number
+    /** Members who voted; 0 or absent when Nextcloud does not report it. */
+    countParticipants?: number
   }
   currentUserStatus: {
     userRole: string

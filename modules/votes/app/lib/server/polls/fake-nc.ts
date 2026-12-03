@@ -36,7 +36,7 @@ export function makeFakeNc() {
       owner: { userId: p.owner ?? 'admin', displayName: p.owner ?? 'admin' },
       configuration: { title: p.title, description: p.description, allowComment: false, anonymous: p.anonymous, expire: p.expire, ...(p.showResults !== undefined ? { showResults: p.showResults } : {}) },
       // The closed flag under the name Nextcloud Polls reports it (`isExpired` since Polls 8; `expired` before).
-      status: { isExpired: p.expire > 0 && p.expire * 1000 < Date.now(), countOptions: p.options.length },
+      status: { isExpired: p.expire > 0 && p.expire * 1000 < Date.now(), countOptions: p.options.length, countParticipants: p.voters.size },
       currentUserStatus: { userRole: 'voter', isLocked: false, countVotes: p.voters.get(who)?.size ?? 0 },
     }
   }
