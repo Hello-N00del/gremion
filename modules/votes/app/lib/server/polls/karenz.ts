@@ -26,6 +26,7 @@ import { retainedRecordIdFor } from '$lib/server/module-karenz/retained/store'
 import type { ItemState, KarenzItemRow } from '$lib/server/module-karenz/store'
 import { createPollsClient, type NcPoll } from './polls-client'
 import { POLL_ITEM_KIND, POLL_RESULTS_EXTRACTOR_ID } from './retained'
+import { forgetRunningPolls } from './running-polls-cache'
 import { pollAccessStatus } from './tenant-scope'
 
 /** What the participant stores per locked poll (the item payload). */
@@ -313,7 +314,24 @@ async function finalize(ctx: KarenzContext, opts: { dryRun: boolean }): Promise<
   return { deleted: { polls: deleted } }
 }
 
-export const votesKarenz: KarenzParticipant = { catalogueId: 'votes', switchOff, restore, finalize }
+/** A pass that freezes, reopens or deletes polls changes the running-polls number of the shell: drop what is
+ *  remembered for the tenant afterwards, also when the pass fails half way (some polls are changed then). */
+function forgettingRunning<A extends unknown[], R>(pass: (ctx: KarenzContext, ...rest: A) => Promise<R>) {
+  return async (ctx: KarenzContext, ...rest: A): Promise<R> => {
+    try {
+      return await pass(ctx, ...rest)
+    } finally {
+      forgetRunningPolls(ctx.tenant.id)
+    }
+  }
+}
+
+export const votesKarenz: KarenzParticipant = {
+  catalogueId: 'votes',
+  switchOff: forgettingRunning(switchOff),
+  restore: forgettingRunning(restore),
+  finalize: forgettingRunning(finalize),
+}
 
 /** German noun for a poll count: the dialog prints "<count> <unit>", so exactly 1 reads "1 Umfrage". */
 const pollUnit = (n: number): string => (n === 1 ? 'Umfrage' : 'Umfragen')

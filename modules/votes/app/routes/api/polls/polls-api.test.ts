@@ -14,7 +14,8 @@ const { mockListPolls, mockCreatePoll, mockCreatePollsClient } = vi.hoisted(() =
   }
 })
 
-const { mockHasRole } = vi.hoisted(() => ({ mockHasRole: vi.fn() }))
+const { mockHasRole, mockForget } = vi.hoisted(() => ({ mockHasRole: vi.fn(), mockForget: vi.fn() }))
+vi.mock('$lib/server/polls/running-polls-cache', () => ({ forgetRunningPolls: mockForget }))
 
 vi.mock('$lib/server/polls/polls-client', () => ({
   createPollsClient: mockCreatePollsClient,
@@ -87,6 +88,7 @@ describe('POST /api/polls', () => {
     // @ts-expect-error partial mock
     const response = await POST({ request, locals: makeLocals(['council-admin']) })
     expect(response.status).toBe(201)
+    expect(mockForget).toHaveBeenCalledTimes(1)
   })
 
   it('returns 400 for invalid body (fewer than 2 options)', async () => {

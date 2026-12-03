@@ -6,6 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { createPollsClient, NextcloudPollsClient } from '$lib/server/polls/polls-client'
 import { protocolReferencesPoll } from '$lib/server/protocols/protocol-db'
 import { pollAccessStatus } from '$lib/server/polls/tenant-scope'
+import { forgetRunningPolls } from '$lib/server/polls/running-polls-cache'
 
 const voteSchema = z.object({
   optionId: z.number().int().min(1),
@@ -113,6 +114,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   }
   try {
     await NextcloudPollsClient.closePoll(who.id)
+    forgetRunningPolls()
   } catch (e) {
     const status = pollAccessStatus(e)
     if (status) return json({ success: false, error: 'Poll unavailable' }, { status })
@@ -132,6 +134,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
       return json({ success: false, error: 'Poll is referenced by a protocol' }, { status: 409 })
     }
     await NextcloudPollsClient.deletePoll(who.id)
+    forgetRunningPolls()
   } catch (e) {
     const status = pollAccessStatus(e)
     if (status) return json({ success: false, error: 'Poll unavailable' }, { status })

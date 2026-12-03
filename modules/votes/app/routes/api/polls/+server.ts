@@ -5,6 +5,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { createPollsClient, NextcloudPollsClient } from '$lib/server/polls/polls-client'
 import { parseJsonBody } from '$lib/server/parse-json-body'
+import { forgetRunningPolls } from '$lib/server/polls/running-polls-cache'
 
 const createPollSchema = z.object({
   title: z.string().min(1).max(200),
@@ -48,5 +49,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // Deliberately the admin singleton: polls stay owned by the NC admin so
   // system flows (protocols, elections, aggregators) can manage them (#411).
   const poll = await NextcloudPollsClient.createPoll(parsed.data)
+  forgetRunningPolls()
   return json({ success: true, data: poll }, { status: 201 })
 }
