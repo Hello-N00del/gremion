@@ -19,7 +19,7 @@ import { roleLabel } from '$lib/auth/labels'
 import { getKeycloakAdminClientForCurrentTenant, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch } from './search-words'
 import { foldedIncludes } from '$lib/server/search/fold'
-import { getOrgUnitIdsForUser, getOrgUnit, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
+import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnit, listOrgUnitMembers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
 import { canSeeOrgUnit, seesAllGovernance, type Viewer } from '$lib/server/governance/visibility'
 
@@ -216,7 +216,9 @@ export async function searchMembers(
         })
       : [],
   )
-  const unitCache = new Map<string, Awaited<ReturnType<typeof getOrgUnit>>>()
+  // The units are read once for the whole search, and only when a candidate has a membership; the
+  // memberships of a page of candidates are one query.
+  let unitsById: ReadonlyMap<string, Awaited<ReturnType<typeof listOrgUnits>>[number]> | null = null
   const hits: PersonHit[] = []
   for (let first = 0; first < PEOPLE_SCAN_MAX && hits.length < opts.limit; first += PEOPLE_PAGE) {
     const page = await kc.listUsers({ search, max: PEOPLE_PAGE, first, enabled: true })
@@ -227,12 +229,15 @@ export async function searchMembers(
         return { u, name: fullName || (u.username.includes('@') ? '' : u.username) }
       })
       .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
+    const memberships = named.length > 0 ? await getOrgUnitIdsForUsers(named.map(({ u }) => u.id)) : new Map<string, readonly string[]>()
+    if (!unitsById && [...memberships.values()].some((ids) => ids.length > 0)) {
+      unitsById = new Map((await listOrgUnits()).map((unit) => [unit.id, unit]))
+    }
     for (const { u, name } of named) {
       if (hits.length >= opts.limit) break
       const units: string[] = []
-      for (const id of await getOrgUnitIdsForUser(u.id)) {
-        if (!unitCache.has(id)) unitCache.set(id, await getOrgUnit(id))
-        const unit = unitCache.get(id)
+      for (const id of memberships.get(u.id) ?? []) {
+        const unit = unitsById?.get(id)
         if (unit && canSeeOrgUnit(opts.viewer, unit, own.has(id))) units.push(unit.name)
       }
       if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })

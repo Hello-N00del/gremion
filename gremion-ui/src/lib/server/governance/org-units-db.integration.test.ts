@@ -4,7 +4,7 @@ import {
   createOrgUnit, getOrgUnit, getChildOrgUnits,
   updateOrgUnit, deleteOrgUnit,
   addOrgUnitMember, listOrgUnitMembers, removeOrgUnitMember,
-  isMemberOf, getOrgUnitIdsForUser, getOrgUnitIdsWithOfficesForUser
+  isMemberOf, getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnitIdsWithOfficesForUser
 } from './org-units-db'
 import { createRole, createAssignment } from './governance-db'
 
@@ -63,6 +63,25 @@ describe('org-units-db', () => {
     expect(await getOrgUnitIdsForUser('user-1')).toEqual([u.id])
     await removeOrgUnitMember(u.id, 'user-1')
     expect(await isMemberOf(u.id, 'user-1')).toBe(false)
+  })
+
+  it('getOrgUnitIdsForUsers answers the units of several people in one query, an empty list for a person in none', async () => {
+    const a = await createOrgUnit({
+      name: 'Gremium A', description: null, parentId: null, kind: 'group',
+      visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false, childTerm: null
+    })
+    const b = await createOrgUnit({
+      name: 'Gremium B', description: null, parentId: null, kind: 'group',
+      visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false, childTerm: null
+    })
+    await addOrgUnitMember({ orgUnitId: a.id, userKeycloakId: 'user-1', membershipType: 'employee', termStart: null, termEnd: null })
+    await addOrgUnitMember({ orgUnitId: b.id, userKeycloakId: 'user-1', membershipType: 'employee', termStart: null, termEnd: null })
+    await addOrgUnitMember({ orgUnitId: b.id, userKeycloakId: 'user-2', membershipType: 'employee', termStart: null, termEnd: null })
+    const byUser = await getOrgUnitIdsForUsers(['user-1', 'user-2', 'user-3'])
+    expect([...(byUser.get('user-1') ?? [])].sort()).toEqual([a.id, b.id].sort())
+    expect(byUser.get('user-2')).toEqual([b.id])
+    expect(byUser.get('user-3')).toEqual([])
+    expect((await getOrgUnitIdsForUsers([])).size).toBe(0)
   })
 
   it('upsert preserves a stored voting=false when re-added without voting (§3.5(d))', async () => {

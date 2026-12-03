@@ -87,6 +87,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => UNITS[id] ?? null),
   isMemberOf: vi.fn(async (unitId: string, userId: string) => (MEMBERSHIPS[userId] ?? []).includes(unitId)),
   getOrgUnitIdsForUser: vi.fn(async (userId: string) => MEMBERSHIPS[userId] ?? []),
+  getOrgUnitIdsForUsers: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, MEMBERSHIPS[id] ?? []]))),
 }))
 
 import { GET } from './+server'
@@ -95,7 +96,7 @@ import {
   _resetRuntimeRegistryForTests,
 } from '$lib/server/modules/runtime-registry'
 import { searchProtocols } from '$lib/server/governance/protocols-db'
-import { getOrgUnitIdsForUser, listOrgUnits } from '$lib/server/governance/org-units-db'
+import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { searchForPalette } from '$lib/server/search/palette-search'
 import { RATE_LIMITS, __resetRateLimits } from '$lib/server/rate-limit'
 
@@ -554,9 +555,11 @@ describe('a kind that could not answer is reported, not passed off as no hits', 
     const realUnits = vi.mocked(listOrgUnits).getMockImplementation()!
     const realProtocols = vi.mocked(searchProtocols).getMockImplementation()!
     const realMembership = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    const realBatch = vi.mocked(getOrgUnitIdsForUsers).getMockImplementation()!
     vi.mocked(listOrgUnits).mockRejectedValue(new Error('db down'))
     vi.mocked(searchProtocols).mockRejectedValue(new Error('db down'))
     vi.mocked(getOrgUnitIdsForUser).mockRejectedValue(new Error('db down'))
+    vi.mocked(getOrgUnitIdsForUsers).mockRejectedValue(new Error('db down'))
     registerDataProvider('calendar:search-events', async () => {
       throw new Error('db down')
     })
@@ -572,6 +575,7 @@ describe('a kind that could not answer is reported, not passed off as no hits', 
       vi.mocked(listOrgUnits).mockImplementation(realUnits)
       vi.mocked(searchProtocols).mockImplementation(realProtocols)
       vi.mocked(getOrgUnitIdsForUser).mockImplementation(realMembership)
+      vi.mocked(getOrgUnitIdsForUsers).mockImplementation(realBatch)
       quiet.mockRestore()
     }
   })

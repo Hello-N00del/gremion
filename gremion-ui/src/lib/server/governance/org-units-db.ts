@@ -353,6 +353,19 @@ export async function getOrgUnitIdsForUser(userKeycloakId: string): Promise<read
   return rows.map((r) => r.org_unit_id)
 }
 
+/** The units each of the given people belongs to, in ONE query. A person with no unit maps to an empty list. */
+export async function getOrgUnitIdsForUsers(
+  userKeycloakIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const byUser = new Map<string, string[]>(userKeycloakIds.map((id) => [id, []]))
+  if (userKeycloakIds.length === 0) return byUser
+  const rows = await getDb()<Array<{ user_keycloak_id: string; org_unit_id: string }>>`
+    SELECT user_keycloak_id, org_unit_id FROM org_unit_members
+    WHERE user_keycloak_id = ANY(${[...userKeycloakIds]}::text[])`
+  for (const r of rows) byUser.get(r.user_keycloak_id)?.push(r.org_unit_id)
+  return byUser
+}
+
 /**
  * The units a person belongs to for DISPLAY: roster rows plus the units where they hold a
  * live office (role_assignments status active|grace, via committee_roles.org_unit_id).
