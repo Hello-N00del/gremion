@@ -491,3 +491,32 @@ seed_one_folder_in_both_ledgers() {
     [ "$(mount_of 30)" = "Vorstand (${KA}-${FA4})" ]
     [ "$(mount_of 12)" != "$(mount_of 30)" ]
 }
+
+# the app (namespace.ts isAddressableMountPoint) never makes a mount point of a unit name that has a slash, a
+# backslash, a percent sign or a control character in it: the files address cannot carry such a name. This
+# program must refuse the same names, or it gives a folder a name the app then cannot address.
+@test "a unit name the files address cannot carry (/ \\ % or a control character) is a PROBLEM in the dry run and with --apply; the folder keeps its name" {
+    local bad
+    for bad in 'Finanzen/Haushalt' 'Finanzen\Haushalt' '100% Vorstand' $'Tab\tName'; do
+        printf '%s 12:ou-%s %s\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$UA1" "$bad" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+        run "$PROG" --slug alpha
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"PROBLEM alpha unit ${UA1}: the unit name cannot be a mount point"* ]]
+        [[ "$output" != *"unit ${UA1} folder 12: mount point"* ]]
+        apply --slug alpha
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"PROBLEM alpha unit ${UA1}: the unit name cannot be a mount point"* ]]
+        [ "$(mount_of 12)" = "Vorstand" ]
+        [ "$(groups_of 12)" = "ou-${UA1}" ]
+        # the other unit of the customer is moved as before
+        [ "$(mount_of 13)" = "Referat Finanzen (${KA}-${FA2})" ]
+        seed_world
+    done
+}
+
+@test "an ordinary name with brackets, dots, umlauts and a hyphen is moved as before (the refusal is only for the characters the app refuses)" {
+    printf '%s 12:ou-%s Fachschaft (Mathe) - Ä.Ö\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Fachschaft (Mathe) - Ä.Ö (${KA}-${FA1})" ]
+}

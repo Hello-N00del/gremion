@@ -214,6 +214,14 @@ group_members() {
 
 # ── the plan ─────────────────────────────────────────────────────────────────
 
+# mount_name_addressable <name> -- namespace.ts isAddressableMountPoint: false for a name with a slash, a backslash, a
+# percent sign or a control character (U+0000-U+001F, U+007F). The C locale makes [:cntrl:] exactly that range: the
+# bytes of a multi-byte character (umlauts) are above it.
+mount_name_addressable() {
+    local LC_ALL=C
+    [[ "$1" != *[%/\\]* && ! "$1" =~ [[:cntrl:]] ]]
+}
+
 # process_ref <slug> <key> <kernel db> <unit id> <ref> <unit name> -- one "<folder id>:<group id>" of one
 # customer. <unit name> is org_units.name, empty when the unit no longer exists.
 process_ref() {
@@ -244,6 +252,14 @@ process_ref() {
     foreign_re=" \\(([0-9a-f]{${KEY_LENGTH}})(-[0-9a-f]{${FRAGMENT_LENGTH}})?\\)\$"
     if [[ "$mount" =~ $foreign_re && "${BASH_REMATCH[1]}" != "$key" ]]; then
         problem "${slug} unit ${unit}: folder ${fid} (\"${mount}\") carries another customer's key; left alone"
+        return 0
+    fi
+
+    # a unit name the files address cannot carry never becomes a mount point: the app (namespace.ts
+    # isAddressableMountPoint) leaves such a folder under the name it has, and so does this program. The name is
+    # not printed (it is the customer's text); the unit id names the case.
+    if [[ -n "$uname" ]] && ! mount_name_addressable "$uname"; then
+        problem "${slug} unit ${unit}: the unit name cannot be a mount point (it has a /, a backslash, a percent sign or a control character); folder ${fid} left alone"
         return 0
     fi
 
