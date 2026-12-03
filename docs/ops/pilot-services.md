@@ -694,20 +694,28 @@ customers are not left on 503 longer than the move takes. So:
    (the lifecycle then creates and migrates `t_<hex32>__calendar`; the script refuses
    a customer without it and never creates a database).
 2. Stop `calendar-service` of the running colour.
-3. Dry run, from the release tree on the host (Node and the docker CLI are enough; the
-   script reaches the server by `docker exec`, as its admin, over the container's own
-   socket). Read what it plans:
+3. Dry run. The host has no Node, so the program `gremion-calendar-move` (in
+   `infra/host/bin`, installed in `/opt/gremion/bin`) runs the script as `docker run --rm` of the
+   digest-pinned node image that `mail.env` names (`VENDOR_MAIL_NODE_IMAGE`, the image
+   `gremion-vendor-mail` runs in). The script reaches the server by `docker exec` as its admin
+   over the container's own socket, so that one container gets the host's docker CLI (read-only)
+   and the docker socket (read-write) for the run: it is capability-less, has no network, runs as
+   your uid and mounts only the script, the CLI, the socket and, with `--apply`, the backup
+   directory. A preflight runs the CLI once inside the image without the socket; a CLI that is not
+   statically linked (the docker-ce one is) is refused by name before anything is touched. The
+   database container defaults to `${STACK}-state-calendar-postgres-1`
+   (`--container` names another). Read what it plans:
 
    ```bash
-   node modules/calendar/scripts/move-to-lifecycle-db.mjs --container "${STACK}-state-calendar-postgres-1"
+   gremion-calendar-move
    ```
 
-4. `--apply`, with a backup directory (it is created when absent; an existing one is fine, and
-   a second `--apply` with the same directory is a no-op that takes no new backup):
+4. `--apply`, with a backup directory on the host (it is created `0700` when absent; an existing
+   one is fine, and a second `--apply` with the same directory is a no-op that takes no new
+   backup; the script's lines name it as `/backup/...`, the launcher prints the host path):
 
    ```bash
-   node modules/calendar/scripts/move-to-lifecycle-db.mjs --container "${STACK}-state-calendar-postgres-1" \
-     --apply --backup-dir /opt/gremion/backups/calendar-move-$(date +%Y%m%d)
+   gremion-calendar-move --apply --backup-dir /opt/gremion/backups/calendar-move-$(date +%Y%m%d)
    ```
 
    Per customer it takes a `pg_dump -Fc` of `calendar_<slug>` into the directory first and
@@ -736,8 +744,16 @@ The retired `calendar_<slug>` databases and `calendar_control` stay on the serve
 leaf step's dump set still names them (it dumps every database of the server that is not a
 lifecycle database), and `calendar-service --migrate-only` migrates nothing any more; drop
 the retired databases by hand after the retention you want, not before. Rolling back to the
-earlier leaf image works while they exist (it reads `calendar_<slug>` again, without what the
-new leaf wrote since).
+earlier leaf image works while they exist, in one direction only: it reads `calendar_<slug>`
+again, without what the new leaf wrote since, and from then on it writes into
+`calendar_<slug>` (the retired database, kept as it was). Rolling forward again does NOT carry
+those writes over: the script sees the retired mark (or a catalogue that already names the
+lifecycle database) and skips the customer, and it does not compare the retired database with
+the mark. So a rollback after the move is a decision about data: either accept that what was
+written while the earlier leaf ran is not in `t_<hex32>__calendar`, or, before rolling
+forward, take those rows out of `calendar_<slug>` by hand (`pg_dump` of the tables) and enter
+them again through the running release. Do not run the script again to repair this; it will
+not.
 
 ## Named residuals
 

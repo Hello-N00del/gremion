@@ -28,6 +28,10 @@ const CONTAINER = process.env.CALENDAR_TEST_PG_CONTAINER ?? ''
 if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(CONTAINER)) {
   throw new Error('[move] CALENDAR_TEST_PG_CONTAINER (the scratch container running CALENDAR_TEST_PG_URL) is REQUIRED')
 }
+// The superuser of the scratch server: `postgres` for the stock image, `calendar` for the production layout (the
+// module server's admin login is the one POSTGRES_USER creates). The script reaches the server as this login.
+const ADMIN_USER = process.env.CALENDAR_TEST_PG_ADMIN_USER ?? 'postgres'
+if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(ADMIN_USER)) throw new Error('[move] CALENDAR_TEST_PG_ADMIN_USER is not a role name')
 const SCRIPT = fileURLToPath(new URL('../scripts/move-to-lifecycle-db.mjs', import.meta.url))
 
 const T1 = { id: fixtureId('0000000c0a01'), slug: 'mv-one' }
@@ -114,7 +118,7 @@ const comment = async (db: string): Promise<string> =>
 const exists = async (db: string): Promise<boolean> => (await admin`SELECT 1 FROM pg_database WHERE datname = ${db}`).length === 1
 
 function run(args: string[]): { status: number | null; out: string } {
-  const r = spawnSync(process.execPath, [SCRIPT, '--container', CONTAINER, '--admin-user', 'postgres', '--db-prefix', PREFIX, ...args], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [SCRIPT, '--container', CONTAINER, '--admin-user', ADMIN_USER, '--db-prefix', PREFIX, ...args], { encoding: 'utf8' })
   return { status: r.status, out: `${r.stdout}${r.stderr}` }
 }
 
@@ -129,7 +133,7 @@ const loadScript = async (): Promise<MoveModule> => (await import(pathToFileURL(
 
 /** One statement on a database through the scratch container, as the script's own runner does it. */
 function execIn(db: string, sql: string): void {
-  const r = spawnSync('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' })
+  const r = spawnSync('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', ADMIN_USER, '-d', db, '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`psql ${db}: ${r.stderr}`)
 }
 const INSERT_EVENT = `INSERT INTO calendar_events (title, start_at, end_at, created_by) VALUES ('Spaet', now(), now(), 'old-leaf')`
@@ -387,7 +391,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
     await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
     mkdirSync(backups, { recursive: true })
     const { moveAll, dockerRunner } = await loadScript()
-    const real = dockerRunner(CONTAINER, 'postgres')
+    const real = dockerRunner(CONTAINER, ADMIN_USER)
     let armed = false
     let fired = false
     const runner: Runner = {
@@ -427,7 +431,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
     await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
     mkdirSync(backups, { recursive: true })
     const { moveAll, dockerRunner } = await loadScript()
-    const real = dockerRunner(CONTAINER, 'postgres')
+    const real = dockerRunner(CONTAINER, ADMIN_USER)
     let armed = false
     let fired = false
     let held: ChildProcess | undefined
@@ -438,7 +442,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
         // commits): another session connects now, and only connects, so the rows and their checksums stay the same
         if (armed && !fired && db === src(T1) && sql.startsWith('SELECT count(*)')) {
           fired = true
-          held = spawn('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', 'postgres', '-d', src(T1)], { stdio: ['pipe', 'ignore', 'ignore'] })
+          held = spawn('docker', ['exec', '-i', CONTAINER, 'psql', '-X', '-q', '-U', ADMIN_USER, '-d', src(T1)], { stdio: ['pipe', 'ignore', 'ignore'] })
           const countSql = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${src(T1)}' AND backend_type = 'client backend'`
           for (let i = 0; i < 50 && Number(real.psql('postgres', countSql).trim()) < 1; i++) {
             // the session is still starting
@@ -481,7 +485,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
     await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
     mkdirSync(backups, { recursive: true })
     const { moveAll, dockerRunner } = await loadScript()
-    const runner = dockerRunner(CONTAINER, 'postgres')
+    const runner = dockerRunner(CONTAINER, ADMIN_USER)
     const lines: string[] = []
     const code = await moveAll({
       runner,
@@ -508,7 +512,7 @@ describe('move-to-lifecycle-db (operator script)', () => {
     await admin.unsafe(`DROP DATABASE "${src(T1)}" WITH (FORCE)`)
     mkdirSync(backups, { recursive: true })
     const { moveAll, dockerRunner } = await loadScript()
-    const real = dockerRunner(CONTAINER, 'postgres')
+    const real = dockerRunner(CONTAINER, ADMIN_USER)
     const runner: Runner = {
       ...real,
       psql(db, sql, opts) {

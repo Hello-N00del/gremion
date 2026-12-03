@@ -2457,7 +2457,7 @@
       "path": "modules/calendar/scripts/move-to-lifecycle-db.mjs",
       "reason": "added by fu7 calendar lifecycle database: the operator script that moves calendar_<slug> into t_<hex32>__calendar (dry run first, backup, one transaction, counts and checksums compared, retired mark)",
       "owner": "TASK-152",
-      "blob": "36b25318ef6a16e203765522a6b96eade09c4adb"
+      "blob": "f5e60fefb3692cc1fe6e349fe1c71c680ce5d005"
     },
     {
       "path": "modules/calendar/src/migrate-only.ts",
@@ -2499,7 +2499,7 @@
       "path": "modules/calendar/test/move-to-lifecycle-db.integration.test.ts",
       "reason": "added by fu7 calendar lifecycle database: test or helper for the lifecycle database seam",
       "owner": "TASK-152",
-      "blob": "b28ef868d3f73d58d87b84e2b71972875f52f1fd"
+      "blob": "fced5e843283c0da6f3b12073e0c1446e7926888"
     },
     {
       "path": "modules/calendar/vitest.integration.config.ts",

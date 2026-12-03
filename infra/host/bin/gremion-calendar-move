@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+set -euo pipefail
+#
+# gremion-calendar-move -- the host launcher of the calendar move script.
+#
+#   gremion-calendar-move [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX]
+#                         [--apply --backup-dir DIR]
+#
+# modules/calendar/scripts/move-to-lifecycle-db.mjs moves each customer's calendar data from the earlier
+# calendar_<slug> database into the lifecycle database t_<hex32>__calendar (dry run first; --apply takes a
+# pg_dump backup first, compares counts and checksums, marks the source retired, never drops anything).
+# The script is Node ESM and reaches the database by `docker exec` into the calendar database container. The
+# host carries no Node (bootstrap.sh installs none), so this program runs it the way gremion-vendor-mail runs
+# its checks:
+#
+#   docker run --rm <VENDOR_MAIL_NODE_IMAGE> node /release/modules/calendar/scripts/move-to-lifecycle-db.mjs
+#
+# VENDOR_MAIL_NODE_IMAGE is read from mail.env ONLY (an exported value is not a default) and must be pinned by
+# digest (TRD-350). Because the script itself calls `docker exec`, that container also gets
+#   - the host's own docker CLI, mounted read-only at /usr/local/bin/docker, and
+#   - the docker socket, mounted read-write (the CLI cannot talk to the daemon through a read-only socket),
+# for the run of the move container only. Mounting the socket is root on the host: the container is therefore
+# capability-less (--cap-drop ALL, no-new-privileges, read-only root, no network, memory and pid limits), it
+# runs as the caller's uid with the socket's group, it mounts nothing but the script (read-only), the backup
+# directory (read-write, --apply only) and the CLI, and it is gone when the script ends. A preflight runs the
+# CLI once inside the image WITHOUT the socket: the host's docker CLI must be statically linked (the
+# docker-ce CLI is) to run in the image; a CLI that is not is refused by name before anything is touched.
+#
+# WHERE IT RUNS FROM. Two layouts, tried in this order (as gremion-vendor-mail does):
+#   1. a release clone: <root>/current is a full clone, so ${SCRIPT_DIR}/../../../modules/calendar/scripts is
+#      <root>/current/modules/calendar/scripts;
+#   2. installed: docs/ops/runbook/install.md copies every infra/host/bin/* into <root>/bin; the script is then
+#      taken from the live release, $(gremion_root)/current/modules/calendar/scripts.
+# Neither present is a named precondition failure (exit 2).
+#
+# THE BACKUP DIRECTORY is a host directory (created 0700 when absent). It is mounted at /backup inside the
+# container, so the script's own lines name /backup/...; the host path is printed when the run ends.
+#
+# THE DATABASE CONTAINER defaults to ${STACK}-state-calendar-postgres-1 (the state project's calendar-postgres).
+#
+# EXIT CODES: those of the script (0 everything moved, already moved, or ready; 1 a customer was refused or a
+# verification failed; 2 usage or a database that cannot be reached) -- and 2 for a precondition of this
+# launcher (no image, no socket, no script, a CLI that does not run in the image).
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+. "$SCRIPT_DIR/../lib/common.sh"
+
+MOVE_REL="modules/calendar/scripts"
+MOVE_SCRIPT="move-to-lifecycle-db.mjs"
+# The image line of mail.env: repository, optional tag, and a sha256 digest.
+DIGEST_RE='^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$'
+CONTAINER_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
+ADMIN_RE='^[A-Za-z_][A-Za-z0-9_]{0,62}$'
+PREFIX_RE='^[a-z_]+_$'
+
+usage() {
+    cat <<'EOF'
+usage: gremion-calendar-move [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX] [--apply --backup-dir DIR]
+  (no --apply)   dry run: reads, prints the plan per customer, changes nothing
+  --apply        takes a pg_dump backup of each source into --backup-dir first, copies, verifies, marks the
+                 source retired and records the lifecycle database in the catalogue; never drops anything
+  --container    the calendar database container (default: <STACK>-state-calendar-postgres-1)
+  --admin-user   the server's admin login in that container (default: calendar)
+  --db-prefix    prefix of the earlier databases (default: calendar_)
+  Stop calendar-service first (docs/ops/pilot-services.md, "Calendar: move to the lifecycle database").
+EOF
+}
+
+# env_key <file> <key> -- ONE key of an env file, never the whole file (the single whole-file reader is
+# load_env; mail.env also holds secrets this program has no use for). Empty when absent.
+env_key() {
+    local file="$1" key="$2" n v
+    [[ -f "$file" ]] || die "env file not found: ${file}" "$GREMION_EXIT_USAGE"
+    n="$(grep -c "^${key}=" "$file" || true)"
+    [[ "$n" -le 1 ]] || die "duplicate key ${key} in ${file}" "$GREMION_EXIT_USAGE"
+    v="$(sed -n "s/^${key}=//p" "$file")"
+    v="${v%$'\r'}"
+    # one layer of matching quotes, as load_env and compose --env-file strip it
+    if [[ "$v" == \"*\" || "$v" == \'*\' ]]; then v="${v:1:${#v}-2}"; fi
+    printf '%s' "$v"
+}
+
+resolve_script_dir() {
+    local sibling installed
+    sibling="${SCRIPT_DIR}/../../../${MOVE_REL}"
+    installed="$(gremion_root)/current/${MOVE_REL}"
+    if [[ -f "${sibling}/${MOVE_SCRIPT}" ]]; then
+        CAL_SCRIPT_DIR="$(cd "$sibling" && pwd)"
+    elif [[ -f "${installed}/${MOVE_SCRIPT}" ]]; then
+        CAL_SCRIPT_DIR="$(cd "$installed" && pwd)"
+    else
+        die "${MOVE_REL}/${MOVE_SCRIPT} not found at ${sibling} (beside this launcher) nor at ${installed} (the live release): deploy a release first" \
+            "$GREMION_EXIT_USAGE"
+    fi
+}
+
+main() {
+    local container="" admin_user="calendar" prefix="calendar_" apply=0 backup_dir=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help) usage; exit "$GREMION_EXIT_OK" ;;
+            --apply) apply=1; shift ;;
+            --container|--admin-user|--db-prefix|--backup-dir)
+                [[ $# -ge 2 && -n "$2" ]] || { usage >&2; die "$1 requires a value" "$GREMION_EXIT_USAGE"; }
+                case "$1" in
+                    --container) container="$2" ;;
+                    --admin-user) admin_user="$2" ;;
+                    --db-prefix) prefix="$2" ;;
+                    --backup-dir) backup_dir="$2" ;;
+                esac
+                shift 2 ;;
+            *) usage >&2; die "unknown argument: $1" "$GREMION_EXIT_USAGE" ;;
+        esac
+    done
+    [[ "$admin_user" =~ $ADMIN_RE ]] || die "--admin-user is not a role name" "$GREMION_EXIT_USAGE"
+    [[ "$prefix" =~ $PREFIX_RE ]] || die "--db-prefix must be lower-case letters and underscores, ending in an underscore" "$GREMION_EXIT_USAGE"
+    if [[ -n "$container" ]]; then
+        [[ "$container" =~ $CONTAINER_RE ]] || die "--container is not a container name" "$GREMION_EXIT_USAGE"
+    fi
+    if (( apply )) && [[ -z "$backup_dir" ]]; then
+        die "--apply needs --backup-dir (the pg_dump of every source is taken there first)" "$GREMION_EXIT_USAGE"
+    fi
+
+    need_cmd docker sed grep stat realpath
+    resolve_script_dir
+
+    local mail_env stack image
+    mail_env="${MAIL_ENV:-$(gremion_root)/etc/env/mail.env}"
+    [[ -f "$mail_env" ]] || die "mail env file not found: ${mail_env}" "$GREMION_EXIT_USAGE"
+    stack="$(env_key "$mail_env" STACK)"
+    [[ -n "$stack" ]] || die "STACK is not set in ${mail_env}" "$GREMION_EXIT_USAGE"
+    # From mail.env ONLY, and no default: `:+set` keeps check-image-digests (TRD-350) from reading this as an
+    # image default.
+    image="$(env_key "$mail_env" VENDOR_MAIL_NODE_IMAGE)"
+    [[ -n "${image:+set}" ]] \
+        || die "VENDOR_MAIL_NODE_IMAGE is not set in ${mail_env}: the move runs in that pinned image and nowhere else (no default)" \
+               "$GREMION_EXIT_USAGE"
+    [[ "$image" =~ $DIGEST_RE ]] \
+        || die "VENDOR_MAIL_NODE_IMAGE must be pinned by digest (<repo>@sha256:<64 hex>), not by a tag (TRD-350)" \
+               "$GREMION_EXIT_USAGE"
+    [[ -n "$container" ]] || container="${stack}-state-calendar-postgres-1"
+
+    local sock docker_bin sock_gid
+    sock="${GREMION_DOCKER_SOCKET:-/var/run/docker.sock}"
+    [[ -S "$sock" ]] || die "the docker socket ${sock} is not there (or is not a socket): the move reaches the database by docker exec" "$GREMION_EXIT_USAGE"
+    sock="$(realpath "$sock")"
+    sock_gid="$(stat -c %g "$sock")"
+    docker_bin="$(command -v docker)"
+    docker_bin="$(realpath "$docker_bin")"
+
+    local -a hardening=(--network none --read-only --cap-drop ALL --security-opt no-new-privileges
+                        --log-driver none --pids-limit 128 --memory 512m
+                        --user "$(id -u):$(id -g)" --tmpfs /tmp -e HOME=/tmp -e DOCKER_CONFIG=/tmp/.docker)
+
+    # Preflight: the host's docker CLI must run inside the image. No socket, no script, no network.
+    local pre_rc=0
+    docker run --rm --name "${stack}-calendar-move-pre-$$" --label "gremion.stack=${stack}" \
+        "${hardening[@]}" -v "${docker_bin}:/usr/local/bin/docker:ro" \
+        "$image" docker --version >/dev/null 2>&1 || pre_rc=$?
+    [[ "$pre_rc" -eq 0 ]] \
+        || die "the host's docker CLI (${docker_bin}) does not run inside ${image}: it must be a statically linked docker CLI (the docker-ce one is). Nothing was touched." \
+               "$GREMION_EXIT_USAGE"
+
+    local -a mounts=(-v "${CAL_SCRIPT_DIR}:/release/${MOVE_REL}:ro"
+                     -v "${docker_bin}:/usr/local/bin/docker:ro"
+                     -v "${sock}:/var/run/docker.sock")
+    local -a args=(--container "$container" --admin-user "$admin_user" --db-prefix "$prefix")
+    local host_backup=""
+    if (( apply )); then
+        mkdir -p "$backup_dir"
+        chmod 700 "$backup_dir" 2>/dev/null || true
+        host_backup="$(realpath "$backup_dir")"
+        [[ -d "$host_backup" && -w "$host_backup" ]] || die "--backup-dir ${backup_dir} is not a writable directory" "$GREMION_EXIT_USAGE"
+        mounts+=(-v "${host_backup}:/backup")
+        args+=(--backup-dir /backup --apply)
+    fi
+
+    info "calendar move: $( (( apply )) && echo APPLY || echo 'DRY RUN' ) in ${image}, database container ${container}"
+    local rc=0
+    docker run --rm --name "${stack}-calendar-move-$$" --label "gremion.stack=${stack}" \
+        "${hardening[@]}" --group-add "$sock_gid" \
+        "${mounts[@]}" "$image" node "/release/${MOVE_REL}/${MOVE_SCRIPT}" "${args[@]}" \
+        || rc=$?
+    if (( apply )); then
+        info "backups of this run are in ${host_backup} (the script names them under /backup)"
+    fi
+    return "$rc"
+}
+
+main "$@"

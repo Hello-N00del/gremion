@@ -38,9 +38,12 @@
 //
 // How it reaches Postgres: through `docker exec` into the module's database container (the server is on the
 // state network only, not on the host), as the server's admin login over the container's local socket, so no
-// password is handled here. Node and the docker CLI are all the host needs.
+// password is handled here. It needs Node and the docker CLI. The host has no Node, so on a host it is run by
+// infra/host/bin/gremion-calendar-move, which starts it in the pinned node image with the host's docker CLI and
+// the docker socket mounted for that run (docs/ops/pilot-services.md); the plain command below is for a
+// workstation that has both.
 //
-// Usage:
+// Usage (host: gremion-calendar-move [--apply --backup-dir <dir>], same options):
 //   node modules/calendar/scripts/move-to-lifecycle-db.mjs --container <postgres container> [--admin-user calendar]
 //        [--backup-dir <dir>] [--apply] [--db-prefix calendar_]
 // Exit codes: 0 everything moved, already moved, or (dry run) ready; 1 at least one customer was refused or a
