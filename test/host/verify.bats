@@ -114,9 +114,31 @@ fi
     shim openssl '
 sub="$1"; shift
 case "$sub" in
+  list)
+      # `openssl list -kem-algorithms`: what the host openssl can do. The default fixture
+      # is a modern openssl that lists the hybrid; a test removes it with fake_openssl_without_mlkem.
+      if [ -f "$FAKE_TLS/kem-list" ]; then cat "$FAKE_TLS/kem-list"; else
+        printf "  X25519 @ default\n  X25519MLKEM768 @ default\n  MLKEM768 @ default\n"
+      fi
+      exit 0 ;;
   s_client)
-      host=""; prev=""
-      for a in "$@"; do [ "$prev" = "-servername" ] && host="$a"; prev="$a"; done
+      host=""; prev=""; pqprobe=0
+      for a in "$@"; do [ "$prev" = "-servername" ] && host="$a"; [ "$prev" = "-groups" ] && pqprobe=1; prev="$a"; done
+      if [ "$pqprobe" = 1 ]; then
+        # A handshake offering ONLY the hybrid group. The fixture says how the edge answers:
+        #   hybrid (default)  negotiates it and prints the line a real s_client prints
+        #   classical         cannot agree on a group: handshake_failure alert, no certificate
+        #   other-group       completes on a different group (the line names it)
+        printf "%s\n" "$*" >> "$FAKE_TLS/pq-calls"
+        mode="$(cat "$FAKE_TLS/$host.pq" 2>/dev/null || echo hybrid)"
+        case "$mode" in
+          hybrid)      printf "CONNECTED(00000003)\nNegotiated TLS1.3 group: X25519MLKEM768\n"; exit 0 ;;
+          other-group) printf "CONNECTED(00000003)\nNegotiated TLS1.3 group: x25519\n"; exit 0 ;;
+          classical)   printf "CONNECTED(00000003)\n" ; echo "80AB:error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure" >&2; exit 1 ;;
+          hang)        exec sleep 30 ;;
+        esac
+        exit 0
+      fi
       if [ -f "$FAKE_TLS/$host.flip-after" ]; then
         n=$(( $(cat "$FAKE_TLS/$host.calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_TLS/$host.calls"
         [ "$n" -gt "$(cat "$FAKE_TLS/$host.flip-after")" ] && cp "$FAKE_TLS/$host.good-san" "$FAKE_TLS/$host.san"
@@ -450,6 +472,93 @@ EOF
     run "$VERIFY" --hosts "$HOSTS"
     [ "$status" -eq 1 ]
     [[ "$output" == *"acme-challenge probe for tenant-a.example.org returned 301"* ]]
+}
+
+# Post-quantum key exchange. The edge is expected to negotiate the hybrid group
+# X25519MLKEM768; a handshake that offers only that group must complete through the
+# edge for every probed host. The probe asks the host's own openssl first whether it
+# can speak the group at all: a host openssl that cannot is reported NOT CHECKED, a
+# state that is neither a pass nor a failure and is never printed as OK.
+@test "pq: a hybrid X25519MLKEM768 handshake through the edge passes for every host" {
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"tenant-a.example.org negotiated X25519MLKEM768"* ]]
+    [[ "$output" == *"tenant-b.example.org negotiated X25519MLKEM768"* ]]
+    # the probe went to the edge, per host, offering only the hybrid group over TLS 1.3
+    [ "$(grep -c -- '-groups X25519MLKEM768' "${FAKE_TLS}/pq-calls")" -eq 2 ]
+    grep -q -- '-connect 127.0.0.1:8443' "${FAKE_TLS}/pq-calls"
+    grep -q -- '-servername tenant-a.example.org' "${FAKE_TLS}/pq-calls"
+    grep -q -- '-servername tenant-b.example.org' "${FAKE_TLS}/pq-calls"
+    grep -q -- '-tls1_3' "${FAKE_TLS}/pq-calls"
+    run jq -r '.notChecked | length' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "0" ]
+}
+
+@test "pq: an edge that only negotiates classical groups fails, naming the host" {
+    printf 'classical' > "${FAKE_TLS}/tenant-b.pq"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"tenant-b.example.org did not negotiate X25519MLKEM768"* ]]
+    [[ "$output" == *"tenant-a.example.org negotiated X25519MLKEM768"* ]]
+    run jq -r '.ok' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "false" ]
+    run jq -r '.failures | map(select(contains("X25519MLKEM768"))) | length' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "1" ]
+}
+
+@test "pq: a handshake that completed on another group is not a pass" {
+    printf 'other-group' > "${FAKE_TLS}/tenant-a.pq"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"tenant-a.example.org did not negotiate X25519MLKEM768"* ]]
+    [[ "$output" == *"x25519"* ]]
+}
+
+@test "pq: a handshake that does not finish in time fails instead of hanging" {
+    printf 'hang' > "${FAKE_TLS}/tenant-a.pq"
+    HTTP_TIMEOUT=1 run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"tenant-a.example.org did not negotiate X25519MLKEM768"* ]]
+}
+
+@test "pq: a host openssl without ML-KEM is NOT CHECKED, never a pass and never a failure" {
+    # the edge would answer classical-only here; the probe must not even try, because the
+    # failure would be the client's, not the edge's
+    printf '  X25519 @ default\n  X448 @ default\n' > "${FAKE_TLS}/kem-list"
+    printf 'classical' > "${FAKE_TLS}/tenant-a.pq"
+    printf 'classical' > "${FAKE_TLS}/tenant-b.pq"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"NOT CHECKED"* ]]
+    [[ "$output" == *"X25519MLKEM768"* ]]
+    [[ "$output" == *"all checks passed"* ]]
+    # no OK line claims the hybrid and no handshake was attempted
+    [[ "$output" != *"negotiated X25519MLKEM768"* ]] || { echo "a NOT CHECKED run printed a pass"; return 1; }
+    [ ! -e "${FAKE_TLS}/pq-calls" ]
+    # said once for the run, recorded as its own state beside the failures
+    [ "$(grep -c 'NOT CHECKED' <<<"$output")" -eq 1 ]
+    run jq -r '.notChecked | length' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "1" ]
+    run jq -r '.notChecked[0] | contains("X25519MLKEM768")' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "true" ]
+    run jq -r '.ok' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = "true" ]
+}
+
+@test "pq: a control host whose router is not written yet is not probed" {
+    # the control host has no router before gremion-deploy step 10; the probe would
+    # be answered by whatever default certificate the edge serves
+    local ctl
+    ctl="control.example.org"
+    printf 'tenant-a.example.org\n%s\n' "$ctl" > "$HOSTS"
+    printf 'CONTROL_PANEL_ORIGIN=https://%s\n' "$ctl" >> "${GREMION_ROOT}/etc/env/state.env"
+    printf 'classical' > "${FAKE_TLS}/${ctl}.pq"
+    run "$VERIFY" --hosts "$HOSTS" --control-after-switch
+    [[ "$output" == *"control host ${ctl}: its router is written after the switch"* ]]
+    [[ "$output" != *"${ctl} did not negotiate"* ]] || { echo "$output"; return 1; }
+    # the other host WAS probed, so an absent record below means this host was skipped
+    grep -q -- '-servername tenant-a.example.org' "${FAKE_TLS}/pq-calls"
+    ! grep -q -- "-servername ${ctl}" "${FAKE_TLS}/pq-calls"
 }
 
 # F1-FIX-09 / K6#0: `curl -w '%{http_code}' ... || echo 000` printed the code
