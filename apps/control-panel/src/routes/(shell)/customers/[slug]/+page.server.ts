@@ -7,6 +7,7 @@ import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit'
 import { env } from '$env/dynamic/private'
 import { lifecycleOffer, type LifecycleKind } from '$lib/lifecycle'
 import { isKnownVertical, redactAddresses, VERTICALS } from '$lib/members'
+import { moduleUnavailability } from '$lib/module-availability'
 import { DISABLE_LOCKED, moduleActionsOffered, type ModuleKind } from '$lib/modules'
 import { describeRequest } from '$lib/request-state'
 import { evidenceFromRequest } from '$lib/server/auth'
@@ -144,6 +145,10 @@ const moduleAction =
     if (kind === 'reconcile') {
       args = moduleArgs.reconcile(params.slug, field(form, 'apply') === 'true')
     } else {
+      // a module that cannot run on this install is refused with its reason, before anything else is read or
+      // asked (not 500, not a request that fails later); the helper is the one the page's list is drawn from
+      const unavailable = kind === 'enable_module' ? moduleUnavailability(module) : null
+      if (unavailable) return fail(409, { moduleError: `${unavailable.label}: ${unavailable.reason}` })
       const mods = await loadCustomerModules(p, status.id).catch(() => null)
       if (!mods) return fail(503, { moduleError: 'Die Module des Mandanten sind nicht lesbar (Plattform-Datenbank; Details im Panel-Log).' })
       if (kind === 'enable_module') {

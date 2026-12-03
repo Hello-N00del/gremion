@@ -1,0 +1,64 @@
+// Which modules cannot run on this install, and why. One helper (module-availability.ts) is the single source
+// for the customer page, its enable action and the create form. The panel image cannot read the repository,
+// so its facts are a table in the helper; the first block here pins every column of that table against the
+// file the fact comes from, so a change in the platform fails here until the table follows.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { MODULE_FACTS, UNAVAILABLE_LABEL, moduleUnavailability } from './module-availability'
+import { DENY_REASONS } from './server/requests'
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
+const read = (p: string): string => readFileSync(join(REPO, p), 'utf8')
+
+describe('the facts table is the platform facts (no second list that can drift)', () => {
+  const ids = readdirSync(join(REPO, 'modules'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+
+  it('has exactly one row per module of the catalogue (modules/<id>)', () => {
+    expect(Object.keys(MODULE_FACTS).sort()).toEqual(ids)
+  })
+  it('deployable is the pilot flag of infra/host/module-profiles.json (a service for it is part of this install)', () => {
+    const profiles = JSON.parse(read('infra/host/module-profiles.json')).modules as Record<string, { pilot: boolean }>
+    for (const id of ids) expect([id, MODULE_FACTS[id]!.deployable]).toEqual([id, profiles[id]!.pilot])
+  })
+  it('appHalf is whether the module has an app half (modules/<id>/app)', () => {
+    for (const id of ids) expect([id, MODULE_FACTS[id]!.appHalf]).toEqual([id, existsSync(join(REPO, 'modules', id, 'app'))])
+  })
+  it('heldOff is the held-off list of the customer app (gremion-ui/src/lib/modules/held-off.ts)', () => {
+    const block = /HELD_OFF_MODULE_IDS[^=]*=\s*Object\.freeze\(\[([^\]]*)\]\)/.exec(read('gremion-ui/src/lib/modules/held-off.ts'))?.[1] ?? ''
+    const held = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!).sort()
+    expect(held.length).toBeGreaterThan(0)
+    expect(ids.filter((id) => MODULE_FACTS[id]!.heldOff).sort()).toEqual(held)
+  })
+  it("deniedByGate is the gate's deny list (DENY_REASONS)", () => {
+    expect(ids.filter((id) => MODULE_FACTS[id]!.deniedByGate).sort()).toEqual(Object.keys(DENY_REASONS).sort())
+  })
+})
+
+describe('moduleUnavailability', () => {
+  it.each(['elections', 'finance', 'vault', 'handover'])('%s cannot run on this install and says why in one German line', (id) => {
+    const u = moduleUnavailability(id)
+    expect(u).not.toBeNull()
+    expect(u!.label).toBe('Auf dieser Installation nicht verfügbar')
+    expect(UNAVAILABLE_LABEL).toBe(u!.label)
+    expect(u!.reason).toMatch(/\S/)
+    expect(u!.reason).not.toMatch(/\n/)
+    expect(u!.reason.length).toBeLessThan(200)
+  })
+  it('the reasons name the cause (held off, withheld, not built), not one generic line', () => {
+    const reasons = ['elections', 'finance', 'vault', 'handover'].map((id) => moduleUnavailability(id)!.reason)
+    expect(new Set(reasons).size).toBeGreaterThanOrEqual(3)
+  })
+  it.each(['board', 'calendar', 'content', 'files', 'messaging', 'publishing', 'votes'])('%s is available: no answer', (id) => {
+    expect(moduleUnavailability(id)).toBeNull()
+  })
+  it('a module the table does not know is not claimed unavailable (the executor gate still decides)', () => {
+    expect(moduleUnavailability('nosuch')).toBeNull()
+    expect(moduleUnavailability('')).toBeNull()
+  })
+  it('reads only own keys (no prototype names)', () => {
+    expect(moduleUnavailability('constructor')).toBeNull()
+    expect(moduleUnavailability('__proto__')).toBeNull()
+  })
+})

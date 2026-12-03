@@ -5,6 +5,7 @@
 // the create form's (an explicit ja/nein and a document reference for every
 // decision, the same length and printable rules request-verify applies).
 import type postgres from 'postgres'
+import { moduleUnavailability } from '../module-availability'
 import { moduleActionsOffered, type ModuleKind } from '../modules'
 import { newestRequest, queueRequest, UUID } from './customer-request'
 import { DENY_REASONS, PRINTABLE, SubmitRefused, type Evidence } from './requests'
@@ -16,7 +17,7 @@ export interface ModuleInfo {
 
 export interface CustomerModules {
   enabled: ModuleInfo[]
-  /** Toggleable and not enabled; `denied` is the gate's by-name refusal (board, vault), shown instead of a button. */
+  /** Toggleable and not enabled; `denied` is why it cannot run on this install (unavailable, or refused by the gate by name), shown instead of a working button. */
   available: (ModuleInfo & { denied: string | null })[]
 }
 
@@ -30,7 +31,9 @@ export async function loadCustomerModules(sql: postgres.Sql, customerId: string,
      ORDER BY m.module_key`
   return {
     enabled: rows.filter((r) => r.enabled).map((r) => ({ id: r.module_key, name: r.name })),
-    available: rows.filter((r) => !r.enabled).map((r) => ({ id: r.module_key, name: r.name, denied: deny[r.module_key] ?? null })),
+    // `denied` is the reason the module cannot be enabled: what the install cannot run first (module-availability.ts,
+    // the one source), then the gate's by-name refusal
+    available: rows.filter((r) => !r.enabled).map((r) => ({ id: r.module_key, name: r.name, denied: moduleUnavailability(r.module_key)?.reason ?? deny[r.module_key] ?? null })),
   }
 }
 

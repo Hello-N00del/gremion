@@ -89,6 +89,7 @@ vi.mock('./wiring', async (orig) => ({ ...(await orig<typeof import('./wiring')>
 
 const { load, actions } = await import('./+page.server')
 const { DISABLE_LOCKED } = await import('$lib/modules')
+const { UNAVAILABLE_LABEL, moduleUnavailability } = await import('$lib/module-availability')
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const loadFor = () => (load as unknown as (e: unknown) => Promise<any>)({ params: { slug: 'proof-z' } })
@@ -220,6 +221,30 @@ describe('enable_module', () => {
   ])('%s is refused with 409', async (_n, module) => {
     expect((await act('enable_module', { ...ENABLE, module })).status).toBe(409)
     expect(submits).toHaveLength(0)
+  })
+  // a module that cannot run on this install is refused with the reason of the one helper (module-availability.ts),
+  // whatever the module list says: the action does not trust the loader, so the listed-as-available case is tried too
+  it.each(['elections', 'finance', 'handover', 'vault'])('%s is refused with 409 and its reason, even when the module list offers it', async (module) => {
+    modules = { ...modules, available: [...modules.available.filter((m) => m.id !== module), { id: module, name: module, denied: null }] }
+    const res = await act('enable_module', { ...ENABLE, module })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toBe(`${UNAVAILABLE_LABEL}: ${moduleUnavailability(module)!.reason}`)
+    expect(submits).toHaveLength(0)
+  })
+  it.each(['elections', 'finance', 'handover'])('%s is refused with its reason when the catalogue has no row for it either', async (module) => {
+    const res = await act('enable_module', { ...ENABLE, module })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toContain(moduleUnavailability(module)!.reason)
+    expect(submits).toHaveLength(0)
+  })
+  it('the refusal comes before the DPIA check: no DPIA text for a module that cannot be enabled at all', async () => {
+    const res = await act('enable_module', { module: 'elections', dpia: '', dpiaRef: '' })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toContain(UNAVAILABLE_LABEL)
+  })
+  it('a module that can run is unaffected (votes is still queued)', async () => {
+    await expect(act('enable_module', { ...ENABLE, module: 'votes' })).rejects.toMatchObject({ status: 303 })
+    expect(submits).toHaveLength(1)
   })
 })
 

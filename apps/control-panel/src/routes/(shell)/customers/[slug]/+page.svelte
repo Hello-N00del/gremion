@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { UNAVAILABLE_LABEL } from '$lib/module-availability'
   import { DISABLE_LOCKED } from '$lib/modules'
   import { originLabel } from '$lib/request-format'
   import { LEDGER_STEP_LABEL as STEP_LABEL } from '$lib/request-state'
@@ -143,7 +144,8 @@
           <li>
             <span>{m.name} <code>{m.id}</code></span>
             {#if m.denied}
-              <span class="muted">gesperrt: {m.denied}</span>
+              <p class="unavailable"><strong>{UNAVAILABLE_LABEL}</strong> <span class="muted">{m.denied}</span></p>
+              <button type="button" disabled aria-disabled="true">Modul aktivieren</button>
             {:else if data.moduleSection.canAct}
               <form method="POST" action="?/enable_module" use:enhance>
                 <input type="hidden" name="module" value={m.id} />
