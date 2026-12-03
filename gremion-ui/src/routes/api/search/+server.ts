@@ -17,6 +17,8 @@ import {
 // GET /api/search?q=<text>  -> { success: true, data: { minutes, events, units, people } }
 // Each kind is a list of { id, label, hint, href }, at most five per kind. A kind that could not answer is
 // an empty list AND named in data.degraded (present only then), so an unanswered kind is told from no hits.
+// A kind answered without the caller's unit memberships (that lookup failed) is named in data.partial
+// (present only then): its hits are right but may be incomplete.
 //
 // The command palette (Ctrl+K) searches minutes (title, body, date), calendar events (title, date), units
 // (name) and people (name) with this one endpoint. What a person finds is what the page each result links
