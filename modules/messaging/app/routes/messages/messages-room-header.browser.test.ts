@@ -48,6 +48,8 @@ const ROOM = {
   unreadCount: 0,
   lastMessageTs: 0,
   archived: false,
+  // The longest protection label the sub-line can carry ("... · Ende-zu-Ende verschlüsselt").
+  encrypted: true,
 }
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))

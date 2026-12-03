@@ -1,4 +1,5 @@
 import { handle as authHandle } from './auth'
+import { withCallbackRecovery } from '$lib/server/auth/callback-recovery'
 import { sessionEndpointGuard } from '$lib/server/security/session-endpoint-guard'
 import { kcActionReturnHandle } from '$lib/server/profile/kc-action-return-handle'
 import { csrfOriginGuard } from '$lib/server/security/csrf-origin-guard'
@@ -998,10 +999,13 @@ export const requestPathHandle: Handle = ({ event, resolve }) => {
   return resolve(event)
 }
 
-export const authHandleUnlessExempt: Handle = ({ event, resolve }) =>
+// A sign-in callback that fails on the visitor's browser state (check cookie gone, page
+// reloaded) restarts the sign-in instead of answering Auth.js's HTTP 500 error page
+// (lib/server/auth/callback-recovery.ts).
+export const authHandleUnlessExempt: Handle = withCallbackRecovery(({ event, resolve }) =>
   isBootAndResolveExempt(requestPath(event)) && !event.locals.tenant
     ? resolve(event)
-    : authHandle({ event, resolve })
+    : authHandle({ event, resolve }))
 
 // correlationHandle is element 0: it mints/validates the correlation id BEFORE
 // tenant resolution, auth, or any data-plane query so every downstream handle

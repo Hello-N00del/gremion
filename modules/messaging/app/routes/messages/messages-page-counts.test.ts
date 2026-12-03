@@ -77,15 +77,15 @@ describe('/messages — German count labels', () => {
 
   it('reads "1 Nachricht" for a single message and "3 Nachrichten" for three', async () => {
     const one = renderWith([room('a', 1)], 'a')
-    expect(one.container.querySelector('.chat-head-sub')?.textContent).toMatch(/1 Nachricht ·/)
+    expect(one.container.querySelector('.chat-head-sub')?.textContent).toMatch(/^\s*1 Nachricht\s*$/)
     one.unmount()
     const three = renderWith([room('a', 3)], 'a')
-    expect(three.container.querySelector('.chat-head-sub')?.textContent).toMatch(/3 Nachrichten ·/)
+    expect(three.container.querySelector('.chat-head-sub')?.textContent).toMatch(/^\s*3 Nachrichten\s*$/)
   })
 
   it('reads "0 Nachrichten" for an empty room', async () => {
     const r = renderWith([room('a', 0)], 'a')
-    expect(r.container.querySelector('.chat-head-sub')?.textContent).toMatch(/0 Nachrichten ·/)
+    expect(r.container.querySelector('.chat-head-sub')?.textContent).toMatch(/^\s*0 Nachrichten\s*$/)
   })
 
   it('reads "1 ungelesene Nachricht" for one unread message and "2 ungelesene Nachrichten" for two', async () => {
