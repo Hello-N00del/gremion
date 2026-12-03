@@ -297,7 +297,9 @@ describe('filesKarenz', () => {
     const { createNextcloudSubsystem } = await import('./provisioning/nextcloud-subsystem')
     const nc = {
       createGroup: vi.fn(), createGroupFolder: vi.fn(), assignGroupFolderPermissions: vi.fn(),
-      listGroupFolders: vi.fn(async () => [{ id: 7, mountPoint: 'a', groups: ['ou-a'] }]),
+      // a folder from before the namespace still shows the unit's own name: the adapter leaves it as it is
+      listGroupFolders: vi.fn(async () => [{ id: 7, mountPoint: 'Gremium a', groups: ['ou-a'] }]),
+      renameGroupFolder: vi.fn(),
     }
     const subsystem = createNextcloudSubsystem({ nc: nc as never, kc: { getUser: vi.fn() } as never }, 1, { key: 'k1' })
     const result = await subsystem.ensureResource(units[0]! as never, {} as never, ledger.get('a')!.external_id)
@@ -305,6 +307,7 @@ describe('filesKarenz', () => {
     expect(nc.createGroupFolder).not.toHaveBeenCalled()
     expect(nc.createGroup).not.toHaveBeenCalled()
     expect(nc.assignGroupFolderPermissions).not.toHaveBeenCalled()
+    expect(nc.renameGroupFolder).not.toHaveBeenCalled()
   })
 
   it('restore does not mark a folder ok that was recorded but never granted: the provisioning pass still grants it', async () => {
