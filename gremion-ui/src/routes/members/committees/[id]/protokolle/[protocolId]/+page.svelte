@@ -466,7 +466,7 @@
     {:else if bodyMode === 'in-app'}
       <!-- R33b: no Collabora editor (files module off, or no ODT) -> in-app body editor. -->
       <ProtocolBodyEditor protocolId={data.protocol.id} bodyHtml={data.protocol.body_html} />
-    {:else if !data.protocol.body_html && data.protocol.hasDraftDocument}
+    {:else if !data.protocol.body_html && data.protocol.hasDraftDocument && data.protocol.status !== 'published'}
       <!-- The text of this record is the draft document (ODT), not an in-app body: the page has
            nothing to show, so it points to the document instead of claiming there is no content. -->
       <p class="rounded-md border p-4 text-sm" data-testid="body-in-document">

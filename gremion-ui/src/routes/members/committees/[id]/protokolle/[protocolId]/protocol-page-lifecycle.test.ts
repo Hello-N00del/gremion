@@ -208,6 +208,14 @@ describe('protocol page: a locked record', () => {
     expect(screen.getByTestId('body-in-document').textContent).toMatch(/Entwurfsdokument/)
   })
 
+  it('does not promise that the draft document is taken over for published minutes', () => {
+    render(Page, {
+      props: { data: data('published', {}, { body_html: null, hasDraftDocument: true }) as never },
+    })
+    expect(screen.queryByTestId('body-in-document')).toBeNull()
+    expect(screen.queryByText(/übernommen/)).toBeNull()
+  })
+
   it('still says "Noch kein Inhalt." when a record has neither text nor a draft document', () => {
     render(Page, {
       props: { data: data('submitted', {}, { body_html: null, hasDraftDocument: false }) as never },

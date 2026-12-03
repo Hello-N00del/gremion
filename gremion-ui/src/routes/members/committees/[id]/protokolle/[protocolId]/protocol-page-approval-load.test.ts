@@ -178,6 +178,34 @@ describe('protocol page load: withdraw, delete and who could approve', () => {
     expect(JSON.stringify(out)).not.toContain('example.org')
   })
 
+  it('counts a roster member whose only name is an address instead of showing it', async () => {
+    // a voting member whose account has no first or last name: the lookup falls back to the account
+    // name, which here is an e-mail address and must not reach the list of approvers
+    h.listOrgUnitMembers.mockResolvedValue([member('submitter'), member('v2'), member('v3'), member('guest', false)])
+    h.getUser.mockImplementation(async (id: string) =>
+      id === 'v3' ? { id, username: 'x@example.org', enabled: true } : person(id, id === 'submitter' ? 'Anna' : 'Ben'),
+    )
+    const out = await lifecycle('submitter', ['council-admin'])
+    expect(out.eligibleApprovers).toEqual([
+      { name: 'Cora Beispiel', roles: ['admin'] },
+      { name: 'Ben Beispiel', roles: ['voting'] },
+    ])
+    expect(out.unnamedApprovers).toBe(1)
+    expect(JSON.stringify(out)).not.toContain('example.org')
+  })
+
+  it('counts an admin outside the roster who has no first or last name, whatever the account name looks like', async () => {
+    h.listRealmRoleMembers.mockImplementation(async (role: string) =>
+      role === 'council-admin'
+        ? [person('submitter', 'Anna'), { id: 'admin3', username: 'dana', enabled: true }]
+        : [],
+    )
+    const out = await lifecycle('submitter', ['council-admin'])
+    expect(out.eligibleApprovers).toEqual([{ name: 'Ben Beispiel', roles: ['voting'] }])
+    expect(out.unnamedApprovers).toBe(1)
+    expect(JSON.stringify(out)).not.toContain('dana')
+  })
+
   it('names nobody when Keycloak cannot be asked, and when the protocol is not submitted', async () => {
     h.listRealmRoleMembers.mockRejectedValue(new Error('down'))
     expect((await lifecycle('submitter', ['council-admin'])).eligibleApprovers).toBeNull()
