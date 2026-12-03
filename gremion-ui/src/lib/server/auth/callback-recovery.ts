@@ -10,10 +10,10 @@ import { sameOriginPath } from '$lib/safe-redirect'
  *
  * Two parts, wired in auth.ts and hooks.server.ts:
  *  - authCallbackLogger: the Auth.js logger of one request. It is the only place that still
- *    sees the real error kind (the redirect only says "Configuration"). It logs the kind once
- *    (never a token, code or cookie value; for the two kinds that wrap an arbitrary failure
- *    the library's record including the wrapped root cause follows) and marks the request when the kind
- *    is one a fresh sign-in is offered for.
+ *    sees the real error kind (the redirect only says "Configuration"). It logs the kind once,
+ *    with the reason the library wrapped (never a token, code or cookie value; for the two kinds
+ *    that wrap an arbitrary failure the library's record including the wrapped root cause
+ *    follows), and marks the request when the kind is one a fresh sign-in is offered for.
  *  - withCallbackRecovery: wraps the Auth.js handle and, for a marked callback, answers with
  *    a redirect to /auth/login?error=callback and the check cookies cleared.
  */
@@ -29,7 +29,8 @@ export const RECOVERABLE_CALLBACK_ERRORS: ReadonlySet<string> = new Set([
 /** Of those, the kinds that wrap an arbitrary failure (a rejected code exchange, a throw from a
  *  callback of ours): the visitor still gets the restart, but the log keeps the library's own
  *  record (kind, message, wrapped root cause and stack), so a server-side fault stays visible.
- *  InvalidCheck carries a fixed text and needs only its kind. */
+ *  InvalidCheck has a fixed outer text; the reason it hides (cookie missing, cookie unreadable,
+ *  created for another provider, expired) sits in its cause and goes on the one warn line. */
 const WRAPS_ARBITRARY_FAILURE: ReadonlySet<string> = new Set(['OAuthCallbackError', 'CallbackRouteError'])
 
 /** Auth.js check cookies (state, PKCE verifier, nonce), each in its plain and __Secure- form. */
@@ -49,6 +50,16 @@ function isCallback(event: RequestEvent): boolean {
   return callbackPath(event).startsWith(CALLBACK_PREFIX)
 }
 
+/** The reason an InvalidCheck wraps ("state cookie was missing", a token decode failure, ...). It
+ *  tells a cookie that did not come back (attributes, age, host) from one that came back but
+ *  cannot be read (secrets that differ between instances). The library's wording holds no
+ *  request value; it is still reduced to one bounded line. */
+function causeText(error: Error): string {
+  const cause: unknown = error.cause
+  if (!(cause instanceof Error)) return ''
+  return cause.message.replace(/\s+/g, ' ').trim().slice(0, 120)
+}
+
 function errorKind(error: unknown): string {
   if (error instanceof Error) {
     const type = (error as { type?: unknown }).type
@@ -65,7 +76,11 @@ export function authCallbackLogger(event: RequestEvent): { error: (error: Error)
       if (isCallback(event) && RECOVERABLE_CALLBACK_ERRORS.has(kind)) {
         marked.add(event.request)
         const tenant = (event.locals as { tenant?: { id?: string } }).tenant
-        console.warn(`[auth] sign-in callback failed, restarting sign-in tenant=${String(tenant?.id ?? '').slice(0, 64)} kind=${kind}`)
+        const reason = WRAPS_ARBITRARY_FAILURE.has(kind) ? '' : causeText(error)
+        console.warn(
+          `[auth] sign-in callback failed, restarting sign-in tenant=${String(tenant?.id ?? '').slice(0, 64)} kind=${kind}` +
+            (reason === '' ? '' : ` cause=${JSON.stringify(reason)}`),
+        )
         if (!WRAPS_ARBITRARY_FAILURE.has(kind)) return
       }
       logLikeLibrary(kind, error)

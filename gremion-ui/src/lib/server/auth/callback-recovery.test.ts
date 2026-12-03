@@ -119,6 +119,38 @@ describe('a failed sign-in callback restarts the sign-in', () => {
     }
   })
 
+  // The fixed outer text of InvalidCheck ("state value could not be parsed") hides why the check
+  // failed. The wrapped reason is what tells "the cookie did not come back" (attributes, age,
+  // host) from "the cookie came back but cannot be read" (a different secret), so it belongs in
+  // the single log line; it carries no value of the request.
+  test('a callback without the state cookie logs that the cookie was missing', async () => {
+    await run(eventFor('/auth/callback/keycloak?code=CODEVALUE&state=STATEVALUE'))
+    const lines = logged(warn).filter((l) => l.includes('kind=InvalidCheck'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('cookie was missing')
+    expect(lines[0]).not.toContain('CODEVALUE')
+    expect(lines[0]).not.toContain('STATEVALUE')
+  })
+
+  test('a state cookie that cannot be read logs a reason that differs from the missing one, still without values', async () => {
+    await run(eventFor('/auth/callback/keycloak?code=CODEVALUE&state=STATEVALUE', '__Secure-authjs.state=SECRETVALUE123'))
+    const lines = logged(warn).filter((l) => l.includes('kind=InvalidCheck'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/cause=\S/)
+    expect(lines[0]).not.toContain('cookie was missing')
+    for (const v of ['SECRETVALUE123', 'CODEVALUE', 'STATEVALUE']) expect(lines[0]).not.toContain(v)
+  })
+
+  test('the logged reason is one bounded line', async () => {
+    const event = eventFor('/auth/callback/keycloak?code=a&state=b')
+    const long = new InvalidCheck('outer', { cause: new Error('first line\n' + 'x'.repeat(500)) })
+    ;(authCallbackLogger(event) as { error?: (e: Error) => void }).error?.(long)
+    const lines = logged(warn)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).not.toContain('\n')
+    expect(lines[0].length).toBeLessThan(300)
+  })
+
   test('other auth paths are left alone', async () => {
     // A recoverable kind raised outside the callback route must not turn into a restart.
     const event = eventFor('/auth/signin/keycloak')
