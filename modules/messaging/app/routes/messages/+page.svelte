@@ -129,7 +129,7 @@
         roomsLoaded = true
         const loaded: Record<string, RoomState> = {}
         for (const r of json.data as Array<{
-          roomId: string; name: string; unreadCount: number; lastMessageTs: number; archived?: boolean
+          roomId: string; name: string; unreadCount: number; lastMessageTs: number; archived?: boolean; encrypted?: boolean
         }>) {
           loaded[r.roomId] = { ...r, messages: $roomStore[r.roomId]?.messages ?? [] }
         }
@@ -637,7 +637,8 @@
         <div class="chat-head-text">
           <div class="chat-head-name">{activeRoom.name}</div>
           <div class="chat-head-sub mono">
-            {messageCount(activeRoom.messages.length)} · Ende-zu-Ende
+            {messageCount(activeRoom.messages.length)}
+            {#if activeRoom.encrypted === true} · Ende-zu-Ende verschlüsselt{:else if activeRoom.encrypted === false} · Transportverschlüsselt{/if}
             {#if activeRoom.archived} · archiviert{/if}
           </div>
         </div>

@@ -49,6 +49,30 @@ async function getWhoAmI(matrixToken: string): Promise<string> {
   return data.user_id
 }
 
+/**
+ * Whether a room is really end-to-end encrypted, from its own m.room.encryption state (the
+ * caller is a member, so the caller's token may read it). The page labels the room from this
+ * answer and never from a constant: the rooms the platform creates carry no encryption state.
+ *
+ * true = state present with an algorithm; false = no such state event (404); undefined =
+ * unknown (any other answer, a malformed body, a network failure), where the page makes no
+ * claim either way. Never throws.
+ */
+async function readRoomEncrypted(roomId: string, matrixToken: string): Promise<boolean | undefined> {
+  try {
+    const res = await fetch(
+      `${matrixBase()}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.encryption`,
+      { headers: { Authorization: `Bearer ${matrixToken}` } }
+    )
+    if (res.status === 404) return false
+    if (!res.ok) return undefined
+    const body = (await res.json()) as { algorithm?: unknown }
+    return typeof body.algorithm === 'string' && body.algorithm !== '' ? true : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export const GET: RequestHandler = async (event) => {
   const user = requireAuth(event)
 
@@ -107,6 +131,7 @@ export const GET: RequestHandler = async (event) => {
           roomId, error: err instanceof Error ? err.message : String(err),
         })
       }
+      const encrypted = await readRoomEncrypted(roomId, matrixToken)
       try {
         const base = matrixBase()
         const res = await fetch(
@@ -119,12 +144,13 @@ export const GET: RequestHandler = async (event) => {
           name,
           unreadCount: unreadByRoom.get(roomId) ?? 0,
           lastMessageTs: 0,
-          archived
+          archived,
+          encrypted
         }
       } catch {
         return {
           roomId, name: roomId, unreadCount: unreadByRoom.get(roomId) ?? 0, lastMessageTs: 0,
-          archived
+          archived, encrypted
         }
       }
     })

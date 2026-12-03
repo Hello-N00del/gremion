@@ -97,24 +97,24 @@ describe('GET /api/messages/rooms — tenant-scoped homeserver base (design v11 
     const body = await res.json()
     expect(body.data[0].name).toBe('Alpha Raum')
 
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe(
-      'http://matrix-alpha:8008/_matrix/client/v3/rooms/' +
-        encodeURIComponent('!room1:alpha.example.org') +
-        '/state/m.room.name',
-    )
-    expect(url).not.toContain('default-env')
-    expect((init.headers as Record<string, string>)['Authorization']).toBe(
-      'Bearer matrix-token-alpha',
-    )
+    // Two reads per room, the name and the encryption state: both on the tenant's homeserver,
+    // both with the tenant's token.
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    const room = 'http://matrix-alpha:8008/_matrix/client/v3/rooms/' + encodeURIComponent('!room1:alpha.example.org')
+    const urls = (fetchSpy.mock.calls as Array<[string, RequestInit]>).map(([u]) => u).sort()
+    expect(urls).toEqual([`${room}/state/m.room.encryption`, `${room}/state/m.room.name`])
+    for (const [url, init] of fetchSpy.mock.calls as Array<[string, RequestInit]>) {
+      expect(url).not.toContain('default-env')
+      expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer matrix-token-alpha')
+    }
   })
 
   it('falls back to env MATRIX_URL for the default tenant (byte-identical)', async () => {
     const DEFAULT_CTX = { id: 'tid-default', slug: 'default' } as unknown as TenantContext
     const res = await runWithTenant(DEFAULT_CTX, () => GET(event()))
     expect(res.status).toBe(200)
-    const [url] = fetchSpy.mock.calls[0] as [string]
-    expect(url).toContain('http://default-env:8008/_matrix/client/v3/rooms/')
+    for (const [url] of fetchSpy.mock.calls as Array<[string]>) {
+      expect(url).toContain('http://default-env:8008/_matrix/client/v3/rooms/')
+    }
   })
 })

@@ -16,6 +16,10 @@ export interface RoomState {
   // /messages page (row 15) moves archived rooms into a separate "Archiv"
   // section and disables the composer for them.
   archived?: boolean
+  // From the room's own m.room.encryption state (GET /api/messages/rooms): true = end-to-end
+  // encrypted, false = not encrypted, absent = unknown. The room header labels from this and
+  // makes no claim when it is absent.
+  encrypted?: boolean
 }
 
 // Keyed by roomId
