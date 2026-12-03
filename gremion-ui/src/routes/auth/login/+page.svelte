@@ -20,9 +20,14 @@
   // ?loggedOut=1 — the user just signed out. Don't immediately bounce them
   // back into Keycloak (that would look like the logout never happened).
   const loggedOut = $derived(page.url.searchParams.has('loggedOut'))
+  // ?error=callback — the sign-in came back with a check that failed (the state cookie was gone,
+  // the page was reloaded, the one-time code was used). Starting over is the cure, but not by
+  // itself: with a live single sign-on session and a cause that persists, an automatic restart
+  // would loop silently, so a notice with a button comes first.
+  const callbackFailed = $derived(page.url.searchParams.get('error') === 'callback')
 
   onMount(() => {
-    if (!forbidden && !loggedOut) {
+    if (!forbidden && !loggedOut && !callbackFailed) {
       signIn('keycloak', { callbackUrl })
     }
   })
@@ -47,6 +52,20 @@
         >
           {$t('auth.login.forbidden.back')}
         </a>
+      </div>
+    </main>
+  {:else if callbackFailed}
+    <main class="flex flex-1 items-center justify-center bg-paper p-4">
+      <div class="w-full max-w-sm rounded-lg border border-border bg-surface p-6 text-center shadow-xs">
+        <h1 class="text-base font-semibold text-ink">{$t('auth.login.callbackFailed.title')}</h1>
+        <p class="mt-2 text-sm text-ink-muted">{$t('auth.login.callbackFailed.body')}</p>
+        <button
+          type="button"
+          onclick={() => signIn('keycloak', { callbackUrl })}
+          class="mt-5 inline-flex items-center justify-center text-sm font-medium text-ink hover:underline"
+        >
+          {$t('auth.login.callbackFailed.again')}
+        </button>
       </div>
     </main>
   {:else if loggedOut}

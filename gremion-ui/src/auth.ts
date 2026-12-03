@@ -5,6 +5,7 @@ import { Role, type SessionUser } from '$lib/auth/types'
 import { safeDecodeAccessToken } from '$lib/auth/decode'
 import { acrToLoa, LOA } from '$lib/auth/step-up'
 import { authRedirect } from '$lib/safe-redirect'
+import { authCallbackLogger } from '$lib/server/auth/callback-recovery'
 import { REFRESH_GRACE_MS } from '$lib/auth/refresh-grace'
 import { env } from '$env/dynamic/private'
 import { resolveSecret } from '$lib/server/tenant/secrets'
@@ -103,6 +104,9 @@ export async function buildAuthConfig(event: RequestEvent): Promise<SvelteKitAut
     // with the shared same-origin guard instead of the library's prefix test.
     callbacks: { jwt: jwtCallback, session: sessionCallback, redirect: authRedirect },
     pages: { signIn: '/auth/login' },
+    // A callback that fails on the visitor's browser state restarts the sign-in instead of
+    // landing on Auth.js's own error page (HTTP 500); see lib/server/auth/callback-recovery.ts.
+    logger: authCallbackLogger(event),
   }
 }
 
