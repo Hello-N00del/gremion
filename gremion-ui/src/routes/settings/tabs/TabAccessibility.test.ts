@@ -7,22 +7,22 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/settings/d
 
 import TabAccessibility from './TabAccessibility.svelte'
 
-// The rest of the app addresses people with "Sie". The Darstellung tab used the informal "du"
-// ("deine Sehbedingungen", "Wähle ...", "wenn du ..."), which reads as a different voice.
+// The whole app addresses people with "du" (operator decision 2026-12-03). The Darstellung tab
+// must not fall back to the formal "Sie" voice.
 
-describe('Darstellung & Barrierefreiheit — formal address', () => {
+describe('Darstellung & Barrierefreiheit — du address', () => {
   const text = () => render(TabAccessibility).container.textContent ?? ''
 
-  it('uses no informal du-forms anywhere on the tab', () => {
-    const informal = /\b(du|dein|deine|deinen|deinem|deiner|deines|dir|dich|wähle|reduziere|passe|lege)\b/i
-    expect(text().match(informal)).toBeNull()
+  it('uses no formal Sie-forms anywhere on the tab', () => {
+    const formal = /\b(Sie|Ihnen|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres)\b/
+    expect(text().match(formal)).toBeNull()
   })
 
-  it('addresses the reader with Sie / Ihr', () => {
+  it('addresses the reader with du / dein', () => {
     const t = text()
-    expect(t).toContain('Ihre Sehbedingungen')
-    expect(t).toContain('Ihrem Gerät')
-    expect(t).toContain('Wählen Sie zwischen hellem und dunklem Modus.')
-    expect(t).toContain('Reduzieren Sie Bewegungseffekte, wenn Sie empfindlich auf Animationen reagieren.')
+    expect(t).toContain('deine Sehbedingungen')
+    expect(t).toContain('deinem Gerät')
+    expect(t).toContain('Wähle zwischen hellem und dunklem Modus.')
+    expect(t).toContain('Reduziere Bewegungseffekte, wenn du empfindlich auf Animationen reagierst.')
   })
 })

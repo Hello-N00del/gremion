@@ -87,7 +87,7 @@ describe('TabModules.svelte', () => {
     render(TabModules, { props: { pollMs: 10_000 } })
     expect(await screen.findByText('Abstimmungen')).toBeTruthy()
     const note = screen.getByTestId('modules-availability-note')
-    expect(note.textContent).toContain('Weitere Module sind für Ihr Gremium nicht verfügbar')
+    expect(note.textContent).toContain('Weitere Module sind für dein Gremium nicht verfügbar')
     expect(note.textContent).toContain('Betreiber')
   })
 

@@ -347,7 +347,7 @@ describe('tenantResolveHandle: outcomes', () => {
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(60)
     expect(res.headers.get('Content-Type')).toMatch(/^text\/html/)
     const html = await res.text()
-    expect(html).toContain('Ihr Bereich ist gerade nicht verfügbar')
+    expect(html).toContain('Dein Bereich ist gerade nicht verfügbar')
     expect(html).not.toContain('http-equiv="refresh"')
     expect(triggerTenantMigrationRetry).toHaveBeenCalledWith(ACME_CTX)
     expect(resolve).not.toHaveBeenCalled()
@@ -361,7 +361,7 @@ describe('tenantResolveHandle: outcomes', () => {
     expect(res.status).toBe(503)
     expect(res.headers.get('Retry-After')).toBe('5')
     const html = await res.text()
-    expect(html).toContain('Ihr Bereich wird vorbereitet')
+    expect(html).toContain('Dein Bereich wird vorbereitet')
     expect(html).toContain('http-equiv="refresh"')
   })
 

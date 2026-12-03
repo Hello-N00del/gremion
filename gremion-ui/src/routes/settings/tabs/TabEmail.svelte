@@ -101,12 +101,12 @@
   <h2 class="text-lg font-semibold">E-Mail (SMTP)</h2>
 
   <div class="rounded-lg border bg-surface-2/40 px-4 py-3 text-sm text-ink-muted">
-    Hier tragen Sie den Mailserver und die Absender-Adresse ein, über die ausgehende E-Mails
+    Hier trägst du den Mailserver und die Absender-Adresse ein, über die ausgehende E-Mails
     verschickt werden. Ohne gespeicherten Mailserver werden keine Benachrichtigungen, Newsletter
     und ähnliche E-Mails der Anwendung versendet. E-Mails rund um die Anmeldung richtet der
     Betreiber getrennt ein. Benutzername und Passwort für den Mailserver werden aus
-    Sicherheitsgründen nicht in den Einstellungen gespeichert, sondern vom Betreiber für Sie
-    hinterlegt. Wenden Sie sich dafür an den Betreiber. Hat der Betreiber einzelne Angaben bereits
+    Sicherheitsgründen nicht in den Einstellungen gespeichert, sondern vom Betreiber für dich
+    hinterlegt. Wende dich dafür an den Betreiber. Hat der Betreiber einzelne Angaben bereits
     fest vorgegeben, haben diese Vorrang vor den Eingaben hier.
   </div>
 
@@ -150,8 +150,8 @@
     <h3 class="text-sm font-semibold">Test-E-Mail senden</h3>
     <p class="text-xs text-ink-muted">
       Der Test verwendet die hinterlegte Anmeldung des Mailservers, dieselbe wie der echte Versand,
-      und schickt die Test-E-Mail an Ihre eigene Adresse. Die beiden Felder sind nur nötig, wenn
-      Sie stattdessen andere Zugangsdaten ausprobieren möchten. Sie werden nicht gespeichert.
+      und schickt die Test-E-Mail an deine eigene Adresse. Die beiden Felder sind nur nötig, wenn
+      du stattdessen andere Zugangsdaten ausprobieren möchtest. Diese Angaben werden nicht gespeichert.
     </p>
     <div class="grid grid-cols-2 gap-3">
       <div class="space-y-1">

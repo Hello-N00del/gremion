@@ -79,7 +79,7 @@
   // that list (a room is only in the list of its members) opens NO other room in its place.
   let linkedRoomPending = true
   let linkedRoomMissing = $state(false)
-  const LINKED_ROOM_MISSING = 'Dieser Raum ist in Ihrer Raumliste nicht vorhanden. Den Verlauf können nur Mitglieder des Raums lesen.'
+  const LINKED_ROOM_MISSING = 'Dieser Raum ist in deiner Raumliste nicht vorhanden. Den Verlauf können nur Mitglieder des Raums lesen.'
   // The link is taken once. The address then stops naming the room, so a reload after another room
   // was picked does not jump back to the linked one. Best effort: the address is not worth failing for.
   function forgetLinkedRoomParam() {
@@ -592,7 +592,7 @@
              an empty store before that (or an archive-only list) does not mean "no body". The
              wording stays conditional because a body without a room yet looks the same. -->
         <div class="room-empty mono">
-          Keine Räume gefunden. Falls Sie noch keinem Gremium zugeordnet sind: Räume erscheinen, sobald Sie Mitglied eines Gremiums sind; die Zuordnung ändern Verwaltende unter Gremien & Referate: das Gremium öffnen, Verwalten, dann Mitglied hinzufügen.
+          Keine Räume gefunden. Falls du noch keinem Gremium zugeordnet bist: Räume erscheinen, sobald du Mitglied eines Gremiums sind; die Zuordnung ändern Verwaltende unter Gremien & Referate: das Gremium öffnen, Verwalten, dann Mitglied hinzufügen.
         </div>
       {:else if roomsLoaded}
         <div class="room-empty mono">Keine aktiven Räume.</div>
@@ -718,7 +718,7 @@
     {:else if linkedRoomMissing}
       <div class="chat-placeholder mono" role="status">{LINKED_ROOM_MISSING}</div>
     {:else}
-      <div class="chat-placeholder mono">Wählen Sie einen Raum aus.</div>
+      <div class="chat-placeholder mono">Wähle einen Raum aus.</div>
     {/if}
   </div>
   {/if}

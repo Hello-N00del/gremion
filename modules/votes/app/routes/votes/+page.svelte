@@ -427,8 +427,8 @@
                 <Icon name="lock" size={14} /> Verschlüsselter Wahlschein
               </div>
               <p class="ballot-handoff-body">
-                Ihr Stimmzettel wird im Browser verschlüsselt, <b>bevor</b> er an den Server gesendet
-                wird. {brand.product} sieht Ihre Stimme nicht.
+                Dein Stimmzettel wird im Browser verschlüsselt, <b>bevor</b> er an den Server gesendet
+                wird. {brand.product} sieht deine Stimme nicht.
               </p>
               <div class="ballot-url mono">
                 <Icon name="external-link" size={12} />

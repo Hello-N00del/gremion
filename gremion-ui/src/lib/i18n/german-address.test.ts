@@ -71,7 +71,16 @@ function sourceFiles(): string[] {
   }
   const isSource = (n: string) =>
     /\.(svelte|ts|js|mjs)$/.test(n) && !/\.(test|spec)\.[a-z]+$/.test(n) && !n.endsWith('.d.ts')
-  return roots.flatMap((r) => walk(r, isSource))
+  // The module overlay copies modules/*/app into gremion-ui/src (generated, git-ignored). The module
+  // sources are scanned directly, so the copies are skipped: their paths differ from the sources'
+  // and would defeat the path-based allow-list.
+  const overlay = new Set<string>()
+  const manifest = join(ROOT, 'gremion-ui/.module-overlay.json')
+  if (existsSync(manifest)) {
+    const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as { files?: string[] }
+    for (const f of parsed.files ?? []) overlay.add(join(ROOT, 'gremion-ui', f))
+  }
+  return roots.flatMap((r) => walk(r, isSource)).filter((f) => !overlay.has(f))
 }
 
 function isCommentLine(line: string): boolean {
@@ -117,6 +126,22 @@ describe('German address is du (operator decision 2026-12-03)', () => {
         if (ALLOWED_SOURCE.some((a) => rel.endsWith(a.file) && line.includes(a.includes))) return
         offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
       })
+    }
+    expect(offenders).toEqual([])
+  })
+
+  // A German quotation opens with U+201E and closes with U+201C. A dialog that quoted a name
+  // with a German opening quote and a straight or English closing quote read as a typo.
+  test('German opening quotes are closed by the matching German closing quote', () => {
+    const mismatched = /„[^“\n"”]+["”]/
+    const offenders: string[] = []
+    for (const file of sourceFiles()) {
+      const rel = relative(ROOT, file).replaceAll('\\', '/')
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (mismatched.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
+        })
     }
     expect(offenders).toEqual([])
   })

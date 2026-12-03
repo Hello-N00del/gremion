@@ -165,7 +165,7 @@
     <div class="empty-state" role="alert">
       <div class="glyph"><Icon name="clock" size={22} /></div>
       <div class="ttl">Beschlüsse konnten nicht geladen werden</div>
-      <div class="sub">Bitte laden Sie die Seite später erneut.</div>
+      <div class="sub">Bitte lade die Seite später erneut.</div>
     </div>
   {:else if beschluesse.length === 0}
     <div class="empty-state">
@@ -174,7 +174,7 @@
       <div class="sub">
         Angenommene Anträge und gefasste Beschlüsse werden hier als durchsuchbares
         Beschlussbuch geführt.{#if votesHref}
-          Laufende Abstimmungen sehen Sie unter <a href={votesHref}>Abstimmungen</a>.{/if}
+          Laufende Abstimmungen siehst du unter <a href={votesHref}>Abstimmungen</a>.{/if}
       </div>
     </div>
   {:else}
@@ -239,7 +239,7 @@
               <div class="detail-ttl">Beschluss anfechten</div>
               <p class="detail-sub">
                 Der Einspruch wird im Beschlussregister vermerkt und vom zuständigen
-                Gremium entschieden. Bitte begründen Sie Ihren Einspruch.
+                Gremium entschieden. Bitte begründe deinen Einspruch.
               </p>
               <textarea
                 class="grounds-input mono"

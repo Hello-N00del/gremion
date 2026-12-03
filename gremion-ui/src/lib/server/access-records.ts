@@ -45,4 +45,4 @@ export async function listAccessRecords(slug: string, limit: number, before: Dat
 export { AccessLogNotConfigured }
 
 export const NOT_CONFIGURED_DE =
-  'Das Zugriffsprotokoll ist auf diesem System noch nicht eingerichtet. Bitte wenden Sie sich an den Betreiber.'
+  'Das Zugriffsprotokoll ist auf diesem System noch nicht eingerichtet. Bitte wende dich an den Betreiber.'

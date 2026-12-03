@@ -48,4 +48,22 @@ describe('/protokolle status and link wording', () => {
     expect(queryByText('Beschlüsse & Aufgaben')).not.toBeNull()
     expect(container.textContent).toContain('2 Beschlüsse und Aufgaben')
   })
+
+  test('the screen-reader count uses the singular for exactly one', () => {
+    const one = mount({ protocols: [protocol({ tops: 1 })], isAdmin: false })
+    expect(one.container.textContent).toContain('1 Beschluss oder Aufgabe')
+    expect(one.container.textContent).not.toContain('1 Beschlüsse')
+    one.unmount()
+    const none = mount({ protocols: [protocol({ tops: 0 })], isAdmin: false })
+    expect(none.container.textContent).toContain('0 Beschlüsse und Aufgaben')
+  })
+
+  test('the subtitle names the three states, not the old two', () => {
+    const { container } = mount({ protocols: [protocol()], isAdmin: false })
+    const sub = container.querySelector('.page-sub')?.textContent ?? ''
+    expect(sub).toContain('Entwurf')
+    expect(sub).toContain('eingereicht')
+    expect(sub).toContain('final')
+    expect(sub).not.toContain('finalisiert')
+  })
 })

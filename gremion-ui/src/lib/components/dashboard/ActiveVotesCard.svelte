@@ -21,7 +21,7 @@
             {liveVotesCount}
             {liveVotesCount === 1 ? 'laufende Abstimmung' : 'laufende Abstimmungen'}
           </div>
-          <div class="secondary">Offene Abstimmungen, an denen Sie teilnehmen können.</div>
+          <div class="secondary">Offene Abstimmungen, an denen du teilnehmen kannst.</div>
         </div>
         <Icon name="chevron-right" size={15} class="row-chevron" />
       </a>

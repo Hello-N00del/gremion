@@ -70,7 +70,7 @@ describe('Settings > Profil (server-rendered)', () => {
   test('a saved name says honestly when the rest of the app shows it', () => {
     const body = html({}, { profileName: { saved: true } })
     expect(body).toContain('Gespeichert.')
-    expect(body).toContain('nach Ihrer nächsten Anmeldung')
+    expect(body).toContain('nach deiner nächsten Anmeldung')
   })
 
   test('shows the name from Keycloak in the card, not the older session name', () => {
@@ -101,7 +101,7 @@ describe('Settings > Profil (server-rendered)', () => {
   test('the cancelled return is explained and keeps the session', () => {
     const body = html({ accountActionResult: { action: 'UPDATE_PASSWORD', status: 'cancelled' } })
     expect(body).toContain('Das Passwort wurde nicht geändert')
-    expect(body).toContain('Ihre Anmeldung bleibt bestehen')
+    expect(body).toContain('deine Anmeldung bleibt bestehen')
     expect(body).toContain('role="alert"')
   })
 
@@ -112,8 +112,8 @@ describe('Settings > Profil (server-rendered)', () => {
 
   test('a success return is a status, not an alert', () => {
     const body = html({ accountActionResult: { action: 'UPDATE_PASSWORD', status: 'success' } })
-    expect(body).toContain('Ihr Passwort wurde geändert.')
-    expect(body).toMatch(/role="status"[^>]*>[^<]*Ihr Passwort wurde geändert/)
+    expect(body).toContain('Dein Passwort wurde geändert.')
+    expect(body).toMatch(/role="status"[^>]*>[^<]*Dein Passwort wurde geändert/)
   })
 
   test('without readable Keycloak data the form is hidden, the buttons stay', () => {

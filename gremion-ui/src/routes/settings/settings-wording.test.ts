@@ -1,5 +1,5 @@
 // German interface wording: no English or internal terms on the settings pages. The form of address
-// (du/Sie) is deliberately not touched here.
+// (du/Sie) is covered by src/lib/i18n/german-address.test.ts.
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/svelte'
 import de from '$lib/i18n/messages/de.json'

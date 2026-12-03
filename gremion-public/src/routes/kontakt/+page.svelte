@@ -84,7 +84,7 @@
         <div id="barrierefreiheit">
           <p class="font-mono text-[10px] tracking-wider text-ink-muted uppercase">Erklärung</p>
           <p class="mt-1 leading-relaxed text-ink-muted">
-            Dieses Portal strebt WCAG 2.1 Level AA an. Bei Problemen wenden Sie sich an uns.
+            Dieses Portal strebt WCAG 2.1 Level AA an. Bei Problemen wende dich an uns.
           </p>
         </div>
         <div id="leichte-sprache">

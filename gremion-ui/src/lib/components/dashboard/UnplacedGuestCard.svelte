@@ -12,8 +12,8 @@
   <div class="glyph"><Icon name="users" size={22} /></div>
   <div class="ttl">Eingeladen, noch nicht zugeordnet</div>
   <div class="sub">
-    Ihr Zugang ist aktiv, aber Sie sind noch keinem {gremiumSingular} oder Referat zugeordnet.
-    Sobald ein:e {councilAdmin} Sie einem {gremiumSingular} hinzufügt, erscheinen hier Ihre
+    Dein Zugang ist aktiv, aber du bist noch keinem {gremiumSingular} oder Referat zugeordnet.
+    Sobald ein:e {councilAdmin} dich einem {gremiumSingular} hinzufügt, erscheinen hier deine
     Termine, Abstimmungen und Anträge.
   </div>
   <div class="unplaced-actions">
