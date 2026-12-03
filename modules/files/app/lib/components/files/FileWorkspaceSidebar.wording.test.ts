@@ -8,10 +8,13 @@ import { render } from '@testing-library/svelte'
 import FileWorkspaceSidebar from './FileWorkspaceSidebar.svelte'
 
 describe('files page wording', () => {
-  it('the sidebar headings are Bereiche and Schlagwörter', () => {
+  it('the sidebar has the heading Bereiche and no Schlagwörter: they were static labels that filtered nothing', () => {
     const { container } = render(FileWorkspaceSidebar, { props: { workspaces: [], active: '', onSelect: () => {} } })
     const headings = Array.from(container.querySelectorAll('.eyebrow')).map((e) => e.textContent?.trim())
-    expect(headings).toEqual(['Bereiche', 'Schlagwörter'])
+    expect(headings).toEqual(['Bereiche'])
+    for (const word of ['Schlagwörter', 'Protokolle', 'Anträge', 'Vorlagen', 'Archiv']) {
+      expect(container.textContent).not.toContain(word)
+    }
   })
 
   it('the page has no "Externes Modul" badge and no leftover style for it', () => {

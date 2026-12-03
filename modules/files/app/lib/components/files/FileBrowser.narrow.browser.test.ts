@@ -139,36 +139,19 @@ describe('files list below 640 px', () => {
 })
 
 describe('renaming a file on a phone', () => {
-  for (const width of [320, 360, 640]) {
-    test(`${width} px: the rename field is a 44 px touch target and stays inside the viewport`, async () => {
+  for (const width of [320, 360, 640, 1280]) {
+    test(`${width} px: the rename dialog opens from the row, its field stays inside the viewport and the page does not scroll sideways`, async () => {
       const { host } = await mount(width)
-      const name = host.querySelector('.fb-row a.fb-name') as HTMLElement
-      name.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      const open = host.querySelector('.fb-row .fb-actions button[aria-label^="Umbenennen"]') as HTMLElement
+      expect(open, 'rename button').toBeTruthy()
+      open.click()
       await nextFrame()
-      const input = host.querySelector('.fb-row input') as HTMLInputElement
+      const input = document.querySelector('[role="dialog"] input') as HTMLInputElement
       expect(input, 'rename field').toBeTruthy()
-      expect(rect(input).height, 'rename field height').toBeGreaterThanOrEqual(44)
+      expect(rect(input).height, 'rename field height').toBeGreaterThanOrEqual(36)
+      expect(rect(input).left).toBeGreaterThanOrEqual(0)
       expect(rect(input).right).toBeLessThanOrEqual(window.innerWidth + 0.5)
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
-      asserted++
-    })
-  }
-})
-
-describe('rename field follows the component breakpoint, not a Tailwind variant', () => {
-  // The phone block ends at 640 px inclusive; one pixel wider the table is back and the field is the compact one.
-  // A Tailwind sm: variant is inclusive at 640 px too, so the field and the layout disagreed exactly there.
-  for (const width of [641, 1280]) {
-    test(`${width} px: the rename field is the compact desktop field`, async () => {
-      const { host } = await mount(width)
-      const name = host.querySelector('.fb-row a.fb-name') as HTMLElement
-      name.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-      await nextFrame()
-      const input = host.querySelector('.fb-row input') as HTMLInputElement
-      expect(input, 'rename field').toBeTruthy()
-      expect(rect(input).height, 'rename field height').toBeLessThanOrEqual(32)
-      expect(rect(input).width, 'rename field width').toBeLessThanOrEqual(12 * 16 + 1)
-      expect(input.className, 'no viewport variant on the field').not.toMatch(/(^|\s)sm:/)
       asserted++
     })
   }

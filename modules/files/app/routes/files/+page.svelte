@@ -16,9 +16,8 @@
 
   // Active workspace (a folder's path) drives the FileBrowser rootPath. '' = the Nextcloud root
   // ("Alle Dateien"). Selecting a committee scopes into its provisioned folder,
-  // which is addressed by the unit id (the server finds its mount point on Nextcloud). Tags are presentational
-  // filters (Nextcloud systemtags have no WebDAV-path equivalent here) so they
-  // don't change the path — they remain a forward-looking affordance.
+  // which is addressed by the unit id (the server finds its mount point on Nextcloud). A unit the member has
+  // no access to is listed too: selecting it shows the browser's no-access state, read off Nextcloud's answer.
   // initialWorkspace (#157) is the loader-resolved folder path for a `?ou=` deep-link
   // from the Gremien detail panel; absent a deep-link it is '' ("Alle Dateien").
   let activeWorkspace = $state(data.initialWorkspace ?? '')
