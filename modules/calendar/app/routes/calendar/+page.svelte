@@ -13,6 +13,7 @@
     loadEvents,
     type CalendarViewEvent,
   } from '$lib/stores/calendar'
+  import { parseDateParam } from '$lib/stores/date-param'
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte'
   import MonthGrid from '$lib/components/calendar/MonthGrid.svelte'
   import WeekGrid from '$lib/components/calendar/WeekGrid.svelte'
@@ -64,6 +65,20 @@
     calendarFilter.update((f) => ({ ...f, committeeId: id }))
   }
 
+  // A palette link followed while the calendar is already open only changes the URL (the component is
+  // kept), so the day is also applied when the `date` parameter changes. The first run is the page
+  // opening, which onMount handles before the first range loads.
+  let firstDateRun = true
+  $effect(() => {
+    const raw = page.url.searchParams.get('date')
+    if (firstDateRun) {
+      firstDateRun = false
+      return
+    }
+    const linkedDay = parseDateParam(raw)
+    if (linkedDay) calendarDate.set(linkedDay)
+  })
+
   let unsubRange: (() => void) | null = null
   let unsubFilter: (() => void) | null = null
   onMount(() => {
@@ -72,6 +87,10 @@
       committeeId: url.searchParams.get('committeeId'),
       eventTypeId: url.searchParams.get('eventTypeId'),
     })
+
+    // A link from the command palette opens the calendar on the event's day.
+    const linkedDay = parseDateParam(url.searchParams.get('date'))
+    if (linkedDay) calendarDate.set(linkedDay)
 
     unsubRange = visibleRange.subscribe(async ({ from, to }) => {
       loading = true
