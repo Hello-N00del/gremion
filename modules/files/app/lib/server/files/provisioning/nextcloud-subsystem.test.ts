@@ -448,21 +448,47 @@ describe('a renamed unit (the folder is bound by id; the mount point follows the
     expect(nc.renames).toHaveLength(0)
   })
 
-  it('a refused rename fails the pass (so the ledger retries it) and the next pass heals it on the same folder', async () => {
+  it('a refused rename does not fail the pass: it is reported as unfinished (the ledger retries it), logged with the unit id only, and the next pass heals it on the same folder', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
     nc.failRenames = 1
     const sub = subsystem(nc)
-    await expect(sub.ensureResource(renamed, ctx, '77:ou-k1-abc')).rejects.toThrow('rename refused')
+    const first = await sub.ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(first).toMatchObject({ externalId: '77:ou-k1-abc', unfinished: expect.stringContaining('could not be renamed') })
     expect(nc.folders).toHaveLength(0)
-    const r = await sub.ensureResource(renamed, ctx, '77:ou-k1-abc')
-    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(log).toHaveBeenCalledTimes(1)
+    const line = JSON.stringify(log.mock.calls[0])
+    expect(line).toContain('abc')
+    expect(line).not.toContain('Präsidium')
+    expect(line).not.toContain('Vorstand')
+    const second = await sub.ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(second).toEqual({ externalId: '77:ou-k1-abc' })
     expect(nc.renames).toEqual([[77, renamedMp]])
   })
 
-  it('refuses to report a rename done that Nextcloud did not carry out', async () => {
+  it('a rename Nextcloud accepted but did not carry out is reported as unfinished, never as done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
     nc.renameGroupFolder = (async () => undefined) as never // accepted, but the folder keeps its name
-    await expect(subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')).rejects.toThrow('is not named')
+    const r = await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(r.unfinished).toBeDefined()
+  })
+
+  it('the refusal is reported the same way where the folder is finished or adopted: the grant stays done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    // a folder made by an attempt that stopped before the grant, then renamed: finished here, rename refused
+    const finish = fakeNc([{ id: 77, mountPoint: MP, groups: [] }])
+    finish.failRenames = 1
+    const done = await subsystem(finish).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(done.externalId).toBe('77:ou-k1-abc')
+    expect(done.unfinished).toBeDefined()
+    expect(finish.grants).toEqual([[77, 'ou-k1-abc']])
+    // the folder is found by the unit's group (the ledger row is lost): adopted, rename refused
+    const adopt = fakeNc([{ id: 70, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    adopt.failRenames = 1
+    const adopted = await subsystem(adopt).ensureResource(renamed, ctx, null)
+    expect(adopted.externalId).toBe('70:ou-k1-abc')
+    expect(adopted.unfinished).toBeDefined()
   })
 
   it('a name another unit held before it was renamed is free for a new unit: both units get a folder', async () => {

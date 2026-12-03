@@ -94,6 +94,24 @@ export function createNextcloudSubsystem(
     }
   }
 
+  /**
+   * followUnitName that never stops the pass: a rename Nextcloud refuses (a name taken on the shared instance, the
+   * folder app down) or does not carry out must not keep the members of the unit from being synced. The reason is
+   * returned for the orchestrator, which leaves the resource due so the rename is tried again, and is logged with
+   * the unit id (no unit name, no person ids). Undefined when the folder follows its unit's name.
+   */
+  async function followUnitNameOrReport(folder: GroupFolderListing, unit: OrgUnit, key: string, mountPoint: string): Promise<string | undefined> {
+    try {
+      await followUnitName(folder, unit, key, mountPoint)
+      return undefined
+    } catch (err) {
+      const status = /→ (\d{3}):/.exec(err instanceof Error ? err.message : '')?.[1]
+      const reason = status ? `the folder could not be renamed (status ${status})` : 'the folder could not be renamed'
+      console.error(`[nextcloud] unit ${unit.id}: group folder ${folder.id}: ${reason}`)
+      return reason
+    }
+  }
+
   return {
     name: 'nextcloud',
 
@@ -124,16 +142,16 @@ export function createNextcloudSubsystem(
             // its permissions. Finish that only when Nextcloud reports no bits at all: any other value is
             // what the unit's folder has been set to since, and is left as it is.
             if (folder.groupPermissions?.[recorded.groupId] === 0) await nc.setGroupFolderPermissions(folder.id, recorded.groupId, 31)
-            await followUnitName(folder, unit, key, mountPoint)
-            return { externalId: existing }
+            const unfinished = await followUnitNameOrReport(folder, unit, key, mountPoint)
+            return { externalId: existing, ...(unfinished === undefined ? {} : { unfinished }) }
           }
           if (folder.groups.length === 0) {
             // made by an earlier attempt that stopped before the grant: this unit's ledger names it and no group
             // holds it, so it is finished here whatever it is called now (the unit may have been renamed since)
             await nc.createGroup(recorded.groupId)
             await nc.assignGroupFolderPermissions(folder.id, recorded.groupId, 31)
-            await followUnitName(folder, unit, key, mountPoint)
-            return { externalId: encodeRef(folder.id, recorded.groupId) }
+            const unfinished = await followUnitNameOrReport(folder, unit, key, mountPoint)
+            return { externalId: encodeRef(folder.id, recorded.groupId), ...(unfinished === undefined ? {} : { unfinished }) }
           }
         }
         // The recorded folder is gone, carries another customer's key, or carries only other groups (so it is
@@ -177,8 +195,8 @@ export function createNextcloudSubsystem(
 
       await nc.assignGroupFolderPermissions(folderId, groupId, 31)
       const adopted = matches.find((f) => f.id === folderId)
-      if (adopted) await followUnitName(adopted, unit, key, mountPoint)
-      return { externalId: encodeRef(folderId, groupId) }
+      const unfinished = adopted ? await followUnitNameOrReport(adopted, unit, key, mountPoint) : undefined
+      return { externalId: encodeRef(folderId, groupId), ...(unfinished === undefined ? {} : { unfinished }) }
     },
 
     async removeResource(externalId: string) {

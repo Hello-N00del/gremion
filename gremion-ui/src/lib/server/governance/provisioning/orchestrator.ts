@@ -105,9 +105,17 @@ async function ensureOne(
     recordExternalId: (externalId) => recordResourceExternalId(unitId, subsystem, externalId)
   }
   try {
-    const { externalId } = await adapters[subsystem].ensureResource(
+    const { externalId, unfinished } = await adapters[subsystem].ensureResource(
       unit, unitCtx, existing?.external_id ?? null
     )
+    if (unfinished !== undefined) {
+      // The resource is there and usable; one step was not carried out. The pass goes on (the members of the unit
+      // are still reconciled below), and the row is left due: its id kept, marked failed so the retry backs off.
+      console.error(`[provisioning] unit ${unitId}: ${subsystem}: ${unfinished}; the pass goes on and the step is retried`)
+      await recordResourceExternalId(unitId, subsystem, externalId)
+      await markResourceFailed(unitId, subsystem, unfinished)
+      return { subsystem, status: 'ok', error: unfinished, willRetry: true }
+    }
     if (mark === null) {
       await markResourceOk(unitId, subsystem, externalId)
     } else if (!(await markResourceOkIfUnchanged(unitId, subsystem, externalId, mark))) {
