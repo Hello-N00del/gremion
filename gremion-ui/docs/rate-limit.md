@@ -1,7 +1,7 @@
 # Rate-limit policy (gremion-ui)
 
 The gremion-ui API enforces per-tier in-memory rate limits to cap abuse of
-state-changing endpoints. The single source of truth is
+state-changing endpoints and of the command palette's search. The single source of truth is
 [`src/lib/server/rate-limit.ts`](../src/lib/server/rate-limit.ts) — this
 document describes the policy, not the implementation.
 
@@ -14,6 +14,7 @@ Closes gap **G-010** (Wave 3a, task T3.1).
 | Setup config      |   5   | 1 hour | `/api/setup/config`, `/api/setup/admins`         | Client IP      | Inside each handler, **before** setup-token validation      |
 | Public unsubscribe|  10   | 1 hour | `/api/newsletter/unsubscribe`                    | Client IP      | Inside the handler, **before** token lookup                 |
 | Newsletter send-now |  3 | 1 hour | `/api/newsletter/[id]/send-now`                  | User id        | Inside the handler, after the role gate                     |
+| Palette search    |  60   | 1 minute | `/api/search`                                  | Tenant + user id | Inside the handler, after the sign-in and customer checks |
 
 > **gremion#22 finding 3:** the Finance-mutation tier (`requireFinanceRateLimit`
 > + a `financeRateLimitGuard` hook in `hooks.server.ts`) documented here in an
@@ -26,8 +27,10 @@ Closes gap **G-010** (Wave 3a, task T3.1).
 > (or reintroduce a tier here scoped to the route it actually owns).
 
 All tiers respond with `429 Too Many Requests`, a JSON envelope
-(`{ success: false, error: 'Rate limit exceeded' }`), and a fixed
-`Retry-After: 60` header when exhausted.
+(`{ success: false, error: ... }`), and a fixed `Retry-After: 60` header when
+exhausted. The error text is `'Rate limit exceeded'` for every tier except the
+palette search, which answers in German (`'Zu viele Suchanfragen. Bitte warte
+einen Moment.'`) because the palette shows it to the person.
 
 ## Why these limits
 
@@ -47,8 +50,8 @@ All tiers respond with `429 Too Many Requests`, a JSON envelope
 ## Enforcement points
 
 Every current tier uses the same pattern: a **per-handler
-`require*RateLimit(key)` call** — setup, unsubscribe, and newsletter
-send-now. Each helper returns either a 429 `Response` (to short-circuit) or
+`require*RateLimit(key)` call** — setup, unsubscribe, newsletter
+send-now and palette search. Each helper returns either a 429 `Response` (to short-circuit) or
 `null`. The handler keeps full control over where the check sits relative to
 other validation.
 
@@ -57,6 +60,14 @@ in `hooks.server.ts` before the handler runs, to avoid replicating the same
 check across many route files — was used for finance mutations before that
 surface was carved out into its own leaf service. See the finding-3 note
 above.)
+
+- **Palette search (60/minute, user):** every search reads the minutes of the
+  customer as text and asks the directory for pages of people, so it costs
+  more than a plain read. The palette sends one request per pause in typing;
+  60 a minute is far above that and far below a script. The bucket is keyed by
+  customer and user id and counted after the sign-in check, so a refused
+  sign-in spends nothing. The window is fixed (see the operational notes), and
+  the palette tells the person to wait a moment.
 
 ## Operational notes
 
@@ -77,3 +88,6 @@ above.)
 - Route integration:
   [`src/lib/server/rate-limit-routes.integration.test.ts`](../src/lib/server/rate-limit-routes.integration.test.ts)
   — one positive + one 429 case per tier.
+- Palette search through the real endpoint:
+  [`src/routes/api/search/search.test.ts`](../src/routes/api/search/search.test.ts)
+  (`request budget per person`).

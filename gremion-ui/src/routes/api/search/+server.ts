@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types'
 import { pageAccessForTenant } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { readConfig } from '$lib/server/config'
+import { requireSearchRateLimit } from '$lib/server/rate-limit'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { disabledModuleForPath } from '$lib/server/module-gate'
 import {
@@ -24,12 +25,16 @@ import {
 // client is built from locals.tenant, never from a request parameter. A request with no tenant is refused.
 // Bounds: a query under two characters (after trimming) answers empty without asking any backend; one over
 // 100 characters is a 400. No query text and no error text is logged.
+// Budget: 60 requests a minute per signed-in person (429 after that, in German).
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
   if (!user) return json({ success: false, error: 'Nicht angemeldet' }, { status: 401 })
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+  // 60 searches a minute per person (see docs/rate-limit.md); the palette answers a 429 in its own words.
+  const tooMany = requireSearchRateLimit(locals.tenant.id, user.id)
+  if (tooMany) return tooMany
 
   const query = normalizeQuery(url.searchParams.get('q'))
   if (query.length > MAX_QUERY_LENGTH) {
