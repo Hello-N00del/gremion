@@ -3,7 +3,7 @@
 # test/host/files-namespace.bats. Its whole world is the directory $FAKE:
 #
 #   tenants.txt              control registry rows: "<tenant id> <slug>"
-#   ledger-<hex32>.txt       one customer's ledger: "<unit id> <folder id>:<group id>"
+#   ledger-<hex32>.txt       one customer's ledger: "<unit id> <folder id>:<group id> [<unit name>]"
 #   karenz-<hex32>.txt       its kept Karenz bindings, same shape (absent file = no such table)
 #   roster-<hex32>-<unit>.txt the user ids on a unit's roster
 #   folders.json             Nextcloud's group folders: [{id, mount_point, groups: {gid: bits}}]
@@ -155,11 +155,12 @@ pgsql() {
                     if [[ "$sql" == *module_karenz_item* ]]; then echo "ledger 0, binding 0"; else echo "ledger 0"; fi
                     return 0
                 fi
-                l="$(grep -c " ${old}\$" "$FAKE/ledger-$hex.txt" || true)"
-                sed -i "s| ${old}\$| ${new}|" "$FAKE/ledger-$hex.txt"
+                # a row is "<unit id> <ref>" or "<unit id> <ref> <unit name>" (the program reads the name too)
+                l="$(grep -c " ${old}\( .*\)\?\$" "$FAKE/ledger-$hex.txt" || true)"
+                sed -i "s| ${old}\( .*\)\?\$| ${new}\1|" "$FAKE/ledger-$hex.txt"
                 if [[ -f "$FAKE/karenz-$hex.txt" ]]; then
-                    k="$(grep -c " ${old}\$" "$FAKE/karenz-$hex.txt" || true)"
-                    sed -i "s| ${old}\$| ${new}|" "$FAKE/karenz-$hex.txt"
+                    k="$(grep -c " ${old}\( .*\)\?\$" "$FAKE/karenz-$hex.txt" || true)"
+                    sed -i "s| ${old}\( .*\)\?\$| ${new}\1|" "$FAKE/karenz-$hex.txt"
                 fi
                 if [[ "$sql" == *module_karenz_item* ]]; then echo "ledger $l, binding $k"; else echo "ledger $l"; fi ;;
             *) echo "fake postgres: unknown statement in $db" >&2; return 3 ;;

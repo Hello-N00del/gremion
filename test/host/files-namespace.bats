@@ -19,6 +19,11 @@ UA3='aaaaaaaa-0000-4000-8000-0000000000a3'   # alpha: a unit whose binding a mod
 UB1='bbbbbbbb-0000-4000-8000-0000000000b1'   # beta: legacy folder 14
 UB2='bbbbbbbb-0000-4000-8000-0000000000b2'   # beta: made after the namespace, folder 15
 
+# the fragment of each unit (first 8 hex digits of sha256 of the lower-case unit id); the same vector is
+# asserted by modules/files/app/lib/server/files/namespace.test.ts (UNIT_1 0192f0c4-1111-7000-8000-000000000001)
+FA1='5c4bbb39'; FA2='992382b2'; FA3='cd23f33f'; FB1='367ad1ed'; FB2='10f3b5b6'
+UNIT_V='0192f0c4-1111-7000-8000-000000000001'; FRAG_V='b0c19944'
+
 setup() {
     setup_host_root
     REL="${GREMION_ROOT}/current"
@@ -50,7 +55,7 @@ seed_world() {
   {"id": 12, "mount_point": "Vorstand",          "groups": {"ou-${UA1}": 31}},
   {"id": 13, "mount_point": "Referat Finanzen",  "groups": {"ou-${UA2}": 15}},
   {"id": 14, "mount_point": "Studierendenrat",   "groups": {"ou-${UB1}": 31}},
-  {"id": 15, "mount_point": "Vorstand (${KB})",  "groups": {"ou-${KB}-${UB2}": 31}},
+  {"id": 15, "mount_point": "Vorstand (${KB}-${FB2})",  "groups": {"ou-${KB}-${UB2}": 31}},
   {"id": 16, "mount_point": "Archiv",            "groups": {"ou-${UA3}": 31}}
 ]
 JSON
@@ -63,9 +68,10 @@ JSON
   "ou-${KB}-${UB2}": ["m5"]
 }
 JSON
-    printf '%s 12:ou-%s\n%s 13:ou-%s\n' "$UA1" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
-    printf '%s 14:ou-%s\n%s 15:ou-%s-%s\n' "$UB1" "$UB1" "$UB2" "$KB" "$UB2" > "$FAKE/ledger-$HB.txt"
-    printf '%s 12:ou-%s\n%s 16:ou-%s\n' "$UA1" "$UA1" "$UA3" "$UA3" > "$FAKE/karenz-$HA.txt"
+    # a ledger line is "<unit id> <folder id>:<group id> <the unit's name in org_units>"
+    printf '%s 12:ou-%s Vorstand\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    printf '%s 14:ou-%s Studierendenrat\n%s 15:ou-%s-%s Vorstand\n' "$UB1" "$UB1" "$UB2" "$KB" "$UB2" > "$FAKE/ledger-$HB.txt"
+    printf '%s 12:ou-%s Vorstand\n%s 16:ou-%s Archiv\n' "$UA1" "$UA1" "$UA3" "$UA3" > "$FAKE/karenz-$HA.txt"
     : > "$FAKE/karenz-$HB.txt"
 }
 
@@ -109,13 +115,13 @@ group_gone() {
     run "$PROG"
     [ "$status" -eq 0 ]
     [[ "$output" == *"mode: dry run"* ]]
-    [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: mount point \"Vorstand\" -> \"Vorstand (${KA})\""* ]]
+    [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: mount point \"Vorstand\" -> \"Vorstand (${KA}-${FA1})\""* ]]
     [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: group ou-${UA1} -> ou-${KA}-${UA1} (permissions 31)"* ]]
     [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: ledger and binding 12:ou-${UA1} -> 12:ou-${KA}-${UA1}"* ]]
-    [[ "$output" == *"PLAN alpha unit ${UA2} folder 13: mount point \"Referat Finanzen\" -> \"Referat Finanzen (${KA})\""* ]]
+    [[ "$output" == *"PLAN alpha unit ${UA2} folder 13: mount point \"Referat Finanzen\" -> \"Referat Finanzen (${KA}-${FA2})\""* ]]
     [[ "$output" == *"group ou-${UA2} -> ou-${KA}-${UA2} (permissions 15)"* ]]
-    [[ "$output" == *"PLAN alpha unit ${UA3} folder 16: mount point \"Archiv\" -> \"Archiv (${KA})\""* ]]
-    [[ "$output" == *"PLAN beta unit ${UB1} folder 14: mount point \"Studierendenrat\" -> \"Studierendenrat (${KB})\""* ]]
+    [[ "$output" == *"PLAN alpha unit ${UA3} folder 16: mount point \"Archiv\" -> \"Archiv (${KA}-${FA3})\""* ]]
+    [[ "$output" == *"PLAN beta unit ${UB1} folder 14: mount point \"Studierendenrat\" -> \"Studierendenrat (${KB}-${FB1})\""* ]]
     [[ "$output" == *"OK   beta unit ${UB2} folder 15: already in the namespace"* ]]
     [[ "$output" == *"files-namespace: mode=dry-run tenants=2 folders=5 to-move=4 already=1 problems=0"* ]]
     [ "$(state_sum)" = "$before" ]
@@ -174,11 +180,11 @@ group_gone() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"files-namespace: mode=apply tenants=2 folders=5 to-move=4 already=1 problems=0"* ]]
     # the mount points carry the key of the folder's own customer
-    [ "$(mount_of 12)" = "Vorstand (${KA})" ]
-    [ "$(mount_of 13)" = "Referat Finanzen (${KA})" ]
-    [ "$(mount_of 14)" = "Studierendenrat (${KB})" ]
-    [ "$(mount_of 15)" = "Vorstand (${KB})" ]
-    [ "$(mount_of 16)" = "Archiv (${KA})" ]
+    [ "$(mount_of 12)" = "Vorstand (${KA}-${FA1})" ]
+    [ "$(mount_of 13)" = "Referat Finanzen (${KA}-${FA2})" ]
+    [ "$(mount_of 14)" = "Studierendenrat (${KB}-${FB1})" ]
+    [ "$(mount_of 15)" = "Vorstand (${KB}-${FB2})" ]
+    [ "$(mount_of 16)" = "Archiv (${KA}-${FA3})" ]
     # each folder carries only its new group, with the bits the old group had
     [ "$(groups_of 12)" = "ou-${KA}-${UA1}" ]
     [ "$(bits_of 13 "ou-${KA}-${UA2}")" = "15" ]
@@ -191,11 +197,11 @@ group_gone() {
     [ "$(members_of "ou-${UA1}")" = "" ]
     group_gone "ou-${UA1}"
     # the ledger and the Karenz binding name the new group; the folder id never changed
-    grep -qx "${UA1} 12:ou-${KA}-${UA1}" "$FAKE/ledger-$HA.txt"
-    grep -qx "${UA2} 13:ou-${KA}-${UA2}" "$FAKE/ledger-$HA.txt"
-    grep -qx "${UA1} 12:ou-${KA}-${UA1}" "$FAKE/karenz-$HA.txt"
-    grep -qx "${UA3} 16:ou-${KA}-${UA3}" "$FAKE/karenz-$HA.txt"
-    grep -qx "${UB1} 14:ou-${KB}-${UB1}" "$FAKE/ledger-$HB.txt"
+    grep -q "^${UA1} 12:ou-${KA}-${UA1}\( \|$\)" "$FAKE/ledger-$HA.txt"
+    grep -q "^${UA2} 13:ou-${KA}-${UA2}\( \|$\)" "$FAKE/ledger-$HA.txt"
+    grep -q "^${UA1} 12:ou-${KA}-${UA1}\( \|$\)" "$FAKE/karenz-$HA.txt"
+    grep -q "^${UA3} 16:ou-${KA}-${UA3}\( \|$\)" "$FAKE/karenz-$HA.txt"
+    grep -q "^${UB1} 14:ou-${KB}-${UB1}\( \|$\)" "$FAKE/ledger-$HB.txt"
     # the access record of each customer was written, and the pre-change state kept
     [ "$(grep -c 'files_namespace' "$FAKE/access.log")" -eq 2 ]
     backup="$(ls "${GREMION_ROOT}"/runtime/files-namespace/*.json)"
@@ -241,7 +247,7 @@ group_gone() {
     [ "$(mount_of 12)" = "Vorstand (${KB})" ]
     [ "$(groups_of 12)" = "ou-${UA1}" ]
     # the others were still moved
-    [ "$(mount_of 14)" = "Studierendenrat (${KB})" ]
+    [ "$(mount_of 14)" = "Studierendenrat (${KB}-${FB1})" ]
 }
 
 @test "a ledger folder that is not on Nextcloud is a PROBLEM, not a guess" {
@@ -260,10 +266,10 @@ group_gone() {
 }
 
 @test "a target name that another folder already holds is a PROBLEM" {
-    jq --arg m "Vorstand (${KA})" 'map(if .id == 14 then .mount_point = $m else . end)' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    jq --arg m "Vorstand (${KA}-${FA1})" 'map(if .id == 14 then .mount_point = $m else . end)' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
     run "$PROG" --slug alpha
     [ "$status" -eq 1 ]
-    [[ "$output" == *"the name \"Vorstand (${KA})\" is already taken by another folder"* ]]
+    [[ "$output" == *"the name \"Vorstand (${KA}-${FA1})\" is already taken by another folder"* ]]
 }
 
 @test "a group whose members cannot be read stops the run before anything is removed" {
@@ -281,7 +287,7 @@ group_gone() {
     apply
     [ "$status" -eq 1 ]
     [ "$(mount_of 12)" = "Vorstand" ]
-    grep -qx "${UA1} 12:ou-${UA1}" "$FAKE/ledger-$HA.txt"
+    grep -q "^${UA1} 12:ou-${UA1}\( \|$\)" "$FAKE/ledger-$HA.txt"
 }
 
 @test "a customer database that cannot be read is a PROBLEM for that customer; the others are still planned" {
@@ -354,11 +360,11 @@ seed_one_folder_in_both_ledgers() {
     [ "$(mount_of 20)" = "Vorstand (Demo)" ]
     [ "$(groups_of 20)" = "ou-${SEED}" ]
     [ "$(members_of "ou-${SEED}")" = "ua,ub" ]
-    grep -qx "${SEED} 20:ou-${SEED}" "$FAKE/ledger-$HA.txt"
-    grep -qx "${SEED} 20:ou-${SEED}" "$FAKE/ledger-$HB.txt"
+    grep -q "^${SEED} 20:ou-${SEED}\( \|$\)" "$FAKE/ledger-$HA.txt"
+    grep -q "^${SEED} 20:ou-${SEED}\( \|$\)" "$FAKE/ledger-$HB.txt"
     # the folders that only one customer names were still moved
-    [ "$(mount_of 12)" = "Vorstand (${KA})" ]
-    [ "$(mount_of 14)" = "Studierendenrat (${KB})" ]
+    [ "$(mount_of 12)" = "Vorstand (${KA}-${FA1})" ]
+    [ "$(mount_of 14)" = "Studierendenrat (${KB}-${FB1})" ]
 }
 
 @test "--slug does not hide a folder that another customer's ledger also names" {
@@ -396,7 +402,7 @@ seed_one_folder_in_both_ledgers() {
     [[ "$output" == *"none of the members of ou-${SEED} is on the roster of unit ${SEED}"* ]]
     [ "$(members_of "ou-${SEED}")" = "derived-ua,derived-ub" ]
     [[ "$(groups_of 20)" == *"ou-${SEED}"* ]]
-    grep -qx "${SEED} 20:ou-${SEED}" "$FAKE/ledger-$HA.txt"
+    grep -q "^${SEED} 20:ou-${SEED}\( \|$\)" "$FAKE/ledger-$HA.txt"
 }
 
 @test "the Nextcloud admin password is never on an argv: curl reads its credentials from a stdin config" {
@@ -407,4 +413,81 @@ seed_one_folder_in_both_ledgers() {
     if grep -qF 'p"w' "$FAKE/curl-args.last"; then echo 'the password is on curl argv'; return 1; fi
     grep -qxF -- '-K' "$FAKE/curl-args.last"
     grep -qxF 'user = "nc-admin:p\"w\\d"' "$FAKE/curl-stdin.last"
+}
+
+# ---------------------------------------------------------------------------
+# a unit that was renamed: the folder follows the unit's CURRENT name, in the same fragment form
+# ---------------------------------------------------------------------------
+
+@test "--fragment-of prints the same fragment as namespace.ts: sha256 of the lower-case unit id, 8 hex digits" {
+    run "$PROG" --fragment-of "$UNIT_V"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$FRAG_V" ]
+    run "$PROG" --fragment-of "${UNIT_V^^}"
+    [ "$output" = "$FRAG_V" ]
+}
+
+@test "a unit renamed before the move gets its CURRENT name in the namespace form, not the old mount point back" {
+    printf '%s 12:ou-%s Präsidium\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    run "$PROG" --slug alpha
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: mount point \"Vorstand\" -> \"Präsidium (${KA}-${FA1})\""* ]]
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Präsidium (${KA}-${FA1})" ]
+    [ "$(groups_of 12)" = "ou-${KA}-${UA1}" ]
+    [ "$(members_of "ou-${KA}-${UA1}")" = "m1,m2" ]
+}
+
+@test "a folder already in the namespace whose unit was renamed since is renamed in place: same folder, same group, same ledger row" {
+    jq --arg m "Vorstand (${KA}-${FA1})" --arg g "ou-${KA}-${UA1}" 'map(if .id == 12 then .mount_point = $m | .groups = {($g): 31} else . end)' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    jq --arg g "ou-${KA}-${UA1}" '.[$g] = ["m1", "m2"]' "$FAKE/groups.json" > "$FAKE/g.tmp" && mv "$FAKE/g.tmp" "$FAKE/groups.json"
+    printf '%s 12:ou-%s-%s Präsidium\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$KA" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    : > "$FAKE/karenz-$HA.txt"
+    run "$PROG" --slug alpha
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"PLAN alpha unit ${UA1} folder 12: mount point \"Vorstand (${KA}-${FA1})\" -> \"Präsidium (${KA}-${FA1})\""* ]]
+    [[ "$output" != *"unit ${UA1} folder 12: group"* ]]
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Präsidium (${KA}-${FA1})" ]
+    [ "$(groups_of 12)" = "ou-${KA}-${UA1}" ]
+    grep -q "^${UA1} 12:ou-${KA}-${UA1} Präsidium\( \|$\)" "$FAKE/ledger-$HA.txt"
+    # a second run finds nothing to do
+    apply --slug alpha
+    [[ "$output" == *"unit ${UA1} folder 12: already in the namespace"* ]]
+}
+
+@test "a folder made by the first namespace release (<name> (<key>)) is moved to the fragment form, its group untouched" {
+    jq --arg m "Vorstand (${KA})" --arg g "ou-${KA}-${UA1}" 'map(if .id == 12 then .mount_point = $m | .groups = {($g): 31} else . end)' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    jq --arg g "ou-${KA}-${UA1}" '.[$g] = ["m1", "m2"]' "$FAKE/groups.json" > "$FAKE/g.tmp" && mv "$FAKE/g.tmp" "$FAKE/groups.json"
+    printf '%s 12:ou-%s-%s Vorstand\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$KA" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    : > "$FAKE/karenz-$HA.txt"
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Vorstand (${KA}-${FA1})" ]
+    [ "$(groups_of 12)" = "ou-${KA}-${UA1}" ]
+}
+
+@test "a unit that no longer exists keeps the base of its mount point: this customer's suffix, in either form, is taken off and the fragment form put on" {
+    jq --arg m "Vorstand (${KA})" 'map(if .id == 12 then .mount_point = $m else . end)' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    printf '%s 12:ou-%s\n%s 13:ou-%s Referat Finanzen\n' "$UA1" "$UA1" "$UA2" "$UA2" > "$FAKE/ledger-$HA.txt"
+    : > "$FAKE/karenz-$HA.txt"
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Vorstand (${KA}-${FA1})" ]
+}
+
+@test "two units of one customer that are called the same get two different mount points" {
+    UA4='aaaaaaaa-0000-4000-8000-0000000000a4'
+    FA4="$(printf '%s' "$UA4" | sha256sum | cut -c1-8)"
+    jq --arg g "ou-${UA4}" '. + [{"id": 30, "mount_point": "Vorstand 2", "groups": {($g): 31}}]' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    jq --arg g "ou-${UA4}" '.[$g] = ["m7"]' "$FAKE/groups.json" > "$FAKE/g.tmp" && mv "$FAKE/g.tmp" "$FAKE/groups.json"
+    printf '%s 12:ou-%s Vorstand\n%s 30:ou-%s Vorstand\n' "$UA1" "$UA1" "$UA4" "$UA4" > "$FAKE/ledger-$HA.txt"
+    : > "$FAKE/karenz-$HA.txt"
+    apply --slug alpha
+    [ "$status" -eq 0 ]
+    [ "$(mount_of 12)" = "Vorstand (${KA}-${FA1})" ]
+    [ "$(mount_of 30)" = "Vorstand (${KA}-${FA4})" ]
+    [ "$(mount_of 12)" != "$(mount_of 30)" ]
 }
