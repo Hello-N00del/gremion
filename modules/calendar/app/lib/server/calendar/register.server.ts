@@ -117,9 +117,11 @@ registerDataProvider('calendar:upcoming-events', async (range) => {
 // The kernel command palette's event search. Events whose title or day (typed DD.MM.YYYY or YYYY-MM-DD, the
 // day counted in Europe/Berlin like the calendar page) contains the query, from a window of 90 days
 // back to 400 days ahead of today (listEvents has no title filter and the palette does not need history),
-// one row per series (its next occurrence), the nearest to today first: what is coming up soonest, then what
-// just was. The caller applied the calendar page's role gate and the customer's module switch. A failing
-// read is NOT turned into an empty answer here: the caller logs it and degrades the one kind.
+// one row per event, the nearest to today first: what is coming up soonest, then what just was. A series
+// is matched on ITS OCCURRENCES: a title match shows its next occurrence; a day match shows the
+// occurrence on that day (the palette links to that day), so a weekly series is found on any of its dates,
+// not only on the next one. The caller applied the calendar page's role gate and the customer's module
+// switch. A failing read is NOT turned into an empty answer here: the caller logs it and degrades the one kind.
 const SEARCH_WINDOW_BACK_MS = 90 * 86_400_000
 const SEARCH_WINDOW_AHEAD_MS = 400 * 86_400_000
 registerDataProvider('calendar:search-events', async ({ query, limit }) => {
@@ -127,13 +129,22 @@ registerDataProvider('calendar:search-events', async ({ query, limit }) => {
   const from = new Date(now.getTime() - SEARCH_WINDOW_BACK_MS)
   const to = new Date(now.getTime() + SEARCH_WINDOW_AHEAD_MS)
   const needle = foldForSearch(query)
-  const events = nextOccurrencePerId(expandRecurringEvents(await getCalendarBackend().listEvents({ from, to }), from, to), now)
+  const occurrences = expandRecurringEvents(await getCalendarBackend().listEvents({ from, to }), from, to)
+  const byTitle = nextOccurrencePerId(
+    occurrences.filter((e) => foldForSearch(e.title).includes(needle)),
+    now,
+  )
+  const byDay = nearestOccurrencePerId(
+    occurrences.filter((e) => berlinDayTexts(e.startAt).some((d) => d.includes(needle))),
+    now,
+  )
+  // An event found by its day is shown on that day, ahead of the same event's next occurrence.
+  const picked = new Map(byTitle.map((e) => [e.id, e]))
+  for (const e of byDay) picked.set(e.id, e)
+  const events = [...picked.values()]
   const upcoming = events.filter((e) => e.startAt.getTime() >= now.getTime()).sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
   const past = events.filter((e) => e.startAt.getTime() < now.getTime()).sort((a, b) => b.startAt.getTime() - a.startAt.getTime())
-  return [...upcoming, ...past]
-    .filter((e) => foldForSearch(e.title).includes(needle) || berlinDayTexts(e.startAt).some((d) => d.includes(needle)))
-    .slice(0, limit)
-    .map((e) => ({ id: e.id, title: e.title, startAt: e.startAt, allDay: e.allDay }))
+  return [...upcoming, ...past].slice(0, limit).map((e) => ({ id: e.id, title: e.title, startAt: e.startAt, allDay: e.allDay }))
 })
 
 /** The day of an instant in Europe/Berlin, as YYYY-MM-DD and as DD.MM.YYYY: the two ways a person types a date. */
@@ -168,4 +179,18 @@ function nextOccurrencePerId<T extends { id: string; startAt: Date }>(sorted: re
     else if (current.startAt.getTime() < from.getTime() && e.startAt.getTime() >= from.getTime()) picked.set(e.id, e)
   }
   return sorted.filter((e) => picked.get(e.id) === e)
+}
+
+/**
+ * One occurrence per id from a start-sorted list: the first one that starts at or after `from`, else the
+ * most recent earlier one (what is nearest to `from`, looking ahead first).
+ */
+function nearestOccurrencePerId<T extends { id: string; startAt: Date }>(sorted: readonly T[], from: Date): T[] {
+  const picked = new Map<string, T>()
+  for (const e of sorted) {
+    const current = picked.get(e.id)
+    if (!current) picked.set(e.id, e)
+    else if (current.startAt.getTime() < from.getTime()) picked.set(e.id, e)
+  }
+  return [...picked.values()]
 }
