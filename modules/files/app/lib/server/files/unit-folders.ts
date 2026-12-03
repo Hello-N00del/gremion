@@ -21,6 +21,7 @@ import { stripMountSuffix, mountKeyOf, isUnitSegment } from '$lib/files/mount-la
 import { describeUpstreamFailure } from './upstream-failure'
 import { createNextcloudClient } from './nextcloud-client'
 import { currentTenantKey, unitFragment } from './namespace'
+import { sanitizeRelPath } from './webdav-path'
 
 /** One unit's folder: the unit's id and plain name, and the folder's current mount point on Nextcloud. */
 export interface UnitFolder {
@@ -172,11 +173,16 @@ export async function currentAddress(urlPath: string): Promise<string | null> {
   return named.length === 1 ? named[0].unitId + rest : null
 }
 
-/** True when `urlPath` is exactly the top level of a unit's folder (its address, or its current mount point). */
+/**
+ * True when `urlPath` is exactly the top level of a unit's folder (its address, or its current mount point).
+ * The path is read the way the request is carried out: decoded until it is stable (sanitizeRelPath, which also
+ * refuses dot segments and control characters), so an address encoded twice names the same folder here as it
+ * does at Nextcloud. A path that guard refuses throws its 400 for the caller.
+ */
 export async function isUnitFolderRoot(urlPath: string): Promise<boolean> {
-  const segments = urlPath.split('/').filter(Boolean)
+  const segments = sanitizeRelPath(urlPath).split('/').filter(Boolean)
   if (segments.length !== 1) return false
-  const first = safeDecode(segments[0])
+  const first = segments[0]
   if (isUnitSegment(first)) return (await findUnitFolder(first.toLowerCase())) !== null
   return (await listAllUnitFolders()).some((f) => f.mountPoint === first)
 }

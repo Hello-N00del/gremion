@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { getDb } from '../../db'
-import { createOrgUnit } from '../org-units-db'
-import { getResource, listDueOrgUnitIds } from './ledger'
+import { createOrgUnit, updateOrgUnit } from '../org-units-db'
+import { getResource, listDueOrgUnitIds, requestResync } from './ledger'
 import { provisionOrgUnit, updateOrgUnitProvisioned } from './orchestrator'
 import type { Adapters, ProvisioningSubsystem } from './types'
 
@@ -82,6 +82,58 @@ describe('a unit rename reaches its Nextcloud folder', () => {
     await provisionOrgUnit(u.id, adapters(seen, failing))
     expect((await getResource(u.id, 'nextcloud'))?.status).toBe('ok')
     expect(seen.at(-1)).toEqual({ name: 'Präsidium', existing: '7:ou-x' })
+  })
+
+  it('a second rename committed while the first pass is inside the adapter is not lost: the row stays due and the next pass carries the new name', async () => {
+    const u = await unit()
+    const seen: Seen[] = []
+    await provisionOrgUnit(u.id, adapters(seen))
+    seen.length = 0
+
+    // the second rename commits (name + mark in one transaction) while the adapter is busy with the first
+    let interrupted = false
+    const racing = adapters(seen)
+    const plain = racing.nextcloud
+    racing.nextcloud = {
+      ...plain,
+      async ensureResource(unit, ctx, existing) {
+        const out = await plain.ensureResource(unit, ctx, existing)
+        if (!interrupted) {
+          interrupted = true
+          await getDb().begin(async (tx) => {
+            await updateOrgUnit(tx, u.id, { name: 'Rat' })
+            await requestResync(tx, u.id, ['nextcloud'])
+          })
+        }
+        return out
+      },
+    }
+    await updateOrgUnitProvisioned(u.id, { name: 'Präsidium' }, racing)
+
+    expect((await getResource(u.id, 'nextcloud'))?.status).toBe('pending')
+    expect((await getResource(u.id, 'nextcloud'))?.external_id).toBe('7:ou-x')
+    expect(await listDueOrgUnitIds()).toContain(u.id)
+
+    // the pass of the second rename (or the worker)
+    await provisionOrgUnit(u.id, adapters(seen))
+    expect(seen.map((s) => s.name)).toEqual(['Präsidium', 'Rat'])
+    expect((await getResource(u.id, 'nextcloud'))?.status).toBe('ok')
+  })
+
+  it('a pass that was not interrupted marks the row ok, and the adapter recording its id does not count as an interruption', async () => {
+    const u = await unit()
+    const rec = adapters([])
+    rec.nextcloud = {
+      ...rec.nextcloud,
+      async ensureResource(_unit, ctx) {
+        await ctx.recordExternalId?.('9:ou-half')
+        return { externalId: '9:ou-half' }
+      },
+    }
+    await provisionOrgUnit(u.id, rec)
+    const row = await getResource(u.id, 'nextcloud')
+    expect(row?.status).toBe('ok')
+    expect(row?.external_id).toBe('9:ou-half')
   })
 
   it('a patch that keeps the name leaves a finished folder alone', async () => {

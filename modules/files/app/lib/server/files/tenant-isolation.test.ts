@@ -1081,6 +1081,10 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     ['a trailing dot segment', `${UNIT_A}/.`],
     ['a leading dot segment', `./${UNIT_A}`],
     ['a doubled slash', `${UNIT_A}//`],
+    // the files routes decode an address until it is stable; the guard has to read the same name
+    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
+    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
+    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
   ] as const) {
     it(`PATCH rename: ${what} does not get around the guard on the top level of a unit folder`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')

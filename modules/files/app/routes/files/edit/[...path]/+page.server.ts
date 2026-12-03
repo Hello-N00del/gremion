@@ -2,7 +2,8 @@ import { redirect, error, isHttpError } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
-import { currentAddress, encodeAddress, resolveAddress } from '$lib/server/files/unit-folders'
+import { encodeAddress, resolveAddress } from '$lib/server/files/unit-folders'
+import { lookupCurrentAddress } from '$lib/server/files/stale-address'
 import { isEditableFile } from '$lib/files/editable-types'
 import type { SessionUser } from '$lib/auth'
 import { describeUpstreamFailure } from '$lib/server/files/upstream-failure'
@@ -17,8 +18,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   if (!isEditableFile(fileName)) throw redirect(302, '/files')
 
   // An address from before the folder was named by the unit id carries the mount point with the customer's key:
-  // it leads to the current address. A lookup that fails leaves the page as it is.
-  const current = await currentAddress(paramPath).catch(() => null)
+  // it leads to the current address. A lookup that fails leaves the page as it is (and is logged).
+  const current = await lookupCurrentAddress(paramPath)
   if (current) throw redirect(302, '/files/edit/' + encodeAddress(current) + url.search)
 
   // Nextcloud user id = Keycloak UUID (user_oidc --unique-uid=0), not username.

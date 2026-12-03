@@ -199,6 +199,9 @@ describe('unit folders', () => {
       setup([[U1, 'Vorstand']], [[12, mount, U1]])
       expect(await isUnitFolderRoot(U1)).toBe(true)
       expect(await isUnitFolderRoot(mount)).toBe(true)
+      // encoded as often as the request path is decoded
+      expect(await isUnitFolderRoot(encodeURIComponent(mount))).toBe(true)
+      expect(await isUnitFolderRoot(encodeURIComponent(encodeURIComponent(mount)))).toBe(true)
       expect(await isUnitFolderRoot(`${U1}/Protokolle`)).toBe(false)
       expect(await isUnitFolderRoot('Persönlich')).toBe(false)
       expect(await isUnitFolderRoot('')).toBe(false)

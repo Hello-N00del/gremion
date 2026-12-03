@@ -10,7 +10,7 @@ import {
 import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
-  markResourceOk, markResourceFailed, recordResourceExternalId, requestResync
+  markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -93,6 +93,10 @@ async function ensureOne(
   if (existing?.status === 'ok' && existing.external_id) {
     return { subsystem, status: 'ok', willRetry: false }
   }
+  // The row's mark BEFORE the unit is read: a change that re-marks the row while the adapter works (a second rename
+  // committing its name and its mark together) is then either already in the unit read below or leaves the mark
+  // different at the end.
+  const mark = await getResourceMark(unitId, subsystem)
   const unit = (await getOrgUnit(unitId))!
   // The adapter may record what it has made so far (see ProvisionContext.recordExternalId); the
   // recorder is bound to this unit and subsystem, the shared ctx is not changed.
@@ -104,7 +108,15 @@ async function ensureOne(
     const { externalId } = await adapters[subsystem].ensureResource(
       unit, unitCtx, existing?.external_id ?? null
     )
-    await markResourceOk(unitId, subsystem, externalId)
+    if (mark === null) {
+      await markResourceOk(unitId, subsystem, externalId)
+    } else if (!(await markResourceOkIfUnchanged(unitId, subsystem, externalId, mark))) {
+      // The row was re-marked while the adapter worked (a rename that committed after this pass read the unit).
+      // What the adapter did may not cover it: the row stays due with the id the adapter returned, and the next
+      // pass (the rename's own, or the worker's) runs again against the current unit.
+      await recordResourceExternalId(unitId, subsystem, externalId)
+      return { subsystem, status: 'ok', willRetry: true }
+    }
     return { subsystem, status: 'ok', willRetry: false }
   } catch (err) {
     const msg = errMsg(err)

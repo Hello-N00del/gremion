@@ -13,11 +13,14 @@
 // The fragment (first 8 hex digits of sha256 of the unit id) keeps two units of ONE customer apart: unit
 // names may repeat, and a unit may take a name another unit had before it was renamed. It is a hash, not a
 // prefix of the id, for the reason the key is one. The first namespace release made "<unit name> (<key>)";
-// such a mount point is still recognised, shown the same and renamed to today's form when its unit is renamed.
+// such a mount point is still recognised, shown the same and renamed to today's form by the next provisioning
+// pass that reaches its unit's folder (a rename of the unit, a retried member sync, any resync), whether or not
+// the name changed.
 //
 // The name SHOWN to members is the plain unit name: the mount point is only where the folder lives. A
 // folder is always found by the folder id the provisioning ledger stores ("<folderId>:<groupId>"), never
-// by name, and it is renamed to the computed mount point when its unit is renamed; plainMountName() is
+// by name, and it is renamed to the computed mount point by the provisioning pass that follows a rename of its
+// unit (nextcloud-subsystem.ts followUnitName); plainMountName() is
 // only for showing a mount point back to its customer.
 //
 // infra/host/bin/gremion-files-namespace derives the same key and fragment with sha256sum and moves the

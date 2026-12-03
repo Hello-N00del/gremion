@@ -86,17 +86,45 @@ export async function markResourceOk(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
-/** Records an external id on the row and leaves status and retry state alone. For an adapter that has
+/** The row's mark: the value of `updated_at` as text, exact to the microsecond. A pass reads it before it calls the
+ *  adapter and marks the row ok only while the mark is still the same (markResourceOkIfUnchanged). A change that
+ *  re-marks the row (a rename asking for a resync, a failure, a member import) changes it. Null: no such row. */
+export async function getResourceMark(orgUnitId: string, subsystem: Subsystem): Promise<string | null> {
+  const rows = await getDb()<Array<{ mark: string }>>`
+    SELECT updated_at::text AS mark FROM provisioning_resources
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
+  return rows[0]?.mark ?? null
+}
+
+/** markResourceOk, but only while the row still carries `mark` (see getResourceMark). The mark goes in as text and is
+ *  cast in SQL: the driver would serialise a timestamptz parameter through a JS Date and lose the microseconds.
+ *  False: the row was re-marked
+ *  after the pass read it, so what the pass did may not cover the change; the row is left as it is, due again. */
+export async function markResourceOkIfUnchanged(
+  orgUnitId: string, subsystem: Subsystem, externalId: string, mark: string
+): Promise<boolean> {
+  const rows = await getDb()<Array<{ id: string }>>`
+    UPDATE provisioning_resources SET
+      status = 'ok', external_id = ${externalId}, last_error = NULL,
+      next_attempt_at = NULL, synced_at = now(), updated_at = now(),
+      first_failed_at = NULL, attempts = 0
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem} AND updated_at = (${mark}::text)::timestamptz
+    RETURNING id`
+  return rows.length > 0
+}
+
+/** Records an external id on the row and leaves status, retry state and mark alone. For an adapter that has
  *  made part of its resource and must not make it again if a later step fails: the row keeps the id while
  *  it is still pending or failed, the next attempt receives it as `existing`, and the removal paths
- *  (which treat any non-null external id as a live resource) reach it. With `tx` it joins the caller's
- *  transaction (a restore that puts back an id the row had before it was released). */
+ *  (which treat any non-null external id as a live resource) reach it. Recording an id is not a change of
+ *  what the row asks for, so `updated_at` stays (a pass compares it, see getResourceMark). With `tx` it joins
+ *  the caller's transaction (a restore that puts back an id the row had before it was released). */
 export async function recordResourceExternalId(
   orgUnitId: string, subsystem: Subsystem, externalId: string, tx?: PgTransaction
 ): Promise<void> {
   const sql = getRunner(tx, getDb)
   await sql`
-    UPDATE provisioning_resources SET external_id = ${externalId}, updated_at = now()
+    UPDATE provisioning_resources SET external_id = ${externalId}
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
