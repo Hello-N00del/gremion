@@ -2,7 +2,8 @@ import { error, isHttpError, redirect } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
-import { createFolderLookup, encodeAddress, resolveAddress } from '$lib/server/files/unit-folders'
+import { createFolderLookup, decodeSegment, encodeAddress, resolveAddress } from '$lib/server/files/unit-folders'
+import { mountKeyOf } from '$lib/files/mount-label'
 import { lookupCurrentAddress } from '$lib/server/files/stale-address'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { FOLDER_GONE } from '$lib/files/folder-gone'
@@ -33,6 +34,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 async function requireFolderThere(locals: App.Locals, user: SessionUser | undefined, address: string): Promise<void> {
   const roles = user?.roles ?? []
   if (!user || (roles.length === 1 && roles[0] === Role.Guest)) return
+  // An address that still carries a customer's key (a mount point of an earlier release, or another customer's) is
+  // never put to Nextcloud from here: the page loads and the browser inside it asks the files API, which answers
+  // not found. The key is the namespace's business, and an address with another customer's must cost no request.
+  if (mountKeyOf(decodeSegment(address.replace(/^\/+/, '').split('/')[0] ?? '')) !== null) return
   const backend = resolveFilesBackendOr503({ webdavBearer: locals.accessToken ?? undefined })
   if (backend instanceof Response) return
   try {

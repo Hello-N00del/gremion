@@ -187,7 +187,9 @@ export function createNextcloudSubsystem(
             await ctx.recordExternalId(encodeRef(folderId, groupId))
           } catch (err) {
             // the id is not kept, so nothing would ever find this folder again: take it away
-            await nc.deleteGroupFolder(folderId).catch(() => undefined)
+            await nc.deleteGroupFolder(folderId).catch(() => {
+              console.error(`[nextcloud] unit ${unit.id}: the group folder ${folderId} made just now could not be taken away again`)
+            })
             throw err
           }
         }

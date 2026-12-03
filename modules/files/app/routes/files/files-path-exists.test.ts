@@ -96,6 +96,12 @@ describe('the folder page asks whether the path is there', () => {
     expect(JSON.stringify(logged[0])).not.toContain(UID)
   })
 
+  it("an address that carries a customer's key is not put to Nextcloud from the page: it loads, and the files API answers it", async () => {
+    expect(await run(`${MOUNT}/Protokolle`)).toMatchObject({ user: { id: UID } })
+    expect(await run(encodeURIComponent(MOUNT))).toMatchObject({ user: { id: UID } })
+    expect(h.propfind).not.toHaveBeenCalled()
+  })
+
   it('a guest has no Nextcloud account: nothing is asked, the page loads as before', async () => {
     expect(await run('Ordner', { id: UID, roles: ['guest'] })).toMatchObject({ user: { id: UID } })
     expect(h.propfind).not.toHaveBeenCalled()

@@ -322,6 +322,20 @@ describe('nextcloud subsystem', () => {
       expect(nc.grants).toHaveLength(0)
     })
 
+    it('when even taking that folder away fails, the failure is logged once with the unit and folder ids, and the original error is still the one thrown', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const nc = fakeNc()
+      nc.deleteGroupFolder = (async () => { throw new Error('delete refused') }) as never
+      const ctx = { parentKeycloakGroupId: null, recordExternalId: async () => { throw new Error('ledger unavailable') } }
+      await expect(subsystem(nc).ensureResource(unit, ctx, null)).rejects.toThrow('ledger unavailable')
+      expect(log).toHaveBeenCalledTimes(1)
+      const line = JSON.stringify(log.mock.calls[0])
+      expect(line).toContain('abc')
+      expect(line).toContain('77')
+      expect(line).not.toContain('Vorstand')
+      log.mockRestore()
+    })
+
     it('a first attempt that succeeds records the folder once and grants it (unchanged result)', async () => {
       const nc = fakeNc()
       const { row, ctx } = ledgerRow()

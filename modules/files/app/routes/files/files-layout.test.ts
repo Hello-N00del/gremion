@@ -65,4 +65,15 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
     h.fails = true
     expect(await run(`/files/${UNIT}`)).toEqual({ crumbOverrides: {}, unitNames: {} })
   })
+
+  it('a unit name that cannot be looked up is logged once, with the unit id and neither a name nor the error text', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    h.fails = true
+    await run(`/files/${UNIT}/Protokolle`)
+    expect(log).toHaveBeenCalledTimes(1)
+    const line = JSON.stringify(log.mock.calls[0])
+    expect(line).toContain(UNIT)
+    expect(line).not.toContain('database down')
+    log.mockRestore()
+  })
 })
