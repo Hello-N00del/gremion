@@ -40,6 +40,24 @@ describe('searchProtocols', () => {
     expect(String(text)).not.toContain('50')
   })
 
+  it('looks at the title and the date first and reads the body only for a row they did not settle', async () => {
+    h.calls.length = 0
+    await searchProtocols('plenum', 200)
+    const text = String(h.calls[0]![0]).replace(/\s+/g, ' ')
+    const title = text.indexOf('p.title ILIKE')
+    const dayDe = text.indexOf("to_char(p.meeting_date, 'DD.MM.YYYY')")
+    const dayIso = text.indexOf("to_char(p.meeting_date, 'YYYY-MM-DD') ILIKE")
+    const body = text.indexOf('regexp_replace(')
+    expect(title).toBeGreaterThan(-1)
+    expect(Math.max(title, dayDe, dayIso)).toBeLessThan(body)
+    // A CASE decides in the order written; OR does not promise an order of evaluation.
+    const caseAt = text.indexOf('CASE WHEN')
+    expect(caseAt).toBeGreaterThan(-1)
+    expect(caseAt).toBeLessThan(title)
+    expect(text.slice(caseAt, body)).toMatch(/ELSE\s*$/)
+    expect(text.slice(caseAt, body)).not.toMatch(/ OR /)
+  })
+
   it('every ILIKE carries the ESCAPE clause the pattern relies on', () => {
     const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'protocols-db.ts'), 'utf8')
     const body = src.slice(src.indexOf('export async function searchProtocols'))
