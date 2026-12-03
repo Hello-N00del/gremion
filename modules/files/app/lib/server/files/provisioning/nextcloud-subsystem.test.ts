@@ -45,7 +45,8 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
         ...f, groups: [...f.groups], ...(f.groupPermissions ? { groupPermissions: { ...f.groupPermissions } } : {})
       }))
     },
-    async createGroupFolder(mp: string) {
+    async createGroupFolder(requested: string) {
+      const mp = requested.trim() // groupfolders trims the mount point it is given
       // the folder list spans the whole Nextcloud: a mount point is unique on it, whoever owns the folder
       if (this._existingFolders.some((f) => f.mountPoint === mp)) {
         throw new Error('Nextcloud POST /index.php/apps/groupfolders/folders → 400: Mount point already exists')
@@ -76,7 +77,8 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
     renames: [] as Array<[number, string]>,
     /** number of upcoming renames Nextcloud refuses */
     failRenames: 0,
-    async renameGroupFolder(folderId: number, mp: string) {
+    async renameGroupFolder(folderId: number, requested: string) {
+      const mp = requested.trim()
       if (this.failRenames > 0) { this.failRenames--; throw new Error('groupfolders: rename refused') }
       if (this._existingFolders.some((f) => f.mountPoint === mp && f.id !== folderId)) {
         throw new Error('Nextcloud POST /index.php/apps/groupfolders/folders/mountpoint → 400: Mount point already exists')
@@ -530,10 +532,41 @@ describe('a renamed unit (the folder is bound by id; the mount point follows the
     expect(r.externalId).toBe('77:ou-k1-abc') // made its own
   })
 
-  it('renames a folder made by the first namespace release (" (<key>)") to today\'s form, found by id', async () => {
+  it('leaves a folder made by the first namespace release (" (<key>)") alone while its unit keeps its name: a provisioning pass is no data move', async () => {
     const nc = fakeNc([{ id: 77, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
     await subsystem(nc).ensureResource(unit, ctx, '77:ou-k1-abc')
-    expect(nc.renames).toEqual([[77, MP]])
+    expect(nc.renames).toHaveLength(0)
+    // a half-made one and one found by its group are left the same way
+    const half = fakeNc([{ id: 77, mountPoint: 'Vorstand (k1)', groups: [] }])
+    await subsystem(half).ensureResource(unit, ctx, '77:ou-k1-abc')
+    expect(half.renames).toHaveLength(0)
+    expect(half.grants).toEqual([[77, 'ou-k1-abc']])
+    const lost = fakeNc([{ id: 77, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(lost).ensureResource(unit, ctx, null)
+    expect(lost.renames).toHaveLength(0)
+    expect(lost.folders).toHaveLength(0)
+  })
+
+  it('renames a folder made by the first namespace release to the current form once its unit is renamed, found by id', async () => {
+    const nc = fakeNc([{ id: 77, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    expect(nc.renames).toEqual([[77, renamedMp]])
+  })
+
+  it('a unit name with leading or trailing blanks: the mount point is the trimmed form Nextcloud stores, so a finished folder is never renamed or failed over it', async () => {
+    const spaced = { ...unit, name: ' Vorstand ' }
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    const r = await subsystem(nc).ensureResource(spaced, ctx, '77:ou-k1-abc')
+    expect(r.externalId).toBe('77:ou-k1-abc')
+    expect(nc.renames).toHaveLength(0)
+    // a first-release folder of that unit is not moved either
+    const old = fakeNc([{ id: 78, mountPoint: 'Vorstand (k1)', groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(old).ensureResource(spaced, ctx, '78:ou-k1-abc')
+    expect(old.renames).toHaveLength(0)
+    // a rename to such a name goes through and reads back
+    const ren = fakeNc([{ id: 79, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    await subsystem(ren).ensureResource({ ...unit, name: '  Präsidium' }, ctx, '79:ou-k1-abc')
+    expect(ren.renames).toEqual([[79, renamedMp]])
   })
 
   it('leaves a folder from before the namespace (plain mount point) alone while the unit keeps its name: the operator script moves it', async () => {

@@ -118,7 +118,7 @@ describe('NextcloudClient groupfolders methods', () => {
     await c.renameGroupFolder(42, 'Präsidium (k1-0a1b2c3d)')
     expect(calls).toHaveLength(1)
     expect(calls[0].method).toBe('POST')
-    expect(calls[0].url).toContain('/index.php/apps/groupfolders/folders/42/mountpoint')
+    expect(calls[0].url).toBe('http://nc/index.php/apps/groupfolders/folders/42/mountpoint')
     expect(calls[0].url).not.toContain('/ocs/v2.php/apps/groupfolders/')
     expect(calls[0].body).toBe(`mountpoint=${encodeURIComponent('Präsidium (k1-0a1b2c3d)')}`)
   })

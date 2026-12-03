@@ -13,9 +13,9 @@
 // The fragment (first 8 hex digits of sha256 of the unit id) keeps two units of ONE customer apart: unit
 // names may repeat, and a unit may take a name another unit had before it was renamed. It is a hash, not a
 // prefix of the id, for the reason the key is one. The first namespace release made "<unit name> (<key>)";
-// such a mount point is still recognised, shown the same and renamed to today's form by the next provisioning
-// pass that reaches its unit's folder (a rename of the unit, a retried member sync, any resync), whether or not
-// the name changed.
+// such a mount point is still recognised and shown the same. The app renames it to today's form only when its
+// unit is renamed; moving the folders that were made before is the operator script's job (below), never a side
+// effect of a member sync or a resync.
 //
 // The name SHOWN to members is the plain unit name: the mount point is only where the folder lives. A
 // folder is always found by the folder id the provisioning ledger stores ("<folderId>:<groupId>"), never
@@ -63,7 +63,8 @@ export function mountSuffix(key: string, unitId: string): string {
 
 /** The group folder mount point of a unit made today: the plain name plus the customer's key and the unit's fragment. */
 export function unitMountPoint(key: string, unitName: string, unitId: string): string {
-  return `${unitName}${mountSuffix(key, unitId)}`
+  // Nextcloud stores a mount point trimmed; the value asked for must be the value it keeps, or a read back never agrees
+  return `${unitName}${mountSuffix(key, unitId)}`.trim()
 }
 
 /** The Nextcloud group of a unit made today: `ou-<key>-<unit id>` (50 characters for a uuid; Nextcloud allows 64). */

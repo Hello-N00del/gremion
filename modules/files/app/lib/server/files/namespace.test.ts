@@ -33,6 +33,8 @@ describe('files namespace', () => {
 
   it('builds the mount point as "<unit name> (<key>-<fragment>)": the key separates customers, the fragment separates units', () => {
     expect(unitMountPoint('1efb7da1c9', 'Vorstand', UNIT_1)).toBe('Vorstand (1efb7da1c9-b0c19944)')
+    // the value Nextcloud keeps: it trims the mount point it is given
+    expect(unitMountPoint('1efb7da1c9', '  Vorstand', UNIT_1)).toBe('Vorstand (1efb7da1c9-b0c19944)')
     expect(mountSuffix('1efb7da1c9', UNIT_1)).toBe(' (1efb7da1c9-b0c19944)')
   })
 

@@ -68,7 +68,13 @@ function ownKey(): string {
  */
 export async function listUnitFolders(units: ReadonlyArray<{ readonly id: string; readonly name: string }>): Promise<UnitFolder[]> {
   if (units.length === 0) return []
-  const mountOf = new Map((await createNextcloudClient().listGroupFolders()).map((f) => [f.id, f.mountPoint]))
+  const key = ownKey()
+  // a folder that carries the key of ANOTHER customer is not this customer's, whatever a ledger row says
+  const mountOf = new Map(
+    (await createNextcloudClient().listGroupFolders())
+      .filter((f) => key === '' || (mountKeyOf(f.mountPoint) ?? key) === key)
+      .map((f) => [f.id, f.mountPoint]),
+  )
   const out: UnitFolder[] = []
   for (const u of units) {
     const folderId = folderIdOf((await getResource(u.id, 'nextcloud'))?.external_id)
@@ -149,7 +155,10 @@ export function plainTopLevelNames<T extends ListingEntry>(entries: readonly T[]
  * before a rename, a plain name from before the namespace) as the current address, or null when the first
  * segment does not carry this customer's key or is not recognised as one of its folders. Matches the current
  * mount point of a unit's folder, then the unit fragment of the mount point, then a unit of that plain name when
- * exactly one has it.
+ * exactly one has it. That last step is a guess by design: the first release's bookmarks carry no unit fragment,
+ * and once a unit is renamed nothing records the name its folder had, so a bookmark of a renamed unit can lead
+ * to a unit that took the old name later. The address it leads to is only an address: Nextcloud lets a member
+ * into the folders of their own units and answers anything else as not found.
  */
 export async function currentAddress(urlPath: string): Promise<string | null> {
   const rel = urlPath.replace(/^\/+/, '')
@@ -184,7 +193,9 @@ export async function isUnitFolderRoot(urlPath: string): Promise<boolean> {
   if (segments.length !== 1) return false
   const first = segments[0]
   if (isUnitSegment(first)) return (await findUnitFolder(first.toLowerCase())) !== null
-  return (await listAllUnitFolders()).some((f) => f.mountPoint === first)
+  // Nextcloud normalizes the paths it is given (NFC), so a decomposed spelling names the same folder
+  const spelled = first.normalize('NFC')
+  return (await listAllUnitFolders()).some((f) => f.mountPoint.normalize('NFC') === spelled)
 }
 
 /** An address path as it goes into a URL: every segment percent-encoded once, the separators kept. */

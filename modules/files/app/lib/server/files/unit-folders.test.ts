@@ -206,6 +206,31 @@ describe('unit folders', () => {
       expect(await isUnitFolderRoot('Persönlich')).toBe(false)
       expect(await isUnitFolderRoot('')).toBe(false)
     })
+
+    it('reads a decomposed spelling of the mount point as the folder it names: Nextcloud normalizes paths', async () => {
+      const mount = unitMountPoint(KEY, 'Präsidium', U1)
+      setup([[U1, 'Präsidium']], [[12, mount, U1]])
+      expect(mount.normalize('NFD')).not.toBe(mount.normalize('NFC'))
+      expect(await isUnitFolderRoot(mount.normalize('NFD'))).toBe(true)
+      expect(await isUnitFolderRoot(encodeURIComponent(mount.normalize('NFD')))).toBe(true)
+      expect(await isUnitFolderRoot(`${mount.normalize('NFD')}/x`)).toBe(false)
+    })
+  })
+
+  describe('a ledger row that names a folder of another customer', () => {
+    const foreign = 'Vorstand (f6ddcbee9b-0a1b2c3d)'
+
+    it('is no folder of the unit: it is left out of the list, so no address resolves to it', async () => {
+      setup([[U1, 'Vorstand']], [[12, foreign, U1]])
+      expect(await inTenant(() => listUnitFolders(h.units))).toEqual([])
+      expect(await inTenant(() => findUnitFolder(U1))).toBeNull()
+      expect(await inTenant(() => resolveUrlPath(`${U1}/x`))).toEqual({ path: `${U1}/x`, unit: null })
+    })
+
+    it('does not hide a folder without a key (from before the namespace) or one with the key of this customer', async () => {
+      setup([[U1, 'Vorstand'], [U2, 'Finanzen']], [[12, 'Vorstand', U1], [13, unitMountPoint(KEY, 'Finanzen', U2), U2]])
+      expect((await inTenant(() => listUnitFolders(h.units))).map((f) => f.unitId)).toEqual([U1, U2])
+    })
   })
 
   it('isUnitSegment accepts a uuid and nothing else', () => {

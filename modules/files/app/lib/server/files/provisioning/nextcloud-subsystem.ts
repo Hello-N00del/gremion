@@ -31,7 +31,7 @@ function decodeRef(externalId: string): { folderId: number; groupId: string } {
  * id "<folderId>:<groupId>" is what every later call goes by.
  *
  * A folder is bound to its unit by that id, not by name: when the unit is renamed the kernel marks the
- * ledger row due again (updateOrgUnit), this adapter finds the folder by its recorded id and gives it the
+ * ledger row due again (updateOrgUnitProvisioned), this adapter finds the folder by its recorded id and gives it the
  * mount point of the new name; a refused rename fails the pass and the ledger retries it.
  *
  * Each member is pre-provisioned as a user_oidc account before being added to
@@ -70,15 +70,17 @@ export function createNextcloudSubsystem(
 
   /**
    * Give the folder the mount point of its unit's current name, once the unit has been renamed. The folder is
-   * identified by its id and keeps its groups, files and shares; only its mount point changes. What is left
-   * alone: a folder that already has the computed mount point, and a folder made before the namespace that
-   * still shows the unit's own name (the operator script gremion-files-namespace moves those, together with
-   * their group). The post-condition is read back: a rename Nextcloud accepted but did not carry out is an error.
+   * identified by its id and keeps its groups, files and shares; only its mount point changes. A folder whose
+   * mount point still shows the unit's own name (with this customer's key and fragment, with the key of the first
+   * namespace release, or plain from before the namespace) is left alone: the unit was not renamed, and moving
+   * those into today's form is the operator script gremion-files-namespace (dry run first, with a backup), never
+   * a side effect of a provisioning pass such as a member sync. The post-condition is read back: a rename
+   * Nextcloud accepted but did not carry out is an error.
    */
   async function followUnitName(folder: GroupFolderListing, unit: OrgUnit, key: string, mountPoint: string): Promise<void> {
     if (folder.mountPoint === mountPoint) return
-    const inNamespace = stripMountSuffix(folder.mountPoint, key) !== folder.mountPoint
-    if (!inNamespace && folder.mountPoint === unit.name) return
+    // Nextcloud trims the mount points it stores, so the names are compared trimmed
+    if (stripMountSuffix(folder.mountPoint, key).trim() === unit.name.trim()) return
     await nc.renameGroupFolder(folder.id, mountPoint)
     const after = (await nc.listGroupFolders()).find((f) => f.id === folder.id)
     if (after?.mountPoint !== mountPoint) {
