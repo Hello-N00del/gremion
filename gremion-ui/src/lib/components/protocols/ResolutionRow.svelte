@@ -62,6 +62,8 @@
   let misfit = $state<string | null>(null)
   // True while onSave is pending: the save cannot be repeated or cancelled.
   let saving = $state(false)
+  // "✕" only asks; the decision is deleted after the second step.
+  let confirmingDelete = $state(false)
 
   const countIsBlank = (v: unknown) => v === null || v === undefined || v === ''
 
@@ -272,10 +274,29 @@
       {/if}
     </div>
     {#if isAdmin}
-      <div class="flex gap-1 ml-2 shrink-0">
-        <Button size="sm" variant="ghost" onclick={() => editing = true}>Bearbeiten</Button>
-        <Button size="sm" variant="ghost" onclick={() => resolution.id && onDelete(resolution.id)}>✕</Button>
-      </div>
+      {#if confirmingDelete}
+        <div class="ml-2 shrink-0 space-y-2 text-right">
+          <p class="text-sm text-ink-muted">Der Beschluss wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+          <div class="flex justify-end gap-1">
+            <Button
+              size="sm"
+              variant="destructive"
+              onclick={() => { confirmingDelete = false; if (resolution.id) onDelete(resolution.id) }}
+            >Endgültig löschen</Button>
+            <Button size="sm" variant="outline" onclick={() => (confirmingDelete = false)}>Nicht löschen</Button>
+          </div>
+        </div>
+      {:else}
+        <div class="flex gap-1 ml-2 shrink-0">
+          <Button size="sm" variant="ghost" onclick={() => editing = true}>Bearbeiten</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Beschluss löschen: ${resolution.text}`}
+            onclick={() => (confirmingDelete = true)}
+          >✕</Button>
+        </div>
+      {/if}
     {/if}
   </div>
 {/if}
