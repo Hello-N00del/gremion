@@ -45,7 +45,10 @@ const db = vi.hoisted(() => ({
   units: [] as Array<{ id: string; name: string; wants_nextcloud_folder: boolean }>,
   ledger: new Map<string, string>(),
 }))
-vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnits: async () => db.units }))
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  listOrgUnits: async () => db.units,
+  getOrgUnit: async (id: string) => db.units.find((u) => u.id === id) ?? null,
+}))
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
 }))
@@ -55,11 +58,12 @@ import { POST as uploadChunk } from '../../../routes/api/files/upload-chunk/+ser
 import { GET as editToken } from '../../../routes/api/files/edit-token/[...path]/+server'
 import { load as editPage } from '../../../routes/files/edit/[...path]/+page.server'
 import { load as filesPage } from '../../../routes/files/+page.server'
+import { load as filesPathPage } from '../../../routes/files/[...path]/+page.server'
 import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 import { getFilesBackend } from './backend'
 import { createNextcloudClient } from './nextcloud-client'
 import { createNextcloudSubsystem } from './provisioning/nextcloud-subsystem'
-import { tenantKey } from './namespace'
+import { tenantKey, unitFragment, unitMountPoint } from './namespace'
 import type { OrgUnit } from '$lib/server/governance/org-units-db'
 
 // ---- the two customers' users ------------------------------------------------
@@ -166,10 +170,19 @@ class FakeNextcloud {
           const id = [...this.fileIds].find(([, p]) => p === key)?.[0] ?? 1
           return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:propstat><d:prop><oc:fileid>${id}</oc:fileid></d:prop></d:propstat></d:response></d:multistatus>`, { status: 207 })
         }
-        const children = [...this.files.keys()].filter((k) => k.startsWith(`${key}/`) && !k.slice(key.length + 1).includes('/') && !k.endsWith('/'))
+        // the entries directly below `key`: files, and the folders that hold something (or were made with MKCOL)
+        const kids = new Map<string, boolean>()
+        for (const k of this.files.keys()) {
+          if (!k.startsWith(`${key}/`)) continue
+          const rest = k.slice(key.length + 1)
+          if (rest === '') continue
+          const slash = rest.indexOf('/')
+          if (slash === -1) kids.set(`${key}/${rest}`, false)
+          else kids.set(`${key}/${rest.slice(0, slash)}`, true)
+        }
         const row = (href: string, coll: boolean) =>
-          `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
-        const rows = isDir ? [row(`${key}/`, true), ...children.map((k) => row(k, false))] : [row(key, false)]
+          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
+        const rows = isDir ? [row(`${key}/`, true), ...[...kids].map(([k, coll]) => row(coll ? `${k}/` : k, coll))] : [row(key, false)]
         return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows.join('')}</d:multistatus>`, { status: 207 })
       }
       if (m === 'GET') {
@@ -276,7 +289,7 @@ const R = {
   chunk: 'POST /api/files/upload-chunk',
   edit: 'GET /api/files/edit-token/[...path]',
   editPage: 'LOAD /files/edit/[...path]',
-  filesPage: 'LOAD /files',
+  filesPathPage: 'LOAD /files/[...path]',
 } as const
 
 // ---- request builders ---------------------------------------------------------
@@ -746,6 +759,17 @@ class FakeGroupFolders {
       this.folders.set(id, f)
       return ok({ id, mount_point: f.mount_point })
     }
+    const rename = /^\/index\.php\/apps\/groupfolders\/folders\/(\d+)\/mountpoint$/.exec(path)
+    if (method === 'POST' && rename) {
+      const f = this.folders.get(Number(rename[1]))
+      if (!f) return new Response('not found', { status: 404 })
+      const mount = body.get('mountpoint') ?? ''
+      if ([...this.folders.values()].some((o) => o.id !== f.id && o.mount_point === mount)) {
+        return new Response('{"ocs":{"meta":{"status":"failure","statuscode":400,"message":"Mount point already exists"}}}', { status: 400 })
+      }
+      f.mount_point = mount
+      return ok({ success: true })
+    }
     const addGroup = /^\/index\.php\/apps\/groupfolders\/folders\/(\d+)\/groups$/.exec(path)
     if (method === 'POST' && addGroup) {
       const f = this.folders.get(Number(addGroup[1]))
@@ -765,8 +789,10 @@ class FakeGroupFolders {
 }
 
 /** The namespace keys of the two customers on the shared Nextcloud (namespace.ts: one per tenant id). */
-const KEY_A = 'ka00000001'
-const KEY_B = 'kb00000002'
+const KEY_A = tenantKey('tenant-a')
+const KEY_B = tenantKey('tenant-b')
+/** The mount point a folder of this customer's unit has today. */
+const mount = (key: string, name: string, unitId: string) => unitMountPoint(key, name, unitId)
 
 /** The adapter of ONE customer: `key` is that customer's namespace key. */
 function subsystemOn(fake: FakeGroupFolders, key = KEY_A) {
@@ -789,7 +815,7 @@ for (const shape of ['array', 'object'] as const) {
       expect(fake.folderOf(`ou-${KEY_B}-${UNIT_B}`)).not.toContain(folderIdOf(a.externalId))
       expect(fake.folders.size).toBe(2)
       // the same name in two customers is two mount points, each with its own customer's key
-      expect([...fake.folders.values()].map((f) => f.mount_point).sort()).toEqual([`Vorstand (${KEY_A})`, `Vorstand (${KEY_B})`])
+      expect([...fake.folders.values()].map((f) => f.mount_point).sort()).toEqual([mount(KEY_A, 'Vorstand', UNIT_A), mount(KEY_B, 'Vorstand', UNIT_B)].sort())
     })
 
     it('the order does not matter: B first, then A', async () => {
@@ -811,8 +837,8 @@ for (const shape of ['array', 'object'] as const) {
 
     it("a retry after a lost external id adopts the unit's OWN folder (carrying its own group) and mints no duplicate", async () => {
       const fake = new FakeGroupFolders(shape)
-      const other = fake.seed(`Vorstand (${KEY_B})`, [`ou-${KEY_B}-${UNIT_B}`])
-      const own = fake.seed(`Vorstand (${KEY_A})`, [`ou-${KEY_A}-${UNIT_A}`])
+      const other = fake.seed(mount(KEY_B, 'Vorstand', UNIT_B), [`ou-${KEY_B}-${UNIT_B}`])
+      const own = fake.seed(mount(KEY_A, 'Vorstand', UNIT_A), [`ou-${KEY_A}-${UNIT_A}`])
       const a = await subsystemOn(fake).ensureResource(orgUnit(UNIT_A, 'Vorstand'), ctx, null)
 
       expect(folderIdOf(a.externalId)).toBe(own)
@@ -839,7 +865,7 @@ for (const shape of ['array', 'object'] as const) {
 
     it('a folder of the same name with no group at all is not adopted either', async () => {
       const fake = new FakeGroupFolders(shape)
-      const stray = fake.seed(`Vorstand (${KEY_A})`, [])
+      const stray = fake.seed(mount(KEY_A, 'Vorstand', UNIT_A), [])
       // the stray holds this customer's mount point, so the new folder cannot take it: it fails loudly, nothing is granted on the stray
       await expect(subsystemOn(fake).ensureResource(orgUnit(UNIT_A, 'Vorstand'), ctx, null)).rejects.toThrow('Mount point already exists')
       expect(fake.groupsOf(stray)).toEqual([])
@@ -847,48 +873,179 @@ for (const shape of ['array', 'object'] as const) {
   })
 }
 
-// The Files page opens a unit's folder by the folder id its ledger stores. The Nextcloud list it reads spans
-// every customer, so a unit's NAME must never lead it to a folder that belongs to another customer.
-describe('LOAD /files: the folder a workspace opens is the unit\'s own, found by id and never by name', () => {
+// A unit's folder is addressed by the unit's id: the Files page asks Nextcloud for nothing, and the files API finds the
+// folder by the id the ledger stores. The Nextcloud folder list spans every customer, so a unit's NAME or a mount
+// point must never lead to a folder that belongs to another customer.
+describe("LOAD /files: a unit's folder is addressed by the unit id, never by a name", () => {
   const tenant = (id: string) => ({ id, slug: id }) as unknown as TenantContext
   const load = (as: string) => runWithTenant(tenant(as), () => (filesPage as unknown as (e: unknown) => Promise<{ workspaces: Array<{ id: string; label: string; rootPath: string }> }>)({
     locals: { auth: async () => ({ user: A }) },
     url: new URL('http://localhost/files'),
   }))
-  const KEY_OF_A = tenantKey('tenant-a')
 
   beforeEach(() => {
     db.units = [{ id: UNIT_A, name: 'Vorstand', wants_nextcloud_folder: true }]
     db.ledger.clear()
   })
 
-  it('a unit whose ledger names its folder opens that folder: A reads its own mount point, B keeps its plain-named one', async () => {
-    controlled.add(R.filesPage)
+  it('the sidebar names the unit and opens its id; Nextcloud is asked for nothing, so no name of another customer can be reached', async () => {
     const fake = new FakeGroupFolders('array')
-    const own = fake.seed(`Vorstand (${KEY_OF_A})`, [`ou-${KEY_OF_A}-${UNIT_A}`])
     fake.seed('Vorstand', [`ou-${UNIT_B}`]) // another customer's folder, from before the namespace, same name
-    db.ledger.set(UNIT_A, `${own}:ou-${KEY_OF_A}-${UNIT_A}`)
     subsystemOn(fake)
     const out = await load('tenant-a')
-    expect(out.workspaces).toEqual([expect.objectContaining({ id: UNIT_A, label: 'Vorstand', rootPath: `Vorstand (${KEY_OF_A})` })])
+    expect(out.workspaces).toEqual([expect.objectContaining({ id: UNIT_A, label: 'Vorstand', rootPath: UNIT_A })])
+    expect(fake.requests).toEqual([])
   })
 
-  it("a read by name of A's unit never resolves B's folder, even when B's is the only folder with that plain name", attack(R.filesPage, async () => {
-    const fake = new FakeGroupFolders('array')
-    fake.seed('Vorstand', [`ou-${UNIT_B}`]) // B's folder; A's unit has no ledger row yet
-    subsystemOn(fake)
-    const out = await load('tenant-a')
-    expect(out.workspaces.map((w) => w.rootPath)).toEqual([`Vorstand (${KEY_OF_A})`]) // A's own (namespaced) name, not B's folder
+  it('a rename changes the label and nothing else: the address stays the unit id', async () => {
+    const before = await load('tenant-a')
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+    const after = await load('tenant-a')
+    expect(after.workspaces[0]).toMatchObject({ label: 'Präsidium', rootPath: before.workspaces[0]!.rootPath })
+  })
+})
+
+// An address from before the folder was named by the unit id leads to the current one. The lookup goes through the
+// customer's own units and their ledger rows only, so another customer's folder is never the target.
+describe("LOAD /files/[...path]: an old address leads to the unit's id, and only to this customer's own unit", () => {
+  const tenant = (id: string) => ({ id, slug: id }) as unknown as TenantContext
+  const loadPath = (path: string) => runWithTenant(tenant('tenant-a'), () => (filesPathPage as unknown as (e: unknown) => Promise<unknown>)({
+    locals: { auth: async () => ({ user: A }) },
+    params: { path },
+    url: new URL(`http://localhost/files/${path}`),
   }))
 
-  it("a unit whose recorded folder is gone is not sent to another customer's folder of the same name", attack(R.filesPage, async () => {
-    const fake = new FakeGroupFolders('object')
-    fake.seed('Vorstand', [`ou-${UNIT_B}`])
-    db.ledger.set(UNIT_A, '99:ou-gone')
+  beforeEach(() => {
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+    db.ledger.clear()
+  })
+
+  it('the mount point from before a rename (the unit has another name now) leads to the unit id', async () => {
+    controlled.add(R.filesPathPage)
+    const fake = new FakeGroupFolders('array')
+    const old = mount(KEY_A, 'Vorstand', UNIT_A)
+    const own = fake.seed(old, [`ou-${KEY_A}-${UNIT_A}`])
+    db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
     subsystemOn(fake)
-    const out = await load('tenant-a')
-    expect(out.workspaces.map((w) => w.rootPath)).toEqual([`Vorstand (${KEY_OF_A})`])
+    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+  })
+
+  it("an address that carries ANOTHER customer's key is not looked up and not redirected", attack(R.filesPathPage, async () => {
+    const fake = new FakeGroupFolders('array')
+    fake.seed(mount(KEY_B, 'Vorstand', UNIT_B), [`ou-${KEY_B}-${UNIT_B}`])
+    subsystemOn(fake)
+    await expect(loadPath(mount(KEY_B, 'Vorstand', UNIT_B))).resolves.toBeTruthy()
+    expect(fake.requests).toEqual([])
   }))
+
+  it("this customer's key with the fragment of ANOTHER customer's unit finds nothing: no redirect to a folder that is not A's", attack(R.filesPathPage, async () => {
+    const fake = new FakeGroupFolders('array')
+    fake.seed(mount(KEY_B, 'Vorstand', UNIT_B), [`ou-${KEY_B}-${UNIT_B}`]) // B's folder, in B's ledger only
+    const own = fake.seed(mount(KEY_A, 'Präsidium', UNIT_A), [`ou-${KEY_A}-${UNIT_A}`])
+    db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
+    subsystemOn(fake)
+    const forged = `Vorstand (${KEY_A}-${unitFragment(UNIT_B)})`
+    await expect(loadPath(forged)).resolves.toBeTruthy()
+  }))
+})
+
+// A unit's folder through the files API: the listing names it by the unit and addresses it by the unit id, the
+// address survives a rename, and the top level of the folder cannot be renamed or moved from here.
+describe("a unit's folder through the files API: shown by the unit's name, addressed by its id", () => {
+  const folderRoutes = (fake: FakeGroupFolders) =>
+    vi.stubGlobal('fetch', vi.fn((input: string | URL, init?: RequestInit) =>
+      new URL(String(input)).pathname.startsWith('/index.php/apps/groupfolders') || new URL(String(input)).pathname.startsWith('/ocs/v1.php')
+        ? fake.handle(String(input), init)
+        : nc.handle(String(input), init)))
+  const tenant = (id: string) => ({ id, slug: id }) as unknown as TenantContext
+  const asA = <T>(fn: () => Promise<T>) => runWithTenant(tenant('tenant-a'), fn)
+
+  /** One folder of unit A, with a file in it; the ledger names it. Returns its folder id. */
+  function seedUnitFolder(fake: FakeGroupFolders, name: string): number {
+    const mountPoint = mount(KEY_A, name, UNIT_A)
+    const id = fake.seed(mountPoint, [`ou-${KEY_A}-${UNIT_A}`])
+    db.units = [{ id: UNIT_A, name, wants_nextcloud_folder: true }]
+    db.ledger.set(UNIT_A, `${id}:ou-${KEY_A}-${UNIT_A}`)
+    nc.seed(A_ID, `${mountPoint}/Plan.txt`, 'canary-plan')
+    return id
+  }
+
+  beforeEach(() => {
+    db.units = []
+    db.ledger.clear()
+  })
+
+  it('the root listing names the folder by the unit and addresses it by the unit id: no key, no fragment', async () => {
+    controlled.add(R.list)
+    const fake = new FakeGroupFolders('array')
+    const mountPoint = mount(KEY_A, 'Vorstand', UNIT_A)
+    nc.files.set(`${A_ROOT}/${mountPoint}/`, '')
+    seedUnitFolder(fake, 'Vorstand')
+    folderRoutes(fake)
+    const res = (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: '' })))) as Response
+    const body = (await res.json()) as { files: Array<{ name: string; path: string; is_dir: boolean }> }
+    const row = body.files.find((f) => f.path === UNIT_A)
+    expect(row).toMatchObject({ name: 'Vorstand', is_dir: true })
+    expect(JSON.stringify(body)).not.toContain(KEY_A)
+    expect(JSON.stringify(body)).not.toContain(unitFragment(UNIT_A))
+  })
+
+  it('a rename of the unit shows at once in the root listing and in the folder; the folder id, its files and its address are the same', async () => {
+    const fake = new FakeGroupFolders('array')
+    const folderId = seedUnitFolder(fake, 'Vorstand')
+    nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`, '')
+    folderRoutes(fake)
+    // the provisioning pass of the rename: the adapter renames the folder it finds by the recorded id
+    const sub = createNextcloudSubsystem({ nc: createNextcloudClient(), kc: { getUser: async () => { throw new Error('no member') } } }, 1, { key: KEY_A })
+    const renamed = orgUnit(UNIT_A, 'Präsidium')
+    const out = await asA(() => sub.ensureResource(renamed, ctx, `${folderId}:ou-${KEY_A}-${UNIT_A}`))
+    expect(out.externalId).toBe(`${folderId}:ou-${KEY_A}-${UNIT_A}`)
+    expect(fake.folders.size).toBe(1)
+    expect(fake.folders.get(folderId)?.mount_point).toBe(mount(KEY_A, 'Präsidium', UNIT_A))
+    // the same files, under the new mount point (Nextcloud moves the folder with its content)
+    for (const k of [...nc.files.keys()]) if (k.startsWith(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`)) nc.files.delete(k)
+    nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/`, '')
+    nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/Plan.txt`, 'canary-plan')
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+
+    const root = (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: '' })))) .json()) as { files: Array<{ name: string; path: string }> }
+    expect(root.files.find((f) => f.path === UNIT_A)?.name).toBe('Präsidium')
+    const inside = (await (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: UNIT_A })))).json()) as { files: Array<{ name: string; path: string }> }
+    expect(inside.files).toEqual([expect.objectContaining({ name: 'Plan.txt', path: `${UNIT_A}/Plan.txt` })])
+  })
+
+  it('a unit id that is not this customer\'s resolves to nothing: the request stays under the caller and nothing of B is read', attack(R.list, async () => {
+    const fake = new FakeGroupFolders('array')
+    seedUnitFolder(fake, 'Vorstand')
+    folderRoutes(fake)
+    const m = nc.mark()
+    await expect(asA(() => call(listOrDownload, event(A, 'tok-A', { path: `${UNIT_B}/Docs` })))).rejects.toMatchObject({ status: 404 })
+    expectConfinedToA(nc.since(m))
+  }))
+
+  for (const action of ['rename', 'move'] as const) {
+    it(`the top level of a unit folder cannot be ${action}d through the files API (by address or by mount point); nothing is sent to Nextcloud`, attack(R.patch, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const patch = (path: string) => asA(() => call(PATCH, event(A, 'tok-A', { path, method: 'PATCH', body: JSON.stringify({ action, destination: 'Anderes' }) })))
+      await expect(patch(UNIT_A)).rejects.toMatchObject({ status: 403, body: { message: expect.stringContaining('Gremiums') } })
+      await expect(patch(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))).rejects.toMatchObject({ status: 403 })
+      expect(nc.since(m).filter((r) => r.method === 'MOVE')).toEqual([])
+    }))
+  }
+
+  it('a file BELOW a unit folder can still be renamed through the files API', async () => {
+    controlled.add(R.patch)
+    const fake = new FakeGroupFolders('array')
+    const mountPoint = mount(KEY_A, 'Vorstand', UNIT_A)
+    seedUnitFolder(fake, 'Vorstand')
+    folderRoutes(fake)
+    await asA(() => call(PATCH, event(A, 'tok-A', { path: `${UNIT_A}/Plan.txt`, method: 'PATCH', body: JSON.stringify({ action: 'rename', destination: `${UNIT_A}/Plan-2.txt` }) })))
+    expect(nc.read(A_ID, `${mountPoint}/Plan-2.txt`)).toBe('canary-plan')
+    expect(nc.read(A_ID, `${mountPoint}/Plan.txt`)).toBeUndefined()
+  })
 })
 
 describe("getCollaboraEditorUrl: the editor URL names the request's own host", () => {
