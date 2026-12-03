@@ -23,6 +23,11 @@ import {
 } from '../src/scheduler.ts'
 import type { TenantRef } from '../src/tenant-store.ts'
 
+/** The text of a logged argument: console.info() takes any value. */
+function logText(arg: unknown): string {
+  return typeof arg === 'string' ? arg : ''
+}
+
 const T1: TenantRef = { id: '11111111-1111-1111-1111-111111111111', slug: 'alpha' }
 const T2: TenantRef = { id: '22222222-2222-2222-2222-222222222222', slug: 'beta' }
 
@@ -103,7 +108,7 @@ describe('a customer whose calendar module is switched off', () => {
     expect(calls2).toEqual(['alpha', 'beta'])
     expect(calls.drain).toEqual([])
     expect(error).not.toHaveBeenCalled()
-    expect(info.mock.calls.map((c) => String(c[0])).join(' ')).toContain('alpha')
+    expect(info.mock.calls.map((c) => logText(c[0])).join(' ')).toContain('alpha')
     info.mockRestore()
     error.mockRestore()
   })

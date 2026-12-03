@@ -1965,7 +1965,7 @@
       "path": "modules/calendar/src/tenant-store.ts",
       "reason": "kernel-ahead of f2: fix(security) bind storeFor to the catalogued tenant identity; a changed slug is refused, not followed (audit #534); StuRaOS#534 hardening: typed InvalidTenantIdError and InvalidTenantSlugError, the reserved slug and the maintenance database refused, evictTenantPools for teardown; fu7 calendar lifecycle database: opens t_<hex32>__calendar as the module app role through @gremion/tenant-store behind the schema gate and never creates or migrates a customer database; the control database keeps only the id-to-slug binding and the tenant list; typed not-provisioned and unavailable refusals; pool registry and leaf runner removed",
       "owner": "TASK-205",
-      "blob": "b57319fc7c6900cf2ec3b033fef1268f3c359b11"
+      "blob": "75a7c2434359fb8b6bfcdba35851d09c6a465198"
     },
     {
       "path": "modules/calendar/test/identity-mismatch-http.test.ts",
@@ -2490,22 +2490,16 @@
       "blob": "32222e2cb9e37e87a6603f54126d612bcf39913e"
     },
     {
-      "path": "modules/calendar/test/migrate-only.integration.test.ts",
-      "reason": "fu7 calendar lifecycle database: removed with the code it tested (the leaf pool registry, runner and migrate-only runner are gone)",
-      "owner": "TASK-152",
-      "blob": null
-    },
-    {
       "path": "modules/calendar/test/migrate-only.test.ts",
       "reason": "fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-152",
-      "blob": "0ebf33b2c16b1a62a4663c90aef4fb0aed7adb50"
+      "blob": "a9fa2398c88b531930b9d37b3a21d33377f377f5"
     },
     {
       "path": "modules/calendar/test/move-to-lifecycle-db.integration.test.ts",
       "reason": "added by fu7 calendar lifecycle database: test or helper for the lifecycle database seam",
       "owner": "TASK-152",
-      "blob": "62a6aec3f9d75657e2265b8d93ad19dd1affa0f8"
+      "blob": "b28ef868d3f73d58d87b84e2b71972875f52f1fd"
     },
     {
       "path": "modules/calendar/vitest.integration.config.ts",
@@ -2535,7 +2529,7 @@
       "path": "modules/calendar/test/scheduler.test.ts",
       "reason": "fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-152",
-      "blob": "1d9f6a03cd3283c6c31493423f075d01f3259302"
+      "blob": "cafb98a967e4b513e8426b92f82d515d1d0cb6df"
     },
     {
       "path": "modules/calendar/test/support/fake-lifecycle-store.ts",
