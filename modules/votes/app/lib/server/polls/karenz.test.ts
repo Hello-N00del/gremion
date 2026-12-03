@@ -325,6 +325,39 @@ describe('votesKarenz.switchOff', () => {
   })
 })
 
+describe('the running-polls number of the shell after a Karenz pass', () => {
+  // The number is kept for a short window per tenant (running-count.ts); a pass that freezes or reopens polls
+  // must not leave the shell reading the number from before it.
+  it('is dropped for the tenant by switchOff and by restore, and only for that tenant', async () => {
+    const { votesKarenz } = await import('./karenz')
+    const { knownCounts } = await import('./running-polls-cache')
+    seed({ expire: T0_EPOCH + 3600 })
+    const m = memItems()
+    const remember = () => {
+      knownCounts.set(TENANT, { n: 1, at: Date.now() })
+      knownCounts.set(OTHER, { n: 4, at: Date.now() })
+    }
+    remember()
+    await votesKarenz.switchOff(ctxFor(m))
+    expect(knownCounts.has(TENANT)).toBe(false)
+    expect(knownCounts.get(OTHER)?.n).toBe(4)
+    remember()
+    await votesKarenz.restore(ctxFor(m))
+    expect(knownCounts.has(TENANT)).toBe(false)
+    expect(knownCounts.get(OTHER)?.n).toBe(4)
+  })
+
+  it('is dropped even when the pass fails half way', async () => {
+    const { votesKarenz } = await import('./karenz')
+    const { knownCounts } = await import('./running-polls-cache')
+    seed({ expire: T0_EPOCH + 3600 })
+    netHook = (method, path) => (method === 'PUT' && /^\/poll\/\d+$/.test(path) ? new Response('{}', { status: 500 }) : undefined)
+    knownCounts.set(TENANT, { n: 1, at: Date.now() })
+    await votesKarenz.switchOff(ctxFor(memItems())).catch(() => {})
+    expect(knownCounts.has(TENANT)).toBe(false)
+  })
+})
+
 describe('votesKarenz.restore', () => {
   it('sets expire to now plus the stored remaining time, not the original date', async () => {
     const { votesKarenz } = await import('./karenz')

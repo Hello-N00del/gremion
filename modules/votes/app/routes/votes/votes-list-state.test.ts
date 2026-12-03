@@ -141,13 +141,18 @@ describe('/votes list state', () => {
       expect(dialog.textContent).toMatch(/wahlweise anonym/)
     })
 
-    test('a member is not offered the poll form, which the server would refuse', async () => {
-      render(Page, { props: { data: data([], { isManager: false, electionsEnabled: true }) } })
+    test('a member, who may start neither an election nor a poll, gets no button and no promise in the dialog', () => {
+      const { container } = render(Page, { props: { data: data([], { isManager: false, electionsEnabled: true }) } })
+      expect(buttons(container)).toEqual([])
+      expect(screen.queryByRole('button', { name: 'Neue Abstimmung' })).toBeNull()
+    })
+
+    test('the dialog names the roles the server lets create (council admins and IT admins), not Vorstand or Wahlausschuss', async () => {
+      render(Page, { props: { data: data([], { isManager: true, electionsEnabled: true }) } })
       await fireEvent.click(screen.getByRole('button', { name: 'Neue Abstimmung' }))
-      const dialog = screen.getByRole('dialog')
-      expect(dialog.textContent).toContain('Helios-Wahl')
-      expect(dialog.textContent).not.toContain('Nextcloud-Umfrage')
-      expect(dialog.textContent).not.toMatch(/jedes Mitglied/)
+      const foot = screen.getByRole('dialog').querySelector('.dialog-foot')!.textContent ?? ''
+      expect(foot).not.toMatch(/Wahlausschuss|Vorstand|jedes Mitglied/)
+      expect(foot).toMatch(/Verwaltung des Gremiums/)
     })
 
     test('with elections off a member has nothing to start, so no button; a manager opens the poll form directly', async () => {

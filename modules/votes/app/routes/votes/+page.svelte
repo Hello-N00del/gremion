@@ -43,9 +43,10 @@
   // kind there is); on success we re-run the loader so the new poll appears in the list.
   let showPollCreate = $state(false)
 
-  // The one way in. Without the elections module there is nothing to choose, so a manager lands on the poll
-  // form directly; a member who may create neither does not see the button at all.
-  let canStartVote = $derived(data.electionsEnabled || data.isManager)
+  // The one way in. Both kinds (a Helios election and a quick poll) are refused to anyone but the council's
+  // and IT administration, so only they see the button; without the elections module there is nothing to
+  // choose and they land on the poll form directly.
+  let canStartVote = $derived(data.isManager)
   function startVote() {
     if (data.electionsEnabled) showNewDialog = true
     else showPollCreate = true
@@ -560,7 +561,7 @@
       </div>
       <div class="dialog-foot mono">
         <Icon name="info" size={12} />
-        <span>Nur <b>Vorstand</b> und <b>Wahlausschuss</b> dürfen Helios-Wahlen starten. Umfragen legt die Verwaltung des Gremiums an.</span>
+        <span>Wahlen und Umfragen legt die Verwaltung des Gremiums an (Council- und IT-Admins).</span>
       </div>
     </div>
   </div>
