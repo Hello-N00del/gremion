@@ -14,10 +14,11 @@
 // loadModuleOverview reads them: config.modules says on (an absent key reads as on, the default of every
 // toggleable manifest) AND the platform enablement row, when there is one, says enabled. When either says off
 // the module is not listed: a module the customer does not have is not offered, and nothing here claims "on"
-// that one of the two sources denies. Held-off modules (elections) and modules without a registered manifest
+// that one of the two sources denies. Modules that cannot run on this install (the helper of lib/modules/availability.ts, the
+// one the control panel uses: elections is held off) and modules without a registered manifest
 // (handover, vault) are never listed.
 import { HELD_BACK_MANIFEST_IDS, SWITCHABLE_CATALOGUE_IDS } from '$lib/modules/catalogue-map'
-import { isHeldOffModule } from '$lib/modules/held-off'
+import { moduleUnavailability } from '$lib/modules/availability'
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
 import type { OperatorModuleItem } from '$lib/modules/switch-preview'
 import { readConfig } from '$lib/server/config'
@@ -53,7 +54,7 @@ export function buildOperatorModules(
 ): OperatorModuleItem[] {
   const items: OperatorModuleItem[] = []
   for (const [catalogueId, manifestId] of Object.entries(HELD_BACK_MANIFEST_IDS)) {
-    if (SWITCHABLE_CATALOGUE_IDS.has(catalogueId) || isHeldOffModule(manifestId)) continue
+    if (SWITCHABLE_CATALOGUE_IDS.has(catalogueId) || moduleUnavailability(catalogueId) !== null) continue
     const manifest = MODULE_MANIFESTS.find((m) => m.id === manifestId)
     if (!manifest?.toggleable) continue
     const row = state.get(catalogueId)

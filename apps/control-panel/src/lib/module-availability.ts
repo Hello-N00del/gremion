@@ -13,6 +13,10 @@
 // module, a module the gate refuses by name, or a module without a service is unavailable. A module that is not
 // in the table is not claimed unavailable: the executor's gate still decides for it. Pure and import-free, so the
 // page and the server share it.
+//
+// The customer app's Settings > Module (gremion-ui) asks the same helper: gremion-ui/src/lib/modules/availability.ts is
+// a byte-identical copy (the two images share no package), and module-availability.test.ts fails when they differ, so
+// the panel and the customer app cannot disagree about which module cannot run.
 
 /** The heading the page shows over the reason, and the start of the refusal text. */
 export const UNAVAILABLE_LABEL = 'Auf dieser Installation nicht verfügbar'

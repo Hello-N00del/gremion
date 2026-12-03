@@ -36,6 +36,18 @@ describe('the facts table is the platform facts (no second list that can drift)'
   })
 })
 
+describe('the customer app asks the same helper (Settings > Module and the panel agree)', () => {
+  const lf = (s: string): string => s.replace(/\r\n/g, '\n')
+  it("gremion-ui/src/lib/modules/availability.ts is a byte-identical copy (the two images share no package)", () => {
+    expect(lf(read('gremion-ui/src/lib/modules/availability.ts'))).toBe(lf(read('apps/control-panel/src/lib/module-availability.ts')))
+  })
+  it("the customer app's module list is filtered by it, not by a list of its own", () => {
+    for (const f of ['gremion-ui/src/lib/server/module-switch/service.ts', 'gremion-ui/src/lib/server/module-switch/operator-modules.ts']) {
+      expect(read(f)).toMatch(/moduleUnavailability\(/)
+    }
+  })
+})
+
 describe('moduleUnavailability', () => {
   it.each(['elections', 'finance', 'vault', 'handover'])('%s cannot run on this install and says why in one German line', (id) => {
     const u = moduleUnavailability(id)
