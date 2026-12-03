@@ -2457,7 +2457,7 @@
       "path": "modules/calendar/scripts/move-to-lifecycle-db.mjs",
       "reason": "added by fu7 calendar lifecycle database: the operator script that moves calendar_<slug> into t_<hex32>__calendar (dry run first, backup, one transaction, counts and checksums compared, retired mark)",
       "owner": "TASK-152",
-      "blob": "f5e60fefb3692cc1fe6e349fe1c71c680ce5d005"
+      "blob": "9e4246c2118ffceba63eb260cf251b9bcd7aef2d"
     },
     {
       "path": "modules/calendar/src/migrate-only.ts",

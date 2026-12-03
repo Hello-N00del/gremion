@@ -698,11 +698,16 @@ customers are not left on 503 longer than the move takes. So:
    `infra/host/bin`, installed in `/opt/gremion/bin`) runs the script as `docker run --rm` of the
    digest-pinned node image that `mail.env` names (`VENDOR_MAIL_NODE_IMAGE`, the image
    `gremion-vendor-mail` runs in). The script reaches the server by `docker exec` as its admin
-   over the container's own socket, so that one container gets the host's docker CLI (read-only)
+   over the container's own socket, so that one container gets a docker CLI (read-only)
    and the docker socket (read-write) for the run: it is capability-less, has no network, runs as
    your uid and mounts only the script, the CLI, the socket and, with `--apply`, the backup
-   directory. A preflight runs the CLI once inside the image without the socket; a CLI that is not
-   statically linked (the docker-ce one is) is refused by name before anything is touched. The
+   directory. The CLI is not the host's own binary (the build of the host's docker package is not
+   assumed to run in the node image): the program copies it out of the digest-pinned docker CLI image
+   named in the program (`CLI_IMAGE`) with `docker create` and `docker cp`, into a private temporary
+   directory, and removes the helper container and the copy when it ends. The first run therefore
+   pulls that image; on a host without registry access, `docker pull` that reference beforehand. A
+   preflight runs the copied CLI once inside the node image without the socket; a CLI that does not
+   run there is refused by name before anything is touched. The
    database container defaults to `${STACK}-state-calendar-postgres-1`
    (`--container` names another). Read what it plans:
 

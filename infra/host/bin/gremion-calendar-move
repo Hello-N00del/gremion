@@ -16,15 +16,20 @@ set -euo pipefail
 #   docker run --rm <VENDOR_MAIL_NODE_IMAGE> node /release/modules/calendar/scripts/move-to-lifecycle-db.mjs
 #
 # VENDOR_MAIL_NODE_IMAGE is read from mail.env ONLY (an exported value is not a default) and must be pinned by
-# digest (TRD-350). Because the script itself calls `docker exec`, that container also gets
-#   - the host's own docker CLI, mounted read-only at /usr/local/bin/docker, and
-#   - the docker socket, mounted read-write (the CLI cannot talk to the daemon through a read-only socket),
-# for the run of the move container only. Mounting the socket is root on the host: the container is therefore
-# capability-less (--cap-drop ALL, no-new-privileges, read-only root, no network, memory and pid limits), it
-# runs as the caller's uid with the socket's group, it mounts nothing but the script (read-only), the backup
-# directory (read-write, --apply only) and the CLI, and it is gone when the script ends. A preflight runs the
-# CLI once inside the image WITHOUT the socket: the host's docker CLI must be statically linked (the
-# docker-ce CLI is) to run in the image; a CLI that is not is refused by name before anything is touched.
+# digest (TRD-350). Because the script itself calls `docker exec`, that container also gets a docker CLI and
+# the docker socket, for the run of the move container only:
+#   - THE CLI is not the host's own binary: the build of the host's docker package is not assumed to run in a
+#     musl node image. The launcher takes the CLI of CLI_IMAGE, a digest-pinned image of the official docker
+#     CLI (a statically linked build): `docker create` of that image, `docker cp` of /usr/local/bin/docker into
+#     a private temp directory, `docker rm` of the helper container. The first run pulls that image, so the
+#     host needs registry access once; the copy and the helper container are removed when the program ends.
+#     It is mounted read-only at /usr/local/bin/docker.
+#   - THE SOCKET is mounted read-write (the CLI cannot talk to the daemon through a read-only socket).
+# Mounting the socket is root on the host: the container is therefore capability-less (--cap-drop ALL,
+# no-new-privileges, read-only root, no network, memory and pid limits), it runs as the caller's uid with the
+# socket's group, it mounts nothing but the script (read-only), the backup directory (read-write, --apply
+# only) and the CLI, and it is gone when the script ends. A preflight runs the copied CLI once inside the node
+# image WITHOUT the socket; a CLI that does not run there is refused by name before anything is touched.
 #
 # WHERE IT RUNS FROM. Two layouts, tried in this order (as gremion-vendor-mail does):
 #   1. a release clone: <root>/current is a full clone, so ${SCRIPT_DIR}/../../../modules/calendar/scripts is
@@ -53,6 +58,25 @@ DIGEST_RE='^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$'
 CONTAINER_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
 ADMIN_RE='^[A-Za-z_][A-Za-z0-9_]{0,62}$'
 PREFIX_RE='^[a-z_]+_$'
+# The docker CLI mounted into the move container: the official docker CLI image, pinned by digest (TRD-350;
+# multi-arch index digest, docker 29.9.2). Bump it by hand like the other pins; the binary is taken from it at
+# CLI_PATH, a statically linked build that runs in the musl node image.
+CLI_IMAGE='docker.io/library/docker@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb'
+CLI_PATH="/usr/local/bin/docker"
+# Set while main runs; cleanup removes them on every exit path.
+CLI_WORK=""
+CLI_CTR=""
+
+cleanup() {
+    local rc=$?
+    if [[ -n "$CLI_CTR" ]]; then
+        docker rm -f "$CLI_CTR" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$CLI_WORK" ]]; then
+        rm -rf "$CLI_WORK"
+    fi
+    return "$rc"
+}
 
 usage() {
     cat <<'EOF'
@@ -122,7 +146,7 @@ main() {
         die "--apply needs --backup-dir (the pg_dump of every source is taken there first)" "$GREMION_EXIT_USAGE"
     fi
 
-    need_cmd docker sed grep stat realpath
+    need_cmd docker sed grep stat realpath mktemp chmod
     resolve_script_dir
 
     local mail_env stack image
@@ -141,25 +165,36 @@ main() {
                "$GREMION_EXIT_USAGE"
     [[ -n "$container" ]] || container="${stack}-state-calendar-postgres-1"
 
-    local sock docker_bin sock_gid
+    local sock sock_gid docker_bin
     sock="${GREMION_DOCKER_SOCKET:-/var/run/docker.sock}"
     [[ -S "$sock" ]] || die "the docker socket ${sock} is not there (or is not a socket): the move reaches the database by docker exec" "$GREMION_EXIT_USAGE"
     sock="$(realpath "$sock")"
     sock_gid="$(stat -c %g "$sock")"
-    docker_bin="$(command -v docker)"
-    docker_bin="$(realpath "$docker_bin")"
+
+    # The docker CLI of the pinned CLI image, in a private directory (0700 from mktemp). The helper container
+    # is created, never started; both it and the directory are removed by cleanup on every exit path.
+    trap cleanup EXIT
+    CLI_WORK="$(mktemp -d)" || die "could not create a temporary directory for the docker CLI" "$GREMION_EXIT_USAGE"
+    CLI_CTR="${stack}-calendar-move-cli-$$"
+    docker create --name "$CLI_CTR" --label "gremion.stack=${stack}" "$CLI_IMAGE" >/dev/null \
+        || die "could not create a container of ${CLI_IMAGE} to take the docker CLI from (the first run pulls that image: the host needs registry access). Nothing was touched." \
+               "$GREMION_EXIT_USAGE"
+    docker cp "${CLI_CTR}:${CLI_PATH}" "${CLI_WORK}/docker" >/dev/null \
+        || die "could not copy the docker CLI out of ${CLI_IMAGE} (${CLI_PATH}). Nothing was touched." "$GREMION_EXIT_USAGE"
+    chmod 0755 "${CLI_WORK}/docker"
+    docker_bin="${CLI_WORK}/docker"
 
     local -a hardening=(--network none --read-only --cap-drop ALL --security-opt no-new-privileges
                         --log-driver none --pids-limit 128 --memory 512m
                         --user "$(id -u):$(id -g)" --tmpfs /tmp -e HOME=/tmp -e DOCKER_CONFIG=/tmp/.docker)
 
-    # Preflight: the host's docker CLI must run inside the image. No socket, no script, no network.
+    # Preflight: the copied docker CLI must run inside the node image. No socket, no script, no network.
     local pre_rc=0
     docker run --rm --name "${stack}-calendar-move-pre-$$" --label "gremion.stack=${stack}" \
         "${hardening[@]}" -v "${docker_bin}:/usr/local/bin/docker:ro" \
         "$image" docker --version >/dev/null 2>&1 || pre_rc=$?
     [[ "$pre_rc" -eq 0 ]] \
-        || die "the host's docker CLI (${docker_bin}) does not run inside ${image}: it must be a statically linked docker CLI (the docker-ce one is). Nothing was touched." \
+        || die "the docker CLI taken from ${CLI_IMAGE} does not run inside ${image}. Nothing was touched." \
                "$GREMION_EXIT_USAGE"
 
     local -a mounts=(-v "${CAL_SCRIPT_DIR}:/release/${MOVE_REL}:ro"

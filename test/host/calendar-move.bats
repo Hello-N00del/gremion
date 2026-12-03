@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 # Tests for infra/host/bin/gremion-calendar-move, the host launcher of the calendar move script
 # (modules/calendar/scripts/move-to-lifecycle-db.mjs). The host carries no Node, so the launcher runs the script as
-# `docker run --rm` of the digest-pinned node image, with the host's docker CLI and the docker socket mounted for
-# that one run (the script reaches the database by `docker exec`). Unit only: docker is a recording shim, and the
-# "release" is a throwaway copy laid out the way <root>/current is on a host.
+# `docker run --rm` of the digest-pinned node image, with a docker CLI and the docker socket mounted for that one
+# run (the script reaches the database by `docker exec`). The CLI is the one of a digest-pinned docker CLI image,
+# copied out with `docker create` + `docker cp` into a private temp directory: the build of the host's own docker
+# package is not assumed to run in the image. Unit only: docker is a recording shim, and the "release" is a
+# throwaway copy laid out the way <root>/current is on a host.
 # Run: bats test/host/calendar-move.bats
 
 load 'test_helper/host'
@@ -22,8 +24,18 @@ setup() {
     SOCK="${GREMION_ROOT}/docker.sock"
     make_socket "$SOCK"
     export GREMION_DOCKER_SOCKET="$SOCK"
-    shim docker 'case "$*" in *" --version"*) exit "${PREFLIGHT_RC:-0}" ;; esac
+    # create, cp and rm are the extraction of the docker CLI from its pinned image (`cp` writes the destination
+    # file the way the real one does); `run ... --version` is the preflight; any other `run` is the move itself
+    shim docker 'case "$1" in
+    create) if [[ "${CREATE_RC:-0}" -ne 0 ]]; then echo "pull access denied" >&2; exit "$CREATE_RC"; fi
+            echo 0123456789abcdef; exit 0 ;;
+    cp) if [[ "${CP_RC:-0}" -ne 0 ]]; then exit "$CP_RC"; fi
+        printf "#!/bin/sh\n" > "${@: -1}"; chmod 755 "${@: -1}"; exit 0 ;;
+    rm) exit 0 ;;
+esac
+case "$*" in *" --version"*) exit "${PREFLIGHT_RC:-0}" ;; esac
 exit "${MOVE_RC:-0}"'
+    CLI_IMAGE="$(sed -n "s/^CLI_IMAGE='\(.*\)'\$/\1/p" "${HOST_SRC}/bin/gremion-calendar-move")"
 }
 
 teardown() {
@@ -47,6 +59,14 @@ write_mail_env() {
             printf 'VENDOR_MAIL_NODE_IMAGE=%s\n' "$1"
         fi
     } > "$f"
+}
+
+cli_copy() {   # the host path the docker CLI was copied to: the last word of the recorded `docker cp` line
+    grep '^docker cp ' "$SHIM_LOG" | head -n1 | awk '{print $NF}'
+}
+
+first_line_of() {   # the number of the first recorded line that starts with the given text
+    grep -n -m1 -F -- "$1" "$SHIM_LOG" | cut -d: -f1
 }
 
 run_args() {   # the recorded docker run line (the one that is not the preflight)
@@ -158,8 +178,74 @@ run_args() {   # the recorded docker run line (the one that is not the preflight
     PREFLIGHT_RC=127 run "$LAUNCHER" --apply --backup-dir "${GREMION_ROOT}/backups/pf"
     [ "$status" -eq 2 ]
     [[ "$output" == *"docker CLI"* ]]
-    [[ "$output" == *"statically linked"* ]]
+    [[ "$output" == *"does not run inside ${NODE_DIGEST_IMAGE}"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"${CLI_IMAGE}"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"statically linked"* ]] || { echo "$output"; return 1; }
     [ -z "$(run_args)" ] || { cat "$SHIM_LOG"; return 1; }
+}
+
+@test "the docker CLI image is pinned by digest in the launcher" {
+    [[ "$CLI_IMAGE" =~ ^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$ ]] || { echo "CLI_IMAGE='${CLI_IMAGE}'"; return 1; }
+}
+
+@test "the docker CLI is taken from its pinned image by create and cp, never from the host's own binary" {
+    run "$LAUNCHER"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    create="$(grep '^docker create ' "$SHIM_LOG" | head -n1)"
+    [[ "$create" == *"--name guardstack-calendar-move-cli-"* ]] || { echo "$create"; return 1; }
+    [[ "$create" == *" ${CLI_IMAGE}" ]] || { echo "$create"; return 1; }
+    cp_line="$(grep '^docker cp ' "$SHIM_LOG" | head -n1)"
+    [[ "$cp_line" == *"guardstack-calendar-move-cli-"*":/usr/local/bin/docker "* ]] || { echo "$cp_line"; return 1; }
+    dest="$(cli_copy)"
+    [[ "$dest" != "${SHIM_DIR}/docker" ]] || { echo "the copy is the host binary: $dest"; return 1; }
+    line="$(run_args)"
+    [[ "$line" == *"-v ${dest}:/usr/local/bin/docker:ro"* ]] || { echo "$line"; return 1; }
+    pre="$(grep -- ' --version' "$SHIM_LOG" | head -n1)"
+    [[ "$pre" == *"-v ${dest}:/usr/local/bin/docker:ro"* ]] || { echo "$pre"; return 1; }
+}
+
+@test "the copied CLI and the helper container are gone when the run ends; create, cp, preflight, move, rm in that order" {
+    run "$LAUNCHER"
+    [ "$status" -eq 0 ]
+    dest="$(cli_copy)"
+    [ -n "$dest" ]
+    [ ! -e "$dest" ] || { echo "left behind: $dest"; return 1; }
+    [ ! -e "$(dirname "$dest")" ] || { echo "temp directory left behind: $(dirname "$dest")"; return 1; }
+    rm_line="$(grep '^docker rm ' "$SHIM_LOG" | head -n1)"
+    [[ "$rm_line" == *"guardstack-calendar-move-cli-"* ]] || { echo "$rm_line"; return 1; }
+    n_create="$(first_line_of 'docker create ')"
+    n_cp="$(first_line_of 'docker cp ')"
+    n_pre="$(grep -n -m1 -- ' --version' "$SHIM_LOG" | cut -d: -f1)"
+    n_move="$(awk '/^docker run / && !/ --version/ { print NR; exit }' "$SHIM_LOG")"
+    n_rm="$(first_line_of 'docker rm ')"
+    [[ "$n_create" -lt "$n_cp" && "$n_cp" -lt "$n_pre" && "$n_pre" -lt "$n_move" && "$n_move" -lt "$n_rm" ]] \
+        || { cat "$SHIM_LOG"; return 1; }
+}
+
+@test "the copy and the helper container are cleaned up when the run is refused after the copy" {
+    PREFLIGHT_RC=127 run "$LAUNCHER"
+    [ "$status" -eq 2 ]
+    dest="$(cli_copy)"
+    [ -n "$dest" ]
+    [ ! -e "$(dirname "$dest")" ] || { echo "temp directory left behind"; return 1; }
+    [[ "$(grep -c '^docker rm ' "$SHIM_LOG")" -ge 1 ]] || { cat "$SHIM_LOG"; return 1; }
+}
+
+@test "a docker CLI image that cannot be created is a named refusal before the move starts" {
+    CREATE_RC=1 run "$LAUNCHER" --apply --backup-dir "${GREMION_ROOT}/backups/nocreate"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"docker CLI"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"${CLI_IMAGE}"* ]] || { echo "$output"; return 1; }
+    [ -z "$(run_args)" ] || { cat "$SHIM_LOG"; return 1; }
+    [ ! -d "${GREMION_ROOT}/backups/nocreate" ] || { echo "a backup directory was created"; return 1; }
+}
+
+@test "a failed copy of the CLI is a named refusal, the helper container is removed and nothing runs" {
+    CP_RC=1 run "$LAUNCHER"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"docker CLI"* ]] || { echo "$output"; return 1; }
+    [[ "$(grep -c '^docker rm ' "$SHIM_LOG")" -ge 1 ]] || { cat "$SHIM_LOG"; return 1; }
+    [ "$(grep -c '^docker run ' "$SHIM_LOG" || true)" = 0 ] || { cat "$SHIM_LOG"; return 1; }
 }
 
 @test "a missing docker socket is refused by name" {
