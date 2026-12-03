@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   },
 }))
 vi.mock('$app/navigation', () => ({ invalidateAll: h.invalidateAll, goto: h.goto }))
+vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: vi.fn(async () => [...h.server.members]),
   isMemberOf: vi.fn(async () => false),
@@ -192,7 +193,8 @@ describe('committee roster: the page data is reloaded from the server', () => {
     }
     await mount()
     expect(roster()).not.toContain('Cem Kaya')
-    await fireEvent.click(within(rowOf('Ben Hoffmann')).getByRole('button', { name: 'Entfernen' }))
+    await fireEvent.click(within(rowOf('Ben Hoffmann')).getByRole('button', { name: 'Entfernen: Ben Hoffmann' }))
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Entfernen' }))
 
     await waitFor(() => expect(roster()).toContain('Cem Kaya'))
     expect(loadRuns).toBe(2)
@@ -234,7 +236,8 @@ describe('committee roster: the page data is reloaded from the server', () => {
   it('a refused action reloads nothing and leaves the roster as it was', async () => {
     api = () => ({ status: 500, body: { success: false, error: 'Fehlgeschlagen' } })
     await mount()
-    await fireEvent.click(within(rowOf('Ben Hoffmann')).getByRole('button', { name: 'Entfernen' }))
+    await fireEvent.click(within(rowOf('Ben Hoffmann')).getByRole('button', { name: 'Entfernen: Ben Hoffmann' }))
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Entfernen' }))
     await waitFor(() => expect(document.body.textContent).toContain('Fehlgeschlagen'))
     expect(loadRuns).toBe(1)
     expect(roster()).toContain('Ben Hoffmann')

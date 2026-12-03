@@ -2,7 +2,7 @@
 // A body that still has minutes is answered with 409 and a German text naming what
 // hangs on it; the page must put that text in front of the admin and stay put.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/svelte'
+import { render, screen, fireEvent, within } from '@testing-library/svelte'
 
 const nav = vi.hoisted(() => ({ invalidateAll: vi.fn(async () => {}), goto: vi.fn(async () => {}) }))
 vi.mock('$app/navigation', () => nav)
@@ -13,7 +13,7 @@ const REFUSAL = 'Das Gremium kann nicht gelöscht werden, solange noch Daten dar
 
 function mount() {
   const data = {
-    committee: { id: 'ou-1', name: 'Vorstand', description: null },
+    committee: { id: 'ou-1', name: 'Vorstand', description: null, kind: 'council', kind_label: null },
     members: [], roles: [], history: [], resources: [],
     user: { id: 'admin', roles: [] }, isAdmin: true,
   }
@@ -25,14 +25,19 @@ afterEach(() => {
   nav.goto.mockClear()
 })
 
+// "Gremium löschen" opens the in-app dialog; the delete runs on its "Endgültig löschen".
+async function deleteViaDialog() {
+  await fireEvent.click(screen.getByRole('button', { name: 'Gremium löschen' }))
+  await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Endgültig löschen' }))
+}
+
 describe('Gremium löschen', () => {
   it('shows the 409 text and does not leave the page', async () => {
-    vi.stubGlobal('confirm', () => true)
     const fetchSpy = vi.fn(async () =>
       new Response(JSON.stringify({ success: false, error: REFUSAL }), { status: 409, headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchSpy)
     mount()
-    await fireEvent.click(screen.getByRole('button', { name: 'Gremium löschen' }))
+    await deleteViaDialog()
     expect(await screen.findByText(REFUSAL)).toBeTruthy()
     expect(fetchSpy).toHaveBeenCalledWith('/api/governance/committees/ou-1', { method: 'DELETE' })
     expect(nav.goto).not.toHaveBeenCalled()
@@ -45,22 +50,20 @@ describe('Gremium löschen', () => {
   })
 
   it('shows the 503 text when a module could not be asked, and does not leave the page', async () => {
-    vi.stubGlobal('confirm', () => true)
     const text = 'Das Gremium wurde nicht gelöscht: Boards konnten nicht geprüft werden, weil das zuständige Modul gerade nicht antwortet. Bitte später erneut versuchen.'
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ success: false, error: text }), { status: 503, headers: { 'Content-Type': 'application/json' } })))
     mount()
-    await fireEvent.click(screen.getByRole('button', { name: 'Gremium löschen' }))
+    await deleteViaDialog()
     expect(await screen.findByText(text)).toBeTruthy()
     expect(nav.goto).not.toHaveBeenCalled()
   })
 
   it('goes back to the overview after a clean delete', async () => {
-    vi.stubGlobal('confirm', () => true)
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify({ success: true, data: null }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
     mount()
-    await fireEvent.click(screen.getByRole('button', { name: 'Gremium löschen' }))
+    await deleteViaDialog()
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/members'))
   })
 })

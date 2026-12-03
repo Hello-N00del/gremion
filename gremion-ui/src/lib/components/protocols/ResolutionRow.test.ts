@@ -332,3 +332,35 @@ describe('ResolutionRow — unsaved draft (entry form)', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 })
+
+describe('ResolutionRow — deleting a recorded decision', () => {
+  function mountRow() {
+    const onDelete = vi.fn()
+    const utils = render(ResolutionRow, {
+      props: { resolution: { ...baseResolution } as never, isAdmin: true, protocolId: 'p-1', onSave: noopSave, onDelete },
+    })
+    return { ...utils, onDelete }
+  }
+
+  test('the delete button names the decision', () => {
+    const { getByRole } = mountRow()
+    expect(getByRole('button', { name: 'Beschluss löschen: Antrag auf X' })).toBeTruthy()
+  })
+
+  test('one click only asks; the decision is deleted after the confirmation', async () => {
+    const { getByRole, getByText, onDelete } = mountRow()
+    await fireEvent.click(getByRole('button', { name: 'Beschluss löschen: Antrag auf X' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(getByText(/nicht rückgängig/)).toBeTruthy()
+    await fireEvent.click(getByRole('button', { name: 'Endgültig löschen' }))
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith('res-1')
+  })
+
+  test('"Nicht löschen" keeps the decision and brings the buttons back', async () => {
+    const { getByRole, onDelete } = mountRow()
+    await fireEvent.click(getByRole('button', { name: 'Beschluss löschen: Antrag auf X' }))
+    await fireEvent.click(getByRole('button', { name: 'Nicht löschen' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(getByRole('button', { name: 'Beschluss löschen: Antrag auf X' })).toBeTruthy()
+  })
+})

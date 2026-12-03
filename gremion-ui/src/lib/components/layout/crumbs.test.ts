@@ -70,6 +70,26 @@ describe('crumbsFor: the section names in the top bar', () => {
     expect(crumbsFor({ pathname: '/committees', routeId: '/committees' })).toEqual(['Gremien'])
   })
 
+  it('finds a folder name override whichever way the segment is escaped', () => {
+    // The mount point carries the customer key; the server keyed the plain name by the segment as
+    // it received it (uppercase escapes), the file browser navigates with lowercase escapes.
+    const overrides = { '%5BBeispiel%5D%20Gruppe%20(0123abcdef)': '[Beispiel] Gruppe' }
+    const params = { path: '[Beispiel] Gruppe (0123abcdef)' }
+    for (const seg of ['%5BBeispiel%5D%20Gruppe%20(0123abcdef)', '%5bBeispiel%5d%20Gruppe%20(0123abcdef)', '[Beispiel]%20Gruppe%20(0123abcdef)']) {
+      expect(crumbsFor({ pathname: `/files/${seg}`, routeId: '/files/[...path]', params, overrides })).toEqual([
+        'Dokumente',
+        '[Beispiel] Gruppe',
+      ])
+    }
+  })
+
+  it('an exact key still wins, and a null override still drops the segment', () => {
+    expect(crumbsFor({ pathname: '/committees', routeId: '/committees', overrides: { committees: null } })).toEqual([])
+    expect(
+      crumbsFor({ pathname: '/files/a%2Fb', routeId: null, overrides: { 'a%2Fb': 'Genau', 'a/b': 'Entschluesselt' } }),
+    ).toEqual(['Dokumente', 'Genau'])
+  })
+
   it('does not throw on a malformed escape and shows an unmatched path as typed', () => {
     expect(crumbsFor({ pathname: '/nirgendwo/%E0%A4%A', routeId: null })).toEqual(['nirgendwo', '%E0%A4%A'])
   })

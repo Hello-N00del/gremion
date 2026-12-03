@@ -2,7 +2,8 @@
 //
 // Each path segment becomes one crumb. Its name comes from, in this order:
 //   1. the page's own `crumbOverrides` (a server load names an entity, e.g. the
-//      committee or the minutes; `null` drops the segment),
+//      committee or the minutes; `null` drops the segment). A key matches its segment
+//      as written, or when both decode to the same text,
 //   2. the per-tenant term for 'committees',
 //   3. CRUMB_LABELS, the German name of a route folder,
 //   4. nothing: a segment that is the value of a route parameter (an id) and has
@@ -101,6 +102,23 @@ function decoded(segment: string): string {
   }
 }
 
+/**
+ * The override for a path segment: the key that is the segment itself, else the key that decodes to
+ * the same text. A segment reaches the bar escaped by whoever built the link (the file browser uses
+ * Nextcloud's lowercase %5b where the server saw %5B), so the escaping must not decide the match.
+ */
+function overrideFor(
+  overrides: CrumbOverrides,
+  seg: string,
+): { found: false } | { found: true; value: string | null } {
+  if (Object.hasOwn(overrides, seg)) return { found: true, value: overrides[seg] ?? null }
+  const plain = decoded(seg)
+  for (const key of Object.keys(overrides)) {
+    if (decoded(key) === plain) return { found: true, value: overrides[key] ?? null }
+  }
+  return { found: false }
+}
+
 /** `[id]`, `[[id]]` and `[id=matcher]`, but not the rest form `[...path]`. */
 const SINGLE_PARAM = /\[\[?(?!\.\.\.)([^\]=]+)(?:=[^\]]+)?\]\]?/g
 
@@ -130,7 +148,8 @@ export function crumbsFor({ pathname, routeId, params = {}, overrides = {}, term
     .split('/')
     .filter(Boolean)
     .map((seg): string | null => {
-      if (Object.hasOwn(overrides, seg)) return overrides[seg] ?? null
+      const override = overrideFor(overrides, seg)
+      if (override.found) return override.value
       if (seg === 'committees') return termFor(terms, 'gremien', CRUMB_LABELS.committees ?? seg)
       if (Object.hasOwn(CRUMB_LABELS, seg)) return CRUMB_LABELS[seg] ?? null
       if (ids.has(seg)) return null
