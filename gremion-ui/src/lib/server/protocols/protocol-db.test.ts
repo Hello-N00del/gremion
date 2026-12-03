@@ -445,6 +445,39 @@ describe('setProtocolStatus expectFrom', () => {
   })
 })
 
+describe('setProtocolStatus expectSubmission', () => {
+  beforeEach(() => mockSql.mockReset())
+  const seen = { submittedBy: 'user-a', submittedAt: '2026-12-03T10:00:00.000Z' }
+
+  it('refuses the change when the record was withdrawn and submitted again by someone else', async () => {
+    mockSql.mockResolvedValueOnce([
+      { status: 'submitted', submitted_by: 'user-b', submitted_at: '2026-12-03T10:05:00.000Z' },
+    ])
+    await expect(
+      setProtocolStatus('p1', 'published', { actorId: 'user-b', expectFrom: 'submitted', expectSubmission: seen }),
+    ).rejects.toThrow(ProtocolStatusChangedError)
+    expect(mockSql).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses the change when the same person submitted it again later', async () => {
+    mockSql.mockResolvedValueOnce([
+      { status: 'submitted', submitted_by: 'user-a', submitted_at: '2026-12-03T10:05:00.000Z' },
+    ])
+    await expect(
+      setProtocolStatus('p1', 'published', { actorId: 'user-b', expectFrom: 'submitted', expectSubmission: seen }),
+    ).rejects.toThrow(ProtocolStatusChangedError)
+  })
+
+  it('goes ahead when the submission is the one the caller read (Date or string alike)', async () => {
+    mockSql
+      .mockResolvedValueOnce([{ status: 'submitted', submitted_by: 'user-a', submitted_at: new Date(seen.submittedAt) }])
+      .mockResolvedValueOnce([{ id: 'p1', status: 'published' }])
+    await expect(
+      setProtocolStatus('p1', 'published', { actorId: 'user-b', expectFrom: 'submitted', expectSubmission: seen }),
+    ).resolves.toMatchObject({ status: 'published' })
+  })
+})
+
 describe('protocolReferencesPoll', () => {
   beforeEach(() => mockSql.mockReset())
 

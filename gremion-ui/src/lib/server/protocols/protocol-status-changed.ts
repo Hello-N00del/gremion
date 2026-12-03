@@ -1,10 +1,11 @@
 // A protocol moved to another status between the moment a route read it and the moment a
-// write needed it (a submitted protocol withdrawn to a draft while its publish was running).
+// write needed it (a submitted protocol withdrawn to a draft, or withdrawn and submitted
+// again, while its publish was running).
 // Kept apart from protocol-db so the routes can name the refusal without importing the
 // persistence module.
 
 export const PROTOCOL_STATUS_CHANGED_MESSAGE =
-  'Das Protokoll ist nicht mehr eingereicht, es wurde gerade zurückgezogen. Bitte die Seite neu laden.'
+  'Die Einreichung hat sich geändert: das Protokoll wurde gerade zurückgezogen oder erneut eingereicht. Bitte die Seite neu laden.'
 
 /**
  * Thrown by deleteProtocol when its guarded statement matched no row: the protocol does not

@@ -196,6 +196,9 @@ export async function POST(event: RequestEvent) {
         tx,
         actorId: user.id,
         expectFrom: 'submitted',
+        // The approver was judged against this submission: a record withdrawn and submitted
+        // again while the files were converted is another submission and is refused.
+        expectSubmission: { submittedBy: protocol.submitted_by, submittedAt: protocol.submitted_at },
       })
       stmtsDone = true
       return published

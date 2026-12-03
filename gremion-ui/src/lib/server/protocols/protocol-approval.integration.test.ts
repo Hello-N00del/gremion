@@ -153,6 +153,41 @@ describe('withdraw a submission and delete a draft (real Postgres)', () => {
     expect((await getProtocol(protocol.id))?.status).toBe('draft')
   })
 
+  it('a publish that read one submission is refused when the record was withdrawn and submitted again meanwhile', async () => {
+    const { protocol } = await seed()
+    const first = await setProtocolStatus(protocol.id, 'submitted', { actorId: 'user-a' })
+    const seen = { submittedBy: first.submitted_by, submittedAt: first.submitted_at }
+    // the withdraw and the new submission land after the publish route read the record
+    await withdrawSubmission(protocol.id, WITHDRAWER)
+    await setProtocolStatus(protocol.id, 'submitted', { actorId: 'user-b' })
+    await expect(
+      getDb().begin(async (tx) => {
+        await updateProtocol(protocol.id, { bodyHtml: '<p>Text</p>' }, { tx, allowPublished: true })
+        await setProtocolStatus(protocol.id, 'published', {
+          tx, actorId: 'user-b', expectFrom: 'submitted', expectSubmission: seen,
+        })
+      }),
+    ).rejects.toBeInstanceOf(ProtocolStatusChangedError)
+    const after = await getProtocol(protocol.id)
+    expect(after?.status).toBe('submitted')
+    expect(after?.submitted_by).toBe('user-b')
+    expect(after?.approved_by).toBeNull()
+  })
+
+  it('a publish of the submission it read goes through', async () => {
+    const { protocol } = await seed()
+    const first = await setProtocolStatus(protocol.id, 'submitted', { actorId: 'user-a' })
+    const published = await getDb().begin(async (tx) => {
+      await updateProtocol(protocol.id, { bodyHtml: '<p>Text</p>' }, { tx, allowPublished: true })
+      return setProtocolStatus(protocol.id, 'published', {
+        tx, actorId: 'user-b', expectFrom: 'submitted',
+        expectSubmission: { submittedBy: first.submitted_by, submittedAt: first.submitted_at },
+      })
+    })
+    expect(published.status).toBe('published')
+    expect(published.approved_by).toBe('user-b')
+  })
+
   it('deletes a draft with its resolutions, and refuses a submitted and a published protocol', async () => {
     const { protocol } = await seed()
     await addResolution(protocol.id, {

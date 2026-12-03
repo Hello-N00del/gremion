@@ -324,6 +324,13 @@ export async function withdrawSubmission(id: string, actorId: string): Promise<P
   })
 }
 
+// A timestamp column as milliseconds, whether the driver hands over a Date or a string.
+function instantMs(value: string | Date | null): number | null {
+  if (value === null || value === undefined) return null
+  const ms = new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
 export async function setProtocolStatus(
   id: string,
   newStatus: ProtocolStatus,
@@ -332,14 +339,31 @@ export async function setProtocolStatus(
   // expectFrom: the status the row must be in; another one throws ProtocolStatusChangedError.
   // The publish transaction passes 'submitted', so a protocol withdrawn after the route read it
   // is not published as a draft that nobody submitted.
-  opts?: { appendRevisionNote?: string; tx?: PgTransaction; actorId?: string; expectFrom?: ProtocolStatus }
+  // expectSubmission: who submitted and when, as the caller read it. A record withdrawn and
+  // submitted again in between is still 'submitted' but is a different submission (maybe by
+  // the person who now wants to approve it), so a change of either value refuses too.
+  opts?: {
+    appendRevisionNote?: string
+    tx?: PgTransaction
+    actorId?: string
+    expectFrom?: ProtocolStatus
+    expectSubmission?: { submittedBy: string | null; submittedAt: string | Date | null }
+  }
 ): Promise<Protocol> {
   const sql = getRunner(opts?.tx)
-  const current = await sql<{ status: string }[]>`SELECT status FROM protocols WHERE id = ${id}`
+  const current = await sql<{ status: string; submitted_by: string | null; submitted_at: string | Date | null }[]>`
+    SELECT status, submitted_by, submitted_at FROM protocols WHERE id = ${id}`
   if (!current[0]) throw new Error(`Protocol ${id} not found`)
   if (current[0].status === 'published') throw new Error(`Cannot change status of published protocol`)
   if (opts?.expectFrom && current[0].status !== opts.expectFrom) {
     throw new ProtocolStatusChangedError(id, opts.expectFrom, current[0].status)
+  }
+  if (opts?.expectSubmission) {
+    const sameBy = (current[0].submitted_by ?? null) === (opts.expectSubmission.submittedBy ?? null)
+    const sameAt = instantMs(current[0].submitted_at) === instantMs(opts.expectSubmission.submittedAt)
+    if (!sameBy || !sameAt) {
+      throw new ProtocolStatusChangedError(id, 'submitted by the same submission', current[0].status)
+    }
   }
 
   const actorId = opts?.actorId ?? null

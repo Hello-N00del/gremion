@@ -119,6 +119,21 @@ describe('POST /api/protocols/[id]/publish - second person', () => {
     expect(await statusOf('second')).toBe(409)
   })
 
+  // The approver is judged against the submission read at the top. A record withdrawn and submitted
+  // again while the files were converted is still 'submitted', so the flip also names who submitted
+  // and when, and the database refuses another submission.
+  it('pins the flip to the submission it judged the approver against', async () => {
+    h.getProtocol.mockResolvedValue({ ...protocol, submitted_at: '2026-12-03T10:00:00.000Z' })
+    expect(await statusOf('second')).toBe(200)
+    expect(h.setStatus).toHaveBeenCalledWith(
+      'p1',
+      'published',
+      expect.objectContaining({
+        expectSubmission: { submittedBy: 'submitter', submittedAt: '2026-12-03T10:00:00.000Z' },
+      }),
+    )
+  })
+
   it('still publishes a protocol that was submitted before the submitter was recorded, for anyone but its creator', async () => {
     h.getProtocol.mockResolvedValue({ ...protocol, submitted_by: null })
     expect(await statusOf('second')).toBe(200)
