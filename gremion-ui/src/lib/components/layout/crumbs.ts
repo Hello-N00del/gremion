@@ -81,6 +81,14 @@ export const CRUMB_LABELS: Readonly<Record<string, string>> = {
   danger: 'Gefahrenzone',
 }
 
+/**
+ * The customer's own word for committees (its 'gremien' term), or null when it has none, so each place that
+ * names them falls back to its own wording: the breadcrumbs to CRUMB_LABELS, the command palette to the catalogue.
+ */
+export function committeesTerm(terms: Record<string, string> | undefined): string | null {
+  return termFor(terms, 'gremien', null)
+}
+
 /** Per-segment names a page's server load supplies; `null` or '' drops the segment. */
 export type CrumbOverrides = Readonly<Record<string, string | null>>
 
@@ -150,7 +158,7 @@ export function crumbsFor({ pathname, routeId, params = {}, overrides = {}, term
     .map((seg): string | null => {
       const override = overrideFor(overrides, seg)
       if (override.found) return override.value
-      if (seg === 'committees') return termFor(terms, 'gremien', CRUMB_LABELS.committees ?? seg)
+      if (seg === 'committees') return committeesTerm(terms) ?? CRUMB_LABELS.committees ?? seg
       if (Object.hasOwn(CRUMB_LABELS, seg)) return CRUMB_LABELS[seg] ?? null
       if (ids.has(seg)) return null
       return decoded(seg)

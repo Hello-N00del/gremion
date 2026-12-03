@@ -5,7 +5,7 @@
   import { themeMode } from '$lib/stores/theme'
   import { t } from '$lib/i18n'
   import { resolveBrand, type Brand } from '$lib/brand'
-  import { crumbsFor, type CrumbOverrides } from './crumbs'
+  import { committeesTerm, crumbsFor, type CrumbOverrides } from './crumbs'
   import { INSTANCE_STATE_META, instanceReady, type InstanceState } from '$lib/instance-status'
   import CommandPalette from '$lib/components/CommandPalette.svelte'
   import type { NavItem } from './nav-schema'
@@ -129,7 +129,7 @@
     <span class="k" aria-hidden="true">⌘ K</span>
   </button>
 
-  <CommandPalette bind:open={paletteOpen} {nav} {lang} />
+  <CommandPalette bind:open={paletteOpen} {nav} {lang} unitsLabel={committeesTerm(terms) ?? undefined} />
 
   <!-- #264: instance convergence badge — only when NOT fully converged. -->
   {#if showInstanceBadge}
