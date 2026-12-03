@@ -3,7 +3,7 @@ set -euo pipefail
 #
 # gremion-calendar-move -- the host launcher of the calendar move script.
 #
-#   gremion-calendar-move [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX]
+#   gremion-calendar-move [--release DIR] [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX]
 #                         [--apply --backup-dir DIR]
 #
 # modules/calendar/scripts/move-to-lifecycle-db.mjs moves each customer's calendar data from the earlier
@@ -31,15 +31,23 @@ set -euo pipefail
 # only) and the CLI, and it is gone when the script ends. A preflight runs the copied CLI once inside the node
 # image WITHOUT the socket; a CLI that does not run there is refused by name before anything is touched.
 #
-# WHERE IT RUNS FROM. Two layouts, tried in this order (as gremion-vendor-mail does):
-#   1. a release clone: <root>/current is a full clone, so ${SCRIPT_DIR}/../../../modules/calendar/scripts is
-#      <root>/current/modules/calendar/scripts;
+# WHERE THE SCRIPT IS TAKEN FROM. The move runs BEFORE the release that carries it is deployed (stop
+# calendar-service, move, start the new release), and until gremion-deploy switches the symlink <root>/current is
+# still the PREVIOUS release, which has no move script. So the operator names the release clone:
+#   0. --release DIR: DIR/modules/calendar/scripts. When given it is the only place looked at (never the live
+#      release); a DIR without the script is refused by name.
+# Without --release, two layouts are tried in this order (as gremion-vendor-mail does), for a run after the deploy:
+#   1. a release clone: ${SCRIPT_DIR}/../../../modules/calendar/scripts, i.e. this program was started from
+#      <release>/infra/host/bin;
 #   2. installed: docs/ops/runbook/install.md copies every infra/host/bin/* into <root>/bin; the script is then
 #      taken from the live release, $(gremion_root)/current/modules/calendar/scripts.
-# Neither present is a named precondition failure (exit 2).
+# None present is a named precondition failure (exit 2) that points at --release.
 #
-# THE BACKUP DIRECTORY is a host directory (created 0700 when absent). It is mounted at /backup inside the
-# container, so the script's own lines name /backup/...; the host path is printed when the run ends.
+# THE BACKUP DIRECTORY is a host directory, mounted at /backup inside the container, so the script's own lines
+# name /backup/...; the host path is printed when the run ends. An absent directory is created 0700 (its
+# parents, if absent, with the default mode); an existing one is used as it is, its mode untouched, and must be owned by the user that runs this
+# program: the container runs as that uid with no capabilities, so a directory of another user cannot be written
+# (not even by root there) and is refused by name before the move starts.
 #
 # THE DATABASE CONTAINER defaults to ${STACK}-state-calendar-postgres-1 (the state project's calendar-postgres).
 #
@@ -80,12 +88,16 @@ cleanup() {
 
 usage() {
     cat <<'EOF'
-usage: gremion-calendar-move [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX] [--apply --backup-dir DIR]
+usage: gremion-calendar-move [--release DIR] [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX] [--apply --backup-dir DIR]
   (no --apply)   dry run: reads, prints the plan per customer, changes nothing
   --apply        takes a pg_dump backup of each source into --backup-dir first, copies, verifies,
                  marks each old database retired and records the lifecycle database in the catalogue; never drops anything
+                 (--backup-dir: created 0700 when absent; an existing directory is left as it is and must be yours)
+  --release      the release clone that carries the script, e.g. "$REL" of the upgrade runbook. Give it for the
+                 move before the deploy: until then <root>/current is the previous release, without the script
   --container    the calendar database container (default: <STACK>-state-calendar-postgres-1)
-  --admin-user   the server's admin login in that container (default: calendar)
+  --admin-user   the server's admin login in that container (default: calendar, the compose default of
+                 CALENDAR_PG_USER; an install that sets another CALENDAR_PG_USER must pass it here)
   --db-prefix    prefix of the earlier databases (default: calendar_)
   Stop calendar-service first (docs/ops/pilot-services.md, "Calendar: move to the lifecycle database").
 EOF
@@ -106,7 +118,15 @@ env_key() {
 }
 
 resolve_script_dir() {
-    local sibling installed
+    local explicit="$1" sibling installed
+    if [[ -n "$explicit" ]]; then
+        [[ -d "$explicit" ]] || die "--release ${explicit} is not a directory" "$GREMION_EXIT_USAGE"
+        [[ -f "${explicit}/${MOVE_REL}/${MOVE_SCRIPT}" ]] \
+            || die "${MOVE_REL}/${MOVE_SCRIPT} not found in ${explicit} (--release): name the release clone that carries the script" \
+                   "$GREMION_EXIT_USAGE"
+        CAL_SCRIPT_DIR="$(cd "${explicit}/${MOVE_REL}" && pwd)"
+        return 0
+    fi
     sibling="${SCRIPT_DIR}/../../../${MOVE_REL}"
     installed="$(gremion_root)/current/${MOVE_REL}"
     if [[ -f "${sibling}/${MOVE_SCRIPT}" ]]; then
@@ -114,20 +134,21 @@ resolve_script_dir() {
     elif [[ -f "${installed}/${MOVE_SCRIPT}" ]]; then
         CAL_SCRIPT_DIR="$(cd "$installed" && pwd)"
     else
-        die "${MOVE_REL}/${MOVE_SCRIPT} not found at ${sibling} (beside this launcher) nor at ${installed} (the live release): deploy a release first" \
+        die "${MOVE_REL}/${MOVE_SCRIPT} not found at ${sibling} (beside this launcher) nor at ${installed} (the live release, which is still the previous one before the deploy): pass --release <the release clone>" \
             "$GREMION_EXIT_USAGE"
     fi
 }
 
 main() {
-    local container="" admin_user="calendar" prefix="calendar_" apply=0 backup_dir=""
+    local container="" admin_user="calendar" prefix="calendar_" apply=0 backup_dir="" release=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help) usage; exit "$GREMION_EXIT_OK" ;;
             --apply) apply=1; shift ;;
-            --container|--admin-user|--db-prefix|--backup-dir)
+            --release|--container|--admin-user|--db-prefix|--backup-dir)
                 [[ $# -ge 2 && -n "$2" ]] || { usage >&2; die "$1 requires a value" "$GREMION_EXIT_USAGE"; }
                 case "$1" in
+                    --release) release="$2" ;;
                     --container) container="$2" ;;
                     --admin-user) admin_user="$2" ;;
                     --db-prefix) prefix="$2" ;;
@@ -147,7 +168,7 @@ main() {
     fi
 
     need_cmd docker sed grep stat realpath mktemp chmod
-    resolve_script_dir
+    resolve_script_dir "$release"
 
     local mail_env stack image
     mail_env="${MAIL_ENV:-$(gremion_root)/etc/env/mail.env}"
@@ -203,10 +224,14 @@ main() {
     local -a args=(--container "$container" --admin-user "$admin_user" --db-prefix "$prefix")
     local host_backup=""
     if (( apply )); then
-        mkdir -p "$backup_dir"
-        chmod 700 "$backup_dir" 2>/dev/null || true
+        if [[ ! -e "$backup_dir" ]]; then
+            { mkdir -p "$(dirname "$backup_dir")" && mkdir -m 700 "$backup_dir"; } || die "could not create --backup-dir ${backup_dir}" "$GREMION_EXIT_USAGE"
+        fi
         host_backup="$(realpath "$backup_dir")"
         [[ -d "$host_backup" && -w "$host_backup" ]] || die "--backup-dir ${backup_dir} is not a writable directory" "$GREMION_EXIT_USAGE"
+        [[ "$(stat -c %u "$host_backup")" == "$(id -u)" ]] \
+            || die "--backup-dir ${backup_dir} is owned by another user than the one running this program (uid $(id -u)): the move container runs as that uid without capabilities and could not write the backup. Nothing was copied." \
+                   "$GREMION_EXIT_USAGE"
         mounts+=(-v "${host_backup}:/backup")
         args+=(--backup-dir /backup --apply)
     fi

@@ -169,7 +169,9 @@ done
    Move the data of every customer with the operator script and follow its order (stop
    `calendar-service`, run the script, start the new release; a release that starts first answers
    `503 move_pending` for each customer not yet moved, it never serves or writes an empty database):
-   `docs/ops/pilot-services.md`, section "Calendar: move to the lifecycle database".
+   `docs/ops/pilot-services.md`, section "Calendar: move to the lifecycle database". The move runs before
+   the deploy, when `/opt/gremion/current` is still the previous release without the script, so the
+   program is run as `gremion-calendar-move --release "$REL"` (the release clone of step 1), never bare.
 
 ```bash
 pwf=/opt/gremion/etc/secrets/tenant-create/module_app_password_calendar

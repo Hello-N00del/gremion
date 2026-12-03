@@ -301,3 +301,104 @@ run_args() {   # the recorded docker run line (the one that is not the preflight
     [ "$(grep -cF 'unit-admin-secret-value' "$SHIM_LOG" || true)" = 0 ] || { echo "a secret reached an argv"; return 1; }
     [[ "$output" != *"unit-admin-secret-value"* ]]
 }
+
+# --- before the deploy: <root>/current is still the PREVIOUS release, which carries no move script -------------
+# The one-time move runs between "stop calendar-service" and "start the new release", so the installed program
+# takes the script from the release clone it is told about (--release), not from <root>/current.
+
+older_current_and_new_release() {
+    rm -f "${REL}/modules/calendar/scripts/move-to-lifecycle-db.mjs"
+    NEWREL="${GREMION_ROOT}/releases/dist-vnew"
+    mkdir -p "${NEWREL}/modules/calendar/scripts"
+    : > "${NEWREL}/modules/calendar/scripts/move-to-lifecycle-db.mjs"
+    cp "$LAUNCHER" "${GREMION_ROOT}/bin/gremion-calendar-move"
+    mkdir -p "${GREMION_ROOT}/lib"
+    cp "${HOST_SRC}/lib/common.sh" "${GREMION_ROOT}/lib/common.sh"
+    INSTALLED="${GREMION_ROOT}/bin/gremion-calendar-move"
+}
+
+@test "an installed copy while <root>/current is an older release without the script is refused by name and points at --release" {
+    older_current_and_new_release
+    run "$INSTALLED"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--release"* ]] || { echo "$output"; return 1; }
+    [ ! -s "$SHIM_LOG" ] || { cat "$SHIM_LOG"; return 1; }
+}
+
+@test "an installed copy with --release runs the script of that release while <root>/current is an older one" {
+    older_current_and_new_release
+    run "$INSTALLED" --release "$NEWREL"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    line="$(run_args)"
+    [[ "$line" == *"-v ${NEWREL}/modules/calendar/scripts:/release/modules/calendar/scripts:ro"* ]] || { echo "$line"; return 1; }
+    [[ "$line" != *" --release"* ]] || { echo "the flag of the launcher reached the script: $line"; return 1; }
+}
+
+@test "--release wins over the live release, even when the live release carries a script" {
+    older_current_and_new_release
+    : > "${REL}/modules/calendar/scripts/move-to-lifecycle-db.mjs"
+    run "$INSTALLED" --release "$NEWREL"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    line="$(run_args)"
+    [[ "$line" == *"-v ${NEWREL}/modules/calendar/scripts:/release/"* ]] || { echo "$line"; return 1; }
+    [[ "$line" != *"-v ${REL}/modules/calendar/scripts"* ]] || { echo "the live release was used: $line"; return 1; }
+}
+
+@test "--release naming a directory without the script, or no directory, is a named refusal before any docker call" {
+    older_current_and_new_release
+    run "$INSTALLED" --release "${GREMION_ROOT}/releases"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"move-to-lifecycle-db.mjs"* ]] || { echo "$output"; return 1; }
+    run "$INSTALLED" --release "${GREMION_ROOT}/releases/does-not-exist"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"does-not-exist"* ]] || { echo "$output"; return 1; }
+    run "$INSTALLED" --release
+    [ "$status" -eq 2 ]
+    [ ! -s "$SHIM_LOG" ] || { cat "$SHIM_LOG"; return 1; }
+}
+
+# --- the backup directory ------------------------------------------------------------------------------------
+
+@test "an existing backup directory keeps its mode: only a directory the launcher creates is made 0700" {
+    d="${GREMION_ROOT}/backups/existing"
+    mkdir -p "$d"
+    chmod 755 "$d"
+    run "$LAUNCHER" --apply --backup-dir "$d"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(stat -c %a "$d")" = "755" ] || { echo "mode is now $(stat -c %a "$d")"; return 1; }
+}
+
+@test "an existing backup directory owned by another user is refused by name before the move runs" {
+    # the move container runs as the caller's uid without capabilities: it could not write into it. A shim of
+    # stat reports another owner for this one directory (an unprivileged test cannot chown), whoever runs the suite.
+    d="${GREMION_ROOT}/backups/foreign"
+    mkdir -p "$d"
+    chmod 777 "$d"
+    export FOREIGN_DIR="$d" FOREIGN_UID="$(( $(id -u) + 1 ))"
+    shim stat 'if [[ "$1" == "-c" && "$2" == "%u" && "$3" == "$FOREIGN_DIR" ]]; then echo "$FOREIGN_UID"; exit 0; fi
+exec /usr/bin/stat "$@"'
+    run "$LAUNCHER" --apply --backup-dir "$d"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"owned by"* ]] || { echo "$output"; return 1; }
+    [ -z "$(run_args)" ] || { cat "$SHIM_LOG"; return 1; }
+    [ "$(/usr/bin/stat -c %a "$d")" = "777" ]
+}
+
+# --- the admin login ------------------------------------------------------------------------------------------
+
+@test "the usage text and the operator document say that a changed CALENDAR_PG_USER needs --admin-user" {
+    run "$LAUNCHER" --help
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"CALENDAR_PG_USER"* ]] || { echo "$output"; return 1; }
+    sed -n '/^## Calendar: move to the lifecycle database/,/^## Named residuals/p' "${KERNEL_ROOT}/docs/ops/pilot-services.md" | tr -d '\r' > "${GREMION_ROOT}/section.txt"
+    grep -q 'CALENDAR_PG_USER' "${GREMION_ROOT}/section.txt"
+    grep -q -- '--admin-user' "${GREMION_ROOT}/section.txt"
+}
+
+@test "the operator document runs the move with --release before the deploy, never the bare installed program" {
+    sed -n '/^## Calendar: move to the lifecycle database/,/^## Named residuals/p' "${KERNEL_ROOT}/docs/ops/pilot-services.md" | tr -d '\r' > "${GREMION_ROOT}/section.txt"
+    grep -q 'gremion-calendar-move --release "\$REL"$' "${GREMION_ROOT}/section.txt"
+    grep -q 'gremion-calendar-move --release "\$REL" --apply --backup-dir' "${GREMION_ROOT}/section.txt"
+    grep -c '^ *gremion-calendar-move' "${GREMION_ROOT}/section.txt" > "${GREMION_ROOT}/count.txt"
+    grep -q '^2$' "${GREMION_ROOT}/count.txt"
+}

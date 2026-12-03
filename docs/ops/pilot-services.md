@@ -709,18 +709,30 @@ customers are not left on 503 longer than the move takes. So:
    preflight runs the copied CLI once inside the node image without the socket; a CLI that does not
    run there is refused by name before anything is touched. The
    database container defaults to `${STACK}-state-calendar-postgres-1`
-   (`--container` names another). Read what it plans:
+   (`--container` names another). The default admin login (`--admin-user`) is `calendar`, the
+   compose default of `CALENDAR_PG_USER`: an install whose `state.env` sets another
+   `CALENDAR_PG_USER` passes that value as `--admin-user`.
+
+   The script is taken from the release clone you name with `--release`: this step runs BEFORE
+   the deploy, and until `gremion-deploy` switches the symlink at its step 12, `/opt/gremion/current`
+   is still the previous release, which carries no move script (a bare run of the installed
+   program is refused with exit 2 and points at `--release`). `$REL` is the release clone of the
+   upgrade runbook (`export REL="/opt/gremion/releases/${TAG}"`, cloned at its step 1, before
+   anything is stopped). Read what it plans:
 
    ```bash
-   gremion-calendar-move
+   gremion-calendar-move --release "$REL"
    ```
 
-4. `--apply`, with a backup directory on the host (it is created `0700` when absent; an existing
-   one is fine, and a second `--apply` with the same directory is a no-op that takes no new
-   backup; the script's lines name it as `/backup/...`, the launcher prints the host path):
+4. `--apply`, with a backup directory on the host (it is created `0700` when absent, its absent
+   parents with the default mode; an existing one is used as it is, its mode is not changed, and it must be owned by
+   the user who runs the program, because the move container runs as that uid without
+   capabilities and a directory of another user is refused by name before anything is copied;
+   a second `--apply` with the same directory is a no-op that takes no new backup; the script's
+   lines name it as `/backup/...`, the launcher prints the host path):
 
    ```bash
-   gremion-calendar-move --apply --backup-dir /opt/gremion/backups/calendar-move-$(date +%Y%m%d)
+   gremion-calendar-move --release "$REL" --apply --backup-dir /opt/gremion/backups/calendar-move-$(date +%Y%m%d)
    ```
 
    Per customer it takes a `pg_dump -Fc` of `calendar_<slug>` into the directory first and
