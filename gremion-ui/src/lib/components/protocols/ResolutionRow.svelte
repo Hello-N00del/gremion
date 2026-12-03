@@ -267,7 +267,7 @@
                show and the stored rule is inert (mirror of /beschluesse). -->
           <span class="text-xs text-ink-muted">· per Akklamation</span>
         {:else}
-          · {resolution.votes_yes} Ja / {resolution.votes_no} Nein / {resolution.votes_abstain} Enthal.
+          · {resolution.votes_yes} Ja / {resolution.votes_no} Nein / {resolution.votes_abstain} {resolution.votes_abstain === 1 ? 'Enthaltung' : 'Enthaltungen'}
           <span class="text-xs text-ink-muted">· {RULE_LABEL[ruleOf(resolution)]}</span>
         {/if}
       </div>

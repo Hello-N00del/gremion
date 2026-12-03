@@ -16,9 +16,12 @@
     displayName: string
   }
 
-  let { item, isAdmin, members = [], startEditing = false, error = null, onSave, onToggle, onCancel }: {
+  let { item, isAdmin, canToggle = true, members = [], startEditing = false, error = null, onSave, onToggle, onCancel }: {
     item: ActionItem
     isAdmin: boolean
+    // May the viewer tick the task off? The route takes that from admins only; a viewer without
+    // the right sees the checkbox disabled, with the reason, instead of a box that refuses.
+    canToggle?: boolean
     // The members of the body, offered as the person responsible.
     members?: Member[]
     // An unsaved draft (no id) opens as the entry form; Abbrechen then discards it
@@ -121,6 +124,8 @@
       type="checkbox"
       aria-label={`Erledigt: ${item.text}`}
       checked={item.completed}
+      disabled={!canToggle}
+      title={canToggle ? undefined : 'Nur Admins können Aufgaben abhaken.'}
       onchange={() => item.id && onToggle(item.id, !item.completed)}
       class="h-4 w-4"
     />

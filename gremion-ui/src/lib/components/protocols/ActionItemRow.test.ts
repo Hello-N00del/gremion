@@ -22,3 +22,18 @@ describe('ActionItemRow accessible name', () => {
     expect(onToggle).toHaveBeenCalledWith('a1', true)
   })
 })
+
+// Ticking a task off is admin work (the route refuses anyone else): a viewer without that right sees it disabled.
+describe('ActionItemRow completion toggle', () => {
+  it('is disabled with a reason when the viewer may not tick tasks off', () => {
+    render(ActionItemRow, { props: { item, isAdmin: false, canToggle: false, onSave: () => {}, onToggle: () => {} } })
+    const box = screen.getByRole('checkbox', { name: /Kassenprüfung/ }) as HTMLInputElement
+    expect(box.disabled).toBe(true)
+    expect(box.title).toMatch(/Admins/)
+  })
+
+  it('stays live by default', () => {
+    render(ActionItemRow, { props: { item, isAdmin: false, onSave: () => {}, onToggle: () => {} } })
+    expect((screen.getByRole('checkbox', { name: /Kassenprüfung/ }) as HTMLInputElement).disabled).toBe(false)
+  })
+})
