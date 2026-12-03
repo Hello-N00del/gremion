@@ -180,7 +180,7 @@ function event(q: string | null, caller: Caller | null = STRANGER, tenant: 'a' |
 }
 
 interface Hit { id: string; label: string; hint: string | null; href: string }
-interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[]; degraded?: string[] }
+interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[]; degraded?: string[]; partial?: string[] }
 
 async function search(q: string, caller: Caller | null = STRANGER, tenant: 'a' | 'b' | null = 'a'): Promise<Found> {
   const res = await GET(event(q, caller, tenant))
@@ -545,6 +545,56 @@ describe('a failed membership lookup', () => {
       vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
       quiet.mockRestore()
     }
+  })
+})
+
+describe('an answer given without the membership lookup is reported as partial', () => {
+  // The fallback hides what only a unit member may see. The palette is told, so it can say the results may
+  // be incomplete; the kinds that did not need the lookup are not named.
+  async function withFailingLookup<T>(run: () => Promise<T>): Promise<T> {
+    const real = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    vi.mocked(getOrgUnitIdsForUser).mockImplementation(async (id: string) => {
+      if (id === 'insider') throw new Error('lookup failed')
+      return real(id)
+    })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      return await run()
+    } finally {
+      vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
+      quiet.mockRestore()
+    }
+  }
+
+  it('names minutes, units and people, each when its own fallback was used', async () => {
+    await withFailingLookup(async () => {
+      expect((await search('haushalt', INSIDER)).partial).toEqual(['minutes'])
+      expect((await search('vorstandsklausur', INSIDER)).partial).toEqual(['units'])
+      expect((await search('geheim', INSIDER)).partial).toEqual(['people'])
+    })
+  })
+
+  it('keeps the hits that remain next to the partial list', async () => {
+    await withFailingLookup(async () => {
+      const found = await search('haus', INSIDER)
+      expect(ids(found.minutes)).toEqual(['p1', 'p2'])
+      expect(found.partial).toEqual(['minutes'])
+    })
+  })
+
+  it('an admin needs no membership lookup, so nothing is partial even while it fails', async () => {
+    const real = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    vi.mocked(getOrgUnitIdsForUser).mockRejectedValue(new Error('lookup failed'))
+    try {
+      expect('partial' in (await search('haushalt', ADMIN))).toBe(false)
+    } finally {
+      vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
+    }
+  })
+
+  it('a healthy answer carries no partial list, with or without hits', async () => {
+    expect('partial' in (await search('haushaltsplan', INSIDER))).toBe(false)
+    expect('partial' in (await search('zzzkeintreffer', INSIDER))).toBe(false)
   })
 })
 

@@ -57,6 +57,10 @@ export interface SearchResults {
    *  matched). Present only when at least one kind failed, so the palette can say "search unavailable"
    *  instead of "no matches". */
   degraded?: SearchKind[]
+  /** The kinds whose answer was worked out without the caller's unit memberships (the lookup failed, so
+   *  only what needs no membership is shown). Their hits are right but may be incomplete; present only
+   *  when at least one kind fell back, so the palette can say so. */
+  partial?: SearchKind[]
 }
 
 export function emptyResults(): SearchResults {
@@ -98,9 +102,10 @@ async function degrade<T>(kind: SearchKind, failed: SearchKind[], run: () => Pro
   }
 }
 
-async function findMinutes(query: string, viewer: Viewer): Promise<SearchHit[]> {
+async function findMinutes(query: string, viewer: Viewer, partial: SearchKind[]): Promise<SearchHit[]> {
   const rows = await searchProtocols(query, MINUTES_CANDIDATES)
   const visible = await filterVisibleProtocols(viewer, rows).catch((err) => {
+    partial.push('minutes')
     console.error('[search] membership lookup failed, showing only minutes that need no membership:', err instanceof Error ? err.name : 'error')
     return visibleProtocolsWithoutMembership(viewer, rows)
   })
@@ -112,13 +117,14 @@ async function findMinutes(query: string, viewer: Viewer): Promise<SearchHit[]> 
   }))
 }
 
-async function findUnits(query: string, viewer: Viewer): Promise<SearchHit[]> {
+async function findUnits(query: string, viewer: Viewer, partial: SearchKind[]): Promise<SearchHit[]> {
   const matching = (await listOrgUnits()).filter((u) => foldedIncludes(u.name, query))
   if (matching.length === 0) return []
   let own: ReadonlySet<string> = new Set()
   if (!seesAllGovernance(viewer)) {
     own = new Set(
       await getOrgUnitIdsForUser(viewer.id).catch((err) => {
+        partial.push('units')
         console.error('[search] membership lookup failed, hiding committee_only units:', err instanceof Error ? err.name : 'error')
         return [] as readonly string[]
       }),
@@ -130,11 +136,17 @@ async function findUnits(query: string, viewer: Viewer): Promise<SearchHit[]> {
     .map((u) => ({ id: u.id, label: u.name, hint: null, href: `/members/committees/${u.id}` }))
 }
 
-async function findPeople(query: string, viewer: Viewer, kc: KeycloakAdminClient, isAdmin: boolean): Promise<SearchHit[]> {
+async function findPeople(query: string, viewer: Viewer, kc: KeycloakAdminClient, isAdmin: boolean, partial: SearchKind[]): Promise<SearchHit[]> {
   const words = searchWords(query)
   // The people list (/api/users) refuses more words than this; the palette answers no people for such a query.
   if (words.length > SEARCH_MAX_WORDS) return []
-  const hits = await searchMembers(kc, { words, adminView: isAdmin, viewer, limit: RESULT_CAP })
+  const hits = await searchMembers(kc, {
+    words,
+    adminView: isAdmin,
+    viewer,
+    limit: RESULT_CAP,
+    onViewerLookupFailed: () => partial.push('people'),
+  })
   // A person without a handle (the basic view hides a user name that is an address) is keyed by position
   // and linked to the directory itself.
   return hits.map((p, i) => ({
@@ -181,11 +193,17 @@ export async function searchForPalette(input: PaletteSearchInput): Promise<Searc
   const isAdmin = hasRole(roles, Role.CouncilAdmin) || hasRole(roles, Role.ITAdmin)
 
   const failed: SearchKind[] = []
+  const partial: SearchKind[] = []
   const [minutes, units, people, events] = await Promise.all([
-    members ? degrade('minutes', failed, () => findMinutes(query, viewer)) : [],
-    members ? degrade('units', failed, () => findUnits(query, viewer)) : [],
-    members ? degrade('people', failed, () => findPeople(query, viewer, kc, isAdmin)) : [],
+    members ? degrade('minutes', failed, () => findMinutes(query, viewer, partial)) : [],
+    members ? degrade('units', failed, () => findUnits(query, viewer, partial)) : [],
+    members ? degrade('people', failed, () => findPeople(query, viewer, kc, isAdmin, partial)) : [],
     calendar ? degrade('events', failed, () => findEvents(query)) : [],
   ])
-  return failed.length > 0 ? { minutes, events, units, people, degraded: failed } : { minutes, events, units, people }
+  const answer: SearchResults = { minutes, events, units, people }
+  if (failed.length > 0) answer.degraded = failed
+  // A kind that failed outright has no partial answer to speak of.
+  const incomplete = partial.filter((kind) => !failed.includes(kind))
+  if (incomplete.length > 0) answer.partial = incomplete
+  return answer
 }

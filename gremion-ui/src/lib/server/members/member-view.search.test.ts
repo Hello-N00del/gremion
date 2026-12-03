@@ -97,6 +97,32 @@ describe('people search asks the database for a page of candidates at once', () 
     expect(hits).toEqual([])
     expect(h.getOrgUnitIdsForUsers).not.toHaveBeenCalled()
     expect(h.listOrgUnits).not.toHaveBeenCalled()
+    // Nor about the viewer's own units: nothing is there to compare them with.
+    expect(h.getOrgUnitIdsForUser).not.toHaveBeenCalled()
+  })
+
+  it('a viewer lookup that fails is reported once and the search goes on without it', async () => {
+    const hidden = account(1)
+    const open = account(2)
+    MEMBERSHIPS[hidden.id] = ['u-closed']
+    MEMBERSHIPS[open.id] = ['u-closed', 'u-open']
+    MEMBERSHIPS['viewer'] = ['u-closed']
+    h.getOrgUnitIdsForUser.mockRejectedValue(new Error('lookup failed'))
+    const onViewerLookupFailed = vi.fn()
+    const { kc } = realm([[hidden, open]])
+    const hits = await searchMembers(kc, { words: ['beispiel'], adminView: false, viewer: VIEWER, limit: 5, onViewerLookupFailed })
+    // Without the viewer's units a committee_only unit stays hidden.
+    expect(hits.map((p) => [p.handle, p.units])).toEqual([['acc-2', ['Offenes Gremium']]])
+    expect(onViewerLookupFailed).toHaveBeenCalledTimes(1)
+  })
+
+  it('a viewer lookup that works is not reported', async () => {
+    const a = account(1)
+    MEMBERSHIPS[a.id] = ['u-open']
+    const onViewerLookupFailed = vi.fn()
+    const { kc } = realm([[a]])
+    await searchMembers(kc, { words: ['beispiel'], adminView: false, viewer: VIEWER, limit: 5, onViewerLookupFailed })
+    expect(onViewerLookupFailed).not.toHaveBeenCalled()
   })
 
   it('shows the same units as before: a unit the viewer may not see is left out, a person with none left is too', async () => {
