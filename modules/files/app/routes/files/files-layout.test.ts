@@ -1,49 +1,68 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
-import type { TenantContext } from '$lib/server/tenant/context'
-import { runWithTenant } from '$lib/server/tenant/context'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { crumbsFor } from '$lib/components/layout/crumbs'
-import { tenantKey } from '$lib/server/files/namespace'
+
+// Every page under /files shows a unit's folder by the unit's plain name. The address carries the unit id,
+// not the mount point, so it holds no customer key: the layout names the unit once, for the top bar and for
+// the breadcrumb of the file browser.
+const h = vi.hoisted(() => ({ units: new Map<string, { id: string; name: string; wants_nextcloud_folder: boolean }>(), fails: false }))
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnit: vi.fn(async (id: string) => {
+    if (h.fails) throw new Error('database down')
+    return h.units.get(id) ?? null
+  }),
+}))
+
 import { load } from './+layout.server'
+import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
+import { tenantKey, unitFragment } from '$lib/server/files/namespace'
 
-// Every page under /files shows a group folder by its plain unit name: the key at the end of the mount point
-// (" (<key>)") is handed down from the layout, one string per customer, no Nextcloud call. The top bar names
-// the same folder from the URL, so the layout also names that segment.
-const tenant = (id: string) => ({ id, slug: id }) as unknown as TenantContext
-type Out = { mountSuffix: string; crumbOverrides: Record<string, string | null> }
-const run = (path = '/files') => (load as unknown as (e: { url: URL }) => Out)({ url: new URL(`http://localhost${path}`) })
+const UNIT = '0192f0c4-1111-7000-8000-000000000001'
+type Out = { crumbOverrides: Record<string, string | null>; unitNames: Record<string, string> }
+const run = (path = '/files') => (load as unknown as (e: { url: URL }) => Promise<Out>)({ url: new URL(`http://localhost${path}`) })
 
-describe('LOAD /files layout: the customer key of the mount points', () => {
-  it("is the current customer's own key, in the form the mount points end in", () => {
-    expect(runWithTenant(tenant('tenant-a'), () => run()).mountSuffix).toBe(` (${tenantKey('tenant-a')})`)
-    expect(runWithTenant(tenant('tenant-b'), () => run()).mountSuffix).toBe(` (${tenantKey('tenant-b')})`)
-    expect(runWithTenant(tenant('tenant-a'), () => run()).mountSuffix).not.toBe(runWithTenant(tenant('tenant-b'), () => run()).mountSuffix)
+describe('LOAD /files layout: the top bar names a unit folder by the unit name', () => {
+  beforeEach(() => {
+    h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true }]])
+    h.fails = false
+  })
+  const crumbs = async (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides })
+
+  it('shows the unit name for the id in the address and keeps the names below it', async () => {
+    expect(await crumbs(`/files/${UNIT}/Protokolle`)).toEqual(['Dokumente', 'Vorstand', 'Protokolle'])
   })
 
-  it('is empty outside a customer scope: nothing is hidden from a name that carries no key', () => {
-    expect(run().mountSuffix).toBe('')
-  })
-})
-
-describe('LOAD /files layout: the top bar names a group folder by the unit name', () => {
-  const KEY = tenantKey('tenant-a')
-  const inA = (path: string) => runWithTenant(tenant('tenant-a'), () => run(path))
-  const crumbs = (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: inA(path).crumbOverrides })
-
-  it('shows the plain name for the folder in the URL and keeps the names below it', () => {
-    const path = `/files/${encodeURIComponent(`Vorstand (${KEY})`)}/Protokolle`
-    expect(crumbs(path)).toEqual(['Dokumente', 'Vorstand', 'Protokolle'])
+  it('does the same in the editor route, where the unit is the second segment', async () => {
+    expect(await crumbs(`/files/edit/${UNIT}/Protokolle/Sitzung.odt`)).toEqual(['Dokumente', 'Bearbeiten', 'Vorstand', 'Protokolle', 'Sitzung.odt'])
   })
 
-  it('does the same in the editor route, where the group folder is the second segment', () => {
-    const path = `/files/edit/${encodeURIComponent(`Vorstand (${KEY})`)}/Protokolle/Sitzung.odt`
-    expect(crumbs(path)).toEqual(['Dokumente', 'Bearbeiten', 'Vorstand', 'Protokolle', 'Sitzung.odt'])
+  it('follows a rename: the address is the same, the name is the unit\'s current one', async () => {
+    h.units.set(UNIT, { id: UNIT, name: 'Präsidium', wants_nextcloud_folder: true })
+    expect(await crumbs(`/files/${UNIT}`)).toEqual(['Dokumente', 'Präsidium'])
+    expect((await run(`/files/${UNIT}`)).unitNames).toEqual({ [UNIT]: 'Präsidium' })
   })
 
-  it('leaves a folder without the key, the root and another customer\'s key as they are', () => {
-    expect(crumbs('/files/Vorstand/Protokolle')).toEqual(['Dokumente', 'Vorstand', 'Protokolle'])
-    expect(crumbs('/files')).toEqual(['Dokumente'])
-    const other = `/files/${encodeURIComponent(`Vorstand (${tenantKey('tenant-b')})`)}`
-    expect(crumbs(other)).toEqual(['Dokumente', `Vorstand (${tenantKey('tenant-b')})`])
+  it('shows a folder no unit names (its ledger row is lost) without the customer suffix, and keeps another customer\'s as it is', async () => {
+    const tenant = { id: 'tenant-a', slug: 'tenant-a' } as unknown as TenantContext
+    const mine = `Altlast (${tenantKey('tenant-a')}-${unitFragment(UNIT)})`
+    const theirs = `Altlast (${tenantKey('tenant-b')}-${unitFragment(UNIT)})`
+    const out = await runWithTenant(tenant, () => run(`/files/${encodeURIComponent(mine)}/x`))
+    expect(out.crumbOverrides[encodeURIComponent(mine)]).toBe('Altlast')
+    expect(out.unitNames[mine]).toBe('Altlast')
+    const other = await runWithTenant(tenant, () => run(`/files/${encodeURIComponent(theirs)}/x`))
+    expect(other).toEqual({ crumbOverrides: {}, unitNames: {} })
+  })
+
+  it('names no unit that keeps no folder: an id alone does not give a name', async () => {
+    h.units.set(UNIT, { id: UNIT, name: 'Geheimes Gremium', wants_nextcloud_folder: false })
+    expect(await run(`/files/${UNIT}`)).toEqual({ crumbOverrides: {}, unitNames: {} })
+  })
+
+  it('names nothing for the root, the member\'s own folders, an unknown id or a lookup that fails', async () => {
+    expect((await run('/files')).unitNames).toEqual({})
+    expect(await crumbs('/files/Persönlich/x')).toEqual(['Dokumente', 'Persönlich', 'x'])
+    expect(await crumbs('/files/0192f0c4-9999-7000-8000-000000000009')).toEqual(['Dokumente', '0192f0c4-9999-7000-8000-000000000009'])
+    h.fails = true
+    expect(await run(`/files/${UNIT}`)).toEqual({ crumbOverrides: {}, unitNames: {} })
   })
 })

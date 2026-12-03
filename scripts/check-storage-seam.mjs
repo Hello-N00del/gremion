@@ -178,6 +178,13 @@ export const ALLOWLIST = [
     residual: 'none at runtime; build tooling only, never on an app request path',
   })),
   {
+    path: 'modules/calendar/scripts/move-to-lifecycle-db.mjs',
+    sites: 5,
+    reason:
+      'operator script (run by infra/host/bin/gremion-calendar-move, never by the leaf): before it copies a customer from calendar_<slug> into the lifecycle database it takes a pg_dump -Fc backup of the source into the operator-chosen --backup-dir (directory created 0700, dump created exclusively 0600). Three sites are that backup (the fs import, createWriteStream, mkdirSync); two are false positives of the member-write pattern (`psql.stdin.write(...)` feeds SQL to a child psql process). A database dump, never a tenant file/draft/media object',
+    residual: 'none at runtime; one-shot migration tooling, and the pin makes any further fs write added to this file fail the guard until it is reviewed',
+  },
+  {
     path: 'modules/finance/src/storage/index.ts',
     guards: ['s1', 's3'],
     sites: 3,

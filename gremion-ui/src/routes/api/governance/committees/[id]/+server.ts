@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import {
-  getOrgUnit, updateOrgUnit, deleteOrgUnit, deleteBoardsAfterCommit,
+  getOrgUnit, deleteOrgUnit, deleteBoardsAfterCommit,
   listOrgUnitMembers, getChildOrgUnits, isMemberOf
 } from '$lib/server/governance/org-units-db'
 import {
@@ -16,7 +16,7 @@ import {
 import { getDb } from '$lib/server/db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import { listRoles } from '$lib/server/governance/governance-db'
-import { deprovisionOrgUnit } from '$lib/server/governance/provisioning/orchestrator'
+import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
 
@@ -64,7 +64,8 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues.map((i) => i.message).join(', ') }, { status: 400 })
   }
-  const updated = await updateOrgUnit(params.id, parsed.data)
+  // a new name is carried to the unit's external resources (its Nextcloud folder is renamed with it)
+  const updated = await updateOrgUnitProvisioned(params.id, parsed.data)
   if (!updated) return json({ success: false, error: 'Not found' }, { status: 404 })
   return json({ success: true, data: updated })
 }

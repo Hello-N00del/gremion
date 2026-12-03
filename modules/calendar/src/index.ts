@@ -27,11 +27,12 @@ import { makeLogTracer, noopTracer, type TracerPort } from '@gremion/ports/trace
 import { STREAMS } from '@gremion/ports/broker'
 import { runMigrateOnlyCli } from './migrate-only.js'
 
-// CD leaf step (`node dist/index.js --migrate-only`): migrate every catalogued customer database and
-// exit. Nothing below runs in this mode (the process exits here, and top-level await holds the rest of
-// the module back): no HTTP server, no scheduler, no NATS client, no outbox relay.
+// CD leaf step (`node dist/index.js --migrate-only`): answers the host's counts contract and exits; the
+// module step migrates the customer databases (see migrate-only.ts). Nothing below runs in this mode (the
+// process exits here, and top-level await holds the rest of the module back): no HTTP server, no
+// scheduler, no NATS client, no outbox relay.
 if (process.argv.slice(2).includes('--migrate-only')) {
-  process.exit(await runMigrateOnlyCli({ openStore: storeFor }))
+  process.exit(await runMigrateOnlyCli())
 }
 
 const PORT = Number.parseInt(process.env.PORT ?? '8080', 10)
@@ -102,6 +103,13 @@ function isRepointRefusal(err: unknown): boolean {
 // contract for whoever adds the first real one.
 
 async function main(): Promise<void> {
+  // The customer databases are opened as the module's app role (GREMION_CALENDAR_PG_URL). Without it the leaf
+  // would boot healthy and fail every request: refuse at boot, naming the variable (as the board leaf does).
+  if (!process.env.GREMION_CALENDAR_PG_URL) {
+    console.error('[calendar] GREMION_CALENDAR_PG_URL is unset: the module app role URL is required. Exiting.')
+    return process.exit(1)
+  }
+
   const secret = process.env.INTERNAL_CALENDAR_SECRET
   if (!secret) {
     // Boot anyway (health probe is exempt); every guarded route will 403.

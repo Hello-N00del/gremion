@@ -4,13 +4,13 @@ import { readConfig } from '../../config'
 import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
-  getOrgUnit, listOrgUnitMembers,
+  getOrgUnit, updateOrgUnit, listOrgUnitMembers,
   addOrgUnitMember, removeOrgUnitMember, getOrgUnitIdsForUser, setSubsystemWanted
 } from '../org-units-db'
-import type { MembershipType, OrgUnit } from '../org-units-db'
+import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
-  markResourceOk, markResourceFailed, recordResourceExternalId
+  markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -93,6 +93,10 @@ async function ensureOne(
   if (existing?.status === 'ok' && existing.external_id) {
     return { subsystem, status: 'ok', willRetry: false }
   }
+  // The row's mark BEFORE the unit is read: a change that re-marks the row while the adapter works (a second rename
+  // committing its name and its mark together) is then either already in the unit read below or leaves the mark
+  // different at the end.
+  const mark = await getResourceMark(unitId, subsystem)
   const unit = (await getOrgUnit(unitId))!
   // The adapter may record what it has made so far (see ProvisionContext.recordExternalId); the
   // recorder is bound to this unit and subsystem, the shared ctx is not changed.
@@ -104,7 +108,15 @@ async function ensureOne(
     const { externalId } = await adapters[subsystem].ensureResource(
       unit, unitCtx, existing?.external_id ?? null
     )
-    await markResourceOk(unitId, subsystem, externalId)
+    if (mark === null) {
+      await markResourceOk(unitId, subsystem, externalId)
+    } else if (!(await markResourceOkIfUnchanged(unitId, subsystem, externalId, mark))) {
+      // The row was re-marked while the adapter worked (a rename that committed after this pass read the unit).
+      // What the adapter did may not cover it: the row stays due with the id the adapter returned, and the next
+      // pass (the rename's own, or the worker's) runs again against the current unit.
+      await recordResourceExternalId(unitId, subsystem, externalId)
+      return { subsystem, status: 'ok', willRetry: true }
+    }
     return { subsystem, status: 'ok', willRetry: false }
   } catch (err) {
     const msg = errMsg(err)
@@ -174,6 +186,45 @@ async function provisionOrgUnitLocked(
   }
 
   return buildReport(unitId, results)
+}
+
+/** The subsystems that name their external resource after the unit and so have to follow a rename. */
+const FOLLOWS_UNIT_NAME: readonly Subsystem[] = ['nextcloud']
+
+/**
+ * Update a unit and, when its NAME changed, carry the new name to the external resources that bear it.
+ *
+ * A resource the ledger holds as 'ok' is never asked again (ensureOne returns early), so a rename that only
+ * wrote org_units would never reach the Nextcloud folder. The name and the ledger mark commit in ONE
+ * transaction: the Nextcloud row goes back to 'pending' keeping its external id, and the unit is due. The
+ * adapter then reconciles the folder it finds BY THAT ID against the new name. The provisioning pass runs
+ * right after the commit, so the rename shows at once; when it fails the row is 'failed' with its id kept and
+ * the worker retries it with backoff. The saved name is never rolled back over a refused rename.
+ *
+ * While the row is not 'ok', fanOut skips direct member adds for that subsystem; reconcileMembers in the next
+ * pass catches them up.
+ */
+export async function updateOrgUnitProvisioned(
+  unitId: string, patch: UpdateOrgUnitPatch, adapters?: Adapters
+): Promise<OrgUnit | null> {
+  const { unit, renamed } = await getDb().begin(async (tx) => {
+    const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
+    const updated = await updateOrgUnit(tx, unitId, patch)
+    const renamed = updated !== null && before !== null && before.name !== updated.name
+    if (renamed) {
+      await requestResync(tx, unitId, wantedSubsystems(updated).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+    }
+    return { unit: updated, renamed }
+  })
+  if (renamed) {
+    try {
+      await provisionOrgUnit(unitId, adapters ?? defaultAdapters())
+    } catch (err) {
+      // the name is saved and the ledger row is due: the worker carries it on
+      console.error(`[provisioning] the rename of ${unitId} was saved, but the provisioning pass failed:`, err)
+    }
+  }
+  return unit
 }
 
 /** FLOW-MSG-001 (TASK-009 lane B): turn on one optional subsystem and provision it

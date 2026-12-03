@@ -11,7 +11,6 @@
     { "glob": "docs/ops/postgres-major.md", "reason": "dated measurement record: names the ledger rows as they were read back" },
     { "glob": "modules/*/scripts/backfill.ts", "reason": "TASK-200 module source copy (parity with the extraction source); names the kernel file at extraction", "commentOnly": true },
     { "glob": "modules/*/test/backfill.integration.test.ts", "reason": "TASK-200 module source copy; comment names the kernel file at extraction", "commentOnly": true },
-    { "glob": "modules/calendar/src/tenant-store.ts", "reason": "TASK-200 module source copy; comment names the kernel file at extraction", "commentOnly": true },
     { "glob": "gremion-ui/src/lib/server/content-news-posts-migration.test.ts", "reason": "cites the StuRaOS tree's own 008_ file, not this repository's", "commentOnly": true },
     { "glob": "gremion-ui/src/lib/modules/migration-ownership.ts", "reason": "doc comment cites the consumer repository's own public-portal ALTER file, not this repository's", "commentOnly": true },
     { "glob": "scripts/kernel-hygiene-check.mjs", "reason": "check m1 reads the dated port-back record, which names the files as ported" },

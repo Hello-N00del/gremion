@@ -2,6 +2,7 @@ import { error, isHttpError, json } from '@sveltejs/kit'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
+import { resolveAddress } from '$lib/server/files/unit-folders'
 import { isEditableFile } from '$lib/files/editable-types'
 import type { SessionUser } from '$lib/auth'
 import { describeUpstreamFailure } from '$lib/server/files/upstream-failure'
@@ -53,7 +54,9 @@ export const GET: RequestHandler = async (event) => {
   }
 
   const username = ncUsername(user)
-  const webdavPath = buildWebdavPath(username, paramPath)
+  // the address names a unit's folder by the unit id; Nextcloud knows it by its mount point
+  const resolved = await resolveAddress(paramPath, '[files:upstream]', { op: 'edit-token', requestPath: paramPath })
+  const webdavPath = buildWebdavPath(username, resolved.path)
   const nc = createNextcloudClient({ webdavBearer: event.locals.accessToken ?? undefined })
 
   try {

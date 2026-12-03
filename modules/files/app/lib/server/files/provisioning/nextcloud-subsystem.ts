@@ -4,10 +4,11 @@
 // kernel. The governance orchestrator consumes it through the runtime-registry
 // provisioning-subsystem seam — it no longer imports files.
 import type { KeycloakAdminClient } from '../../keycloak-admin'
-import type { NextcloudClient } from '../nextcloud-client'
+import type { NextcloudClient, GroupFolderListing } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
 import type { ProvisioningSubsystem } from '../../governance/provisioning/types'
-import { unitGroupId, unitMountPoint } from '../namespace'
+import { isOtherCustomersMount, stripMountSuffix } from '$lib/files/mount-label'
+import { isAddressableMountPoint, unitGroupId, unitMountPoint } from '../namespace'
 
 interface NextcloudDeps {
   nc: NextcloudClient
@@ -28,6 +29,10 @@ function decodeRef(externalId: string): { folderId: number; groupId: string } {
  * Nextcloud adapter — creates an NC group bound to a group folder (permission 31). The folder's mount
  * point and the group's id carry the customer's namespace key (../namespace.ts); the ledger's external
  * id "<folderId>:<groupId>" is what every later call goes by.
+ *
+ * A folder is bound to its unit by that id, not by name: when the unit is renamed the kernel marks the
+ * ledger row due again (updateOrgUnitProvisioned), this adapter finds the folder by its recorded id and gives it the
+ * mount point of the new name; a refused rename fails the pass and the ledger retries it.
  *
  * Each member is pre-provisioned as a user_oidc account before being added to
  * the group: the OCS group-membership call 404s for a user that has no NC
@@ -57,55 +62,95 @@ export function createNextcloudSubsystem(
     })
   }
 
+  /** A folder that carries the key of ANOTHER customer is not this customer's to touch, whatever a ledger says.
+   *  A unit name that ends like a key suffix is no proof: the group the ledger records, or the unit's own name as
+   *  the mount point, shows the folder is this unit's (mount-label.ts isOtherCustomersMount). */
+  function isForeign(folder: GroupFolderListing, key: string, unit: OrgUnit, groupId: string): boolean {
+    return isOtherCustomersMount(folder.mountPoint, key, { ownsGroup: folder.groups.includes(groupId), unitName: unit.name })
+  }
+
+  /**
+   * Give the folder the mount point of its unit's current name, once the unit has been renamed. The folder is
+   * identified by its id and keeps its groups, files and shares; only its mount point changes. A folder whose
+   * mount point still shows the unit's own name (with this customer's key and fragment, with the key of the first
+   * namespace release, or plain from before the namespace) is left alone: the unit was not renamed, and moving
+   * those into today's form is the operator script gremion-files-namespace (dry run first, with a backup), never
+   * a side effect of a provisioning pass such as a member sync. The post-condition is read back: a rename
+   * Nextcloud accepted but did not carry out is an error.
+   */
+  async function followUnitName(folder: GroupFolderListing, unit: OrgUnit, key: string, mountPoint: string): Promise<void> {
+    if (folder.mountPoint === mountPoint) return
+    // Nextcloud trims the mount points it stores, so the names are compared trimmed
+    if (stripMountSuffix(folder.mountPoint, key).trim() === unit.name.trim()) return
+    if (!isAddressableMountPoint(mountPoint)) {
+      // the files address cannot carry this name: the folder keeps the name it has (members are shown the unit's name)
+      console.warn(`[nextcloud] unit ${unit.id}: its name cannot be a mount point, group folder ${folder.id} keeps its name`)
+      return
+    }
+    await nc.renameGroupFolder(folder.id, mountPoint)
+    const after = (await nc.listGroupFolders()).find((f) => f.id === folder.id)
+    if (after?.mountPoint !== mountPoint) {
+      throw new Error(`Nextcloud: group folder ${folder.id} is not named "${mountPoint}" after the rename`)
+    }
+  }
+
   return {
     name: 'nextcloud',
 
     async ensureResource(unit: OrgUnit, ctx, existing: string | null) {
-      // What a folder made TODAY is called: the plain unit name plus this customer's key, in a group that
-      // carries the key too. The Nextcloud is shared, so neither a mount point nor a group id may mean the
-      // same thing in two customers.
+      // What a folder made TODAY is called: the plain unit name plus this customer's key and the unit's
+      // fragment, in a group that carries the key too. The Nextcloud is shared, so neither a mount point nor
+      // a group id may mean the same thing in two customers, and two units of one customer never ask for the
+      // same mount point.
       const key = keyOf()
-      const mountPoint = unitMountPoint(key, unit.name)
+      const mountPoint = unitMountPoint(key, unit.name, unit.id)
       const groupId = unitGroupId(key, unit.id)
 
-      // A recorded id is either a finished folder whose member sync failed, or the folder an earlier
-      // attempt made and could not grant. Check it against Nextcloud and finish what is missing; it is
-      // never taken on trust, because a returned id is marked ok and nobody would grant it after that.
-      // The folder is found by the id the ledger holds and the group is the RECORDED one: a folder made
-      // before the namespace existed keeps its plain group until the operator script moves it, and a
-      // provisioning pass must never make a second, empty folder beside it.
+      // A recorded id is either a finished folder (its member sync failed, or its unit was renamed since) or the
+      // folder an earlier attempt made and could not grant. Check it against Nextcloud and finish what is
+      // missing; it is never taken on trust, because a returned id is marked ok and nobody would grant it after
+      // that. The folder is found by the id the ledger holds, never by its name (the name follows the unit),
+      // and the group is the RECORDED one: a folder made before the namespace keeps its plain group until the
+      // operator script moves it, and a provisioning pass must never make a second, empty folder beside it.
       if (existing) {
         const recorded = decodeRef(existing)
         const folders = await nc.listGroupFolders()
         const folder = folders.find((f) => f.id === recorded.folderId)
-        if (folder?.groups.includes(recorded.groupId)) {
-          // The group is on the folder, but an earlier grant may have stopped between adding it and setting
-          // its permissions. Finish that only when Nextcloud reports no bits at all: any other value is
-          // what the unit's folder has been set to since, and is left as it is.
-          if (folder.groupPermissions?.[recorded.groupId] === 0) await nc.setGroupFolderPermissions(folder.id, recorded.groupId, 31)
-          return { externalId: existing }
+        // a folder that carries the group the ledger records is this unit's, whatever a bare "(<ten hex digits>)" at
+        // the end of its mount point may look like; only a mount point the app wrote for another customer is refused
+        if (folder && !isForeign(folder, key, unit, recorded.groupId)) {
+          if (folder.groups.includes(recorded.groupId)) {
+            // The group is on the folder, but an earlier grant may have stopped between adding it and setting
+            // its permissions. Finish that only when Nextcloud reports no bits at all: any other value is
+            // what the unit's folder has been set to since, and is left as it is.
+            if (folder.groupPermissions?.[recorded.groupId] === 0) await nc.setGroupFolderPermissions(folder.id, recorded.groupId, 31)
+            await followUnitName(folder, unit, key, mountPoint)
+            return { externalId: existing }
+          }
+          if (folder.groups.length === 0) {
+            // made by an earlier attempt that stopped before the grant: this unit's ledger names it and no group
+            // holds it, so it is finished here whatever it is called now (the unit may have been renamed since)
+            await nc.createGroup(recorded.groupId)
+            await nc.assignGroupFolderPermissions(folder.id, recorded.groupId, 31)
+            await followUnitName(folder, unit, key, mountPoint)
+            return { externalId: encodeRef(folder.id, recorded.groupId) }
+          }
         }
-        if (folder && (folder.mountPoint === mountPoint || folder.mountPoint === unit.name) && folder.groups.length === 0) {
-          // made by an earlier attempt that stopped before the grant: it bears this unit's name (with the
-          // key, or plain when it was made before the namespace) and no group holds it
-          await nc.createGroup(recorded.groupId)
-          await nc.assignGroupFolderPermissions(folder.id, recorded.groupId, 31)
-          return { externalId: encodeRef(folder.id, recorded.groupId) }
-        }
-        // The recorded folder is gone, belongs to another name, or carries only other groups (so it is not
-        // this unit's): fall through and make a folder of its own.
+        // The recorded folder is gone, carries another customer's key, or carries only other groups (so it is
+        // not this unit's): fall through and make a folder of its own.
       }
 
       await nc.createGroup(groupId)
 
-      // Adopt an existing folder to prevent orphan folders on retry (e.g. folder
-      // was created but external_id was never persisted). The folder list spans
-      // the whole Nextcloud, shared by every customer on it, so a name alone is no
-      // proof of ownership: adopt only a folder with THIS customer's mount point
-      // that already carries THIS unit's group. Anything else (another customer's
-      // folder, a folder nobody was granted on) is not ours.
+      // Adopt an existing folder to prevent orphan folders on retry (e.g. folder was created but external_id
+      // was never persisted, or the ledger row was lost). The folder list spans the whole Nextcloud, shared by
+      // every customer on it, so a name is no proof of ownership: adopt only a folder that already carries THIS
+      // unit's group (ou-<key>-<unit id>: unique to this customer and unit) and does not carry another
+      // customer's key. The unit's CURRENT name does not matter: a renamed unit's folder is adopted all the
+      // same and then given the new name. Anything else (another customer's folder, a folder nobody was
+      // granted on) is not ours.
       const allFolders = await nc.listGroupFolders()
-      const matches = allFolders.filter((f) => f.mountPoint === mountPoint && f.groups.includes(groupId))
+      const matches = allFolders.filter((f) => f.groups.includes(groupId) && !isForeign(f, key, unit, groupId))
       let folderId: number
       if (matches.length > 1) {
         console.warn(
@@ -131,6 +176,8 @@ export function createNextcloudSubsystem(
       }
 
       await nc.assignGroupFolderPermissions(folderId, groupId, 31)
+      const adopted = matches.find((f) => f.id === folderId)
+      if (adopted) await followUnitName(adopted, unit, key, mountPoint)
       return { externalId: encodeRef(folderId, groupId) }
     },
 

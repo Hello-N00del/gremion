@@ -7,13 +7,19 @@ set -euo pipefail
 # WHY. The install's Nextcloud is shared by all customers and its group-folder mount points and group
 # ids are instance-wide. Before the namespace a unit's folder was named by the unit alone ("Vorstand")
 # in a group "ou-<unit id>", so the second customer with a unit of that name failed to get a folder. A
-# folder made today is "<name> (<key>)" in the group "ou-<key>-<unit id>" (key = the first 10 hex digits
-# of sha256 of the customer's tenant id). The app keeps working on a folder made the old way (it goes by
-# the ledger's folder id); this program moves what exists, once, so every folder is in the same form.
+# folder made today is "<unit name> (<key>-<fragment>)" in the group "ou-<key>-<unit id>" (key = the first
+# 10 hex digits of sha256 of the customer's tenant id, fragment = the first 8 hex digits of sha256 of the
+# unit's lower-case id: it keeps two units of one customer apart, whatever they are called). The name in it
+# is the unit's CURRENT name (org_units.name), never the old mount point: the app renames the folder when a
+# unit is renamed, and this program takes the same name, so a unit renamed before the move is not given
+# its old name back. The app keeps working on a folder made the old way (it goes by the ledger's folder
+# id); this program moves what exists, once, so every folder is in the same form. A folder made by the
+# first namespace release ("<name> (<key>)") is moved to the fragment form too.
 #
 #   gremion-files-namespace [--slug SLUG]                      DRY RUN (the default): reads, prints, changes nothing
 #   gremion-files-namespace --apply --backed-up --reason TEXT [--slug SLUG]
 #   gremion-files-namespace --key-of TENANT-ID                  print the key of a tenant id and exit
+#   gremion-files-namespace --fragment-of UNIT-ID               print the fragment of a unit id and exit
 #
 # WHAT IT READS. The control registry (`tenant`) for the customers, each customer's kernel database
 # (t_<hex>__kernel) for its Nextcloud ledger rows (provisioning_resources) and the folder bindings that a
@@ -23,8 +29,8 @@ set -euo pipefail
 #
 # WHAT --apply DOES, per folder and idempotently (a re-run finds the state and does nothing, or finishes
 # an interrupted folder):
-#   1. renames the mount point to "<current mount point> (<key>)"; the name members are shown is the
-#      unit's, the app strips the key again;
+#   1. renames the mount point to "<unit name> (<key>-<fragment>)"; the name members are shown is the
+#      unit's, the app strips the suffix again (a unit that no longer exists keeps the base of its mount point);
 #   2. creates the group "ou-<key>-<unit id>", copies the members of the old group into it (only those on
 #      the unit's roster when more than one folder carries the old group, or the unit id occurs in more
 #      than one customer), and grants it on the folder with the permission bits of the old group;
@@ -62,6 +68,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/access-log.sh"
 
 KEY_LENGTH=10
+FRAGMENT_LENGTH=8
 OCS_FOLDERS='/index.php/apps/groupfolders/folders'
 
 APPLY=no
@@ -84,6 +91,7 @@ usage() {
 usage: gremion-files-namespace [--slug SLUG]                              dry run (default)
        gremion-files-namespace --apply --backed-up --reason TEXT [--slug SLUG]
        gremion-files-namespace --key-of TENANT-ID
+       gremion-files-namespace --fragment-of UNIT-ID
 Moves the Nextcloud group folders and groups of every customer into the per-customer namespace.
 --apply needs --backed-up (a gremion-backup was taken first) and --reason (10 to 500 characters, for the
 access record). Exit 0 ok, 1 a step failed or a folder is a PROBLEM, 2 usage, 3 host lock held.
@@ -96,6 +104,14 @@ tenant_key() {
     id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
     [[ -n "$id" ]] || die "an empty tenant id has no namespace key" "$GREMION_EXIT_USAGE"
     printf '%s' "$id" | sha256sum | cut -c1-"$KEY_LENGTH"
+}
+
+# unit_fragment <unit id> -- namespace.ts unitFragment: sha256 of the lower-case id, first 8 hex digits.
+unit_fragment() {
+    local id
+    id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    [[ -n "$id" ]] || die "an empty unit id has no fragment" "$GREMION_EXIT_USAGE"
+    printf '%s' "$id" | sha256sum | cut -c1-"$FRAGMENT_LENGTH"
 }
 
 uri() { jq -rn --arg v "$1" '$v | @uri'; }
@@ -198,14 +214,15 @@ group_members() {
 
 # ── the plan ─────────────────────────────────────────────────────────────────
 
-# process_ref <slug> <key> <kernel db> <unit id> <ref> -- one "<folder id>:<group id>" of one customer.
+# process_ref <slug> <key> <kernel db> <unit id> <ref> <unit name> -- one "<folder id>:<group id>" of one
+# customer. <unit name> is org_units.name, empty when the unit no longer exists.
 process_ref() {
-    local slug="$1" key="$2" kdb="$3" unit="$4" ref="$5"
-    local fid old new legacy mount want suffix perms shared row foreign_re claimants rows
+    local slug="$1" key="$2" kdb="$3" unit="$4" ref="$5" uname="${6:-}"
+    local fid old new legacy mount want suffix base perms shared row foreign_re own_re claimants rows
     fid="${ref%%:*}"; old="${ref#*:}"
     new="ou-${key}-${unit}"
     legacy="ou-${unit}"
-    suffix=" (${key})"
+    suffix=" ($key-$(unit_fragment "$unit"))"
     N_REFS=$((N_REFS + 1))
 
     # a folder that the ledgers of more than one customer name belongs to nobody in particular: it is left
@@ -224,14 +241,23 @@ process_ref() {
     fi
 
     # a key of ANOTHER customer on this customer's folder is an ownership anomaly: never touched
-    foreign_re=" \\(([0-9a-f]{${KEY_LENGTH}})\\)\$"
+    foreign_re=" \\(([0-9a-f]{${KEY_LENGTH}})(-[0-9a-f]{${FRAGMENT_LENGTH}})?\\)\$"
     if [[ "$mount" =~ $foreign_re && "${BASH_REMATCH[1]}" != "$key" ]]; then
         problem "${slug} unit ${unit}: folder ${fid} (\"${mount}\") carries another customer's key; left alone"
         return 0
     fi
 
+    # the name of the folder is the unit's current name; a unit that is gone keeps the base of its mount point
+    # (this customer's own suffix, in either form, taken off)
+    base="$uname"
+    if [[ -z "$base" ]]; then
+        own_re=" \\(${key}(-[0-9a-f]{${FRAGMENT_LENGTH}})?\\)\$"
+        base="$mount"
+        if [[ "$mount" =~ $own_re && ${#mount} -gt ${#BASH_REMATCH[0]} ]]; then base="${mount:0:$(( ${#mount} - ${#BASH_REMATCH[0]} ))}"; fi
+    fi
     local rename=no regroup=no finish=no
-    if [[ "$mount" == *"$suffix" ]]; then want="$mount"; else want="${mount}${suffix}"; rename=yes; fi
+    want="${base}${suffix}"
+    [[ "$mount" == "$want" ]] || rename=yes
 
     if [[ "$old" != "$new" ]]; then
         regroup=yes
@@ -398,8 +424,9 @@ collect_tenant() {
     if [[ ! "$kdb" =~ ^t_[0-9a-f]{32}__kernel$ ]]; then T_ERR[$slug]="the tenant id is not a uuid"; return 0; fi
     T_KEY[$slug]="$key"; T_DB[$slug]="$kdb"; T_KARENZ[$slug]=no
     refs="$(pg "$kdb" "
-        SELECT r.org_unit_id::text || ' ' || r.external_id
+        SELECT r.org_unit_id::text || ' ' || r.external_id || ' ' || replace(replace(coalesce(u.name, ''), chr(10), ' '), chr(13), ' ')
           FROM provisioning_resources r
+          LEFT JOIN org_units u ON u.id = r.org_unit_id
          WHERE r.subsystem = 'nextcloud' AND r.external_id ~ '^[0-9]+:.+'" )" \
         || { T_ERR[$slug]="the ledger in ${kdb} could not be read"; return 0; }
     flag="$(pg "$kdb" "SELECT to_regclass('public.module_karenz_item') IS NOT NULL")" \
@@ -407,13 +434,14 @@ collect_tenant() {
     if [[ "$flag" == t ]]; then
         T_KARENZ[$slug]=yes
         refs="${refs}"$'\n'"$(pg "$kdb" "
-            SELECT (i.payload->>'unitId') || ' ' || i.external_id
+            SELECT (i.payload->>'unitId') || ' ' || i.external_id || ' ' || replace(replace(coalesce(u.name, ''), chr(10), ' '), chr(13), ' ')
               FROM module_karenz_item i
+              LEFT JOIN org_units u ON u.id::text = i.payload->>'unitId'
              WHERE i.kind = 'file_binding' AND i.external_id ~ '^[0-9]+:.+' AND i.payload ? 'unitId'")" \
             || { T_ERR[$slug]="the Karenz bindings in ${kdb} could not be read"; return 0; }
     fi
     T_REFS[$slug]="$refs"
-    while IFS=' ' read -r unit ref; do
+    while IFS=' ' read -r unit ref _; do
         [[ -n "$unit" && -n "$ref" ]] || continue
         fid="${ref%%:*}"
         case " ${FOLDER_CLAIMS[$fid]:-} " in *" ${slug} "*) ;; *) FOLDER_CLAIMS[$fid]="${FOLDER_CLAIMS[$fid]:+${FOLDER_CLAIMS[$fid]} }${slug}" ;; esac
@@ -425,7 +453,7 @@ collect_tenant() {
 
 # process_tenant <slug> -- pass 2: plan (and with --apply move) one selected customer.
 process_tenant() {
-    local slug="$1" unit ref seen=""
+    local slug="$1" unit ref uname seen=""
     if [[ -n "${T_ERR[$slug]:-}" ]]; then problem "${slug}: ${T_ERR[$slug]}"; return 0; fi
     N_TENANTS=$((N_TENANTS + 1))
     info "${slug}: key ${T_KEY[$slug]}, database ${T_DB[$slug]}"
@@ -434,12 +462,12 @@ process_tenant() {
             "the group folders and groups of its units on the shared Nextcloud, renamed into the customer namespace" "$REASON"
     fi
     HAS_KARENZ="${T_KARENZ[$slug]}"
-    while IFS=' ' read -r unit ref; do
+    while IFS=' ' read -r unit ref uname; do
         [[ -n "$unit" && -n "$ref" ]] || continue
         [[ "$unit" =~ ^[0-9a-f-]{36}$ ]] || { problem "${slug}: a binding names a unit that is no uuid"; continue; }
         case " ${seen} " in *" ${unit}/${ref} "*) continue ;; esac
         seen="${seen} ${unit}/${ref}"
-        process_ref "$slug" "${T_KEY[$slug]}" "${T_DB[$slug]}" "$unit" "$ref"
+        process_ref "$slug" "${T_KEY[$slug]}" "${T_DB[$slug]}" "$unit" "$ref" "${uname:-}"
     done <<< "${T_REFS[$slug]}"
 }
 
@@ -448,6 +476,7 @@ main() {
         case "$1" in
             -h|--help) usage; exit "$GREMION_EXIT_OK" ;;
             --key-of) [[ $# -ge 2 ]] || die "--key-of requires a tenant id" "$GREMION_EXIT_USAGE"; need_cmd sha256sum cut tr; tenant_key "$2"; printf '\n'; exit "$GREMION_EXIT_OK" ;;
+            --fragment-of) [[ $# -ge 2 ]] || die "--fragment-of requires a unit id" "$GREMION_EXIT_USAGE"; need_cmd sha256sum cut tr; unit_fragment "$2"; printf '\n'; exit "$GREMION_EXIT_OK" ;;
             --apply) APPLY=yes; shift ;;
             --backed-up) BACKED_UP=yes; shift ;;
             --reason) [[ $# -ge 2 ]] || die "--reason requires a text" "$GREMION_EXIT_USAGE"; REASON="$2"; shift 2 ;;

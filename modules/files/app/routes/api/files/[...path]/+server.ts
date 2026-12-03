@@ -7,6 +7,9 @@ import { describeUpstreamFailure, throwBadGateway } from '$lib/server/files/upst
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
+import {
+  UNIT_FOLDER_FIXED, byMountPoint, isUnitFolderRoot, listAllUnitFolders, plainTopLevelNames, resolveAddress, toAddressEntry,
+} from '$lib/server/files/unit-folders'
 
 /** F1-FIX-03 / H17: the CSP of every user-file response (see GET). */
 const FILE_RESPONSE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
@@ -80,6 +83,26 @@ function ncUsername(user: SessionUser): string {
   return user.id
 }
 
+/**
+ * What a listing shows of a unit's folder: its address (the unit id) and the unit's plain name, never the mount
+ * point. Below a unit's folder only the first path segment changes; at the top level every unit folder of the
+ * customer is looked up. When that lookup fails the names lose the customer's key at least.
+ */
+async function asAddresses<T extends { path: string; name: string; is_dir: boolean }>(
+  files: T[], paramPath: string, unit: Awaited<ReturnType<typeof resolveAddress>>['unit']
+): Promise<T[]> {
+  if (unit) return files.map((f) => toAddressEntry(f, byMountPoint([unit])))
+  if (paramPath.replace(/^\/+|\/+$/g, '') !== '') return files
+  try {
+    const folders = byMountPoint(await listAllUnitFolders())
+    // a folder at the top level that no unit's ledger row names (a row lost, a unit gone) is still shown without the suffix
+    return plainTopLevelNames(files.map((f) => toAddressEntry(f, folders)))
+  } catch (err) {
+    console.error('[files] the folders of the units could not be looked up; the listing shows plain names without addresses:', err)
+    return plainTopLevelNames(files)
+  }
+}
+
 export const GET: RequestHandler = async (event) => {
   const user = requireAuth(event)
   // #194: guests are never provisioned a Nextcloud account, so a WebDAV call on
@@ -98,7 +121,9 @@ export const GET: RequestHandler = async (event) => {
   if (resolved instanceof Response) return resolved
   const backend = resolved
   const paramPath = event.params.path ?? ''
-  const webdavPath = buildWebdavPath(ncUsername(user), paramPath)
+  // the address names a unit's folder by the unit id; Nextcloud knows it by its mount point
+  const { path: ncPath, unit } = await resolveAddress(paramPath, '[files:upstream]', { op: 'GET', requestPath: paramPath })
+  const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
     const hasExtension = /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
@@ -155,7 +180,7 @@ export const GET: RequestHandler = async (event) => {
       })
       // Skip the entry for the directory itself (empty rel path = current dir)
       .filter((f) => f.path !== '')
-    return json({ success: true, files })
+    return json({ success: true, files: await asAddresses(files, paramPath, unit) })
   } catch (err) {
     // #161: when Nextcloud rejects the bearer it returns an HTML login/error page
     // (or a 401) where WebDAV XML was expected — the non-reproducible
@@ -197,7 +222,7 @@ export const PUT: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   const uname = ncUsername(user)
-  const webdavPath = buildWebdavPath(uname, paramPath)
+  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PUT', requestPath: paramPath })).path)
   const mkdir = event.url.searchParams.get('mkdir') === 'true'
 
   try {
@@ -221,7 +246,7 @@ export const DELETE: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   const uname = ncUsername(user)
-  const webdavPath = buildWebdavPath(uname, paramPath)
+  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'DELETE', requestPath: paramPath })).path)
 
   try {
     await backend.delete(webdavPath, uname)
@@ -239,7 +264,7 @@ export const PATCH: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   const uname = ncUsername(user)
-  const webdavPath = buildWebdavPath(uname, paramPath)
+  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
 
   let body: { action: string; destination: string }
   try {
@@ -252,15 +277,21 @@ export const PATCH: RequestHandler = async (event) => {
   if (!action || !destination) throw error(400, 'Missing action or destination')
 
   try {
+    if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath))) {
+      // the folder of a unit is named by the unit and follows its name: renaming or moving it here would
+      // cut it loose from the unit
+      throw error(403, UNIT_FOLDER_FIXED)
+    }
     if (action === 'move' || action === 'rename') {
       // G-021: route the rename destination through buildWebdavPath so the
       // shared path-traversal guard catches `..` segments. This makes rename
       // semantics match move/copy: `destination` is interpreted as a path
       // relative to the user's webdav root, not appended to the source dir.
-      const destPath = buildWebdavPath(uname, destination)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
       await backend.move(webdavPath, destPath, uname)
     } else if (action === 'copy') {
-      await backend.copy(webdavPath, buildWebdavPath(uname, destination), uname)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
+      await backend.copy(webdavPath, destPath, uname)
     } else {
       throw error(400, `Unknown action: ${action}`)
     }

@@ -23,6 +23,11 @@ import {
 } from '../src/scheduler.ts'
 import type { TenantRef } from '../src/tenant-store.ts'
 
+/** The text of a logged argument: console.info() takes any value. */
+function logText(arg: unknown): string {
+  return typeof arg === 'string' ? arg : ''
+}
+
 const T1: TenantRef = { id: '11111111-1111-1111-1111-111111111111', slug: 'alpha' }
 const T2: TenantRef = { id: '22222222-2222-2222-2222-222222222222', slug: 'beta' }
 
@@ -84,6 +89,40 @@ describe('runSchedulerTick — per-tenant CalDAV drain', () => {
       work: makeDeps([]).deps.work,
     }
     await expect(runSchedulerTick(deps)).resolves.toBeUndefined()
+  })
+})
+
+describe('a customer whose calendar module is switched off', () => {
+  it('is skipped quietly (info, no error) and the next tenant is still drained', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { deps, calls } = makeDeps([T1, T2], {
+      drainCaldav: async (t) => {
+        calls2.push(t.slug)
+        if (t.slug === 'alpha') throw Object.assign(new Error('not provisioned'), { code: 'TENANT_NOT_PROVISIONED' })
+        return { succeeded: 0, failed: 0 }
+      },
+    })
+    const calls2: string[] = []
+    await runSchedulerTick(deps)
+    expect(calls2).toEqual(['alpha', 'beta'])
+    expect(calls.drain).toEqual([])
+    expect(error).not.toHaveBeenCalled()
+    expect(info.mock.calls.map((c) => logText(c[0])).join(' ')).toContain('alpha')
+    info.mockRestore()
+    error.mockRestore()
+  })
+
+  it('any other failure of a tenant is still an error line', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { deps } = makeDeps([T1], {
+      drainCaldav: async () => {
+        throw new Error('boom')
+      },
+    })
+    await runSchedulerTick(deps)
+    expect(error).toHaveBeenCalledTimes(1)
+    error.mockRestore()
   })
 })
 

@@ -3,7 +3,7 @@ import { getDb } from '../../db'
 import { createOrgUnit } from '../org-units-db'
 import {
   ensureResourceRow, getResource, getResources, detachResource,
-  markResourceOk, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
+  markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
   GIVE_UP_AFTER_SECONDS
 } from './ledger'
 
@@ -69,6 +69,23 @@ describe('provisioning ledger', () => {
     await detachResource(undefined, u.id, 'nextcloud')
     await recordResourceExternalId(u.id, 'nextcloud', '6:ou-a')
     expect(await getResource(u.id, 'nextcloud')).toBeNull()
+  })
+
+  it('markResourceOkIfUnchanged marks the row ok only while its mark is the one the pass read; recording an id keeps the mark', async () => {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, 'nextcloud')
+    const mark = await getResourceMark(u.id, 'nextcloud')
+    expect(mark).not.toBeNull()
+    await recordResourceExternalId(u.id, 'nextcloud', '5:ou-a')
+    expect(await getResourceMark(u.id, 'nextcloud')).toBe(mark)
+    // a re-mark in between (a rename asking for a resync) changes it: the pass must not finish the row
+    await getDb()`UPDATE provisioning_resources SET updated_at = now() + interval '1 microsecond' WHERE org_unit_id = ${u.id} AND subsystem = 'nextcloud'`
+    expect(await markResourceOkIfUnchanged(u.id, 'nextcloud', '5:ou-a', mark!)).toBe(false)
+    expect((await getResource(u.id, 'nextcloud'))?.status).toBe('pending')
+    // the mark is exact to the microsecond: the very mark that was read finishes it
+    const current = await getResourceMark(u.id, 'nextcloud')
+    expect(await markResourceOkIfUnchanged(u.id, 'nextcloud', '5:ou-a', current!)).toBe(true)
+    expect((await getResource(u.id, 'nextcloud'))?.status).toBe('ok')
   })
 
   it('recordResourceExternalId joins the caller transaction: a rollback takes the id with it', async () => {

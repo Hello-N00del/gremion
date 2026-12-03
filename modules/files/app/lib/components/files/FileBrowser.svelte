@@ -10,17 +10,18 @@
   import { editorTabHref } from '$lib/files/editor-close'
   import { isUploadTooLarge } from '$lib/files/upload-limit'
   import { folderNameProblem, type FolderNameProblem } from '$lib/files/folder-name'
-  import { stripMountSuffix } from '$lib/files/mount-label'
+  import { isUnitSegment } from '$lib/files/mount-label'
   import { lang, t } from '$lib/i18n'
 
   interface Props {
+    /** The address of the folder shown: a unit's folder is its unit id, then the path below it. */
     rootPath: string
     readonly: boolean
-    /** The customer's key at the end of a group folder's mount point (" (<key>)"): members are shown the plain unit name. */
-    mountSuffix?: string
+    /** Unit id -> the unit's plain name, for the breadcrumb: the address of a unit's folder is its id. */
+    rootLabels?: Record<string, string>
   }
 
-  let { rootPath, readonly, mountSuffix = '' }: Props = $props()
+  let { rootPath, readonly, rootLabels = {} }: Props = $props()
 
   let entries = $state<DavEntry[]>([])
   let loading = $state(false)
@@ -89,11 +90,10 @@
           : (json.error ?? `HTTP ${res.status}`)
         return
       }
-      // At the root the folders are the group folders, named by their mount point: shown by the plain unit name.
-      const atRoot = rootPath.replace(/^\/+|\/+$/g, '') === ''
+      // The server names a unit's folder by the unit and addresses it by the unit id: nothing to translate here.
       entries = (json.files as Array<{path: string; name: string; is_dir: boolean; etag: string; size: number; last_modified: string}>).map((f) => ({
         href: f.path,
-        displayName: atRoot && f.is_dir ? stripMountSuffix(f.name, mountSuffix) : f.name,
+        displayName: f.name,
         isCollection: f.is_dir,
         etag: f.etag || null,
         contentLength: f.size,
@@ -122,12 +122,17 @@
     const crumbs: { label: string; path: string }[] = [{ label: $t('nav.files'), path: '' }]
     let accumulated = ''
     for (const p of parts) {
-      // the first segment is a group folder's mount point: shown by the plain unit name, navigated by its real path
-      const label = accumulated === '' ? stripMountSuffix(p, mountSuffix) : p
+      // the first segment can be a unit's id: shown by the unit's name, navigated by its address
+      const label = accumulated === '' ? (rootLabels[p] ?? p) : p
       accumulated = accumulated ? accumulated + '/' + p : p
       crumbs.push({ label, path: accumulated })
     }
     return crumbs
+  }
+
+  /** The top level of a unit's folder follows the unit's name: it is renamed and removed with the unit, not here. */
+  function isUnitFolder(entry: DavEntry): boolean {
+    return entry.isCollection && isUnitSegment(entry.href)
   }
 
   function formatSize(bytes: number | null): string {
@@ -353,7 +358,7 @@
             {:else if entry.isCollection}
               <button
                 class="fb-name fb-name-folder"
-                ondblclick={() => { renamingHref = entry.href; renameValue = entry.displayName }}
+                ondblclick={() => { if (!isUnitFolder(entry)) { renamingHref = entry.href; renameValue = entry.displayName } }}
                 onclick={() => navigate(entry.href)}
               >
                 {entry.displayName}
@@ -396,7 +401,7 @@
                 <Icon name="external" size={13} /> <span class="fb-open-label">{$t('files.open')}</span>
               </a>
             {/if}
-            {#if !readonly}
+            {#if !readonly && !isUnitFolder(entry)}
               <button
                 class="btn btn-ghost btn-sm fb-delete"
                 onclick={() => { deleteTarget = entry; showDeleteDialog = true }}

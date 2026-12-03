@@ -36,9 +36,12 @@
 import type http from 'node:http'
 import { z } from 'zod'
 import {
+  classifyQueryFailure,
   InvalidTenantIdError,
   InvalidTenantSlugError,
   TenantIdentityMismatchError,
+  TenantNotProvisionedError,
+  TenantUnavailableError,
   type Sql,
   type TenantRef,
 } from '../tenant-store.js'
@@ -98,6 +101,29 @@ function sendJson(
 
 function sendError(res: http.ServerResponse, status: number, error: string): void {
   sendJson(res, status, { success: false, error })
+}
+
+/**
+ * The tenant-level refusal an error stands for, or null. storeFor throws the two typed refusals; a
+ * query that fails because the database went away under it (the module was just switched off: 3D000, or
+ * a connection terminated by the drop) is the same state seen one step later.
+ */
+async function refusalOf(tenantId: string, err: unknown): Promise<TenantNotProvisionedError | TenantUnavailableError | null> {
+  if (err instanceof TenantNotProvisionedError || err instanceof TenantUnavailableError) return err
+  return classifyQueryFailure(tenantId, err)
+}
+
+/**
+ * One warn line per refused request, so an operator can see which customers are being answered 404/503 and why
+ * (for instance a customer whose data has not been moved yet). It names the tenant id (a uuid), the refusal class
+ * and, when the refusal came out of a failed query, the driver's error code: never the slug or the error text.
+ */
+function logRefusal(tenantId: string, refusal: TenantNotProvisionedError | TenantUnavailableError, original: unknown): void {
+  const reason = refusal instanceof TenantNotProvisionedError ? 'not_provisioned' : refusal.reason
+  const fromQuery = original !== refusal
+  const rawCode = fromQuery && original instanceof Error ? (original as { code?: unknown }).code : undefined
+  const code = typeof rawCode === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(rawCode) ? ` code=${rawCode}` : ''
+  console.warn(`[calendar:api] tenant refused: tenant=${tenantId} reason=${reason}${code}`)
 }
 
 // ── body reader ───────────────────────────────────────────────────────────────
@@ -236,9 +262,19 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           console.warn(`[calendar:api] ${err.message}`)
           sendError(extended.res, 400, 'invalid_tenant_slug')
         } else {
-          console.error('[calendar:api] unhandled route error', err)
-          if (!extended.res.headersSent) {
-            sendError(extended.res, 500, 'internal error')
+          // The customer's calendar database is not there (the module is switched off), not current, or
+          // went away under the query: the customer's state, never a server fault. The body names nothing.
+          const refusal = await refusalOf(extended.tenant.id, err)
+          if (refusal !== null) logRefusal(extended.tenant.id, refusal, err)
+          if (refusal instanceof TenantNotProvisionedError) {
+            sendError(extended.res, 404, 'tenant_not_provisioned')
+          } else if (refusal !== null) {
+            sendJson(extended.res, 503, { success: false, error: refusal.reason }, { 'retry-after': String(refusal.retryAfterSeconds) })
+          } else {
+            console.error('[calendar:api] unhandled route error', err)
+            if (!extended.res.headersSent) {
+              sendError(extended.res, 500, 'internal error')
+            }
           }
         }
       }
@@ -505,6 +541,8 @@ export interface TenantHealth {
   tenant_id: string
   tenant_slug: string
   db_ok: boolean
+  /** The module is switched off for this customer: no database, on purpose. */
+  not_provisioned?: boolean
   events?: number
   error?: string
 }
@@ -538,6 +576,11 @@ export async function tenantHealthHandler(
           events: Number(rows[0]!.c),
         }
       } catch (err) {
+        // A catalogued customer whose module is switched off has no database on purpose: reported,
+        // not a failure of the leaf.
+        if (err instanceof TenantNotProvisionedError) {
+          return { tenant_id: t.id, tenant_slug: t.slug, db_ok: false, not_provisioned: true, error: 'tenant_not_provisioned' }
+        }
         return {
           tenant_id: t.id,
           tenant_slug: t.slug,
@@ -548,7 +591,7 @@ export async function tenantHealthHandler(
     }),
   )
 
-  const allOk = results.every((r) => r.db_ok)
+  const allOk = results.every((r) => r.db_ok || r.not_provisioned === true)
   res.writeHead(allOk ? 200 : 503, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ success: allOk, data: results }))
 }

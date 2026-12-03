@@ -39,3 +39,6 @@ scripts/check-board-compose.test.mjs:generic-api-key:34
 # Same two board leaf fixture values at their lines in the pre-squash board wave 2 commit that the unit tips are based on.
 421bf5e380cf97b92ea127e4a04a69719875833b:scripts/check-board-compose.test.mjs:generic-api-key:30
 421bf5e380cf97b92ea127e4a04a69719875833b:scripts/check-board-compose.test.mjs:generic-api-key:31
+
+# Calendar leaf compose test: an earlier commit of the calendar unit held a fixed synthetic app password; the file now generates one per run.
+059d1a273c3545809f28ee65eaeeaa89667d1da0:scripts/check-calendar-compose.test.mjs:generic-api-key:23

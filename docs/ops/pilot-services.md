@@ -20,12 +20,19 @@ the env templates, `gremion-init-secrets`, `gremion-render` and
 | `livekit` | state | `video` | `edge` | signalling at `/livekit-sfu` on the platform host; RTC ports below | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
 | `element-call` | state | `video` | `state` | gremion-ui proxies `/element-call`; no router | none |
 | `messaging-postgres`, `matrix` | state | `messaging` (post-realm) | `matrix`: `edge`, `state` | `/_matrix` on the platform host | see Synapse below |
-| `calendar-service`, `content-service`, `newsletter-service` | app (per colour) | `calendar`, `content`, `newsletter` | `app`, `state` | `<leaf>-<colour>` alias only: no edge network, no port, no router | `INTERNAL_<ID>_SECRET`, `<ID>_PG_PASSWORD` |
+| `calendar-service`, `content-service`, `newsletter-service` | app (per colour) | `calendar`, `content`, `newsletter` | `app`, `state` | `<leaf>-<colour>` alias only: no edge network, no port, no router | `INTERNAL_<ID>_SECRET`, `<ID>_PG_PASSWORD`, and for calendar `CALENDAR_APP_PASSWORD` |
 
 The leaves' database servers are the state project's `calendar-postgres`,
 `content-postgres` and `newsletter-postgres`, which share their profile name
-with the leaf. A leaf connects as that server's admin and creates one database
-per customer itself.
+with the leaf. The content and newsletter leaves connect as that server's admin
+and create one database per customer themselves. The calendar leaf does not: a
+customer's calendar is the lifecycle database `t_<hex32>__calendar` (created,
+migrated, exported and blocked by the module lifecycle), which the leaf only opens,
+as the module's app role `m_calendar_app` (`GREMION_CALENDAR_PG_URL`, password
+`CALENDAR_APP_PASSWORD`, derived from the file the role is set from). The leaf keeps
+the server admin (`CALENDAR_PG_URL`) for one thing: its catalogue database
+`calendar_control`, which binds each customer id to its slug and lists the customers
+the CalDAV drain and the outbox relay walk. It holds no calendar data.
 
 Nextcloud, Collabora, Element Call and the leaves run as first-party images
 built from this repository (`ghcr.io/hello-n00del/gremion-*`, tagged
@@ -464,8 +471,8 @@ list. The create of the first customer never reads the list.
 | Module | What the customer gets | What stays shared or is not given |
 |---|---|---|
 | board (core) | its own board, in its own kernel or board database as its location flag says (`t_<hex32>__board` once the board lives in the board module's database) | nothing shared |
-| calendar (core) | its own calendar leaf database; the CalDAV mirror goes to the customer's own collection (`gremion-<slug>`) of the leaf's shared Nextcloud account, created by `wire` step 6b | the Nextcloud account that owns the collections is the one install-wide account |
-| files | one group folder per org unit on the shared Nextcloud, named `<unit name> (<key>)` and with its own group `ou-<key>-<unit id>`, where `<key>` is the customer's namespace key (the first 10 hex digits of sha256 of its tenant id; `gremion-files-namespace --key-of <tenant id>` prints it), so two customers can each have a unit of the same name; members are shown the plain unit name, and the Files page finds a folder by the folder id of the provisioning ledger, never by name; a folder is adopted on a retry only when it carries that unit's own group (the mount point alone proves nothing on a shared instance); folders made before the namespace keep their plain name and group until [the move](#moving-existing-group-folders-into-the-customer-namespace); the editor URL is built on the request's own host, which Nextcloud trusts and Collabora names; the retained-records folder and its groups are named per tenant | one Nextcloud, one Collabora, one `richdocuments` configuration; the Nextcloud accounts are the open point named in the operating limits |
+| calendar (core) | its own calendar database (`t_<hex32>__calendar`, the lifecycle's); the CalDAV mirror goes to the customer's own collection (`gremion-<slug>`) of the leaf's shared Nextcloud account, created by `wire` step 6b | the Nextcloud account that owns the collections is the one install-wide account |
+| files | one group folder per org unit on the shared Nextcloud, named `<unit name> (<key>-<fragment>)` and with its own group `ou-<key>-<unit id>`, where `<key>` is the customer's namespace key (the first 10 hex digits of sha256 of its tenant id; `gremion-files-namespace --key-of <tenant id>` prints it) and `<fragment>` the first 8 hex digits of sha256 of the unit id (`--fragment-of <unit id>`), so two customers can each have a unit of the same name and so can two units of one customer; members are shown the plain unit name and never the suffix, a Files address is `/files/<unit id>/...` (it carries neither name nor key and survives a rename), and the app finds a folder by the folder id of the provisioning ledger, never by name; renaming a unit renames its folder's mount point (the ledger row goes back to pending in the same transaction as the name, the next provisioning pass renames the folder found by its recorded id, and a refused rename is retried by the worker); a folder is adopted on a retry only when it carries that unit's own group (the mount point alone proves nothing on a shared instance); folders made before the namespace (and those of the first namespace release, `<unit name> (<key>)`) keep their name and group, whatever a member sync or a resync does, until [the move](#moving-existing-group-folders-into-the-customer-namespace); only when their unit is renamed does the app rename such a folder, to the current form, keeping its group; the editor URL is built on the request's own host, which Nextcloud trusts and Collabora names; the retained-records folder and its groups are named per tenant | one Nextcloud, one Collabora, one `richdocuments` configuration; the Nextcloud accounts are the open point named in the operating limits |
 | votes | polls on the shared Nextcloud Polls: every poll is created by the install's one Nextcloud admin account and bound to the customer by a leading marker `[gt:<tenant id>]` in its title; every list and by-id read checks it, and another customer's poll answers 404; the poll pages and routes read and vote with the acting member's own bearer when the request has one (Karenz and retained copies use the admin account) | the Polls app and its database are shared; the binding is the app's marker, not a Nextcloud group |
 | messaging | its own Matrix accounts `<slug>.<escaped username>`, its own unit rooms (alias `#stura.<slug>.<unit>`), archive aliases (`#stura-archiv.<slug>.<unit>-<time>`) and meeting rooms (`#meeting.<slug>.<event>`); every room carries a tenant marker state event written by the admin bot, and a room found behind an alias is adopted only when that marker names the customer; video calls: the call frame's config names the requesting host's own token service, and the participants' names drop the customer prefix | one Synapse and one LiveKit; the alias directory is global; see the switch-over below, the three switches it needs, and the operating limits |
 | content, publishing | the e-mail links (the unsubscribe link included) are built from the sending customer's own host: the leaves ask the kernel for it on every send (`/api/internal/content/link-base`, `/api/internal/newsletter/link-base`); the news drafts are keyed per customer on the shared Nextcloud. List `publishing` only once the release that keys the newsletter drafts per customer is live | one Nextcloud and one Collabora hold the drafts; the mail goes out through the install's relay, so the sender address and the EHLO name are the install's |
@@ -643,8 +650,9 @@ than it gives:
 
 A group folder made before the namespace is named by its unit alone (`Vorstand`) and sits in
 the group `ou-<unit id>`. The app keeps working on such a folder (it goes by the folder id in
-the ledger). A folder made from now on is named `<unit name> (<key>)`, so it never meets an old
-plain name, and a second customer's unit of the same name gets its own folder. The old folders
+the ledger). A folder made from now on is named `<unit name> (<key>-<fragment>)` (the fragment is
+the unit's, see `--fragment-of`), so it never meets an old plain name, a second customer's unit of
+the same name gets its own folder, and so does a second unit of the same customer. The old folders
 are moved into the same form so that every folder looks alike.
 `infra/host/bin/gremion-files-namespace` moves them, once, for every customer:
 
@@ -658,7 +666,8 @@ gremion-files-namespace --apply --backed-up --reason "<why, 10 to 500 characters
 It reads the customers from the control registry, each customer's ledger (and the folder bindings a
 module switch-off keeps) from its kernel database, and Nextcloud's folder and group lists through the
 Nextcloud container's own admin credentials. Per folder it renames the mount point to
-`<mount point> (<key>)`, creates the group `ou-<key>-<unit id>` with the old group's members and
+`<unit name> (<key>-<fragment>)` (the unit's current name from `org_units`, the base of the old
+mount point only for a unit that no longer exists), creates the group `ou-<key>-<unit id>` with the old group's members and
 permission bits, repoints the ledger and the Karenz binding in one statement, then takes the old group
 off the folder and deletes it (kept while another folder still carries it). The folder id never
 changes: no file is moved. A folder it cannot move without guessing (not on Nextcloud, not carrying the
@@ -731,18 +740,136 @@ between two members of each customer.
   the canary's modules; those need their own checks.
 
 
+## Calendar: move to the lifecycle database
+
+Before this release the calendar leaf kept each customer in `calendar_<slug>` on
+`calendar-postgres`, a database it created itself. The platform lifecycle (switch-off,
+export, Karenz block, purge) acts on `t_<hex32>__calendar`, which stayed empty, so a
+switch-off, an export or a purge acted on the wrong database. The leaf now opens the
+lifecycle database. A customer that already has data needs it copied once.
+
+**Order.** The leaf must not write to the old database while the data is copied. A release
+that starts before the script ran is safe, not silent: the new leaf answers `503 move_pending`
+for every customer whose catalogue row still names `calendar_<slug>`, and serves nothing and
+writes nothing (into the empty lifecycle database) until the script has recorded the lifecycle
+name, which is its last step per customer. A customer without a catalogue row is new and is
+served at once. Even so, hold continuous deployment (or run the script before the release) so
+customers are not left on 503 longer than the move takes. So:
+
+1. Add `CALENDAR_APP_PASSWORD` to both `app-<colour>.env` files (upgrade runbook,
+   step 2) and enable the calendar module for each customer that has calendar data
+   (the lifecycle then creates and migrates `t_<hex32>__calendar`; the script refuses
+   a customer without it and never creates a database).
+2. Stop `calendar-service` of the running colour.
+3. Dry run. The host has no Node, so the program `gremion-calendar-move` (in
+   `infra/host/bin`, installed in `/opt/gremion/bin`) runs the script as `docker run --rm` of the
+   digest-pinned node image that `mail.env` names (`VENDOR_MAIL_NODE_IMAGE`, the image
+   `gremion-vendor-mail` runs in). The script reaches the server by `docker exec` as its admin
+   over the container's own socket, so that one container gets a docker CLI (read-only)
+   and the docker socket (read-write) for the run: it is capability-less, has no network, runs as
+   your uid and mounts only the script, the CLI, the socket and, with `--apply`, the backup
+   directory. The CLI is not the host's own binary (the build of the host's docker package is not
+   assumed to run in the node image): the program copies it out of the digest-pinned docker CLI image
+   named in the program (`CLI_IMAGE`) with `docker create` and `docker cp`, into a private temporary
+   directory, and removes the helper container and the copy when it ends. The first run therefore
+   pulls that image; on a host without registry access, `docker pull` that reference beforehand. A
+   preflight runs the copied CLI once inside the node image without the socket; a CLI that does not
+   run there is refused by name before anything is touched. The
+   database container defaults to `${STACK}-state-calendar-postgres-1`
+   (`--container` names another). The default admin login (`--admin-user`) is `calendar`, the
+   compose default of `CALENDAR_PG_USER`: an install whose `state.env` sets another
+   `CALENDAR_PG_USER` passes that value as `--admin-user`.
+
+   The script is taken from the release clone you name with `--release`: this step runs BEFORE
+   the deploy, and until `gremion-deploy` switches the symlink at its step 12, `/opt/gremion/current`
+   is still the previous release, which carries no move script (a bare run of the installed
+   program is refused with exit 2 and points at `--release`). `$REL` is the release clone of the
+   upgrade runbook (`export REL="/opt/gremion/releases/${TAG}"`, cloned at its step 1, before
+   anything is stopped). Read what it plans:
+
+   ```bash
+   gremion-calendar-move --release "$REL"
+   ```
+
+4. `--apply`, with a backup directory on the host (it is created `0700` when absent, its absent
+   parents with the default mode; an existing one is used as it is, its mode is not changed, and it must be owned by
+   the user who runs the program, because the move container runs as that uid without
+   capabilities and a directory of another user is refused by name before anything is copied;
+   a second `--apply` with the same directory is a no-op that takes no new backup; the script's
+   lines name it as `/backup/...`, the launcher prints the host path):
+
+   ```bash
+   gremion-calendar-move --release "$REL" --apply --backup-dir /opt/gremion/backups/calendar-move-$(date +%Y%m%d)
+   ```
+
+   Per customer it takes a `pg_dump -Fc` of `calendar_<slug>` into the directory first and
+   checks that `pg_restore` reads it, copies every table in one transaction, compares the
+   row count and a checksum of every table with the source inside that transaction (any
+   difference rolls the whole copy back; the source is read once more just before the
+   commit, and a write or a new connection that arrived meanwhile rolls it back too), then
+   marks the source database retired (a
+   database comment it reads on the next run) and records the lifecycle name in the
+   catalogue. It refuses a customer (dry run and `--apply` alike) while another session is
+   connected to `calendar_<slug>`: the message names the number of connections. That check sees
+   only sessions that are open when it looks, so it does not replace the order above: stop
+   `calendar-service` first, because a leaf that connects after the mark would write into a
+   database that is retired. It never drops, renames or empties a database. It is idempotent: a second
+   run skips what is marked, and finishes a customer whose run stopped between the copy
+   and the mark. Exit 0 means every customer is moved or was already; 1 means at least
+   one was refused (nothing refused was changed) or failed (a failure after the copy committed,
+   while marking or updating the catalogue, leaves the copy in place and the next run finishes it); 2 is a usage error or an unreachable
+   server.
+5. Start the release that carries the new leaf. Its first request per customer binds the
+   customer in the catalogue and opens `t_<hex32>__calendar`; the schema gate answers 503
+   `schema_not_current` for a customer whose lifecycle database is not at this release's
+   migrations (the module step of the release applies them, the leaf never does).
+
+The retired `calendar_<slug>` databases and `calendar_control` stay on the server. The CD
+leaf step's dump set still names them (it dumps every database of the server that is not a
+lifecycle database), and `calendar-service --migrate-only` migrates nothing any more; drop
+the retired databases by hand after the retention you want, not before. Rolling back to the
+earlier leaf image works while they exist, in one direction only: it reads `calendar_<slug>`
+again, without what the new leaf wrote since, and from then on it writes into
+`calendar_<slug>` (the retired database, kept as it was). Rolling forward again does NOT carry
+those writes over: the script sees the retired mark (or a catalogue that already names the
+lifecycle database) and skips the customer, and it does not compare the retired database with
+the mark. So a rollback after the move is a decision about data: either accept that what was
+written while the earlier leaf ran is not in `t_<hex32>__calendar`, or, before rolling
+forward, take those rows out of `calendar_<slug>` by hand (`pg_dump` of the tables) and enter
+them again through the running release. Do not run the script again to repair this; it will
+not.
+
 ## Named residuals
 
 - **Leaf events.** The kernel NATS admits only the keys tenant-create holds,
   so the three leaves run with `NATS_URL` unset (relay off): their outbox rows
   accumulate and no event from these leaves reaches the kernel in this install.
-- **Leaf databases.** A leaf creates its own `calendar_<slug>`-style database;
-  the module enable gate creates a different, empty `t_<hex>__<module>` one.
-  Do not disable calendar, content or publishing until the two are reconciled.
-  The council switch refuses a calendar switch-off while `CALENDAR_BACKEND` names the
-  leaf (a switch-off guard); content and publishing are not council-switchable at all.
-  The panel refuses `disable_module` for these three (`DISABLE_LOCKED`); only the
-  host break-glass request is not refused by code, so that stays an operator rule.
+- **Leaf databases.** The calendar leaf now uses the lifecycle database (see
+  "Calendar: move to the lifecycle database" above); an install that ran an earlier
+  release moves its customers once with the operator script. The content and
+  publishing leaves, and the finance leaf, still create their own
+  `<module>_<slug>` database while the module enable gate creates a different, empty
+  `t_<hex>__<module>` one: they have the same pattern calendar had, and the same
+  fix is owed. Do not disable content or publishing until the two are reconciled.
+  Content and publishing are not council-switchable at all. The panel refuses
+  `disable_module` for these (`DISABLE_LOCKED`); only the host break-glass request is
+  not refused by code, so that stays an operator rule. The council switch-off guard for a
+  leaf-backed calendar (`calendarLeafSwitchOffGuard`, the reason it states is now out of
+  date) and the panel's `DISABLE_LOCKED` for calendar stay in force on purpose: lift them
+  only after the check owed below (a switch-off exports the moved rows and the next request
+  answers 404) has been seen on the running install.
+- **Calendar catalogue login.** `calendar-service` still holds the module server's admin login
+  next to the app-role URL, for the catalogue database `calendar_control` only (the id-to-slug
+  binding and the tenant list). A customer's calendar is opened with the app-role URL alone, and
+  the tests pin that. A catalogue-only role (owner of `calendar_control`, no CONNECT on any
+  `t_*__calendar`) would let the service drop the admin login altogether; it needs that role
+  created at bootstrap and is a follow-up.
+- **Calendar move.** The calendar leaf stays in the CD leaf step's fixed list with a
+  `--migrate-only` entry that answers zero counts and opens no database, so the
+  retired `calendar_<slug>` databases and `calendar_control` stay in the dump set until
+  dropped by hand; removing calendar from the list is a follow-up that touches
+  `infra/host/lib/cd/leaves.sh` and its bats. The move itself is owed on the running
+  install (the script, then the check under "Owed after deploy").
 - **Isolation evidence.** The case table behind the enable gate covers the
   backends this install runs, at the app layer: votes, files and messaging
   against recording fakes of a shared Nextcloud and Synapse, board through the
@@ -777,6 +904,11 @@ between two members of each customer.
   that are not part of this install.
 
 ## Owed after deploy
+
+After the calendar move: on a customer with data, the events listed by the running app
+are those of the old `calendar_<slug>` (counts compared by the script), a switch-off of
+the calendar module exports `t_<hex32>__calendar` with them and the next calendar request
+answers 404 `tenant_not_provisioned`, and a switch-on within the 30 days brings them back.
 
 `docker compose ps` shows each pilot service healthy; `gremion-verify`; the JWT
 login flow listed and `/livekit-sfu` through the edge; one file opened in
