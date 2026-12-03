@@ -710,13 +710,13 @@ export async function closeAllPools(): Promise<PoolDrainCounts> {
       ? Promise.resolve()
       : dbs.store.close().catch((err: unknown) => {
           failed++
-          console.error('[tenant-store] closing the customer pools failed:', err instanceof Error ? err.message : String(err))
+          console.error('[tenant-store] closing the customer pools failed:', err instanceof Error ? err.message : 'non-Error throw')
         }),
     control === null
       ? Promise.resolve()
       : control.end({ timeout: 5 }).catch((err: unknown) => {
           failed++
-          console.error('[tenant-store] closing the control pool failed:', err instanceof Error ? err.message : String(err))
+          console.error('[tenant-store] closing the control pool failed:', err instanceof Error ? err.message : 'non-Error throw')
         }),
   ])
 

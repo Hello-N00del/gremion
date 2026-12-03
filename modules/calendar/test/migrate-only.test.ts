@@ -23,6 +23,12 @@ vi.mock('../src/nats-broker.js', () => ({ NatsBroker: { connect: spies.natsConne
 vi.mock('../src/relay-supervisor.js', () => ({ createRelaySupervisor: spies.createRelaySupervisor }))
 vi.mock('../src/migrate-only.js', () => ({ runMigrateOnlyCli: spies.runMigrateOnlyCli }))
 
+/** The text of a stream chunk: write() takes a string or bytes. */
+function chunkText(chunk: unknown): string {
+  if (typeof chunk === 'string') return chunk
+  return chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : ''
+}
+
 class ExitSignal extends Error {
   constructor(readonly exitCode: number | undefined) {
     super('process.exit')
@@ -124,7 +130,7 @@ describe('the entry itself (real module)', () => {
     expect(code).toBe(2)
     expect(out).not.toHaveBeenCalled()
     // The refusal text names no argument it was given.
-    expect(errOut.mock.calls.map((c) => String(c[0])).join('')).not.toContain('some-customer')
+    expect(errOut.mock.calls.map((c) => chunkText(c[0])).join('')).not.toContain('some-customer')
   })
 
   it('answers the counts contract with exactly one JSON line of zero counts and exit 0, without any database url', async () => {
@@ -133,7 +139,7 @@ describe('the entry itself (real module)', () => {
     delete process.env.GREMION_CALENDAR_PG_URL
     const lines: string[] = []
     vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, cb?: unknown) => {
-      lines.push(String(chunk))
+      lines.push(chunkText(chunk))
       if (typeof cb === 'function') (cb as () => void)()
       return true
     }) as never)

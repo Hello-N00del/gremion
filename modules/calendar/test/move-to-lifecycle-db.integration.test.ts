@@ -214,6 +214,35 @@ describe('move-to-lifecycle-db (operator script)', () => {
     expect(row!.db_name).toBe(fixtureDb(T1.id))
   }, 180_000)
 
+  it('copies into a target that a module role owns, the way enableModule leaves it: counts and checksums equal', async () => {
+    await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
+    const target = fixtureDb(T1.id)
+    const role = 'fu7_mv_owner'
+    await admin.unsafe(`DROP ROLE IF EXISTS ${role}`)
+    await admin.unsafe(`CREATE ROLE ${role} NOLOGIN`)
+    try {
+      // enableModule creates the database for the module role and migrates it as that role: every table and
+      // sequence belongs to the role, and the server login the script runs as owns none of them
+      await admin.unsafe(`ALTER DATABASE "${target}" OWNER TO ${role}`)
+      await onDb(target, async (sql) => {
+        const tables = await sql<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+        for (const { tablename } of tables) await sql.unsafe(`ALTER TABLE public."${tablename}" OWNER TO ${role}`)
+        const seqs = await sql<{ sequencename: string }[]>`SELECT sequencename FROM pg_sequences WHERE schemaname = 'public'`
+        for (const { sequencename } of seqs) await sql.unsafe(`ALTER SEQUENCE public."${sequencename}" OWNER TO ${role}`)
+      })
+      const sourceFp = await fingerprint(src(T1))
+      const r = run(['--apply', '--backup-dir', backups])
+      expect(r.status, r.out).toBe(0)
+      expect(r.out).toContain('counts equal')
+      expect(await fingerprint(target)).toEqual(sourceFp)
+      const owners = await onDb(target, (sql) => sql<{ tableowner: string }[]>`SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'`)
+      expect(owners.map((o) => o.tableowner)).toEqual([role])
+    } finally {
+      await admin.unsafe(`DROP DATABASE IF EXISTS "${target}" WITH (FORCE)`)
+      await admin.unsafe(`DROP ROLE IF EXISTS ${role}`)
+    }
+  }, 180_000)
+
   it('the new leaf then serves the moved events from the lifecycle database', async () => {
     await world({ lifecycleFor: [T1], tenants: [{ ...T1, rows: 2 }] })
     const opts = { pgUrl: TEST_PG_URL, dbPrefix: PREFIX, moduleUrl: TEST_PG_URL }
