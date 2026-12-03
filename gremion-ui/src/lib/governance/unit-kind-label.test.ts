@@ -17,4 +17,12 @@ describe('unitKindLabel', () => {
     expect(unitKindLabel({ kind: 'custom-kind' })).toBe('Einheit')
     expect(unitKindLabel({})).toBe('Einheit')
   })
+
+  it('uses the tenant catalogue label of the kind before the standard name', () => {
+    expect(unitKindLabel({ kind: 'committee' }, 'Fachbereich')).toBe('Fachbereich')
+    expect(unitKindLabel({ kind: 'custom-kind' }, 'Arbeitskreis')).toBe('Arbeitskreis')
+    expect(unitKindLabel({ kind: 'group', kind_label: 'AG' }, 'Fachbereich')).toBe('AG')
+    expect(unitKindLabel({ kind: 'group' }, '  ')).toBe('Gruppe')
+    expect(unitKindLabel({ kind: 'group' }, null)).toBe('Gruppe')
+  })
 })

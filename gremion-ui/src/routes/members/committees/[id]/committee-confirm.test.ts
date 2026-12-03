@@ -14,10 +14,10 @@ const member = (id: string, displayName: string) => ({
   term_start: null, term_end: null, voting: true, joined_at: '2026-01-01T00:00:00.000Z', displayName,
 })
 
-function mount(committee: Record<string, unknown> = {}) {
+function mount(committee: Record<string, unknown> = {}, kindCatalogLabel: string | null = null) {
   const data = {
     committee: { id: 'ou-1', name: 'Arbeitsgruppe Lehre', description: null, kind: 'group', kind_label: 'AG', ...committee },
-    members: [member('u-ben', 'Ben Hoffmann')], roles: [], history: [], resources: [],
+    members: [member('u-ben', 'Ben Hoffmann')], roles: [], history: [], resources: [], kindCatalogLabel,
     user: { id: 'admin', roles: [] }, isAdmin: true,
   }
   return render(Page, { props: { data: data as never } })
@@ -86,6 +86,20 @@ describe('unit delete', () => {
     stubFetch()
     mount({ kind: 'committee', kind_label: null })
     expect(screen.getByRole('button', { name: 'Referat löschen' })).toBeTruthy()
+  })
+
+  it('the tooltip of the button names the unit kind, not always "Gremium"', () => {
+    stubFetch()
+    mount({ kind: 'group', kind_label: null })
+    const hint = screen.getByRole('button', { name: 'Gruppe löschen' }).getAttribute('title') ?? ''
+    expect(hint).toMatch(/^Gruppe löschen/)
+    expect(hint).not.toMatch(/Gremium/)
+  })
+
+  it('a label the customer gave the kind in its catalogue names the unit', () => {
+    stubFetch()
+    mount({ kind: 'committee', kind_label: null }, 'Fachbereich')
+    expect(screen.getByRole('button', { name: 'Fachbereich löschen' })).toBeTruthy()
   })
 
   it('opens an in-app dialog (no browser confirm) that says what goes with it, without product names', async () => {

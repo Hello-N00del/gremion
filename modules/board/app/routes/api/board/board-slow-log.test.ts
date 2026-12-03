@@ -62,7 +62,8 @@ afterEach(() => {
   warn.mockRestore()
 })
 
-const lines = (): string[] => (warn.mock.calls as unknown[][]).map((c) => c.map(String).join(' '))
+const text = (arg: unknown): string => (typeof arg === 'string' ? arg : JSON.stringify(arg))
+const lines = (): string[] => (warn.mock.calls as unknown[][]).map((c) => c.map(text).join(' '))
 
 describe('card requests: slow-request log line', () => {
   it('a slow move logs one line with the stage durations, board and method', async () => {
@@ -104,6 +105,18 @@ describe('card requests: slow-request log line', () => {
     expect(joined).not.toContain('Geheimer Kartentitel')
     expect(joined).not.toContain('Geheime Beschreibung')
     expect(joined).not.toContain('person-id-private')
+  })
+
+  it('a path id that is not an id never reaches the line as written: one line, no injected text', async () => {
+    clock.delay = { getBoard: 1500, deckFor: 0, write: 0 }
+    const hostile = 'b1\nforged line=1 %0a<script>'
+    const req = new Request('http://x', { method: 'PATCH', body: JSON.stringify({ cardId: 'c1', stackId: 's1', order: 0 }) })
+    await PATCH({ params: { id: hostile }, request: req, locals: member, url: new URL('http://x') } as never)
+    const out = lines()
+    expect(out).toHaveLength(1)
+    expect(out[0]).not.toContain('forged')
+    expect(out[0]).not.toContain('\n')
+    expect(out[0]).toMatch(/board=invalid/)
   })
 
   it('a request under a second logs nothing', async () => {

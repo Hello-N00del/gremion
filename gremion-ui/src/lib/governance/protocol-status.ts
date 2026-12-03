@@ -28,9 +28,11 @@ export const PROTOCOL_STATUS_VIEW: Readonly<Record<ProtocolStatus, ProtocolStatu
   published: { label: 'Veröffentlicht', compactLabel: 'Final', tone: 'success', icon: undefined, linkLabel: 'Öffnen' },
 }
 
-/** The view of a status; a value outside the three states reads as a draft. */
-export function protocolStatusView(status: string): ProtocolStatusView {
-  return Object.hasOwn(PROTOCOL_STATUS_VIEW, status)
-    ? PROTOCOL_STATUS_VIEW[status as ProtocolStatus]
-    : PROTOCOL_STATUS_VIEW.draft
+/**
+ * The view of a status. The parameter is the union, so a caller whose data is typed with a wider
+ * set of states fails to compile; a value that still arrives from untyped JSON and is outside the
+ * three states reads as a draft.
+ */
+export function protocolStatusView(status: ProtocolStatus): ProtocolStatusView {
+  return Object.hasOwn(PROTOCOL_STATUS_VIEW, status) ? PROTOCOL_STATUS_VIEW[status] : PROTOCOL_STATUS_VIEW.draft
 }

@@ -149,7 +149,7 @@
   let removeTarget = $state<{ id: string; name: string } | null>(null)
   let deleteDialogOpen = $state(false)
   // What this unit is called in running text: its own label, else its kind ("Gruppe", "Referat", ...).
-  const kindLabel = $derived(unitKindLabel(data.committee))
+  const kindLabel = $derived(unitKindLabel(data.committee, data.kindCatalogLabel))
 
   async function removeMember(memberId: string) {
     if (removingId) return
@@ -372,7 +372,7 @@
           onclick={() => (deleteDialogOpen = true)}
           disabled={deleting}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
-          title="Löscht dieses Gremium (nur möglich, wenn nichts mehr daran hängt: Mitglieder, Untergruppen, Wahlen, Protokolle, Beschlüsse, Fraktionen, laufende Ämter, Boards, Termine, Finanzdaten)"
+          title={`${kindLabel} löschen (nur möglich, wenn nichts mehr daran hängt: Mitglieder, Untergruppen, Wahlen, Protokolle, Beschlüsse, Fraktionen, laufende Ämter, Boards, Termine, Finanzdaten)`}
         >
           {deleting ? 'Löscht…' : `${kindLabel} löschen`}
         </button>

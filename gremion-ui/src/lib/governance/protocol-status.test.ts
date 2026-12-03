@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { PROTOCOL_STATUS_VIEW, protocolStatusView } from './protocol-status'
+import { PROTOCOL_STATUS_VIEW, protocolStatusView, type ProtocolStatus } from './protocol-status'
+import type { ProtokollRow } from '$lib/server/governance/protocols-db'
+import type { ProtocolStatus as StoredProtocolStatus } from '$lib/server/protocols/protocol-db'
+
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+
+// Compile-time guards (svelte-check): the states the lists can receive are exactly the states the
+// view table names, so a state added to the store or to the list rows is a type error here until
+// PROTOCOL_STATUS_VIEW names it.
+const listRowStates: Same<ProtokollRow['status'], ProtocolStatus> = true
+const storedStates: Same<StoredProtocolStatus, ProtocolStatus> = true
 
 describe('protocolStatusView', () => {
   it('names all three states of a minutes record', () => {
@@ -15,6 +25,11 @@ describe('protocolStatusView', () => {
 
   it('has an entry for every status and falls back to the draft wording for an unknown value', () => {
     expect(Object.keys(PROTOCOL_STATUS_VIEW).sort()).toEqual(['draft', 'published', 'submitted'])
-    expect(protocolStatusView('archived').label).toBe('Entwurf')
+    // untyped JSON can still carry a value outside the union
+    expect(protocolStatusView('archived' as ProtocolStatus).label).toBe('Entwurf')
+  })
+
+  it('the list rows and the store use the states the table names (compile-time guards above)', () => {
+    expect([listRowStates, storedStates]).toEqual([true, true])
   })
 })
