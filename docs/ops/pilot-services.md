@@ -465,7 +465,7 @@ list. The create of the first customer never reads the list.
 |---|---|---|
 | board (core) | its own board, in its own kernel or board database as its location flag says (`t_<hex32>__board` once the board lives in the board module's database) | nothing shared |
 | calendar (core) | its own calendar leaf database; the CalDAV mirror goes to the customer's own collection (`gremion-<slug>`) of the leaf's shared Nextcloud account, created by `wire` step 6b | the Nextcloud account that owns the collections is the one install-wide account |
-| files | one group folder per org unit on the shared Nextcloud, with its own group `ou-<unit id>`; a folder is adopted on a retry only when it carries that unit's own group (the mount point alone proves nothing on a shared instance); the editor URL is built on the request's own host, which Nextcloud trusts and Collabora names; the retained-records folder and its groups are named per tenant | one Nextcloud, one Collabora, one `richdocuments` configuration; the Nextcloud accounts are the open point named in the operating limits |
+| files | one group folder per org unit on the shared Nextcloud, named `<unit name> (<key>)` and with its own group `ou-<key>-<unit id>`, where `<key>` is the customer's namespace key (the first 10 hex digits of sha256 of its tenant id; `gremion-files-namespace --key-of <tenant id>` prints it), so two customers can each have a unit of the same name; members are shown the plain unit name, and the Files page finds a folder by the folder id of the provisioning ledger, never by name; a folder is adopted on a retry only when it carries that unit's own group (the mount point alone proves nothing on a shared instance); folders made before the namespace keep their plain name and group until [the move](#moving-existing-group-folders-into-the-customer-namespace); the editor URL is built on the request's own host, which Nextcloud trusts and Collabora names; the retained-records folder and its groups are named per tenant | one Nextcloud, one Collabora, one `richdocuments` configuration; the Nextcloud accounts are the open point named in the operating limits |
 | votes | polls on the shared Nextcloud Polls: every poll is created by the install's one Nextcloud admin account and bound to the customer by a leading marker `[gt:<tenant id>]` in its title; every list and by-id read checks it, and another customer's poll answers 404; the poll pages and routes read and vote with the acting member's own bearer when the request has one (Karenz and retained copies use the admin account) | the Polls app and its database are shared; the binding is the app's marker, not a Nextcloud group |
 | messaging | its own Matrix accounts `<slug>.<escaped username>`, its own unit rooms (alias `#stura.<slug>.<unit>`), archive aliases (`#stura-archiv.<slug>.<unit>-<time>`) and meeting rooms (`#meeting.<slug>.<event>`); every room carries a tenant marker state event written by the admin bot, and a room found behind an alias is adopted only when that marker names the customer; video calls: the call frame's config names the requesting host's own token service, and the participants' names drop the customer prefix | one Synapse and one LiveKit; the alias directory is global; see the switch-over below, the three switches it needs, and the operating limits |
 | content, publishing | the e-mail links (the unsubscribe link included) are built from the sending customer's own host: the leaves ask the kernel for it on every send (`/api/internal/content/link-base`, `/api/internal/newsletter/link-base`); the news drafts are keyed per customer on the shared Nextcloud. List `publishing` only once the release that keys the newsletter drafts per customer is live | one Nextcloud and one Collabora hold the drafts; the mail goes out through the install's relay, so the sender address and the EHLO name are the install's |
@@ -639,6 +639,70 @@ than it gives:
   Nextcloud accounts by id: it acts with the member's bearer or the admin account.
 - **Content and publishing** are opt-in for a secondary customer (table above); without the opt-in they are created pinned off.
 
+### Moving existing group folders into the customer namespace
+
+A group folder made before the namespace is named by its unit alone (`Vorstand`) and sits in
+the group `ou-<unit id>`. The app keeps working on such a folder (it goes by the folder id in
+the ledger). A folder made from now on is named `<unit name> (<key>)`, so it never meets an old
+plain name, and a second customer's unit of the same name gets its own folder. The old folders
+are moved into the same form so that every folder looks alike.
+`infra/host/bin/gremion-files-namespace` moves them, once, for every customer:
+
+```
+gremion-files-namespace                      # dry run: lists every move, changes nothing
+gremion-files-namespace --slug <slug>        # the same for one customer
+gremion-backup                               # first
+gremion-files-namespace --apply --backed-up --reason "<why, 10 to 500 characters>" [--slug <slug>]
+```
+
+It reads the customers from the control registry, each customer's ledger (and the folder bindings a
+module switch-off keeps) from its kernel database, and Nextcloud's folder and group lists through the
+Nextcloud container's own admin credentials. Per folder it renames the mount point to
+`<mount point> (<key>)`, creates the group `ou-<key>-<unit id>` with the old group's members and
+permission bits, repoints the ledger and the Karenz binding in one statement, then takes the old group
+off the folder and deletes it (kept while another folder still carries it). The folder id never
+changes: no file is moved. A folder it cannot move without guessing (not on Nextcloud, not carrying the
+recorded group, the target name taken, another customer's key on it, or one folder id named in the
+ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
+exit code is 1. A folder that two customers' ledgers both name (it can happen where two customers were
+built from the same demo seed, because the old adopt rule matched on name and unit id) is a `PROBLEM`
+for each of them: decide by hand whose it is before moving anything, because whichever customer went
+first would take it from the other. A group that more than one folder carries, or a unit id that
+occurs in more than one customer, is copied by the unit's roster only; if none of the group's members
+is on the roster (for instance Nextcloud accounts with ids derived from the identity provider) the run
+stops with the old group untouched.
+
+- It is idempotent: a second run prints `already in the namespace` for every folder and changes
+  nothing, and an interrupted folder is finished by the next run.
+- `--apply` needs `--backed-up` (take `gremion-backup` first: the kernel databases and the Nextcloud
+  data are what a way back needs) and `--reason`. It takes `runtime/hostd.lock`, writes an access record
+  per customer before it touches that customer, and writes the state it is about to change to
+  `<root>/runtime/files-namespace/<time>.json` (mode 0600) before the first change.
+- `--apply` starts only when the bindings of every customer in the registry could be read, whether or
+  not `--slug` selects it: which customers name a folder is known only then. If one cannot be read it
+  prints a `PROBLEM` line per customer, exits 1 and changes nothing; the dry run still plans the others.
+- A folder made before the namespace whose ledger row never stored its folder id is not adopted by the
+  app: it makes a new, empty folder in the namespaced form (a mount point alone proves nothing on a
+  shared instance). The program only moves folders a ledger or a Karenz binding names, so a folder
+  like that stays under its plain name; find it by comparing `/files` with the Nextcloud folder list
+  after `--apply`.
+- Run the dry run first and read it. After `--apply`, open `/files` as a member of each customer: the
+  units are listed by their plain name, and a document opens.
+- Until it has run, the app is unchanged for the folders that exist; only a folder made from now on
+  carries the key.
+- Not carried over: step 4 deletes the old group `ou-<unit id>`. Nextcloud shares made to that group
+  (members can share from `/cloud`) and folder permission rules keyed on it go with it; the program
+  neither detects nor copies them, and the saved pre-change file records only the folder list. Look for
+  them before `--apply` if members use them. A member removed through the app while a folder is being
+  moved is removed from the old group only and would stay in the new one: run `--apply` when nobody is
+  changing rosters and compare the new groups' members with the rosters afterwards.
+- Units whose folder failed before the deploy (for instance with `Mount point already exists`) are
+  retried by the app on its own only for 24 hours after their first failure; after that the ledger
+  stops retrying them. If the deploy lands later than that, give those rows a fresh start, per
+  customer, after the deploy and before the check in `/files`:
+  `docker exec -i <state postgres container> psql -U <postgres user> -d t_<tenant id without dashes>__kernel -c "UPDATE provisioning_resources SET attempts = 0, first_failed_at = NULL, next_attempt_at = NULL WHERE subsystem = 'nextcloud' AND status = 'failed'"`.
+  The next provisioning pass then makes the folder in the namespaced form.
+
 ### Evidence for two customers
 
 What exists: the recorded cross-customer cases at the app layer against recording
@@ -727,3 +791,9 @@ accepts the login and signs the From domain), and the Settings page's mail step
 shows the relay as configured without a hand edit. On an install with a second
 customer: the items under "Evidence for two customers", and, after a chat
 switch-over, the login flows read back from the running `matrix`.
+
+After the deploy that first carries the namespace: the dry run of `gremion-files-namespace` read on the
+running install, then its `--apply`, and `/files` opened as a member of each customer (plain unit names, a
+document opened); and, for a unit whose folder failed more than 24 hours before the deploy, the fresh start
+of its ledger row described in the section on moving the folders. The group folders and OCS calls it makes (the `mountpoint` route, removing a group from a
+folder) are proven only against a stand-in until that run.
