@@ -243,3 +243,57 @@ describe('+layout.server load — governance-only kernel counts (finance carved 
     expect(queries.some((q) => q.includes('finance.approval'))).toBe(false);
   });
 });
+
+describe('+layout.server load — running polls count as live votes', () => {
+  // The "N Abstimmungen laufen" sentence, the KPI tile, the card and the sidebar badge all read
+  // counts.liveVotes. It used to be the tracked committee elections alone, so a running poll never counted.
+  const withElections = (n: number) => {
+    mockGetDb.mockReturnValue(() => Promise.resolve([{ n }]));
+  };
+  const configWithVotes = (votes: boolean | undefined) => ({
+    ...configWithFinance(false),
+    modules: { ...configWithFinance(false).modules, ...(votes === undefined ? {} : { votes }) },
+  });
+  const liveVotes = async () => ((await load(eventStub([Role.Member], ['mitglied']))) as LoadResult).counts.liveVotes;
+
+  it('adds the running polls to the tracked elections', async () => {
+    withElections(2);
+    registerDataProvider('votes:running-polls-count', async () => 3);
+    expect(await liveVotes()).toBe(5);
+  });
+
+  it('counts a running poll when there are no elections at all (the reported 0)', async () => {
+    withElections(0);
+    registerDataProvider('votes:running-polls-count', async () => 1);
+    expect(await liveVotes()).toBe(1);
+  });
+
+  it('with no votes module registered the elections count stands alone', async () => {
+    withElections(2);
+    expect(await liveVotes()).toBe(2);
+  });
+
+  it('does not ask for polls while the votes module is switched off for the tenant', async () => {
+    withElections(2);
+    mockReadConfig.mockReturnValue(configWithVotes(false));
+    const provider = vi.fn(async () => 3);
+    registerDataProvider('votes:running-polls-count', provider);
+    expect(await liveVotes()).toBe(2);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('asks while the votes key is absent (absent = on)', async () => {
+    withElections(0);
+    mockReadConfig.mockReturnValue(configWithVotes(undefined));
+    registerDataProvider('votes:running-polls-count', async () => 4);
+    expect(await liveVotes()).toBe(4);
+  });
+
+  it('a provider that fails leaves the elections count and the rest of the shell intact', async () => {
+    withElections(2);
+    registerDataProvider('votes:running-polls-count', async () => {
+      throw new Error('polls unreachable');
+    });
+    expect(await liveVotes()).toBe(2);
+  });
+});
