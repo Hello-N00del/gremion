@@ -58,8 +58,8 @@ usage() {
     cat <<'EOF'
 usage: gremion-calendar-move [--container NAME] [--admin-user ROLE] [--db-prefix PREFIX] [--apply --backup-dir DIR]
   (no --apply)   dry run: reads, prints the plan per customer, changes nothing
-  --apply        takes a pg_dump backup of each source into --backup-dir first, copies, verifies, marks the
-                 source retired and records the lifecycle database in the catalogue; never drops anything
+  --apply        takes a pg_dump backup of each source into --backup-dir first, copies, verifies,
+                 marks each old database retired and records the lifecycle database in the catalogue; never drops anything
   --container    the calendar database container (default: <STACK>-state-calendar-postgres-1)
   --admin-user   the server's admin login in that container (default: calendar)
   --db-prefix    prefix of the earlier databases (default: calendar_)
