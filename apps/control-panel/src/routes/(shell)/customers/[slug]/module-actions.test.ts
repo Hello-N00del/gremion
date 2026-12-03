@@ -260,7 +260,7 @@ describe('enable_module', () => {
       const res = await act('enable_module', { ...ENABLE, module })
       expect(res.status).toBe(409)
       expect(res.data.moduleError).toBe(`${UNAVAILABLE_LABEL}: ${moduleUnavailability(module, ['board', 'calendar'])!.reason}`)
-      expect(res.data.moduleError).toContain('weiteren Kundenserver')
+      expect(res.data.moduleError).toContain('zusätzlichen Host')
       expect(submits).toHaveLength(0)
     })
     it('the same module with the install opt-in is queued', async () => {

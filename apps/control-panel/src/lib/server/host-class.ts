@@ -61,14 +61,14 @@ export function secondaryModules(env: Env): string[] {
 
 /**
  * The module ids a customer may have, when its host makes it a core-only customer of a secondary host; null when it is
- * not one (the install allows no secondary host, the customer sits on the install's own host, or its host is not
- * known). The same rule as the host-side guard (secondary_host_module_guard): with a secondary host configured, a
- * customer whose host is not the install's customer host has the core modules and the opted-in ones. The answer feeds
+ * not one (the install allows no secondary host, or the customer sits on the install's own host). The same rule as the
+ * host-side guard (secondary_host_module_guard): with a secondary host configured, a customer whose host is not the
+ * install's customer host, an unknown host included, has the core modules and the opted-in ones. The answer feeds
  * moduleUnavailability (module-availability.ts).
  */
 export function secondaryHostModulesFor(env: Env, customerHost: string | null | undefined): readonly string[] | null {
   const host = (customerHost ?? '').trim().toLowerCase()
-  if (!host || secondaryHosts(env).length === 0) return null
-  if (host === expectedHost(env)) return null
+  if (secondaryHosts(env).length === 0) return null
+  if (host !== '' && host === expectedHost(env)) return null
   return [...SECONDARY_CORE, ...secondaryModules(env)]
 }

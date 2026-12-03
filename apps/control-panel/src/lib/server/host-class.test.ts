@@ -26,9 +26,10 @@ describe('secondaryHostModulesFor', () => {
     expect(secondaryHostModulesFor({ PILOT_TENANT_HOST: OWN }, OTHER)).toBeNull()
     expect(secondaryHostModulesFor(env({ SECONDARY_TENANT_HOSTS: ' , ' }), OTHER)).toBeNull()
   })
-  it('a host that is not known (still provisioning) is not claimed to be secondary', () => {
-    expect(secondaryHostModulesFor(env(), null)).toBeNull()
-    expect(secondaryHostModulesFor(env(), '')).toBeNull()
+  it('a host that is not known is limited like the host-side guard refuses it (it is not the install customer host)', () => {
+    expect(secondaryHostModulesFor(env(), null)).toEqual(['board', 'calendar'])
+    expect(secondaryHostModulesFor(env(), '')).toEqual(['board', 'calendar'])
+    expect(secondaryHostModulesFor({ PILOT_TENANT_HOST: OWN }, null)).toBeNull()
   })
   it('with no customer host set on the install, every customer with a host counts as secondary (the guard refuses the same)', () => {
     expect(secondaryHostModulesFor({ SECONDARY_TENANT_HOSTS: OTHER }, OTHER)).toEqual(['board', 'calendar'])

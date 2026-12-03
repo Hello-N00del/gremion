@@ -72,7 +72,7 @@ export function moduleUnavailability(id: string, secondaryHostModules?: readonly
         : !f.deployable
           ? 'Auf dieser Installation läuft dafür kein Dienst.'
           : secondaryHostModules && !secondaryHostModules.includes(id)
-            ? 'Dieser Mandant läuft auf einem weiteren Kundenserver; dort ist das Modul nicht freigegeben (Freigabe durch den Betreiber der Installation).'
+            ? 'Dieser Mandant läuft auf einem zusätzlichen Host; dort ist das Modul für diese Installation nicht freigegeben.'
             : null
   return reason === null ? null : { label: UNAVAILABLE_LABEL, reason }
 }

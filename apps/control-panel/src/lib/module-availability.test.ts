@@ -75,7 +75,7 @@ describe('moduleUnavailability', () => {
       const u = moduleUnavailability(id, allowed)
       expect(u).not.toBeNull()
       expect(u!.label).toBe(UNAVAILABLE_LABEL)
-      expect(u!.reason).toMatch(/weiteren Kundenserver/)
+      expect(u!.reason).toMatch(/zusätzlichen Host/)
       expect(u!.reason).not.toMatch(/\n/)
       expect(u!.reason.length).toBeLessThan(200)
     })
