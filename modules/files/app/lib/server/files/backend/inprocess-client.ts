@@ -40,8 +40,8 @@ export class InprocessFilesClient implements FilesBackendPort {
 
   // ── Browser WebDAV ops ───────────────────────────────────────────────────────
 
-  propfind(webdavPath: string, uname: string): Promise<DavEntry[]> {
-    return this.nc.propfind(webdavPath, uname)
+  propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]> {
+    return depth === undefined ? this.nc.propfind(webdavPath, uname) : this.nc.propfind(webdavPath, uname, depth)
   }
 
   download(webdavPath: string, uname: string): Promise<Response> {

@@ -3,6 +3,7 @@ import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
+import { lacksFolderAccess } from '$lib/server/files/folder-access'
 import { NAME_TAKEN, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
@@ -104,26 +105,6 @@ async function asAddresses<T extends { path: string; name: string; is_dir: boole
   }
 }
 
-/**
- * True when the member has no access to the folder of this unit: Nextcloud does not show them the top level of
- * it either. A folder the member may open is answered; Nextcloud answers a folder it does not show as not found,
- * so "no access" is read off the top level, never guessed from the unit list or the member's groups. An answer
- * that is neither (Nextcloud down) is no verdict.
- */
-async function lacksFolderAccess(
-  backend: { propfind(webdavPath: string, uname: string): Promise<unknown> }, uname: string, unit: UnitFolder, ncPath: string,
-): Promise<boolean> {
-  const failedStatus = (err: unknown): boolean => [403, 404].includes(upstreamStatus(err) ?? 0)
-  if (ncPath.replace(/^\/+|\/+$/g, '') === unit.mountPoint) return true
-  try {
-    await backend.propfind(buildWebdavPath(uname, unit.mountPoint), uname)
-    return false
-  } catch (err) {
-    if (failedStatus(err)) return true
-    console.error('[files:upstream]', { op: 'GET', unitId: unit.unitId, detail: 'the top level of the unit folder could not be probed' })
-    return false
-  }
-}
 
 export const GET: RequestHandler = async (event) => {
   const user = requireAuth(event)

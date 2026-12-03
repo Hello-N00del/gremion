@@ -195,6 +195,21 @@ describe('every path is validated before it reaches Nextcloud (K5#3, K5#32)', ()
     })
   }
 
+  it('propfind with depth 0 asks Nextcloud for Depth 0; any other depth is a 400 and nothing is fetched', async () => {
+    const ok = await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice', depth: '0' }))
+    expect(ok.status).toBe(200)
+    expect(calls.at(-1)?.headers.Depth).toBe('0')
+    calls = []
+    const bad = await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice', depth: 'infinity' }))
+    expect(bad.status).toBe(400)
+    expect(calls).toEqual([])
+  })
+
+  it('propfind without a depth stays Depth 1', async () => {
+    await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice' }))
+    expect(calls.at(-1)?.headers.Depth).toBe('1')
+  })
+
   it('a move whose DESTINATION escapes the user tree is a 400 and nothing is fetched', async () => {
     const r = await post(
       '/api/v1/move',

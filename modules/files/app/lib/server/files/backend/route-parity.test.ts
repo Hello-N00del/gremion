@@ -98,6 +98,13 @@ describe('files backend seam — FILES_BACKEND unset → inprocess delegation', 
     expect(out).toEqual([{ href: '/remote.php/dav/files/u/A' }])
   })
 
+  it('propfind passes a depth on when one is asked for (the existence probe reads nothing below the path)', async () => {
+    ncMethods.propfind.mockResolvedValue([])
+    const { getFilesBackend } = await import('./index')
+    await getFilesBackend({ webdavBearer: 't' }).propfind('/remote.php/dav/files/u/Docs', 'u', '0')
+    expect(ncMethods.propfind).toHaveBeenCalledWith('/remote.php/dav/files/u/Docs', 'u', '0')
+  })
+
   it('download delegates to createNextcloudClient().download unchanged', async () => {
     const resp = new Response('bytes')
     ncMethods.download.mockResolvedValue(resp)
