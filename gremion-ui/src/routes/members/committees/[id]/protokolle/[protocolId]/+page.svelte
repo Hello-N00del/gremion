@@ -313,6 +313,67 @@
     submitError = (await refusalOf(res)).message || 'Einreichung zur Abstimmung fehlgeschlagen.'
   }
 
+  // The attendance is the quorum input, so it is frozen from submission on. A locked roster says
+  // why (and, while the viewer can take the submission back, how to change it).
+  const attendanceLockedReason = $derived(
+    data.protocol.status === 'submitted'
+      ? approval.canWithdraw
+        ? 'Nach dem Einreichen ist die Anwesenheit gesperrt. Zum Ändern die Einreichung zuerst zurückziehen.'
+        : 'Nach dem Einreichen ist die Anwesenheit gesperrt.'
+      : data.protocol.status === 'published'
+        ? 'Veröffentlichte Protokolle lassen sich nicht mehr ändern.'
+        : null,
+  )
+
+  // "Entwurf löschen" only asks; the draft is deleted after the second step (like the decisions).
+  let confirmingDelete = $state(false)
+  let deleting = false
+  let deleteError = $state<string | null>(null)
+
+  async function deleteDraft() {
+    if (deleting) return
+    deleting = true
+    deleteError = null
+    try {
+      const res = await fetch(`/api/protocols/${data.protocol.id}`, { method: 'DELETE' })
+      if (res.ok) {
+        // the draft is gone: back to the list of the body
+        location.assign(`/members/committees/${data.committeeId}/protokolle`)
+        return
+      }
+      deleteError = (await refusalOf(res)).message || 'Entwurf konnte nicht gelöscht werden.'
+    } catch {
+      deleteError = 'Entwurf konnte nicht gelöscht werden.'
+    } finally {
+      deleting = false
+    }
+  }
+
+  // "Zurückziehen" takes a submitted protocol back to a draft (the server clears the submitter).
+  let withdrawError = $state<string | null>(null)
+  let withdrawing = false
+
+  async function withdrawSubmission() {
+    if (withdrawing) return
+    withdrawing = true
+    withdrawError = null
+    try {
+      const res = await fetch(`/api/protocols/${data.protocol.id}/withdraw`, { method: 'POST' })
+      if (res.ok) {
+        location.reload()
+        return
+      }
+      withdrawError = (await refusalOf(res)).message || 'Die Einreichung konnte nicht zurückgezogen werden.'
+    } catch {
+      withdrawError = 'Die Einreichung konnte nicht zurückgezogen werden.'
+    } finally {
+      withdrawing = false
+    }
+  }
+
+  const ROLE_WORDS: Record<string, string> = { admin: 'Admin', voting: 'stimmberechtigt' }
+  const rolesOf = (roles: readonly string[]) => roles.map((r) => ROLE_WORDS[r] ?? r).join(', ')
+
   async function publish() {
     publishError = null
     publishErrorCode = null
@@ -378,7 +439,8 @@
   <AttendanceSection
     attendance={data.attendance}
     advisoryAttendance={data.advisoryAttendance}
-    isAdmin={(isAdmin && isEditable) ?? false}
+    isAdmin={Boolean(isAdmin)}
+    lockedReason={attendanceLockedReason}
     protocolId={data.protocol.id}
     onQuorum={(q) => (liveAttendance = q)}
   />
@@ -404,6 +466,13 @@
     {:else if bodyMode === 'in-app'}
       <!-- R33b: no Collabora editor (files module off, or no ODT) -> in-app body editor. -->
       <ProtocolBodyEditor protocolId={data.protocol.id} bodyHtml={data.protocol.body_html} />
+    {:else if !data.protocol.body_html && data.protocol.hasDraftDocument && data.protocol.status !== 'published'}
+      <!-- The text of this record is the draft document (ODT), not an in-app body: the page has
+           nothing to show, so it points to the document instead of claiming there is no content. -->
+      <p class="rounded-md border p-4 text-sm" data-testid="body-in-document">
+        Der Protokolltext liegt im Entwurfsdokument (ODT) auf Nextcloud. Beim Freigeben und
+        Veröffentlichen wird dieses Dokument übernommen.
+      </p>
     {:else}
       <div class="rounded-md border p-4 prose prose-sm max-w-none">
         {@html data.protocol.body_html ?? '<em>Noch kein Inhalt.</em>'}
@@ -452,6 +521,7 @@
         <ActionItemRow
           {item}
           isAdmin={isAdmin && isEditable}
+          canToggle={Boolean(isAdmin)}
           members={assignees}
           error={actionItemErrors[item.id] ?? null}
           onSave={saveActionItem}
@@ -516,7 +586,7 @@
     </section>
   {/if}
 
-  {#if isAdmin || approval.canApprove}
+  {#if isAdmin || approval.canApprove || approval.canWithdraw || approval.canDelete}
     {#if publishError}
       <!-- (4) inline, actionable 422 banner — the real server quorum body, with a
            scroll affordance to where the admin fixes it, instead of an alert(). -->
@@ -537,12 +607,41 @@
         <p class="mt-1">{submitError}</p>
       </div>
     {/if}
-    <div class="flex gap-2 pt-2 border-t">
+    {#if withdrawError}
+      <div class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
+        <div class="font-medium">Zurückziehen nicht möglich</div>
+        <p class="mt-1">{withdrawError}</p>
+      </div>
+    {/if}
+    {#if deleteError}
+      <div class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
+        <div class="font-medium">Löschen nicht möglich</div>
+        <p class="mt-1">{deleteError}</p>
+      </div>
+    {/if}
+    <div class="flex flex-wrap items-start gap-2 pt-2 border-t">
       {#if isAdmin && data.protocol.status === 'draft'}
         <Button onclick={submitForVote}>Zur Abstimmung einreichen</Button>
       {/if}
       {#if approval.canApprove}
         <Button onclick={publish}>Freigeben und veröffentlichen</Button>
+      {/if}
+      {#if approval.canWithdraw}
+        <Button variant="outline" onclick={withdrawSubmission}>Zurückziehen</Button>
+        <p class="self-center text-sm text-ink-muted">Setzt das Protokoll zurück in den Entwurf.</p>
+      {/if}
+      {#if approval.canDelete}
+        {#if confirmingDelete}
+          <div class="ml-auto space-y-2 text-right">
+            <p class="text-sm text-ink-muted">Der Entwurf wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+            <div class="flex justify-end gap-1">
+              <Button size="sm" variant="destructive" onclick={deleteDraft}>Endgültig löschen</Button>
+              <Button size="sm" variant="outline" onclick={() => (confirmingDelete = false)}>Nicht löschen</Button>
+            </div>
+          </div>
+        {:else}
+          <Button class="ml-auto text-red-700" variant="ghost" onclick={() => (confirmingDelete = true)}>Entwurf löschen</Button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -555,6 +654,24 @@
           keine zweite Person, die freigeben darf. Rollen, die über Gruppen oder verschachtelte Rollen vergeben
           sind, zählt diese Anzeige nicht mit.
         </p>
+      {:else if approval.eligibleApprovers && (approval.eligibleApprovers.length > 0 || approval.unnamedApprovers > 0)}
+        <div class="mt-1 text-ink-muted" data-testid="eligible-approvers">
+          <p>Freigeben können:</p>
+          <ul class="list-disc pl-5">
+            <!-- keyed by position: two people can share a name -->
+            {#each approval.eligibleApprovers as person, i (i)}
+              <li>{person.name} ({rolesOf(person.roles)})</li>
+            {/each}
+          </ul>
+          {#if approval.unnamedApprovers > 0}
+            <p>
+              und {approval.unnamedApprovers} weitere {approval.unnamedApprovers === 1 ? 'Person' : 'Personen'} ohne Anzeigenamen
+            </p>
+          {/if}
+          <p class="mt-1 text-xs">
+            Gezählt werden direkt zugewiesene Admin-Rollen und die stimmberechtigten Mitglieder dieses Gremiums.
+          </p>
+        </div>
       {/if}
     </div>
   {/if}

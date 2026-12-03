@@ -29,6 +29,7 @@ vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: h.quorum }))
 vi.mock('$lib/auth', () => ({ hasRole: h.isAdmin, Role: { CouncilAdmin: 'council-admin' } }))
 
 import { POST } from './+server'
+import { ProtocolStatusChangedError } from '$lib/server/protocols/protocol-status-changed'
 import { _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 
 const protocol = {
@@ -107,6 +108,30 @@ describe('POST /api/protocols/[id]/publish - second person', () => {
     h.isAdmin.mockReturnValue(false)
     h.getProtocol.mockResolvedValue(null)
     expect(await statusOf('outsider')).toBe(403)
+  })
+
+  // A withdraw can commit after the early status check. The flip names the status it needs, and a
+  // protocol that was taken back to a draft meanwhile is refused with a 409, not published.
+  it('flips the status only from submitted, and answers 409 when the protocol was withdrawn meanwhile', async () => {
+    expect(await statusOf('second')).toBe(200)
+    expect(h.setStatus).toHaveBeenCalledWith('p1', 'published', expect.objectContaining({ expectFrom: 'submitted' }))
+    h.setStatus.mockRejectedValue(new ProtocolStatusChangedError('p1', 'submitted', 'draft'))
+    expect(await statusOf('second')).toBe(409)
+  })
+
+  // The approver is judged against the submission read at the top. A record withdrawn and submitted
+  // again while the files were converted is still 'submitted', so the flip also names who submitted
+  // and when, and the database refuses another submission.
+  it('pins the flip to the submission it judged the approver against', async () => {
+    h.getProtocol.mockResolvedValue({ ...protocol, submitted_at: '2026-12-03T10:00:00.000Z' })
+    expect(await statusOf('second')).toBe(200)
+    expect(h.setStatus).toHaveBeenCalledWith(
+      'p1',
+      'published',
+      expect.objectContaining({
+        expectSubmission: { submittedBy: 'submitter', submittedAt: '2026-12-03T10:00:00.000Z' },
+      }),
+    )
   })
 
   it('still publishes a protocol that was submitted before the submitter was recorded, for anyone but its creator', async () => {

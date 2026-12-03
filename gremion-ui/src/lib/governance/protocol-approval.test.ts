@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateApprover, countOtherEligible, APPROVAL_MESSAGES } from './protocol-approval'
+import { evaluateApprover, countOtherEligible, listOtherEligible, APPROVAL_MESSAGES } from './protocol-approval'
 
 const subject = { created_by: 'author', submitted_by: 'submitter' }
 const admin = (userId: string) => ({ userId, isAdmin: true, isVotingMember: false })
@@ -37,6 +37,26 @@ describe('evaluateApprover', () => {
   it('never lets two empty identities match', () => {
     const noOne = { created_by: null, submitted_by: null }
     expect(evaluateApprover(noOne, admin('other'))).toEqual({ ok: true })
+  })
+})
+
+describe('listOtherEligible', () => {
+  it('lists each other eligible person once with the way they may approve, in the order given', () => {
+    expect(listOtherEligible(subject, ['submitter', 'a1', 'a2'], ['a2', 'v1', 'author'])).toEqual([
+      { id: 'a1', roles: ['admin'] },
+      { id: 'a2', roles: ['admin', 'voting'] },
+      { id: 'v1', roles: ['voting'] },
+    ])
+  })
+
+  it('is empty when the submitter and the creator are the only eligible people', () => {
+    expect(listOtherEligible(subject, ['submitter'], ['author', 'submitter'])).toEqual([])
+  })
+
+  it('can never disagree with the count', () => {
+    const admins = ['submitter', 'a1', 'a2', 'a1']
+    const voters = ['a2', 'v1', 'author', 'v1']
+    expect(listOtherEligible(subject, admins, voters).length).toBe(countOtherEligible(subject, admins, voters))
   })
 })
 

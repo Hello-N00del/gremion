@@ -15,11 +15,19 @@
   // same list, so a saved click must reach the parent. A parent that does not
   // bind still gets correct chips (the assignment is then local to this
   // component).
-  let { entries = $bindable(), isAdmin, protocolId }: {
+  let { entries = $bindable(), isAdmin, protocolId, lockedReason = null }: {
     entries: AttendanceEntry[]
     isAdmin: boolean
     protocolId: string
+    // Why nobody may change the roster now (a submitted or published record). A locked chip is
+    // disabled and carries this as its tooltip; the section shows the same text beside the chips.
+    lockedReason?: string | null
   } = $props()
+
+  const NOT_ADMIN_REASON = 'Nur Admins können die Anwesenheit erfassen.'
+  // A chip that cannot be used is disabled, not left looking live: no focus stop, no dead click.
+  const locked = $derived(!isAdmin || Boolean(lockedReason))
+  const lockTitle = $derived(lockedReason ?? (isAdmin ? undefined : NOT_ADMIN_REASON))
 
   // Status → Pill tone (pill-icon contract): present/absent carry the mandated
   // state glyph automatically; excused is neutral with an explicit one.
@@ -45,7 +53,7 @@
   let pending = $state<Record<string, true>>({})
 
   async function cycle(entry: AttendanceEntry) {
-    if (!isAdmin || pending[entry.user_id]) return
+    if (locked || pending[entry.user_id]) return
     const order: AttendanceEntry['status'][] = ['present', 'absent', 'excused']
     const next = order[(order.indexOf(entry.status) + 1) % order.length]
     pending[entry.user_id] = true
@@ -78,8 +86,10 @@
     <button
       type="button"
       onclick={() => cycle(entry)}
+      disabled={locked}
+      title={lockTitle}
       class="cursor-default"
-      class:cursor-pointer={isAdmin}
+      class:cursor-pointer={!locked}
       aria-label="{entry.displayName ?? entry.user_id}: {STATUS_LABEL[entry.status]}"
     >
       <Pill tone={TONE[entry.status]} icon={entry.status === 'excused' ? 'info' : undefined}>

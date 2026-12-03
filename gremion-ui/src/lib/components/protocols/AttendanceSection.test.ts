@@ -147,3 +147,20 @@ describe('AttendanceSection', () => {
     expect(onQuorum).not.toHaveBeenCalled()
   })
 })
+
+describe('AttendanceSection: locked', () => {
+  test('says why the roster is locked and disables every chip of both lists', () => {
+    const { getByText, getAllByRole } = render(AttendanceSection, {
+      props: { ...props(), lockedReason: 'Nach dem Einreichen ist die Anwesenheit gesperrt.' },
+    })
+    expect(getByText('Nach dem Einreichen ist die Anwesenheit gesperrt.')).toBeTruthy()
+    const chips = getAllByRole('button') as HTMLButtonElement[]
+    expect(chips).toHaveLength(4)
+    expect(chips.every((c) => c.disabled)).toBe(true)
+  })
+
+  test('shows no lock note on an open roster', () => {
+    const { queryByText } = render(AttendanceSection, { props: props() })
+    expect(queryByText(/gesperrt/)).toBeNull()
+  })
+})
