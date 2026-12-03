@@ -266,3 +266,16 @@ describe('NextcloudClient upload', () => {
     expect('duplex' in inits[0]).toBe(false)
   })
 })
+
+describe('NextcloudClient propfind names', () => {
+  it('names an entry by the DECODED last segment of its href when the server sends no displayname', async () => {
+    const xml = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' +
+  '<d:response><d:href>/remote.php/dav/files/u-1/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+  '<d:response><d:href>/remote.php/dav/files/u-1/Pr%C3%A4sidium%20(abc)/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+  '<d:response><d:href>/remote.php/dav/files/u-1/100%25%20sicher.txt</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>' +
+  '</d:multistatus>'
+    const c = clientWithFetch((async () => new Response(xml, { status: 207 })) as unknown as typeof fetch)
+    const entries = await c.propfind('/remote.php/dav/files/u-1/', 'u-1')
+    expect(entries.map((e) => e.displayName)).toEqual(['Pr\u00e4sidium (abc)', '100% sicher.txt'])
+  })
+})

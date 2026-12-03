@@ -34,6 +34,16 @@ export interface DavEntry {
   isCollection: boolean
 }
 
+/** The last segment of a DAV href as a name: hrefs are percent-encoded, a name is not (used when the server sends no displayname). */
+function nameOfHref(href: string): string {
+  const last = href.split('/').filter(Boolean).pop() ?? ''
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
+}
+
 /** Non-OK Nextcloud response — carries the upstream status for HTTP mapping. */
 export class NextcloudUpstreamError extends Error {
   readonly status: number
@@ -149,8 +159,7 @@ export class WebdavClient {
       const isCollection = (resourcetype?.getElementsByTagNameNS('DAV:', 'collection').length ?? 0) > 0
       const displayName =
         prop?.getElementsByTagNameNS('DAV:', 'displayname')[0]?.textContent ??
-        href.split('/').filter(Boolean).pop() ??
-        ''
+        nameOfHref(href)
       const contentType = prop?.getElementsByTagNameNS('DAV:', 'getcontenttype')[0]?.textContent ?? null
       const contentLengthStr = prop?.getElementsByTagNameNS('DAV:', 'getcontentlength')[0]?.textContent ?? null
       const contentLength = contentLengthStr ? parseInt(contentLengthStr, 10) : null

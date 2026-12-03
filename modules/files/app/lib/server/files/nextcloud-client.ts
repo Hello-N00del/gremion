@@ -37,6 +37,16 @@ export interface GroupFolderListing extends GroupFolderResult {
   groupPermissions?: Record<string, number>
 }
 
+/** The last segment of a DAV href as a name: hrefs are percent-encoded, a name is not (used when the server sends no displayname). */
+function nameOfHref(href: string): string {
+  const last = href.split('/').filter(Boolean).pop() ?? ''
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
+}
+
 /**
  * Typed error for a non-OK Nextcloud response. Carries the structured fields the
  * files API needs to instrument the intermittent "<!DOCTYPE … is not valid JSON"
@@ -236,8 +246,7 @@ export class NextcloudClient {
         (resourcetype?.getElementsByTagNameNS('DAV:', 'collection').length ?? 0) > 0
       const displayName =
         prop?.getElementsByTagNameNS('DAV:', 'displayname')[0]?.textContent ??
-        href.split('/').filter(Boolean).pop() ??
-        ''
+        nameOfHref(href)
       const contentType =
         prop?.getElementsByTagNameNS('DAV:', 'getcontenttype')[0]?.textContent ?? null
       const contentLengthStr =
