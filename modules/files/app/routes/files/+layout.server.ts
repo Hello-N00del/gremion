@@ -1,6 +1,6 @@
 import type { LayoutServerLoad } from './$types'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
-import { isUnitSegment } from '$lib/server/files/unit-folders'
+import { decodeSegment, isUnitSegment, plainMountLabel } from '$lib/server/files/unit-folders'
 
 // A unit's folder is addressed by the unit id (/files/<unit id>/..., lib/server/files/unit-folders.ts), so the
 // address never carries the customer's key and survives a rename. Every page under /files shows the unit's
@@ -12,7 +12,16 @@ export const load: LayoutServerLoad = async ({ url }) => {
   // /files/<unit>/... and /files/edit/<unit>/...: the unit is the first or second segment below /files
   const segments = url.pathname.split('/').filter(Boolean)
   for (const segment of segments.slice(1, 3)) {
-    if (!isUnitSegment(segment)) continue
+    if (!isUnitSegment(segment)) {
+      // a folder that no unit's ledger row names still carries the customer's suffix in its mount point: shown without it
+      const decoded = decodeSegment(segment)
+      const plain = plainMountLabel(decoded)
+      if (plain !== decoded) {
+        crumbOverrides[segment] = plain
+        unitNames[decoded] = plain
+      }
+      continue
+    }
     // a name that cannot be looked up leaves the segment as it is; the page itself does not depend on it
     const unit = await getOrgUnit(segment.toLowerCase()).catch(() => null)
     if (!unit) continue

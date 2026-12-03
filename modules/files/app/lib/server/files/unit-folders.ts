@@ -45,6 +45,16 @@ function safeDecode(text: string): string {
   }
 }
 
+/** A mount point as its customer is shown it: this customer's key and unit fragment taken off, any other name unchanged. */
+export function plainMountLabel(mountPoint: string): string {
+  return stripMountSuffix(mountPoint, ownKey())
+}
+
+/** A path segment as the name it spells (percent-decoded); a segment that is not valid percent-encoding is returned as it is. */
+export function decodeSegment(segment: string): string {
+  return safeDecode(segment)
+}
+
 /** The key of the current customer, or '' outside a customer's scope. */
 function ownKey(): string {
   return getTenantOrNull() === null ? '' : currentTenantKey()

@@ -930,6 +930,21 @@ describe("LOAD /files/[...path]: an old address leads to the unit's id, and only
     await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
   })
 
+  it('the editor page redirects the mount point from before a rename to the unit id as well, keeping the tab marker', async () => {
+    const fake = new FakeGroupFolders('array')
+    const old = mount(KEY_A, 'Vorstand', UNIT_A)
+    const own = fake.seed(old, [`ou-${KEY_A}-${UNIT_A}`])
+    db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
+    subsystemOn(fake)
+    const path = `${encodeURIComponent(old)}/Protokolle/Sitzung.docx`
+    const e = event(A, 'tok-A', { route: '/files/edit/', path, query: '?tab=1' }) as { params: { path: string } }
+    e.params.path = decodeURIComponent(path)
+    await expect(runWithTenant(tenant('tenant-a'), () => call(editPage as Handler, e as never))).rejects.toMatchObject({
+      status: 302,
+      location: `/files/edit/${UNIT_A}/Protokolle/Sitzung.docx?tab=1`,
+    })
+  })
+
   it("an address that carries ANOTHER customer's key is not looked up and not redirected", attack(R.filesPathPage, async () => {
     const fake = new FakeGroupFolders('array')
     fake.seed(mount(KEY_B, 'Vorstand', UNIT_B), [`ou-${KEY_B}-${UNIT_B}`])
@@ -1023,6 +1038,60 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     await expect(asA(() => call(listOrDownload, event(A, 'tok-A', { path: `${UNIT_B}/Docs` })))).rejects.toMatchObject({ status: 404 })
     expectConfinedToA(nc.since(m))
   }))
+
+  it('a top-level folder that no unit names (its ledger row is lost) is listed without the customer suffix', async () => {
+    controlled.add(R.list)
+    const fake = new FakeGroupFolders('array')
+    seedUnitFolder(fake, 'Vorstand')
+    nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`, '')
+    const lost = mount(KEY_A, 'Altlast', UNIT_B)
+    nc.files.set(`${A_ROOT}/${lost}/`, '')
+    folderRoutes(fake)
+    const res = (await asA(() => call(listOrDownload, event(A, 'tok-A', { path: '' })))) as Response
+    const body = (await res.json()) as { files: Array<{ name: string; path: string }> }
+    expect(body.files.map((f) => f.name).sort()).toEqual(['Altlast', 'Docs', 'Vorstand'])
+  })
+
+  for (const [what, p] of [
+    ['a dot-dot after the unit id', `${UNIT_A}/../${B_ID}/Docs/b-secret.txt`],
+    ['a dot-dot after the unit id, encoded', `${UNIT_A}/%2e%2e/${B_ID}/Docs/b-secret.txt`],
+  ] as const) {
+    it(`GET: ${what} is refused before any WebDAV request`, attack(R.list, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      await expect(asA(() => call(listOrDownload, event(A, 'tok-A', { path: p })))).rejects.toMatchObject({ status: 400 })
+      expect(nc.since(m)).toEqual([])
+    }))
+
+    it(`POST upload-chunk: ${what} is refused before any WebDAV request`, attack(R.chunk, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const post = asA(() => call(uploadChunk, event(A, 'tok-A', { route: '/api/files/upload-chunk', query: `?uploadId=up-9&chunkIndex=0&totalChunks=1&finalPath=${encodeURIComponent(p)}&totalSize=3`, method: 'POST', body: 'abc' })))
+      await expect(post).rejects.toMatchObject({ status: 400 })
+      expect(nc.since(m)).toEqual([])
+      bIntact()
+    }))
+  }
+
+  for (const [what, p] of [
+    ['a trailing dot segment', `${UNIT_A}/.`],
+    ['a leading dot segment', `./${UNIT_A}`],
+    ['a doubled slash', `${UNIT_A}//`],
+  ] as const) {
+    it(`PATCH rename: ${what} does not get around the guard on the top level of a unit folder`, attack(R.patch, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const outcome = await asA(() => call(PATCH, event(A, 'tok-A', { path: p, method: 'PATCH', body: JSON.stringify({ action: 'rename', destination: 'Anderes' }) }))).then(() => 'done', (e: { status?: number }) => e.status)
+      expect(outcome === 'done' || outcome === undefined).toBe(false)
+      expect(nc.since(m).filter((r) => r.method === 'MOVE')).toEqual([])
+    }))
+  }
 
   for (const action of ['rename', 'move'] as const) {
     it(`the top level of a unit folder cannot be ${action}d through the files API (by address or by mount point); nothing is sent to Nextcloud`, attack(R.patch, async () => {

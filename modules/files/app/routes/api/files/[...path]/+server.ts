@@ -95,7 +95,8 @@ async function asAddresses<T extends { path: string; name: string; is_dir: boole
   if (paramPath.replace(/^\/+|\/+$/g, '') !== '') return files
   try {
     const folders = byMountPoint(await listAllUnitFolders())
-    return files.map((f) => toAddressEntry(f, folders))
+    // a folder at the top level that no unit's ledger row names (a row lost, a unit gone) is still shown without the suffix
+    return plainTopLevelNames(files.map((f) => toAddressEntry(f, folders)))
   } catch (err) {
     console.error('[files] the folders of the units could not be looked up; the listing shows plain names without addresses:', err)
     return plainTopLevelNames(files)
