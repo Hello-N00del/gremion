@@ -3,13 +3,14 @@ import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
-import { describeUpstreamFailure, throwBadGateway } from '$lib/server/files/upstream-failure'
+import { NAME_TAKEN, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
 import {
-  UNIT_FOLDER_FIXED, byMountPoint, isUnitFolderRoot, listAllUnitFolders, plainTopLevelNames, resolveAddress, toAddressEntry,
+  UNIT_FOLDER_FIXED, UNIT_FOLDER_KEPT, byMountPoint, createFolderLookup, isUnitFolderRoot, plainTopLevelNames, resolveAddress, toAddressEntry,
 } from '$lib/server/files/unit-folders'
+import type { FolderLookup, UnitFolder } from '$lib/server/files/unit-folders'
 
 /** F1-FIX-03 / H17: the CSP of every user-file response (see GET). */
 const FILE_RESPONSE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
@@ -89,17 +90,38 @@ function ncUsername(user: SessionUser): string {
  * customer is looked up. When that lookup fails the names lose the customer's key at least.
  */
 async function asAddresses<T extends { path: string; name: string; is_dir: boolean }>(
-  files: T[], paramPath: string, unit: Awaited<ReturnType<typeof resolveAddress>>['unit']
+  files: T[], paramPath: string, unit: UnitFolder | null, lookup: FolderLookup,
 ): Promise<T[]> {
   if (unit) return files.map((f) => toAddressEntry(f, byMountPoint([unit])))
   if (paramPath.replace(/^\/+|\/+$/g, '') !== '') return files
   try {
-    const folders = byMountPoint(await listAllUnitFolders())
+    const folders = byMountPoint(await lookup.all())
     // a folder at the top level that no unit's ledger row names (a row lost, a unit gone) is still shown without the suffix
     return plainTopLevelNames(files.map((f) => toAddressEntry(f, folders)))
   } catch (err) {
     console.error('[files] the folders of the units could not be looked up; the listing shows plain names without addresses:', err)
     return plainTopLevelNames(files)
+  }
+}
+
+/**
+ * True when the member has no access to the folder of this unit: Nextcloud does not show them the top level of
+ * it either. A folder the member may open is answered; Nextcloud answers a folder it does not show as not found,
+ * so "no access" is read off the top level, never guessed from the unit list or the member's groups. An answer
+ * that is neither (Nextcloud down) is no verdict.
+ */
+async function lacksFolderAccess(
+  backend: { propfind(webdavPath: string, uname: string): Promise<unknown> }, uname: string, unit: UnitFolder, ncPath: string,
+): Promise<boolean> {
+  const failedStatus = (err: unknown): boolean => [403, 404].includes(upstreamStatus(err) ?? 0)
+  if (ncPath.replace(/^\/+|\/+$/g, '') === unit.mountPoint) return true
+  try {
+    await backend.propfind(buildWebdavPath(uname, unit.mountPoint), uname)
+    return false
+  } catch (err) {
+    if (failedStatus(err)) return true
+    console.error('[files:upstream]', { op: 'GET', unitId: unit.unitId, detail: 'the top level of the unit folder could not be probed' })
+    return false
   }
 }
 
@@ -122,7 +144,8 @@ export const GET: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   // the address names a unit's folder by the unit id; Nextcloud knows it by its mount point
-  const { path: ncPath, unit } = await resolveAddress(paramPath, '[files:upstream]', { op: 'GET', requestPath: paramPath })
+  const lookup = createFolderLookup()
+  const { path: ncPath, unit } = await resolveAddress(paramPath, '[files:upstream]', { op: 'GET', requestPath: paramPath }, lookup)
   const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
@@ -174,13 +197,14 @@ export const GET: RequestHandler = async (event) => {
           is_dir: e.isCollection,
           is_locked: false,
           etag: e.etag ?? '',
-          size: e.contentLength ?? 0,
+          // null = Nextcloud did not report a size: shown as a dash, never as 0 B
+          size: e.contentLength,
           last_modified: new Date(e.lastModified).toISOString(),
         }
       })
       // Skip the entry for the directory itself (empty rel path = current dir)
       .filter((f) => f.path !== '')
-    return json({ success: true, files: await asAddresses(files, paramPath, unit) })
+    return json({ success: true, files: await asAddresses(files, paramPath, unit, lookup) })
   } catch (err) {
     // #161: when Nextcloud rejects the bearer it returns an HTML login/error page
     // (or a 401) where WebDAV XML was expected — the non-reproducible
@@ -210,6 +234,11 @@ export const GET: RequestHandler = async (event) => {
     // The upstream text names the internal DAV path (and with it the user's Nextcloud id): the
     // caller gets a plain German message, the detail goes to the server log only.
     const failure = describeUpstreamFailure(err, '[files:upstream]', { op: 'GET', requestPath: paramPath })
+    // A unit's folder the member has no access to is answered as not found by Nextcloud. The browser is told
+    // what that means (typed, no raw status), decided by what Nextcloud shows this member of the unit's top level.
+    if (unit && (failure.status === 404 || failure.status === 403) && (await lacksFolderAccess(backend, ncUsername(user), unit, ncPath))) {
+      return json({ success: false, error: 'no_folder_access', reason: 'no_folder_access' }, { status: 403 })
+    }
     throw error(failure.status, failure.message)
   }
 }
@@ -246,12 +275,18 @@ export const DELETE: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   const uname = ncUsername(user)
-  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'DELETE', requestPath: paramPath })).path)
+  const lookup = createFolderLookup()
+  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'DELETE', requestPath: paramPath }, lookup)).path)
 
   try {
+    if (await isUnitFolderRoot(paramPath, lookup)) {
+      // the folder of a unit goes away with the unit, never from the file browser
+      throw error(403, UNIT_FOLDER_KEPT)
+    }
     await backend.delete(webdavPath, uname)
     return json({ success: true })
   } catch (err) {
+    if (isHttpError(err)) throw err
     throwBadGateway(err, '[files:upstream]', { op: 'DELETE', requestPath: paramPath })
   }
 }
@@ -264,7 +299,10 @@ export const PATCH: RequestHandler = async (event) => {
   const backend = resolved
   const paramPath = event.params.path ?? ''
   const uname = ncUsername(user)
-  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
+  // one look-up of the unit folders for the whole request: the source, the question whether it is a unit's top
+  // level, and the destination all ask about the same folders
+  const lookup = createFolderLookup()
+  const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
 
   let body: { action: string; destination: string }
   try {
@@ -277,7 +315,7 @@ export const PATCH: RequestHandler = async (event) => {
   if (!action || !destination) throw error(400, 'Missing action or destination')
 
   try {
-    if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath))) {
+    if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath, lookup))) {
       // the folder of a unit is named by the unit and follows its name: renaming or moving it here would
       // cut it loose from the unit
       throw error(403, UNIT_FOLDER_FIXED)
@@ -287,10 +325,10 @@ export const PATCH: RequestHandler = async (event) => {
       // shared path-traversal guard catches `..` segments. This makes rename
       // semantics match move/copy: `destination` is interpreted as a path
       // relative to the user's webdav root, not appended to the source dir.
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       await backend.move(webdavPath, destPath, uname)
     } else if (action === 'copy') {
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       await backend.copy(webdavPath, destPath, uname)
     } else {
       throw error(400, `Unknown action: ${action}`)
@@ -298,6 +336,11 @@ export const PATCH: RequestHandler = async (event) => {
     return json({ success: true })
   } catch (err) {
     if (isHttpError(err)) throw err
+    // The copy, move and rename never overwrite (Overwrite: F): Nextcloud answers 412 when the destination exists.
+    if (upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
+      throw error(409, NAME_TAKEN)
+    }
     throwBadGateway(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
   }
 }

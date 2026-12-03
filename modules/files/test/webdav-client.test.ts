@@ -242,3 +242,30 @@ describe('WebdavClient propfind names', () => {
     }
   })
 })
+
+describe('WebdavClient propfind sizes', () => {
+  const xml = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/Ordner/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:size>20480</oc:size></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/Leer/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/a.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>12</d:getcontentlength></d:prop></d:propstat></d:response>' +
+    '</d:multistatus>'
+
+  it('asks Nextcloud for the folder size and reports it; a folder with no reported size is null, a file keeps its length', async () => {
+    const bodies: string[] = []
+    vi.stubGlobal('fetch', (async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body))
+      return new Response(xml, { status: 207 })
+    }) as unknown as typeof fetch)
+    try {
+      const entries = await client().propfind('/remote.php/dav/files/u-1/', 'tok')
+      expect(bodies[0]).toContain('oc:size')
+      const size = (name: string) => entries.find((e) => e.displayName === name)?.contentLength
+      expect(size('Ordner')).toBe(20480)
+      expect(size('Leer')).toBeNull()
+      expect(size('a.txt')).toBe(12)
+    } finally {
+      vi.stubGlobal('fetch', stubFetch)
+    }
+  })
+})

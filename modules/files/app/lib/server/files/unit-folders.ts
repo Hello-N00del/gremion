@@ -99,17 +99,46 @@ export async function findUnitFolder(unitId: string): Promise<UnitFolder | null>
 }
 
 /**
+ * The folders one request has looked up. Every look-up costs the unit row, the ledger row and Nextcloud's whole
+ * folder list, and one request asks more than once (a rename resolves its source, asks whether that is a unit's
+ * top level, and resolves its destination): a lookup answers each question once for the request that made it.
+ * Never shared between requests or kept: a rename or a folder that went away must show at the next request.
+ */
+export interface FolderLookup {
+  /** findUnitFolder, answered once per unit id. */
+  readonly unit: (unitId: string) => Promise<UnitFolder | null>
+  /** listAllUnitFolders, answered once. */
+  readonly all: () => Promise<UnitFolder[]>
+}
+
+export function createFolderLookup(): FolderLookup {
+  const units = new Map<string, Promise<UnitFolder | null>>()
+  let all: Promise<UnitFolder[]> | undefined
+  return {
+    unit: (unitId) => {
+      let found = units.get(unitId)
+      if (!found) {
+        found = findUnitFolder(unitId)
+        units.set(unitId, found)
+      }
+      return found
+    },
+    all: () => (all ??= listAllUnitFolders()),
+  }
+}
+
+/**
  * An address path (what follows /files/ or /api/files/) as the path below the member's Nextcloud root. A first
  * segment that is a unit id becomes that unit's current mount point; anything else is returned unchanged (the
  * member's own folders, and a unit id that is not this customer's, which Nextcloud then answers as not found).
  * A lookup that cannot be answered is a 502 for the caller: the address is never guessed.
  */
-export async function resolveUrlPath(urlPath: string): Promise<{ path: string; unit: UnitFolder | null }> {
+export async function resolveUrlPath(urlPath: string, lookup: FolderLookup = createFolderLookup()): Promise<{ path: string; unit: UnitFolder | null }> {
   const rel = urlPath.replace(/^\/+/, '')
   const slash = rel.indexOf('/')
   const first = slash === -1 ? rel : rel.slice(0, slash)
   if (!isUnitSegment(first)) return { path: urlPath, unit: null }
-  const unit = await findUnitFolder(first.toLowerCase())
+  const unit = await lookup.unit(first.toLowerCase())
   if (!unit) return { path: urlPath, unit: null }
   return { path: unit.mountPoint + (slash === -1 ? '' : rel.slice(slash)), unit }
 }
@@ -190,14 +219,14 @@ export async function currentAddress(urlPath: string): Promise<string | null> {
  * refuses dot segments and control characters), so an address encoded twice names the same folder here as it
  * does at Nextcloud. A path that guard refuses throws its 400 for the caller.
  */
-export async function isUnitFolderRoot(urlPath: string): Promise<boolean> {
+export async function isUnitFolderRoot(urlPath: string, lookup: FolderLookup = createFolderLookup()): Promise<boolean> {
   const segments = sanitizeRelPath(urlPath).split('/').filter(Boolean)
   if (segments.length !== 1) return false
   const first = segments[0]
-  if (isUnitSegment(first)) return (await findUnitFolder(first.toLowerCase())) !== null
+  if (isUnitSegment(first)) return (await lookup.unit(first.toLowerCase())) !== null
   // Nextcloud normalizes the paths it is given (NFC), so a decomposed spelling names the same folder
   const spelled = first.normalize('NFC')
-  return (await listAllUnitFolders()).some((f) => f.mountPoint.normalize('NFC') === spelled)
+  return (await lookup.all()).some((f) => f.mountPoint.normalize('NFC') === spelled)
 }
 
 /** An address path as it goes into a URL: every segment percent-encoded once, the separators kept. */
@@ -208,13 +237,18 @@ export function encodeAddress(path: string): string {
 /** What a member is told when they rename or move the top level of a unit's folder. */
 export const UNIT_FOLDER_FIXED = 'Der Ordner eines Gremiums lässt sich hier nicht umbenennen oder verschieben. Er folgt dem Namen des Gremiums.'
 
+/** What a member is told when they delete the top level of a unit's folder: it goes only with the unit. */
+export const UNIT_FOLDER_KEPT = 'Der Ordner eines Gremiums lässt sich hier nicht löschen. Er verschwindet nur mit dem Gremium.'
+
 /**
  * resolveUrlPath for a request handler: a lookup that cannot be answered ends the request as the other upstream
  * failures do (a plain German sentence, the detail in the server log), never with the raw error.
  */
-export async function resolveAddress(urlPath: string, tag: string, context: Record<string, unknown> = {}): Promise<{ path: string; unit: UnitFolder | null }> {
+export async function resolveAddress(
+  urlPath: string, tag: string, context: Record<string, unknown> = {}, lookup: FolderLookup = createFolderLookup(),
+): Promise<{ path: string; unit: UnitFolder | null }> {
   try {
-    return await resolveUrlPath(urlPath)
+    return await resolveUrlPath(urlPath, lookup)
   } catch (err) {
     if (isHttpError(err)) throw err
     const failure = describeUpstreamFailure(err, tag, { ...context, op: 'resolve-address' })

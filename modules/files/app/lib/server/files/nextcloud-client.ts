@@ -214,7 +214,7 @@ export class NextcloudClient {
 
   async propfind(path: string, userId: string, depth: '0' | '1' = '1'): Promise<DavEntry[]> {
     const body = `<?xml version="1.0" encoding="UTF-8"?>
-<D:propfind xmlns:D="DAV:">
+<D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns">
   <D:prop>
     <D:displayname/>
     <D:getcontenttype/>
@@ -222,6 +222,7 @@ export class NextcloudClient {
     <D:getlastmodified/>
     <D:getetag/>
     <D:resourcetype/>
+    <oc:size/>
   </D:prop>
 </D:propfind>`
     const userAuth = this.webdavUserAuth(userId)
@@ -251,7 +252,10 @@ export class NextcloudClient {
         prop?.getElementsByTagNameNS('DAV:', 'getcontenttype')[0]?.textContent ?? null
       const contentLengthStr =
         prop?.getElementsByTagNameNS('DAV:', 'getcontentlength')[0]?.textContent ?? null
-      const contentLength = contentLengthStr ? parseInt(contentLengthStr, 10) : null
+      // A folder has no content length: Nextcloud reports what it holds as oc:size. Unknown stays null, never 0.
+      const ocSizeStr = prop?.getElementsByTagNameNS('http://owncloud.org/ns', 'size')[0]?.textContent ?? null
+      const sizeText = (contentLengthStr || ocSizeStr || '').trim()
+      const contentLength = /^\d+$/.test(sizeText) ? parseInt(sizeText, 10) : null
       const lastModified =
         prop?.getElementsByTagNameNS('DAV:', 'getlastmodified')[0]?.textContent ?? ''
       const etag = prop?.getElementsByTagNameNS('DAV:', 'getetag')[0]?.textContent ?? null
