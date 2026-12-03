@@ -83,9 +83,12 @@ describe('a failed sign-in callback restarts the sign-in', () => {
         expect(line, `${prefix}authjs.${name}`).toBeDefined()
         expect(line).toMatch(/Max-Age=0/i)
         expect(line).toMatch(/Path=\//i)
-        if (prefix) expect(line).toMatch(/;\s*Secure/i)
       }
     }
+    // The __Secure- form is only accepted by a browser with the Secure attribute.
+    const prefixed = cookies.filter((c) => c.startsWith('__Secure-'))
+    expect(prefixed).toHaveLength(3)
+    for (const line of prefixed) expect(line).toMatch(/;\s*Secure/i)
   })
 
   test('the page the visitor wanted is carried along, a foreign target is not', async () => {
