@@ -116,6 +116,7 @@ describe('event details: units', () => {
       event: { ...EVENT, committeeIds: ['c1', 'c2'] } as never,
       committees: units,
       committeesLabel: 'Gremien',
+      committeeLabel: 'Gremium',
     })
     const row = screen.getByText('Gremien:').parentElement!
     expect(row.textContent).toContain('Fachschaftsrat Physik')
@@ -126,7 +127,8 @@ describe('event details: units', () => {
     mount({
       event: { ...EVENT, committeeIds: ['c2'] } as never,
       committees: units,
-      committeesLabel: 'Gremium',
+      committeesLabel: 'Gremien',
+      committeeLabel: 'Gremium',
     })
     expect(screen.getByText('Gremium:').parentElement!.textContent).toContain('Haushaltsausschuss')
   })

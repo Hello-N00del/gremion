@@ -10,9 +10,12 @@
     visibleRange,
     calendarDate,
     calendarFilter,
+    calendarEvents,
     loadEvents,
+    pickUpdatedEvent,
     type CalendarViewEvent,
   } from '$lib/stores/calendar'
+  import { get } from 'svelte/store'
   import { parseDateParam } from '$lib/stores/date-param'
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte'
   import MonthGrid from '$lib/components/calendar/MonthGrid.svelte'
@@ -113,6 +116,20 @@
       unsubFilter?.()
     }
   })
+
+  let editingEvent = $state<CalendarViewEvent | null>(null)
+
+  function startEdit(ev: CalendarViewEvent) {
+    selectedEvent = null
+    editingEvent = ev
+  }
+
+  // After a save the details come back with the stored values (the events were just reloaded).
+  function showSavedEvent() {
+    const was = editingEvent
+    if (!was) return
+    selectedEvent = pickUpdatedEvent(get(calendarEvents), was.id, was.dtstart)
+  }
 
   function handleDayClick(date: Date) {
     if (readonly) return
@@ -225,7 +242,11 @@
 <EventDetailDialog
   event={selectedEvent}
   {readonly}
+  {committees}
+  committeeLabel={gremiumSingular}
+  committeesLabel={gremienPlural}
   onClose={() => (selectedEvent = null)}
+  onEdit={startEdit}
   onDeleted={async () => {
     const { from, to } = $visibleRange
     await loadEvents(from, to)
@@ -237,6 +258,17 @@
   prefillDate={createPrefillDate}
   onClose={() => (showCreateDialog = false)}
 />
+
+<!-- A fresh form per edit (the form fills itself from the stored event once, when it opens); the
+     details are closed meanwhile so two dialogs are never open at once. -->
+{#if editingEvent}
+  <CreateEventDialog
+    open
+    event={editingEvent}
+    onSaved={showSavedEvent}
+    onClose={() => (editingEvent = null)}
+  />
+{/if}
 
 <style>
   /* Calendar chrome rethemed against shared tokens. The MonthGrid/WeekGrid/

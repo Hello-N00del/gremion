@@ -5,7 +5,7 @@
   import { Label } from '$lib/components/ui/label'
   import DateTimeFieldDe from './DateTimeFieldDe.svelte'
   import { switchLocalKind } from './german-datetime'
-  import { loadEvents, visibleRange } from '$lib/stores/calendar'
+  import { loadEvents, visibleRange, type CalendarViewEvent } from '$lib/stores/calendar'
   import { toast } from 'svelte-sonner'
   import { onMount, untrack } from 'svelte'
   import { get } from 'svelte/store'
@@ -22,13 +22,44 @@
 
   type Frequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
 
+  // The event as the server stores it (GET /api/calendar/events/:id): the series itself for a
+  // repeating event, not the occurrence that was clicked.
+  interface StoredEvent {
+    title: string
+    description: string | null
+    location: string | null
+    startAt: string
+    endAt: string
+    allDay: boolean
+    eventTypeId: string | null
+    committeeIds: string[]
+    recurrence: {
+      frequency: Frequency
+      interval: number
+      until: string | null
+      count: number | null
+      byday: string[] | null
+      exceptions: string[] | null
+    } | null
+  }
+
   interface Props {
     open: boolean
     prefillDate?: Date
+    /**
+     * Edit this event instead of creating one. Only its id is used: the form is filled from
+     * the stored event, which is read when the form opens.
+     */
+    event?: CalendarViewEvent | null
     onClose?: () => void
+    /** Called after an edit was saved and the events were reloaded. */
+    onSaved?: () => void
   }
 
-  let { open, prefillDate, onClose }: Props = $props()
+  let { open, prefillDate, event = null, onClose, onSaved }: Props = $props()
+
+  const editId = untrack(() => event?.id ?? null)
+  const isEdit = editId !== null
 
   function toLocalInput(d: Date): string {
     const pad = (n: number) => String(n).padStart(2, '0')
@@ -58,7 +89,92 @@
   let eventTypes = $state<EventType[]>([])
   let committees = $state<Committee[]>([])
 
+  // Edit mode: the exceptions of a series have no control in the form; they are carried over so
+  // a save never drops them.
+  let recurrenceExceptions = $state<string[] | null>(null)
+  let wasSeries = $state(false)
+  let loadingEvent = $state(isEdit)
+  let loadFailed = $state(false)
+  // What the form held when it was filled; a save sends only what differs from it.
+  let initial: {
+    title: string
+    description: string
+    location: string
+    allDay: boolean
+    startAt: string
+    endAt: string
+    eventTypeId: string
+    committeeIds: string[]
+    recurrence: string
+  } | null = null
+
+  // The all-day dates are civil days; the Europe/Berlin day of the stored instant is the day that
+  // was typed (create sends the picked date at UTC midnight, which is the same Berlin day).
+  const berlinDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+
+  function fieldValue(iso: string, isAllDay: boolean): string {
+    const d = new Date(iso)
+    return isAllDay ? berlinDay.format(d) : toLocalInput(d)
+  }
+
+  function applyStored(m: StoredEvent) {
+    title = m.title
+    description = m.description ?? ''
+    location = m.location ?? ''
+    allDay = m.allDay
+    startAt = fieldValue(m.startAt, m.allDay)
+    endAt = fieldValue(m.endAt, m.allDay)
+    eventTypeId = m.eventTypeId ?? ''
+    committeeIds = [...m.committeeIds]
+    const r = m.recurrence
+    wasSeries = r !== null
+    if (r) {
+      recurrenceFreq = r.frequency
+      recurrenceInterval = r.interval
+      recurrenceByday = r.byday ? [...r.byday] : []
+      recurrenceExceptions = r.exceptions ? [...r.exceptions] : null
+      if (r.count !== null) {
+        recurrenceEndMode = 'count'
+        recurrenceCount = r.count
+      } else if (r.until) {
+        recurrenceEndMode = 'until'
+        recurrenceUntil = berlinDay.format(new Date(r.until))
+      }
+    }
+    initial = {
+      title,
+      description,
+      location,
+      allDay,
+      startAt,
+      endAt,
+      eventTypeId,
+      committeeIds: [...committeeIds],
+      recurrence: JSON.stringify(buildRecurrencePayload()),
+    }
+  }
+
+  async function loadStored() {
+    try {
+      const res = await fetch(`/api/calendar/events/${editId}`)
+      const body = res.ok ? await res.json() : null
+      if (!body?.success || !body.data) throw new Error('not loaded')
+      applyStored(body.data as StoredEvent)
+    } catch {
+      loadFailed = true
+      formError = 'Der Termin wurde nicht geladen. Bitte schließen und erneut öffnen.'
+    } finally {
+      loadingEvent = false
+    }
+  }
+
   onMount(async () => {
+    if (isEdit) void loadStored()
     try {
       const [typesRes, committeesRes] = await Promise.all([
         fetch('/api/calendar/event-types'),
@@ -111,7 +227,7 @@
         recurrenceFreq === 'weekly' && recurrenceByday.length > 0
           ? recurrenceByday
           : null,
-      exceptions: null,
+      exceptions: recurrenceExceptions,
     }
   }
 
@@ -144,6 +260,10 @@
       return
     }
     if (new Date(endAt).getTime() < new Date(startAt).getTime()) return
+    if (isEdit) {
+      await saveEdit()
+      return
+    }
     saving = true
     try {
       const res = await fetch('/api/calendar/events', {
@@ -176,6 +296,86 @@
     }
   }
 
+  // The fields that differ from what the form was filled with. A field the form has no control
+  // for (publishing, a series' exceptions) is never part of it, and the times and the rule are
+  // sent together for a series: the update route moves a series only with its rule in the body.
+  function changedFields(from: NonNullable<typeof initial>): Record<string, unknown> {
+    const changes: Record<string, unknown> = {}
+    if (title !== from.title) changes.title = title
+    if (description !== from.description) changes.description = description || null
+    if (location !== from.location) changes.location = location || null
+    if (eventTypeId !== from.eventTypeId) changes.eventTypeId = eventTypeId || null
+    const sameUnits =
+      committeeIds.length === from.committeeIds.length &&
+      committeeIds.every((id) => from.committeeIds.includes(id))
+    if (!sameUnits) changes.committeeIds = committeeIds
+    const timesChanged = allDay !== from.allDay || startAt !== from.startAt || endAt !== from.endAt
+    if (timesChanged) {
+      changes.startAt = new Date(startAt).toISOString()
+      changes.endAt = new Date(endAt).toISOString()
+      if (allDay !== from.allDay) changes.allDay = allDay
+    }
+    const rule = buildRecurrencePayload()
+    if (JSON.stringify(rule) !== from.recurrence || (timesChanged && rule !== null)) {
+      changes.recurrence = rule
+    }
+    return changes
+  }
+
+  // The update route answers in English; the person reads German.
+  async function refusalText(res: Response): Promise<string> {
+    let serverText: unknown = null
+    try {
+      serverText = ((await res.json()) as { error?: unknown }).error
+    } catch {
+      // no JSON body: the status alone decides
+    }
+    if (res.status === 403) return 'Du darfst diesen Termin nicht bearbeiten.'
+    if (res.status === 404) return 'Der Termin existiert nicht mehr.'
+    if (res.status === 400 && serverText === 'Das Ende darf nicht vor dem Beginn liegen.') {
+      return serverText
+    }
+    if (res.status === 400) return 'Die Angaben sind nicht gültig. Bitte prüfen.'
+    if (res.status === 409) {
+      return 'Die Änderung lässt sich bei diesem Serientermin nicht speichern. Bitte den Termin neu öffnen.'
+    }
+    return 'Der Termin wurde nicht gespeichert. Bitte später erneut versuchen.'
+  }
+
+  async function saveEdit() {
+    if (!initial) return
+    const changes = changedFields(initial)
+    if (Object.keys(changes).length === 0) {
+      onClose?.()
+      return
+    }
+    saving = true
+    try {
+      const res = await fetch(`/api/calendar/events/${editId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
+      })
+      if (!res.ok) {
+        formError = await refusalText(res)
+        return
+      }
+      toast.success('Termin gespeichert')
+      try {
+        const { from, to } = get(visibleRange)
+        await loadEvents(from, to)
+      } catch {
+        // the change is stored; the list catches up with the next load
+      }
+      onSaved?.()
+      onClose?.()
+    } catch {
+      formError = 'Der Termin wurde nicht gespeichert: keine Verbindung. Bitte später erneut versuchen.'
+    } finally {
+      saving = false
+    }
+  }
+
   const WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 </script>
 
@@ -186,9 +386,19 @@
 -->
 <Dialog {open} onClose={onClose} class="ce-dialog">
   <DialogHeader>
-    <DialogTitle>Termin erstellen</DialogTitle>
+    <DialogTitle>{isEdit ? 'Termin bearbeiten' : 'Termin erstellen'}</DialogTitle>
   </DialogHeader>
   <div data-dialog-body class="ce-body space-y-4">
+    {#if loadingEvent}
+      <p class="text-sm text-ink-muted" role="status">Lade Termin…</p>
+    {/if}
+    {#if wasSeries}
+      <p class="rounded-md bg-surface-2 px-3 py-2 text-sm text-ink-muted" data-series-note>
+        Dieser Termin wiederholt sich. Änderungen gelten für die ganze Serie, nicht nur für diesen
+        Termin. Beginn und Ende sind die des ersten Termins der Serie.
+      </p>
+    {/if}
+    <div class="space-y-4" hidden={loadingEvent || loadFailed}>
     <div class="space-y-1">
       <Label for="ce-title">Titel *</Label>
       <Input
@@ -374,6 +584,7 @@
         placeholder="Beschreibung (optional)"
       ></textarea>
     </div>
+    </div>
   </div>
   <!-- One grid row for the refusal and the buttons: the dialog grid has three rows. -->
   <div>
@@ -382,7 +593,7 @@
     {/if}
     <DialogFooter>
       <Button variant="outline" onclick={onClose}>Abbrechen</Button>
-      <Button onclick={save} disabled={!datesValid || !recurrenceValid || saving}>
+      <Button onclick={save} disabled={!datesValid || !recurrenceValid || saving || loadingEvent || loadFailed}>
         {saving ? 'Speichern...' : 'Speichern'}
       </Button>
     </DialogFooter>

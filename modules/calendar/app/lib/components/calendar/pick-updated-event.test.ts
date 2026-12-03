@@ -1,7 +1,7 @@
 // After an edit the details are shown again with the stored values. A series is listed once per
 // occurrence, all with the series id, so the id alone would pick the first occurrence.
 import { describe, it, expect } from 'vitest'
-import { pickUpdatedEvent, type CalendarViewEvent } from './calendar'
+import { pickUpdatedEvent, type CalendarViewEvent } from '$lib/stores/calendar'
 
 function ev(id: string, start: string): CalendarViewEvent {
   return {
