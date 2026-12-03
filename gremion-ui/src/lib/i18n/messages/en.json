@@ -124,6 +124,8 @@
   "palette.results": "Results",
   "palette.noMatches.before": "No matches for “",
   "palette.noMatches.after": "”",
+  "palette.searchBusy": "Too many searches. Please wait a moment.",
+  "palette.partial": "Results may be incomplete.",
   "palette.searchFailed": "Search unavailable",
   "palette.section.pages": "Pages",
   "palette.section.actions": "Actions",

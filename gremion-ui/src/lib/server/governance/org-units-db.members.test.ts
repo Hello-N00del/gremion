@@ -24,7 +24,7 @@ vi.mock('$lib/server/db', () => ({
   },
 }))
 
-import { addOrgUnitMember, addOrgUnitMemberIfAbsent } from './org-units-db'
+import { addOrgUnitMember, addOrgUnitMemberIfAbsent, getOrgUnitIdsForUsers } from './org-units-db'
 
 beforeEach(() => {
   calls.length = 0
@@ -104,5 +104,27 @@ describe('the member import adapter uses the do-nothing insert', () => {
     expect(src).toMatch(/addOrgUnitMemberIfAbsent\(tx,/)
     expect(src).not.toMatch(/\baddOrgUnitMember\(/)
     expect(src).not.toMatch(/import \{[^}]*\baddOrgUnitMember\b[^}]*\} from/)
+  })
+})
+
+describe('getOrgUnitIdsForUsers', () => {
+  it('is one statement for any number of people, the ids sent as one text-array parameter', async () => {
+    state.rows = [
+      { user_keycloak_id: 'u-1', org_unit_id: 'ou-1' },
+      { user_keycloak_id: 'u-1', org_unit_id: 'ou-2' },
+      { user_keycloak_id: 'u-2', org_unit_id: 'ou-2' },
+    ]
+    const byUser = await getOrgUnitIdsForUsers(['u-1', 'u-2', 'u-3'])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.text).toMatch(/user_keycloak_id = ANY\(\$\?::text\[\]\)/)
+    expect(calls[0]!.params).toEqual([['u-1', 'u-2', 'u-3']])
+    expect(byUser.get('u-1')).toEqual(['ou-1', 'ou-2'])
+    expect(byUser.get('u-2')).toEqual(['ou-2'])
+    expect(byUser.get('u-3')).toEqual([])
+  })
+
+  it('asks nothing for nobody', async () => {
+    expect((await getOrgUnitIdsForUsers([])).size).toBe(0)
+    expect(calls).toHaveLength(0)
   })
 })

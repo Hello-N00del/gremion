@@ -284,4 +284,115 @@ describe('CommandPalette search results', () => {
     await type(input, '')
     expect(queryByText('Mira Kowalski')).toBeNull()
   })
+  // Reaching the end of the wait is a failed search like any other: the person is told, not left looking at
+  // a search that never ends. The abort that a NEWER query causes stays silent (see the slower-answer test).
+  test('a search that gets no answer in time says the search is unavailable and stops waiting', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockImplementation(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))))
+    )
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    await fireEvent.input(getByLabelText('Suche … Protokoll, Termin, Person'), { target: { value: 'haushalt' } })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(getByText('Suche nicht verfügbar')).toBeTruthy()
+    expect(queryByText(/Keine Treffer/)).toBeNull()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('haushalt')
+    warn.mockRestore()
+  })
+
+  test('an answer that arrives in time is not turned into a failure when the wait would have run out', async () => {
+    fetchMock.mockImplementation(() => answer({ ...none, people: [PERSON] }))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'mira')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getByText('Mira Kowalski')).toBeTruthy()
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+  })
+
+  test('a newer query during the wait cancels the older one without a failure note', async () => {
+    fetchMock
+      .mockImplementationOnce(
+        (_url: string, init: { signal: AbortSignal }) =>
+          new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))))
+      )
+      .mockImplementationOnce(() => answer({ ...none, people: [PERSON] }))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    const input = getByLabelText('Suche … Protokoll, Termin, Person')
+    await type(input, 'ha')
+    await type(input, 'mira')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(getByText('Mira Kowalski')).toBeTruthy()
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+  })
+
+  test('a refused search (429) says to wait a moment, in its own words, not "unavailable"', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ success: false, error: 'Zu viele Suchanfragen. Bitte warte einen Moment.' }), { status: 429 }))
+    )
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'haushalt')
+    expect(getByText('Zu viele Suchanfragen. Bitte warte einen Moment.')).toBeTruthy()
+    expect(queryByText('Suche nicht verfügbar')).toBeNull()
+    expect(queryByText(/Keine Treffer/)).toBeNull()
+    warn.mockRestore()
+  })
+
+  test('the next query after a refusal is asked again and clears the note', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('{}', { status: 429 })))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    const input = getByLabelText('Suche … Protokoll, Termin, Person')
+    await type(input, 'haushalt')
+    expect(getByText('Zu viele Suchanfragen. Bitte warte einen Moment.')).toBeTruthy()
+    fetchMock.mockImplementation(() => answer({ ...none, people: [PERSON] }))
+    await type(input, 'mira')
+    expect(queryByText('Zu viele Suchanfragen. Bitte warte einen Moment.')).toBeNull()
+    expect(getByText('Mira Kowalski')).toBeTruthy()
+  })
+
+  test('an answer that names a partial kind keeps the hits and says the results may be incomplete', async () => {
+    fetchMock.mockImplementation(() => answer({ ...none, minutes: [MINUTES], partial: ['minutes'] }))
+    const { getByLabelText, getByText } = render(CommandPalette, { props: { open: true, nav } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'haushalt')
+    expect(getByText('Haushaltsplan 2026')).toBeTruthy()
+    expect(getByText('Die Ergebnisse können unvollständig sein.')).toBeTruthy()
+  })
+
+  test('a partial answer without hits does not stand alone as "no matches": it says the results may be incomplete', async () => {
+    fetchMock.mockImplementation(() => answer({ ...none, partial: ['people'] }))
+    const { getByLabelText, getByText } = render(CommandPalette, { props: { open: true, nav } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'zzz')
+    expect(getByText('Die Ergebnisse können unvollständig sein.')).toBeTruthy()
+  })
+
+  test('a complete answer shows no incompleteness note, and a new complete answer removes it', async () => {
+    fetchMock.mockImplementationOnce(() => answer({ ...none, minutes: [MINUTES], partial: ['minutes'] }))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav } })
+    const input = getByLabelText('Suche … Protokoll, Termin, Person')
+    await type(input, 'haushalt')
+    expect(getByText('Die Ergebnisse können unvollständig sein.')).toBeTruthy()
+    fetchMock.mockImplementation(() => answer({ ...none, minutes: [MINUTES] }))
+    await type(input, 'haushalts')
+    expect(queryByText('Die Ergebnisse können unvollständig sein.')).toBeNull()
+  })
+
+  test('the units heading is the customer\'s own word for committees when it has one', async () => {
+    fetchMock.mockImplementation(() => answer({ ...none, units: [UNIT] }))
+    const { getByLabelText, getByText, queryByText } = render(CommandPalette, { props: { open: true, nav, unitsLabel: 'Ausschüsse' } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'finanzen')
+    expect(getByText('Ausschüsse')).toBeTruthy()
+    expect(queryByText('Gremien')).toBeNull()
+  })
+
+  test('without a customer term the units heading is the catalogue word', async () => {
+    fetchMock.mockImplementation(() => answer({ ...none, units: [UNIT] }))
+    const { getByLabelText, getByText } = render(CommandPalette, { props: { open: true, nav } })
+    await type(getByLabelText('Suche … Protokoll, Termin, Person'), 'finanzen')
+    expect(getByText('Gremien')).toBeTruthy()
+  })
 })

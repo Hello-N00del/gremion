@@ -9,6 +9,7 @@ import { currentTenantId } from '$lib/server/tenant/context'
 const buckets = new Map<string, { count: number; resetAt: number }>()
 
 const ONE_HOUR_MS = 60 * 60 * 1000
+const ONE_MINUTE_MS = 60 * 1000
 
 // #262 D3: the Map only overwrote a bucket when the SAME key returned after
 // expiry, so a key that never recurs (e.g. a one-shot scanner IP on the public
@@ -70,6 +71,8 @@ export const RATE_LIMITS = {
   unsubscribeNoAddress: { limit: 10, windowMs: ONE_HOUR_MS },
   /** `/api/newsletter/[id]/send-now` — user-id-keyed, 3/hour. */
   newsletterSendNow: { limit: 3, windowMs: ONE_HOUR_MS },
+  /** `/api/search` (the command palette) — user-id-keyed, 60/minute. */
+  search: { limit: 60, windowMs: ONE_MINUTE_MS },
 } as const
 
 /**
@@ -104,9 +107,9 @@ export function checkAndIncrement(
  * so consumers see a consistent shape. `Retry-After` is a conservative fixed
  * hint — we deliberately do not leak the bucket reset time per-key.
  */
-function tooManyRequests(retryAfterSec = 60): Response {
+function tooManyRequests(retryAfterSec = 60, message = 'Rate limit exceeded'): Response {
   return json(
-    { success: false, error: 'Rate limit exceeded' },
+    { success: false, error: message },
     {
       status: 429,
       headers: { 'Retry-After': String(retryAfterSec) },
@@ -189,6 +192,26 @@ export function requireNewsletterSendNowRateLimit(userId: string): Response | nu
   const { limit, windowMs } = RATE_LIMITS.newsletterSendNow
   if (!checkAndIncrement(`${currentTenantId()}|newsletter:send:${userId}`, limit, windowMs)) {
     return tooManyRequests()
+  }
+  return null
+}
+
+/** What the palette search answers when a person has used up their searches for the minute. */
+export const SEARCH_RATE_LIMIT_MESSAGE = 'Zu viele Suchanfragen. Bitte warte einen Moment.'
+
+/**
+ * Command-palette search gate — keyed on the tenant and the authenticated user's id.
+ *
+ * Each search reads every minutes body and asks the directory for pages of people, so one person's
+ * budget is 60 a minute. The palette sends a request after each short pause in typing (and cancels the one
+ * before), so steady searching spends the budget faster than reading alone; tune the number or the palette's
+ * pause together. Call AFTER the sign-in check so the bucket only tracks signed-in people. The tenant id is
+ * passed in (the endpoint has it in `locals.tenant`) rather than read from the async context.
+ */
+export function requireSearchRateLimit(tenantId: string, userId: string): Response | null {
+  const { limit, windowMs } = RATE_LIMITS.search
+  if (!checkAndIncrement(`${tenantId}|search:${userId}`, limit, windowMs)) {
+    return tooManyRequests(60, SEARCH_RATE_LIMIT_MESSAGE)
   }
   return null
 }
