@@ -155,6 +155,20 @@ mut_b() { # binding check removed: the throw in assertCatalogBinding and the war
   EXPECT="binding: B's id with A's slug"
   DESC="$1 leaf: the identity binding checks are gone"
 }
+# The calendar leaf no longer names its customer databases itself: the module lifecycle owns them
+# (t_<tenant>__calendar) and the leaf opens one through openTenantDb(tenantId, ...), as board does through
+# getDb(). Its two mutations therefore have their own targets.
+mut_a_calendar() { # shared database: every customer is served the database of the first customer bound in this process
+  mutate "modules/calendar/src/tenant-store.ts" "  if (verdict.ok) return (await dbs.store.openTenantDb(tenantId, MODULE_ID)) as Sql" "  if (verdict.ok) return (await dbs.store.openTenantDb([..._boundSlug.keys()][0] ?? tenantId, MODULE_ID)) as Sql"
+  EXPECT="each tenant is served from its own physical database"
+  DESC="calendar leaf: every customer gets the first bound customer's lifecycle database"
+}
+mut_b_calendar() { # binding check removed: the throw in assertCatalogBinding and the warm-path check
+  mutate "modules/calendar/src/tenant-store.ts" "      throw new TenantIdentityMismatchError(tenant, { id: row.tenant_id, slug: row.slug })" "      continue"
+  mutate "modules/calendar/src/tenant-store.ts" "    if (bound !== tenant.slug) throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: bound })" "    if (false as boolean) throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: bound })"
+  EXPECT="binding: B's id with A's slug"
+  DESC="calendar leaf: the identity binding checks are gone"
+}
 mut_c_votes() { # scopePoll returns any poll
   mutate "modules/votes/app/lib/server/polls/tenant-scope.ts" "  if (effective !== tenantId) return null" "  if (false as boolean) return null"
   EXPECT="A cannot list B polls"
@@ -206,7 +220,7 @@ mut_e_bearer() { # A's request carries another bearer
 
 mut_e_editpage() { # the editor page builds its WebDAV path by hand again, without the shared guard
   # shellcheck disable=SC2016  # a JavaScript template literal, deliberately not expanded
-  mutate "modules/files/app/routes/files/edit/[...path]/+page.server.ts" '  const webdavPath = buildWebdavPath(username, paramPath)' '  const webdavPath = `/remote.php/dav/files/${encodeURIComponent(username)}/${decodeURIComponent(paramPath)}`'
+  mutate "modules/files/app/routes/files/edit/[...path]/+page.server.ts" '  const webdavPath = buildWebdavPath(username, resolved.path)' '  const webdavPath = `/remote.php/dav/files/${encodeURIComponent(username)}/${decodeURIComponent(resolved.path)}`'
   EXPECT="the edit page"
   DESC="files: the editor page skips the shared path guard"
 }
@@ -220,10 +234,10 @@ mut_f_board() { # every customer's getDb() is served by ONE pool (the first call
 apply() {
   EXPECT=""; DESC=""
   case "$1" in
-    a-calendar) mut_a calendar ;;
+    a-calendar) mut_a_calendar ;;
     a-content) mut_a content ;;
     a-publishing) mut_a publishing ;;
-    b-calendar) mut_b calendar ;;
+    b-calendar) mut_b_calendar ;;
     b-content) mut_b content ;;
     b-publishing) mut_b publishing ;;
     c-votes) mut_c_votes ;;
