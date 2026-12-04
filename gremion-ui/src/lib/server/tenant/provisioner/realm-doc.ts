@@ -86,6 +86,11 @@ export function mobileRedirectUri(platformDomain: string): string {
  *  all read this one string; realm-hardening.test.ts pins both templates to it). */
 export const REALM_PASSWORD_POLICY = 'length(12) and notUsername and notEmail and passwordHistory(3)'
 
+/** The e-mail theme every tenant realm selects (the du wording of the mails Keycloak sends). The template carries
+ *  it as `emailTheme` for a NEW realm; a realm made before that keeps the stock formal theme until reconcile's
+ *  email-theme check sets it. reconcile.test.ts pins this to the template's emailTheme and loginTheme. */
+export const TENANT_EMAIL_THEME = 'gremion'
+
 export type ProvisionerSecretClient = (typeof PROVISIONER_SECRET_CLIENTS)[number]
 
 /**
