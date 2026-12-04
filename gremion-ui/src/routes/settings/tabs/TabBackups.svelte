@@ -120,7 +120,7 @@
         }
       }
     } catch {
-      backupError = 'Verbindungsfehler.'
+      backupError = $t('settings.connectionError')
     } finally {
       triggeringBackup = false
     }
@@ -148,7 +148,7 @@
         }
       }
     } catch {
-      checkError = 'Verbindungsfehler.'
+      checkError = $t('settings.connectionError')
     } finally {
       requestingCheck = false
     }
@@ -172,7 +172,7 @@
       saved = true
       setTimeout(() => { saved = false }, 3000)
     } catch {
-      saveError = 'Verbindungsfehler.'
+      saveError = $t('settings.connectionError')
     } finally {
       saving = false
     }

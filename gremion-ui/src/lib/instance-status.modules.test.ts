@@ -7,7 +7,7 @@
 // to report what runs was the app's least accurate page. These assertions fail
 // the moment a name appears in the catalog that no manifest registers.
 import { describe, it, expect } from 'vitest'
-import { PLUGGABLE_MODULES, CORE_MODULES, CORE_MODULE_LABELS } from './instance-status'
+import { PLUGGABLE_MODULES, CORE_MODULES, coreModuleLabels } from './instance-status'
 import { MODULE_MANIFESTS } from './modules/registry'
 
 const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id).sort()
@@ -57,6 +57,6 @@ describe('Systemstatus module catalog', () => {
   })
 
   it('keeps CORE_MODULE_LABELS in step with CORE_MODULES', () => {
-    expect([...CORE_MODULE_LABELS]).toEqual(CORE_MODULES.map((m) => m.label))
+    expect(coreModuleLabels()).toEqual(CORE_MODULES.map((m) => m.label))
   })
 })

@@ -21,6 +21,7 @@ import { infixSearch } from './search-words'
 import { foldedIncludes } from '$lib/server/search/fold'
 import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnit, listOrgUnitMembers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { canSeeOrgUnit, seesAllGovernance, type Viewer } from '$lib/server/governance/visibility'
 
 export interface MemberMembership {
@@ -42,18 +43,18 @@ export interface Member {
 }
 
 // design strings (contracts.jsx §2 FRIENDLY_SCOPES) — raw group id → capability
-const SCOPE_FROM_GROUP: Record<string, string> = {
-  'ref-finanzen-hv': 'Belege freigeben',
-  'ref-finanzen-kv': 'Belege prüfen',
-  'ref-finanzen': 'Finanzen bearbeiten',
-  admin: 'Mitglieder verwalten',
-  'it-admin': 'System & Integrationen',
+const SCOPE_FROM_GROUP: Record<string, () => string> = {
+  'ref-finanzen-hv': () => m['member.scopeApproveReceipts'](),
+  'ref-finanzen-kv': () => m['member.scopeCheckReceipts'](),
+  'ref-finanzen': () => m['member.scopeEditFinance'](),
+  admin: () => m['member.scopeManageMembers'](),
+  'it-admin': () => m['member.scopeSystem'](),
 }
 const SCOPE_ORDER = ['ref-finanzen-hv', 'ref-finanzen-kv', 'ref-finanzen', 'admin', 'it-admin']
-const MEMBERSHIP_ROLE: Record<string, string> = {
-  elected: 'Gewählt',
-  unelected: 'Berufen',
-  employee: 'Angestellt',
+const MEMBERSHIP_ROLE: Record<string, () => string> = {
+  elected: () => m['member.typeElected'](),
+  unelected: () => m['member.typeAppointed'](),
+  employee: () => m['member.typeEmployee'](),
 }
 
 function formatTerm(start: string | Date | null, end: string | Date | null): string | null {
@@ -94,24 +95,24 @@ export async function memberView(u: KcUser): Promise<Member> {
     memberships.push({
       gremium_or_referat_name: ou.name,
       ou_key: ou.id,
-      role: row ? (MEMBERSHIP_ROLE[row.membership_type] ?? row.membership_type) : 'Mitglied',
+      role: row ? (MEMBERSHIP_ROLE[row.membership_type]?.() ?? row.membership_type) : m['auth.roleLabel.member'](),
       term: row ? formatTerm(row.term_start, row.term_end) : null,
     })
   }
 
   const placed = memberships.length > 0
   const roles: string[] = []
-  if (placed) roles.push('Mitglied')
+  if (placed) roles.push(m['auth.roleLabel.member']())
   // Karenz phase 1: "Vorstand" is its own realm role now, not the council-admin chip. council-admin shows the
   // $lib/auth/labels.ts name (Gremienverwaltung).
   if (realmRoles.includes('vorstand')) roles.push(roleLabel('vorstand'))
   if (realmRoles.includes('council-admin')) roles.push(roleLabel('council-admin'))
-  if (groups.includes('admin')) roles.push('Admin')
-  if (realmRoles.includes('it-admin')) roles.push('IT-Team')
-  if (groups.includes('ref-finanzen')) roles.push('Finanzen')
-  if (!placed && realmRoles.includes('guest')) roles.push('Eingeladen')
+  if (groups.includes('admin')) roles.push(m['member.roleAdmin']())
+  if (realmRoles.includes('it-admin')) roles.push(m['member.roleItTeam']())
+  if (groups.includes('ref-finanzen')) roles.push(m['error.role.finance']())
+  if (!placed && realmRoles.includes('guest')) roles.push(m['member.roleInvited']())
 
-  const scopes = SCOPE_ORDER.filter((g) => groups.includes(g)).map((g) => SCOPE_FROM_GROUP[g])
+  const scopes = SCOPE_ORDER.filter((g) => groups.includes(g)).map((g) => SCOPE_FROM_GROUP[g]!())
 
   return {
     id: u.username,

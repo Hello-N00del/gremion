@@ -246,7 +246,7 @@
   }
 
   // Stepper labels (the five-step flow is unchanged; #166 is presentation only).
-  const STEPS = ['Grunddaten', 'Fragen', $t('elections.voter'), 'Termin', $t('elections.confirm')]
+  const STEPS = [$t('elections.basicData'), $t('elections.questions'), $t('elections.voter'), $t('elections.stepSchedule'), $t('elections.confirm')]
 </script>
 
 <PageTitle title={$t('elections.newElection')} />

@@ -5,7 +5,7 @@
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { resolveBrand } from '$lib/brand'
-  import { PLUGGABLE_MODULES, CORE_MODULE_LABELS } from '$lib/instance-status'
+  import { PLUGGABLE_MODULES, coreModuleLabels } from '$lib/instance-status'
   import { countReachable, ROW_PILL, systemHeadline, systemServices } from './signals'
   import type { PageData } from './$types'
 
@@ -150,9 +150,9 @@
   <div class="mod-card">
     <div class="mc-top">
       <div class="mc-name">{$t('status.coreModules')}</div>
-      <span class="pill">{$t('status.alwaysActive', { length: CORE_MODULE_LABELS.length })}</span>
+      <span class="pill">{$t('status.alwaysActive', { length: coreModuleLabels().length })}</span>
     </div>
-    <div class="mc-svc mono">{CORE_MODULE_LABELS.join(' · ')}</div>
+    <div class="mc-svc mono">{coreModuleLabels().join(' · ')}</div>
     <div class="mc-note">{$t('status.theseModulesCannotBe')}</div>
   </div>
 </div>

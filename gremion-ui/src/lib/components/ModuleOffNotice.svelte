@@ -9,47 +9,46 @@
   // the app shell (see routes/+error.svelte).
   let { moduleId, isItAdmin = false }: { moduleId: string; isItAdmin?: boolean } = $props()
 
-  // Display names for every module the layout gate can name (PLUGGABLE_MODULES only covers four of them).
-  const LABELS: Record<string, string> = {
-    files: 'Dateien',
-    messages: 'Nachrichten',
-    calendar: 'Kalender',
-    users: 'Personen',
-    finance: 'Finanzen',
-    elections: 'Wahlen',
-    votes: 'Abstimmungen',
-    newsletter: 'Newsletter',
-    handover: $t('common.handover'),
-    board: 'Aushang',
-    content: 'Inhalte',
-    vault: 'Tresor',
-    vaultwarden: 'Passwortverwaltung',
+  // Display names for every module the layout gate can name (PLUGGABLE_MODULES only covers four of them): the
+  // catalogue key of each, read in the person's language when the page renders.
+  const LABEL_KEYS: Record<string, string> = {
+    files: 'nav.files',
+    messages: 'nav.messages',
+    calendar: 'nav.calendar',
+    users: 'nav.users',
+    finance: 'nav.finance',
+    elections: 'nav.elections',
+    votes: 'nav.item.votes',
+    newsletter: 'nav.item.newsletter',
+    handover: 'common.handover',
+    board: 'module.off.boardName',
+    content: 'nav.item.content',
+    vault: 'nav.item.vault',
+    vaultwarden: 'module.off.passwords',
   }
   const mod = $derived(PLUGGABLE_MODULES.find((m) => m.id === moduleId))
-  const label = $derived(LABELS[moduleId] ?? mod?.label ?? $t('common.module'))
+  const label = $derived(Object.hasOwn(LABEL_KEYS, moduleId) ? $t(LABEL_KEYS[moduleId]!) : (mod?.label ?? $t('common.module')))
   const note = $derived(mod?.note ?? '')
+  // One sentence with the name in it; the name is set in bold, so the sentence is cut where the placeholder sits.
+  const NAME_MARK = '\u0001'
+  const detailParts = $derived($t('module.off.detail', { label: NAME_MARK }).split(NAME_MARK))
 </script>
 
 <div class="mo-page" data-testid="module-off">
   <div class="mo-card">
     <div class="mo-status" aria-hidden="true">403</div>
     <h1 class="display mo-heading">{$t('common.moduleNotActive')}</h1>
-    <p class="mo-detail" lang="de">
-      Das Modul <strong>{label}</strong> ist für diese Instanz abgeschaltet.
-      Es erscheint nicht in der Navigation und belegt keine Rollen oder Realm-Gruppen.
-    </p>
+    <p class="mo-detail">{detailParts[0]}<strong>{label}</strong>{detailParts[1] ?? ''}</p>
     {#if note}
-      <div class="mo-context" lang="de">{note}</div>
+      <div class="mo-context">{note}</div>
     {/if}
     {#if isItAdmin}
-      <div class="mo-context" lang="de">
-        Hinweis für Administratoren: Unter Systemstatus &rarr; Module lässt sich das Modul wieder einschalten.
-      </div>
+      <div class="mo-context">{$t('module.off.adminHint')}</div>
     {/if}
     <div class="mo-actions">
       <a href="/" class="btn btn-primary"><Icon name="home" size={14} /> {$t('auth.login.forbidden.back')}</a>
       {#if isItAdmin}
-        <a href="/systemstatus" class="btn" lang="de"><Icon name="activity" size={14} /> Module verwalten</a>
+        <a href="/systemstatus" class="btn"><Icon name="activity" size={14} /> {$t('module.off.manage')}</a>
       {/if}
     </div>
   </div>

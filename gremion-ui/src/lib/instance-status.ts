@@ -12,6 +12,8 @@
 // with the claims they made.
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
 import type { ModuleManifest } from '$lib/modules/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
+import { moduleLabel, moduleNote, moduleService } from '$lib/modules/module-text'
 
 /** The four overall states the backend convergence machine reports. */
 export type InstanceState = 'provisioning' | 'ready' | 'degraded' | 'failed'
@@ -26,38 +28,40 @@ export interface InstanceStateMeta {
   sub: string
 }
 
+// The wording is read from the catalogue when a field is read (getters), in the language of the page:
+// a table of ready strings would be fixed in the language of whoever loaded the module first.
 export const INSTANCE_STATE_META: Record<InstanceState, InstanceStateMeta> = {
   ready: {
-    label: 'Bereit',
+    get label() { return m['instance.ready.label']() },
     tone: 'success',
     icon: 'check',
-    eyebrow: 'Konvergiert',
-    headline: 'Alle Dienste dieser Instanz laufen.',
-    sub: 'Eigene Datenebene vollständig bereitgestellt, an die geteilte Steuerebene angebunden.',
+    get eyebrow() { return m['instance.ready.eyebrow']() },
+    get headline() { return m['instance.ready.headline']() },
+    get sub() { return m['instance.ready.sub']() },
   },
   provisioning: {
-    label: 'Bereitstellung',
+    get label() { return m['instance.provisioning.label']() },
     tone: 'warn',
     icon: 'clock',
-    eyebrow: 'Konvergiert noch',
-    headline: 'Instanz wird bereitgestellt.',
-    sub: 'Die Datenebene dieses Mandanten wird erstellt. Anmeldung erst nach Konvergenz aller Silo-Dienste möglich.',
+    get eyebrow() { return m['instance.provisioning.eyebrow']() },
+    get headline() { return m['instance.provisioning.headline']() },
+    get sub() { return m['instance.provisioning.sub']() },
   },
   degraded: {
-    label: 'Eingeschränkt',
+    get label() { return m['instance.degraded.label']() },
     tone: 'warn',
     icon: 'alert-triangle',
-    eyebrow: 'Teilausfall',
-    headline: 'Instanz läuft mit eingeschränkten Diensten.',
-    sub: 'Kernfunktionen erreichbar. Ein Silo-Dienst ist gestört — betroffene Funktion verzögert, nicht blockiert.',
+    get eyebrow() { return m['instance.degraded.eyebrow']() },
+    get headline() { return m['instance.degraded.headline']() },
+    get sub() { return m['instance.degraded.sub']() },
   },
   failed: {
-    label: 'Fehler',
+    get label() { return m['instance.failed.label']() },
     tone: 'danger',
     icon: 'alert-triangle',
-    eyebrow: 'Konvergenz gescheitert',
-    headline: 'Bereitstellung fehlgeschlagen.',
-    sub: 'Ein kritischer Silo-Dienst konnte nicht erstellt werden. Bis zur Behebung ist die Instanz nicht nutzbar.',
+    get eyebrow() { return m['instance.failed.eyebrow']() },
+    get headline() { return m['instance.failed.headline']() },
+    get sub() { return m['instance.failed.sub']() },
   },
 }
 
@@ -82,12 +86,14 @@ export interface PluggableModule {
   note: string
 }
 
-function describe(m: ModuleManifest): PluggableModule {
+// label, service and note are read through module-text.ts when asked for: the manifest's own German text
+// is the fallback for a module the catalogue does not know.
+function describe(manifest: ModuleManifest): PluggableModule {
   return {
-    id: m.id,
-    label: m.status?.label ?? m.id,
-    service: m.status?.service ?? '',
-    note: m.status?.note ?? '',
+    id: manifest.id,
+    get label() { return moduleLabel(manifest.id, manifest.status?.label ?? manifest.id) },
+    get service() { return moduleService(manifest.id, manifest.status?.service ?? '') },
+    get note() { return moduleNote(manifest.id, manifest.status?.note ?? '') },
   }
 }
 
@@ -101,5 +107,7 @@ export const CORE_MODULES: readonly PluggableModule[] = MODULE_MANIFESTS.filter(
   (m) => !m.toggleable,
 ).map(describe)
 
-/** Labels of the always-on modules, in registration order. */
-export const CORE_MODULE_LABELS: readonly string[] = CORE_MODULES.map((m) => m.label)
+/** Labels of the always-on modules, in registration order, in the language of the page. */
+export function coreModuleLabels(): string[] {
+  return CORE_MODULES.map((module) => module.label)
+}

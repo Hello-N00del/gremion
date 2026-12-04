@@ -24,11 +24,11 @@
     (page.data as { terms?: Record<string, string> | null }).terms ?? undefined,
   )
   const navCommittees = $derived(termFor(terms, 'navCommittees', $t('nav.item.committees')))
-  const gremienPlural = $derived(termFor(terms, 'gremien', 'Gremien'))
+  const gremienPlural = $derived(termFor(terms, 'gremien', $t('members.title')))
   // Singular: prefer an explicit `gremienSingular`, else fall back to the tenant's
   // PLURAL term (consistent vocab for a configured tenant — Ausschüsse not the
   // literal "Gremium"), else the literal. Tenant #1 (no terms) → "Gremium".
-  const gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', 'Gremium')))
+  const gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', $t('committee.kind.generic'))))
 </script>
 
 <PageTitle title={navCommittees} />

@@ -5,8 +5,12 @@
   import { Label } from '$lib/components/ui/label'
   import { Dialog, DialogHeader, DialogTitle } from '$lib/components/ui/dialog'
 
-  // The word a person types to confirm the reset: the same in every language (the check compares it literally).
-  const CONFIRM_WORD = 'ZURÜCKSETZEN'
+  // The word a person types to confirm the reset, in the language of the page. The server compares it
+  // literally and accepts the word of the request's language and the German one.
+  const CONFIRM_WORD = $t('settings.resetConfirmWord')
+  // One sentence with the word in it; the word is set in bold, so the sentence is cut where the placeholder sits.
+  const WORD_MARK = '\u0001'
+  const confirmParts = $t('settings.typeToConfirm', { word: WORD_MARK }).split(WORD_MARK)
 
   // ── Config reset ──
   let resetDialogOpen = false
@@ -56,7 +60,7 @@
       resetDialogOpen = false
       resetConfirmText = ''
     } catch {
-      resetError = 'Verbindungsfehler.'
+      resetError = $t('settings.connectionError')
     } finally {
       resetting = false
     }
@@ -119,7 +123,7 @@
       <DialogTitle>{$t('settings.resetConfiguration2')}</DialogTitle>
     </DialogHeader>
     <p class="mt-2 text-sm text-ink-muted">
-      {$t('settings.type')} <strong>{CONFIRM_WORD}</strong> {$t('settings.confirm')}
+      {confirmParts[0]}<strong>{CONFIRM_WORD}</strong>{confirmParts[1] ?? ''}
     </p>
     <div class="mt-3 space-y-1">
       <Label for="reset-confirm">{$t('settings.confirmation')}</Label>

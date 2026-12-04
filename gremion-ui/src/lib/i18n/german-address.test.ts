@@ -30,6 +30,10 @@ const ALLOWED_KEYS = new Set<string>([
   // "Sie ist durch ElGamal-Verschluesselung gesichert": Sie = the vote (moved from BallotConfirmation.svelte
   // into the catalogue by fu22-english-complete).
   'ballot.voteHasBeenEncrypted',
+  // "Sie wird von keinem Zeitgeber gelöscht": Sie = the audit table (the sentence of retention-tiers.ts, which has
+  // the same allow-list entry below; the settings tab reads it from the catalogue).
+  'settings.retention.auditRecord',
+  'settings.retention.caveat.security_logs_days',
 ])
 
 // Source lines (file suffix + a distinctive substring) where "Sie" is a pronoun for

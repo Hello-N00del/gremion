@@ -26,8 +26,8 @@
     onDeleted,
     onEdit,
     committees = [],
-    committeeLabel = 'Gremium',
-    committeesLabel = 'Gremien',
+    committeeLabel,
+    committeesLabel,
   }: Props = $props()
 
   // An id the page does not know (a unit the list lacks) is left out rather than shown as a raw id.
@@ -110,7 +110,7 @@
       {/if}
       {#if unitNames.length > 0}
         <div>
-          <span class="font-medium">{unitNames.length === 1 ? committeeLabel : committeesLabel}:</span>
+          <span class="font-medium">{unitNames.length === 1 ? (committeeLabel ?? $t('committee.kind.generic')) : (committeesLabel ?? $t('members.title'))}:</span>
           {unitNames.join(', ')}
         </div>
       {/if}

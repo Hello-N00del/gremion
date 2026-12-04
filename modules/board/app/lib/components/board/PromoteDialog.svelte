@@ -22,10 +22,10 @@
     errorMsg = null
     try {
       const res = await fetch(`/api/board/${boardId}/promotable`)
-      if (!res.ok) throw new Error('Konnte Aufgaben nicht laden')
+      if (!res.ok) throw new Error($t('board.promoteLoadFailed'))
       items = (await res.json()).data
     } catch (e) {
-      errorMsg = e instanceof Error ? e.message : 'Fehler'
+      errorMsg = e instanceof Error ? e.message : $t('messages.error')
     } finally {
       loading = false
     }
@@ -40,10 +40,10 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ actionItemId: id }),
       })
-      if (!res.ok) throw new Error('Übernehmen fehlgeschlagen')
+      if (!res.ok) throw new Error($t('board.promoteFailed'))
       onpromoted()
     } catch (e) {
-      errorMsg = e instanceof Error ? e.message : 'Fehler'
+      errorMsg = e instanceof Error ? e.message : $t('messages.error')
     } finally {
       busyId = null
     }

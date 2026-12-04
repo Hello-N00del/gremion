@@ -17,6 +17,8 @@
 // friendly-label fields — resolve raw ids through here before they cross the
 // wire to the member-management UI.
 
+import { m } from '$lib/i18n/paraglide/messages.js'
+
 export type ScopeKind = 'admin' | 'member' | 'other'
 
 export interface ScopeLabel {
@@ -31,9 +33,10 @@ export interface ScopeLabel {
 const HIDDEN_GROUPS: ReadonlySet<string> = new Set(['mitglied'])
 
 // Raw Keycloak group id → friendly scope label.
+// The label is a getter: it is read in the language of the page when asked for, never fixed at import.
 const GROUP_LABELS: Readonly<Record<string, ScopeLabel>> = {
-  admin: { label: 'Administration', kind: 'admin' },
-  'it-admin': { label: 'IT-Administration', kind: 'admin' },
+  admin: { get label() { return m['auth.roleLabel.admin']() }, kind: 'admin' },
+  'it-admin': { get label() { return m['auth.roleLabel.it-admin']() }, kind: 'admin' },
 }
 
 // Realm roles that are Keycloak infrastructure, never shown to members.
@@ -41,13 +44,14 @@ const HIDDEN_ROLES: ReadonlySet<string> = new Set(['offline_access', 'uma_author
 
 // Realm role id → friendly label (mirrors the Role enum in ./types plus the
 // `admin` group-role that the users list treats as an admin tier).
+// Getters, so each label is read in the language of the page when asked for.
 export const ROLE_LABELS: Readonly<Record<string, string>> = {
-  guest: 'Gast',
-  member: 'Mitglied',
-  'council-admin': 'Gremienverwaltung',
-  vorstand: 'Vorstand',
-  admin: 'Administration',
-  'it-admin': 'IT-Administration',
+  get guest() { return m['auth.roleLabel.guest']() },
+  get member() { return m['auth.roleLabel.member']() },
+  get 'council-admin'() { return m['auth.roleLabel.council-admin']() },
+  get vorstand() { return m['auth.roleLabel.vorstand']() },
+  get admin() { return m['auth.roleLabel.admin']() },
+  get 'it-admin'() { return m['auth.roleLabel.it-admin']() },
 }
 
 /** True for groups that are pure plumbing and must not be shown to members. */

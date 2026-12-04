@@ -3,6 +3,7 @@
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { lang, t } from '$lib/i18n'
+  import { currentIntlTag } from '$lib/i18n/format'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   export let org: { name: string; domain: string; logo_path: string | null }
@@ -15,7 +16,8 @@
   /** The months the winter and the summer semester start (config brand.term_months); null: not set, the portal shows the static label. */
   export let termMonths: { winter: number; summer: number } | null = null
 
-  const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+  // The month names in the language of the page (Intl, so no list of words to keep in step).
+  const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(currentIntlTag(), { month: 'long' }))
 
   const initialName = org.name || fallbackName
   let name = initialName

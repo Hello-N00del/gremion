@@ -10,7 +10,7 @@ import {
 } from '$lib/server/governance/org-units-db'
 import {
   getOrgUnitDependents, describeOrgUnitDependents, describeCheckUnavailable, askModulesAboutOrgUnit,
-  isForeignKeyViolation, OrgUnitCheckUnavailable, ORG_UNIT_STILL_REFERENCED,
+  isForeignKeyViolation, OrgUnitCheckUnavailable, orgUnitStillReferenced,
   type ModuleRefCounts
 } from '$lib/server/governance/org-unit-dependents'
 import { getDb } from '$lib/server/db'
@@ -118,7 +118,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
         await deleteOrgUnit(tx, params.id) // CASCADE clears the unit's own rows (org-unit-dependents.ts)
       } catch (err) {
         if (!isForeignKeyViolation(err)) throw err
-        throw new RollbackWith(json({ success: false, error: ORG_UNIT_STILL_REFERENCED }, { status: 409 }))
+        throw new RollbackWith(json({ success: false, error: orgUnitStillReferenced() }, { status: 409 }))
       }
 
       const report = await deprovisionOrgUnit(params.id)

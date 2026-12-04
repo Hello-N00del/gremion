@@ -8,6 +8,9 @@
 // Mirrors the v6 prototype `dueMeta()` (screens-v4.jsx): Überfällig · DD.MM /
 // Heute / DD.MM (≤7d, soon) / DD.MM / Erledigt.
 
+import { m } from '$lib/i18n/paraglide/messages.js'
+import { currentIntlTag } from '$lib/i18n/format'
+
 export interface DueMeta {
   label: string
   /** suffix for the `.task-due` class — '' is the neutral (>7d) state */
@@ -18,7 +21,7 @@ export function dueState(
   due: string | null | undefined,
   opts: { done?: boolean; today?: Date } = {},
 ): DueMeta | null {
-  if (opts.done) return { label: 'Erledigt', cls: 'done' }
+  if (opts.done) return { label: m['board.dueDone'](), cls: 'done' }
   if (!due) return null
 
   // slice to the date part so a full ISO timestamp also parses cleanly
@@ -28,10 +31,10 @@ export function dueState(
   const today = opts.today ? new Date(opts.today) : new Date()
   today.setHours(0, 0, 0, 0)
   const days = Math.round((d.getTime() - today.getTime()) / 86_400_000)
-  const label = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+  const label = d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit' })
 
-  if (days < 0) return { label: 'Überfällig · ' + label, cls: 'over' }
-  if (days === 0) return { label: 'Heute', cls: 'soon' }
+  if (days < 0) return { label: m['board.dueOverdue']({ date: label }), cls: 'over' }
+  if (days === 0) return { label: m['board.dueToday'](), cls: 'soon' }
   if (days <= 7) return { label, cls: 'soon' }
   return { label, cls: '' }
 }

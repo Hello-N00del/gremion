@@ -3,8 +3,7 @@
   import { page } from '$app/state'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { resolveBrand } from '$lib/brand'
-  import { PLUGGABLE_MODULES } from '$lib/instance-status'
-  import { lang, t } from '$lib/i18n'
+    import { lang, t } from '$lib/i18n'
   import ModuleOffNotice from '$lib/components/ModuleOffNotice.svelte'
   import { onMount } from 'svelte'
   import { initTheme } from '$lib/stores/theme'
@@ -33,8 +32,7 @@
     const msg = page.error?.message ?? ''
     if (page.status !== 403 || !msg.startsWith('module-disabled')) return null
     const id = msg.split(':')[1] ?? ''
-    const mod = PLUGGABLE_MODULES.find((m) => m.id === id)
-    return { id, label: mod?.label ?? $t('common.module'), note: mod?.note ?? '' }
+    return { id }
   })
 
   // v5 Task 4.4 — 403 role context. The layout payload threads the session

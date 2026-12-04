@@ -25,7 +25,7 @@ async function gate(locals: App.Locals, boardId: string, backend: BoardBackendPo
 // An assignee is a user id of a member of the board's own body: one shape and one check for both
 // the create and the edit, so the two paths cannot drift.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const assignee = z.string().regex(UUID, 'Ungültige Person').nullable().optional()
+const assignee = z.string().regex(UUID, { error: () => m['board.invalidPerson']() }).nullable().optional()
 async function assertAssignable(orgUnitId: string, userId: string | null | undefined): Promise<void> {
   if (userId && !(await isMemberOf(orgUnitId, userId))) throw error(400, m['api.personNotMemberCommittee']())
 }
@@ -42,12 +42,12 @@ const createSchema = z.object({
 // An emptied description is stored as null; the due date is a real calendar day, ISO.
 const isoDay = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum muss JJJJ-MM-TT sein')
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { error: () => m['board.dateFormat']() })
   .refine((v) => {
     // a refinement also runs on a string the regex refused, and Date#toISOString throws on Invalid Date
     const d = new Date(`${v}T00:00:00Z`)
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v)
-  }, 'Datum existiert nicht')
+  }, { error: () => m['board.dateNotExist']() })
 const editSchema = z
   .object({
     cardId: z.string().min(1),
@@ -63,7 +63,7 @@ const editSchema = z
   })
   .refine(
     (v) => v.title !== undefined || v.description !== undefined || v.assigneeKeycloakId !== undefined || v.dueDate !== undefined,
-    'Nichts zu ändern',
+    { error: () => m['board.nothingToChange']() },
   )
 const moveSchema = z.object({ cardId: z.string().min(1), stackId: z.string().min(1), order: z.number().int().min(0) })
 
@@ -124,7 +124,7 @@ export const DELETE: RequestHandler = mapBoardUnavailable(async ({ params, url, 
   return timedCardRequest('DELETE', params.id, async (stage) => {
     await stage('gate', () => gate(locals, params.id, backend))
     const cardId = url.searchParams.get('cardId')
-    if (!cardId) throw error(400, 'Karte fehlt')
+    if (!cardId) throw error(400, m['board.cardMissing']())
     const deck = await stage('deckFor', () => backend.deckFor(params.id))
     if (!deck.cards.some((c) => c.id === cardId)) throw error(404, m['api.cardNotFound']())
     if (!(await stage('write', () => backend.deleteCard(cardId)))) throw error(404, m['api.cardNotFound']())

@@ -6,6 +6,8 @@
  * `status` mirrors protocols.status: draft, submitted (handed in for the second
  * person's approval) and published.
  */
+import { m } from '$lib/i18n/paraglide/messages.js'
+
 export type ProtocolStatus = 'draft' | 'submitted' | 'published'
 
 export type ProtocolStatusTone = 'neutral' | 'warn' | 'success'
@@ -22,10 +24,22 @@ export interface ProtocolStatusView {
   readonly linkLabel: string
 }
 
-export const PROTOCOL_STATUS_VIEW: Readonly<Record<ProtocolStatus, ProtocolStatusView>> = {
-  draft: { label: 'Entwurf', compactLabel: 'Entwurf', tone: 'neutral', icon: 'edit', linkLabel: 'Bearbeiten' },
-  submitted: { label: 'Eingereicht', compactLabel: 'Eingereicht', tone: 'warn', icon: undefined, linkLabel: 'Öffnen' },
-  published: { label: 'Veröffentlicht', compactLabel: 'Final', tone: 'success', icon: undefined, linkLabel: 'Öffnen' },
+/**
+ * The table holds the wording as functions of the catalogue, read when a view is asked for: a table of
+ * ready strings would be fixed in the language of whoever loaded the module first.
+ */
+export interface ProtocolStatusSpec {
+  readonly label: () => string
+  readonly compactLabel: () => string
+  readonly tone: ProtocolStatusTone
+  readonly icon: string | undefined
+  readonly linkLabel: () => string
+}
+
+export const PROTOCOL_STATUS_VIEW: Readonly<Record<ProtocolStatus, ProtocolStatusSpec>> = {
+  draft: { label: () => m['minutes.statusDraft'](), compactLabel: () => m['minutes.statusDraft'](), tone: 'neutral', icon: 'edit', linkLabel: () => m['minutes.linkEdit']() },
+  submitted: { label: () => m['minutes.statusSubmitted'](), compactLabel: () => m['minutes.statusSubmitted'](), tone: 'warn', icon: undefined, linkLabel: () => m['minutes.linkOpen']() },
+  published: { label: () => m['minutes.statusPublished'](), compactLabel: () => m['minutes.statusFinal'](), tone: 'success', icon: undefined, linkLabel: () => m['minutes.linkOpen']() },
 }
 
 /**
@@ -34,5 +48,6 @@ export const PROTOCOL_STATUS_VIEW: Readonly<Record<ProtocolStatus, ProtocolStatu
  * three states reads as a draft.
  */
 export function protocolStatusView(status: ProtocolStatus): ProtocolStatusView {
-  return Object.hasOwn(PROTOCOL_STATUS_VIEW, status) ? PROTOCOL_STATUS_VIEW[status] : PROTOCOL_STATUS_VIEW.draft
+  const spec = Object.hasOwn(PROTOCOL_STATUS_VIEW, status) ? PROTOCOL_STATUS_VIEW[status] : PROTOCOL_STATUS_VIEW.draft
+  return { label: spec.label(), compactLabel: spec.compactLabel(), tone: spec.tone, icon: spec.icon, linkLabel: spec.linkLabel() }
 }

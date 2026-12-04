@@ -45,10 +45,13 @@ async function topbar(locale: Locale, lang?: string): Promise<string> {
 }
 
 describe('top bar language marks', () => {
-  test('en: the instance badge is marked English for its title and German for its text', async () => {
+  // fu22-english-complete: the badge text is a catalogue message (topbar.instanceState, the state labels
+  // instance.<state>.label) too, so it reads English inside the link marked English; nothing in it is German.
+  test('en: the instance badge is English for its title and for its text, and carries no German mark', async () => {
     const html = await topbar('en', 'en')
     expect(html).toMatch(/<a href="\/systemstatus"[^>]*\blang="en"[^>]*title="Provisioning &amp; convergence/)
-    expect(html).toMatch(/<span class="inst-txt[^"]*" lang="de">INSTANZ · /)
+    expect(html).toMatch(/<span class="inst-txt[^"]*">INSTANCE · Limited<\/span>/)
+    expect(html).not.toMatch(/INSTANZ/)
   })
 
   test('en: the search button, theme toggle and logout carry lang="en"', async () => {

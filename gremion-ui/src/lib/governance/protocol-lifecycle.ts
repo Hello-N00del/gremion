@@ -3,6 +3,7 @@
 // One pure function per action, used by the API routes (the server decides) and by the
 // page load (the buttons only reflect the same answer), so the two cannot drift. Same
 // shape as protocol-approval.ts. No server imports: the page and the tests share it.
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export type LifecycleRefusal = 'not-allowed' | 'published' | 'wrong-state'
 
@@ -10,14 +11,27 @@ export type LifecycleVerdict =
   | { ok: true }
   | { ok: false; reason: LifecycleRefusal; message: string }
 
+// Getters, not ready strings: each answer is read in the locale of the request that is being answered.
 export const LIFECYCLE_MESSAGES = {
-  deleteNotAllowed: 'Nur Admins und wer das Protokoll angelegt hat, können einen Entwurf löschen.',
-  deletePublished: 'Veröffentlichte Protokolle können nicht gelöscht werden.',
-  deleteSubmitted: 'Ein eingereichtes Protokoll lässt sich nicht löschen. Es muss zuerst zurückgezogen werden.',
-  withdrawNotAllowed: 'Nur Admins und wer das Protokoll eingereicht hat, können die Einreichung zurückziehen.',
-  withdrawPublished: 'Veröffentlichte Protokolle lassen sich nicht zurückziehen.',
-  withdrawDraft: 'Nur eingereichte Protokolle lassen sich zurückziehen.',
-} as const
+  get deleteNotAllowed(): string {
+    return m['minutes.deleteNotAllowed']()
+  },
+  get deletePublished(): string {
+    return m['minutes.deletePublished']()
+  },
+  get deleteSubmitted(): string {
+    return m['minutes.deleteSubmitted']()
+  },
+  get withdrawNotAllowed(): string {
+    return m['minutes.withdrawNotAllowed']()
+  },
+  get withdrawPublished(): string {
+    return m['minutes.withdrawPublished']()
+  },
+  get withdrawDraft(): string {
+    return m['minutes.withdrawDraft']()
+  },
+}
 
 export interface LifecycleSubject {
   readonly status: 'draft' | 'submitted' | 'published'

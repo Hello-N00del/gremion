@@ -15,6 +15,7 @@ import de from './messages/de.json'
 import en from './messages/en.json'
 import * as m from './paraglide/messages.js'
 import { containsGerman, germanLetters, wordRe } from './german-words.testkit'
+import { AUDIT_LOG_RECORD_DE, OPERATOR_DECISION_DE, RETENTION_CAVEATS, RETENTION_FIELDS } from '$lib/retention-tiers'
 
 const SRC = join(__dirname, '..', '..')
 const I18N = __dirname
@@ -92,6 +93,16 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
     expect(unknown).toEqual([])
   })
 
+  // The settings tab shows the retention sentences from the catalogue (English for an English person); the German
+  // documents (the deletion concept) keep reading the constants. Both must say the same, or the tab and the document drift.
+  test('the German retention texts of the catalogue equal the constants the documents read', () => {
+    expect((de as Catalogue)['settings.retention.operatorDecision']).toBe(OPERATOR_DECISION_DE)
+    expect((de as Catalogue)['settings.retention.auditRecord']).toBe(AUDIT_LOG_RECORD_DE)
+    for (const field of RETENTION_FIELDS) {
+      expect((de as Catalogue)[`settings.retention.caveat.${field}`], field).toBe(RETENTION_CAVEATS[field])
+    }
+  })
+
   test('the legacy TypeScript dictionaries are gone: one catalogue (brief §4)', () => {
     expect(existsSync(join(I18N, 'de.ts'))).toBe(false)
     expect(existsSync(join(I18N, 'en.ts'))).toBe(false)
@@ -149,6 +160,9 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'Portal',
     'Instagram',
     'Live',
+    'Final',
+    'Admin',
+    'Administration',
     'Status:',
     'Editor',
     'ESC',

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit'
-import { AccessLogNotConfigured, DEFAULT_LIMIT, listAccessRecords, NOT_CONFIGURED_DE, type AccessRecord } from '$lib/server/access-records'
+import { AccessLogNotConfigured, DEFAULT_LIMIT, listAccessRecords, notConfiguredMessage, type AccessRecord } from '$lib/server/access-records'
 import type { PageServerLoad } from './$types'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ parent, locals, url }) => {
     const older = rows.length > DEFAULT_LIMIT ? records[records.length - 1]!.at : null
     return { records, older, limit: DEFAULT_LIMIT, paged: before !== null, problem: null as string | null }
   } catch (err) {
-    if (err instanceof AccessLogNotConfigured) return { ...empty, problem: NOT_CONFIGURED_DE }
+    if (err instanceof AccessLogNotConfigured) return { ...empty, problem: notConfiguredMessage() }
     console.error('[zugriffsprotokoll] read failed:', (err as Error).message)
     return { ...empty, problem: m['api.accessLogCouldNot']() }
   }

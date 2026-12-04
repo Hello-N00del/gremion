@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit'
 import type { SessionUser } from '$lib/auth/types'
-import { AccessLogNotConfigured, clampLimit, listAccessRecords, mayReadAccessRecords, NOT_CONFIGURED_DE } from '$lib/server/access-records'
+import { AccessLogNotConfigured, clampLimit, listAccessRecords, mayReadAccessRecords, notConfiguredMessage } from '$lib/server/access-records'
 import type { RequestHandler } from './$types'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -32,7 +32,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     return json({ success: true, data: { records } })
   } catch (err) {
     if (err instanceof AccessLogNotConfigured) {
-      return json({ success: false, error: NOT_CONFIGURED_DE }, { status: 503 })
+      return json({ success: false, error: notConfiguredMessage() }, { status: 503 })
     }
     console.error('[zugriffsprotokoll] read failed:', (err as Error).message)
     return json({ success: false, error: m['api.accessLogCouldNot']() }, { status: 503 })

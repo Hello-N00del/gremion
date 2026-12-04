@@ -69,7 +69,7 @@
         pollExpireDays = 0
       }
     } catch {
-      pollError = 'Verbindungsfehler.'
+      pollError = $t('settings.connectionError')
     } finally {
       pollSubmitting = false
     }
@@ -112,7 +112,7 @@
         uuidError = $t('elections.errorWhileSaving')
       }
     } catch {
-      uuidError = 'Verbindungsfehler.'
+      uuidError = $t('settings.connectionError')
     } finally {
       uuidSaving = false
     }

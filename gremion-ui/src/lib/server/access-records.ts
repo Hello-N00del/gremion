@@ -8,6 +8,7 @@
 // slug and nothing else.
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { AccessLogNotConfigured, getAccessDb } from './access-records-db'
 
 export interface AccessRecord {
@@ -44,5 +45,6 @@ export async function listAccessRecords(slug: string, limit: number, before: Dat
 
 export { AccessLogNotConfigured }
 
-export const NOT_CONFIGURED_DE =
-  'Das Zugriffsprotokoll ist auf diesem System noch nicht eingerichtet. Bitte wende dich an den Betreiber.'
+export function notConfiguredMessage(): string {
+  return m['access.notConfigured']()
+}

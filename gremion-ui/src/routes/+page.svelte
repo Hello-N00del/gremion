@@ -33,10 +33,10 @@
   // #289 (HANDOVER-v8 Part F): re-term institution nouns from the tenant term-map;
   // StuRa tenant #1 has no override → literal fallbacks (byte-identical).
   let terms = $derived((page.data as { terms?: Record<string, string> | null }).terms ?? undefined)
-  let gremienPlural = $derived(termFor(terms, 'gremien', 'Gremien'))
+  let gremienPlural = $derived(termFor(terms, 'gremien', $t('members.title')))
   // Singular falls back to the tenant's plural term (consistent vocab), then the
   // literal; tenant #1 (no terms) stays "Gremium".
-  let gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', 'Gremium')))
+  let gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', $t('committee.kind.generic'))))
   // Karenz phase 1: Vorstand is its own role now; the council-admin default is its role label.
   let councilAdmin = $derived(termFor(terms, 'councilAdmin', ROLE_LABELS['council-admin']))
 

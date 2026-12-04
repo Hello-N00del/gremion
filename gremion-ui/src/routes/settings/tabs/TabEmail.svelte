@@ -59,7 +59,7 @@
         testHint = body.hint ?? ''
       }
     } catch {
-      testError = 'Verbindungsfehler.'
+      testError = $t('settings.connectionError')
     } finally {
       testing = false
     }
@@ -91,7 +91,7 @@
       saved = true
       setTimeout(() => { saved = false }, 3000)
     } catch {
-      error = 'Verbindungsfehler.'
+      error = $t('settings.connectionError')
     } finally {
       saving = false
     }

@@ -85,9 +85,9 @@ function pick(refs: Refs | null, key: string): number | null {
 /** Ask the installed modules. Cross-database, so it runs outside the row lock. */
 export async function askModulesAboutOrgUnit(orgUnitId: string): Promise<ModuleRefCounts> {
   const [boards, events, finance] = await Promise.all([
-    ask('Boards', getDataProvider('board:org-unit-refs'), orgUnitId),
-    ask('Termine', getDataProvider('calendar:org-unit-refs'), orgUnitId),
-    ask('Finanzdaten', getDataProvider('finance:org-unit-refs'), orgUnitId),
+    ask('boards', getDataProvider('board:org-unit-refs'), orgUnitId),
+    ask('events', getDataProvider('calendar:org-unit-refs'), orgUnitId),
+    ask('finance', getDataProvider('finance:org-unit-refs'), orgUnitId),
   ])
   const financeTotal = finance
     ? Object.values(finance.counts).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0)
@@ -132,34 +132,37 @@ export async function getOrgUnitDependents(
   }
 }
 
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
+function count(n: number, one: () => string, many: () => string): string {
+  return `${n} ${n === 1 ? one() : many()}`
 }
 
 /** The German 409 text naming what still hangs on the unit, or null when nothing does. */
 export function describeOrgUnitDependents(d: OrgUnitDependents): string | null {
   const parts: string[] = []
-  if (d.members > 0) parts.push(count(d.members, 'Mitglied', 'Mitglieder'))
-  if (d.children > 0) parts.push(count(d.children, 'Untergruppe', 'Untergruppen'))
-  if (d.elections > 0) parts.push(count(d.elections, 'Wahl', 'Wahlen'))
-  if (d.protocols > 0) parts.push(count(d.protocols, 'Protokoll', 'Protokolle'))
-  if (d.resolutions > 0) parts.push(count(d.resolutions, 'Beschluss', m['server.resolutions']()))
-  if (d.caucuses > 0) parts.push(count(d.caucuses, 'Fraktion', 'Fraktionen'))
-  if (d.offices > 0) parts.push(count(d.offices, 'laufendes Amt', m['server.currentOffices']()))
-  if (d.boards > 0) parts.push(count(d.boards, 'Board', 'Boards'))
-  if (d.events > 0) parts.push(count(d.events, 'Termin', 'Termine'))
-  if (d.finance > 0) parts.push(count(d.finance, 'Finanzeintrag', m['server.financeEntries']()))
+  if (d.members > 0) parts.push(count(d.members, m['server.depMemberOne'], m['server.depMemberMany']))
+  if (d.children > 0) parts.push(count(d.children, m['server.depSubgroupOne'], m['server.depSubgroupMany']))
+  if (d.elections > 0) parts.push(count(d.elections, m['server.depElectionOne'], m['server.depElectionMany']))
+  if (d.protocols > 0) parts.push(count(d.protocols, m['server.depProtocolOne'], m['server.depProtocolMany']))
+  if (d.resolutions > 0) parts.push(count(d.resolutions, m['server.depResolutionOne'], m['server.resolutions']))
+  if (d.caucuses > 0) parts.push(count(d.caucuses, m['server.depCaucusOne'], m['server.depCaucusMany']))
+  if (d.offices > 0) parts.push(count(d.offices, m['server.depOfficeOne'], m['server.currentOffices']))
+  if (d.boards > 0) parts.push(count(d.boards, m['server.depBoardOne'], m['server.depBoardMany']))
+  if (d.events > 0) parts.push(count(d.events, m['server.depEventOne'], m['server.depEventMany']))
+  if (d.finance > 0) parts.push(count(d.finance, m['server.depFinanceOne'], m['server.financeEntries']))
   if (parts.length === 0) return null
   return m['server.committeeCannotBeDeleted']({ v: parts.join(', ') })
 }
 
 /** The text for a foreign-key refusal that no guard anticipated. */
-export const ORG_UNIT_STILL_REFERENCED =
-  'Das Gremium kann nicht gelöscht werden, solange noch andere Daten daran hängen.'
+export function orgUnitStillReferenced(): string {
+  return m['server.committeeStillReferenced']()
+}
 
 /** The 503 text when an installed module could not be asked. */
 export function describeCheckUnavailable(what: string): string {
-  return m['server.committeeWasNotDeleted']({ what })
+  const named =
+    what === 'boards' ? m['server.checkBoards']() : what === 'events' ? m['server.checkEvents']() : what === 'finance' ? m['server.checkFinance']() : what
+  return m['server.committeeWasNotDeleted']({ what: named })
 }
 
 /** True for a PostgreSQL foreign-key violation (23503), however the driver wrapped it. */

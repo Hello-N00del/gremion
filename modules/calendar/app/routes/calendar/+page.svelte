@@ -46,10 +46,10 @@
   const terms = $derived(
     (page.data as { terms?: Record<string, string> | null }).terms ?? undefined,
   )
-  const gremienPlural = $derived(termFor(terms, 'gremien', 'Gremien'))
+  const gremienPlural = $derived(termFor(terms, 'gremien', $t('members.title')))
   // Singular falls back to the tenant's plural term (consistent vocab), then the
   // literal; tenant #1 (no terms) stays "Gremium".
-  const gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', 'Gremium')))
+  const gremiumSingular = $derived(termFor(terms, 'gremienSingular', termFor(terms, 'gremien', $t('committee.kind.generic'))))
 
   // v4 page-head: eyebrow tracks the calendar's anchor month so it stays in
   // sync as the user navigates (prototype hardcodes "April 2026").

@@ -16,6 +16,7 @@
 // derivation is unit-testable.
 
 import type { VoteItem } from './types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface HeliosStatus {
   kind: 'connected' | 'unreachable' | 'degraded'
@@ -37,12 +38,12 @@ export interface HeliosStatus {
  */
 export function deriveHeliosStatus(pollError: string | null, degradedCount: number): HeliosStatus {
   if (pollError !== null) {
-    return { kind: 'unreachable', tone: 'warn', icon: 'clock', label: 'Helios nicht erreichbar' }
+    return { kind: 'unreachable', tone: 'warn', icon: 'clock', label: m['votes.heliosUnreachable']() }
   }
   if (degradedCount > 0) {
-    return { kind: 'degraded', tone: 'warn', icon: 'clock', label: 'Helios eingeschränkt' }
+    return { kind: 'degraded', tone: 'warn', icon: 'clock', label: m['votes.heliosDegraded']() }
   }
-  return { kind: 'connected', tone: 'success', icon: 'check', label: 'Helios verbunden' }
+  return { kind: 'connected', tone: 'success', icon: 'check', label: m['votes.heliosConnected']() }
 }
 
 /**

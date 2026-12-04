@@ -120,7 +120,8 @@ describe('labels.ts carries no finance-module vocabulary (kernel carve)', () => 
   })
 
   test('the remaining governance labels are still there', () => {
-    expect(SRC).toContain("admin: { label: 'Administration'")
-    expect(SRC).toContain("'council-admin': 'Gremienverwaltung'")
+    // The labels are catalogue messages read when asked for (German text pinned in the tests above).
+    expect(SRC).toContain("admin: { get label() { return m['auth.roleLabel.admin']() }")
+    expect(SRC).toContain("get 'council-admin'() { return m['auth.roleLabel.council-admin']() }")
   })
 })
