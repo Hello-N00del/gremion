@@ -235,7 +235,7 @@ export const tenantResolveHandle: Handle = async ({ event, resolve }) => {
     // reloading page would start another re-migration every few seconds for as long as a tab is open.
     const failed = getTenantReadiness(ctx.id) === 'failed'
     void triggerTenantMigrationRetry(ctx)
-    return waitingResponse(failed ? 'tenant-failed' : 'tenant')
+    return waitingResponse(failed ? 'tenant-failed' : 'tenant', event.request)
   }
 
   // P2.1b T10 (§7.6, D-RATE): per-tenant token bucket — after resolution and
