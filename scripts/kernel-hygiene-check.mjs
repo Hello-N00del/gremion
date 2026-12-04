@@ -1249,9 +1249,10 @@ const SERVER_RENDERED_KEYS = {
 
 // Keys of the Keycloak parent themes (keycloak.v2 -> keycloak -> base, pinned Keycloak version in the file)
 // whose German text addresses people with Sie. Keycloak renders them itself on pages and in e-mails no .ftl
-// names, so the gremion theme overrides every one with du wording; t3 exempts the login ones from its
-// dead-key rule and t3c keeps both themes complete. The german-address guard in gremion-ui checks the
-// wording.
+// names, so the gremion theme overrides every one with du wording, in the GERMAN bundles only (an
+// English-locale request keeps the parent's English copy); t3 lets messages_de.properties carry them
+// beyond the default bundle and t3c keeps both themes complete. The german-address guard in gremion-ui
+// checks the wording.
 const PARENT_FORMAL_KEYS = /** @type {{ keycloak: string, login: string[], email: string[] }} */ (
   JSON.parse(read('docker/keycloak/parent-formal-keys.json'))
 )
@@ -1268,15 +1269,19 @@ check('t3 the three message bundles agree and carry no dead key', () => {
   const base = sets[0][1]
   if (base.size === 0) return 'the default bundle defines zero keys — the check would vacuously pass'
   const problems = []
+  // The du overrides of the Keycloak parent keys live in messages_de.properties only (t3c); they are the one
+  // thing that bundle may carry beyond the default bundle.
+  const parentOverrides = new Set(PARENT_FORMAL_KEYS.login)
   for (const [b, s] of sets.slice(1)) {
     for (const k of base) if (!s.has(k)) problems.push(`${k} missing from ${b}`)
-    for (const k of s) if (!base.has(k)) problems.push(`${k} extra in ${b}`)
+    for (const k of s) {
+      if (!base.has(k) && !(b === 'messages_de.properties' && parentOverrides.has(k))) problems.push(`${k} extra in ${b}`)
+    }
   }
   const markup = themeFtls(theme).map((r) => read(r)).join('\n')
   const used = new Set([...markup.matchAll(/msg\(\s*"([^"]+)"/g)].map((m) => m[1]))
-  const parentOverrides = new Set(PARENT_FORMAL_KEYS.login)
   for (const k of base) {
-    if (!used.has(k) && !(k in SERVER_RENDERED_KEYS) && !parentOverrides.has(k)) problems.push(`${k} is defined but referenced by no .ftl`)
+    if (!used.has(k) && !(k in SERVER_RENDERED_KEYS)) problems.push(`${k} is defined but referenced by no .ftl`)
   }
   return problems.length ? `${problems.length} message-bundle problem(s): ${problems.join(' | ')}` : null
 })
@@ -1316,9 +1321,12 @@ check('t3b the sign-in, re-authentication and step-up notices are German in ever
 
 // t3c - the overrides of the Keycloak parent themes are complete and consistent. The sign-in pages and the
 // e-mails Keycloak sends fall back to the parent German bundle (Sie) for every key the gremion theme does not
-// override. Every key in docker/keycloak/parent-formal-keys.json must be present and non-empty in all three
-// bundles of the login theme (three) and of the email theme (German only), identical across the login ones, and the realm template must
-// select the email theme (without emailTheme the realm keeps the stock one and none of this is shown).
+// override. Every key in docker/keycloak/parent-formal-keys.json must be present and non-empty in the German
+// bundle of the login theme and of the email theme. The default and the English login bundles must NOT carry
+// them (a key those bundles already use for a notice or a template is the exception): a theme's default or
+// English file wins over the parent's English copy, so an English-locale request would show German text
+// amid English labels (measured on Keycloak 26.6.1). The realm template must select the email theme
+// (without emailTheme the realm keeps the stock one and none of this is shown).
 check('t3c the login and email themes override every formal Keycloak parent key', () => {
   const theme = themeName()
   const problems = []
@@ -1332,7 +1340,7 @@ check('t3c the login and email themes override every formal Keycloak parent key'
   // over the parent's English one, which gave an English-locale e-mail an English subject over a German body
   // (measured on Keycloak 26.6.1). Without them it uses the parent's English copy complete.
   const kinds = /** @type {const} */ ([
-    ['login', PARENT_FORMAL_KEYS.login, ['messages.properties', 'messages_de.properties', 'messages_en.properties']],
+    ['login', PARENT_FORMAL_KEYS.login, ['messages_de.properties']],
     ['email', PARENT_FORMAL_KEYS.email, ['messages_de.properties']],
   ])
   for (const [kind, keys, bundles] of kinds) {
@@ -1357,6 +1365,22 @@ check('t3c the login and email themes override every formal Keycloak parent key'
       }
     }
     for (const [k, vs] of values) if (vs.size > 1) problems.push(`${kind} ${k} differs between the bundles`)
+  }
+  // The default and English login bundles keep the parent's English copy for every parent key that is not
+  // already a notice or a template string of the theme.
+  const markup = themeFtls(theme).map((r) => read(r)).join('\n')
+  const used = new Set([...markup.matchAll(/msg\(\s*"([^"]+)"/g)].map((m) => m[1]))
+  for (const b of ['messages.properties', 'messages_en.properties']) {
+    const keysHere = new Set(
+      read(`${THEME_ROOT}/${theme}/login/messages/${b}`).split('\n')
+        .map((l) => /^([A-Za-z][A-Za-z0-9_.-]*)=/.exec(l.trim()))
+        .filter((m) => m !== null)
+        .map((m) => /** @type {RegExpExecArray} */ (m)[1]),
+    )
+    for (const k of PARENT_FORMAL_KEYS.login) {
+      if (k in SERVER_RENDERED_KEYS || used.has(k)) continue
+      if (keysHere.has(k)) problems.push(`login ${k} must not be overridden in ${b} (it would replace the English parent text)`)
+    }
   }
   return problems.length ? `${problems.length} parent-override problem(s): ${problems.slice(0, 12).join(' | ')}` : null
 })

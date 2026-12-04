@@ -202,6 +202,14 @@ describe('German address is du (operator decision 2026-12-03)', () => {
     expect(sourceFiles().length).toBeGreaterThan(200)
   })
 
+  // The legal host's service chooser is a page people read, not a legal text (the other templates in that folder
+  // are legal texts and stay as the operator wrote them).
+  test('the legal host service chooser addresses people with du', () => {
+    const page = readFileSync(join(ROOT, 'docker/legal/templates/index.html'), 'utf8')
+    expect(page).toContain('Dienst')
+    expect(page.match(FORMAL)).toBeNull()
+  })
+
   test('no German catalogue value uses a formal address form', () => {
     const offenders: string[] = []
     for (const file of catalogueFiles()) {
@@ -323,11 +331,20 @@ describe('German address is du (operator decision 2026-12-03)', () => {
       expect(parent.email).toContain('passwordResetBody')
     })
 
+    // The du overrides live in the German bundle only. A theme's default or _en file wins over the parent's
+    // English copy, so an override there turned an English-locale page into German text amid English labels
+    // (logout page on Keycloak 26.6.1: 'Moechtest du dich abmelden?' amid English). The six keys below are the
+    // notices the theme already translated in every bundle before the du change; they stay in all three.
+    const NOTICES_IN_EVERY_BUNDLE = new Set([
+      'expiredActionMessage', 'expiredCodeMessage', 'loginTimeout',
+      'missingPasswordMessage', 'missingTotpMessage', 'missingUsernameMessage',
+    ])
+
     for (const [kind, keys] of [['login', parent.login], ['email', parent.email]] as const) {
-      test(`every formal parent ${kind} key has a du override in every ${kind} bundle`, () => {
+      test(`every formal parent ${kind} key has a du override in the German ${kind} bundle`, () => {
         const problems: string[] = []
-        const { dir, bundles } = KC_THEMES.find((t) => t.kind === kind)!
-        for (const bundle of bundles) {
+        const { dir } = KC_THEMES.find((t) => t.kind === kind)!
+        for (const bundle of ['messages_de.properties']) {
           if (!existsSync(join(ROOT, dir, bundle))) {
             problems.push(`${dir}/${bundle} is missing`)
             continue
@@ -352,15 +369,24 @@ describe('German address is du (operator decision 2026-12-03)', () => {
       expect(existsSync(join(ROOT, 'docker/keycloak/themes', realm.emailTheme ?? '-', 'email/theme.properties'))).toBe(true)
     })
 
-    test('the override bundles are identical across the locale files of a theme', () => {
+    test('the default and English login bundles do not override the parent texts (English requests keep English)', () => {
+      const { dir } = KC_THEMES.find((t) => t.kind === 'login')!
       const problems: string[] = []
-      for (const { dir, bundles } of KC_THEMES) {
-        const maps = bundles.map((b) => (existsSync(join(ROOT, dir, b)) ? bundleMap(dir, b) : new Map<string, string>()))
-        for (const key of new Set(maps.flatMap((m) => [...m.keys()]))) {
-          if (!key.startsWith('gremion') && new Set(maps.map((m) => m.get(key))).size > 1) {
-            problems.push(`${dir} ${key} differs between the bundles`)
-          }
+      for (const bundle of ['messages.properties', 'messages_en.properties']) {
+        const map = bundleMap(dir, bundle)
+        for (const key of parent.login) {
+          if (map.has(key) && !NOTICES_IN_EVERY_BUNDLE.has(key)) problems.push(`${bundle}: ${key} replaces the English parent text`)
         }
+      }
+      expect(problems).toEqual([])
+    })
+
+    test('the notices every login bundle carries read the same in all three', () => {
+      const { dir } = KC_THEMES.find((t) => t.kind === 'login')!
+      const maps = ['messages.properties', 'messages_de.properties', 'messages_en.properties'].map((b) => bundleMap(dir, b))
+      const problems: string[] = []
+      for (const key of maps[0].keys()) {
+        if (!key.startsWith('gremion') && new Set(maps.map((m) => m.get(key))).size > 1) problems.push(`${key} differs between the bundles`)
       }
       expect(problems).toEqual([])
     })

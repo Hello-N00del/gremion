@@ -80,8 +80,13 @@ inside an assembled tree.
 The interface addresses people with "du". Keycloak's own parent themes
 (keycloak.v2, keycloak, base) ship a German bundle with "Sie", and every page or
 e-mail the gremion theme does not override falls back to it. The theme therefore
-overrides every formal parent key: `themes/gremion/login/messages/*` (three
-bundles, identical) and `themes/gremion/email/messages/messages_de.properties`.
+overrides every formal parent key, in the German bundles only:
+`themes/gremion/login/messages/messages_de.properties` and
+`themes/gremion/email/messages/messages_de.properties`. The default and the
+English login bundles must not carry those keys: a theme's default or `_en`
+file wins over the parent's English copy, so an English-locale page would show
+German text amid English labels (logout page on Keycloak 26.6.1). `t3c` and the
+`german-address` test enforce it.
 
 - `parent-formal-keys.json` lists those parent keys for the pinned Keycloak
   version. After a Keycloak bump, regenerate it from the parent
