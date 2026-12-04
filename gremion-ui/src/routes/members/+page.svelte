@@ -51,7 +51,7 @@
       body: JSON.stringify({ enabled }),
     })
     if (!res.ok) {
-      alert('Status der Person konnte nicht geändert werden.')
+      alert($t('members.personSStatusCould'))
       return
     }
     const m = data.members.find((x) => x.id === handle)
@@ -59,12 +59,12 @@
   }
 </script>
 
-<PageTitle title="Mitglieder" />
+<PageTitle title={$t('nav.item.members')} />
 
 <div class="page-head">
   <div>
-    <div class="eyebrow">Verwaltung</div>
-    <h1 class="page-title">Mitglieder</h1>
+    <div class="eyebrow">{$t('nav.section.administration')}</div>
+    <h1 class="page-title">{$t('nav.item.members')}</h1>
     <div class="page-sub">
       {data.members.length}
       {data.members.length === 1 ? 'Person' : 'Personen'}
@@ -82,8 +82,8 @@
 
 {#if shown.length === 0}
   <div class="empty-state">
-    <div class="ttl">Keine Mitglieder</div>
-    <div class="sub">Sobald Personen Gremien zugeordnet sind, erscheinen sie hier.</div>
+    <div class="ttl">{$t('members.noMembers')}</div>
+    <div class="sub">{$t('members.asSoonAsPeople')}</div>
   </div>
 {:else}
   <ul class="member-list">
@@ -121,9 +121,9 @@
 {/if}
 
 {#if selected}
-  <button class="scrim" aria-label="Schließen" onclick={() => (selected = null)}></button>
-  <aside class="detail-slideover" aria-label="Mitglied-Detail">
-    <button class="close" onclick={() => (selected = null)} aria-label="Schließen">✕</button>
+  <button class="scrim" aria-label={$t('palette.hint.close')} onclick={() => (selected = null)}></button>
+  <aside class="detail-slideover" aria-label={$t('members.memberDetails')}>
+    <button class="close" onclick={() => (selected = null)} aria-label={$t('palette.hint.close')}>✕</button>
     <div class="detail-head">
       <span class="mav lg">{initials(selected.name)}</span>
       <div>
@@ -140,7 +140,7 @@
 
     {#if selected.scopes.length}
       <div class="block">
-        <div class="block-label mono">Berechtigungen</div>
+        <div class="block-label mono">{$t('members.permissions')}</div>
         <div class="scope-pills">
           {#each selected.scopes as s (s)}
             <span class="scope-pill">{s}</span>
@@ -151,7 +151,7 @@
 
     {#if selected.memberships.length}
       <div class="block">
-        <div class="block-label mono">Gremien &amp; Referate</div>
+        <div class="block-label mono">{$t('nav.item.committees')}</div>
         {#each selected.memberships as ms (ms.ou_key)}
           <div class="ms-row">
             <span>{ms.gremium_or_referat_name}</span>

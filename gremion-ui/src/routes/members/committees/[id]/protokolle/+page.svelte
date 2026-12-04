@@ -14,7 +14,7 @@
   const isAdmin = $derived(user && hasRole(user.roles, Role.CouncilAdmin))
 </script>
 
-<PageTitle title={`Protokolle – ${data.committee.name}`} />
+<PageTitle title={$t('members.minutes3', { name: data.committee.name })} />
 
 <div class="space-y-4">
   <div class="flex items-center justify-between">

@@ -60,7 +60,7 @@
     </div>
 
     <div class="space-y-1">
-      <label for="kind" class="block text-xs font-medium">Art</label>
+      <label for="kind" class="block text-xs font-medium">{$t('members.type2')}</label>
       <select
         id="kind"
         name="kind"
@@ -75,7 +75,7 @@
     </div>
 
     <div class="space-y-1">
-      <label for="kindLabel" class="block text-xs font-medium">Bezeichnung der Art (optional)</label>
+      <label for="kindLabel" class="block text-xs font-medium">{$t('members.nameTypeOptional')}</label>
       <input
         id="kindLabel"
         name="kindLabel"
@@ -91,7 +91,7 @@
           <option value={label}></option>
         {/each}
       </datalist>
-      <p id="kindLabel-hint" class="text-xs text-ink-muted">Ersetzt die Art in Listen und Übersichten, zum Beispiel wenn eine Gruppe als Fachschaft oder AG erscheinen soll.</p>
+      <p id="kindLabel-hint" class="text-xs text-ink-muted">{$t('members.replacesTypeListsOverviews')}</p>
     </div>
 
     {#if kindDef && kindDef.allowedParentKinds.length > 0}
@@ -107,9 +107,9 @@
           class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
         >
           {#if kindDef.canBeRoot}
-            <option value="">— keine —</option>
+            <option value="">{$t('members.none')}</option>
           {:else}
-            <option value="" disabled>— bitte wählen —</option>
+            <option value="" disabled>{$t('members.pleaseSelect')}</option>
           {/if}
           {#each parentOptions as p (p.id)}
             <option value={p.id}>{p.name}</option>
@@ -119,12 +119,12 @@
     {/if}
 
     <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" name="wantsMatrixRoom" aria-label="Chatraum anlegen" checked />
-      Chatraum anlegen
+      <input type="checkbox" name="wantsMatrixRoom" aria-label={$t('members.createChatRoom')} checked />
+      {$t('members.createChatRoom')}
     </label>
     <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" name="wantsNextcloudFolder" aria-label="Dateiordner anlegen" checked />
-      Dateiordner anlegen
+      <input type="checkbox" name="wantsNextcloudFolder" aria-label={$t('members.createFileFolder')} checked />
+      {$t('members.createFileFolder')}
     </label>
 
     <div class="flex gap-3 pt-2">

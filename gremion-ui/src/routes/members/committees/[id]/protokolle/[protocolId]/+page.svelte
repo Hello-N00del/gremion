@@ -43,7 +43,7 @@
   }))
 
   const STATUS_LABELS: Record<string, string> = {
-    draft: 'Entwurf', submitted: 'Eingereicht', published: 'Veröffentlicht',
+    draft: 'Entwurf', submitted: 'Eingereicht', published: $t('members.published'),
   }
   // Status → Pill tone (pill-icon contract): submitted/published carry the
   // mandated state glyph automatically; draft is neutral with an explicit one.

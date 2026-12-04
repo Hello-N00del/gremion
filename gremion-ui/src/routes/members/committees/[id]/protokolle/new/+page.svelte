@@ -9,7 +9,7 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 </script>
 
-<PageTitle title={`Neues Protokoll – ${data.committee.name}`} />
+<PageTitle title={$t('members.newMinutes3', { name: data.committee.name })} />
 
 <div class="max-w-lg space-y-6">
   <h2 class="text-xl font-semibold">{$t('members.newMinutes2')}</h2>

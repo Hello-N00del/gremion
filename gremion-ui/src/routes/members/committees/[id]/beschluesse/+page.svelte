@@ -18,7 +18,7 @@
   }
 </script>
 
-<PageTitle title={`Beschlüsse – ${data.committee.name}`} />
+<PageTitle title={$t('members.resolutions2', { name: data.committee.name })} />
 
 <div class="space-y-4">
   <div class="flex items-center justify-between">

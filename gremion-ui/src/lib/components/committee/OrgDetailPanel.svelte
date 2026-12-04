@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import type { TreeNodeDTO } from '../../../routes/committees/+page.server'
   import { termFor } from '$lib/terms'
   let { node, isAdmin = false, terms = undefined }: {
@@ -8,7 +9,7 @@
   } = $props()
   const eur0 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
   // #289: full beratend/beschließend label for the authority badge.
-  const authorityLabel = (a: TreeNodeDTO['authority']) => (a === 'deciding' ? 'Beschließend' : 'Beratend')
+  const authorityLabel = (a: TreeNodeDTO['authority']) => (a === 'deciding' ? $t('committee.decisionMaking') : 'Beratend')
   // D6 (design v11): the caucus panel is GATED on the tenant term-map —
   // kommunales Vokabular ("Fraktionszusammensetzung") must not leak into
   // tenants without caucuses. A tenant that HAS them says so by defining the
@@ -27,13 +28,13 @@
         // The server kept the old term — revert the input so the admin doesn't
         // believe an unsaved value was persisted.
         input.value = node.childTerm ?? ''
-        alert('Bezeichnung konnte nicht gespeichert werden.')
+        alert($t('committee.labelCouldNotBe'))
         return
       }
       node.childTerm = value
     } catch {
       input.value = node.childTerm ?? ''
-      alert('Bezeichnung konnte nicht gespeichert werden.')
+      alert($t('committee.labelCouldNotBe'))
     }
   }
 </script>
@@ -53,14 +54,14 @@
       <!-- D6 (design v11): both counts live in ONE block branch — splitting them
            across an {#if} boundary let Svelte trim the leading space and render
            "10· 32" instead of "10 · 32 inkl. Untereinheiten". -->
-      <div><dt class="mono">Mitglieder</dt><dd>
+      <div><dt class="mono">{$t('nav.item.members')}</dt><dd>
         {#if node.rollupCount !== node.memberCount}
-          {node.memberCount} · {node.rollupCount} inkl. Untereinheiten
+          {$t('committee.inclSubUnits', { memberCount: node.memberCount, rollupCount: node.rollupCount })}
         {:else}
           {node.memberCount}
         {/if}
       </dd></div>
-      {#if node.budget > 0}<div><dt class="mono">Haushaltsansatz</dt><dd>{eur0.format(node.budget / 100)}</dd></div>{/if}
+      {#if node.budget > 0}<div><dt class="mono">{$t('committee.budgetAllocation')}</dt><dd>{eur0.format(node.budget / 100)}</dd></div>{/if}
     </dl>
     <!-- Caucus composition — rendered ONLY when the tenant's term map defines
          'fraktionen', so municipal vocabulary does not leak into caucus-less
@@ -71,12 +72,12 @@
     {#if caucusTerm}
       <div class="caucus-composition disabled">
         <h4 class="cc-head mono">{caucusTerm}</h4>
-        <p class="cc-empty">Sitzverteilung noch nicht verfügbar.</p>
+        <p class="cc-empty">{$t('committee.seatDistributionNotAvailable')}</p>
       </div>
     {/if}
     {#if isAdmin && node.children.length}
       <label class="child-term-edit">
-        <span class="mono">Untergruppen-Bezeichnung</span>
+        <span class="mono">{$t('committee.subGroupLabel')}</span>
         <input value={node.childTerm ?? ''} maxlength="80" onblur={(e) => saveChildTerm((e.target as HTMLInputElement).value, e.target as HTMLInputElement)} />
       </label>
     {/if}
@@ -91,12 +92,12 @@
              every committee's detail panel — an aria-label naming the unit
              makes it distinguishable for screen-reader users navigating by
              a links list, without changing the visible text. -->
-        <a class="btn" href={`/members/committees/${node.id}`} aria-label={`Verwalten — ${node.label}`}>Verwalten</a>
+        <a class="btn" href={`/members/committees/${node.id}`} aria-label={`Verwalten — ${node.label}`}>{$t('committee.manage')}</a>
       </div>
     {/if}
   </aside>
 {:else}
-  <aside class="detail-panel empty"><p class="mono">Einheit wählen</p></aside>
+  <aside class="detail-panel empty"><p class="mono">{$t('committee.selectUnit')}</p></aside>
 {/if}
 
 <style>

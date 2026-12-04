@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { page } from '$app/state'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
@@ -22,7 +23,7 @@
   const terms = $derived(
     (page.data as { terms?: Record<string, string> | null }).terms ?? undefined,
   )
-  const navCommittees = $derived(termFor(terms, 'navCommittees', 'Gremien & Referate'))
+  const navCommittees = $derived(termFor(terms, 'navCommittees', $t('nav.item.committees')))
   const gremienPlural = $derived(termFor(terms, 'gremien', 'Gremien'))
   // Singular: prefer an explicit `gremienSingular`, else fall back to the tenant's
   // PLURAL term (consistent vocab for a configured tenant — Ausschüsse not the
@@ -34,19 +35,19 @@
 <div class="page-head">
   <div>
     <div class="eyebrow">{navCommittees}</div>
-    <h1 class="page-title">Organisation</h1>
+    <h1 class="page-title">{$t('settings.section.organisation')}</h1>
     <div class="page-sub">{totalBodies} {totalBodies === 1 ? gremiumSingular : gremienPlural} · {totalMembers} {totalMembers === 1 ? 'Mitglied' : 'Mitglieder'} inkl. Untereinheiten</div>
   </div>
   {#if data.canCreate}
-    <a class="btn btn-primary" href="/members/committees/new">Gremium anlegen</a>
+    <a class="btn btn-primary" href="/members/committees/new">{$t('committees.createCommittee')}</a>
   {/if}
 </div>
 
 {#if data.tree.length === 0}
   <div class="empty-state">
     <div class="glyph"><Icon name="users" size={22} /></div>
-    <div class="ttl">Noch keine {gremienPlural}</div>
-    <div class="sub">Sobald {gremienPlural} angelegt sind, erscheinen sie hier.</div>
+    <div class="ttl">{$t('committees.noYet', { gremienPlural })}</div>
+    <div class="sub">{$t('committees.asSoonAsCreated', { gremienPlural })}</div>
   </div>
 {:else}
   <div class="org-layout">
