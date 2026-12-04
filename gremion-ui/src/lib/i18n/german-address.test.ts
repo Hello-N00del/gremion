@@ -40,6 +40,16 @@ const ALLOWED_SOURCE: ReadonlyArray<{ file: string; includes: string }> = [
   { file: 'gremion-ui/src/lib/server/loeschkonzept.ts', includes: 'wenden Sie sich an' },
 ]
 
+// The Keycloak theme bundles are German in every locale (the realm's supported locales all resolve to the
+// German copy), so every bundle is scanned, not only messages_de.properties.
+// The e-mail theme ships messages_de.properties only, on purpose: Keycloak lets a theme's default or _en file win
+// over the parent's English one, so with either an English-locale e-mail came out as an English subject over a German
+// body (measured on Keycloak 26.6.1). Without them it uses the parent's English copy complete.
+const KC_THEMES: ReadonlyArray<{ kind: 'login' | 'email'; dir: string; bundles: string[] }> = [
+  { kind: 'login', dir: 'docker/keycloak/themes/gremion/login/messages', bundles: ['messages.properties', 'messages_de.properties', 'messages_en.properties'] },
+  { kind: 'email', dir: 'docker/keycloak/themes/gremion/email/messages', bundles: ['messages_de.properties'] },
+]
+
 function walk(dir: string, accept: (name: string) => boolean, out: string[] = []): string[] {
   if (!existsSync(dir)) return out
   for (const entry of readdirSync(dir)) {
@@ -60,13 +70,16 @@ function catalogueFiles(): string[] {
     if (!statSync(base).isDirectory()) continue
     out.push(...walk(base, (n) => n === 'de.json'))
   }
-  // Vertical wording overrides (German) and the Keycloak login theme bundles (German default and _de).
+  // Vertical wording overrides (German) and the Keycloak login and email theme bundles.
   const verticalsDir = join(ROOT, 'verticals')
   if (existsSync(verticalsDir)) {
     for (const v of readdirSync(verticalsDir)) out.push(join(verticalsDir, v, 'wording.de.json'))
   }
-  const kcDir = join(ROOT, 'docker/keycloak/themes/gremion/login/messages')
-  out.push(join(kcDir, 'messages.properties'), join(kcDir, 'messages_de.properties'))
+  // The control panel may ship its own German catalogue.
+  out.push(...walk(join(ROOT, 'apps/control-panel'), (n) => n === 'de.json'))
+  for (const t of KC_THEMES) {
+    for (const b of t.bundles) out.push(join(ROOT, t.dir, b))
+  }
   return out.filter((f) => existsSync(f))
 }
 
@@ -180,7 +193,7 @@ function codeLines(text: string): Array<{ line: string; no: number }> {
 
 // "du" with a plural verb in the same clause ("sobald du Mitglied eines Gremiums sind"): a half-converted
 // Sie sentence. A Sie-to-du conversion leaves the verb behind when the subject is not adjacent.
-const HALF_CONVERTED = /\b[Dd]u\b[^.;:!?\n]{0,60}\b(sind|seid|werdet|habt)\b/
+const HALF_CONVERTED = /\b[Dd]u\b[^.,;:!?\n]{0,60}\b(sind|seid|werdet|habt|können|müssen|möchten|wollen|sollten|dürfen)\b/
 
 describe('German address is du (operator decision 2026-12-03)', () => {
   test('the scan reaches the catalogues (a guard that scans nothing passes)', () => {
@@ -240,6 +253,13 @@ describe('German address is du (operator decision 2026-12-03)', () => {
     expect(offenders).toEqual([])
   })
 
+  test('the half-converted detector flags plural verbs left over from Sie and spares correct du sentences', () => {
+    expect(HALF_CONVERTED.test('sobald du Mitglied eines Gremiums sind')).toBe(true)
+    expect(HALF_CONVERTED.test('Hier kannst du Dateien hochladen und teilen können')).toBe(true)
+    expect(HALF_CONVERTED.test('Wenn du Fragen hast, können wir helfen.')).toBe(false)
+    expect(HALF_CONVERTED.test('Du bist angemeldet. Sie können das Fenster schließen')).toBe(false)
+  })
+
   test('the comment stripper drops comment text and keeps template-literal lines that start with * or #', () => {
     const text = ['/* Sie sind', ' * Ihnen', ' */', '// Sie', 'const a = `', '* Sie', '# Ihr', '`', '<!-- Sie --> Ihr'].join('\n')
     expect(codeLines(text).map((l) => l.line.trim())).toEqual(['const a = `', '* Sie', '# Ihr', '`', 'Ihr'])
@@ -281,6 +301,69 @@ describe('German address is du (operator decision 2026-12-03)', () => {
     expect(kc.length).toBeGreaterThan(10)
     expect(kc.map(([k]) => k)).toContain('gremionBackToPortal')
     expect(kc.every(([k]) => !k.startsWith('#'))).toBe(true)
+  })
+
+  // The Keycloak parent themes (keycloak.v2 -> keycloak -> base) ship a German bundle that addresses people
+  // with Sie, and every page or e-mail the gremion theme does not override falls back to it. The scan above
+  // cannot see a parent bundle, so docker/keycloak/parent-formal-keys.json lists the parent keys that are
+  // formal (pinned to the Keycloak version in the file) and this test demands a du override for each.
+  describe('Keycloak parent-theme formal keys are overridden', () => {
+    const parent = JSON.parse(readFileSync(join(ROOT, 'docker/keycloak/parent-formal-keys.json'), 'utf8')) as {
+      keycloak: string
+      login: string[]
+      email: string[]
+    }
+    const bundleMap = (dir: string, bundle: string) => new Map(catalogueEntries(join(ROOT, dir, bundle)))
+
+    test('the key list is real (a guard over an empty list passes)', () => {
+      expect(parent.keycloak).toMatch(/^\d+\.\d+\.\d+$/)
+      expect(parent.login.length).toBeGreaterThan(100)
+      expect(parent.email.length).toBeGreaterThan(30)
+      expect(parent.login).toContain('emailSentMessage')
+      expect(parent.email).toContain('passwordResetBody')
+    })
+
+    for (const [kind, keys] of [['login', parent.login], ['email', parent.email]] as const) {
+      test(`every formal parent ${kind} key has a du override in every ${kind} bundle`, () => {
+        const problems: string[] = []
+        const { dir, bundles } = KC_THEMES.find((t) => t.kind === kind)!
+        for (const bundle of bundles) {
+          if (!existsSync(join(ROOT, dir, bundle))) {
+            problems.push(`${dir}/${bundle} is missing`)
+            continue
+          }
+          const map = bundleMap(dir, bundle)
+          for (const key of keys) {
+            const value = map.get(key)
+            if (value === undefined || value.trim() === '') problems.push(`${bundle}: ${key} is not overridden`)
+            else if (FORMAL.test(value)) problems.push(`${bundle}: ${key} is still formal`)
+          }
+        }
+        expect(problems).toEqual([])
+      })
+    }
+
+    test('the realm template selects the email theme that carries the overrides', () => {
+      const realm = JSON.parse(readFileSync(join(ROOT, 'docker/keycloak/realm-export.base.json'), 'utf8')) as {
+        loginTheme?: string
+        emailTheme?: string
+      }
+      expect(realm.emailTheme).toBe(realm.loginTheme)
+      expect(existsSync(join(ROOT, 'docker/keycloak/themes', realm.emailTheme ?? '-', 'email/theme.properties'))).toBe(true)
+    })
+
+    test('the override bundles are identical across the locale files of a theme', () => {
+      const problems: string[] = []
+      for (const { dir, bundles } of KC_THEMES) {
+        const maps = bundles.map((b) => (existsSync(join(ROOT, dir, b)) ? bundleMap(dir, b) : new Map<string, string>()))
+        for (const key of new Set(maps.flatMap((m) => [...m.keys()]))) {
+          if (!key.startsWith('gremion') && new Set(maps.map((m) => m.get(key))).size > 1) {
+            problems.push(`${dir} ${key} differs between the bundles`)
+          }
+        }
+      }
+      expect(problems).toEqual([])
+    })
   })
 
   // A German quotation opens with U+201E and closes with U+201C. A dialog that quoted a name

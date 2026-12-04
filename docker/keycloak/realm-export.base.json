@@ -39,6 +39,7 @@
   ],
   "defaultLocale": "de",
   "loginTheme": "gremion",
+  "emailTheme": "gremion",
   "eventsEnabled": true,
   "eventsExpiration": 2505600,
   "adminEventsEnabled": true,

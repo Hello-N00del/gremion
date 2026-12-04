@@ -1247,6 +1247,15 @@ const SERVER_RENDERED_KEYS = {
   'access-denied': 'Access denied',
 }
 
+// Keys of the Keycloak parent themes (keycloak.v2 -> keycloak -> base, pinned Keycloak version in the file)
+// whose German text addresses people with Sie. Keycloak renders them itself on pages and in e-mails no .ftl
+// names, so the gremion theme overrides every one with du wording; t3 exempts the login ones from its
+// dead-key rule and t3c keeps both themes complete. The german-address guard in gremion-ui checks the
+// wording.
+const PARENT_FORMAL_KEYS = /** @type {{ keycloak: string, login: string[], email: string[] }} */ (
+  JSON.parse(read('docker/keycloak/parent-formal-keys.json'))
+)
+
 check('t3 the three message bundles agree and carry no dead key', () => {
   const theme = themeName()
   const loginDir = `${THEME_ROOT}/${theme}/login`
@@ -1265,8 +1274,9 @@ check('t3 the three message bundles agree and carry no dead key', () => {
   }
   const markup = themeFtls(theme).map((r) => read(r)).join('\n')
   const used = new Set([...markup.matchAll(/msg\(\s*"([^"]+)"/g)].map((m) => m[1]))
+  const parentOverrides = new Set(PARENT_FORMAL_KEYS.login)
   for (const k of base) {
-    if (!used.has(k) && !(k in SERVER_RENDERED_KEYS)) problems.push(`${k} is defined but referenced by no .ftl`)
+    if (!used.has(k) && !(k in SERVER_RENDERED_KEYS) && !parentOverrides.has(k)) problems.push(`${k} is defined but referenced by no .ftl`)
   }
   return problems.length ? `${problems.length} message-bundle problem(s): ${problems.join(' | ')}` : null
 })
@@ -1302,6 +1312,53 @@ check('t3b the sign-in, re-authentication and step-up notices are German in ever
   }
   for (const [k, vs] of values) if (vs.size > 1) problems.push(`${k} differs between the bundles`)
   return problems.length ? `${problems.length} untranslated Keycloak notice(s): ${problems.join(' | ')}` : null
+})
+
+// t3c - the overrides of the Keycloak parent themes are complete and consistent. The sign-in pages and the
+// e-mails Keycloak sends fall back to the parent German bundle (Sie) for every key the gremion theme does not
+// override. Every key in docker/keycloak/parent-formal-keys.json must be present and non-empty in all three
+// bundles of the login theme (three) and of the email theme (German only), identical across the login ones, and the realm template must
+// select the email theme (without emailTheme the realm keeps the stock one and none of this is shown).
+check('t3c the login and email themes override every formal Keycloak parent key', () => {
+  const theme = themeName()
+  const problems = []
+  if (PARENT_FORMAL_KEYS.login.length < 100 || PARENT_FORMAL_KEYS.email.length < 30) {
+    return 'parent-formal-keys.json lists too few keys - the check would vacuously pass'
+  }
+  const realm = JSON.parse(read('docker/keycloak/realm-export.base.json'))
+  if (realm.emailTheme !== theme) problems.push(`realm-export.base.json emailTheme is ${JSON.stringify(realm.emailTheme)}, expected "${theme}"`)
+  if (!has(`${THEME_ROOT}/${theme}/email/theme.properties`)) problems.push(`${THEME_ROOT}/${theme}/email/theme.properties is missing`)
+  // The e-mail theme ships messages_de.properties only, on purpose: a default or _en file of the theme wins
+  // over the parent's English one, which gave an English-locale e-mail an English subject over a German body
+  // (measured on Keycloak 26.6.1). Without them it uses the parent's English copy complete.
+  const kinds = /** @type {const} */ ([
+    ['login', PARENT_FORMAL_KEYS.login, ['messages.properties', 'messages_de.properties', 'messages_en.properties']],
+    ['email', PARENT_FORMAL_KEYS.email, ['messages_de.properties']],
+  ])
+  for (const [kind, keys, bundles] of kinds) {
+    const dir = `${THEME_ROOT}/${theme}/${kind}/messages`
+    /** @type {Map<string, Set<string>>} */
+    const values = new Map(keys.map((k) => [k, new Set()]))
+    for (const b of bundles) {
+      if (!has(`${dir}/${b}`)) {
+        problems.push(`${dir}/${b} is missing`)
+        continue
+      }
+      const entries = new Map(
+        read(`${dir}/${b}`).split('\n')
+          .map((l) => /^([A-Za-z][A-Za-z0-9_.-]*)=(.*)$/.exec(l.replace(/\r$/, '')))
+          .filter((m) => m !== null)
+          .map((m) => /** @type {[string, string]} */ ([m[1], m[2].trim()])),
+      )
+      for (const k of keys) {
+        const v = entries.get(k) ?? ''
+        if (v === '') problems.push(`${kind} ${k} missing or empty in ${b}`)
+        else values.get(k)?.add(v)
+      }
+    }
+    for (const [k, vs] of values) if (vs.size > 1) problems.push(`${kind} ${k} differs between the bundles`)
+  }
+  return problems.length ? `${problems.length} parent-override problem(s): ${problems.slice(0, 12).join(' | ')}` : null
 })
 
 // t4 - the theme's own fallback literal for realm.displayName.
