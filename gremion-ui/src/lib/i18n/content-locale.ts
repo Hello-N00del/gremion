@@ -1,71 +1,65 @@
-// R26-TRAIN4-FIX (WCAG 2.2 SC 3.1.1 Language of Page, operator ruling
-// 2026-09-27): `<html lang>` names the language the page is written in, not
-// only the person's choice.
+// `<html lang>` names the language the page is rendered in (WCAG 2.2 SC 3.1.1
+// Language of Page).
 //
-// Round 5: the rule fails safe. Most pages are still hard-coded German
-// (TASK-161 migrates them), shell routes (/beschluesse, /protokolle,
-// /systemstatus, ...) included, so a route is declared German unless its page
-// is listed in TRANSLATED_ROUTE_IDS as rendering from the catalogue. A new
-// route is German until someone translates it and adds it here;
-// content-locale.test.ts scans every +page.svelte and fails when the list and
-// the pages disagree in either direction.
+// fu22-english-complete (operator decision 2026-12-03, "English mode: complete
+// the translation and set html lang to the chosen language"): the declared
+// language follows the person's locale on EVERY route, the +error page included.
+// This reverses the R26-TRAIN4-FIX rule of 2026-09-27, which declared a route
+// German until its page was proven translated (a fail-safe list that held only
+// /auth/login), so an English person got <html lang="de"> on nearly every page.
+// The page tree now renders from the catalogue; the part that is still
+// hard-coded German is counted by the ratchet in content-locale.test.ts
+// (HARD_CODED_GERMAN_BASELINE: it may only shrink) and listed in the unit's
+// report. A page declared English while a German remnant remains is the known
+// residual, not a hidden state.
 //
-// This decides what the page is DECLARED in, not what the catalogue strings
-// render in. Since the locale-en unit every string that has a message renders
-// in the person's locale on every route (the handle runs Paraglide in it), so an
-// English person who switched the language reads the shell navigation and every
-// catalogue string in English, also on a page that is still declared German.
-// Where the two differ the shell marks its own parts with their language
-// (AppShell `pageLocale`, WCAG 3.1.2), and a page marks the regions it renders
-// from the catalogue with `lang={$lang}`. lang-marks.coverage.test.ts enforces that
-// over EVERY .svelte file (a markup `$t` with no lang-bearing element above it
-// fails, no hand-kept list of pages), and the render guards (settings, +error,
-// the module notices, files, news, dashboard) prove the marks on the output; the
-// hard-coded German inside a page stays German, unmarked, until TASK-161
-// migrates it.
+// The exception is a page whose CONTENT is a German-only document: the legal
+// texts (Impressum, Datenschutz, Barrierefreiheit), the setup wizard and the
+// compliance print views are written in German whatever the person's locale
+// (their texts are legal documents, maintained in German). GERMAN_ONLY_ROUTE_IDS
+// declares them German, as before: lang="de", the person's locale aside in
+// data-ui-locale, so the catalogue strings on such a page still render in the
+// person's locale and each one carries its own lang mark (WCAG 3.1.2,
+// lang-marks.coverage.test.ts proves that over the files those pages render).
 //
 // The decision is keyed by the SvelteKit route id (event.route.id on the
 // server, navigation.to.route.id on the client), not by pathname prefix: a
 // route id names exactly one page. A null route id (no route matched) renders
-// +error, whose disabled-module notice is still hard-coded German, so it is
-// German too. A document is declared in the person's locale only when
-// everything it renders is translated: the page tree and, for a route inside
-// the shell, the shell chrome.
+// +error, which follows the person's locale.
 //
-// The person's locale still has to survive a German page: the client strategy
-// (index.ts) reads it back from `<html lang>`, so a German page served to an
-// English person carries it aside in `data-ui-locale`, and syncDocumentLang()
-// (root +layout.svelte onNavigate/afterNavigate) restores it for the next page.
+// The person's locale still has to survive a German-only page: the client
+// strategy (index.ts) reads it back from `<html lang>`, so a German-only page
+// served to an English person carries it aside in `data-ui-locale`, and
+// syncDocumentLang() (root +layout.svelte onNavigate/afterNavigate) restores it
+// for the next page.
 import { asSupportedLocale, type Locale } from './locale'
 
 /**
- * Route ids whose pages are proven translated: their whole component tree
- * renders from the catalogue and carries no hard-coded text (content-locale.test.ts
- * checks this over every +page.svelte). Everything else is German. As of
- * 2026-09-27 the shell pages that use some catalogue strings (/, /members,
- * /members/committees/{new,[id]}, /settings/**) still carry hard-coded German
- * headings, titles and bodies, so they stay German until TASK-161 migrates
- * them and adds them here.
+ * Route ids whose pages are German-only documents, declared lang="de" for every
+ * person. content-locale.test.ts checks that every id names a real page.
  */
-export const TRANSLATED_ROUTE_IDS: ReadonlySet<string> = new Set(['/auth/login'])
+export const GERMAN_ONLY_ROUTE_IDS: ReadonlySet<string> = new Set([
+  '/legal/impressum',
+  '/legal/datenschutz',
+  '/legal/barrierefreiheit',
+  '/settings/compliance/print',
+  '/settings/compliance/verzeichnis-print'
+])
 
 /** Carries the person's locale on `<html>` while the page itself is declared in another language. */
 export const UI_LOCALE_ATTRIBUTE = 'data-ui-locale'
 
 /**
- * True when the page at `routeId` renders in the person's locale. A null route
- * id (no route matched) renders +error, which is catalogue text except the
- * disabled-module notice and the server's own messages, so that document stays
- * declared German and +error marks its catalogue text with its own lang
- * (content-locale.test.ts proves the list, error-lang-marks.ssr.test.ts the marks).
+ * True when the page at `routeId` is a German-only document (declared lang="de"
+ * for everyone). A null route id (no route matched, so +error) is not.
  */
-export function isTranslatedRoute(routeId: string | null | undefined): boolean {
-  return routeId != null && TRANSLATED_ROUTE_IDS.has(routeId)
+export function isGermanOnlyRoute(routeId: string | null | undefined): boolean {
+  return routeId != null && GERMAN_ONLY_ROUTE_IDS.has(routeId)
 }
 
-/** The language the page at `routeId` is written in, for a person whose locale is `uiLocale`. */
+/** The language the page at `routeId` is declared in, for a person whose locale is `uiLocale`. */
 export function contentLocaleFor(routeId: string | null | undefined, uiLocale: Locale): Locale {
-  return isTranslatedRoute(routeId) ? uiLocale : 'de'
+  return isGermanOnlyRoute(routeId) ? 'de' : uiLocale
 }
 
 /** The `<html>` attributes the server renders: the content language, plus the person's locale where it differs. */

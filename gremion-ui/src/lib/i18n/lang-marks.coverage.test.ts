@@ -2,18 +2,20 @@
 //
 // locale-en unit, WCAG 3.1.2 (Language of Parts): mechanical coverage guard.
 //
-// A page declared German (<html lang="de">, content-locale.ts) still renders every catalogue string in
-// the person's locale. Each such string has to sit under an element that names its language, otherwise
-// an English reading is announced with German pronunciation. The render guards (settings, +error,
-// ModuleOffWarning, ...) each render a hand-listed component, so a page nobody listed was never checked.
-// This one is not listed: it scans EVERY .svelte file under src/ (the module overlay copies included) and
-// fails for any markup call to the catalogue (`$t(...)`) that has no lang-bearing element above it in its
-// own file, unless the file is named below with the reason its marks come from somewhere else.
+// fu22-english-complete: <html lang> is the person's locale on every page now (content-locale.ts), so a
+// catalogue string needs no lang mark of its own there. The exception is a page declared German on purpose
+// (GERMAN_ONLY_ROUTE_IDS: the legal texts and the compliance print views). Those pages still render every
+// catalogue string in the person's locale, so each such string has to sit under an element that names its
+// language, otherwise an English reading is announced with German pronunciation.
+//
+// The guard scans the files those pages render (the page, its layouts and every .svelte component they
+// import, recursively) and fails for any markup call to the catalogue (`$t(...)`) that has no lang-bearing
+// element above it in its own file. Every other file is declared in the person's locale and is not held to it.
 import { describe, expect, it } from 'vitest'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
 import { parse } from 'svelte/compiler'
-import { isTranslatedRoute } from './content-locale'
+import { GERMAN_ONLY_ROUTE_IDS } from './content-locale'
 
 const SRC = join(__dirname, '..', '..')
 
@@ -110,13 +112,33 @@ export function scriptOnlyWithoutMarks(source: string): boolean {
   return inScript > 0 && !hasMark
 }
 
-/**
- * Pages declared in the person's locale (content-locale.ts TRANSLATED_ROUTE_IDS): there the page's own
- * language IS the person's, so catalogue text needs no mark of its own. Each entry names its route; the
- * guard checks the route is still on that list, and that the file really has unmarked references (so a
- * page that later gets marks, or leaves the list, fails here until this table follows).
- */
-const DECLARED_IN_PERSONS_LOCALE: Readonly<Record<string, string>> = { 'routes/auth/login/+page.svelte': '/auth/login' }
+/** The .svelte files a component imports ($lib/... or relative). */
+function svelteImports(file: string): string[] {
+  const source = readFileSync(file, 'utf8')
+  return [...source.matchAll(/from\s+['"]([^'"]+\.svelte)['"]/g)]
+    .map((m) => m[1]!)
+    .map((spec) => (spec.startsWith('$lib/') ? join(SRC, 'lib', spec.slice(5)) : spec.startsWith('.') ? join(dirname(file), spec) : null))
+    .filter((p): p is string => p !== null && existsSync(p))
+}
+
+/** The page file of a route id, plus its layouts: the part of the app that renders on that page. */
+function renderedBy(routeId: string): Set<string> {
+  const routes = join(SRC, 'routes')
+  const page = join(routes, ...routeId.split('/').filter(Boolean), '+page.svelte')
+  const roots = [page, join(routes, '+layout.svelte')]
+  for (let dir = dirname(page); dir !== routes && dir.startsWith(routes); dir = dirname(dir)) roots.push(join(dir, '+layout.svelte'))
+  const seen = new Set<string>()
+  const visit = (file: string) => {
+    if (seen.has(file) || !existsSync(file)) return
+    seen.add(file)
+    for (const f of svelteImports(file)) visit(f)
+  }
+  for (const r of roots) visit(r)
+  return seen
+}
+
+/** Files rendered on a German-only page: the ones whose catalogue text must carry its own lang mark. */
+const MUST_MARK = new Set([...GERMAN_ONLY_ROUTE_IDS].flatMap((id) => [...renderedBy(id)]))
 
 const lineOf = (source: string, offset: number) => source.slice(0, offset).split('\n').length
 
@@ -159,20 +181,18 @@ describe('every markup catalogue call sits under a lang element (guard over all 
       const source = readFileSync(file, 'utf8')
       if (!source.includes('$t')) continue
       const name = rel(file)
-      if (name in DECLARED_IN_PERSONS_LOCALE) continue
+      if (!MUST_MARK.has(file)) continue
       for (const offset of unmarkedMarkupCalls(source).unmarked) failures.push(`${name}:${lineOf(source, offset)}`)
       if (scriptOnlyWithoutMarks(source)) failures.push(`${name}: reads the catalogue in its script and marks nothing in its markup`)
     }
-    expect(failures, 'mark the element with lang={$lang} (WCAG 3.1.2), or declare the page in the persons locale').toEqual([])
+    expect(failures, 'mark the element with lang={$lang} (WCAG 3.1.2): a German-only page renders it').toEqual([])
   })
 
-  it('a page exempted as declared in the persons locale still is, and still needs the exemption', () => {
-    for (const [name, routeId] of Object.entries(DECLARED_IN_PERSONS_LOCALE)) {
-      expect(isTranslatedRoute(routeId), `${routeId} is in TRANSLATED_ROUTE_IDS`).toBe(true)
-      const file = files.find((f) => rel(f) === name)
-      expect(file, `${name} exists`).toBeDefined()
-      expect(unmarkedMarkupCalls(readFileSync(file!, 'utf8')).unmarked.length, `${name} has unmarked references`).toBeGreaterThan(0)
-    }
+  it('the German-only pages render through the shared legal components (the set is not empty and reaches them)', () => {
+    const names = [...MUST_MARK].map(rel)
+    expect(names).toContain('routes/legal/impressum/+page.svelte')
+    expect(names).toContain('lib/components/legal/LegalDoc.svelte')
+    expect(names).toContain('routes/+layout.svelte')
   })
 
   it('a self-marking component really marks every catalogue reference in its own file', () => {

@@ -2,12 +2,12 @@
 // browser never rewrites it.
 //   (a) no cookie + Accept-Language en-US -> the RAW response has lang="en"
 //       on a page that renders from the catalogue (the login interstitial),
-//       and lang="de" on a German-only page (R26-TRAIN4-FIX r3, WCAG 3.1.1);
+//       and lang="de" on a German-only document (WCAG 3.1.1);
 //   (b) signed in, switch to English through the settings form (POST + 303),
 //       reload, open a second route: every server response reflects the stored
-//       choice (lang="en" on a proven-translated document, data-ui-locale="en"
-//       beside lang="de" on a page still written in German, R26-TRAIN4-FIX r5),
-//       and a MutationObserver on <html lang> records zero changes on each.
+//       choice (lang="en" on every page, fu22-english-complete; a German-only
+//       document keeps lang="de" with data-ui-locale="en"), and a
+//       MutationObserver on <html lang> records zero changes on each.
 //
 // Needs a running app (PLAYWRIGHT_BASE_URL) booted against a migrated DB, as
 // the @smoke job does (SMOKE_TENANT_HOST selects the tenant), plus the app's
@@ -75,8 +75,8 @@ test.describe('server-decided locale (TASK-062)', () => {
   test.describe('(a) Accept-Language en-US, no cookie', () => {
     test.use({ locale: 'en-US' })
 
-    // R26-TRAIN4-FIX r3 (WCAG 3.1.1): the legal pages are written in German
-    // only (src/lib/i18n/content-locale.ts), so an en-US visitor gets them
+    // WCAG 3.1.1: the legal pages are written in German only
+    // (src/lib/i18n/content-locale.ts), so an en-US visitor gets them
     // declared German, with the person's locale aside in data-ui-locale. A
     // public page (no session, no sign-in bounce); the browser context's
     // locale makes Chromium send Accept-Language: en-US.
@@ -120,11 +120,10 @@ test.describe('server-decided locale (TASK-062)', () => {
       expect(post.status()).toBe(303)
       expect(post.headers()['location']).toBe('/settings/darstellung')
       await page.waitForURL('**/settings/darstellung')
-      // R26-TRAIN4-FIX r5 (WCAG 3.1.1, fail safe): the settings page still
-      // carries hard-coded German (content-locale.ts), so it stays declared
-      // German; the stored choice travels in data-ui-locale.
-      await expect(page.locator('html')).toHaveAttribute('lang', 'de')
-      await expect(page.locator('html')).toHaveAttribute('data-ui-locale', 'en')
+      // fu22-english-complete: the page is declared in the stored choice, so
+      // lang is en and there is nothing to carry aside in data-ui-locale.
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      await expect(page.locator('html')).not.toHaveAttribute('data-ui-locale', /.*/)
       await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true')
       const cookie = (await page.context().cookies()).find((c) => c.name === 'gremion.locale')
       expect(cookie).toMatchObject({ value: 'en', path: '/', httpOnly: true, sameSite: 'Lax' })
@@ -132,28 +131,25 @@ test.describe('server-decided locale (TASK-062)', () => {
       expect(await langMutations(page)).toEqual([])
 
       const reloaded = await page.reload()
-      expect(await reloaded!.text()).toContain('<html lang="de" data-ui-locale="en">')
+      expect(await reloaded!.text()).toContain('<html lang="en">')
       await page.waitForLoadState('networkidle')
       expect(await langMutations(page)).toEqual([])
 
-      // Second route, a German shell page: the declaration stays German (the
-      // page body is hard-coded German) and the choice is kept aside, but the
-      // shell chrome and its navigation render in the stored choice, English,
-      // marked lang="en" where it differs from the page (locale-en unit).
+      // Second route, a shell page: declared English as well, and the shell
+      // chrome and its navigation render in the stored choice.
       const second = await page.goto('/')
       expect(second!.status()).toBe(200)
       const html = await second!.text()
-      expect(html).toContain('<html lang="de" data-ui-locale="en">')
+      expect(html).toContain('<html lang="en">')
       // $t-rendered shell strings arrive translated on the server, never as raw keys.
       expect(html).toContain('aria-label="Main navigation"')
-      expect(html).toMatch(/<div class="nav-col[^"]*" lang="en"/)
       expect(html).toContain('>Overview<')
       expect(html).not.toMatch(/(>|=")(nav|a11y|topbar)\.[a-z][a-zA-Z.]*(<|")/)
       await page.waitForLoadState('networkidle')
       expect(await langMutations(page)).toEqual([])
-      await expect(page.locator('html')).toHaveAttribute('lang', 'de')
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 
-      // The proven-translated page renders the stored choice in English on the
+      // The sign-in page renders the stored choice in English on the
       // server: the cookie outranks this context's de-DE Accept-Language.
       const login = await page.request.get('/auth/login')
       const loginHtml = await login.text()
