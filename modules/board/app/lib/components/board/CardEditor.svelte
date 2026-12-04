@@ -218,7 +218,7 @@
           <select bind:value={assignee}>
             <option value="">{$t('protocols.nobody')}</option>
             {#if leftCommittee}
-              <option value={KEEP}>{$t('board.noLongerCommittee', { assignee_name: card.assignee_name })}</option>
+              <option value={KEEP}>{$t('board.noLongerCommittee', { assignee_name: card.assignee_name ?? '' })}</option>
             {/if}
             {#each members as m (m.id)}
               <option value={m.id}>{m.name}</option>

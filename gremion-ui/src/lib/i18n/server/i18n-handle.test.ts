@@ -19,7 +19,7 @@ import { sequence } from '@sveltejs/kit/hooks'
 import { with_request_store } from '@sveltejs/kit/internal/server'
 import { m } from '../paraglide/messages.js'
 
-const messages: Record<string, () => string> = m
+const messages = m as unknown as Record<string, () => string>
 import { createI18nHandle, LANG_PLACEHOLDER, LOCALE_COOKIE, resolveRequestLocale } from './i18n-handle'
 import { configureLocalePreference, resetLocalePreferenceForTest } from './locale-preference-port'
 import { configurePersonIdMapperForTest, resetPersonIdMapperForTest } from './person-id'
