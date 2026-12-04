@@ -144,7 +144,7 @@
       <input
         class="link-input"
         type="url"
-        placeholder="https://…"
+        placeholder={$t('news.https')}
         aria-label={$t('news.composer.linkPrompt')}
         bind:value={linkUrl}
         onkeydown={(e) => {

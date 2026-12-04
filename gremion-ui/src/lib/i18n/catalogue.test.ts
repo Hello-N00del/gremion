@@ -154,7 +154,10 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'PiP',
     'CALL · LIVE',
     'live',
-    '✓ OK'
+    '✓ OK',
+    'Collabora Editor',
+    'Name (optional)',
+    '← Newsletter'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])

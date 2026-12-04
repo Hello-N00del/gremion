@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { signIn } from '@auth/sveltekit/client'
   import { onMount } from 'svelte'
   import PageTitle from '$lib/components/PageTitle.svelte'
@@ -20,31 +21,29 @@
   })
 </script>
 
-<PageTitle title="Zusätzliche Bestätigung" />
+<PageTitle title={$t('auth.additionalConfirmation')} />
 
 {#if data.secondFactorMissing}
   <main class="flex min-h-screen items-center justify-center bg-paper p-4">
     <div class="w-full max-w-sm rounded-lg border border-border bg-surface p-6 text-center shadow-xs">
-      <h1 class="text-base font-semibold text-ink">Zweiter Faktor erforderlich</h1>
+      <h1 class="text-base font-semibold text-ink">{$t('auth.secondFactorRequired')}</h1>
       <p class="mt-2 text-sm text-ink-muted">
-        Für diese Bestätigung brauchst du einen zweiten Faktor (Authenticator-App). Bei deinem Konto ist noch keiner
-        eingerichtet, deshalb wurde die Bestätigung abgelehnt.
+        {$t('auth.confirmationNeedsSecondFactor')}
       </p>
       <p class="mt-2 text-sm text-ink-muted">
-        Richte ihn zuerst unter Einstellungen, Profil mit „Zwei-Faktor-Code neu einrichten“ ein und versuche
-        es danach erneut.
+        {$t('auth.setItUpFirst')}
       </p>
       <a href="/settings/profil" class="mt-5 inline-flex items-center justify-center text-sm font-medium text-ink hover:underline">
-        Zu den Profil-Einstellungen
+        {$t('auth.goProfileSettings')}
       </a>
-      <a href={data.returnTo} class="mt-3 block text-sm text-ink-muted hover:underline">Zurück</a>
+      <a href={data.returnTo} class="mt-3 block text-sm text-ink-muted hover:underline">{$t('elections.back')}</a>
     </div>
   </main>
 {:else}
   <main class="flex min-h-screen items-center justify-center bg-paper p-4">
     <div class="flex flex-col items-center gap-3" role="status" aria-live="polite">
       <span class="spinner" aria-hidden="true"></span>
-      <span class="text-sm text-ink-muted">Zusätzliche Bestätigung (2FA) …</span>
+      <span class="text-sm text-ink-muted">{$t('auth.additionalConfirmation2fa')}</span>
     </div>
   </main>
 {/if}

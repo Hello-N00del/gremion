@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { PLUGGABLE_MODULES } from '$lib/instance-status'
 
@@ -18,21 +19,21 @@
     elections: 'Wahlen',
     votes: 'Abstimmungen',
     newsletter: 'Newsletter',
-    handover: 'Übergabe',
+    handover: $t('common.handover'),
     board: 'Aushang',
     content: 'Inhalte',
     vault: 'Tresor',
     vaultwarden: 'Passwortverwaltung',
   }
   const mod = $derived(PLUGGABLE_MODULES.find((m) => m.id === moduleId))
-  const label = $derived(LABELS[moduleId] ?? mod?.label ?? 'Dieses Modul')
+  const label = $derived(LABELS[moduleId] ?? mod?.label ?? $t('common.module'))
   const note = $derived(mod?.note ?? '')
 </script>
 
 <div class="mo-page" data-testid="module-off">
   <div class="mo-card">
     <div class="mo-status" aria-hidden="true">403</div>
-    <h1 class="display mo-heading">Modul nicht aktiv</h1>
+    <h1 class="display mo-heading">{$t('common.moduleNotActive')}</h1>
     <p class="mo-detail" lang="de">
       Das Modul <strong>{label}</strong> ist für diese Instanz abgeschaltet.
       Es erscheint nicht in der Navigation und belegt keine Rollen oder Realm-Gruppen.
@@ -46,7 +47,7 @@
       </div>
     {/if}
     <div class="mo-actions">
-      <a href="/" class="btn btn-primary"><Icon name="home" size={14} /> Zurück zur Übersicht</a>
+      <a href="/" class="btn btn-primary"><Icon name="home" size={14} /> {$t('auth.login.forbidden.back')}</a>
       {#if isItAdmin}
         <a href="/systemstatus" class="btn" lang="de"><Icon name="activity" size={14} /> Module verwalten</a>
       {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { page } from '$app/state'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import ModuleOffNotice from '$lib/components/ModuleOffNotice.svelte'
@@ -8,5 +9,5 @@
   const roles = $derived((page.data.session as { user?: { roles?: string[] } } | null)?.user?.roles ?? [])
 </script>
 
-<PageTitle title="Modul nicht aktiv" />
+<PageTitle title={$t('common.moduleNotActive')} />
 <ModuleOffNotice moduleId={page.params.id ?? ''} isItAdmin={roles.includes('it-admin')} />

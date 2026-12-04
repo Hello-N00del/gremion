@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   let { data }: { data: PageData } = $props()
 </script>
 
-<PageTitle title="Newsletter-Vorschau" />
+<PageTitle title={$t('content.newsletterPreview')} />
 
 <div class="p-6 max-w-3xl mx-auto">
   <!-- eslint-disable-next-line svelte/no-at-html-tags -->

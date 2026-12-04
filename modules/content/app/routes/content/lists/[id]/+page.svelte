@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // Content Engine — manage one mailing list's members (PLAIN). Manual add
   // (email + optional name) and remove. CSV import is L2-stretch; out of scope.
   import { invalidateAll } from '$app/navigation'
@@ -26,7 +27,7 @@
       name = ''
       await invalidateAll()
     } else {
-      error = 'Mitglied konnte nicht hinzugefügt werden (gültige E-Mail nötig).'
+      error = $t('content.memberCouldNotBe2')
     }
   }
 
@@ -36,14 +37,14 @@
       method: 'DELETE',
     })
     if (res.ok) await invalidateAll()
-    else error = 'Mitglied konnte nicht entfernt werden.'
+    else error = $t('content.memberCouldNotBe')
   }
 </script>
 
 <PageTitle title={data.list.name} />
 
 <div class="topbar">
-  <a class="back" href="/content/lists">← Verteilerlisten</a>
+  <a class="back" href="/content/lists">{$t('content.distributionLists2')}</a>
 </div>
 
 <h1 class="h1">{data.list.name}</h1>
@@ -53,15 +54,15 @@
 {/if}
 
 <form class="add" onsubmit={addMember}>
-  <input type="email" bind:value={email} placeholder="E-Mail" />
-  <input type="text" bind:value={name} placeholder="Name (optional)" />
-  <button type="submit">Hinzufügen</button>
+  <input type="email" bind:value={email} placeholder={$t('settings.tab.email')} />
+  <input type="text" bind:value={name} placeholder={$t('content.nameOptional')} />
+  <button type="submit">{$t('elections.add')}</button>
 </form>
 
 <h2 class="h2">{countLabel(data.members.length, 'Mitglied', 'Mitglieder')}</h2>
 
 {#if data.members.length === 0}
-  <p class="muted">Noch keine Mitglieder.</p>
+  <p class="muted">{$t('members.empty.members')}</p>
 {:else}
   <div class="rows">
     {#each data.members as m (m.id)}
@@ -71,7 +72,7 @@
           {#if m.name}<span class="mname">{m.name}</span>{/if}
           <span class="src">({sourceLabel(m.source)})</span>
         </div>
-        <button class="del" onclick={() => removeMember(m.id)}>Entfernen</button>
+        <button class="del" onclick={() => removeMember(m.id)}>{$t('members.action.remove')}</button>
       </div>
     {/each}
   </div>

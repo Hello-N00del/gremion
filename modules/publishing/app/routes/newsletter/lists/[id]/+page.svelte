@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { invalidateAll } from '$app/navigation'
   import type { PageData } from './$types'
@@ -24,11 +25,11 @@
     })
     const json = await res.json()
     if (json.success) {
-      importResult = `${json.data.imported} importiert, ${json.data.skipped} übersprungen.`
+      importResult = $t('content.importedSkipped', { imported: json.data.imported, skipped: json.data.skipped })
       csvFile = null
       await invalidateAll()
     } else {
-      error = json.error ?? 'Fehler beim Import.'
+      error = json.error ?? $t('content.errorDuringImport')
     }
   }
 
@@ -42,7 +43,7 @@
     })
     const json = await res.json()
     if (json.success) { manualEmail = ''; manualName = ''; await invalidateAll() }
-    else error = json.error ?? 'Fehler beim Hinzufügen.'
+    else error = json.error ?? $t('content.errorWhileAdding')
   }
 
   async function removeMember(memberId: number) {
@@ -55,7 +56,7 @@
 
 <div class="p-6 max-w-3xl mx-auto">
   <div class="flex items-center gap-3 mb-1">
-    <a href="/newsletter/lists" class="text-sm text-ink-muted hover:underline">← Verteilerlisten</a>
+    <a href="/newsletter/lists" class="text-sm text-ink-muted hover:underline">{$t('content.distributionLists2')}</a>
   </div>
   <h1 class="text-2xl font-semibold mb-6">{data.list.name}</h1>
 
@@ -69,24 +70,24 @@
   <div class="space-y-6">
     <!-- CSV Import -->
     <div class="rounded-md border p-4">
-      <h2 class="font-medium mb-3">CSV importieren</h2>
-      <p class="text-xs text-ink-muted mb-3">Format: erste Zeile als Header mit Spalten <code>email</code> und optional <code>name</code>.</p>
+      <h2 class="font-medium mb-3">{$t('content.importCsv')}</h2>
+      <p class="text-xs text-ink-muted mb-3">{$t('content.formatFirstLineAs')} <code>{$t('content.email')}</code> {$t('content.optionally')} <code>{$t('content.name')}</code>.</p>
       <input type="file" accept=".csv,text/csv"
         onchange={(e) => { csvFile = (e.target as HTMLInputElement).files?.[0] ?? null }}
         class="text-sm mb-2" />
       <button onclick={importCsv} disabled={!csvFile} class="rounded-md bg-accent text-paper px-4 py-2 text-sm font-medium hover:bg-accent/90 disabled:opacity-50">
-        Importieren
+        {$t('content.import')}
       </button>
     </div>
 
     <!-- Manual add -->
     <div class="rounded-md border p-4">
-      <h2 class="font-medium mb-3">Manuell hinzufügen</h2>
+      <h2 class="font-medium mb-3">{$t('content.addManually')}</h2>
       <form class="flex gap-2" onsubmit={addManual}>
-        <input type="email" bind:value={manualEmail} placeholder="E-Mail" class="flex-1 rounded-md border px-3 py-2 text-sm" />
-        <input type="text" bind:value={manualName} placeholder="Name (optional)" class="flex-1 rounded-md border px-3 py-2 text-sm" />
+        <input type="email" bind:value={manualEmail} placeholder={$t('settings.tab.email')} class="flex-1 rounded-md border px-3 py-2 text-sm" />
+        <input type="text" bind:value={manualName} placeholder={$t('content.nameOptional')} class="flex-1 rounded-md border px-3 py-2 text-sm" />
         <button type="submit" class="rounded-md bg-accent text-paper px-4 py-2 text-sm font-medium hover:bg-accent/90">
-          Hinzufügen
+          {$t('elections.add')}
         </button>
       </form>
     </div>
@@ -95,7 +96,7 @@
     <div>
       <h2 class="font-medium mb-3">{data.members.length} {data.members.length === 1 ? 'Mitglied' : 'Mitglieder'}</h2>
       {#if data.members.length === 0}
-        <p class="text-sm text-ink-muted">Noch keine Mitglieder.</p>
+        <p class="text-sm text-ink-muted">{$t('members.empty.members')}</p>
       {:else}
         <div class="rounded-md border divide-y">
           {#each data.members as member}
@@ -105,7 +106,7 @@
                 {#if member.name}<span class="text-ink-muted ml-2">{member.name}</span>{/if}
                 <span class="ml-2 text-xs text-ink-muted">({sourceLabel(member.source)})</span>
               </div>
-              <button onclick={() => removeMember(member.id)} class="text-rust hover:underline text-xs">Entfernen</button>
+              <button onclick={() => removeMember(member.id)} class="text-rust hover:underline text-xs">{$t('members.action.remove')}</button>
             </div>
           {/each}
         </div>

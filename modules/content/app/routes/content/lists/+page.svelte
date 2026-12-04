@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // Content Engine — mailing lists (PLAIN, the designer polishes later).
   // List + create content mailing lists; click through to manage members.
   import { invalidateAll } from '$app/navigation'
@@ -23,45 +24,45 @@
       newListName = ''
       await invalidateAll()
     } else {
-      error = 'Liste konnte nicht erstellt werden.'
+      error = $t('content.listCouldNotBe2')
     }
   }
 
   async function deleteList(id: string) {
-    if (!confirm('Verteilerliste wirklich löschen?')) return
+    if (!confirm($t('content.reallyDeleteDistributionList'))) return
     error = ''
     const res = await fetch(`/api/content/lists/${id}`, { method: 'DELETE' })
     if (res.ok) await invalidateAll()
-    else error = 'Liste konnte nicht gelöscht werden.'
+    else error = $t('content.listCouldNotBe')
   }
 </script>
 
-<PageTitle title="Verteilerlisten" />
+<PageTitle title={$t('content.distributionLists')} />
 
 <div class="topbar">
-  <a class="back" href="/content">← Inhalte</a>
+  <a class="back" href="/content">{$t('content.content')}</a>
 </div>
 
-<h1 class="h1">Verteilerlisten</h1>
-<p class="muted">E-Mail-Empfängerlisten für die Inhalte-Veröffentlichung.</p>
+<h1 class="h1">{$t('content.distributionLists')}</h1>
+<p class="muted">{$t('content.emailRecipientListsPublishing')}</p>
 
 {#if error}
   <p class="err">{error}</p>
 {/if}
 
 <form class="create" onsubmit={createList}>
-  <input type="text" bind:value={newListName} placeholder="Name der neuen Liste" />
-  <button type="submit">Erstellen</button>
+  <input type="text" bind:value={newListName} placeholder={$t('content.nameNewList')} />
+  <button type="submit">{$t('members.new.submit')}</button>
 </form>
 
 {#if data.lists.length === 0}
-  <p class="muted">Noch keine Verteilerlisten.</p>
+  <p class="muted">{$t('content.noDistributionListsYet')}</p>
 {:else}
   <div class="rows">
     {#each data.lists as list (list.id)}
       <div class="row">
         <a class="name" href="/content/lists/{list.id}">{list.name}</a>
-        <button class="del" onclick={() => deleteList(list.id)}>Löschen</button>
+        <button class="del" onclick={() => deleteList(list.id)}>{$t('members.action.delete')}</button>
       </div>
     {/each}
   </div>

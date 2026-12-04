@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { page } from '$app/stores'
 
@@ -12,10 +13,10 @@
   $: token = $page.url.searchParams.get('token') ?? ''
 
   function messageFor(status: number): string {
-    if (status === 410) return 'Dieser Abmeldelink ist abgelaufen.'
-    if (status === 429) return 'Zu viele Versuche. Bitte versuche es später erneut.'
-    if (status === 503) return 'Die Abmeldung ist gerade nicht verfügbar. Bitte versuche es später erneut.'
-    return 'Ungültiger oder bereits verwendeter Link.'
+    if (status === 410) return $t('content.unsubscribeLinkHasExpired')
+    if (status === 429) return $t('content.tooManyAttemptsPlease')
+    if (status === 503) return $t('content.unsubscribingNotAvailableRight')
+    return $t('content.invalidAlreadyUsedLink')
   }
 
   async function confirm() {
@@ -34,33 +35,33 @@
         phase = 'error'
       }
     } catch {
-      errorMessage = 'Netzwerkfehler. Bitte versuche es erneut.'
+      errorMessage = $t('content.networkErrorPleaseTry2')
       phase = 'error'
     }
   }
 </script>
 
-<PageTitle title="Newsletter abmelden" />
+<PageTitle title={$t('content.unsubscribeFromNewsletter')} />
 
 <div class="flex min-h-screen items-center justify-center p-8">
   <div class="max-w-md w-full rounded-lg border p-8 text-center">
     {#if !token}
-      <h1 class="text-2xl font-semibold mb-4">Fehler</h1>
-      <p class="text-ink-muted">Kein gültiger Token angegeben.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('messages.error')}</h1>
+      <p class="text-ink-muted">{$t('content.noValidTokenGiven')}</p>
     {:else if phase === 'success'}
-      <h1 class="text-2xl font-semibold mb-4">Erfolgreich abgemeldet</h1>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.successfullyUnsubscribed')}</h1>
       <p class="text-ink-muted">
-        Du erhältst keine weiteren Newsletter mehr von uns.
+        {$t('content.willNotReceiveAny2')}
       </p>
     {:else if phase === 'error'}
-      <h1 class="text-2xl font-semibold mb-4">Fehler</h1>
+      <h1 class="text-2xl font-semibold mb-4">{$t('messages.error')}</h1>
       <p class="text-ink-muted">{errorMessage}</p>
     {:else}
-      <h1 class="text-2xl font-semibold mb-4">Vom Newsletter abmelden?</h1>
-      <p class="text-ink-muted mb-6">Du erhältst danach keine weiteren Newsletter mehr von uns.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.unsubscribeFromNewsletter2')}</h1>
+      <p class="text-ink-muted mb-6">{$t('content.afterWillNotReceive')}</p>
       <form on:submit|preventDefault={confirm}>
         <button type="submit" class="rounded-md border px-4 py-2 font-medium" disabled={phase === 'busy'}>
-          Abmeldung bestätigen
+          {$t('content.confirmUnsubscribing')}
         </button>
       </form>
     {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { cn } from '$lib/utils'
   import { modal } from '$lib/actions/modal'
   import { setDialogContext } from './context'
@@ -48,7 +49,7 @@
 {#if open}
   <button
     type="button"
-    aria-label="Dialog schließen"
+    aria-label={$t('board.closeDialog')}
     class="fixed inset-0 z-40 bg-scrim backdrop-blur-xs border-0 cursor-default w-full"
     onclick={onClose}
     tabindex="-1"

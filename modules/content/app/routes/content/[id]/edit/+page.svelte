@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // Content Engine editor — PLAIN, functional placeholder (the designer polishes
   // later). Title + RichTextComposer (debounced autosave via the PATCH route),
   // three channel toggle switches (setChannelEnabled via PATCH), and a live
@@ -30,7 +31,7 @@
     { id: 'email', label: 'E-Mail' },
     // The portal channel files the post internally (the in-app news list). No
     // public website page renders it yet, so the toggle says so.
-    { id: 'portal', label: 'Portal (intern abgelegt, noch nicht auf einer Website)' },
+    { id: 'portal', label: $t('content.portalStoredInternallyNot') },
     { id: 'instagram', label: 'Instagram' },
   ]
 
@@ -67,7 +68,7 @@
   // a save queued behind one in flight carries the newest text and lands last.
   let textSaves: Promise<unknown> = Promise.resolve()
   function saveText(): Promise<boolean> {
-    const run = textSaves.then(() => patch({ title: title.trim() || 'Ohne Titel', body_html: body }))
+    const run = textSaves.then(() => patch({ title: title.trim() || $t('content.untitled2'), body_html: body }))
     textSaves = run.catch(() => undefined)
     return run
   }
@@ -181,18 +182,18 @@
   // failed the Set is empty, and saving it would wipe the saved audience.
   async function persistAudience(): Promise<boolean> {
     if (!recipientsLoaded) {
-      publishError.email = 'Empfänger sind nicht geladen. Bitte Seite neu laden.'
+      publishError.email = $t('content.recipientsNotLoadedPlease')
       return false
     }
     if (selectedRecipients.size === 0) {
-      publishError.email = 'Bitte mindestens einen Empfänger auswählen.'
+      publishError.email = $t('content.pleaseSelectAtLeast')
       return false
     }
     if (!(await saveRecipients())) return false
     // The saved audience is not the one that was ticked: the author looks at it
     // before anything is sent.
     if (recipientsRemovedNote) {
-      publishError.email = 'Die Empfänger haben sich geändert. Bitte prüfen und den Vorgang wiederholen.'
+      publishError.email = $t('content.recipientsHaveChangedPlease')
       return false
     }
     return true
@@ -205,7 +206,7 @@
     publishResult[ch] = null
     try {
       if (!(await flushPostText())) {
-        publishError[ch] = 'Der Text konnte nicht gespeichert werden. Es wurde nichts veröffentlicht.'
+        publishError[ch] = $t('content.textCouldNotBe2')
         return
       }
       if (ch === 'email' && !(await persistAudience())) return
@@ -217,20 +218,20 @@
       } else if (res.status === 422 && result && 'status' in result) {
         // SMTP unconfigured (email): surface the failed result with its detail.
         publishResult[ch] = result as PublishResult
-        publishError[ch] = (result as PublishResult).detail ?? 'Versand fehlgeschlagen.'
+        publishError[ch] = (result as PublishResult).detail ?? $t('content.sendingFailed')
       } else if (res.status === 500) {
         // The server's generic 500 text is English; do not show it. Other 5xx
         // (e.g. 502) carry a German message of their own and fall through.
         publishError[ch] =
           ch === 'email'
-            ? 'Veröffentlichung fehlgeschlagen. Bitte Empfänger prüfen und erneut versuchen.'
-            : 'Veröffentlichung fehlgeschlagen. Bitte erneut versuchen.'
+            ? $t('content.publishingFailedPleaseCheck')
+            : $t('content.publishingFailedPleaseTry')
       } else {
         publishError[ch] =
-          (result && 'message' in result && result.message) || `Veröffentlichung fehlgeschlagen (HTTP ${res.status}).`
+          (result && 'message' in result && result.message) || $t('content.publishingFailedHttp', { status: res.status })
       }
     } catch {
-      publishError[ch] = 'Netzwerkfehler bei der Veröffentlichung.'
+      publishError[ch] = $t('content.networkErrorWhilePublishing')
     } finally {
       publishing[ch] = false
     }
@@ -263,7 +264,7 @@
     // The field shows German order; what is stored and sent is the ISO instant.
     const local = parseDateTimeDe(v)
     if (!local) {
-      publishError[ch] = 'Bitte Datum und Uhrzeit so eingeben: TT.MM.JJJJ HH:MM'
+      publishError[ch] = $t('content.pleaseEnterDateTime')
       return
     }
     const iso = new Date(local).toISOString()
@@ -271,13 +272,13 @@
     // The scheduler sends whatever the post holds at tick time: save the text on
     // screen first, and arm nothing when that fails.
     if (!(await flushPostText())) {
-      publishError[ch] = 'Der Text konnte nicht gespeichert werden. Es wurde nichts geplant.'
+      publishError[ch] = $t('content.textCouldNotBe')
       return
     }
     if (ch === 'email' && !(await persistAudience())) return
     const ok = await patch({ channel: ch, scheduled_at: iso })
     if (ok) channelState[ch] = { status: 'scheduled', scheduled_at: iso }
-    else publishError[ch] = 'Planung fehlgeschlagen.'
+    else publishError[ch] = $t('content.schedulingFailed')
   }
 
   async function clearSchedule(ch: ChannelId) {
@@ -286,7 +287,7 @@
     if (ok) {
       channelState[ch] = { status: 'draft', scheduled_at: null }
       scheduleInput[ch] = ''
-    } else publishError[ch] = 'Planung konnte nicht aufgehoben werden.'
+    } else publishError[ch] = $t('content.schedulingCouldNotBe')
   }
 
   function statusLabel(s: ChannelStatus): string {
@@ -297,7 +298,7 @@
         : s === 'sent'
           ? 'Gesendet'
           : s === 'published'
-            ? 'Veröffentlicht'
+            ? $t('members.published')
             : 'Fehlgeschlagen'
   }
 
@@ -337,7 +338,7 @@
             known.add(r.keycloak_group_id)
             stale.push({
               id: r.keycloak_group_id,
-              name: `${r.keycloak_group_id} (nicht in der Liste)`,
+              name: $t('content.notList', { keycloak_group_id: r.keycloak_group_id }),
               path: r.keycloak_group_id,
             })
           }
@@ -386,8 +387,8 @@
     availableGroups = availableGroups.filter((g) => !ids.includes(g.id))
     recipientsRemovedNote =
       ids.length === 1
-        ? 'Eine Gruppe gehört zu keinem Gremium mehr und wurde aus den Empfängern entfernt.'
-        : `${ids.length} Gruppen gehören zu keinem Gremium mehr und wurden aus den Empfängern entfernt.`
+        ? $t('content.oneGroupNoLonger')
+        : $t('content.groupsNoLongerBelong', { length: ids.length })
   }
 
   async function saveRecipients(): Promise<boolean> {
@@ -412,13 +413,13 @@
         // texts of 401, 403 and the other 5xx are English or not JSON at all.
         publishError.email =
           ((res.status === 400 || res.status === 503) && d?.message) ||
-          'Empfänger konnten nicht gespeichert werden.'
+          $t('content.recipientsCouldNotBe')
       } else if (Array.isArray(d?.removed) && d.removed.length > 0) {
         dropRemovedGroups(d.removed.filter((id): id is string => typeof id === 'string'))
       }
       return res.ok
     } catch {
-      publishError.email = 'Netzwerkfehler beim Speichern der Empfänger.'
+      publishError.email = $t('content.networkErrorWhileSaving')
       return false
     } finally {
       recipientsSaving = false
@@ -432,35 +433,35 @@
 
   const saveLabel = $derived(
     saveState === 'saving'
-      ? 'Wird gespeichert…'
+      ? $t('content.saving')
       : saveState === 'saved'
         ? 'Gespeichert'
         : saveState === 'error'
-          ? 'Fehler beim Speichern'
+          ? $t('calendar.errorWhileSaving')
           : '',
   )
 </script>
 
-<PageTitle title={title || 'Inhalt bearbeiten'} />
+<PageTitle title={title || $t('content.editContent')} />
 
 {#snippet publishControls(ch: ChannelId)}
   <div class="publish">
     <div class="publish-row">
       <button class="btn-primary" onclick={() => publishNow(ch)} disabled={publishing[ch]}>
-        {publishing[ch] ? 'Veröffentlicht…' : 'Jetzt veröffentlichen'}
+        {publishing[ch] ? $t('content.publishing') : $t('content.publishNow')}
       </button>
       <div class="sched">
-        <DateTimeDe bind:value={scheduleInput[ch]} label="Geplante Zeit" />
+        <DateTimeDe bind:value={scheduleInput[ch]} label={$t('content.scheduledTime')} />
         <button class="btn-secondary" onclick={() => schedule(ch)} disabled={!scheduleInput[ch]}>
-          Planen
+          {$t('content.schedule')}
         </button>
         {#if channelState[ch].status === 'scheduled'}
-          <button class="btn-link" onclick={() => clearSchedule(ch)}>Aufheben</button>
+          <button class="btn-link" onclick={() => clearSchedule(ch)}>{$t('content.cancelScheduling')}</button>
         {/if}
       </div>
     </div>
     {#if channelState[ch].status === 'scheduled' && channelState[ch].scheduled_at}
-      <p class="muted">Geplant für {new Date(channelState[ch].scheduled_at!).toLocaleString('de-DE')}.</p>
+      <p class="muted">{$t('content.scheduled', { v: new Date(channelState[ch].scheduled_at!).toLocaleString('de-DE') })}</p>
     {/if}
     {#if publishError[ch]}
       <p class="warn err-warn">{publishError[ch]}</p>
@@ -470,7 +471,7 @@
       <div class="result">
         <strong>{statusLabel(r!.status)}</strong>
         {#if r!.recipientCount !== undefined}
-          <span> · {r!.recipientCount} Empfänger</span>
+          <span> {$t('content.recipients', { recipientCount: r!.recipientCount })}</span>
         {/if}
         {#if r!.detail}<span> · {r!.detail}</span>{/if}
         {#each r!.warnings as w (w)}
@@ -482,23 +483,23 @@
 {/snippet}
 
 <div class="topbar">
-  <a class="back" href="/content">← Inhalte</a>
+  <a class="back" href="/content">{$t('content.content')}</a>
   <span class="save" class:err={saveState === 'error'}>{saveLabel}</span>
 </div>
 
 <div class="layout">
   <!-- Authoring column -->
   <section class="editor">
-    <label class="lbl" for="title">Titel</label>
-    <input id="title" class="title-input" type="text" bind:value={title} placeholder="Titel" />
+    <label class="lbl" for="title">{$t('members.title2')}</label>
+    <input id="title" class="title-input" type="text" bind:value={title} placeholder={$t('members.title2')} />
 
-    <label class="lbl" for="body">Inhalt</label>
+    <label class="lbl" for="body">{$t('content.content2')}</label>
     <div class="composer">
       <RichTextComposer bind:value={body} ariaLabel="Inhalt bearbeiten" />
     </div>
 
     <fieldset class="channels">
-      <legend>Kanäle</legend>
+      <legend>{$t('content.channels')}</legend>
       {#each CHANNELS as ch (ch.id)}
         <label class="toggle">
           <input
@@ -515,43 +516,43 @@
 
   <!-- Preview column -->
   <section class="previews">
-    <h2 class="prev-title">Vorschau</h2>
+    <h2 class="prev-title">{$t('settings.appearance.preview')}</h2>
 
     {#if !enabled.email && !enabled.portal && !enabled.instagram}
-      <p class="muted">Aktiviere einen Kanal, um die Vorschau zu sehen.</p>
+      <p class="muted">{$t('content.activateChannelSeePreview')}</p>
     {/if}
 
     {#if enabled.email}
       <article class="prev-card">
         <header class="prev-head">
-          E-Mail
+          {$t('settings.tab.email')}
           <span class="badge badge-{channelState.email.status}">{statusLabel(channelState.email.status)}</span>
         </header>
         {#if emailPreview}
           {#each emailPreview.warnings as w (w)}
             <p class="warn">{w}</p>
           {/each}
-          <div class="prev-meta">Betreff: {emailPreview.subject}</div>
-          <iframe class="prev-frame" title="E-Mail-Vorschau" sandbox="" srcdoc={emailPreview.html}
+          <div class="prev-meta">{$t('content.subject', { subject: emailPreview.subject })}</div>
+          <iframe class="prev-frame" title={$t('content.emailPreview')} sandbox="" srcdoc={emailPreview.html}
           ></iframe>
         {:else}
-          <p class="muted">Lädt…</p>
+          <p class="muted">{$t('content.loading')}</p>
         {/if}
 
         <!-- Recipient picker (email only) -->
         <div class="recipients">
-          <div class="lbl">Empfänger</div>
+          <div class="lbl">{$t('content.recipients2')}</div>
           {#if !recipientsLoaded}
-            <p class="muted">Lädt…</p>
+            <p class="muted">{$t('content.loading')}</p>
           {:else}
             {#if availableLists.length === 0 && availableGroups.length === 0}
               <p class="muted">
-                Keine Listen oder Gruppen. <a href="/content/lists">Verteilerliste anlegen →</a>
+                {$t('content.noListsGroups')} <a href="/content/lists">{$t('content.createDistributionList')}</a>
               </p>
             {/if}
             {#if availableLists.length > 0}
               <div class="pick-group">
-                <div class="pick-head">Verteilerlisten</div>
+                <div class="pick-head">{$t('content.distributionLists')}</div>
                 {#each availableLists as l (l.id)}
                   <label class="pick">
                     <input
@@ -567,10 +568,9 @@
             {/if}
             {#if availableGroups.length > 0}
               <div class="pick-group">
-                <div class="pick-head">Keycloak-Gruppen</div>
+                <div class="pick-head">{$t('content.keycloakGroups')}</div>
                 <p class="muted">
-                  Es werden nur die direkten Mitglieder der gewählten Gruppe angeschrieben, nicht die
-                  Mitglieder ihrer Untergruppen.
+                  {$t('content.onlyDirectMembersSelected')}
                 </p>
                 {#each availableGroups as g (g.id)}
                   <label class="pick">
@@ -586,13 +586,13 @@
               </div>
             {/if}
             <div class="group-add">
-              <input type="text" bind:value={groupIdInput} placeholder="Gruppen-ID hinzufügen" />
+              <input type="text" bind:value={groupIdInput} placeholder={$t('content.addGroupId')} />
               <button class="btn-secondary" onclick={addGroupById}>+</button>
             </div>
             <button class="btn-secondary" onclick={saveRecipients} disabled={recipientsSaving}>
-              {recipientsSaving ? 'Speichert…' : 'Empfänger speichern'}
+              {recipientsSaving ? 'Speichert…' : $t('content.saveRecipients')}
             </button>
-            {#if recipientsSaved}<span class="ok-note">Gespeichert</span>{/if}
+            {#if recipientsSaved}<span class="ok-note">{$t('settings.general.saved')}</span>{/if}
             {#if recipientsRemovedNote}<p class="warn" role="status">{recipientsRemovedNote}</p>{/if}
           {/if}
         </div>
@@ -604,7 +604,7 @@
     {#if enabled.portal}
       <article class="prev-card">
         <header class="prev-head">
-          Portal
+          {$t('content.portal')}
           <span class="badge badge-{channelState.portal.status}">{statusLabel(channelState.portal.status)}</span>
         </header>
         {#if portalPreview}
@@ -612,10 +612,10 @@
             <p class="warn">{w}</p>
           {/each}
           <div class="prev-meta">{portalPreview.title}</div>
-          <iframe class="prev-frame" title="Portal-Vorschau" sandbox="" srcdoc={portalPreview.html}
+          <iframe class="prev-frame" title={$t('content.portalPreview')} sandbox="" srcdoc={portalPreview.html}
           ></iframe>
         {:else}
-          <p class="muted">Lädt…</p>
+          <p class="muted">{$t('content.loading')}</p>
         {/if}
         {@render publishControls('portal')}
       </article>
@@ -624,12 +624,11 @@
     {#if enabled.instagram}
       <article class="prev-card">
         <header class="prev-head">
-          Instagram
+          {$t('content.instagram')}
           <span class="badge badge-draft">L3</span>
         </header>
         <p class="muted ig-note">
-          Instagram-Veröffentlichung ist noch nicht aktiv (L3). Vorschau und
-          Bildunterschrift dienen der Vorbereitung.
+          {$t('content.instagramPublishingNotActive')}
         </p>
         {#if instagramPreview}
           {#each instagramPreview.warnings as w (w)}
@@ -644,11 +643,11 @@
             {/each}
           </div>
           <div class="caption">
-            <div class="lbl">Bildunterschrift</div>
+            <div class="lbl">{$t('content.caption')}</div>
             <pre>{instagramPreview.caption}</pre>
           </div>
         {:else}
-          <p class="muted">Lädt…</p>
+          <p class="muted">{$t('content.loading')}</p>
         {/if}
 
         <!-- Visibly-DISABLED publish control (design's "visibly-disabled
@@ -657,10 +656,10 @@
         <div class="publish ig-publish">
           <div class="publish-row">
             <button class="btn-primary" type="button" disabled aria-disabled="true">
-              Jetzt veröffentlichen
+              {$t('content.publishNow')}
             </button>
           </div>
-          <p class="muted ig-disabled-reason">Instagram nicht konfiguriert</p>
+          <p class="muted ig-disabled-reason">{$t('content.instagramNotConfigured')}</p>
         </div>
       </article>
     {/if}

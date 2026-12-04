@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { ActionData, PageData } from './$types'
 
@@ -9,26 +10,26 @@
   $: status = form?.status ?? data.status
 </script>
 
-<PageTitle title="Vom Verteiler abmelden" />
+<PageTitle title={$t('content.unsubscribeFromDistributionList')} />
 
 <div class="flex min-h-screen items-center justify-center p-8">
   <div class="max-w-md w-full rounded-lg border p-8 text-center">
     {#if status === 'confirm'}
-      <h1 class="text-2xl font-semibold mb-4">Vom Verteiler abmelden?</h1>
-      <p class="text-ink-muted mb-6">Bestätige, dass du keine weiteren E-Mails mehr von uns erhalten möchtest.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.unsubscribeFromDistributionList2')}</h1>
+      <p class="text-ink-muted mb-6">{$t('content.confirmDoNotWant')}</p>
       <form method="POST">
         <input type="hidden" name="token" value={data.token} />
-        <button type="submit" class="rounded-md border px-4 py-2 font-medium">Abmelden</button>
+        <button type="submit" class="rounded-md border px-4 py-2 font-medium">{$t('content.unsubscribe')}</button>
       </form>
     {:else if status === 'ok'}
-      <h1 class="text-2xl font-semibold mb-4">Erfolgreich abgemeldet</h1>
-      <p class="text-ink-muted">Du erhältst keine weiteren E-Mails mehr von uns.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.successfullyUnsubscribed')}</h1>
+      <p class="text-ink-muted">{$t('content.willNotReceiveAny')}</p>
     {:else if status === 'expired'}
-      <h1 class="text-2xl font-semibold mb-4">Link abgelaufen</h1>
-      <p class="text-ink-muted">Dieser Abmeldelink ist abgelaufen.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.linkExpired')}</h1>
+      <p class="text-ink-muted">{$t('content.unsubscribeLinkHasExpired')}</p>
     {:else}
-      <h1 class="text-2xl font-semibold mb-4">Ungültiger Link</h1>
-      <p class="text-ink-muted">Dieser Abmeldelink ist ungültig oder wurde bereits verwendet.</p>
+      <h1 class="text-2xl font-semibold mb-4">{$t('content.invalidLink')}</h1>
+      <p class="text-ink-muted">{$t('content.unsubscribeLinkInvalidHas')}</p>
     {/if}
   </div>
 </div>
