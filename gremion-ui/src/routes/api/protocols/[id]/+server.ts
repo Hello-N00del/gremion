@@ -13,6 +13,7 @@ import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { canDeleteDraft, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
 import { ProtocolNotDeletableError } from '$lib/server/protocols/protocol-status-changed'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -28,11 +29,11 @@ export async function GET(event: RequestEvent) {
   const user = requireAuth(event)
   requireUuidParams(event, 'id')
   const protocol = await getProtocol(event.params.id!)
-  if (!protocol) throw error(404, 'Protokoll nicht gefunden')
+  if (!protocol) throw error(404, m['api.minutesNotFound']())
   if (!seesAllGovernance(user)) {
     const unit = await getOrgUnit(protocol.committee_id)
     if (!unit || !(await viewerCanSeeProtocol(user, protocol.committee_id, unit, protocol.status))) {
-      throw error(404, 'Protokoll nicht gefunden')
+      throw error(404, m['api.minutesNotFound']())
     }
   }
 
@@ -59,12 +60,12 @@ export async function GET(event: RequestEvent) {
 
 export async function PATCH(event: RequestEvent) {
   const user = requireAuth(event)
-  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins können Protokolle bearbeiten')
+  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanEdit']())
   requireUuidParams(event, 'id')
 
   const protocol = await getProtocol(event.params.id!)
-  if (!protocol) throw error(404, 'Protokoll nicht gefunden')
-  if (protocol.status === 'published') throw error(403, 'Veröffentlichte Protokolle können nicht bearbeitet werden')
+  if (!protocol) throw error(404, m['api.minutesNotFound']())
+  if (protocol.status === 'published') throw error(403, m['api.publishedMinutesCannotBe']())
 
   const body = await event.request.json()
 
@@ -79,7 +80,7 @@ export async function PATCH(event: RequestEvent) {
     // or published, the roster is frozen — otherwise an admin could silently
     // shift the quorum count of a protocol that is mid-vote.
     if (protocol.status !== 'draft')
-      throw error(403, 'Anwesenheit kann nur im Entwurf bearbeitet werden')
+      throw error(403, m['api.attendanceCanOnlyBe']())
     const { userId, status } = body.attendanceUpdate
     const attendance = await upsertAttendance(protocol.id, userId, status)
     return json({ attendance })
@@ -90,7 +91,7 @@ export async function PATCH(event: RequestEvent) {
   // protocol's text is what the committee adopts at publish.
   let bodyHtml: string | undefined
   if (typeof body.bodyHtml === 'string') {
-    if (protocol.status !== 'draft') throw error(403, 'Der Protokolltext kann nur im Entwurf bearbeitet werden')
+    if (protocol.status !== 'draft') throw error(403, m['api.minutesTextCanOnly']())
     bodyHtml = sanitizeRichHtml(body.bodyHtml)
   }
 
@@ -116,7 +117,7 @@ export async function DELETE(event: RequestEvent) {
   const protocol = await getProtocol(event.params.id!)
   // Someone who may not delete at all gets the same answer whether or not the protocol exists.
   if (!protocol) {
-    throw error(isAdmin ? 404 : 403, isAdmin ? 'Protokoll nicht gefunden' : LIFECYCLE_MESSAGES.deleteNotAllowed)
+    throw error(isAdmin ? 404 : 403, isAdmin ? m['api.minutesNotFound']() : LIFECYCLE_MESSAGES.deleteNotAllowed)
   }
   const verdict = canDeleteDraft(protocol, { userId: user.id, isAdmin })
   if (!verdict.ok) throw error(verdict.reason === 'wrong-state' ? 400 : 403, verdict.message)
@@ -127,7 +128,7 @@ export async function DELETE(event: RequestEvent) {
     // The guarded statement matched no row: the protocol was submitted, published or deleted
     // after it was read above. Any other failure (the database) stays a server error.
     if (e instanceof ProtocolNotDeletableError) {
-      throw error(409, 'Das Protokoll wurde in der Zwischenzeit geändert und kann nicht mehr gelöscht werden. Bitte die Seite neu laden.')
+      throw error(409, m['api.minutesWereChangedMeantime']())
     }
     throw e
   }

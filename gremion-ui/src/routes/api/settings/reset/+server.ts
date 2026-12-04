@@ -6,6 +6,7 @@ import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platf
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const CONFIRM_PHRASE = 'ZURÜCKSETZEN'
 
@@ -56,6 +57,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ success: true, data: updated, heldBack })
   } catch (err) {
     console.error('[settings/reset] failed:', err instanceof Error ? err.message : err)
-    return json({ success: false, error: 'Zurücksetzen fehlgeschlagen.' }, { status: 500 })
+    return json({ success: false, error: m['api.resetFailed']() }, { status: 500 })
   }
 }

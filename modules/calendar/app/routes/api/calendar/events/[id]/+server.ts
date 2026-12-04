@@ -21,6 +21,7 @@ import {
   forbiddenCommitteeTags,
   loadEventAuthzContext,
 } from '$lib/server/calendar/event-authz'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const recurrenceSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
@@ -135,7 +136,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
         return json(
           {
             success: false,
-            error: 'Einzeltermine einer Serie lassen sich nicht verschieben; zum Verschieben der Serie recurrence mitsenden',
+            error: m['api.singleEventsSeriesCannot'](),
           },
           { status: 409 },
         )

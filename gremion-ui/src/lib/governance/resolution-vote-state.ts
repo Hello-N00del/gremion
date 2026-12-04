@@ -14,6 +14,9 @@
 //   - consent: silence adopts. With no objection recorded the resolution IS
 //     adopted, so an empty tally is a real (passed) decision there.
 
+import { m } from '$lib/i18n/paraglide/messages.js'
+import { getLocale } from '$lib/i18n/paraglide/runtime.js'
+
 /** The `code` on the publish route's 422 body when it refuses an untallied resolution. */
 export const UNTALLIED_RESOLUTION_CODE = 'untallied_resolution'
 
@@ -64,8 +67,9 @@ export function untalliedResolutionsMessage(resolutions: readonly ResolutionVote
   const positions = untalliedPositions(resolutions)
   if (positions.length === 0) return null
   if (positions.length === 1) {
-    return `Beschluss ${positions[0]} hat noch keine Abstimmung. Bitte die Stimmen eintragen oder den Beschluss zurückziehen oder löschen.`
+    return m['common.resolutionHasNoVote']({ position: positions[0]! })
   }
-  const list = `${positions.slice(0, -1).join(', ')} und ${positions[positions.length - 1]}`
-  return `Die Beschlüsse ${list} haben noch keine Abstimmung. Bitte die Stimmen eintragen oder die Beschlüsse zurückziehen oder löschen.`
+  // "1, 2 und 3" / "1, 2, and 3": the list joins by the language's own rule.
+  const list = new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(positions.map(String))
+  return m['common.resolutionsHaveNoVote']({ list })
 }

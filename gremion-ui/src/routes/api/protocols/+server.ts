@@ -7,6 +7,7 @@ import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-po
 import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeProtocol, seesAllGovernance } from '$lib/server/governance/visibility'
 import { requireCommitteeId } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -31,7 +32,7 @@ export async function GET(event: RequestEvent) {
     const year = yearParam ? parseInt(yearParam, 10) : undefined
     // The unknown-unit 404 comes first, so every role gets the same contract.
     const unit = await getOrgUnit(committeeId)
-    if (!unit) throw error(404, 'Gremium nicht gefunden')
+    if (!unit) throw error(404, m['api.committeeNotFound']())
     const rows = await listProtocols({ committeeId, status: status ?? undefined, year })
     if (seesAllGovernance(user)) return json({ protocols: rows })
 
@@ -41,7 +42,7 @@ export async function GET(event: RequestEvent) {
     const isUnitMember = memberMatters ? await isMemberOf(committeeId, user.id) : false
     // A unit the caller may see nothing of (a foreign committee_only unit) is a
     // 404, exactly like a missing one, so its existence does not leak.
-    if (!canSeeProtocol(user, unit, 'published', isUnitMember)) throw error(404, 'Gremium nicht gefunden')
+    if (!canSeeProtocol(user, unit, 'published', isUnitMember)) throw error(404, m['api.committeeNotFound']())
     const protocols = rows.filter((p) => canSeeProtocol(user, unit, p.status, isUnitMember))
     return json({ protocols })
   } catch (e) {
@@ -54,7 +55,7 @@ export async function GET(event: RequestEvent) {
 export async function POST(event: RequestEvent) {
   try {
     const user = requireAuth(event)
-    if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins können Protokolle erstellen')
+    if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanCreate']())
     const body = await event.request.json()
     const { committeeId, meetingDate, title, location } = body
     if (!committeeId || !meetingDate || !title) throw error(400, 'committeeId, meetingDate and title required')
@@ -84,7 +85,7 @@ export async function POST(event: RequestEvent) {
       await deleteProtocol(protocol.id).catch((delErr) =>
         console.error('[api/protocols] orphan row cleanup failed:', delErr))
       await docs.deleteDraftFile(draftPath)
-      throw error(502, 'Entwurfsdokument konnte nicht erstellt werden. Bitte erneut versuchen.')
+      throw error(502, m['api.draftDocumentCouldNot']())
     }
   } catch (e) {
     const err = e as { status?: number; body?: { message?: string } }

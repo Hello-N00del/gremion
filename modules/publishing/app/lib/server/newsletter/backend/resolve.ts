@@ -19,6 +19,7 @@
 
 import { error } from '@sveltejs/kit'
 import { getNewsletterBackend, type NewsletterBackendPort } from './index'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** Body returned by the API 503 — mirrors the existing newsletterGuard 503. */
 const UNAVAILABLE_BODY = 'Newsletter backend unavailable'
@@ -55,6 +56,6 @@ export function resolveNewsletterBackendForPage(): NewsletterBackendPort {
     return getNewsletterBackend()
   } catch (err) {
     console.error('[newsletter-backend] resolution failed → 503:', err)
-    error(503, 'Newsletter momentan nicht verfügbar')
+    error(503, m['server.newsletterCurrentlyNotAvailable']())
   }
 }

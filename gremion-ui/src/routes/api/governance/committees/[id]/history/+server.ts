@@ -6,6 +6,7 @@ import { listHistory } from '$lib/server/governance/governance-db'
 import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit } from '$lib/server/governance/visibility'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const session = await locals.auth()
@@ -35,7 +36,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const filtered = history.map((h) => ({
     ...h,
     user_keycloak_id: h.user_keycloak_id === null
-      ? '[gelöschtes Mitglied]'
+      ? m['api.deletedMember']()
       : canSeePersonal ? h.user_keycloak_id : '[redacted]'
   }))
 

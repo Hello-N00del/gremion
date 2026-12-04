@@ -1,3 +1,4 @@
+import { m } from '$lib/i18n/paraglide/messages.js'
 // T6 (#320 contestability UI): pure client-side helper for the /beschluesse
 // 'Anfechten' (challenge) form. Kept dependency-free under src/lib/governance
 // (committee-color/compute-result precedent) so the unit suite covers it
@@ -18,10 +19,10 @@ export type ChallengeGroundsResult =
 export function validateChallengeGrounds(raw: string): ChallengeGroundsResult {
   const grounds = raw.trim()
   if (grounds.length === 0) {
-    return { ok: false, error: 'Begründung ist erforderlich.' }
+    return { ok: false, error: m['common.reasonsRequired']() }
   }
   if (grounds.length > CHALLENGE_GROUNDS_MAX) {
-    return { ok: false, error: `Begründung darf höchstens ${CHALLENGE_GROUNDS_MAX} Zeichen umfassen.` }
+    return { ok: false, error: m['common.reasonsMayBeAt']({ v: CHALLENGE_GROUNDS_MAX }) }
   }
   return { ok: true, grounds }
 }

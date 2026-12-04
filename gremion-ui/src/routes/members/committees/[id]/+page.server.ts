@@ -7,6 +7,7 @@ import { loadOrgSchema } from '$lib/server/governance/org-schema'
 import { listRoles, listHistory, getActiveAssignment } from '$lib/server/governance/governance-db'
 import { getResources } from '$lib/server/governance/provisioning/ledger'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // The label the customer's kind catalogue gives this unit's kind, for the page's running text
 // ("Fachbereich löschen"). Only a name: a catalogue that cannot be read leaves the page with the
@@ -73,7 +74,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     history: history.map((h) => ({
       ...h,
       user_keycloak_id: h.user_keycloak_id === null
-        ? '[gelöschtes Mitglied]'
+        ? m['api.deletedMember']()
         : (isMember || isAdmin) ? (userMap[h.user_keycloak_id] ?? h.user_keycloak_id) : '[redacted]'
     })),
     resources: resources.map((r) => ({

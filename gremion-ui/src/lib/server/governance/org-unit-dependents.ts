@@ -30,6 +30,7 @@
 // row and counts the kernel tables.
 import type { SqlRunner } from '../db/tx'
 import { getDataProvider } from '../modules/runtime-registry'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface OrgUnitDependents {
   readonly members: number
@@ -142,14 +143,14 @@ export function describeOrgUnitDependents(d: OrgUnitDependents): string | null {
   if (d.children > 0) parts.push(count(d.children, 'Untergruppe', 'Untergruppen'))
   if (d.elections > 0) parts.push(count(d.elections, 'Wahl', 'Wahlen'))
   if (d.protocols > 0) parts.push(count(d.protocols, 'Protokoll', 'Protokolle'))
-  if (d.resolutions > 0) parts.push(count(d.resolutions, 'Beschluss', 'Beschlüsse'))
+  if (d.resolutions > 0) parts.push(count(d.resolutions, 'Beschluss', m['server.resolutions']()))
   if (d.caucuses > 0) parts.push(count(d.caucuses, 'Fraktion', 'Fraktionen'))
-  if (d.offices > 0) parts.push(count(d.offices, 'laufendes Amt', 'laufende Ämter'))
+  if (d.offices > 0) parts.push(count(d.offices, 'laufendes Amt', m['server.currentOffices']()))
   if (d.boards > 0) parts.push(count(d.boards, 'Board', 'Boards'))
   if (d.events > 0) parts.push(count(d.events, 'Termin', 'Termine'))
-  if (d.finance > 0) parts.push(count(d.finance, 'Finanzeintrag', 'Finanzeinträge'))
+  if (d.finance > 0) parts.push(count(d.finance, 'Finanzeintrag', m['server.financeEntries']()))
   if (parts.length === 0) return null
-  return `Das Gremium kann nicht gelöscht werden, solange noch Daten daran hängen: ${parts.join(', ')}.`
+  return m['server.committeeCannotBeDeleted']({ v: parts.join(', ') })
 }
 
 /** The text for a foreign-key refusal that no guard anticipated. */
@@ -158,7 +159,7 @@ export const ORG_UNIT_STILL_REFERENCED =
 
 /** The 503 text when an installed module could not be asked. */
 export function describeCheckUnavailable(what: string): string {
-  return `Das Gremium wurde nicht gelöscht: ${what} konnten nicht geprüft werden, weil das zuständige Modul gerade nicht antwortet. Bitte später erneut versuchen.`
+  return m['server.committeeWasNotDeleted']({ what })
 }
 
 /** True for a PostgreSQL foreign-key violation (23503), however the driver wrapped it. */

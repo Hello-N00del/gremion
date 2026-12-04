@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth'
 import { getProtocol, withdrawSubmission } from '$lib/server/protocols/protocol-db'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { canWithdrawSubmission, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -24,7 +25,7 @@ export async function POST(event: RequestEvent) {
   const protocol = await getProtocol(event.params.id!)
   // Someone who may not withdraw at all gets the same answer whether or not the protocol exists.
   if (!protocol) {
-    throw error(isAdmin ? 404 : 403, isAdmin ? 'Protokoll nicht gefunden' : LIFECYCLE_MESSAGES.withdrawNotAllowed)
+    throw error(isAdmin ? 404 : 403, isAdmin ? m['api.minutesNotFound']() : LIFECYCLE_MESSAGES.withdrawNotAllowed)
   }
   const verdict = canWithdrawSubmission(protocol, { userId: user.id, isAdmin })
   if (!verdict.ok) throw error(verdict.reason === 'wrong-state' ? 400 : 403, verdict.message)
@@ -33,7 +34,7 @@ export async function POST(event: RequestEvent) {
   // that committed first wins and the withdraw is refused instead of reverting a publication.
   const updated = await withdrawSubmission(protocol.id, user.id)
   if (!updated) {
-    throw error(409, 'Das Protokoll ist nicht mehr eingereicht, vermutlich wurde es gerade veröffentlicht. Bitte die Seite neu laden.')
+    throw error(409, m['api.minutesNoLongerSubmitted']())
   }
   return json({ protocol: updated })
 }

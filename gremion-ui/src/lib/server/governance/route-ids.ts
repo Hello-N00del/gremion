@@ -6,6 +6,7 @@
 // store). Call it after the auth checks so an anonymous caller still gets 401/403.
 import { error, json } from '@sveltejs/kit'
 import { isUuid } from '../../../params/uuid'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** For handlers that answer `{ success: false, error }`: a 404 Response when any
  *  id is not a canonical UUID, else null. */
@@ -16,10 +17,10 @@ export function malformedIdResponse(...ids: unknown[]): Response | null {
 
 /** For handlers that throw SvelteKit errors: 404 unless the id is a canonical UUID. */
 export function requireCommitteeId(id: unknown): void {
-  if (!isUuid(id)) throw error(404, 'Gremium nicht gefunden')
+  if (!isUuid(id)) throw error(404, m['api.committeeNotFound']())
 }
 
 /** For page loads and actions under a protocol URL: 404 unless the id is a canonical UUID. */
 export function requireProtocolId(id: unknown): void {
-  if (!isUuid(id)) throw error(404, 'Protokoll nicht gefunden')
+  if (!isUuid(id)) throw error(404, m['api.minutesNotFound']())
 }

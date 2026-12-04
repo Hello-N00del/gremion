@@ -12,6 +12,7 @@ import {
 } from '$lib/server/elections/helios-client'
 import { ElectionDb } from '$lib/server/elections/election-db'
 import { isMemberOf } from '$lib/server/governance/org-units-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface ElectionDetail {
   uuid: string
@@ -36,12 +37,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const uuid = params.id
   if (!uuid || uuid.length < 4) {
-    error(400, 'Ungültige Wahl-ID')
+    error(400, m['elections.invalidElectionId']())
   }
 
   // Must be tracked in committee_elections (otherwise not exposed via this UI)
   const row = await ElectionDb.findByHeliosUuid(uuid)
-  if (!row) error(404, 'Wahl nicht gefunden')
+  if (!row) error(404, m['elections.electionNotFound']())
 
   const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
   let isMember = false
@@ -49,14 +50,14 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     isMember = await isMemberOf(row.org_unit_id, user.id)
   }
   if (!isAdmin && !isMember) {
-    error(403, 'Kein Zugriff auf diese Wahl')
+    error(403, m['elections.noAccessElection']())
   }
 
   let election: HeliosElection
   try {
     election = await HeliosClient.getElection(uuid)
   } catch {
-    error(502, 'Helios nicht erreichbar')
+    error(502, m['elections.heliosNotReachable']())
   }
 
   const lifecycle = deriveLifecycle(election)

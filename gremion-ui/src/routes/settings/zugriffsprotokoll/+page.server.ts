@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit'
 import { AccessLogNotConfigured, DEFAULT_LIMIT, listAccessRecords, NOT_CONFIGURED_DE, type AccessRecord } from '$lib/server/access-records'
 import type { PageServerLoad } from './$types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // TRD-092 / PRD-OPS-006: "Zugriffsprotokoll des Betreibers" -- who reached this
 // council's data, when, what and why. Council administration only (the same
@@ -13,7 +14,7 @@ export const load: PageServerLoad = async ({ parent, locals, url }) => {
   if (!isAdmin) redirect(302, '/settings')
   const empty = { records: [] as AccessRecord[], older: null as string | null, limit: DEFAULT_LIMIT, paged: false }
   const slug = locals.tenant?.slug
-  if (!slug) return { ...empty, problem: 'Kein Mandant aufgelöst.' }
+  if (!slug) return { ...empty, problem: m['api.noTenantResolved']() }
   const raw = url.searchParams.get('before')
   const parsed = raw === null ? null : new Date(raw)
   const before = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
@@ -25,6 +26,6 @@ export const load: PageServerLoad = async ({ parent, locals, url }) => {
   } catch (err) {
     if (err instanceof AccessLogNotConfigured) return { ...empty, problem: NOT_CONFIGURED_DE }
     console.error('[zugriffsprotokoll] read failed:', (err as Error).message)
-    return { ...empty, problem: 'Das Zugriffsprotokoll konnte nicht gelesen werden.' }
+    return { ...empty, problem: m['api.accessLogCouldNot']() }
   }
 }

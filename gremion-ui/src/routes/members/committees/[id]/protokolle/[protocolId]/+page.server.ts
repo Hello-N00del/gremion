@@ -6,6 +6,7 @@ import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin
 import { hasRole, Role } from '$lib/auth'
 import { evaluateApprover, listOtherEligible } from '$lib/governance/protocol-approval'
 import { canDeleteDraft, canWithdrawSubmission } from '$lib/governance/protocol-lifecycle'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 type AttendanceStatus = 'present' | 'absent' | 'excused'
 
@@ -31,13 +32,13 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
   requireProtocolId(params.protocolId)
 
   const res = await fetch(`/api/protocols/${params.protocolId}`)
-  if (!res.ok) throw error(res.status, 'Protokoll nicht gefunden')
+  if (!res.ok) throw error(res.status, m['api.minutesNotFound']())
   const { protocol, attendance, resolutions, actionItems } = await res.json()
   // R29-F104-KTWIN (D-3): the roster below is read by the URL's committee id,
   // so the protocol must belong to that committee. Otherwise a readable protocol
   // of one unit would carry another unit's roster (the layout gate judges the
   // URL unit, the /api/protocols/[id] gate judges the protocol's).
-  if (protocol?.committee_id !== params.id) throw error(404, 'Protokoll nicht gefunden')
+  if (protocol?.committee_id !== params.id) throw error(404, m['api.minutesNotFound']())
 
   // INV-5 attendance capture: merge the committee ROSTER (org_unit_members) with
   // whatever attendance has been recorded so far, so every member appears as a

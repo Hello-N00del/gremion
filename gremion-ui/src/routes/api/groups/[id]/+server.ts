@@ -6,6 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin'
 import { parseJsonBody } from '$lib/server/parse-json-body'
 import { isUuid } from '../../../../params/uuid'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const updateGroupSchema = z.object({
   name: z.string().min(1).max(100).optional()
@@ -15,7 +16,7 @@ const updateGroupSchema = z.object({
 // UUID may pass; anything path-shaped (`../clients/x`, `..%2Fclients`) is a 404
 // and no admin call is made. Checked AFTER the role gate so the 404 is not an
 // oracle for unauthenticated callers.
-const notFound = () => json({ success: false, error: 'Gruppe nicht gefunden' }, { status: 404 })
+const notFound = () => json({ success: false, error: m['api.groupNotFound']() }, { status: 404 })
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const session = await locals.auth()

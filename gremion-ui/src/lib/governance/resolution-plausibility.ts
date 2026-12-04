@@ -18,6 +18,7 @@
 //     is checked like any decision.
 
 import { isUntalliedResolution, type ResolutionVoteFields } from './resolution-vote-state'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** The attendance basis: the numbers the quorum pill on the protocol page shows. */
 export interface AttendanceBasis {
@@ -63,18 +64,14 @@ export const isWholeNumberCountInput = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0)
 
 export function notQuorateMessage(attendance: AttendanceBasis): string {
-  return (
-    `Nicht beschlussfähig: ${attendance.presentVotingCount} von ${attendance.eligibleVotingCount} ` +
-    'stimmberechtigten Mitgliedern anwesend. Ein Beschluss wird erst gespeichert, wenn das Gremium ' +
-    'beschlussfähig ist — bitte zuerst die Anwesenheit erfassen.'
-  )
+  return m['common.notQuorateVotingMembers']({
+    present: attendance.presentVotingCount,
+    eligible: attendance.eligibleVotingCount
+  })
 }
 
 export function votesExceedAttendanceMessage(total: number, present: number): string {
-  return (
-    `Die Stimmen (${total}) übersteigen die Zahl der anwesenden stimmberechtigten Mitglieder (${present}). ` +
-    'Bitte Stimmzahlen und Anwesenheit prüfen.'
-  )
+  return m['common.votesExceedNumberVoting']({ total, present })
 }
 
 /** The refusal of a decision that does not fit the meeting, or null when it fits. */

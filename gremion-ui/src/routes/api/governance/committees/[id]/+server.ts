@@ -19,6 +19,7 @@ import { listRoles } from '$lib/server/governance/governance-db'
 import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const updateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -124,7 +125,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
       if (report.subsystems.some((s) => s.status === 'failed')) {
         // Keep the unit so the teardown can be retried: the rollback puts the row back.
         throw new RollbackWith(
-          json({ success: false, error: 'Abbau einzelner Dienste fehlgeschlagen.', data: { report } }, { status: 207 })
+          json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 })
         )
       }
     })

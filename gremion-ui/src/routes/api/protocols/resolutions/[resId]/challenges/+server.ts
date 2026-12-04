@@ -20,6 +20,7 @@ import {
   ResolutionNotFoundError,
   ResolutionNotAdoptedError,
 } from '$lib/server/governance/resolution-challenges-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireUser(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -40,12 +41,12 @@ export async function POST(event: RequestEvent) {
 
   const grounds = typeof body?.grounds === 'string' ? body.grounds.trim() : ''
   if (grounds.length === 0) {
-    throw error(400, 'Begründung (grounds) erforderlich')
+    throw error(400, m['api.reasonsGroundsRequired']())
   }
   // Mirror of the DB bound (055: char_length(grounds) BETWEEN 1 AND 4000) so an
   // oversize submission gets a clean 400 instead of a CHECK-violation 500.
   if (grounds.length > 4000) {
-    throw error(400, 'Begründung zu lang (max. 4000 Zeichen)')
+    throw error(400, m['api.reasonsTooLongMax']())
   }
 
   // LOW-6: the filer must be able to SEE the resolution's protocol (committee
@@ -56,7 +57,7 @@ export async function POST(event: RequestEvent) {
     const protocol = resolution ? await getProtocol(resolution.protocol_id) : null
     const unit = protocol ? await getOrgUnit(protocol.committee_id) : null
     if (!protocol || !unit || !(await viewerCanSeeProtocol(user, protocol.committee_id, unit, protocol.status))) {
-      throw error(404, 'Beschluss nicht gefunden')
+      throw error(404, m['api.resolutionNotFound']())
     }
   }
 
@@ -69,13 +70,13 @@ export async function POST(event: RequestEvent) {
     return json({ challenge }, { status: 201 })
   } catch (err) {
     if (err instanceof DuplicateOpenChallengeError) {
-      throw error(409, 'Es existiert bereits ein offener Einspruch von dir zu diesem Beschluss')
+      throw error(409, m['api.alreadyHaveOpenObjection']())
     }
     if (err instanceof ResolutionNotFoundError) {
-      throw error(404, 'Beschluss nicht gefunden')
+      throw error(404, m['api.resolutionNotFound']())
     }
     if (err instanceof ResolutionNotAdoptedError) {
-      throw error(403, 'Nur angenommene Beschlüsse können angefochten werden')
+      throw error(403, m['api.onlyAdoptedResolutionsCan']())
     }
     throw err
   }

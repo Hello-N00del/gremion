@@ -13,6 +13,7 @@ import {
   normalizeQuery,
   searchForPalette,
 } from '$lib/server/search/palette-search'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // GET /api/search?q=<text>  -> { success: true, data: { minutes, events, units, people } }
 // Each kind is a list of { id, label, hint, href }, at most five per kind. A kind that could not answer is
@@ -32,7 +33,7 @@ import {
 export const GET: RequestHandler = async ({ url, locals }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user) return json({ success: false, error: 'Nicht angemeldet' }, { status: 401 })
+  if (!user) return json({ success: false, error: m['api.notSigned']() }, { status: 401 })
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
   // 60 searches a minute per person (see docs/rate-limit.md); the palette answers a 429 in its own words.
   const tooMany = requireSearchRateLimit(locals.tenant.id, user.id)
@@ -40,7 +41,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const query = normalizeQuery(url.searchParams.get('q'))
   if (query.length > MAX_QUERY_LENGTH) {
-    return json({ success: false, error: 'Suchbegriff zu lang' }, { status: 400 })
+    return json({ success: false, error: m['api.searchTermTooLong']() }, { status: 400 })
   }
   if (query.length < MIN_QUERY_LENGTH) return json({ success: true, data: emptyResults() })
 

@@ -7,6 +7,7 @@ import { mapBoardUnavailableForPage, resolveBoardBackendForPage } from '$lib/ser
 import { listOrgUnits, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { getDisplayNameResolver } from '$lib/server/identity/display-names'
 import type { CardView, StackView, BoardView, MemberOption } from '$lib/components/board/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // A card's raw assignee column is NEVER emitted; it is resolved to a display name on the
 // server (consistent with WI-4B). The card editor's picker is the one exception it needs: the
@@ -69,7 +70,7 @@ export const load: PageServerLoad = mapBoardUnavailableForPage(async ({ locals, 
     // the resolver answers the raw id for a user it cannot find: never show that as a name
     const nameOf = (id: string): string => {
       const n = names.get(id)
-      return n && n !== id ? n : 'Mitglied ohne Namen'
+      return n && n !== id ? n : m['tasks.memberWithoutName']()
     }
     members = [...memberIds].map((id) => ({ id, name: nameOf(id) })).sort((a, b) => a.name.localeCompare(b.name, 'de'))
     deck = {

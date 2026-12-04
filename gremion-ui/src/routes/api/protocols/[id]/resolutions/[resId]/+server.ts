@@ -13,11 +13,12 @@ import { assertResolutionFitsMeeting, requireWholeNumberCounts } from '$lib/serv
 import { decideResolution } from '$lib/server/governance/resolution-decision'
 import { getQuorumContext } from '$lib/server/governance/quorum'
 import { isDecisionRuleInputError } from '$lib/server/governance/decision-rule'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAdmin(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
   if (!user) throw error(401, 'Unauthenticated')
-  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins')
+  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
   return user
 }
 
@@ -92,7 +93,7 @@ export async function PATCH(event: RequestEvent) {
   // free-hand on an edit either — an acclamation edit uses declared_result;
   // `result` is consulted ONLY for 'withdrawn'.
   if (body.result === 'passed' || body.result === 'rejected') {
-    throw error(400, 'result wird serverseitig bestimmt (für Akklamation declared_result verwenden)')
+    throw error(400, m['api.resultDeterminedByServer']())
   }
 
   // INV-5: the decision rule AND the adoption procedure are FIXED at creation.
@@ -119,7 +120,7 @@ export async function PATCH(event: RequestEvent) {
     }
     const declaredResult = body.declared_result ?? body.declaredResult
     if (declaredResult !== undefined && declaredResult !== 'passed' && declaredResult !== 'rejected') {
-      throw error(400, "declared_result muss 'passed' oder 'rejected' sein")
+      throw error(400, m['api.declaredResultMustBe']())
     }
     // Informational tally: all three counts or none (DB votes_mode CHECK mirror).
     const votesYes = body.votes_yes ?? body.votesYes
@@ -128,7 +129,7 @@ export async function PATCH(event: RequestEvent) {
     const providedVotes = [votesYes, votesNo, votesAbstain]
       .filter((v) => v !== undefined && v !== null).length
     if (providedVotes !== 0 && providedVotes !== 3) {
-      throw error(400, 'Informative Stimmzahlen entweder vollständig (Ja/Nein/Enthaltung) oder gar nicht angeben')
+      throw error(400, m['api.informativeVoteCountsEither']())
     }
     // An informational count is a JSON number, like a tally: the integer column never
     // sees a client string.
@@ -165,7 +166,7 @@ export async function PATCH(event: RequestEvent) {
   if (requiredMajority === 'support_threshold') {
     const fraction = current.decision_rule_params?.fraction
     if (typeof fraction !== 'number' || Number.isNaN(fraction) || fraction <= 0 || fraction > 1) {
-      throw error(400, "Gespeicherte decision_rule_params.fraction ungültig (erwartet: Zahl in (0, 1])")
+      throw error(400, m['api.storedDecisionRuleParams']())
     }
   }
 
@@ -190,7 +191,7 @@ export async function PATCH(event: RequestEvent) {
   }).catch((err: unknown) => {
     // A malformed patched tally, or a stored rule id the engine no longer
     // knows, is answered with a 400 (mirror of the POST boundary), not a 500.
-    if (isDecisionRuleInputError(err)) throw error(400, `Ungültige Abstimmungsdaten: ${err.message}`)
+    if (isDecisionRuleInputError(err)) throw error(400, m['api.invalidVotingData']({ message: err.message }))
     throw err
   })
 

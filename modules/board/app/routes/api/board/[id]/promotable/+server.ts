@@ -6,6 +6,7 @@ import { resolveBoardOrgUnitScope } from '$lib/server/board/scope'
 import { mapBoardUnavailable, resolveBoardBackendOr503 } from '$lib/server/board/backend/resolve'
 import { getDb } from '$lib/server/db'
 import { getDisplayNameResolver } from '$lib/server/identity/display-names'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // GET /api/board/[id]/promotable — open (un-promoted, not-done) protocol action
 // items for the board's org-unit, available to promote into a card.
@@ -25,9 +26,9 @@ export const GET: RequestHandler = mapBoardUnavailable(async ({ params, locals }
   if (resolved instanceof Response) return resolved
   const backend = resolved
   const board = await backend.getBoard(params.id)
-  if (!board) throw error(404, 'Board nicht gefunden')
+  if (!board) throw error(404, m['api.boardNotFound']())
   const ouIds = await resolveBoardOrgUnitScope({ userId: user.id, roles: user.roles })
-  if (!ouIds.includes(board.org_unit_id)) throw error(403, 'Kein Zugriff')
+  if (!ouIds.includes(board.org_unit_id)) throw error(403, m['auth.login.forbidden.title']())
 
   const sql = getDb()
   const openItems = await sql<

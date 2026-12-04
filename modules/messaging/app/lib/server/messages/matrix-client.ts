@@ -10,6 +10,7 @@ import { isShowableName } from '$lib/components/messaging/sender-label'
 import { CHAT_UNAVAILABLE, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Cache Matrix access tokens per Keycloak user sub.
 // Avoids a /login round-trip on every API request and prevents 429s.
@@ -195,7 +196,7 @@ class MatrixClient {
     const tenant = getTenant()
     const claimed = decodeJwtPayload(keycloakJwt)
     if (!assertIssMatch({ tokenIss: typeof claimed.iss === 'string' ? claimed.iss : undefined, tenantIssuer: tenant.issuer })) {
-      throw error(403, 'Die Anmeldung gehört nicht zu diesem Mandanten.')
+      throw error(403, m['server.signDoesNotBelong']())
     }
     // A session whose refresh failed for a transient reason keeps its expired access token for
     // REFRESH_GRACE_MS (auth.ts), and the legacy exchange serves a cached Matrix token in that window. This
@@ -213,11 +214,11 @@ class MatrixClient {
         console.error(`[chat-identity] chat refused: key set of tenant ${tenant.id} unavailable (${verified.code}${reason})`)
         throw error(503, CHAT_UNAVAILABLE)
       }
-      throw error(403, 'Die Anmeldung konnte nicht bestätigt werden.')
+      throw error(403, m['server.signCouldNotBe']())
     }
     const payload = verified.payload
     const username = typeof payload.preferred_username === 'string' ? payload.preferred_username : ''
-    if (username === '') throw error(403, 'Der Anmeldung fehlt der Benutzername für den Chat.')
+    if (username === '') throw error(403, m['server.signLacksUserName']())
     const localpart = matrixLocalpart(tenant.slug, username)
 
     await assertNamespacedChatReady(this.baseUrl)
@@ -232,7 +233,7 @@ class MatrixClient {
     const admin = getSynapseAdmin()
     const mint = (async () => {
       if ((await admin.ensureUser(localpart, displayName)) === 'deactivated') {
-        throw error(403, 'Dieses Chat-Konto ist deaktiviert.')
+        throw error(403, m['server.chatAccountDeactivated']())
       }
       const validUntilMs = Date.now() + MATRIX_TOKEN_TTL_MS
       const matrixToken = await admin.getUserLoginToken(localpart, { validUntilMs })

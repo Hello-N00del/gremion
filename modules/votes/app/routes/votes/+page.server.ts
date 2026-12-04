@@ -10,6 +10,7 @@ import { dedupeDegradedUuids, deriveHeliosStatus } from '$lib/votes/helios-statu
 import type { VoteItem } from '$lib/votes/types'
 import { duplicateOptionMessage, parsePollOptions } from '$lib/components/polls/options'
 import { forgetRunningPolls } from '$lib/server/polls/running-polls-cache'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /**
  * A tracked Helios election whose ballot could not be reached on the external
@@ -113,7 +114,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     heliosUuid: row.helios_uuid,
     committeeName: committeeNames.get(row.org_unit_id) ?? null,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-    stateLabel: 'Wahl angelegt · Ballot extern (Helios)',
+    stateLabel: m['votes.electionCreatedBallotExternal'](),
   }))
 
   // The aggregator already ordered the hydrated items (open → planned → closed,
@@ -146,7 +147,7 @@ export const actions: Actions = {
     const session = await locals.auth()
     const user = session?.user as SessionUser | undefined
     if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-      return fail(403, { error: 'Keine Berechtigung' })
+      return fail(403, { error: m['votes.noPermission']() })
     }
 
     const data = await request.formData()
@@ -154,14 +155,14 @@ export const actions: Actions = {
     const optionsRaw = (data.get('options') as string | null)?.trim()
     const anonymous = data.get('anonymous') === 'on'
 
-    if (!title) return fail(400, { error: 'Titel ist erforderlich' })
+    if (!title) return fail(400, { error: m['votes.titleRequired']() })
     // A repeated option is refused with a message, not dropped without one (the form checks first; this covers a
     // request that skipped the form). The options handed to createPoll are therefore always distinct.
     const { options, duplicates } = parsePollOptions(optionsRaw)
     const repeated = duplicateOptionMessage(duplicates)
     if (repeated) return fail(400, { error: repeated })
     if (options.length < 2) {
-      return fail(400, { error: 'Mindestens 2 Optionen erforderlich' })
+      return fail(400, { error: m['votes.atLeast2Options']() })
     }
 
     try {
@@ -169,7 +170,7 @@ export const actions: Actions = {
       forgetRunningPolls()
     } catch (e) {
       console.error('[votes] poll create failed:', e instanceof Error ? e.message : e)
-      return fail(502, { error: 'Umfrage konnte nicht erstellt werden' })
+      return fail(502, { error: m['votes.pollCouldNotBe']() })
     }
 
     return { success: true }

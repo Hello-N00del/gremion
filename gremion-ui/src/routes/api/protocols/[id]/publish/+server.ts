@@ -19,6 +19,7 @@ import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { untalliedResolutionsMessage, UNTALLIED_RESOLUTION_CODE } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError, UNTALLIED_RESOLUTION_MESSAGE } from '$lib/server/protocols/untallied-resolution'
 import { ProtocolStatusChangedError, PROTOCOL_STATUS_CHANGED_MESSAGE } from '$lib/server/protocols/protocol-status-changed'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // G-011: Collabora-converted HTML is stored in body_html and rendered via
 // {@html} in the protocol detail page. The sanitizer + allowlist now lives
@@ -58,7 +59,7 @@ async function assertAdoptable(
     if (!quorum.quorate) {
       throw error(
         422,
-        `Nicht beschlussfähig: ${quorum.presentVotingCount}/${quorum.eligibleVotingCount} stimmberechtigte Mitglieder anwesend — ein Protokoll mit bindenden Beschlüssen kann nicht veröffentlicht werden. Die Beschlüsse lassen sich zurückziehen.`,
+        m['api.notQuorateVotingMembers']({ presentVotingCount: quorum.presentVotingCount, eligibleVotingCount: quorum.eligibleVotingCount }),
       )
     }
     // The attendance can be lowered after a decision was stored, so the stored counts
@@ -67,7 +68,7 @@ async function assertAdoptable(
     // withdraw (or delete) the decision; the submit gate keeps new cases from getting here.
     const misfit = firstMisfittingResolution(resolutions, quorum)
     if (misfit) {
-      throw error(422, `${misfit.refusal.message} Der Beschluss lässt sich zurückziehen oder löschen.`)
+      throw error(422, m['api.resolutionCanBeWithdrawn']({ message: misfit.refusal.message }))
     }
   }
 }
@@ -79,7 +80,7 @@ export async function POST(event: RequestEvent) {
 
   const protocol = await getProtocol(event.params.id!)
   // Someone who may not approve at all gets the same answer whether or not the protocol exists.
-  if (!protocol) throw error(isAdmin ? 404 : 403, isAdmin ? 'Protokoll nicht gefunden' : APPROVAL_MESSAGES['not-eligible'])
+  if (!protocol) throw error(isAdmin ? 404 : 403, isAdmin ? m['api.minutesNotFound']() : APPROVAL_MESSAGES['not-eligible'])
 
   // Publishing needs a second person: an admin or a voting member of the body who is neither the
   // person who submitted the protocol nor the one who created it (governance/protocol-approval).
@@ -90,7 +91,7 @@ export async function POST(event: RequestEvent) {
     isVotingMember: isAdmin ? false : await isVotingMemberOfBody(protocol.committee_id, user.id),
   })
   if (!verdict.ok) throw error(403, verdict.message)
-  if (protocol.status !== 'submitted') throw error(400, 'Nur eingereichte Protokolle können veröffentlicht werden')
+  if (protocol.status !== 'submitted') throw error(400, m['api.onlySubmittedMinutesCan']())
 
   // Governance Core INV-5 — quorum gates ADOPTION (publish), not draft
   // data-entry. Checked BEFORE any Nextcloud side-effects so a non-quorate
@@ -143,7 +144,7 @@ export async function POST(event: RequestEvent) {
       throw e
     }
   } else {
-    if (!protocol.body_html) throw error(400, 'Kein Protokolltext vorhanden')
+    if (!protocol.body_html) throw error(400, m['api.noMinutesTextAvailable']())
     bodyHtml = sanitizeRichHtml(protocol.body_html)
   }
 

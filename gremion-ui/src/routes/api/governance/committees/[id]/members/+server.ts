@@ -10,6 +10,7 @@ import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const addMemberSchema = z.object({
   userKeycloakId: z.string().min(1),
@@ -83,7 +84,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     return json(
       {
         success: false,
-        error: 'Mitglied angelegt, aber die Bereitstellung in einzelnen Diensten ist fehlgeschlagen. Bitte die Bereitstellung des Gremiums erneut anstoßen.',
+        error: m['api.memberCreatedButProvisioning'](),
         data: { report },
       },
       { status: 207 },

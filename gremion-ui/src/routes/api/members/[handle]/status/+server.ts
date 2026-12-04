@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { resolveHandle } from '$lib/server/members/resolve-handle'
 import { parseJsonBody } from '$lib/server/parse-json-body'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const RANKED_ROLES: ReadonlySet<Role> = new Set([Role.ITAdmin, Role.CouncilAdmin, Role.Finance, Role.Member, Role.Guest])
 
@@ -17,31 +18,31 @@ const RANKED_ROLES: ReadonlySet<Role> = new Set([Role.ITAdmin, Role.CouncilAdmin
 export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Vorstand/IT')
+  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.boardItOnly']())
 
   const body = await parseJsonBody(request)
   const enabled = (body as { enabled?: unknown } | null)?.enabled
-  if (typeof enabled !== 'boolean') throw error(400, 'enabled muss boolean sein')
+  if (typeof enabled !== 'boolean') throw error(400, m['api.enabledMustBeBoolean']())
 
   const uuid = await resolveHandle(params.handle)
-  if (!uuid) throw error(404, 'Mitglied nicht gefunden')
+  if (!uuid) throw error(404, m['api.memberNotFound']())
 
   const kc = getKeycloakAdminClient(locals.tenant)
 
   // Self-disable would lock the acting admin out.
   if (uuid === user.id || (user.preferredUsername && user.preferredUsername === params.handle)) {
-    throw error(403, 'Das eigene Konto kann nicht geändert werden')
+    throw error(403, m['api.ownAccountCannotBe']())
   }
   // Service accounts back the kernel's own Keycloak admin client.
   const target = await kc.getUser(uuid)
   if (target.username.startsWith('service-account-')) {
-    throw error(403, 'Dienstkonten können nicht geändert werden')
+    throw error(403, m['api.serviceAccountsCannotBe']())
   }
   // Role hierarchy: the caller must outrank-or-equal every ranked role the target holds.
   const targetRoles = await kc.listUserRoles(uuid)
   for (const r of targetRoles) {
     if (RANKED_ROLES.has(r.name as Role) && !hasRole(user.roles, r.name as Role)) {
-      throw error(403, 'Keine Berechtigung für dieses Konto')
+      throw error(403, m['api.noPermissionAccount']())
     }
   }
 

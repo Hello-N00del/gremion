@@ -5,6 +5,7 @@ import { resolveNewsletterBackendOr503 } from '$lib/server/newsletter/backend/re
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { parseRouteId } from '$lib/server/newsletter/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // #412: the draft ODT lives in the ADMIN Nextcloud space (uploaded by the
 // api/newsletter POST as the sys user), so the generic per-user /files/edit
@@ -48,7 +49,7 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
     // page's `if (tokenRes.ok)` gate simply omits the inline editor.
     console.error(`[newsletter/${id}/wopi-token] Nextcloud editor token failed:`, err)
     return json(
-      { success: false, error: 'Editor-Dienst nicht verfügbar' },
+      { success: false, error: m['api.editorServiceNotAvailable']() },
       { status: 502 },
     )
   }

@@ -6,6 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { removeMember } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {
   const session = await locals.auth()
@@ -26,7 +27,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     return json(
       {
         success: false,
-        error: 'Mitglied entfernt, aber die Bereitstellung in einzelnen Diensten ist fehlgeschlagen. Bitte die Bereitstellung des Gremiums erneut anstoßen.',
+        error: m['api.memberRemovedButProvisioning'](),
         data: { report },
       },
       { status: 207 },
