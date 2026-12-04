@@ -4,7 +4,7 @@
 // that is not there) with the same 404. Whether a member "has no access" is therefore read from what they are
 // shown of the TOP LEVEL of the unit's folder, never guessed from the unit list or the member's groups.
 import { buildWebdavPath } from './webdav-path'
-import { upstreamStatus } from './upstream-failure'
+import { errorLogDescriptor, upstreamStatus } from './upstream-failure'
 import type { UnitFolder } from './unit-folders'
 import type { FilesBackendPort } from './backend/port'
 import { getOrgUnit, getOrgUnitIdsForUser, isMemberOf } from '$lib/server/governance/org-units-db'
@@ -39,8 +39,8 @@ export async function mayLearnOfUnit(viewer: Viewer, unitId: string): Promise<bo
     const unit = await getOrgUnit(unitId)
     if (!unit) return false
     return await mayLearnOfLoadedUnit(viewer, unit)
-  } catch {
-    console.error('[files:upstream]', { op: 'unit-visibility', unitId, detail: 'the unit could not be read' })
+  } catch (err) {
+    console.error('[files:upstream]', { op: 'unit-visibility', unitId, detail: 'the unit could not be read', ...errorLogDescriptor(err) })
     return false
   }
 }
@@ -78,7 +78,7 @@ export async function lacksFolderAccess(backend: Prober, uname: string, unit: Un
     return false
   } catch (err) {
     if (isNotThereForYou(err)) return true
-    console.error('[files:upstream]', { op: 'probe-unit-folder', unitId: unit.unitId, status: upstreamStatus(err) })
+    console.error('[files:upstream]', { op: 'probe-unit-folder', unitId: unit.unitId, ...errorLogDescriptor(err) })
     return false
   }
 }

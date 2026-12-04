@@ -8,7 +8,7 @@ import { lookupCurrentAddress } from '$lib/server/files/stale-address'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { FOLDER_GONE } from '$lib/files/folder-gone'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { upstreamStatus } from '$lib/server/files/upstream-failure'
+import { errorLogDescriptor, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -60,6 +60,6 @@ async function requireFolderThere(locals: App.Locals, user: SessionUser | undefi
   } catch (err) {
     if (isHttpError(err) && err.status === 404) throw err
     // a refused path (400), a failed look-up (resolveAddress logs its own detail) or Nextcloud down: no verdict
-    if (!isHttpError(err) && upstreamStatus(err) !== 403) console.error('[files:upstream]', { op: 'folder-page', status: upstreamStatus(err) })
+    if (!isHttpError(err) && upstreamStatus(err) !== 403) console.error('[files:upstream]', { op: 'folder-page', ...errorLogDescriptor(err) })
   }
 }

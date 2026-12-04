@@ -34,6 +34,21 @@ export function upstreamStatus(err: unknown): number | null {
   return found === undefined ? null : Number(found)
 }
 
+/** What of a caught error may go into a log line next to a unit id: its kind (`error`: the name, or the type of what
+ *  was thrown), the HTTP status when it is an answer of Nextcloud's, and, for an error of ours (a bug, a database
+ *  that is down), its message. Never the text of an answer of Nextcloud's (it names the DAV path, and with it the
+ *  person's Nextcloud id) and never a path or any content. */
+export function errorLogDescriptor(err: unknown): { error: string; status?: number; message?: string } {
+  const name = err instanceof Error ? err.name : typeof err
+  const status = upstreamStatus(err)
+  const fromNextcloud = status !== null || name === 'NextcloudResponseError' || name === 'FilesServiceError'
+  return {
+    error: name,
+    ...(status === null ? {} : { status }),
+    ...(!fromNextcloud && err instanceof Error ? { message: err.message } : {}),
+  }
+}
+
 /** What a member is told when a rename or move would overwrite something: nothing is overwritten. */
 export const NAME_TAKEN = 'Dort gibt es schon einen Ordner oder eine Datei mit diesem Namen.'
 

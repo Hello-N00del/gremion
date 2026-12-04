@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createNextcloudSubsystem } from './nextcloud-subsystem'
-import { NextcloudClient } from '../nextcloud-client'
+import { NextcloudClient, NextcloudResponseError } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
 import { unitMountPoint } from '../namespace'
 
@@ -478,6 +478,40 @@ describe('a renamed unit (the folder is bound by id; the mount point follows the
     const second = await sub.ensureResource(renamed, ctx, '77:ou-k1-abc')
     expect(second).toEqual({ externalId: '77:ou-k1-abc' })
     expect(nc.renames).toEqual([[77, renamedMp]])
+  })
+
+  it('logs what failed as a sanitised descriptor: the error name, the status of a Nextcloud answer, never its text or path', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dav = '/remote.php/dav/files/3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90/Vorstand'
+    const refuse = async (err: Error) => {
+      const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+      nc.renameGroupFolder = (async () => { throw err }) as never
+      log.mockClear()
+      await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+      expect(log).toHaveBeenCalledTimes(1)
+      return JSON.stringify(log.mock.calls[0])
+    }
+    // a Nextcloud answer: its name and status, not the DAV path in its text nor its body
+    const answered = await refuse(new NextcloudResponseError({ method: 'MOVE', path: dav, status: 412, contentType: null, bodySnippet: 'Vorstand secret body' }))
+    expect(answered).toContain('NextcloudResponseError')
+    expect(answered).toContain('412')
+    expect(answered).toContain('abc')
+    for (const leaked of ['3f0c9c1e', 'remote.php', 'secret body', 'Vorstand', 'Präsidium']) expect(answered).not.toContain(leaked)
+    // a bug of ours (not an answer of Nextcloud): its name shows what kind it is
+    const bug = await refuse(new TypeError('nc.rename is not a function'))
+    expect(bug).toContain('TypeError')
+    expect(bug).toContain('abc')
+    expect(bug).not.toContain('Präsidium')
+  })
+
+  it('the error of a rename that did not take effect names no mount point (that is the unit name)', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const nc = fakeNc([{ id: 77, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': 31 } }])
+    nc.renameGroupFolder = (async () => undefined) as never
+    await subsystem(nc).ensureResource(renamed, ctx, '77:ou-k1-abc')
+    const line = JSON.stringify(log.mock.calls[0])
+    expect(line).not.toContain('Präsidium')
+    expect(line).not.toContain('Vorstand')
   })
 
   it('a rename Nextcloud accepted but did not carry out is reported as unfinished, never as done', async () => {

@@ -107,6 +107,21 @@ describe('the folder page asks whether the path is there', () => {
     expect(JSON.stringify(logged[0])).not.toContain(UID)
   })
 
+  it('a failure of our own (a TypeError) is logged as its name, with the status when there is one, and no person id', async () => {
+    h.propfind.mockRejectedValue(new TypeError('backend.propfind is not a function'))
+    expect(await run('Ordner')).toMatchObject({ user: { id: UID } })
+    expect(logged).toHaveLength(1)
+    const line = JSON.stringify(logged[0])
+    expect(line).toContain('folder-page')
+    expect(line).toContain('TypeError')
+    expect(line).not.toContain(UID)
+    logged.length = 0
+    h.propfind.mockRejectedValue(upstream(500))
+    await run('Ordner')
+    expect(JSON.stringify(logged[0])).toContain('500')
+    expect(JSON.stringify(logged[0])).toContain('NextcloudResponseError')
+  })
+
   it("an address that carries a customer's key is not put to Nextcloud from the page: it loads, and the files API answers it", async () => {
     expect(await run(`${MOUNT}/Protokolle`)).toMatchObject({ user: { id: UID } })
     expect(await run(encodeURIComponent(MOUNT))).toMatchObject({ user: { id: UID } })
