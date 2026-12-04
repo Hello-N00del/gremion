@@ -116,6 +116,26 @@ describe('a step an adapter could not finish', () => {
     expect(added).toEqual([])
   })
 
+  it('raw upstream text that happens to start like the unfinished marker is never read as one', async () => {
+    const { addMember } = await import('./orchestrator')
+    const ledger = await import('./ledger')
+    const added: string[] = []
+    const nc = adapter('nextcloud', async () => { throw new Error('unfinished: the folder could not be renamed') })
+    nc.addMember = async (externalId, userId) => { added.push(`${externalId}|${userId}`) }
+    await provisionOrgUnit('u1', adapters(nc))
+    const written = h.marks.find((m) => m.startsWith('failed:nextcloud:')) ?? ''
+    const lastError = written.slice('failed:nextcloud:'.length)
+    // every failure text is led by its step: the raw upstream text can never be the first characters of the row
+    expect(lastError.startsWith('unfinished: ')).toBe(false)
+    expect(lastError).toMatch(/^ensure: /)
+    vi.mocked(ledger.getResources).mockResolvedValue([
+      { subsystem: 'keycloak', external_id: 'kc1', status: 'ok', last_error: null },
+      { subsystem: 'nextcloud', external_id: '7:ou-k-u1', status: 'failed', last_error: lastError },
+    ] as never)
+    await addMember('u1', 'm9', 'member' as never, null, null, adapters(nc))
+    expect(added).toEqual([])
+  })
+
   it('an adapter that throws is still a failed pass without a member sync, as before', async () => {
     const nc = adapter('nextcloud', async () => { throw new Error('folder creation refused') })
     const report = await provisionOrgUnit('u1', adapters(nc))

@@ -132,7 +132,9 @@ async function ensureOne(
     return { subsystem, status: 'ok', willRetry: false }
   } catch (err) {
     const msg = errMsg(err)
-    await markResourceFailed(unitId, subsystem, msg)
+    // Led by its step, like every other failure text of the ledger: raw upstream text could otherwise begin with
+    // UNFINISHED_MARK and be read as a usable-but-unfinished row. The report keeps the plain text.
+    await markResourceFailed(unitId, subsystem, `ensure: ${msg}`)
     return { subsystem, status: 'failed', error: msg, willRetry: true }
   }
 }
