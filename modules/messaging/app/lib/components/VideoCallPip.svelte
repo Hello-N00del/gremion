@@ -1,5 +1,6 @@
 <!-- gremion-ui/src/lib/components/VideoCallPip.svelte -->
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { untrack } from 'svelte'
   import { callStore, endCall, setFullscreen, setExpanded } from '$lib/stores/call-store.svelte'
   import { draggable } from '$lib/actions/draggable'
@@ -159,7 +160,7 @@
       return btn
     }
 
-    const expandBtn = makeBtn('⤢ Öffnen', '#18181b', '#27272a', '1px solid #3f3f46')
+    const expandBtn = makeBtn($t('common.open'), '#18181b', '#27272a', '1px solid #3f3f46')
     expandBtn.addEventListener('click', () => {
       setFullscreen(true)
       window.focus()
@@ -240,11 +241,11 @@
         if ('userId' in data) {
           matrixCreds = data as MatrixCredentials
         } else {
-          error = (data as { error?: string }).error ?? 'Matrix auth fehlgeschlagen'
+          error = (data as { error?: string }).error ?? $t('common.matrixAuthenticationFailed')
         }
       })
       .catch(() => {
-        if (!cancelled) error = 'Matrix-Verbindung fehlgeschlagen'
+        if (!cancelled) error = $t('common.matrixConnectionFailed')
       })
       .finally(() => {
         if (!cancelled) matrixCredsLoading = false
@@ -613,13 +614,13 @@
           <span class="call-live-dot"></span>
           <div>
             <div class="call-name">{callStore.roomDisplayName}</div>
-            <div class="call-sub mono">LiveKit Bridge · Element Call</div>
+            <div class="call-sub mono">{$t('common.livekitBridgeElementCall')}</div>
           </div>
         </div>
         <div class="call-head-actions">
-          <button class="call-btn" onclick={() => setExpanded(true)} title="Seitenleiste" aria-label="In Seitenleiste andocken">Seitenleiste</button>
-          <button class="call-btn" onclick={() => { setFullscreen(false); openDocumentPip() }} aria-label="Als schwebendes Fenster öffnen">PiP</button>
-          <button class="call-btn call-btn-danger" onclick={endCall}>Anruf beenden</button>
+          <button class="call-btn" onclick={() => setExpanded(true)} title={$t('nav.sidebar')} aria-label={$t('common.dockSidebar')}>{$t('nav.sidebar')}</button>
+          <button class="call-btn" onclick={() => { setFullscreen(false); openDocumentPip() }} aria-label={$t('common.openAsFloatingWindow')}>{$t('common.pip')}</button>
+          <button class="call-btn call-btn-danger" onclick={endCall}>{$t('common.endCall')}</button>
         </div>
       </div>
     {:else if callStore.status === 'expanded'}
@@ -628,13 +629,13 @@
           <span class="call-live-dot"></span>
           <div>
             <div class="call-name">{callStore.roomDisplayName}</div>
-            <div class="call-sub mono">LiveKit · Element Call</div>
+            <div class="call-sub mono">{$t('common.livekitElementCall')}</div>
           </div>
         </div>
         <div class="call-head-actions">
-          <button class="call-icon-btn" onclick={() => setExpanded(false)} title="Minimieren" aria-label="Minimieren">⊟</button>
-          <button class="call-icon-btn" onclick={() => setFullscreen(true)} title="Vollbild" aria-label="Vollbild">⤢</button>
-          <button class="call-icon-btn call-icon-danger" onclick={endCall} title="Anruf beenden" aria-label="Anruf beenden">✕</button>
+          <button class="call-icon-btn" onclick={() => setExpanded(false)} title={$t('common.minimise')} aria-label={$t('common.minimise')}>⊟</button>
+          <button class="call-icon-btn" onclick={() => setFullscreen(true)} title={$t('common.fullScreen')} aria-label={$t('common.fullScreen')}>⤢</button>
+          <button class="call-icon-btn call-icon-danger" onclick={endCall} title={$t('common.endCall')} aria-label={$t('common.endCall')}>✕</button>
         </div>
       </div>
     {:else}
@@ -645,11 +646,11 @@
         </div>
         <div class="call-head-actions">
           {#if supportsDocPip}
-            <button class="call-icon-btn" onclick={() => openDocumentPip()} title="Schwebendes Fenster" aria-label="Schwebendes Fenster">⊞</button>
+            <button class="call-icon-btn" onclick={() => openDocumentPip()} title={$t('common.floatingWindow')} aria-label={$t('common.floatingWindow')}>⊞</button>
           {/if}
-          <button class="call-icon-btn" onclick={() => setExpanded(true)} title="Seitenleiste" aria-label="In Seitenleiste andocken">⇥</button>
-          <button class="call-icon-btn" onclick={() => setFullscreen(true)} title="Vollbild" aria-label="Vollbild">⤢</button>
-          <button class="call-icon-btn call-icon-danger" onclick={endCall} title="Anruf beenden" aria-label="Anruf beenden">✕</button>
+          <button class="call-icon-btn" onclick={() => setExpanded(true)} title={$t('nav.sidebar')} aria-label={$t('common.dockSidebar')}>⇥</button>
+          <button class="call-icon-btn" onclick={() => setFullscreen(true)} title={$t('common.fullScreen')} aria-label={$t('common.fullScreen')}>⤢</button>
+          <button class="call-icon-btn call-icon-danger" onclick={endCall} title={$t('common.endCall')} aria-label={$t('common.endCall')}>✕</button>
         </div>
       </div>
     {/if}
@@ -658,17 +659,17 @@
       <iframe
         bind:this={iframeRef}
         src={iframeUrl}
-        title="Videoanruf"
+        title={$t('common.videoCall')}
         class="call-iframe"
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
         allow="camera; microphone; display-capture; fullscreen; screen-wake-lock; picture-in-picture"
       ></iframe>
     {:else if loading}
-      <div class="call-placeholder">Verbinde…</div>
+      <div class="call-placeholder">{$t('common.connecting')}</div>
     {:else if error}
       <div class="call-placeholder call-error">
         <span>{error}</span>
-        <button onclick={endCall} class="call-error-close">Schließen</button>
+        <button onclick={endCall} class="call-error-close">{$t('palette.hint.close')}</button>
       </div>
     {/if}
   </div>

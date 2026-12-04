@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { onMount, onDestroy } from 'svelte'
@@ -79,7 +80,7 @@
   // that list (a room is only in the list of its members) opens NO other room in its place.
   let linkedRoomPending = true
   let linkedRoomMissing = $state(false)
-  const LINKED_ROOM_MISSING = 'Dieser Raum ist in deiner Raumliste nicht vorhanden. Den Verlauf können nur Mitglieder des Raums lesen.'
+  const LINKED_ROOM_MISSING = $t('messages.roomNotRoomList')
   // The link is taken once. The address then stops naming the room, so a reload after another room
   // was picked does not jump back to the linked one. Best effort: the address is not worth failing for.
   function forgetLinkedRoomParam() {
@@ -164,7 +165,7 @@
     } catch (err) {
       roomsLoadError = true
       console.error('[messages] loadRooms failed', { error: err instanceof Error ? err.message : String(err) })
-      toast.error('Räume konnten nicht geladen werden')
+      toast.error($t('messages.roomsCouldNotBe2'))
     }
   }
 
@@ -190,7 +191,7 @@
       syncStatus.set('error')
       if (!syncErrorNotified) {
         syncErrorNotified = true
-        toast.error('Matrix-Sync unterbrochen – Verbindung wird neu aufgebaut')
+        toast.error($t('messages.matrixSyncInterruptedConnection'))
       }
     })
     eventSource.onmessage = (e) => {
@@ -272,12 +273,12 @@
         body: JSON.stringify({ body: messageInput.trim() })
       })
       if (!res.ok) {
-        toast.error('Nachricht konnte nicht gesendet werden')
+        toast.error($t('messages.messageCouldNotBe'))
         return
       }
       messageInput = ''
     } catch {
-      toast.error('Nachricht konnte nicht gesendet werden')
+      toast.error($t('messages.messageCouldNotBe'))
     } finally {
       sending = false
     }
@@ -326,7 +327,7 @@
 
   async function submitCreateRoom() {
     if (!createUnitId) {
-      toast.error('Bitte ein Gremium oder eine Initiative wählen')
+      toast.error($t('messages.pleaseSelectCommitteeInitiative'))
       return
     }
     creating = true
@@ -339,7 +340,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] submitCreateRoom failed', { status: res.status, body })
-        toast.error(body?.error ?? 'Raum konnte nicht erstellt werden')
+        toast.error(body?.error ?? $t('messages.roomCouldNotBe4'))
         return
       }
       const body = await res.json()
@@ -356,7 +357,7 @@
       closeCreateDialog()
     } catch (err) {
       console.error('[messages] submitCreateRoom threw', { error: err instanceof Error ? err.message : String(err) })
-      toast.error('Raum konnte nicht erstellt werden')
+      toast.error($t('messages.roomCouldNotBe4'))
     } finally {
       creating = false
     }
@@ -437,7 +438,7 @@
 
   async function saveSettingsName() {
     if (!settingsRoomId || !settingsOrgUnitId) {
-      toast.error('Raum-Zuordnung nicht gefunden')
+      toast.error($t('messages.roomAssignmentNotFound'))
       return
     }
     settingsBusy = true
@@ -450,7 +451,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] saveSettingsName failed', { roomId: settingsRoomId, status: res.status, body })
-        toast.error('Raum konnte nicht umbenannt werden')
+        toast.error($t('messages.roomCouldNotBe3'))
         return
       }
       const roomId = settingsRoomId
@@ -462,7 +463,7 @@
       closeSettings()
     } catch (err) {
       console.error('[messages] saveSettingsName threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
-      toast.error('Raum konnte nicht umbenannt werden')
+      toast.error($t('messages.roomCouldNotBe3'))
     } finally {
       settingsBusy = false
     }
@@ -480,7 +481,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] confirmArchive failed', { roomId: settingsRoomId, status: res.status, body })
-        toast.error('Raum konnte nicht archiviert werden')
+        toast.error($t('messages.roomCouldNotBe2'))
         return
       }
       const roomId = settingsRoomId
@@ -491,7 +492,7 @@
       closeSettings()
     } catch (err) {
       console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
-      toast.error('Raum konnte nicht archiviert werden')
+      toast.error($t('messages.roomCouldNotBe2'))
     } finally {
       settingsBusy = false
     }
@@ -508,7 +509,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] confirmDelete failed', { roomId: settingsRoomId, status: res.status, body })
-        toast.error('Raum konnte nicht gelöscht werden')
+        toast.error($t('messages.roomCouldNotBe'))
         return
       }
       const roomId = settingsRoomId
@@ -520,14 +521,14 @@
       closeSettings()
     } catch (err) {
       console.error('[messages] confirmDelete threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
-      toast.error('Raum konnte nicht gelöscht werden')
+      toast.error($t('messages.roomCouldNotBe'))
     } finally {
       settingsBusy = false
     }
   }
 </script>
 
-<PageTitle title="Nachrichten" />
+<PageTitle title={$t('nav.messages')} />
 
 <div class="chat-shell" class:narrow>
   <!-- Room list -->
@@ -536,24 +537,24 @@
     <div class="room-list-head">
       <div class="eyebrow">Matrix</div>
       <div class="room-list-title-row">
-        <h3 class="room-list-title">Räume</h3>
+        <h3 class="room-list-title">{$t('nav.item.rooms')}</h3>
         {#if isRoomAdmin}
-          <button type="button" class="btn btn-ghost btn-sm" onclick={openCreateDialog} title="Raum erstellen">
-            <Icon name="plus" size={14} /> Raum erstellen
+          <button type="button" class="btn btn-ghost btn-sm" onclick={openCreateDialog} title={$t('messages.createRoom')}>
+            <Icon name="plus" size={14} /> {$t('messages.createRoom')}
           </button>
         {/if}
         <div class="sync-state">
           {#if $syncStatus === 'live'}
-            <span class="sync-dot live" aria-hidden="true"></span><span class="mono">live</span>
+            <span class="sync-dot live" aria-hidden="true"></span><span class="mono">{$t('messages.live')}</span>
           {:else if $syncStatus === 'connecting'}
-            <span class="sync-dot" aria-hidden="true"></span><span class="mono">verbinde…</span>
+            <span class="sync-dot" aria-hidden="true"></span><span class="mono">{$t('messages.connecting')}</span>
           {:else}
-            <span class="sync-dot err" aria-hidden="true"></span><span class="mono">Fehler</span>
+            <span class="sync-dot err" aria-hidden="true"></span><span class="mono">{$t('messages.error')}</span>
           {/if}
         </div>
       </div>
       {#if rooms.length > 0}
-        <div class="room-list-sub mono">{roomCount(activeRooms.length)} · {totalUnread} ungelesen</div>
+        <div class="room-list-sub mono">{$t('messages.unread', { v: roomCount(activeRooms.length), totalUnread })}</div>
       {/if}
     </div>
 
@@ -574,7 +575,7 @@
             {/if}
           </div>
           <div class="r-preview">
-            <span class="mono r-members">Matrix-Raum</span>
+            <span class="mono r-members">{$t('messages.matrixRoom')}</span>
             {#if room.unreadCount > 0}
               <span class="unread" aria-label={unreadMessageCount(room.unreadCount)}>{room.unreadCount}</span>
             {/if}
@@ -584,24 +585,24 @@
     {:else}
       {#if roomsLoadError}
         <div class="room-empty mono">
-          Räume konnten nicht geladen werden.
-          <button type="button" class="btn btn-ghost btn-sm" onclick={() => void loadRooms()}>Erneut versuchen</button>
+          {$t('messages.roomsCouldNotBe')}
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => void loadRooms()}>{$t('error.action.retry')}</button>
         </div>
       {:else if roomsLoaded && archivedRooms.length === 0}
         <!-- Only after the first successful answer, and only when nothing is archived either:
              an empty store before that (or an archive-only list) does not mean "no body". The
              wording stays conditional because a body without a room yet looks the same. -->
         <div class="room-empty mono">
-          Keine Räume gefunden. Falls du noch keinem Gremium zugeordnet bist: Räume erscheinen, sobald du Mitglied eines Gremiums bist; die Zuordnung ändern Verwaltende unter Gremien & Referate: das Gremium öffnen, Verwalten, dann Mitglied hinzufügen.
+          {$t('messages.noRoomsFoundIf')}
         </div>
       {:else if roomsLoaded}
-        <div class="room-empty mono">Keine aktiven Räume.</div>
+        <div class="room-empty mono">{$t('messages.noActiveRooms')}</div>
       {/if}
     {/each}
 
     {#if archivedRooms.length > 0}
       <div class="archiv-section">
-        <div class="archiv-head mono">Archiv</div>
+        <div class="archiv-head mono">{$t('messages.archive')}</div>
         {#each archivedRooms as room (room.roomId)}
           {@const hue = roomHue(room.roomId)}
           <button
@@ -613,7 +614,7 @@
             <div class="ravatar" style="--c-hue: {hue};">{roomAbbr(room.name)}</div>
             <div class="r-meta">
               <div class="r-top"><span class="r-name">{room.name}</span></div>
-              <div class="r-preview"><span class="mono r-members">Archiviert · schreibgeschützt</span></div>
+              <div class="r-preview"><span class="mono r-members">{$t('messages.archivedReadOnly')}</span></div>
             </div>
           </button>
         {/each}
@@ -629,7 +630,7 @@
       {@const hue = roomHue(activeRoom.roomId)}
       <div class="chat-head">
         {#if narrow}
-          <button type="button" class="btn btn-ghost btn-sm chat-back" onclick={backToList} aria-label="Zurück zur Raumliste" title="Zurück zur Raumliste">
+          <button type="button" class="btn btn-ghost btn-sm chat-back" onclick={backToList} aria-label={$t('messages.backRoomList')} title={$t('messages.backRoomList')}>
             <Icon name="chevron-left" size={18} />
           </button>
         {/if}
@@ -638,29 +639,29 @@
           <div class="chat-head-name">{activeRoom.name}</div>
           <div class="chat-head-sub mono">
             {messageCount(activeRoom.messages.length)}
-            {#if activeRoom.encrypted === true} · Ende-zu-Ende verschlüsselt{:else if activeRoom.encrypted === false} · Transportverschlüsselt{/if}
-            {#if activeRoom.archived} · archiviert{/if}
+            {#if activeRoom.encrypted === true} {$t('messages.endEndEncrypted')}{:else if activeRoom.encrypted === false} {$t('messages.transportEncrypted')}{/if}
+            {#if activeRoom.archived} {$t('messages.archived')}{/if}
           </div>
         </div>
 
         <div class="chat-head-actions">
         {#if isRoomAdmin && !activeRoom.archived}
-          <button type="button" class="btn btn-sm" onclick={() => openSettings(activeRoom!)} title="Einstellungen">
-            <Icon name="settings" size={14} /> Einstellungen
+          <button type="button" class="btn btn-sm" onclick={() => openSettings(activeRoom!)} title={$t('nav.settings')}>
+            <Icon name="settings" size={14} /> {$t('nav.settings')}
           </button>
         {/if}
 
         {#if canStartCall && !activeRoom.archived}
           {#if callActiveInThisRoom}
-            <span class="call-live" aria-label="Anruf läuft">
-              <span class="call-live-dot" aria-hidden="true"></span> Anruf läuft
+            <span class="call-live" aria-label={$t('messages.callProgress')}>
+              <span class="call-live-dot" aria-hidden="true"></span> {$t('messages.callProgress')}
             </span>
           {:else}
             <button
               type="button"
               class="btn btn-sm"
               onclick={() => startRoomCall(activeRoom.roomId, activeRoom.name)}
-              title="Element Call starten"
+              title={$t('messages.startElementCall')}
             >
               <Icon name="video" size={14} /> Element Call
             </button>
@@ -688,20 +689,20 @@
             </div>
           {/each}
         {:else}
-          <div class="chat-empty mono">Noch keine Nachrichten in diesem Raum.</div>
+          <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
         {/each}
       </div>
 
       {#if activeRoom.archived}
-        <div class="chat-input archived-notice mono">Dieser Raum ist archiviert und schreibgeschützt.</div>
+        <div class="chat-input archived-notice mono">{$t('messages.roomArchivedReadOnly')}</div>
       {:else}
         <div class="chat-input">
-          <button type="button" class="btn btn-ghost btn-sm" title="Anhang" aria-label="Anhang hinzufügen">
+          <button type="button" class="btn btn-ghost btn-sm" title={$t('messages.attachment')} aria-label={$t('messages.addAttachment')}>
             <Icon name="attach" size={15} />
           </button>
           <input
             bind:value={messageInput}
-            placeholder={`Nachricht an ${activeRoom.name}…`}
+            placeholder={$t('messages.message', { name: activeRoom.name })}
             onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage() } }}
           />
           <button
@@ -709,7 +710,7 @@
             class="btn btn-sm btn-primary"
             onclick={() => void sendMessage()}
             disabled={sending || !messageInput.trim()}
-            title="Senden"
+            title={$t('messages.send')}
           >
             <Icon name="send" size={15} />
           </button>
@@ -718,7 +719,7 @@
     {:else if linkedRoomMissing}
       <div class="chat-placeholder mono" role="status">{LINKED_ROOM_MISSING}</div>
     {:else}
-      <div class="chat-placeholder mono">Wähle einen Raum aus.</div>
+      <div class="chat-placeholder mono">{$t('messages.selectRoom')}</div>
     {/if}
   </div>
   {/if}
@@ -729,7 +730,7 @@
     class="dialog-backdrop"
     role="button"
     tabindex="0"
-    aria-label="Dialog schließen"
+    aria-label={$t('board.closeDialog')}
     onclick={closeCreateDialog}
     onkeydown={(e) => handleBackdropKeydown(e, closeCreateDialog)}
   >
@@ -738,36 +739,36 @@
       role="dialog"
       tabindex="-1"
       aria-modal="true"
-      aria-label="Raum erstellen"
+      aria-label={$t('messages.createRoom')}
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => { if (e.key === 'Escape') closeCreateDialog() }}
     >
       <div class="dialog-head">
-        <h3>Raum erstellen</h3>
-        <button class="dlg-close" onclick={closeCreateDialog} aria-label="Schließen"><Icon name="x" size={16} /></button>
+        <h3>{$t('messages.createRoom')}</h3>
+        <button class="dlg-close" onclick={closeCreateDialog} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
       </div>
       <div class="dialog-body">
         <label class="field">
-          <span>Gremium oder Initiative</span>
+          <span>{$t('messages.committeeInitiative')}</span>
           <select bind:value={createUnitId}>
-            <option value="" disabled>Bitte wählen…</option>
+            <option value="" disabled>{$t('messages.pleaseSelect')}</option>
             {#each creatableUnits as unit (unit.id)}
               <option value={unit.id}>{unit.name}</option>
             {/each}
           </select>
           {#if creatableUnits.length === 0}
-            <span class="field-hint mono">Alle Gremien/Initiativen haben bereits einen Raum.</span>
+            <span class="field-hint mono">{$t('messages.allCommitteesInitiativesAlready')}</span>
           {/if}
         </label>
         <label class="field">
-          <span>Raumname (optional)</span>
-          <input bind:value={createRoomName} maxlength="200" placeholder="Übernimmt sonst den Namen der Einheit" />
+          <span>{$t('messages.roomNameOptional')}</span>
+          <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
         </label>
       </div>
       <div class="dialog-foot">
-        <button type="button" class="btn btn-ghost btn-sm" onclick={closeCreateDialog}>Abbrechen</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={closeCreateDialog}>{$t('members.new.cancel')}</button>
         <button type="button" class="btn btn-sm btn-primary" disabled={creating || !createUnitId} onclick={submitCreateRoom}>
-          Erstellen
+          {$t('members.new.submit')}
         </button>
       </div>
     </div>
@@ -779,7 +780,7 @@
     class="dialog-backdrop"
     role="button"
     tabindex="0"
-    aria-label="Dialog schließen"
+    aria-label={$t('board.closeDialog')}
     onclick={closeSettings}
     onkeydown={(e) => handleBackdropKeydown(e, closeSettings)}
   >
@@ -788,48 +789,48 @@
       role="dialog"
       tabindex="-1"
       aria-modal="true"
-      aria-label="Einstellungen"
+      aria-label={$t('nav.settings')}
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => { if (e.key === 'Escape') closeSettings() }}
     >
       <div class="dialog-head">
-        <h3>Einstellungen</h3>
-        <button class="dlg-close" onclick={closeSettings} aria-label="Schließen"><Icon name="x" size={16} /></button>
+        <h3>{$t('nav.settings')}</h3>
+        <button class="dlg-close" onclick={closeSettings} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
       </div>
       <div class="dialog-body">
         <label class="field">
-          <span>Raumname</span>
+          <span>{$t('messages.roomName')}</span>
           <input bind:value={settingsName} maxlength="200" />
         </label>
         {#if settingsLoading}
-          <div class="field-hint mono">Raum-Zuordnung wird geladen…</div>
+          <div class="field-hint mono">{$t('messages.loadingRoomAssignment')}</div>
         {:else if settingsLoadError}
-          <div class="field-hint settings-load-error mono">Raum-Zuordnung konnte nicht geladen werden</div>
+          <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
         {/if}
 
         <div class="settings-actions">
           <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} onclick={saveSettingsName}>
-            Speichern
+            {$t('settings.general.save')}
           </button>
 
           {#if settingsConfirm === 'archive'}
-            <span class="confirm-text mono">Wirklich archivieren? Kann nicht rückgängig gemacht werden.</span>
-            <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>Bestätigen</button>
-            <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>Abbrechen</button>
+            <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
+            <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>{$t('elections.confirm')}</button>
+            <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
           {:else}
             <button type="button" class="btn btn-sm" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'archive')}>
-              Archivieren
+              {$t('messages.archive2')}
             </button>
           {/if}
 
           {#if isITAdmin}
             {#if settingsConfirm === 'delete'}
-              <span class="confirm-text mono">Endgültig löschen? Kann nicht rückgängig gemacht werden.</span>
-              <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>Bestätigen</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>Abbrechen</button>
+              <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
+              <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>{$t('elections.confirm')}</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
             {:else}
               <button type="button" class="btn btn-sm btn-ghost" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'delete')}>
-                Löschen
+                {$t('members.action.delete')}
               </button>
             {/if}
           {/if}

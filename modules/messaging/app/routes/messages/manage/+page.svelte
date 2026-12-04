@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // FLOW-MSG-001 (TASK-009 lane B, rows-plan.md row 14 / S2.6): the
   // "Verwaltung -> Räume" overview. One row per org unit; the room actions
   // per state come straight off the FLOW states table (rows-plan.md §1).
@@ -40,9 +41,9 @@
   let renameValue = $state('')
 
   const STATE_LABEL: Record<string, string> = {
-    leer: 'Noch kein Raum',
-    wird_angelegt: 'Raum wird angelegt',
-    fehler: 'Raum konnte nicht angelegt werden',
+    leer: $t('messages.noRoomYet'),
+    wird_angelegt: $t('messages.roomBeingCreated'),
+    fehler: $t('messages.roomCouldNotBe6'),
     aktiv: 'Aktiv',
     archiviert: 'Archiviert',
   }
@@ -82,12 +83,12 @@
         body: JSON.stringify({ orgUnitId: unitId }),
       })
       if (!res.ok) {
-        toast.error('Raum konnte nicht angelegt werden')
+        toast.error($t('messages.roomCouldNotBe6'))
         return
       }
       await invalidateAll()
     } catch {
-      toast.error('Raum konnte nicht angelegt werden')
+      toast.error($t('messages.roomCouldNotBe6'))
     } finally {
       busyKey = null
     }
@@ -111,14 +112,14 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages/manage] submitRename failed', { unitId, roomId, status: res.status, body })
-        toast.error('Raum konnte nicht umbenannt werden')
+        toast.error($t('messages.roomCouldNotBe3'))
         return
       }
       toast.success(`Raum in „${name}“ umbenannt`)
       await invalidateAll()
     } catch (err) {
       console.error('[messages/manage] submitRename threw', { unitId, roomId, error: err instanceof Error ? err.message : 'unknown error' })
-      toast.error('Raum konnte nicht umbenannt werden')
+      toast.error($t('messages.roomCouldNotBe3'))
     } finally {
       busyKey = null
       cancelRename()
@@ -134,13 +135,13 @@
         body: JSON.stringify({ orgUnitId: unitId }),
       })
       if (!res.ok) {
-        toast.error('Raum konnte nicht archiviert werden')
+        toast.error($t('messages.roomCouldNotBe2'))
         return
       }
       toast.success('Raum archiviert')
       await invalidateAll()
     } catch {
-      toast.error('Raum konnte nicht archiviert werden')
+      toast.error($t('messages.roomCouldNotBe2'))
     } finally {
       busyKey = null
       cancelConfirm()
@@ -162,17 +163,17 @@
         const body = await res.json().catch(() => null)
         // The room is writable again either way; only its address may be missing.
         toast.success(body?.data?.aliasRestored === false
-          ? 'Raum wiederhergestellt. Die frühere Adresse gehört inzwischen einem anderen Raum und wurde nicht übernommen.'
+          ? $t('messages.roomRestoredItsFormer')
           : 'Raum wiederhergestellt')
       } else {
         const body = await res.json().catch(() => null)
         console.error('[messages/manage] restoreRoom failed', { unitId, roomId, status: res.status, body })
-        toast.error('Raum konnte nicht wiederhergestellt werden')
+        toast.error($t('messages.roomCouldNotBe5'))
       }
       await invalidateAll()
     } catch (err) {
       console.error('[messages/manage] restoreRoom threw', { unitId, roomId, error: err instanceof Error ? err.message : 'unknown error' })
-      toast.error('Raum konnte nicht wiederhergestellt werden')
+      toast.error($t('messages.roomCouldNotBe5'))
     } finally {
       busyKey = null
     }
@@ -187,13 +188,13 @@
         { method: 'DELETE' },
       )
       if (!res.ok) {
-        toast.error('Raum konnte nicht gelöscht werden')
+        toast.error($t('messages.roomCouldNotBe'))
         return
       }
-      toast.success('Raum gelöscht')
+      toast.success($t('messages.roomDeleted'))
       await invalidateAll()
     } catch {
-      toast.error('Raum konnte nicht gelöscht werden')
+      toast.error($t('messages.roomCouldNotBe'))
     } finally {
       busyKey = null
       cancelConfirm()
@@ -201,7 +202,7 @@
   }
 </script>
 
-<PageTitle title="Räume" />
+<PageTitle title={$t('nav.item.rooms')} />
 
 <div class="rooms-manage">
   {#if data.matrix === 'unreachable'}
@@ -209,12 +210,12 @@
          of the page (and every admin action below) keeps working (PRD-DEP-004). -->
     <div class="matrix-banner" role="alert">
       <Icon name="alert-triangle" size={16} />
-      Matrix-Dienst nicht erreichbar — Aktionen können fehlschlagen, werden aber automatisch nachgeholt.
+      {$t('messages.matrixServiceUnreachableActions')}
     </div>
   {/if}
 
   <section class="rooms-section">
-    <h2 class="section-title">Gremien &amp; Initiativen</h2>
+    <h2 class="section-title">{$t('messages.committeesInitiatives')}</h2>
     <div class="rooms-table">
       {#each activeUnits as unit (unit.unitId)}
         {@const roomName = unit.roomName ?? unit.unitName}
@@ -222,7 +223,7 @@
           <div class="room-row-main">
             <span class="unit-name">{unit.unitName}</span>
             {#if roomName !== unit.unitName}
-              <span class="room-name">Raum „{roomName}“</span>
+              <span class="room-name">{$t('messages.room', { roomName })}</span>
             {/if}
             <span class="state-pill state-{unit.state}">{STATE_LABEL[unit.state] ?? unit.state}</span>
             {#if unit.state === 'fehler' && unit.lastError}
@@ -231,51 +232,51 @@
           </div>
           <div class="room-row-actions">
             {#if unit.state === 'leer'}
-              <button type="button" class="btn btn-sm" aria-label={`Raum anlegen: ${unit.unitName}`} disabled={busyKey === unit.unitId} onclick={() => createRoom(unit.unitId)}>
-                Raum anlegen
+              <button type="button" class="btn btn-sm" aria-label={$t('messages.createRoom3', { unitName: unit.unitName })} disabled={busyKey === unit.unitId} onclick={() => createRoom(unit.unitId)}>
+                {$t('messages.createRoom2')}
               </button>
             {:else if unit.state === 'fehler'}
-              <button type="button" class="btn btn-sm" aria-label={`Erneut versuchen: ${unit.unitName}`} disabled={busyKey === unit.unitId} onclick={() => createRoom(unit.unitId)}>
-                Erneut versuchen
+              <button type="button" class="btn btn-sm" aria-label={$t('messages.tryAgain', { unitName: unit.unitName })} disabled={busyKey === unit.unitId} onclick={() => createRoom(unit.unitId)}>
+                {$t('error.action.retry')}
               </button>
             {:else if unit.state === 'wird_angelegt'}
-              <span class="mono ink-muted">wird angelegt…</span>
+              <span class="mono ink-muted">{$t('messages.beingCreated')}</span>
             {:else if unit.state === 'aktiv' && unit.roomId}
               {#if renameUnitId === unit.unitId}
                 <input
                   class="rename-input"
                   bind:value={renameValue}
                   maxlength="200"
-                  aria-label="Neuer Raumname"
+                  aria-label={$t('messages.newRoomName')}
                   onkeydown={(e) => {
                     if (e.key === 'Enter') submitRename(unit.unitId, unit.roomId!, roomName)
                     if (e.key === 'Escape') cancelRename()
                   }}
                 />
                 <button type="button" class="btn btn-sm btn-primary" aria-label={`Speichern: ${roomName}`} disabled={busyKey === unit.unitId || !renameValue.trim()} onclick={() => submitRename(unit.unitId, unit.roomId!, roomName)}>
-                  Speichern
+                  {$t('settings.general.save')}
                 </button>
-                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelRename}>Abbrechen</button>
+                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelRename}>{$t('members.new.cancel')}</button>
               {:else}
                 <button type="button" class="btn btn-sm" aria-label={`Umbenennen: ${roomName}`} disabled={busyKey === unit.unitId} onclick={() => startRename(unit.unitId, roomName)}>
-                  Umbenennen
+                  {$t('files.rename')}
                 </button>
               {/if}
               {#if confirmKey === unit.unitId && confirmAction === 'archive'}
-                <button type="button" class="btn btn-sm btn-danger" aria-label={`Bestätigen: ${roomName} archivieren`} disabled={busyKey === unit.unitId} onclick={() => archiveRoom(unit.unitId, unit.roomId!)}>Bestätigen</button>
-                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>Abbrechen</button>
+                <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmArchive', { roomName })} disabled={busyKey === unit.unitId} onclick={() => archiveRoom(unit.unitId, unit.roomId!)}>{$t('elections.confirm')}</button>
+                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
               {:else}
                 <button type="button" class="btn btn-sm" aria-label={`Archivieren: ${roomName}`} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'archive')}>
-                  Archivieren
+                  {$t('messages.archive2')}
                 </button>
               {/if}
               {#if isITAdmin}
                 {#if confirmKey === unit.unitId && confirmAction === 'delete'}
-                  <button type="button" class="btn btn-sm btn-danger" aria-label={`Bestätigen: ${roomName} löschen`} disabled={busyKey === unit.unitId} onclick={() => deleteRoom(unit.unitId, unit.unitId, unit.roomId!)}>Bestätigen</button>
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>Abbrechen</button>
+                  <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmDelete2', { roomName })} disabled={busyKey === unit.unitId} onclick={() => deleteRoom(unit.unitId, unit.unitId, unit.roomId!)}>{$t('elections.confirm')}</button>
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
                 {:else}
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Löschen: ${roomName}`} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'delete')}>
-                    Löschen
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.delete2', { roomName })} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'delete')}>
+                    {$t('members.action.delete')}
                   </button>
                 {/if}
               {/if}
@@ -283,22 +284,22 @@
           </div>
           {#if confirmKey === unit.unitId && confirmAction === 'archive'}
             <p class="confirm-hint">
-              Der Raum wird schreibgeschützt, der Verlauf bleibt für die Mitglieder lesbar. Er kann später im Archiv wiederhergestellt werden.
+              {$t('messages.roomBecomesReadOnly')}
             </p>
           {:else if confirmKey === unit.unitId && confirmAction === 'delete'}
-            <p class="confirm-hint">Der Raum wird mit seinem Verlauf endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+            <p class="confirm-hint">{$t('messages.roomDeletedPermanentlyTogether')}</p>
           {/if}
         </div>
       {:else}
-        <div class="rooms-empty mono">Keine Gremien/Initiativen gefunden.</div>
+        <div class="rooms-empty mono">{$t('messages.noCommitteesInitiativesFound')}</div>
       {/each}
     </div>
   </section>
 
   {#if archivedRooms.length > 0}
     <section class="rooms-section">
-      <h2 class="section-title">Archiv</h2>
-      <p class="confirm-hint section-note">Den Verlauf eines archivierten Raums können nur dessen Mitglieder lesen.</p>
+      <h2 class="section-title">{$t('messages.archive')}</h2>
+      <p class="confirm-hint section-note">{$t('messages.onlyItsMembersCan')}</p>
       <div class="rooms-table">
         {#each archivedRooms as room (room.roomId)}
           {@const since = archivedOn(room.archivedAt)}
@@ -307,44 +308,44 @@
             <div class="room-row-main">
               <span class="unit-name">{room.unitName}</span>
               {#if room.roomName && room.roomName !== room.unitName}
-                <span class="room-name">Raum „{room.roomName}“</span>
+                <span class="room-name">{$t('messages.room', { roomName: room.roomName })}</span>
               {/if}
-              <span class="state-pill state-archiviert">Archiviert</span>
+              <span class="state-pill state-archiviert">{$t('messages.archived2')}</span>
               {#if since}
-                <span class="archived-on mono">seit {since}</span>
+                <span class="archived-on mono">{$t('messages.since', { since })}</span>
               {/if}
             </div>
             <div class="room-row-actions">
-              <a class="btn btn-sm btn-ghost" aria-label={`Verlauf lesen: ${archivedName}`} href={`/messages?room=${encodeURIComponent(room.roomId)}`}>Verlauf lesen</a>
+              <a class="btn btn-sm btn-ghost" aria-label={`Verlauf lesen: ${archivedName}`} href={`/messages?room=${encodeURIComponent(room.roomId)}`}>{$t('messages.readHistory')}</a>
               {#if room.restorable}
                 <button type="button" class="btn btn-sm" aria-label={`Wiederherstellen: ${archivedName}`} disabled={busyKey === room.roomId} onclick={() => restoreRoom(room.unitId, room.roomId)}>
-                  Wiederherstellen
+                  {$t('messages.restore')}
                 </button>
               {/if}
               {#if isITAdmin}
                 {#if confirmKey === room.roomId && confirmAction === 'delete'}
-                  <button type="button" class="btn btn-sm btn-danger" aria-label={`Bestätigen: ${archivedName} löschen`} disabled={busyKey === room.roomId} onclick={() => deleteRoom(room.roomId, room.unitId, room.roomId)}>Bestätigen</button>
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${archivedName}`} onclick={cancelConfirm}>Abbrechen</button>
+                  <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmDelete', { archivedName })} disabled={busyKey === room.roomId} onclick={() => deleteRoom(room.roomId, room.unitId, room.roomId)}>{$t('elections.confirm')}</button>
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${archivedName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
                 {:else}
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Löschen: ${archivedName}`} disabled={busyKey === room.roomId} onclick={() => requestConfirm(room.roomId, 'delete')}>
-                    Löschen
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.delete', { archivedName })} disabled={busyKey === room.roomId} onclick={() => requestConfirm(room.roomId, 'delete')}>
+                    {$t('members.action.delete')}
                   </button>
                 {/if}
               {/if}
             </div>
             {#if confirmKey === room.roomId && confirmAction === 'delete'}
-              <p class="confirm-hint">Der Raum wird mit seinem Verlauf endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+              <p class="confirm-hint">{$t('messages.roomDeletedPermanentlyTogether')}</p>
             {:else if !room.restorable && room.restoreBlockedBy === 'unreadable'}
               <p class="confirm-hint">
-                Der Raumstatus von „{room.unitName}“ konnte nicht gelesen werden. Der Raum lässt sich deshalb gerade nicht wiederherstellen; bitte die Seite neu laden.
+                {$t('messages.roomStatusCouldNot', { unitName: room.unitName })}
               </p>
             {:else if !room.restorable && room.restoreBlockedBy === 'being_created'}
               <p class="confirm-hint">
-                „{room.unitName}“ bekommt gerade einen neuen Raum. Dieser Raum kann deshalb gerade nicht wiederhergestellt werden; sein Verlauf bleibt lesbar.
+                {$t('messages.gettingNewRoomRight', { unitName: room.unitName })}
               </p>
             {:else if !room.restorable}
               <p class="confirm-hint">
-                „{room.unitName}“ hat bereits einen neuen Raum. Dieser Raum kann deshalb nicht wiederhergestellt werden; sein Verlauf bleibt lesbar.
+                {$t('messages.alreadyHasNewRoom', { unitName: room.unitName })}
               </p>
             {/if}
           </div>

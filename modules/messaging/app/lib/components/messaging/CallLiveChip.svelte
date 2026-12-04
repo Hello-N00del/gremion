@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { callStore } from '$lib/stores/call-store.svelte'
 </script>
 
@@ -6,8 +7,8 @@
      running; TopBar keeps this part below 768 px (its wrapper caps the width so a long label cannot push
      the bar wide). -->
 {#if callStore.status !== 'idle'}
-  <span class="call-live" title="Aktiver Element Call · LiveKit">
-    <span class="pulse" aria-hidden="true"></span> CALL · LIVE
+  <span class="call-live" title={$t('messaging.activeElementCallLivekit')}>
+    <span class="pulse" aria-hidden="true"></span> {$t('messaging.callLive')}
   </span>
 {/if}
 

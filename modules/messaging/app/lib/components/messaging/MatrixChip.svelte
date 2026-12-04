@@ -1,7 +1,11 @@
+<script lang="ts">
+  import { t } from '$lib/i18n'
+</script>
+
 <!-- The Matrix status chip of the TopBar's `chips` slot part (TASK-205b; was inline in the source TopBar).
      TopBar owns the wrapper (data-topbar-slot="chips", hidden below the rail breakpoint, where the same
      chip lives in the navigation drawer); this component owns what is drawn inside it. -->
-<span class="mx-chip" title="Matrix synchronisiert">
+<span class="mx-chip" title={$t('messaging.matrixSynced')}>
   <span class="pulse" aria-hidden="true"></span> Matrix
 </span>
 
