@@ -5,12 +5,16 @@ import { crumbsFor } from '$lib/components/layout/crumbs'
 // Every page under /files shows a unit's folder by the unit's plain name. The address carries the unit id,
 // not the mount point, so it holds no customer key: the layout names the unit once, for the top bar and for
 // the breadcrumb of the file browser.
-const h = vi.hoisted(() => ({ units: new Map<string, { id: string; name: string; wants_nextcloud_folder: boolean }>(), fails: false }))
+const h = vi.hoisted(() => ({
+  units: new Map<string, { id: string; name: string; wants_nextcloud_folder: boolean; visibility: 'all_members' | 'committee_only' }>(),
+  fails: false,
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => {
     if (h.fails) throw new Error('database down')
     return h.units.get(id) ?? null
   }),
+  isMemberOf: vi.fn(async () => false),
 }))
 
 import { load } from './+layout.server'
@@ -19,11 +23,13 @@ import { tenantKey, unitFragment } from '$lib/server/files/namespace'
 
 const UNIT = '0192f0c4-1111-7000-8000-000000000001'
 type Out = { crumbOverrides: Record<string, string | null>; unitNames: Record<string, string> }
-const run = (path = '/files') => (load as unknown as (e: { url: URL }) => Promise<Out>)({ url: new URL(`http://localhost${path}`) })
+// a signed-in member: the names of the units they may be told of are the layout's business (files-concealment.test.ts walks the rule)
+const locals = { auth: async () => ({ user: { id: 'u1', roles: ['member'] } }) }
+const run = (path = '/files') => (load as unknown as (e: { url: URL; locals: typeof locals }) => Promise<Out>)({ url: new URL(`http://localhost${path}`), locals })
 
 describe('LOAD /files layout: the top bar names a unit folder by the unit name', () => {
   beforeEach(() => {
-    h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true }]])
+    h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true, visibility: 'all_members' }]])
     h.fails = false
   })
   const crumbs = async (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides })
@@ -37,7 +43,7 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
   })
 
   it('follows a rename: the address is the same, the name is the unit\'s current one', async () => {
-    h.units.set(UNIT, { id: UNIT, name: 'Präsidium', wants_nextcloud_folder: true })
+    h.units.set(UNIT, { id: UNIT, name: 'Präsidium', wants_nextcloud_folder: true, visibility: 'all_members' })
     expect(await crumbs(`/files/${UNIT}`)).toEqual(['Dokumente', 'Präsidium'])
     expect((await run(`/files/${UNIT}`)).unitNames).toEqual({ [UNIT]: 'Präsidium' })
   })
@@ -54,7 +60,7 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
   })
 
   it('names no unit that keeps no folder: an id alone does not give a name', async () => {
-    h.units.set(UNIT, { id: UNIT, name: 'Geheimes Gremium', wants_nextcloud_folder: false })
+    h.units.set(UNIT, { id: UNIT, name: 'Geheimes Gremium', wants_nextcloud_folder: false, visibility: 'all_members' })
     expect(await run(`/files/${UNIT}`)).toEqual({ crumbOverrides: {}, unitNames: {} })
   })
 

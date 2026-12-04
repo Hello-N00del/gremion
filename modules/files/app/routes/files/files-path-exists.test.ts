@@ -15,6 +15,12 @@ vi.mock('$lib/server/files/backend/resolve', () => ({
   resolveFilesBackendOr503: () => h.backend,
 }))
 vi.mock('$lib/server/files/stale-address', () => ({ lookupCurrentAddress: h.lookup }))
+// the visibility of the unit decides whether the member may be told it exists (folder-access.ts mayLearnOfUnit)
+const visible = vi.hoisted(() => ({ visibility: 'all_members' as 'all_members' | 'committee_only', member: false }))
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnit: async (id: string) => ({ id, visibility: visible.visibility }),
+  isMemberOf: async () => visible.member,
+}))
 vi.mock('$lib/server/files/unit-folders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/server/files/unit-folders')>()),
   resolveAddress: h.resolve,
@@ -126,7 +132,29 @@ describe('the folder page asks whether the path is there', () => {
 
 describe('below the folder of a unit', () => {
   beforeEach(() => {
+    visible.visibility = 'all_members'
+    visible.member = false
     h.resolve.mockImplementation(async (p: string) => ({ path: p.replace(UNIT, MOUNT), unit: { unitId: UNIT, name: 'Vorstand', mountPoint: MOUNT } }))
+  })
+
+  it('a unit that is visible to its own committee only answers a non-member 404, like a folder that is not there', async () => {
+    visible.visibility = 'committee_only'
+    h.propfind.mockRejectedValue(upstream(404))
+    expect((await failure(run(UNIT))).status).toBe(404)
+    expect((await failure(run(`${UNIT}/Protokolle`))).status).toBe(404)
+  })
+
+  it('... and a refused (403) top level of such a unit answers the same, so the two statuses cannot tell them apart', async () => {
+    visible.visibility = 'committee_only'
+    h.propfind.mockRejectedValue(upstream(403))
+    expect((await failure(run(UNIT))).status).toBe(404)
+  })
+
+  it('a member of such a unit who has no folder rights keeps the no-access state: the page loads', async () => {
+    visible.visibility = 'committee_only'
+    visible.member = true
+    h.propfind.mockRejectedValue(upstream(404))
+    expect(await run(UNIT)).toMatchObject({ user: { id: UID } })
   })
 
   it('a folder of a unit the member cannot open loads the page: the browser then shows the no-access state, not a 404 page', async () => {

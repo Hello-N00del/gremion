@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types'
 import type { SessionUser } from '$lib/auth'
 import { listOrgUnits } from '$lib/server/governance/org-units-db'
+import { learnableUnits } from '$lib/server/files/folder-access'
 import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
 
 export interface FileWorkspace {
@@ -24,7 +25,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     console.error('[files] the units could not be read; the page lists no workspaces')
     return []
   })
-  const withFolder = units.filter((u) => u.wants_nextcloud_folder)
+  // The same rule as every other surface of the module: a unit that is visible to its own committee only is not
+  // listed for anybody else (folder-access.ts mayLearnOfLoadedUnit), and so cannot be reached by ?ou= either.
+  const viewer = session?.user as SessionUser | undefined
+  const withFolder = await learnableUnits(viewer, units.filter((u) => u.wants_nextcloud_folder))
   // The folder of a unit is addressed by the unit's id, not by a name: its mount point on the Nextcloud shared by
   // every customer carries the customer's key and follows the unit when it is renamed. The files API finds the
   // folder by the id the ledger stores (lib/server/files/unit-folders.ts), so this page asks Nextcloud for nothing.

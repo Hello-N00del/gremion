@@ -7,7 +7,7 @@ import { mountKeyOf } from '$lib/files/mount-label'
 import { lookupCurrentAddress } from '$lib/server/files/stale-address'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { FOLDER_GONE } from '$lib/files/folder-gone'
-import { lacksFolderAccess } from '$lib/server/files/folder-access'
+import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { upstreamStatus } from '$lib/server/files/upstream-failure'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 
@@ -46,8 +46,15 @@ async function requireFolderThere(locals: App.Locals, user: SessionUser | undefi
       await backend.propfind(buildWebdavPath(user.id, path), user.id, '0')
     } catch (err) {
       // only a 404 is "not there"; a 403 is "no access" (the browser inside the page says so), anything else no verdict
-      if (upstreamStatus(err) !== 404) throw err
-      if (unit && (await lacksFolderAccess(backend, user.id, unit, path))) return
+      const status = upstreamStatus(err)
+      if (status !== 404 && !(unit && status === 403)) throw err
+      if (unit && (await lacksFolderAccess(backend, user.id, unit, path))) {
+        // a unit that is visible to its own committee only is not confirmed to anybody else: the page answers like
+        // a folder that is not there, as the files API does (one rule: folder-access.ts mayLearnOfUnit)
+        if (!(await mayLearnOfUnit(user, unit.unitId))) throw error(404, FOLDER_GONE)
+        return
+      }
+      if (status !== 404) throw err
       throw error(404, FOLDER_GONE)
     }
   } catch (err) {

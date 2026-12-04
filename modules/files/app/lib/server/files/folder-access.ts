@@ -7,8 +7,9 @@ import { buildWebdavPath } from './webdav-path'
 import { upstreamStatus } from './upstream-failure'
 import type { UnitFolder } from './unit-folders'
 import type { FilesBackendPort } from './backend/port'
-import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
-import { canSeeOrgUnit } from '$lib/server/governance/visibility'
+import { getOrgUnit, getOrgUnitIdsForUser, isMemberOf } from '$lib/server/governance/org-units-db'
+import type { OrgUnit } from '$lib/server/governance/org-units-db'
+import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import type { Viewer } from '$lib/server/governance/visibility'
 
 type Prober = Pick<FilesBackendPort, 'propfind'>
@@ -20,21 +21,47 @@ export function isNotThereForYou(err: unknown): boolean {
 }
 
 /**
- * May this viewer be told that the unit (and so its folder) exists? The same rule as the committee pages
- * (governance/visibility.ts canSeeOrgUnit): a unit that is visible to its own committee only is not told to
- * anybody else, so "no access to this folder" must not confirm it; they get the answer of a folder that is not
- * there. A unit that cannot be read is answered the same way (logged, with the unit id).
+ * May this viewer be told that the unit (and so its folder) exists? The ONE concealment rule of the files module,
+ * the same as the committee pages (governance/visibility.ts canSeeOrgUnit): a unit that is visible to its own
+ * committee only is not told to anybody else. The sidebar does not list it, the top bar does not name it, the
+ * page and the API answer it like a folder that is not there. Throws when the membership cannot be read.
  */
+export async function mayLearnOfLoadedUnit(viewer: Viewer | null | undefined, unit: Pick<OrgUnit, 'id' | 'visibility'>): Promise<boolean> {
+  if (!viewer) return false
+  const member = unit.visibility === 'all_members' || seesAllGovernance(viewer) ? false : await isMemberOf(unit.id, viewer.id)
+  return canSeeOrgUnit(viewer, unit, member)
+}
+
+/** mayLearnOfLoadedUnit for a unit id: a unit that does not exist, or cannot be read, is answered the same way (no),
+ *  logged with the unit id. */
 export async function mayLearnOfUnit(viewer: Viewer, unitId: string): Promise<boolean> {
   try {
     const unit = await getOrgUnit(unitId)
     if (!unit) return false
-    const member = unit.visibility === 'all_members' ? false : await isMemberOf(unitId, viewer.id)
-    return canSeeOrgUnit(viewer, unit, member)
+    return await mayLearnOfLoadedUnit(viewer, unit)
   } catch {
     console.error('[files:upstream]', { op: 'unit-visibility', unitId, detail: 'the unit could not be read' })
     return false
   }
+}
+
+/**
+ * The units this viewer may be told of, out of a list: the filter of the sidebar. One membership query, and none
+ * when it cannot change the answer. A membership that cannot be read leaves only what is visible without it
+ * (logged): never a unit that is hidden from the viewer.
+ */
+export async function learnableUnits<T extends Pick<OrgUnit, 'id' | 'visibility'>>(viewer: Viewer | null | undefined, units: readonly T[]): Promise<T[]> {
+  if (!viewer) return []
+  const needsMembership = !seesAllGovernance(viewer) && units.some((u) => !canSeeOrgUnit(viewer, u, false))
+  let own: ReadonlySet<string> = new Set()
+  if (needsMembership) {
+    try {
+      own = new Set(await getOrgUnitIdsForUser(viewer.id))
+    } catch {
+      console.error('[files] the units of a member could not be read; the sidebar lists the units that need no membership')
+    }
+  }
+  return units.filter((u) => canSeeOrgUnit(viewer, u, own.has(u.id)))
 }
 
 /**
