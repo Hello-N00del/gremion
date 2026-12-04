@@ -83,10 +83,49 @@ function sourceFiles(): string[] {
   return roots.flatMap((r) => walk(r, isSource)).filter((f) => !overlay.has(f))
 }
 
-function isCommentLine(line: string): boolean {
-  const t = line.trim()
-  return t.startsWith('//') || t.startsWith('*') || t.startsWith('/*') || t.startsWith('<!--') || t.startsWith('#')
+// Code text of a file, line by line, without comments. Block comments (/* ... */, <!-- ... -->) are tracked
+// across lines, so a continuation line is skipped because it sits inside a comment, not because it starts
+// with "*" or "#": a template-literal line that starts with "*" or "#" (markdown in a generated text) is
+// code and is scanned.
+function codeLines(text: string): Array<{ line: string; no: number }> {
+  const out: Array<{ line: string; no: number }> = []
+  let inBlock: '*/' | '-->' | null = null
+  text.split('\n').forEach((raw, i) => {
+    let rest = raw
+    let code = ''
+    while (rest.length > 0) {
+      if (inBlock) {
+        const end = rest.indexOf(inBlock)
+        if (end === -1) {
+          rest = ''
+        } else {
+          rest = rest.slice(end + inBlock.length)
+          inBlock = null
+        }
+        continue
+      }
+      if (code.trim() === '' && rest.trimStart().startsWith('//')) {
+        rest = ''
+        continue
+      }
+      const open = /\/\*|<!--/.exec(rest)
+      if (!open) {
+        code += rest
+        rest = ''
+        continue
+      }
+      code += rest.slice(0, open.index)
+      inBlock = open[0] === '/*' ? '*/' : '-->'
+      rest = rest.slice(open.index + open[0].length)
+    }
+    if (code.trim() !== '') out.push({ line: code, no: i + 1 })
+  })
+  return out
 }
+
+// "du" with a plural verb in the same clause ("sobald du Mitglied eines Gremiums sind"): a half-converted
+// Sie sentence. A Sie-to-du conversion leaves the verb behind when the subject is not adjacent.
+const HALF_CONVERTED = /\b[Dd]u\b[^.;:!?\n]{0,60}\b(sind|seid|werdet|habt)\b/
 
 describe('German address is du (operator decision 2026-12-03)', () => {
   test('the scan reaches the catalogues (a guard that scans nothing passes)', () => {
@@ -120,14 +159,37 @@ describe('German address is du (operator decision 2026-12-03)', () => {
     const offenders: string[] = []
     for (const file of sourceFiles()) {
       const rel = relative(ROOT, file).replaceAll('\\', '/')
-      const lines = readFileSync(file, 'utf8').split('\n')
-      lines.forEach((line, i) => {
-        if (!FORMAL.test(line) || isCommentLine(line)) return
-        if (ALLOWED_SOURCE.some((a) => rel.endsWith(a.file) && line.includes(a.includes))) return
-        offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
-      })
+      for (const { line, no } of codeLines(readFileSync(file, 'utf8'))) {
+        if (!FORMAL.test(line)) continue
+        if (ALLOWED_SOURCE.some((a) => rel.endsWith(a.file) && line.includes(a.includes))) continue
+        offenders.push(`${rel}:${no}: ${line.trim()}`)
+      }
     }
     expect(offenders).toEqual([])
+  })
+
+  test('no du sentence keeps a plural verb from the formal original', () => {
+    const offenders: string[] = []
+    for (const file of catalogueFiles()) {
+      const catalogue = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
+      for (const [key, value] of Object.entries(catalogue)) {
+        if (typeof value === 'string' && HALF_CONVERTED.test(value)) {
+          offenders.push(`${relative(ROOT, file).replaceAll('\\', '/')} ${key}: ${value}`)
+        }
+      }
+    }
+    for (const file of sourceFiles()) {
+      const rel = relative(ROOT, file).replaceAll('\\', '/')
+      for (const { line, no } of codeLines(readFileSync(file, 'utf8'))) {
+        if (HALF_CONVERTED.test(line)) offenders.push(`${rel}:${no}: ${line.trim()}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  test('the comment stripper drops comment text and keeps template-literal lines that start with * or #', () => {
+    const text = ['/* Sie sind', ' * Ihnen', ' */', '// Sie', 'const a = `', '* Sie', '# Ihr', '`', '<!-- Sie --> Ihr'].join('\n')
+    expect(codeLines(text).map((l) => l.line.trim())).toEqual(['const a = `', '* Sie', '# Ihr', '`', 'Ihr'])
   })
 
   // A German quotation opens with U+201E and closes with U+201C. A dialog that quoted a name
@@ -150,7 +212,7 @@ describe('German address is du (operator decision 2026-12-03)', () => {
     const stale: string[] = []
     for (const a of ALLOWED_SOURCE) {
       const file = join(ROOT, a.file)
-      const hit = existsSync(file) && readFileSync(file, 'utf8').split('\n').some((l) => l.includes(a.includes) && FORMAL.test(l))
+      const hit = existsSync(file) && codeLines(readFileSync(file, 'utf8')).some((l) => l.line.includes(a.includes) && FORMAL.test(l.line))
       if (!hit) stale.push(`${a.file} :: ${a.includes}`)
     }
     expect(stale).toEqual([])

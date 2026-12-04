@@ -55,11 +55,11 @@ describe('committee page: an admin is told when there is no office to assign', (
   it('the no-office hint names the unit by its own kind, not always "Gremium"', () => {
     mount({ committee: { ...COMMITTEE, name: 'AG Nachhaltigkeit', kind: 'group', kind_label: null } })
     const hint = screen.getByTestId('office-assign-hint').textContent ?? ''
-    expect(hint).toContain('Für Gruppe „AG Nachhaltigkeit“ sind keine Ämter angelegt')
+    expect(hint).toContain('Für „AG Nachhaltigkeit“ (Gruppe) sind keine Ämter angelegt')
     expect(hint).not.toContain('Gremium')
     cleanup()
     mount({ committee: { ...COMMITTEE, kind: 'council', kind_label: 'Fachschaft' } })
-    expect(screen.getByTestId('office-assign-hint').textContent).toContain('Für Fachschaft „Fachschaftsrat“ sind keine Ämter angelegt')
+    expect(screen.getByTestId('office-assign-hint').textContent).toContain('Für „Fachschaftsrat“ (Fachschaft) sind keine Ämter angelegt')
   })
 
   it('a committee whose offices are all taken says how one becomes free', () => {
