@@ -283,11 +283,11 @@
         if (data.success && data.roomName) {
           dmRoomAlias = `#${data.roomName}:${serverName}`
         } else {
-          error = data.error ?? 'Raum-Fehler'
+          error = data.error ?? $t('messaging.roomError')
         }
       })
       .catch(() => {
-        error = 'Verbindungsfehler'
+        error = $t('messaging.connectionError')
       })
       .finally(() => {
         dmAliasLoading = false

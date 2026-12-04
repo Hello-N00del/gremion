@@ -7,11 +7,15 @@
 // This reverses the R26-TRAIN4-FIX rule of 2026-09-27, which declared a route
 // German until its page was proven translated (a fail-safe list that held only
 // /auth/login), so an English person got <html lang="de"> on nearly every page.
-// The page tree now renders from the catalogue; the part that is still
-// hard-coded German is counted by the ratchet in content-locale.test.ts
-// (HARD_CODED_GERMAN_BASELINE: it may only shrink) and listed in the unit's
-// report. A page declared English while a German remnant remains is the known
-// residual, not a hidden state.
+// The page trees render from the catalogue. What is still hard-coded German is
+// counted by two ratchets, neither of which may grow: content-locale.test.ts for
+// the markup of every page tree (text nodes, user-facing attributes and the
+// literals inside {expressions}; hard-coded-german.baseline.json, empty today)
+// and hard-coded-german-code.test.ts for the string literals of the code
+// (hard-coded-german-code.baseline.json: server text that reaches no person,
+// seed data, German-only documents, the disabled vault module and the like).
+// A page declared English while a German remnant remains is the known residual,
+// named in a baseline, not a hidden state.
 //
 // The exception is a page whose CONTENT is a German-only document: the legal
 // texts (Impressum, Datenschutz, Barrierefreiheit), the setup wizard and the

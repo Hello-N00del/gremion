@@ -22,8 +22,8 @@ function requireAdmin(event: RequestEvent): SessionUser {
   return user
 }
 
-const NOT_FOUND_MESSAGE = 'Beschluss nicht gefunden'
-const ADOPTED_LOCKED_MESSAGE = 'Angenommene Beschlüsse sind nicht bearbeitbar (Einspruch statt Änderung)'
+const notFoundMessage = (): string => m['api.resolutionNotFound']()
+const adoptedLockedMessage = (): string => m['api.resolutionAdoptedLocked']()
 
 interface EditableResolutionRow {
   protocol_id: string
@@ -54,9 +54,9 @@ async function loadEditableResolution(event: RequestEvent): Promise<EditableReso
     FROM protocol_resolutions r
     JOIN protocols p ON p.id = r.protocol_id
     WHERE r.id = ${event.params.resId!}`
-  if (!current || current.protocol_id !== event.params.id) throw error(404, NOT_FOUND_MESSAGE)
+  if (!current || current.protocol_id !== event.params.id) throw error(404, notFoundMessage())
   if (current.protocol_status === 'published' || current.decided_at != null) {
-    throw error(403, ADOPTED_LOCKED_MESSAGE)
+    throw error(403, adoptedLockedMessage())
   }
   return current
 }
@@ -73,8 +73,8 @@ async function refusePublished<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write()
   } catch (err) {
-    if (err instanceof ResolutionPublishedError) throw error(403, ADOPTED_LOCKED_MESSAGE)
-    if (err instanceof ResolutionNotFoundError) throw error(404, NOT_FOUND_MESSAGE)
+    if (err instanceof ResolutionPublishedError) throw error(403, adoptedLockedMessage())
+    if (err instanceof ResolutionNotFoundError) throw error(404, notFoundMessage())
     throw err
   }
 }

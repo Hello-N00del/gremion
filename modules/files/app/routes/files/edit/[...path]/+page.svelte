@@ -92,7 +92,7 @@
         if (msg.MessageId === 'App_Close_Requested') {
           closeOnce()
         } else if (msg.MessageId === 'Action_Save_Resp' && msg.Values?.success === false) {
-          saveError = msg.Values.result ?? 'Speichern fehlgeschlagen — bitte erneut versuchen.'
+          saveError = msg.Values.result ?? $t('files.saveFailedRetry')
         }
       } catch { /* not JSON */ }
     }

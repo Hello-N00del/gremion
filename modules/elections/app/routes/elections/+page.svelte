@@ -36,11 +36,11 @@
   function lifecycleLabel(lc: 'draft' | 'open' | 'closed'): string {
     switch (lc) {
       case 'draft':
-        return 'Entwurf'
+        return $t('elections.draft')
       case 'open':
-        return 'Laufend'
+        return $t('votes.tabOpen')
       case 'closed':
-        return 'Geschlossen'
+        return $t('elections.closed')
     }
   }
 </script>

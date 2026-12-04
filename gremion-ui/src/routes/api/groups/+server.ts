@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { listOrgUnits, createOrgUnit, deleteOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { getResources, enqueueResources } from '$lib/server/governance/provisioning/ledger'
@@ -67,7 +68,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       console.error('[api/groups] org_unit row cleanup failed after provisioning failure:', delErr)
     }
     return json(
-      { success: false, error: `Provisionierung fehlgeschlagen: ${kcErr ?? 'Keycloak'}` },
+      { success: false, error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) },
       { status: 502 }
     )
   }

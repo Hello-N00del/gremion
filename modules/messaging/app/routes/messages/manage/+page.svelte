@@ -44,8 +44,8 @@
     leer: $t('messages.noRoomYet'),
     wird_angelegt: $t('messages.roomBeingCreated'),
     fehler: $t('messages.roomCouldNotBe6'),
-    aktiv: 'Aktiv',
-    archiviert: 'Archiviert',
+    aktiv: $t('members.status.active'),
+    archiviert: $t('messages.archived2'),
   }
 
   function requestConfirm(key: string, action: 'archive' | 'delete') {
@@ -115,7 +115,7 @@
         toast.error($t('messages.roomCouldNotBe3'))
         return
       }
-      toast.success(`Raum in „${name}“ umbenannt`)
+      toast.success($t('messages.roomRenamed', { name }))
       await invalidateAll()
     } catch (err) {
       console.error('[messages/manage] submitRename threw', { unitId, roomId, error: err instanceof Error ? err.message : 'unknown error' })
@@ -138,7 +138,7 @@
         toast.error($t('messages.roomCouldNotBe2'))
         return
       }
-      toast.success('Raum archiviert')
+      toast.success($t('messages.roomArchived'))
       await invalidateAll()
     } catch {
       toast.error($t('messages.roomCouldNotBe2'))
@@ -164,7 +164,7 @@
         // The room is writable again either way; only its address may be missing.
         toast.success(body?.data?.aliasRestored === false
           ? $t('messages.roomRestoredItsFormer')
-          : 'Raum wiederhergestellt')
+          : $t('messages.roomRestored'))
       } else {
         const body = await res.json().catch(() => null)
         console.error('[messages/manage] restoreRoom failed', { unitId, roomId, status: res.status, body })

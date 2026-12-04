@@ -94,7 +94,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       console.error('[api/governance/committees] org_unit row cleanup failed after provisioning failure:', delErr)
     }
     return json(
-      { success: false, error: `Provisionierung fehlgeschlagen: ${kcErr ?? 'Keycloak'}` },
+      { success: false, error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) },
       { status: 502 }
     )
   }

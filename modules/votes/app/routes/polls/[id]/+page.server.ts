@@ -25,10 +25,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     const poll = await client.getPollWithOptions(pollId)
     // Top bar: the id segment shows the poll title instead of the bare number, and the
     // section segment reads like the list it came from. A blank title never falls back to the id.
-    const title = poll.configuration?.title?.trim() || 'Umfrage'
+    const title = poll.configuration?.title?.trim() || m['votes.poll']()
     // Closing and deleting are for the people who create polls; the API checks it again on every request.
     const canManage = hasRole(user.roles, Role.CouncilAdmin)
-    return { poll, canManage, crumbOverrides: { polls: 'Abstimmungen', [params.id]: title } }
+    return { poll, canManage, crumbOverrides: { polls: m['nav.item.votes'](), [params.id]: title } }
   } catch (err) {
     // The Polls client throws `Nextcloud Polls <path> → <status>` on a non-2xx
     // response. Map a not-found poll (deleted, or an id that never existed) to a

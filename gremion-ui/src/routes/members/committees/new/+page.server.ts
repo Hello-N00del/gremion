@@ -94,7 +94,7 @@ export const actions: Actions = {
       // before wiping the DB row. Best-effort: if deprovision itself fails, still clean up the row.
       try { await deprovisionOrgUnit(unit.id) } catch { /* best-effort teardown */ }
       await deleteOrgUnit(unit.id) // nothing usable was provisioned; remove the empty row
-      return fail(502, { error: `Provisionierung fehlgeschlagen: ${kcErr ?? 'Keycloak'}` })
+      return fail(502, { error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) })
     }
     throw redirect(303, `/members/committees/${unit.id}`)
   }

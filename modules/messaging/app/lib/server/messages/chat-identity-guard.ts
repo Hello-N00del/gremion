@@ -10,7 +10,8 @@
 //
 // The reason goes to the server log, the user gets a neutral sentence.
 import { error, isHttpError } from '@sveltejs/kit'
-import { CHAT_UNAVAILABLE as UNAVAILABLE, matrixIdentityMode } from './matrix-namespace'
+import { chatUnavailable, matrixIdentityMode } from './matrix-namespace'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** Login flow types that would give a second way to name a Matrix account. */
 const FOREIGN_FLOWS = ['org.matrix.login.jwt', 'm.login.sso'] as const
@@ -24,10 +25,10 @@ const probing = new Map<string, Promise<void>>()
 
 function refuse(reason: string): never {
   console.error(`[chat-identity] chat refused: ${reason}`)
-  throw error(503, UNAVAILABLE)
+  throw error(503, chatUnavailable())
 }
 
-const EXPIRED_LOGIN = 'Die Anmeldung ist abgelaufen. Bitte erneut anmelden.'
+const expiredLogin = (): string => m['messages.loginExpired']()
 
 /** The 401 errors made by refuseExpiredLogin, told apart from any other 401 a route throws. */
 const expiredLogins = new WeakSet<object>()
@@ -40,7 +41,7 @@ const expiredLogins = new WeakSet<object>()
  */
 export function refuseExpiredLogin(): never {
   try {
-    error(401, EXPIRED_LOGIN)
+    error(401, expiredLogin())
   } catch (e) {
     if (typeof e === 'object' && e !== null) expiredLogins.add(e)
     throw e

@@ -36,7 +36,7 @@ const settingsPatchSchema = z.strictObject({
     .strictObject({
       term_months: z
         .strictObject({ winter: z.number(), summer: z.number() })
-        .refine((m) => isTermMonths(m), { message: 'Winter- und Sommersemester müssen in zwei verschiedenen Monaten (1 bis 12) beginnen.' })
+        .refine((m) => isTermMonths(m), { error: () => m['api.termMonthsDistinct']() })
         .optional(),
     })
     .optional(),

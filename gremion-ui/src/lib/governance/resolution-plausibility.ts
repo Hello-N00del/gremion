@@ -39,7 +39,7 @@ export interface ResolutionRefusal {
 
 const count = (v: number | string | null | undefined): number => Number(v ?? 0) || 0
 
-export const INVALID_COUNT_MESSAGE = 'Jede Stimmzahl muss eine ganze Zahl von 0 an sein.'
+export const invalidCountMessage = (): string => m['minutes.invalidCount']()
 
 /**
  * True for a count the form or an API client sent: null/undefined (no count) or a whole
@@ -82,7 +82,7 @@ export function checkResolutionAgainstAttendance(
   if (row.result === 'withdrawn') return null
 
   if (![row.votes_yes, row.votes_no, row.votes_abstain].every(isValidCount)) {
-    return { code: 'invalid_count', message: INVALID_COUNT_MESSAGE }
+    return { code: 'invalid_count', message: invalidCountMessage() }
   }
 
   const total = count(row.votes_yes) + count(row.votes_no) + count(row.votes_abstain)

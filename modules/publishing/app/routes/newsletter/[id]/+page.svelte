@@ -22,7 +22,7 @@
         body: JSON.stringify({ scheduled_at: new Date(scheduledAt).toISOString() }),
       })
       const json = await res.json()
-      if (json.success) { success = 'Newsletter geplant.'; await invalidateAll() }
+      if (json.success) { success = $t('news.scheduled'); await invalidateAll() }
       else error = json.error ?? $t('content.errorWhileScheduling')
     } catch {
       error = $t('content.networkErrorPleaseTry')

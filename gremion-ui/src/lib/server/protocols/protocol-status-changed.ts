@@ -4,8 +4,9 @@
 // Kept apart from protocol-db so the routes can name the refusal without importing the
 // persistence module.
 
-export const PROTOCOL_STATUS_CHANGED_MESSAGE =
-  'Die Einreichung hat sich geändert: das Protokoll wurde gerade zurückgezogen oder erneut eingereicht. Bitte die Seite neu laden.'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+export const protocolStatusChangedMessage = (): string => m['minutes.statusChanged']()
 
 /**
  * Thrown by deleteProtocol when its guarded statement matched no row: the protocol does not

@@ -7,7 +7,7 @@ import { REFRESH_GRACE_MS } from '$lib/auth/refresh-grace'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { isShowableName } from '$lib/components/messaging/sender-label'
-import { CHAT_UNAVAILABLE, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
+import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -212,7 +212,7 @@ class MatrixClient {
         // the server log.
         const reason = verified.detail ? `: ${verified.detail}` : ''
         console.error(`[chat-identity] chat refused: key set of tenant ${tenant.id} unavailable (${verified.code}${reason})`)
-        throw error(503, CHAT_UNAVAILABLE)
+        throw error(503, chatUnavailable())
       }
       throw error(403, m['server.signCouldNotBe']())
     }

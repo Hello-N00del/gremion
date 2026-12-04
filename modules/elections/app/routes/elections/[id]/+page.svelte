@@ -23,7 +23,7 @@
   }
 
   function lifecycleLabel(lc: 'draft' | 'open' | 'closed'): string {
-    return lc === 'draft' ? 'Entwurf' : lc === 'open' ? 'Laufend' : 'Geschlossen'
+    return lc === 'draft' ? $t('elections.draft') : lc === 'open' ? $t('votes.tabOpen') : $t('elections.closed')
   }
 
   // Lifecycle → Pill tone/glyph: an OPEN election is the active-instance state

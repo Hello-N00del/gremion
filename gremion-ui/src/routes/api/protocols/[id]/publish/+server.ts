@@ -17,8 +17,8 @@ import { firstMisfittingResolution } from '$lib/governance/resolution-plausibili
 import type { PgTransaction } from '$lib/server/db/tx'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { untalliedResolutionsMessage, UNTALLIED_RESOLUTION_CODE } from '$lib/governance/resolution-vote-state'
-import { UntalliedResolutionError, UNTALLIED_RESOLUTION_MESSAGE } from '$lib/server/protocols/untallied-resolution'
-import { ProtocolStatusChangedError, PROTOCOL_STATUS_CHANGED_MESSAGE } from '$lib/server/protocols/protocol-status-changed'
+import { UntalliedResolutionError, untalliedResolutionMessage } from '$lib/server/protocols/untallied-resolution'
+import { ProtocolStatusChangedError, protocolStatusChangedMessage } from '$lib/server/protocols/protocol-status-changed'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 // G-011: Collabora-converted HTML is stored in body_html and rendered via
@@ -209,9 +209,9 @@ export async function POST(event: RequestEvent) {
     // The adoption record found a row without a vote that the check above did
     // not see (it changed in between). The transaction rolled back; answer like
     // the early check instead of a 500.
-    if (e instanceof ProtocolStatusChangedError) throw error(409, PROTOCOL_STATUS_CHANGED_MESSAGE)
+    if (e instanceof ProtocolStatusChangedError) throw error(409, protocolStatusChangedMessage())
     if (e instanceof UntalliedResolutionError) {
-      throw error(422, { message: UNTALLIED_RESOLUTION_MESSAGE, code: UNTALLIED_RESOLUTION_CODE })
+      throw error(422, { message: untalliedResolutionMessage(), code: UNTALLIED_RESOLUTION_CODE })
     }
     throw e
   }

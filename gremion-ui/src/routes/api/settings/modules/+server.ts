@@ -39,15 +39,16 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 // whole guard chain runs again, the fresh second factor included) and never asks for the second factor
 // again: a resume that cannot be carried out is a 409 the page shows, and the admin starts over.
 
-const NOT_CONFIGURED = { success: false, code: 'NOT_CONFIGURED', error: 'Modulschalter nicht konfiguriert.' }
+// A getter: the sentence is read, and serialised, in the language of the request that answers.
+const NOT_CONFIGURED = { success: false, code: 'NOT_CONFIGURED', get error() { return m['api.moduleSwitchNotConfigured']() } }
 const stepUp = () => json({ error: 'STEP_UP_REQUIRED', requiredLoa: MODULE_SWITCH_REQUIRED_LOA }, { status: 401 })
 const forbidden = () => json({ success: false, error: 'Forbidden' }, { status: 403 })
 const internal = () => json({ success: false, code: 'INTERNAL', error: m['api.requestCouldNotBe']() }, { status: 500 })
 
 const RESUME_REFUSAL: Readonly<Record<PendingRefusal, { code: string; error: string }>> = {
-  gone: { code: 'RESUME_GONE', error: 'Die bestätigte Aktion liegt nicht mehr vor. Bitte die Aktion erneut auslösen.' },
-  expired: { code: 'RESUME_EXPIRED', error: 'Die Bestätigung hat zu lange gedauert. Bitte die Aktion erneut auslösen.' },
-  unconfirmed: { code: 'RESUME_UNCONFIRMED', error: 'Die Zwei-Faktor-Prüfung wurde nicht abgeschlossen. Bitte die Aktion erneut auslösen.' },
+  gone: { code: 'RESUME_GONE', get error() { return m['api.resumeGone']() } },
+  expired: { code: 'RESUME_EXPIRED', get error() { return m['api.resumeExpired']() } },
+  unconfirmed: { code: 'RESUME_UNCONFIRMED', get error() { return m['api.resumeUnconfirmed']() } },
 }
 
 /** A resume that is not carried out. `pending` (the caller's own claimed switch) names the module the page shows the reason on. */

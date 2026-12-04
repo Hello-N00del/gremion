@@ -4,8 +4,9 @@
 // without importing the persistence module.
 
 /** The refusal when the row cannot be placed in the protocol's list (the adoption record). */
-export const UNTALLIED_RESOLUTION_MESSAGE =
-  'Ein Beschluss hat noch keine Abstimmung. Bitte die Stimmen eintragen oder den Beschluss zurückziehen oder löschen.'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+export const untalliedResolutionMessage = (): string => m['minutes.untallied']()
 
 /**
  * Thrown by recordResolutionAdoptions when the row it is about to record as a

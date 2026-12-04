@@ -7,7 +7,9 @@
 
   let { data }: { data: PageData } = $props()
 
-  let roleFilter = $state<string>('Alle')
+  // The "all" chip is a sentinel the filter compares with; its text is the catalogue's.
+  const ALL = '\u0000all'
+  let roleFilter = $state<string>(ALL)
   let selected = $state<PageData['members'][number] | null>(null)
 
   // The command palette links a person as /members?member=<handle>: open that person's panel. A handle
@@ -19,18 +21,19 @@
   })
 
   // design roleHue (contracts.jsx): role-tag accent per friendly role.
+  // Keyed by the label the server sends (member-view.ts), which is in the person's language.
   const roleHue: Record<string, number> = {
-    Vorstand: 300,
-    Gremienverwaltung: 330,
-    Finanzen: 52,
-    Admin: 29,
-    'IT-Team': 205,
-    Mitglied: 252,
+    [$t('auth.roleLabel.vorstand')]: 300,
+    [$t('auth.roleLabel.council-admin')]: 330,
+    [$t('error.role.finance')]: 52,
+    [$t('member.roleAdmin')]: 29,
+    [$t('member.roleItTeam')]: 205,
+    [$t('auth.roleLabel.member')]: 252,
   }
 
-  const allRoles = $derived(['Alle', ...new Set(data.members.flatMap((m) => m.roles))])
+  const allRoles = $derived([ALL, ...new Set(data.members.flatMap((m) => m.roles))])
   const shown = $derived(
-    roleFilter === 'Alle' ? data.members : data.members.filter((m) => m.roles.includes(roleFilter)),
+    roleFilter === ALL ? data.members : data.members.filter((m) => m.roles.includes(roleFilter)),
   )
 
   function initials(name: string): string {
@@ -74,7 +77,7 @@
 {#if data.isAdmin}
   <div class="filter-row">
     {#each allRoles as r (r)}
-      <button class="chip" class:active={roleFilter === r} onclick={() => (roleFilter = r)}>{r}</button>
+      <button class="chip" class:active={roleFilter === r} onclick={() => (roleFilter = r)}>{r === ALL ? $t('tasks.all') : r}</button>
     {/each}
   </div>
 {/if}

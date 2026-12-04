@@ -21,7 +21,9 @@ import { getTenant } from '$lib/server/tenant/context'
 import { decodeUsername, stripTenantPrefix } from '$lib/components/messaging/sender-label'
 
 /** What a user is told when chat is refused (503). The reason goes to the server log, never to the user. */
-export const CHAT_UNAVAILABLE = 'Der Chat ist derzeit nicht verfügbar. Bitte die Administration informieren.'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+export const chatUnavailable = (): string => m['messages.chatUnavailable']()
 
 /** Room state event a namespaced room carries: `{ tenant_id }`, the customer the room belongs to. */
 export const TENANT_MARKER_TYPE = 'org.gremion.tenant'
@@ -167,7 +169,7 @@ export function matrixIdentityMode(): MatrixIdentityMode {
   if (raw === undefined || raw === '' || raw === 'legacy') return 'legacy'
   if (raw === 'namespaced') return 'namespaced'
   console.error(`[chat-identity] chat refused: MATRIX_IDENTITY must be 'legacy' or 'namespaced', got ${JSON.stringify(raw)}`)
-  throw error(503, CHAT_UNAVAILABLE)
+  throw error(503, chatUnavailable())
 }
 
 /** The slug to strip when displaying ids: the request customer's in namespaced mode, else null. */

@@ -285,7 +285,7 @@
         }),
       })
       const json = await res.json()
-      if (!json.success) throw new Error(json.error ?? 'Fehler')
+      if (!json.success) throw new Error(json.error ?? $t('messages.error'))
       toast.success($t('calendar.eventCreated'))
       const { from, to } = get(visibleRange)
       await loadEvents(from, to)

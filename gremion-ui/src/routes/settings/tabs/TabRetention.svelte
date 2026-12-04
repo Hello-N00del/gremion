@@ -7,8 +7,8 @@
   // server also reads), not a stored setting. The audit table has no window: it is a governance
   // record that no timer deletes (RC-GOV-CHAIN).
   const LABELS: Record<RetentionField, string> = {
-    access_logs_days: 'Zugriffsprotokolle',
-    app_logs_days: 'Anwendungsprotokolle',
+    access_logs_days: $t('settings.retention.accessLogs'),
+    app_logs_days: $t('settings.retention.appLogs'),
     security_logs_days: $t('settings.securityLogsPersonalData'),
     security_nopii_logs_days: $t('settings.securityLogsWithoutPersonal'),
   }

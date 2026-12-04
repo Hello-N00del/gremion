@@ -24,7 +24,7 @@ function requireAdmin(event: RequestEvent): SessionUser {
   return user
 }
 
-const NOT_EDITABLE_MESSAGE = 'Nicht bearbeitbar'
+const notEditableMessage = (): string => m['api.resolutionNotEditable']()
 
 /**
  * The early check below is a read; a publish can commit between it and the
@@ -38,7 +38,7 @@ async function addToEditableProtocol(
   try {
     return await addResolution(...args)
   } catch (err) {
-    if (err instanceof ProtocolNotEditableError) throw error(403, NOT_EDITABLE_MESSAGE)
+    if (err instanceof ProtocolNotEditableError) throw error(403, notEditableMessage())
     throw err
   }
 }
@@ -47,7 +47,7 @@ export async function POST(event: RequestEvent) {
   requireAdmin(event)
   requireUuidParams(event, 'id')
   const protocol = await getProtocol(event.params.id!)
-  if (!protocol || protocol.status === 'published') throw error(403, NOT_EDITABLE_MESSAGE)
+  if (!protocol || protocol.status === 'published') throw error(403, notEditableMessage())
   const body = await event.request.json()
   // A decision is stored only with its text (editor: entry form, not an empty row).
   const text = requireResolutionText(body.text)

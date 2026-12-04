@@ -95,7 +95,7 @@
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
-      memberAddError = body?.error ?? `Fehler ${res.status}`
+      memberAddError = body?.error ?? $t('settings.errorWithStatus', { status: res.status })
       return
     }
     // F1-FIX-10-K / K2#7: a 207 means the member row exists but provisioning

@@ -12,9 +12,9 @@
   // branch (escaping + formula-injection guard) in the API.
 
   const TYPE_LABELS: Record<string, string> = {
-    beschluss: 'Beschluss',
-    poll: 'Umfrage',
-    election: 'Wahl',
+    beschluss: $t('members.resolution'),
+    poll: $t('votes.poll'),
+    election: $t('members.typeElection'),
   }
 </script>
 

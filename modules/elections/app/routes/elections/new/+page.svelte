@@ -234,7 +234,7 @@
       })
       const body = await res.json()
       if (!res.ok || !body.success) {
-        errorMsg = body.error ?? `Fehler ${res.status}`
+        errorMsg = body.error ?? $t('settings.errorWithStatus', { status: res.status })
         submitting = false
         return
       }

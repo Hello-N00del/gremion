@@ -459,7 +459,7 @@
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], name: newName } } : store
       )
-      toast.success(`Raum in „${newName}“ umbenannt`)
+      toast.success($t('messages.roomRenamed', { name: newName }))
       closeSettings()
     } catch (err) {
       console.error('[messages] saveSettingsName threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
@@ -488,7 +488,7 @@
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], archived: true } } : store
       )
-      toast.success('Raum archiviert')
+      toast.success($t('messages.roomArchived'))
       closeSettings()
     } catch (err) {
       console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })

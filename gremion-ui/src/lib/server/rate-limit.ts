@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import type { ClientAddress } from '$lib/server/client-ip'
 import { currentTenantId } from '$lib/server/tenant/context'
 
@@ -197,7 +198,7 @@ export function requireNewsletterSendNowRateLimit(userId: string): Response | nu
 }
 
 /** What the palette search answers when a person has used up their searches for the minute. */
-export const SEARCH_RATE_LIMIT_MESSAGE = 'Zu viele Suchanfragen. Bitte warte einen Moment.'
+export const searchRateLimitMessage = (): string => m['api.searchRateLimited']()
 
 /**
  * Command-palette search gate — keyed on the tenant and the authenticated user's id.
@@ -211,7 +212,7 @@ export const SEARCH_RATE_LIMIT_MESSAGE = 'Zu viele Suchanfragen. Bitte warte ein
 export function requireSearchRateLimit(tenantId: string, userId: string): Response | null {
   const { limit, windowMs } = RATE_LIMITS.search
   if (!checkAndIncrement(`${tenantId}|search:${userId}`, limit, windowMs)) {
-    return tooManyRequests(60, SEARCH_RATE_LIMIT_MESSAGE)
+    return tooManyRequests(60, searchRateLimitMessage())
   }
   return null
 }

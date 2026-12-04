@@ -292,14 +292,14 @@
 
   function statusLabel(s: ChannelStatus): string {
     return s === 'draft'
-      ? 'Entwurf'
+      ? $t('content.statusDraft')
       : s === 'scheduled'
-        ? 'Geplant'
+        ? $t('content.scheduled3')
         : s === 'sent'
-          ? 'Gesendet'
+          ? $t('content.statusSent')
           : s === 'published'
             ? $t('members.published')
-            : 'Fehlgeschlagen'
+            : $t('content.statusFailed')
   }
 
   // --- email recipient picker -------------------------------------------------
@@ -435,7 +435,7 @@
     saveState === 'saving'
       ? $t('content.saving')
       : saveState === 'saved'
-        ? 'Gespeichert'
+        ? $t('settings.general.saved')
         : saveState === 'error'
           ? $t('calendar.errorWhileSaving')
           : '',
