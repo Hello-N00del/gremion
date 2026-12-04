@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { goto, invalidateAll } from '$app/navigation'
   import Icon from '$lib/components/ui/Icon.svelte'
   import PageTitle from '$lib/components/PageTitle.svelte'
@@ -107,9 +108,9 @@
         await goto(`/tasks?board=${id}`, { invalidateAll: true })
         return
       }
-      createError = res.status === 403 ? 'Dafür fehlt dir die Berechtigung.' : 'Das Board konnte nicht angelegt werden. Bitte versuche es noch einmal.'
+      createError = res.status === 403 ? $t('tasks.doNotHavePermission') : $t('tasks.boardCouldNotBe2')
     } catch {
-      createError = 'Das Board konnte nicht angelegt werden. Bitte prüfe die Verbindung und versuche es noch einmal.'
+      createError = $t('tasks.boardCouldNotBe')
     } finally {
       creatingFor = null
     }
@@ -127,65 +128,65 @@
   }
 </script>
 
-<PageTitle title="Aufgaben" />
+<PageTitle title={$t('nav.item.tasks')} />
 
 <div class="page-head">
   <div>
-    <div class="eyebrow">Arbeitsbereich · Aufgaben-Board</div>
-    <h1 class="page-title">Aufgaben</h1>
+    <div class="eyebrow">{$t('tasks.workspaceTaskBoard')}</div>
+    <h1 class="page-title">{$t('nav.item.tasks')}</h1>
     {#if deck}
       <div class="page-sub">
-        Board <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(openCards.length)}{#if overdueCount > 0} · <span class="overdue">{overdueCount} überfällig</span>{/if} · {assignedToYouCount(assignedToMeCount)}
+        {$t('tasks.board')} <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(openCards.length)}{#if overdueCount > 0} · <span class="overdue">{$t('tasks.overdue', { overdueCount })}</span>{/if} · {assignedToYouCount(assignedToMeCount)}
       </div>
     {:else}
-      <div class="page-sub">Aufgabenboards der Gremien — ziehen zum Verschieben.</div>
+      <div class="page-sub">{$t('tasks.taskBoardsCommitteesDrag')}</div>
     {/if}
   </div>
   {#if data.deck}
     <button class="btn btn-sm" onclick={() => (showPromote = true)}>
-      <Icon name="checklist" size={14} /> Aus Protokoll übernehmen
+      <Icon name="checklist" size={14} /> {$t('board.takeOverFromMinutes')}
     </button>
   {/if}
 </div>
 
 {#if createError}<div class="create-error" role="alert">{createError}</div>{/if}
 
-{#if data.boardDenied}<div class="create-error" role="alert">Kein Zugriff auf dieses Board.{data.boards.length > 0 ? ' Wähle ein Board deiner Gremien aus der Liste.' : ''}</div>{/if}
+{#if data.boardDenied}<div class="create-error" role="alert">{$t('tasks.noAccessBoard')}{data.boards.length > 0 ? $t('tasks.selectBoardCommitteesFrom') : ''}</div>{/if}
 
 {#if data.boards.length === 0}
   <div class="empty-state">
     <div class="glyph"><Icon name="checklist" size={22} /></div>
-    <div class="ttl">Noch keine Aufgabenboards</div>
-    <div class="sub">Für deine Gremien wurde noch kein Board angelegt.</div>
+    <div class="ttl">{$t('tasks.noTaskBoardsYet')}</div>
+    <div class="sub">{$t('tasks.noBoardHasBeen')}</div>
     {#if data.creatable.length > 0}
       <div class="create-row">
         <BoardCreate units={data.creatable} busy={creatingFor !== null} oncreate={createBoard} primary />
       </div>
     {:else}
-      <div class="sub">Tritt zuerst einem Gremium bei, dann kannst du dessen Board anlegen.</div>
+      <div class="sub">{$t('tasks.joinCommitteeFirstThen')}</div>
     {/if}
   </div>
 {:else}
-  <nav class="board-bar" aria-label="Board auswählen">
-    <span class="eyebrow" style="margin-right:4px"><Icon name="sitemap" size={13} /> Board</span>
+  <nav class="board-bar" aria-label={$t('tasks.selectBoard')}>
+    <span class="eyebrow" style="margin-right:4px"><Icon name="sitemap" size={13} /> {$t('tasks.board')}</span>
     <BoardSwitcher boards={data.boards} selectedId={selectedBoardId} onselect={selectBoard} />
     <span class="deck-grow"></span>
     <BoardCreate units={data.creatable} busy={creatingFor !== null} oncreate={createBoard} />
     {#if data.archivedCount > 0}
-      <span class="board-archived" title="Archivierte Boards"><Icon name="archive" size={13} /> {data.archivedCount} archiviert</span>
+      <span class="board-archived" title={$t('tasks.archivedBoards')}><Icon name="archive" size={13} /> {$t('tasks.archived', { archivedCount: data.archivedCount })}</span>
     {/if}
   </nav>
 
   {#if deck}
     <div class="deck-filters">
       <div class="deck-seg">
-        <button class:on={filterMine} onclick={() => (filterMine = true)}>Meine Karten</button>
-        <button class:on={!filterMine} onclick={() => (filterMine = false)}>Alle</button>
+        <button class:on={filterMine} onclick={() => (filterMine = true)}>{$t('tasks.myCards')}</button>
+        <button class:on={!filterMine} onclick={() => (filterMine = false)}>{$t('tasks.all')}</button>
       </div>
       {#if labels.length > 0}
         <div class="label-filter">
-          <span class="eyebrow" style="margin-right:2px">Label</span>
-          <button class="lf-chip" class:on={!labelFilter} onclick={() => (labelFilter = null)}>Alle</button>
+          <span class="eyebrow" style="margin-right:2px">{$t('tasks.label')}</span>
+          <button class="lf-chip" class:on={!labelFilter} onclick={() => (labelFilter = null)}>{$t('tasks.all')}</button>
           {#each labels as l (l)}
             <button
               class="lf-chip"
@@ -203,7 +204,7 @@
     </div>
 
     {#if deck.cards.length === 0}
-      <p class="muted">Dieses Board ist noch leer. Lege eine Karte an oder übernimm eine Aufgabe aus einem Protokoll.</p>
+      <p class="muted">{$t('tasks.boardStillEmptyCreate')}</p>
     {/if}
     <div class="deck-board" style="grid-template-columns: repeat({deck.stacks.length}, minmax(248px, 1fr))">
       {#each deck.stacks as stack (stack.id)}

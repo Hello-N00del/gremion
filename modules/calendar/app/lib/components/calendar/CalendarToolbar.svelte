@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { calendarView, calendarDate } from '$lib/stores/calendar'
 
@@ -42,9 +43,9 @@
 
 <div class="flex items-center gap-2 flex-wrap">
   <div class="flex items-center gap-1">
-    <Button variant="ghost" size="sm" onclick={prevPeriod} aria-label="Zurück">‹</Button>
-    <Button variant="ghost" size="sm" onclick={nextPeriod} aria-label="Weiter">›</Button>
-    <Button variant="outline" size="sm" onclick={goToday}>Heute</Button>
+    <Button variant="ghost" size="sm" onclick={prevPeriod} aria-label={$t('elections.back')}>‹</Button>
+    <Button variant="ghost" size="sm" onclick={nextPeriod} aria-label={$t('elections.next')}>›</Button>
+    <Button variant="outline" size="sm" onclick={goToday}>{$t('dashboard.countdown.today')}</Button>
   </div>
 
   <div class="flex rounded-md border overflow-hidden">
@@ -59,6 +60,6 @@
   </div>
 
   {#if !readonly}
-    <Button size="sm" onclick={() => onCreateEvent?.()}>+ Termin erstellen</Button>
+    <Button size="sm" onclick={() => onCreateEvent?.()}>{$t('calendar.createEvent')}</Button>
   {/if}
 </div>

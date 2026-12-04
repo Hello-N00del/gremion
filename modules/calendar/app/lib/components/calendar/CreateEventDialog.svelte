@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
@@ -167,7 +168,7 @@
       applyStored(body.data as StoredEvent)
     } catch {
       loadFailed = true
-      formError = 'Der Termin wurde nicht geladen. Bitte schließen und erneut öffnen.'
+      formError = $t('calendar.eventWasNotLoaded')
     } finally {
       loadingEvent = false
     }
@@ -243,11 +244,11 @@
   // as soon as the field is right, so the button itself never has to be dead.
   let attempted = $state(false)
   let formError = $state('')
-  const titleError = $derived(attempted && title.trim() === '' ? 'Bitte einen Titel eingeben.' : '')
+  const titleError = $derived(attempted && title.trim() === '' ? $t('calendar.pleaseEnterTitle') : '')
   // An end equal to the start stays valid: an all-day event is one date.
   const endError = $derived(
     attempted && datesValid && new Date(endAt).getTime() < new Date(startAt).getTime()
-      ? 'Das Ende darf nicht vor dem Beginn liegen.'
+      ? $t('calendar.endMustNotBe')
       : '',
   )
 
@@ -284,13 +285,13 @@
       })
       const json = await res.json()
       if (!json.success) throw new Error(json.error ?? 'Fehler')
-      toast.success('Termin erstellt')
+      toast.success($t('calendar.eventCreated'))
       const { from, to } = get(visibleRange)
       await loadEvents(from, to)
       onClose?.()
     } catch (e) {
       // Shown in the dialog, which stays open, instead of a toast behind it.
-      formError = e instanceof Error ? e.message : 'Fehler beim Speichern'
+      formError = e instanceof Error ? e.message : $t('calendar.errorWhileSaving')
     } finally {
       saving = false
     }
@@ -330,16 +331,16 @@
     } catch {
       // no JSON body: the status alone decides
     }
-    if (res.status === 403) return 'Du darfst diesen Termin nicht bearbeiten.'
-    if (res.status === 404) return 'Der Termin existiert nicht mehr.'
+    if (res.status === 403) return $t('calendar.notAllowedEditEvent')
+    if (res.status === 404) return $t('calendar.eventNoLongerExists')
     if (res.status === 400 && serverText === 'Das Ende darf nicht vor dem Beginn liegen.') {
       return serverText
     }
-    if (res.status === 400) return 'Die Angaben sind nicht gültig. Bitte prüfen.'
+    if (res.status === 400) return $t('calendar.dataNotValidPlease')
     if (res.status === 409) {
-      return 'Die Änderung lässt sich bei diesem Serientermin nicht speichern. Bitte den Termin neu öffnen.'
+      return $t('calendar.changeCannotBeSaved')
     }
-    return 'Der Termin wurde nicht gespeichert. Bitte später erneut versuchen.'
+    return $t('calendar.eventWasNotSaved2')
   }
 
   async function saveEdit() {
@@ -360,7 +361,7 @@
         formError = await refusalText(res)
         return
       }
-      toast.success('Termin gespeichert')
+      toast.success($t('calendar.eventSaved'))
       try {
         const { from, to } = get(visibleRange)
         await loadEvents(from, to)
@@ -370,7 +371,7 @@
       onSaved?.()
       onClose?.()
     } catch {
-      formError = 'Der Termin wurde nicht gespeichert: keine Verbindung. Bitte später erneut versuchen.'
+      formError = $t('calendar.eventWasNotSaved')
     } finally {
       saving = false
     }
@@ -386,25 +387,24 @@
 -->
 <Dialog {open} onClose={onClose} class="ce-dialog">
   <DialogHeader>
-    <DialogTitle>{isEdit ? 'Termin bearbeiten' : 'Termin erstellen'}</DialogTitle>
+    <DialogTitle>{isEdit ? $t('calendar.editEvent') : $t('calendar.createEvent2')}</DialogTitle>
   </DialogHeader>
   <div data-dialog-body class="ce-body space-y-4">
     {#if loadingEvent}
-      <p class="text-sm text-ink-muted" role="status">Lade Termin…</p>
+      <p class="text-sm text-ink-muted" role="status">{$t('calendar.loadingEvent')}</p>
     {/if}
     {#if wasSeries}
       <p class="rounded-md bg-surface-2 px-3 py-2 text-sm text-ink-muted" data-series-note>
-        Dieser Termin wiederholt sich. Änderungen gelten für die ganze Serie, nicht nur für diesen
-        Termin. Beginn und Ende sind die des ersten Termins der Serie.
+        {$t('calendar.eventRepeatsChangesApply')}
       </p>
     {/if}
     <div class="space-y-4" hidden={loadingEvent || loadFailed}>
     <div class="space-y-1">
-      <Label for="ce-title">Titel *</Label>
+      <Label for="ce-title">{$t('elections.title')}</Label>
       <Input
         id="ce-title"
         bind:value={title}
-        placeholder="Termin-Titel"
+        placeholder={$t('calendar.eventTitle')}
         aria-invalid={titleError ? 'true' : undefined}
         aria-describedby={titleError ? 'ce-title-error' : undefined}
       />
@@ -414,8 +414,8 @@
     </div>
 
     <div class="space-y-1">
-      <Label for="ce-location">Ort</Label>
-      <Input id="ce-location" bind:value={location} placeholder="Ort (optional)" />
+      <Label for="ce-location">{$t('calendar.place')}</Label>
+      <Input id="ce-location" bind:value={location} placeholder={$t('members.placeOptional')} />
     </div>
 
     <div class="flex items-center gap-2">
@@ -425,28 +425,28 @@
         checked={allDay}
         onchange={(e) => setAllDay(e.currentTarget.checked)}
       />
-      <Label for="ce-allday">Ganztägig</Label>
+      <Label for="ce-allday">{$t('calendar.allDay')}</Label>
     </div>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div class="space-y-1">
-        <Label for="ce-start">Beginn</Label>
-        <DateTimeFieldDe id="ce-start" label="Beginn" dateOnly={allDay} bind:value={startAt} />
+        <Label for="ce-start">{$t('calendar.start')}</Label>
+        <DateTimeFieldDe id="ce-start" label={$t('calendar.start')} dateOnly={allDay} bind:value={startAt} />
       </div>
       <div class="space-y-1">
-        <Label for="ce-end">Ende</Label>
-        <DateTimeFieldDe id="ce-end" label="Ende" dateOnly={allDay} bind:value={endAt} error={endError} />
+        <Label for="ce-end">{$t('calendar.end')}</Label>
+        <DateTimeFieldDe id="ce-end" label={$t('calendar.end')} dateOnly={allDay} bind:value={endAt} error={endError} />
       </div>
     </div>
 
     <div class="space-y-1">
-      <Label for="ce-type">Termin-Typ</Label>
+      <Label for="ce-type">{$t('calendar.eventType')}</Label>
       <select
         id="ce-type"
         bind:value={eventTypeId}
         class="flex h-10 w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
       >
-        <option value="">– Typ wählen –</option>
+        <option value="">{$t('calendar.selectType')}</option>
         {#each eventTypes as t (t.id)}
           <option value={t.id}>{t.name}</option>
         {/each}
@@ -455,7 +455,7 @@
 
     {#if committees.length > 0}
       <div class="space-y-1">
-        <Label>Gremien</Label>
+        <Label>{$t('nav.members')}</Label>
         <div class="flex flex-wrap gap-2 rounded-md border p-2">
           {#each committees as c (c.id)}
             <label class="flex items-center gap-1 text-sm">
@@ -471,31 +471,31 @@
         </div>
         {#if committeeIds.length > 1}
           <p class="text-xs text-ink-muted">
-            Mehrere Gremien — geteilter Termin-Farbton wird verwendet.
+            {$t('calendar.severalCommitteesSharedEvent')}
           </p>
         {/if}
       </div>
     {/if}
 
     <div class="space-y-1">
-      <Label for="ce-recur">Wiederholung</Label>
+      <Label for="ce-recur">{$t('calendar.repeat')}</Label>
       <select
         id="ce-recur"
         bind:value={recurrenceFreq}
         class="flex h-10 w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
       >
-        <option value="">Keine</option>
-        <option value="daily">Täglich</option>
-        <option value="weekly">Wöchentlich</option>
-        <option value="monthly">Monatlich</option>
-        <option value="yearly">Jährlich</option>
+        <option value="">{$t('calendar.none')}</option>
+        <option value="daily">{$t('calendar.daily')}</option>
+        <option value="weekly">{$t('calendar.weekly')}</option>
+        <option value="monthly">{$t('calendar.monthly')}</option>
+        <option value="yearly">{$t('calendar.yearly')}</option>
       </select>
     </div>
 
     {#if recurrenceFreq}
       <div class="space-y-2 rounded-md border p-3 text-sm">
         <div class="flex items-center gap-2">
-          <Label for="ce-interval" class="shrink-0">Alle</Label>
+          <Label for="ce-interval" class="shrink-0">{$t('calendar.every')}</Label>
           <Input
             id="ce-interval"
             type="number"
@@ -526,7 +526,7 @@
         {/if}
 
         <div class="space-y-1">
-          <Label>Ende</Label>
+          <Label>{$t('calendar.end')}</Label>
           <div class="flex flex-wrap items-center gap-2">
             <label class="flex items-center gap-1">
               <input
@@ -534,7 +534,7 @@
                 bind:group={recurrenceEndMode}
                 value="never"
               />
-              Nie
+              {$t('calendar.never')}
             </label>
             <label class="flex items-center gap-1">
               <input
@@ -542,7 +542,7 @@
                 bind:group={recurrenceEndMode}
                 value="count"
               />
-              Nach
+              {$t('calendar.after')}
               <Input
                 type="number"
                 min={1}
@@ -550,7 +550,7 @@
                 bind:value={recurrenceCount}
                 class="w-20"
               />
-              Wiederholungen
+              {$t('calendar.repetitions')}
             </label>
             <div class="flex items-start gap-1">
               <label class="flex h-10 items-center gap-1">
@@ -559,11 +559,11 @@
                   bind:group={recurrenceEndMode}
                   value="until"
                 />
-                Am
+                {$t('calendar.on')}
               </label>
               <DateTimeFieldDe
                 id="ce-until"
-                label="Wiederholung endet am"
+                label={$t('calendar.repetitionEnds')}
                 inputLabel="Wiederholung endet am"
                 dateOnly
                 bind:value={recurrenceUntil}
@@ -576,12 +576,12 @@
     {/if}
 
     <div class="space-y-1">
-      <Label for="ce-desc">Beschreibung</Label>
+      <Label for="ce-desc">{$t('members.new.description')}</Label>
       <textarea
         id="ce-desc"
         bind:value={description}
         class="flex min-h-[80px] w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
-        placeholder="Beschreibung (optional)"
+        placeholder={$t('calendar.descriptionOptional')}
       ></textarea>
     </div>
     </div>
@@ -592,7 +592,7 @@
       <p role="alert" class="ce-error ce-form-error">{formError}</p>
     {/if}
     <DialogFooter>
-      <Button variant="outline" onclick={onClose}>Abbrechen</Button>
+      <Button variant="outline" onclick={onClose}>{$t('members.new.cancel')}</Button>
       <Button onclick={save} disabled={!datesValid || !recurrenceValid || saving || loadingEvent || loadFailed}>
         {saving ? 'Speichern...' : 'Speichern'}
       </Button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
   import Pill from '$lib/components/pills/Pill.svelte'
   import { deriveHue } from '$lib/governance/committee-color'
@@ -39,7 +40,7 @@
     {#if card.description}<div class="deck-card-desc">{card.description}</div>{/if}
     <div class="deck-card-foot">
       {#if card.protocol_action_item_id}
-        <Pill tone="accent" icon="checklist" title="Aus Protokoll übernommen">Sitzung</Pill>
+        <Pill tone="accent" icon="checklist" title={$t('board.takenOverFromMinutes')}>{$t('minutes.meeting')}</Pill>
       {/if}
       <span class="deck-foot-spacer"></span>
       {#if due}
@@ -54,7 +55,7 @@
         <button
           type="button"
           class="deck-edit"
-          aria-label="Karte bearbeiten: {card.title}"
+          aria-label={$t('board.editCard', { title: card.title })}
           onclick={(e) => {
             e.stopPropagation()
             onopen(card)

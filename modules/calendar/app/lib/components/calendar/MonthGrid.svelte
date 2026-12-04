@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { calendarEvents, calendarDate, type CalendarViewEvent } from '$lib/stores/calendar'
   import { deriveHue } from '$lib/governance/committee-color'
 
@@ -104,7 +105,7 @@
           </button>
         {/each}
         {#if overflow}
-          <div class="cal-more">+{others.length - 3} weitere</div>
+          <div class="cal-more">{$t('calendar.more', { v: others.length - 3 })}</div>
         {/if}
       </div>
     </div>

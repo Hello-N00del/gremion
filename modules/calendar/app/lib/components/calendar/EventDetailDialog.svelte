@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
   import type { CalendarViewEvent } from '$lib/stores/calendar'
@@ -67,14 +68,14 @@
     try {
       const res = await fetch(`/api/calendar/events/${event.id}`, { method: 'DELETE' })
       if (!res.ok) {
-        deleteError = 'Der Termin wurde nicht gelöscht. Bitte später erneut versuchen.'
+        deleteError = $t('calendar.eventWasNotDeleted2')
         return
       }
       confirmingDelete = false
       onDeleted?.()
       onClose?.()
     } catch {
-      deleteError = 'Der Termin wurde nicht gelöscht: keine Verbindung. Bitte später erneut versuchen.'
+      deleteError = $t('calendar.eventWasNotDeleted')
     } finally {
       deleting = false
     }
@@ -98,13 +99,13 @@
       </DialogTitle>
     </DialogHeader>
     <div class="py-4 space-y-2 text-sm">
-      <div><span class="font-medium">Beginn:</span> {formatDt(event.dtstart, event.allDay)}</div>
-      <div><span class="font-medium">Ende:</span> {formatDt(event.dtend, event.allDay)}</div>
+      <div><span class="font-medium">{$t('calendar.start2')}</span> {formatDt(event.dtstart, event.allDay)}</div>
+      <div><span class="font-medium">{$t('elections.end')}</span> {formatDt(event.dtend, event.allDay)}</div>
       {#if event.location}
-        <div><span class="font-medium">Ort:</span> {event.location}</div>
+        <div><span class="font-medium">{$t('calendar.place2')}</span> {event.location}</div>
       {/if}
       {#if event.eventTypeName}
-        <div><span class="font-medium">Typ:</span> {event.eventTypeName}</div>
+        <div><span class="font-medium">{$t('calendar.type')}</span> {event.eventTypeName}</div>
       {/if}
       {#if unitNames.length > 0}
         <div>
@@ -113,25 +114,25 @@
         </div>
       {/if}
       {#if event.description}
-        <div class="whitespace-pre-wrap"><span class="font-medium">Beschreibung:</span> {event.description}</div>
+        <div class="whitespace-pre-wrap"><span class="font-medium">{$t('calendar.description')}</span> {event.description}</div>
       {/if}
       {#if event.readOnly}
         <div class="rounded-md bg-surface-2 px-2 py-1 text-xs text-ink-muted">
-          Automatisch erstellter Termin ({event.source}). Nur lesbar.
+          {$t('calendar.automaticallyCreatedEventRead', { source: event.source })}
         </div>
       {/if}
     </div>
     {#if confirmingDelete}
       <div class="space-y-3 border-t border-border pt-3">
         <p class="text-sm text-ink-muted">
-          Der Termin „{event.title}“ wird für alle gelöscht. Das lässt sich nicht rückgängig machen.
+          {$t('calendar.eventWillBeDeleted', { title: event.title })}
         </p>
         {#if deleteError}
           <p class="text-sm text-rust" role="alert">{deleteError}</p>
         {/if}
         <DialogFooter>
-          <Button variant="destructive" size="sm" disabled={deleting} onclick={handleDelete}>Endgültig löschen</Button>
-          <Button variant="outline" size="sm" disabled={deleting} onclick={() => (confirmingDelete = false)}>Nicht löschen</Button>
+          <Button variant="destructive" size="sm" disabled={deleting} onclick={handleDelete}>{$t('protocols.deletePermanently')}</Button>
+          <Button variant="outline" size="sm" disabled={deleting} onclick={() => (confirmingDelete = false)}>{$t('protocols.doNotDelete')}</Button>
         </DialogFooter>
       </div>
     {:else}
@@ -140,13 +141,13 @@
           href={`/calendar/invite/${event.id}`}
           class="text-sm text-accent underline"
         >
-          Einladung generieren
+          {$t('calendar.generateInvitation')}
         </a>
         {#if mayEdit}
-          <Button variant="outline" size="sm" onclick={() => event && onEdit?.(event)}>Bearbeiten</Button>
-          <Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>Löschen</Button>
+          <Button variant="outline" size="sm" onclick={() => event && onEdit?.(event)}>{$t('protocols.edit')}</Button>
+          <Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>{$t('members.action.delete')}</Button>
         {/if}
-        <Button variant="outline" size="sm" onclick={onClose}>Schließen</Button>
+        <Button variant="outline" size="sm" onclick={onClose}>{$t('palette.hint.close')}</Button>
       </DialogFooter>
     {/if}
   {/if}

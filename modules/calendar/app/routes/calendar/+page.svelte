@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { onMount } from 'svelte'
@@ -138,13 +139,13 @@
   }
 </script>
 
-<PageTitle title="Kalender" />
+<PageTitle title={$t('nav.calendar')} />
 
 <div class="cal-page">
   <!-- v4 page-head -->
   <header class="cal-page-head">
-    <div class="eyebrow">Kalender · {monthLabel}</div>
-    <h1 class="display cal-title">Was läuft in deinen {gremienPlural}</h1>
+    <div class="eyebrow">{$t('calendar.calendar', { monthLabel })}</div>
+    <h1 class="display cal-title">{$t('calendar.whatGoing', { gremienPlural })}</h1>
   </header>
 
   <!-- Committee filter strip -->
@@ -159,7 +160,7 @@
         class:active={$calendarFilter.committeeId === null}
         aria-pressed={$calendarFilter.committeeId === null}
       >
-        Alle
+        {$t('calendar.every')}
       </button>
       {#each committees as c}
         {@const active = $calendarFilter.committeeId === c.key}
@@ -176,7 +177,7 @@
           >
             <span class="com-chip-tile" aria-hidden="true"></span>
             <span class="com-chip-name">{c.label}</span>
-            {#if c.mine}<span class="com-chip-mine" title="Dein {gremiumSingular}"></span>{/if}
+            {#if c.mine}<span class="com-chip-mine" title={$t('calendar.your', { gremiumSingular })}></span>{/if}
           </button>
         {/if}
       {/each}
@@ -192,7 +193,7 @@
       aria-pressed={onlyMine}
     >
       <Icon name="check" size={11} />
-      <span>Nur meine</span>
+      <span>{$t('calendar.onlyMine')}</span>
     </button>
   </div>
 
@@ -201,14 +202,14 @@
        as the event's left gutter bar (legended by the Gremien chips above). -->
   {#if eventTypes.length}
     <div class="cal-legend">
-      <span class="eyebrow">Termin-Art</span>
+      <span class="eyebrow">{$t('calendar.eventKind')}</span>
       {#each eventTypes as t (t.id)}
         <div class="cal-legend-item">
           <span class="cal-legend-swatch" style="background: {t.color};"></span>
           <span class="cal-legend-label">{t.name}</span>
         </div>
       {/each}
-      <span class="cal-legend-key">Balken = {gremiumSingular}</span>
+      <span class="cal-legend-key">{$t('calendar.bar', { gremiumSingular })}</span>
     </div>
   {/if}
 
@@ -224,7 +225,7 @@
   {#if loading}
     <div class="cal-loading">
       <Icon name="refresh" size={15} class="animate-spin" />
-      Lade Kalender…
+      {$t('calendar.loadingCalendar')}
     </div>
   {:else if $calendarView === 'month'}
     <MonthGrid

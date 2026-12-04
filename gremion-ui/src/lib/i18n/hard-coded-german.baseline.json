@@ -1,7 +1,5 @@
 {
   "/auth/step-up": 7,
-  "/calendar": 66,
-  "/calendar/invite/[uid]": 8,
   "/committees": 1,
   "/content": 10,
   "/content/lists": 8,
@@ -33,7 +31,6 @@
   "/settings/zugriffsprotokoll": 14,
   "/settings/[section]": 113,
   "/systemstatus": 19,
-  "/tasks": 65,
   "/votes": 3,
   "(error)": 2
 }
