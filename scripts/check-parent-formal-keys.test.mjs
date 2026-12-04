@@ -25,6 +25,8 @@ import {
   compareFormalKeys,
   pinnedKeycloakImage,
   themesJarPath,
+  main,
+  USAGE,
 } from './check-parent-formal-keys.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-parent-formal-keys.mjs', import.meta.url))
@@ -202,4 +204,72 @@ test('with --require the same absence is a failure, so CI cannot skip it', () =>
   const r = run(['--require'], { GREMION_DOCKER_BIN: 'no-such-docker-binary-fu24' })
   assert.notEqual(r.status, 0)
   assert.match(r.stdout + r.stderr, /FAIL: .*parent-formal-keys/)
+})
+
+// The CLI with docker, the compose file and the pinned list injected, so the bump checklist can be
+// walked without an image: the tag changes first, the list still names the old version.
+const composeFor = (version) => `services:\n  keycloak:\n    image: quay.io/keycloak/keycloak:${version}\n`
+const pinnedList = (version, login, email) => JSON.stringify({ keycloak: version, login, email })
+const dockerReturning = (jar) => () => ({ status: 0, stdout: jar, stderr: Buffer.alloc(0) })
+const cli = (args, { compose, pinned, spawn }) => {
+  const lines = []
+  const code = main(args, {
+    read: (rel) => (rel === 'docker-compose.yml' ? compose : pinned),
+    spawn,
+    env: {},
+    say: (l) => lines.push(l),
+  })
+  return { code, out: lines.join('\n'), lines }
+}
+
+test('--print works right after the image tag changed, while the pinned list still names the old version', () => {
+  const r = cli(['--print'], {
+    compose: composeFor('26.7.0'),
+    pinned: pinnedList('26.6.1', ['stale'], ['stale']),
+    spawn: dockerReturning(FAKE_JAR()),
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.doesNotMatch(r.out, /FAIL/)
+  const printed = JSON.parse(r.out)
+  assert.deepEqual(printed.login, ['loginA', 'loginB', 'loginC', 'loginShared'])
+  assert.deepEqual(printed.email, ['mailA', 'mailB'])
+  // it names the version it was derived for, so the output can be pasted into the pinned list as is
+  assert.equal(printed.keycloak, '26.7.0')
+})
+
+test('the plain check still stops at once on the same version mismatch', () => {
+  const r = cli([], {
+    compose: composeFor('26.7.0'),
+    pinned: pinnedList('26.6.1', [], []),
+    spawn: dockerReturning(FAKE_JAR()),
+  })
+  assert.equal(r.code, 1)
+  assert.match(r.out, /FAIL: parent-formal-keys\.json is for Keycloak 26\.6\.1 but docker-compose\.yml pins 26\.7\.0/)
+})
+
+test('the regenerated output passes the plain check (the checklist closes the loop)', () => {
+  const printed = cli(['--print'], { compose: composeFor('26.7.0'), pinned: '{}', spawn: dockerReturning(FAKE_JAR()) })
+  const r = cli([], { compose: composeFor('26.7.0'), pinned: printed.out, spawn: dockerReturning(FAKE_JAR()) })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /^OK: /m)
+})
+
+test('--print without docker fails: it never prints a SKIP line in place of the lists', () => {
+  const r = cli(['--print'], {
+    compose: composeFor('26.7.0'),
+    pinned: '{}',
+    spawn: () => ({ error: Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' }) }),
+  })
+  assert.equal(r.code, 1)
+  assert.match(r.out, /^FAIL: .*parent-formal-keys/m)
+  assert.doesNotMatch(r.out, /SKIP/)
+})
+
+test('an unknown argument is refused with the usage line, and the usage line names both modes', () => {
+  const r = cli(['--prnt'], { compose: composeFor('26.7.0'), pinned: '{}', spawn: dockerReturning(FAKE_JAR()) })
+  assert.equal(r.code, 2)
+  assert.match(r.out, /--prnt/)
+  assert.match(r.out, /\[--require \| --print\]/)
+  assert.match(USAGE, /--print/)
+  assert.match(USAGE, /--require/)
 })

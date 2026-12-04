@@ -99,10 +99,13 @@ German text amid English labels (logout page on Keycloak 26.6.1). `t3c` and the
   **Keycloak bump checklist** (in this order):
   1. Change the image tag and digest in `docker-compose.yml` (and `k8s/base`).
   2. Run `node scripts/check-parent-formal-keys.mjs`. It fails at once while
-     `parent-formal-keys.json` still names the old Keycloak version.
+     `parent-formal-keys.json` still names the old Keycloak version (that is the
+     expected red here; it also pulls the new image if it is not local).
   3. Regenerate the lists: `node scripts/check-parent-formal-keys.mjs --print`
-     prints the `login` and `email` key arrays of the new version. Put them into
-     `parent-formal-keys.json` and set its `keycloak` field to the new version.
+     prints `keycloak`, `login` and `email` for the image `docker-compose.yml`
+     pins now. `--print` does not compare the old file, so it runs at this point;
+     without docker or the image it fails instead of skipping. Put its `keycloak`,
+     `login` and `email` values into `parent-formal-keys.json` (keep the `note`).
   4. Override every new key with du wording in the German bundles of the login
      and e-mail theme (see above), drop the overrides of keys that left the list.
   5. Run the script again (it must print `OK`), `node scripts/kernel-hygiene-check.mjs`

@@ -2,7 +2,7 @@
 /**
  * docker/keycloak/parent-formal-keys.json against the pinned Keycloak's parent themes.
  *
- *   node scripts/check-parent-formal-keys.mjs [--require]
+ *   node scripts/check-parent-formal-keys.mjs [--require | --print]
  *
  * The gremion login and e-mail themes address people with "du". Keycloak's parent themes ship a
  * German bundle with "Sie", and every page or e-mail the gremion theme does not override falls back to
@@ -18,8 +18,11 @@
  * Environment (tests and the shared workstation): GREMION_DOCKER_BIN names the docker binary,
  * GREMION_THROWAWAY_PREFIX prefixes the throwaway container's name.
  *
- * --print writes the derived key lists as JSON instead of comparing: the regeneration step of the Keycloak
- * bump checklist in docker/keycloak/README.md.
+ * --print writes the derived key lists as JSON (the format of parent-formal-keys.json, with the pinned
+ * Keycloak version in its `keycloak` field) instead of comparing: the regeneration step of the Keycloak bump
+ * checklist in docker/keycloak/README.md. It does not compare the file's version with the compose version
+ * (the file is out of date at that point by definition), and without docker or the image it fails rather
+ * than skips, so its output is never a SKIP line.
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -173,38 +176,72 @@ export function themesJarPath(version) {
   return `/opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-${version}.jar`
 }
 
-/** @param {string} line */
-const say = (line) => process.stdout.write(`${line}\n`)
+/** The usage line, printed with an unknown argument. */
+export const USAGE = 'usage: node scripts/check-parent-formal-keys.mjs [--require | --print]'
 
-function main() {
-  const args = process.argv.slice(2)
+/** @param {string} line */
+const sayStdout = (line) => process.stdout.write(`${line}\n`)
+
+/**
+ * @typedef {{
+ *   read: (rel: string) => string,
+ *   spawn: typeof spawnSync,
+ *   env: NodeJS.ProcessEnv,
+ *   say: (line: string) => unknown,
+ * }} Io
+ */
+
+/**
+ * The CLI. Reading, running docker, the environment and the output are injectable so a test can drive
+ * every branch without docker.
+ * @param {string[]} args
+ * @param {Partial<Io>} [io]
+ * @returns {number} the exit code
+ */
+export function main(args, io = {}) {
+  const read = io.read ?? ((/** @type {string} */ rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8'))
+  const spawn = io.spawn ?? spawnSync
+  const env = io.env ?? process.env
+  const say = io.say ?? sayStdout
   const require = args.includes('--require')
   const print = args.includes('--print')
-  const read = (/** @type {string} */ rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
-  const pinnedFile = JSON.parse(read('docker/keycloak/parent-formal-keys.json'))
+  const unknown = args.filter((a) => a !== '--require' && a !== '--print')
+  if (unknown.length > 0) {
+    say(`FAIL: unknown argument(s) ${unknown.join(' ')}`)
+    say(USAGE)
+    return 2
+  }
   const image = pinnedKeycloakImage(read('docker-compose.yml'))
 
-  if (pinnedFile.keycloak !== image.version) {
-    say(`FAIL: parent-formal-keys.json is for Keycloak ${pinnedFile.keycloak} but docker-compose.yml pins ${image.version}: regenerate it (docker/keycloak/README.md)`)
-    return 1
+  // --print is the regeneration step of a Keycloak bump: it runs right after the tag changed, while
+  // parent-formal-keys.json still names the old version, so it must not stop on that mismatch.
+  /** @type {{ keycloak?: string, login: string[], email: string[] }} */
+  let pinnedFile = { login: [], email: [] }
+  if (!print) {
+    pinnedFile = JSON.parse(read('docker/keycloak/parent-formal-keys.json'))
+    if (pinnedFile.keycloak !== image.version) {
+      say(`FAIL: parent-formal-keys.json is for Keycloak ${pinnedFile.keycloak} but docker-compose.yml pins ${image.version}: regenerate it (docker/keycloak/README.md)`)
+      return 1
+    }
   }
 
   /** @param {string} why */
   const unavailable = (why) => {
-    if (require) {
-      say(`FAIL: parent-formal-keys could not be checked (${why}) and --require is set`)
+    // --print has nothing to print without the image: a SKIP line on stdout would be taken for the lists.
+    if (require || print) {
+      say(`FAIL: parent-formal-keys could not be ${print ? 'derived' : 'checked'} (${why})${print ? '' : ' and --require is set'}`)
       return 1
     }
     say(`SKIP: parent-formal-keys not checked (${why}); run it where docker and ${image.ref} are available`)
     return 0
   }
 
-  const bin = process.env.GREMION_DOCKER_BIN || 'docker'
-  const name = `${process.env.GREMION_THROWAWAY_PREFIX || 'gremion-'}pfk-${process.pid}-${Date.now()}`
-  const run = spawnSync(bin, ['run', '--rm', '--name', name, '--entrypoint', 'cat', image.ref, themesJarPath(image.version)], {
+  const bin = env.GREMION_DOCKER_BIN || 'docker'
+  const name = `${env.GREMION_THROWAWAY_PREFIX || 'gremion-'}pfk-${process.pid}-${Date.now()}`
+  const run = spawn(bin, ['run', '--rm', '--name', name, '--entrypoint', 'cat', image.ref, themesJarPath(image.version)], {
     maxBuffer: 256 * 1024 * 1024,
     timeout: 200000,
-    env: { ...process.env, MSYS_NO_PATHCONV: '1' },
+    env: { ...env, MSYS_NO_PATHCONV: '1' },
   })
   if (run.error) return unavailable(/** @type {NodeJS.ErrnoException} */ (run.error).code === 'ENOENT' ? `${bin} is not installed` : `${bin} did not run: ${run.error.message}`)
   const stderr = run.stderr ? run.stderr.toString('utf8') : ''
@@ -219,7 +256,7 @@ function main() {
 
   const derived = deriveFormalKeys(run.stdout)
   if (print) {
-    say(JSON.stringify(derived, null, 2))
+    say(JSON.stringify({ keycloak: image.version, ...derived }, null, 2))
     return 0
   }
   const problems = compareFormalKeys(pinnedFile, derived)
@@ -231,4 +268,4 @@ function main() {
   return 0
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main()
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))

@@ -991,6 +991,14 @@ du, so it shows RED. Apply sets that one field with a partial realm update (noth
 realm is sent), logs one line naming the realm, and a second apply changes nothing. The
 `gremion-tenant reconcile <slug>` read without `--apply` is the post-deploy check of it.
 
+That apply is not only an operator or control-panel action: continuous deployment runs
+`reconcile --apply` for every customer after each committed release (`CD_RECONCILE`, on by default,
+see `docs/ops/continuous-deployment.md`), so the next release rewrites the theme of every existing
+realm without anyone asking. Turn that stage off and the realms keep the formal e-mails until an
+operator runs the apply by hand. What no check can show is the wording itself: after the first
+release carrying this, one real mail per realm (a password-reset request on a test account) is the
+only proof that the du text arrives.
+
 A suspended customer is ensured with the empty module set (suspension evicts the
 modules; reconcile does not restore them) and keeps the `kernel-api` identity like the
 kernel. A customer that is neither active nor suspended has no `kernel-api-nats-seed`

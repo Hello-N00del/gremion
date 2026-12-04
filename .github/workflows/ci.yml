@@ -1691,7 +1691,12 @@ jobs:
 
       # docker/keycloak/parent-formal-keys.json is pinned by hand: this reads the formal (Sie) keys out of
       # the pulled image's own parent themes and fails when the list differs. --require: no docker or image
-      # here is a failure, never a skip.
+      # here is a failure, never a skip. The script is ESM with no dependency; it gets the same pinned
+      # node the other jobs use rather than whatever the runner image carries.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
       - name: Parent formal-key list matches the pinned Keycloak
         run: node scripts/check-parent-formal-keys.mjs --require
 
