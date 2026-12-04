@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte'
   import { lang, t } from '$lib/i18n'
-  import { fmtMeetingPill, greeting, isMeetingToday, pluralDe } from './format'
+  import { fmtMeetingPill, greeting, isMeetingToday } from './format'
   import type { Upcoming } from './types'
 
   // Page head: title block (left) + actions (right).
@@ -37,21 +37,21 @@
     <h1 class="page-title" style="margin-top: 10px;" lang={$lang}>{greeting($t)}, {firstName}.</h1>
     <div class="page-sub">
       {#if isMember || !financeEnabled}
-        {myEventCount} {pluralDe(myEventCount, 'Termin', 'Termine')} in deinen {gremienPlural} · {liveVotesCount} {pluralDe(liveVotesCount, 'Abstimmung läuft', 'Abstimmungen laufen')}.
+        {myEventCount === 1 ? $t('dashboard.head.eventsOne', { gremienPlural }) : $t('dashboard.head.eventsMany', { count: myEventCount, gremienPlural })} · {liveVotesCount === 1 ? $t('dashboard.head.votesOne') : $t('dashboard.head.votesMany', { count: liveVotesCount })}.
       {:else}
-        {approvalsCount} {pluralDe(approvalsCount, 'Antrag wartet', 'Anträge warten')} auf Freigabe · {liveVotesCount} {pluralDe(liveVotesCount, 'Abstimmung läuft', 'Abstimmungen laufen')}.
+        {approvalsCount === 1 ? $t('dashboard.head.approvalsOne') : $t('dashboard.head.approvalsMany', { count: approvalsCount })} · {liveVotesCount === 1 ? $t('dashboard.head.votesOne') : $t('dashboard.head.votesMany', { count: liveVotesCount })}.
       {/if}
     </div>
   </div>
   <div class="head-actions">
     {#if !isMember}
-      <button type="button" class="btn"><Icon name="download" size={15} /> Export</button>
+      <button type="button" class="btn"><Icon name="download" size={15} /> {$t('dashboard.export')}</button>
     {/if}
     <!-- The "Antrag stellen" CTA is hidden both when the tenant switched the
          module off AND when no registered module owns the destination, so it
          can never become a dead link. -->
     {#if financeEnabled && newExpenseHref}
-      <a class="btn btn-primary" href={newExpenseHref}><Icon name="plus" size={15} /> Antrag stellen</a>
+      <a class="btn btn-primary" href={newExpenseHref}><Icon name="plus" size={15} /> {$t('dashboard.submitRequest')}</a>
     {/if}
   </div>
 </div>

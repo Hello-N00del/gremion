@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { page } from '$app/state'
   import type { PageData } from './$types'
@@ -100,7 +101,7 @@
   // dashboard slots.
 </script>
 
-<PageTitle title="Übersicht" />
+<PageTitle title={$t('nav.dashboard')} />
 
 <div class="dash">
   {#if showConvBanner}

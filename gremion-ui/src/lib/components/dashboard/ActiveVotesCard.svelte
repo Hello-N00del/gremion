@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   // `href` comes from moduleHref('votes'): the card is rendered only when a
@@ -8,9 +9,9 @@
 
 <div class="card">
   <div class="section-head card-head">
-    <h3>Aktive Abstimmungen</h3>
+    <h3>{$t('dashboard.activeVotes')}</h3>
     {#if liveVotesCount > 0}
-      <span class="pill pill-accent pill-live">{liveVotesCount} live</span>
+      <span class="pill pill-accent pill-live">{$t('dashboard.live', { liveVotesCount })}</span>
     {/if}
   </div>
   <div class="card-body">
@@ -21,13 +22,13 @@
             {liveVotesCount}
             {liveVotesCount === 1 ? 'laufende Abstimmung' : 'laufende Abstimmungen'}
           </div>
-          <div class="secondary">Offene Abstimmungen, an denen du teilnehmen kannst.</div>
+          <div class="secondary">{$t('dashboard.openVotesCanTake')}</div>
         </div>
         <Icon name="chevron-right" size={15} class="row-chevron" />
       </a>
     {:else}
       <div class="empty-row">
-        Keine laufenden Abstimmungen. <a {href} class="head-link">Zu den Abstimmungen →</a>
+        {$t('dashboard.noVotesProgress')} <a {href} class="head-link">{$t('dashboard.goVotes')}</a>
       </div>
     {/if}
   </div>

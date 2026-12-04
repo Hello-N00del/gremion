@@ -26,7 +26,10 @@ import { uiLocaleOf } from './content-locale'
 
 export type Language = Locale
 
-type MessageFn = (inputs?: Record<string, never>, options?: { locale?: Language }) => string
+/** Values for the `{name}` placeholders of a message. */
+export type MessageParams = Record<string, string | number>
+type TranslateFn = (key: string, params?: MessageParams) => string
+type MessageFn = (inputs?: MessageParams, options?: { locale?: Language }) => string
 const messages = compiled as unknown as Record<string, MessageFn | undefined>
 
 if (browser) {
@@ -48,11 +51,16 @@ function currentLocale(): Language {
   return asSupportedLocale(getLocale()) ?? 'de'
 }
 
-/** Looks a legacy dotted key up in the compiled catalogue; unknown keys fall back to the key itself. */
-export function translate(locale: Language): (key: string) => string {
-  return (key: string): string => {
+/**
+ * Looks a legacy dotted key up in the compiled catalogue; unknown keys fall back to the key itself.
+ * A message with `{name}` placeholders takes the values as the second argument:
+ * `$t(key, { done: 3, total: 5 })`. Write a sentence as ONE message with its placeholders,
+ * never as fragments around an expression: the word order differs between the languages.
+ */
+export function translate(locale: Language): TranslateFn {
+  return (key: string, params?: MessageParams): string => {
     const fn = messages[key]
-    return typeof fn === 'function' ? fn({}, { locale }) : key
+    return typeof fn === 'function' ? fn(params ?? {}, { locale }) : key
   }
 }
 
@@ -73,4 +81,4 @@ export const lang: Readable<Language> = evaluatedOnSubscribe(currentLocale)
  * Usage in components: `$t('nav.files')`
  * Falls back to the key itself if no translation is found.
  */
-export const t: Readable<(key: string) => string> = evaluatedOnSubscribe(() => translate(currentLocale()))
+export const t: Readable<TranslateFn> = evaluatedOnSubscribe(() => translate(currentLocale()))

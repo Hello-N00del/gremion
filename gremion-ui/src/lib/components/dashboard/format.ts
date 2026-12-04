@@ -59,25 +59,24 @@ export function greeting(translate: (key: string) => string): string {
   return translate('dashboard.evening')
 }
 
-export const TYPE_LABEL: Record<MyApproval['type'], string> = {
-  expense: 'Ausgabe',
-  project: 'Projekt',
-  budget: 'Haushalt',
+// The label of an approval's type, in the caller's language (pass the `$t` of the component).
+export function typeLabel(type: MyApproval['type'], translate: (key: string) => string): string {
+  return translate(`dashboard.approval.type.${type}`)
 }
 
 export function approvalAmount(cents: number | null): string | null {
   return cents == null ? null : eur0.format(cents / 100)
 }
 
-export function relativeTime(iso: string | null): string {
+export function relativeTime(iso: string | null, translate: (key: string, params?: Record<string, number>) => string): string {
   if (!iso) return ''
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
-  if (min < 1) return 'gerade eben'
-  if (min < 60) return `vor ${min} Min`
+  if (min < 1) return translate('dashboard.relative.justNow')
+  if (min < 60) return translate('dashboard.relative.minutes', { count: min })
   const hrs = Math.round(min / 60)
-  if (hrs < 24) return `vor ${hrs} Std`
+  if (hrs < 24) return translate('dashboard.relative.hours', { count: hrs })
   const days = Math.round(hrs / 24)
-  return days === 1 ? 'gestern' : `vor ${days} Tagen`
+  return days === 1 ? translate('dashboard.relative.yesterday') : translate('dashboard.relative.days', { count: days })
 }
 
 // German noun/verb agreement for a count: the singular form for exactly 1, the plural form for 0

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { fmtEventWhen } from './format'
   import type { Upcoming } from './types'
 
@@ -7,7 +8,7 @@
 
 <div class="card">
   <div class="section-head card-head">
-    <h3>{isMember ? 'Deine Woche' : 'Anstehend'}</h3>
+    <h3>{isMember ? $t('dashboard.upcoming.yourWeek') : $t('dashboard.upcoming.upcoming')}</h3>
   </div>
   <div class="card-body">
     {#each upcoming.slice(0, 5) as ev (ev.id)}
@@ -18,12 +19,12 @@
           {#if ev.where}<div class="secondary">{ev.where}</div>{/if}
         </div>
         {#if ev.mine}
-          <span class="pill pill-accent pill-tiny">Mein</span>
+          <span class="pill pill-accent pill-tiny">{$t('dashboard.mine')}</span>
         {/if}
         <span class="row-bar" style="background: oklch(55% 0.13 {ev.hue});" aria-hidden="true"></span>
       </div>
     {:else}
-      <div class="empty-row">Keine anstehenden Termine in den nächsten 30 Tagen.</div>
+      <div class="empty-row">{$t('dashboard.noUpcomingMeetingsNext')}</div>
     {/each}
   </div>
 </div>

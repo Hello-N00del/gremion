@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { eur0, pluralDe } from './format'
+  import { t } from '$lib/i18n'
+  import { eur0 } from './format'
   import type { BudgetSummary } from './types'
 
   // KPI row — role-dependent. #290: on a finance-OFF tenant the two finance
@@ -31,52 +32,52 @@
 
 {#if isMember}
   <div class="kpi-grid kpi-row">
-    <div class="kpi"><div class="label">Anstehende Termine</div><div class="val">{upcomingCount}</div><div class="delta">nächste 30 Tage</div></div>
-    <div class="kpi"><div class="label">In meinen {gremienPlural}</div><div class="val">{myEventCount}</div><div class="delta">davon meine</div></div>
-    <div class="kpi"><div class="label">Abstimmungen</div><div class="val">{liveVotesCount}</div><div class="delta">offen für dich</div></div>
-    <div class="kpi"><div class="label">Ungelesen · Matrix</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount > 0 ? pluralDe(unreadCount, 'neue Nachricht', 'neue Nachrichten') : 'alles gelesen'}</div></div>
+    <div class="kpi"><div class="label">{$t('dashboard.upcomingMeetings')}</div><div class="val">{upcomingCount}</div><div class="delta">{$t('dashboard.next30Days')}</div></div>
+    <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div><div class="val">{myEventCount}</div><div class="delta">{$t('dashboard.whichMine')}</div></div>
+    <div class="kpi"><div class="label">{$t('nav.item.votes')}</div><div class="val">{liveVotesCount}</div><div class="delta">{$t('dashboard.open')}</div></div>
+    <div class="kpi"><div class="label">{$t('dashboard.unreadMatrix')}</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount === 0 ? $t('dashboard.kpi.allRead') : unreadCount === 1 ? $t('dashboard.kpi.newMessageOne') : $t('dashboard.kpi.newMessages')}</div></div>
   </div>
 {:else}
   <div class="kpi-grid kpi-row">
     {#if financeEnabled}
       <div class="kpi">
-        <div class="label">Offene Freigaben</div>
+        <div class="label">{$t('dashboard.openApprovals')}</div>
         <div class="val">{approvalsCount}</div>
-        <div class="delta up">{approvalsCount > 0 ? '▲ wartet auf dich' : 'keine offen'}</div>
+        <div class="delta up">{approvalsCount > 0 ? $t('dashboard.kpi.awaitingYou') : $t('dashboard.kpi.noneOpen')}</div>
       </div>
       <div class="kpi">
-        <div class="label">Budget frei</div>
+        <div class="label">{$t('dashboard.budgetFree')}</div>
         {#if budgetSummary}
           <div class="val">{eur0.format(budgetSummary.freeCents / 100)}</div>
-          <div class="delta">von {eur0.format(budgetSummary.totalCents / 100)}</div>
+          <div class="delta">{$t('dashboard.of', { v: eur0.format(budgetSummary.totalCents / 100) })}</div>
         {:else}
           <div class="val budget-empty">—</div>
-          <div class="delta">kein Haushaltsplan</div>
+          <div class="delta">{$t('dashboard.noBudgetPlan')}</div>
         {/if}
       </div>
       <div class="kpi">
-        <div class="label">Aktive Abstimmungen</div>
+        <div class="label">{$t('dashboard.activeVotes')}</div>
         <div class="val">{liveVotesCount}</div>
-        <div class="delta">laufend</div>
+        <div class="delta">{$t('dashboard.ongoing')}</div>
       </div>
       <div class="kpi">
-        <div class="label">Anstehende Termine</div>
+        <div class="label">{$t('dashboard.upcomingMeetings')}</div>
         <div class="val">{upcomingCount}</div>
-        <div class="delta">nächste 30 Tage</div>
+        <div class="delta">{$t('dashboard.next30Days')}</div>
       </div>
     {:else}
       <div class="kpi">
-        <div class="label">Aktive Abstimmungen</div>
+        <div class="label">{$t('dashboard.activeVotes')}</div>
         <div class="val">{liveVotesCount}</div>
-        <div class="delta">laufend</div>
+        <div class="delta">{$t('dashboard.ongoing')}</div>
       </div>
       <div class="kpi">
-        <div class="label">Anstehende Termine</div>
+        <div class="label">{$t('dashboard.upcomingMeetings')}</div>
         <div class="val">{upcomingCount}</div>
-        <div class="delta">nächste 30 Tage</div>
+        <div class="delta">{$t('dashboard.next30Days')}</div>
       </div>
-      <div class="kpi"><div class="label">In meinen {gremienPlural}</div><div class="val">{myEventCount}</div><div class="delta">davon meine</div></div>
-      <div class="kpi"><div class="label">Ungelesen · Matrix</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount > 0 ? pluralDe(unreadCount, 'neue Nachricht', 'neue Nachrichten') : 'alles gelesen'}</div></div>
+      <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div><div class="val">{myEventCount}</div><div class="delta">{$t('dashboard.whichMine')}</div></div>
+      <div class="kpi"><div class="label">{$t('dashboard.unreadMatrix')}</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount === 0 ? $t('dashboard.kpi.allRead') : unreadCount === 1 ? $t('dashboard.kpi.newMessageOne') : $t('dashboard.kpi.newMessages')}</div></div>
     {/if}
   </div>
 {/if}

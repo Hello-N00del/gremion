@@ -49,6 +49,14 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
     }
   })
 
+  test('both locales name the same placeholders in every message (a dropped {name} goes RED)', () => {
+    const names = (text: string) => [...text.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]!)
+    // Two locales may order the placeholders differently; the set of names must agree, except that a German
+    // message may omit one the English one needs only if the key is a singular form (it still names the same ones).
+    const diverging = Object.keys(de).filter((key) => [...new Set(names((de as Catalogue)[key]!))].sort().join() !== [...new Set(names((en as Catalogue)[key]!))].sort().join())
+    expect(diverging).toEqual([])
+  })
+
   test('every key compiles to m[key] and renders its catalogue text per locale', () => {
     const missing: string[] = []
     const wrong: string[] = []
@@ -59,7 +67,11 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
         continue
       }
       for (const locale of ['de', 'en'] as const) {
-        if (fn({}, { locale }) !== catalogues[locale][key]) wrong.push(`${locale}:${key}`)
+        // A message with {name} placeholders renders the value it is handed (fu22: first parameterised messages).
+        const inputs: Record<string, string> = {}
+        for (const match of catalogues[locale][key]!.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) inputs[match[1]!] = `[${match[1]}]`
+        const expected = catalogues[locale][key]!.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, '[$1]')
+        if (fn(inputs, { locale }) !== expected) wrong.push(`${locale}:${key}`)
       }
     }
     expect(missing).toEqual([])
@@ -70,7 +82,7 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
     const used = new Map<string, string>()
     for (const file of walk(SRC)) {
       const text = readFileSync(file, 'utf8')
-      for (const match of text.matchAll(/\$t\(\s*'([^']+)'\s*\)/g)) {
+      for (const match of text.matchAll(/\$t\(\s*'([^']+)'\s*[,)]/g)) {
         used.set(match[1]!, relative(SRC, file))
       }
     }
@@ -123,7 +135,9 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'settings.group.system',
     'settings.section.organisation',
     'settings.profile.name.h',
-    'theme.cb.none'
+    'theme.cb.none',
+    'dashboard.live',
+    'dashboard.export'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])

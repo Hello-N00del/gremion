@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
   import type { InstanceStateMeta } from '$lib/instance-status'
 
@@ -18,7 +19,7 @@
     <div class="conv-banner-title">{instanceMeta.headline}</div>
     <div class="conv-banner-sub">{instanceMeta.sub}</div>
   </div>
-  <span class="conv-banner-cta">Systemstatus <Icon name="chevron-right" size={15} /></span>
+  <span class="conv-banner-cta">{$t('nav.item.systemStatus')} <Icon name="chevron-right" size={15} /></span>
 </a>
 
 <style>

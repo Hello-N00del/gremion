@@ -10,7 +10,7 @@
 {#if nextMeeting}
   <div class="featured">
     <div>
-      <div class="eyebrow">Nächster Termin</div>
+      <div class="eyebrow">{$t('dashboard.nextMeeting')}</div>
       <h2 class="display feat-title">{nextMeeting.title}</h2>
       <div class="feat-detail">
         <span lang={isMeetingToday(nextMeeting.startIso) ? $lang : 'de'}>{fmtMeetingPill(nextMeeting.startIso, $t)}</span>{nextMeeting.where ? ` · ${nextMeeting.where}` : ''}
@@ -18,14 +18,14 @@
     </div>
     <div class="feat-count">
       <div class="countdown mono" lang={$lang}>{fmtCountdown(nextMeeting.startIso, $t)}</div>
-      <div class="eyebrow feat-count-label">Beginnt in</div>
+      <div class="eyebrow feat-count-label">{$t('dashboard.starts')}</div>
     </div>
   </div>
 {:else}
   <div class="card featured-empty">
-    <div class="eyebrow">Nächster Termin</div>
+    <div class="eyebrow">{$t('dashboard.nextMeeting')}</div>
     <div class="feat-detail">
-      Keine anstehenden Termine in den nächsten 30 Tagen.
+      {$t('dashboard.noUpcomingMeetingsNext')}
     </div>
   </div>
 {/if}

@@ -51,6 +51,17 @@ describe('legacy $t shim in the browser (TASK-062 item 6)', () => {
     expect(get(lang)).toBe('de')
   })
 
+  // fu22-english-complete: a message with {name} placeholders takes its values as the second argument
+  // (browser half; the server half is in index.ssr.test.ts).
+  test('a parameterised message renders its values in the page locale', async () => {
+    document.documentElement.lang = 'en'
+    const en = await freshI18n()
+    expect(get(en.t)('dashboard.head.eventsMany', { count: 3, gremienPlural: 'Committees' })).toBe('3 events in your Committees')
+    document.documentElement.lang = 'de'
+    const de = await freshI18n()
+    expect(get(de.t)('dashboard.head.eventsMany', { count: 3, gremienPlural: 'Gremien' })).toBe('3 Termine in deinen Gremien')
+  })
+
   // The retired gremion.lang / stura-lang keys are pinned in index.storage-keys.test.ts.
 
   test('an unknown key falls back to the key itself (legacy contract)', async () => {
