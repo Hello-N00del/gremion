@@ -153,7 +153,8 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'LiveKit · Element Call',
     'PiP',
     'CALL · LIVE',
-    'live'
+    'live',
+    '✓ OK'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])
@@ -165,9 +166,13 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     expect(offenders).toEqual([])
   })
 
+  // One word, address or code (no space) that is the same in both languages: Port, Domain, an email address.
+  // The German-only word list above already refuses a German word here; a sentence needs an allow-list entry.
+  const isSingleToken = (value: string) => !/\s/.test(value)
+
   test('no English value is identical to its German value, except names and shared words', () => {
     const identical = Object.keys(de as Catalogue)
-      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has((de as Catalogue)[key]!))
+      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has((de as Catalogue)[key]!) && !isSingleToken((de as Catalogue)[key]!))
       .map((key) => `${key}: ${(de as Catalogue)[key]}`)
     expect(identical).toEqual([])
   })

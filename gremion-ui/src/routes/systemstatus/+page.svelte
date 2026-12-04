@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { page } from '$app/state'
   import { invalidateAll } from '$app/navigation'
   import PageTitle from '$lib/components/PageTitle.svelte'
@@ -46,19 +47,19 @@
   }
 </script>
 
-<PageTitle title="Systemstatus" />
+<PageTitle title={$t('nav.item.systemStatus')} />
 
 <div class="page-head">
   <div>
-    <div class="eyebrow">Verwaltung · Systemstatus</div>
-    <h1 class="page-title">Dienste &amp; Module</h1>
+    <div class="eyebrow">{$t('status.administrationSystemStatus')}</div>
+    <h1 class="page-title">{$t('status.servicesModules')}</h1>
     <div class="page-sub">
-      {brand.product} · Mandant{#if data.realm}
-        · Realm <span class="mono">{data.realm}</span>{/if}
+      {$t('status.tenant', { product: brand.product })}{#if data.realm}
+        {$t('status.realm')} <span class="mono">{data.realm}</span>{/if}
     </div>
   </div>
   <button type="button" class="btn btn-sm" onclick={refresh} disabled={refreshing}>
-    <Icon name="refresh" size={14} /> Status aktualisieren
+    <Icon name="refresh" size={14} /> {$t('status.refreshStatus')}
   </button>
 </div>
 
@@ -73,14 +74,14 @@
     {#if tally.total > 0}
       <div class="sys-prog">
         <div class="sys-progbar"><span style="width: {pct}%; background: {toneVar};"></span></div>
-        <span class="mono sys-prog-label">{tally.ok} / {tally.total} Dienste erreichbar</span>
+        <span class="mono sys-prog-label">{$t('status.servicesReachable', { ok: tally.ok, total: tally.total })}</span>
       </div>
     {/if}
   </div>
   {#if data.realm}
     <div class="sys-head-side">
-      <div class="eyebrow">Mandant</div>
-      <div class="mono sys-side-val">aktiv · Realm {data.realm}</div>
+      <div class="eyebrow">{$t('status.tenant2')}</div>
+      <div class="mono sys-side-val">{$t('status.activeRealm', { realm: data.realm })}</div>
     </div>
   {/if}
 </div>
@@ -112,23 +113,22 @@
 {/snippet}
 
 {#if shared.length > 0}
-  {@render plane('Anwendung', 'diese Instanz', 'läuft, sonst gäbe es diese Seite nicht', shared)}
+  {@render plane($t('status.application'), $t('status.instance'), $t('status.runningOtherwisePageWould'), shared)}
 {/if}
 {#if tenantRows.length > 0}
-  {@render plane('Dienste des Mandanten', 'geprüft beim Laden', 'Zeitlimit je Dienst: 3 Sekunden', tenantRows)}
+  {@render plane($t('status.tenantServices'), $t('status.checkedLoad'), $t('status.timeLimitPerService'), tenantRows)}
 {/if}
 
 <!-- Active-module catalog — derived from the registered manifests -->
 <div class="sys-plane-label">
-  <span>Aktive Module</span><span class="tag">pro Mandant</span><span class="ln"></span>
+  <span>{$t('status.activeModules')}</span><span class="tag">{$t('status.perTenant')}</span><span class="ln"></span>
 </div>
 <div class="mod-grid">
   {#if PLUGGABLE_MODULES.length === 0}
     <div class="mod-card">
-      <div class="mc-top"><div class="mc-name">Keine abwählbaren Module</div></div>
+      <div class="mc-top"><div class="mc-name">{$t('status.noModulesCanBe')}</div></div>
       <div class="mc-note">
-        Diese Instanz führt ausschließlich Kernmodule. Abwählbare Module erscheinen hier,
-        sobald ein Modul registriert ist, das der Mandant ein- und ausschalten kann.
+        {$t('status.instanceRunsCoreModules')}
       </div>
     </div>
   {/if}
@@ -138,9 +138,9 @@
       <div class="mc-top">
         <div class="mc-name">{m.label}</div>
         {#if off}
-          <span class="pill"><Icon name="toggle-left" size={10} /> Aus</span>
+          <span class="pill"><Icon name="toggle-left" size={10} /> {$t('status.off')}</span>
         {:else}
-          <span class="pill pill-success"><Icon name="check" size={10} /> Aktiv</span>
+          <span class="pill pill-success"><Icon name="check" size={10} /> {$t('members.status.active')}</span>
         {/if}
       </div>
       <div class="mc-svc mono">{m.service}</div>
@@ -149,19 +149,18 @@
   {/each}
   <div class="mod-card">
     <div class="mc-top">
-      <div class="mc-name">Kernmodule</div>
-      <span class="pill">{CORE_MODULE_LABELS.length} immer aktiv</span>
+      <div class="mc-name">{$t('status.coreModules')}</div>
+      <span class="pill">{$t('status.alwaysActive', { length: CORE_MODULE_LABELS.length })}</span>
     </div>
     <div class="mc-svc mono">{CORE_MODULE_LABELS.join(' · ')}</div>
-    <div class="mc-note">Diese Module sind nicht abwählbar — sie bilden das Gerüst jeder Instanz.</div>
+    <div class="mc-note">{$t('status.theseModulesCannotBe')}</div>
   </div>
 </div>
 
 <div class="sys-foot">
   <Icon name="info" size={15} />
   <span>
-    Die Anzeige prüft jeden Dienst erneut, wenn die Seite geladen oder „Status aktualisieren“ gedrückt wird.
-    Ein Dienst, den die Anwendung nicht selbst prüfen kann, wird nicht aufgeführt.
+    {$t('status.displayChecksEveryService')}
   </span>
 </div>
 

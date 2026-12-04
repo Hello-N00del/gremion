@@ -21,11 +21,8 @@
   "/newsletter/unsubscribe": 9,
   "/newsletter/[id]": 9,
   "/newsletter/[id]/preview": 1,
-  "/portal": 15,
-  "/settings": 113,
-  "/settings/zugriffsprotokoll": 14,
-  "/settings/[section]": 113,
-  "/systemstatus": 19,
+  "/settings": 1,
+  "/settings/[section]": 1,
   "/votes": 3,
   "(error)": 2
 }

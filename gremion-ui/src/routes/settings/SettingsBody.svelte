@@ -180,7 +180,7 @@
         body: JSON.stringify({ overrides: vvtOverrides }),
       })
       const body = await res.json()
-      if (!res.ok) vvtErr = body.error ?? 'Fehler beim Speichern'
+      if (!res.ok) vvtErr = body.error ?? $t('calendar.errorWhileSaving')
       else {
         vvtDoc = body.data.document
         vvtActivities = body.data.activities
@@ -202,7 +202,7 @@
         body: JSON.stringify(compVals),
       })
       const body = await res.json()
-      if (!res.ok) compErr = body.error ?? 'Fehler beim Speichern'
+      if (!res.ok) compErr = body.error ?? $t('calendar.errorWhileSaving')
       else {
         compDoc = body.data.document
         compSaved = true
@@ -303,76 +303,74 @@
         <!-- compliance form + Löschkonzept preview (lifted from compliance/+page.svelte) -->
         <div class="space-y-5">
           <p class="text-sm text-ink-muted">
-            Diese Felder fließen in das automatisch generierte Löschkonzept ein. Alle Werte sind
-            optional — fehlende Werte werden im Dokument gekennzeichnet.
+            {$t('settings.theseFieldsFeedInto')}
           </p>
           {#if data.isAdmin}
             <p class="text-sm">
-              <a href="/settings/zugriffsprotokoll" class="underline" data-testid="link-zugriffsprotokoll">Zugriffsprotokoll des Betreibers ansehen</a>
-              — wer wann und warum auf die Daten deines Gremiums zugegriffen hat.
+              <a href="/settings/zugriffsprotokoll" class="underline" data-testid="link-zugriffsprotokoll">{$t('settings.viewOperatorSAccess')}</a>
+              {$t('settings.whoAccessedDataCommittee')}
             </p>
           {/if}
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="space-y-1">
-              <Label for="controller_name">Verantwortliche Stelle</Label>
-              <Input id="controller_name" bind:value={compVals.controller_name} placeholder="Mustergremium" />
+              <Label for="controller_name">{$t('settings.responsibleBody')}</Label>
+              <Input id="controller_name" bind:value={compVals.controller_name} placeholder={$t('settings.sampleCommittee')} />
             </div>
             <div class="space-y-1">
-              <Label for="controller_address">Anschrift</Label>
-              <Input id="controller_address" bind:value={compVals.controller_address} placeholder="Musterstraße 1, 12345 Musterstadt" />
+              <Label for="controller_address">{$t('settings.address')}</Label>
+              <Input id="controller_address" bind:value={compVals.controller_address} placeholder={$t('settings.sampleStreet112345')} />
             </div>
             <div class="space-y-1">
-              <Label for="dpo_name">Datenschutzbeauftragte(r)</Label>
-              <Input id="dpo_name" bind:value={compVals.dpo_name} placeholder="Max Muster" />
+              <Label for="dpo_name">{$t('settings.dataProtectionOfficer')}</Label>
+              <Input id="dpo_name" bind:value={compVals.dpo_name} placeholder={$t('settings.alexSample')} />
             </div>
             <div class="space-y-1">
-              <Label for="dpo_email">E-Mail DSB</Label>
-              <Input id="dpo_email" type="email" bind:value={compVals.dpo_email} placeholder="dpo@example.org" />
+              <Label for="dpo_email">{$t('settings.dpoEmail')}</Label>
+              <Input id="dpo_email" type="email" bind:value={compVals.dpo_email} placeholder={$t('settings.dpoExampleOrg')} />
             </div>
           </div>
           <div class="space-y-1">
-            <Label for="purpose_description">Zweck der Verarbeitung</Label>
+            <Label for="purpose_description">{$t('settings.purposeProcessing')}</Label>
             <textarea
               id="purpose_description"
               bind:value={compVals.purpose_description}
               rows={3}
               class="w-full rounded-md border bg-paper px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-              placeholder="Betrieb einer selbst gehosteten Plattform für studentische Verwaltung."
+              placeholder={$t('settings.operationSelfHostedPlatform')}
             ></textarea>
           </div>
           {#if compErr}<p class="text-sm text-rust">{compErr}</p>{/if}
-          {#if compSaved}<p class="text-sm text-green-600">Gespeichert und Löschkonzept aktualisiert.</p>{/if}
+          {#if compSaved}<p class="text-sm text-green-600">{$t('settings.savedDeletionConceptUpdated')}</p>{/if}
           <div class="flex items-center gap-3">
             <Button onclick={saveCompliance} disabled={compSaving}>
-              {compSaving ? 'Speichern…' : 'Speichern'}
+              {compSaving ? $t('settings.saving') : 'Speichern'}
             </Button>
             <a href="/settings/compliance/print" target="_blank" rel="noopener" class="text-sm text-accent hover:underline">
-              Löschkonzept drucken →
+              {$t('settings.printDeletionConcept')}
             </a>
           </div>
           <div>
-            <h3 class="text-sm font-semibold mb-3 text-ink-muted uppercase tracking-wide">Vorschau Löschkonzept</h3>
+            <h3 class="text-sm font-semibold mb-3 text-ink-muted uppercase tracking-wide">{$t('settings.deletionConceptPreview')}</h3>
             <!-- eslint-disable-next-line svelte/no-at-html-tags — renderSafeMarkdown escapes the whole source; its output holds only the tags it writes -->
             <div class="text-sm leading-relaxed text-ink/80 overflow-auto max-h-96" data-testid="loeschkonzept-preview">{@html renderSafeMarkdown(compDoc, { baseHeading: 4 })}</div>
           </div>
         </div>
         {#if data.verarbeitungsverzeichnis}
           <div class="space-y-4 mt-8">
-            <h3 class="text-sm font-semibold text-ink-muted uppercase tracking-wide">Verzeichnis von Verarbeitungstätigkeiten</h3>
+            <h3 class="text-sm font-semibold text-ink-muted uppercase tracking-wide">{$t('settings.recordProcessingActivities')}</h3>
             <p class="text-sm text-ink-muted">
-              Vorbefüllt aus den aktivierten Modulen und bei jeder Änderung der Modulauswahl neu erzeugt. Eigene
-              Anpassungen bleiben erhalten.
+              {$t('settings.preFilledFromEnabled')}
             </p>
             {#each vvtActivities as a (a.moduleId)}
               <div class="space-y-2 rounded-md border p-3">
                 <div class="text-sm font-medium">{a.activity}{a.overridden ? ' (angepasst)' : ''}</div>
-                <Label for={`vvt-purpose-${a.moduleId}`}>Zweck</Label>
+                <Label for={`vvt-purpose-${a.moduleId}`}>{$t('settings.purpose')}</Label>
                 <Input
                   id={`vvt-purpose-${a.moduleId}`}
                   value={vvtOverrides[a.moduleId]?.purpose ?? a.purpose}
                   oninput={(e) => vvtSet(a.moduleId, { purpose: e.currentTarget.value })}
                 />
-                <Label for={`vvt-cats-${a.moduleId}`}>Datenkategorien (eine pro Zeile)</Label>
+                <Label for={`vvt-cats-${a.moduleId}`}>{$t('settings.dataCategoriesOnePer')}</Label>
                 <textarea
                   id={`vvt-cats-${a.moduleId}`}
                   rows={3}
@@ -383,7 +381,7 @@
                       data_categories: e.currentTarget.value.split('\n').map((x) => x.trim()).filter(Boolean),
                     })}
                 ></textarea>
-                <Label for={`vvt-ret-${a.moduleId}`}>Löschfrist</Label>
+                <Label for={`vvt-ret-${a.moduleId}`}>{$t('settings.retentionPeriod')}</Label>
                 <Input
                   id={`vvt-ret-${a.moduleId}`}
                   value={vvtOverrides[a.moduleId]?.retention ?? a.retention}
@@ -398,17 +396,17 @@
                       vvtOverrides = rest
                     }}
                   >
-                    Auf Vorgabe zurücksetzen
+                    {$t('settings.resetDefault')}
                   </button>
                 {/if}
               </div>
             {/each}
             {#if vvtErr}<p class="text-sm text-rust">{vvtErr}</p>{/if}
-            {#if vvtSaved}<p class="text-sm text-green-600">Gespeichert und Verzeichnis aktualisiert.</p>{/if}
+            {#if vvtSaved}<p class="text-sm text-green-600">{$t('settings.savedRecordUpdated')}</p>{/if}
             <div class="flex items-center gap-3">
-              <Button onclick={saveVvt} disabled={vvtSaving}>{vvtSaving ? 'Speichern…' : 'Verzeichnis speichern'}</Button>
+              <Button onclick={saveVvt} disabled={vvtSaving}>{vvtSaving ? $t('settings.saving') : $t('settings.saveRecord')}</Button>
               <a href="/settings/compliance/verzeichnis-print" target="_blank" rel="noopener" class="text-sm text-accent hover:underline">
-                Verzeichnis drucken →
+                {$t('settings.printRecord')}
               </a>
             </div>
             <!-- eslint-disable-next-line svelte/no-at-html-tags — renderSafeMarkdown escapes the whole source; its output holds only the tags it writes -->

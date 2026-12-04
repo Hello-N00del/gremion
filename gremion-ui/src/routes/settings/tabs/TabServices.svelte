@@ -55,10 +55,10 @@
   <!-- Public portal URL -->
   <section class="space-y-3 max-w-lg">
     <div>
-      <h3 class="text-sm font-semibold text-ink">Öffentliches Portal</h3>
+      <h3 class="text-sm font-semibold text-ink">{$t('dashboard.publicPortal')}</h3>
       <p class="text-xs text-ink-muted mt-0.5">
-        Hostname des öffentlich erreichbaren StuRa-Portals.
-        <strong class="font-semibold text-ink">Einzige Quelle</strong> für die öffentliche Domain.
+        {$t('settings.hostnamePubliclyReachableStudent')}
+        <strong class="font-semibold text-ink">{$t('settings.onlySource')}</strong> {$t('settings.publicDomain2')}
       </p>
     </div>
     <form
@@ -66,14 +66,14 @@
       onsubmit={(e) => { e.preventDefault(); savePortalUrl() }}
     >
       <div class="space-y-1.5">
-        <Label for="portal-domain">Portal-URL</Label>
+        <Label for="portal-domain">{$t('settings.portalUrl')}</Label>
         <Input
           id="portal-domain"
           bind:value={portalDomain}
-          placeholder="stura.example.de"
+          placeholder={$t('settings.sturaExampleDe')}
           maxlength={253}
         />
-        <p class="text-xs text-ink-muted">Hostname ohne Schema (https:// wird automatisch ergänzt).</p>
+        <p class="text-xs text-ink-muted">{$t('settings.hostnameWithoutSchemeHttps')}</p>
       </div>
 
       {#if portalError}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -36,7 +37,7 @@
     testResult = ''
     testError = ''
     testHint = ''
-    if (!host || !fromAddress) { testError = 'Host und Absender-Adresse sind erforderlich.'; return }
+    if (!host || !fromAddress) { testError = $t('settings.hostSenderAddressRequired'); return }
     testing = true
     try {
       const res = await fetch('/api/setup/test-smtp', {
@@ -52,9 +53,9 @@
       })
       const body = await res.json()
       if (body.success) {
-        testResult = 'Test-E-Mail erfolgreich gesendet.'
+        testResult = $t('settings.testEmailSentSuccessfully')
       } else {
-        testError = body.data?.error ?? body.error ?? 'Fehler beim Senden.'
+        testError = body.data?.error ?? body.error ?? $t('settings.errorWhileSending')
         testHint = body.hint ?? ''
       }
     } catch {
@@ -84,7 +85,7 @@
       })
       if (!res.ok) {
         const body = await res.json()
-        error = body.error ?? 'Fehler beim Speichern.'
+        error = body.error ?? $t('elections.errorWhileSaving')
         return
       }
       saved = true
@@ -98,37 +99,31 @@
 </script>
 
 <div class="space-y-6 py-4">
-  <h2 class="text-lg font-semibold">E-Mail (SMTP)</h2>
+  <h2 class="text-lg font-semibold">{$t('settings.emailSmtp')}</h2>
 
   <div class="rounded-lg border bg-surface-2/40 px-4 py-3 text-sm text-ink-muted">
-    Hier trägst du den Mailserver und die Absender-Adresse ein, über die ausgehende E-Mails
-    verschickt werden. Ohne gespeicherten Mailserver werden keine Benachrichtigungen, Newsletter
-    und ähnliche E-Mails der Anwendung versendet. E-Mails rund um die Anmeldung richtet der
-    Betreiber getrennt ein. Benutzername und Passwort für den Mailserver werden aus
-    Sicherheitsgründen nicht in den Einstellungen gespeichert, sondern vom Betreiber für dich
-    hinterlegt. Wende dich dafür an den Betreiber. Hat der Betreiber einzelne Angaben bereits
-    fest vorgegeben, haben diese Vorrang vor den Eingaben hier.
+    {$t('settings.hereEnterMailServer')}
   </div>
 
   <form class="space-y-4 max-w-lg" on:submit|preventDefault={save}>
     <div class="grid grid-cols-3 gap-3">
       <div class="col-span-2 space-y-1">
-        <Label for="e-host">SMTP-Host</Label>
-        <Input id="e-host" bind:value={host} placeholder="smtp.example.de" />
+        <Label for="e-host">{$t('settings.smtpHost')}</Label>
+        <Input id="e-host" bind:value={host} placeholder={$t('settings.smtpExampleDe')} />
       </div>
       <div class="space-y-1">
-        <Label for="e-port">Port</Label>
+        <Label for="e-port">{$t('settings.port')}</Label>
         <Input id="e-port" type="number" bind:value={port} min={1} max={65535} />
       </div>
     </div>
 
     <div class="grid grid-cols-2 gap-3">
       <div class="space-y-1">
-        <Label for="e-from">Absender-Adresse</Label>
-        <Input id="e-from" type="email" bind:value={fromAddress} placeholder="noreply@example.de" />
+        <Label for="e-from">{$t('settings.senderAddress')}</Label>
+        <Input id="e-from" type="email" bind:value={fromAddress} placeholder={$t('settings.noreplyExampleDe')} />
       </div>
       <div class="space-y-1">
-        <Label for="e-name">Absender-Name</Label>
+        <Label for="e-name">{$t('settings.senderName')}</Label>
         <Input id="e-name" bind:value={fromName} placeholder={brand.product} />
       </div>
     </div>
@@ -140,26 +135,24 @@
     <div class="flex items-center gap-3">
       <Button type="submit" disabled={saving}>{saving ? 'Speichere…' : 'Speichern'}</Button>
       {#if saved}
-        <span class="text-sm text-green-600" role="status">Gespeichert ✓</span>
+        <span class="text-sm text-green-600" role="status">{$t('settings.saved')}</span>
       {/if}
     </div>
   </form>
 
   <!-- SMTP test section -->
   <div class="rounded-lg border p-4 space-y-3 max-w-lg">
-    <h3 class="text-sm font-semibold">Test-E-Mail senden</h3>
+    <h3 class="text-sm font-semibold">{$t('settings.sendTestEmail')}</h3>
     <p class="text-xs text-ink-muted">
-      Der Test verwendet die hinterlegte Anmeldung des Mailservers, dieselbe wie der echte Versand,
-      und schickt die Test-E-Mail an deine eigene Adresse. Die beiden Felder sind nur nötig, wenn
-      du stattdessen andere Zugangsdaten ausprobieren möchtest. Diese Angaben werden nicht gespeichert.
+      {$t('settings.testUsesStoredMail')}
     </p>
     <div class="grid grid-cols-2 gap-3">
       <div class="space-y-1">
-        <Label for="e-test-user">SMTP-Benutzer (optional, für Test)</Label>
+        <Label for="e-test-user">{$t('settings.smtpUserOptionalTest')}</Label>
         <Input id="e-test-user" bind:value={testUser} autocomplete="username" />
       </div>
       <div class="space-y-1">
-        <Label for="e-test-pass">Passwort (optional, für Test)</Label>
+        <Label for="e-test-pass">{$t('settings.passwordOptionalTest')}</Label>
         <Input id="e-test-pass" type="password" bind:value={testPassword} autocomplete="current-password" />
       </div>
     </div>

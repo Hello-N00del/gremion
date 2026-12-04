@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -111,7 +112,7 @@
         await pollRun()
       } else {
         const body = await res.json()
-        backupError = body.error ?? 'Fehler beim Starten des Backups.'
+        backupError = body.error ?? $t('settings.errorWhileStartingBackup')
         if (res.status === 503) {
           triggerState = body.code === 'not_configured' ? 'not_configured' : 'unreachable'
           triggerReason = backupError
@@ -136,14 +137,14 @@
         body: JSON.stringify({ action: 'check' }),
       })
       if (res.ok) {
-        checkMessage = 'Integritätsprüfung angefragt — wird beim nächsten Backup-Lauf ausgeführt.'
+        checkMessage = $t('settings.integrityCheckRequestedIt')
       } else {
         const body = await res.json()
         if (body.code === 'not_configured') {
           triggerState = 'not_configured'
           triggerLoaded = true
         } else {
-          checkError = body.error ?? 'Fehler beim Anfordern der Prüfung.'
+          checkError = body.error ?? $t('settings.errorWhileRequestingCheck')
         }
       }
     } catch {
@@ -165,7 +166,7 @@
       })
       if (!res.ok) {
         const body = await res.json()
-        saveError = body.error ?? 'Fehler beim Speichern.'
+        saveError = body.error ?? $t('elections.errorWhileSaving')
         return
       }
       saved = true
@@ -198,7 +199,7 @@
       restic_backup: 'restic backup',
       restic_forget_prune: 'restic forget + prune',
       rclone_sync: 'rclone sync (Remote)',
-      restic_check: 'Integritätsprüfung',
+      restic_check: $t('settings.integrityCheck'),
     }
     return labels[step] ?? step
   }
@@ -213,22 +214,22 @@
   onMount(() => {
     loadLog()
       .then(pollRun)
-      .catch(() => { backupError = 'Backup-Status konnte nicht geladen werden.' })
+      .catch(() => { backupError = $t('settings.backupStatusCouldNot') })
   })
   onDestroy(() => { destroyed = true })
 </script>
 
 <div class="space-y-6 py-4">
-  <h2 class="text-lg font-semibold">Backups</h2>
+  <h2 class="text-lg font-semibold">{$t('settings.tab.backups')}</h2>
 
   <!-- Retention setting. Where backups are not managed from the app, the operator
        sets retention together with the backups, so the form is not offered there. -->
   {#if !notManaged}
   <form class="space-y-3 max-w-xs" onsubmit={(e) => { e.preventDefault(); saveRetention() }}>
     <div class="space-y-1">
-      <Label for="b-retention">Aufbewahrungsdauer (Tage)</Label>
+      <Label for="b-retention">{$t('settings.retentionPeriodDays')}</Label>
       <Input id="b-retention" type="number" bind:value={retentionDays} min={7} max={365} aria-describedby="b-retention-hint" />
-      <p id="b-retention-hint" class="text-xs text-ink-muted">Minimum 7 Tage</p>
+      <p id="b-retention-hint" class="text-xs text-ink-muted">{$t('settings.minimum7Days')}</p>
     </div>
     {#if saveError}
       <p class="text-sm text-rust" role="alert">{saveError}</p>
@@ -236,7 +237,7 @@
     <div class="flex items-center gap-3">
       <Button type="submit" disabled={saving}>{saving ? 'Speichere…' : 'Speichern'}</Button>
       {#if saved}
-        <span class="text-sm text-green-600" role="status">Gespeichert ✓</span>
+        <span class="text-sm text-green-600" role="status">{$t('settings.saved')}</span>
       {/if}
     </div>
   </form>
@@ -247,29 +248,29 @@
          backup, so say who runs them instead of offering actions that do nothing. -->
     <div class="space-y-1 max-w-prose rounded-lg border border-border px-3 py-2" data-testid="backup-not-managed">
       <p class="text-sm">
-        Auf dieser Installation werden Backups nicht aus der App gesteuert. Der Betreiber führt sie außerhalb der App aus.
+        {$t('settings.installationBackupsNotControlled')}
       </p>
       <p class="text-sm text-ink-muted">
-        Deshalb lässt sich hier weder ein Backup noch eine Integritätsprüfung auslösen.
+        {$t('settings.whyNeitherBackupNor')}
         {#if backupRuns.length === 0}
-          Die App hat keine Aufzeichnungen über diese Läufe; Auskunft gibt der Betreiber.
+          {$t('settings.appHasNoRecords')}
         {/if}
       </p>
       <p class="text-sm text-ink-muted">
-        Auch die Aufbewahrungsdauer der Backups legt der Betreiber fest; sie lässt sich hier nicht einstellen.
+        {$t('settings.retentionPeriodBackupsAlso')}
       </p>
       {#if lastBackupAt}
         <p class="text-xs text-ink-muted" data-testid="backup-last-at">
-          Letztes erfolgreiches Backup, das aus der App gestartet wurde: {formatDate(lastBackupAt)}
+          {$t('settings.lastSuccessfulBackupStarted', { v: formatDate(lastBackupAt) })}
         </p>
       {/if}
     </div>
   {:else}
   {#if unreachable}
     <div class="space-y-1" role="alert" data-testid="backup-trigger-reason">
-      <p class="text-sm text-rust">{triggerReason || 'Der Host-Dienst für Backups ist nicht erreichbar.'}</p>
+      <p class="text-sm text-rust">{triggerReason || $t('settings.hostServiceBackupsNot')}</p>
       <p class="text-sm text-ink-muted">
-        Solange dieser Fehler besteht, lassen sich Backup und Integritätsprüfung hier nicht auslösen.
+        {$t('settings.asLongAsError')}
       </p>
     </div>
   {/if}
@@ -277,16 +278,16 @@
   <div class="flex flex-wrap gap-3 items-start">
     <div class="space-y-1">
       <Button variant="outline" onclick={triggerBackup} disabled={buttonDisabled}>
-        {running ? 'Backup läuft…' : triggeringBackup ? 'Starte Backup…' : 'Backup jetzt erstellen'}
+        {running ? $t('settings.backupRunning') : triggeringBackup ? 'Starte Backup…' : $t('settings.createBackupNow')}
       </Button>
       {#if run}
         {#if run.state === 'started'}
           <p class="text-sm text-ink-muted" role="status" data-testid="backup-run-state">
-            Backup läuft seit {formatDate(run.startedAt)}…
+            {$t('settings.backupRunningSince', { v: formatDate(run.startedAt) })}
           </p>
         {:else if run.state === 'finished'}
           <p class="text-sm text-green-700" role="status" data-testid="backup-run-state">
-            Backup abgeschlossen am {formatDate(run.finishedAt ?? run.startedAt)}.
+            {$t('settings.backupCompleted', { v: formatDate(run.finishedAt ?? run.startedAt) })}
           </p>
         {:else}
           <p class="text-sm text-rust" role="alert" data-testid="backup-run-state">
@@ -298,13 +299,13 @@
         <p class="text-sm text-rust" role="alert">{backupError}</p>
       {/if}
       <p class="text-xs text-ink-muted" data-testid="backup-last-at">
-        {lastBackupAt ? `Letztes erfolgreiches Backup: ${formatDate(lastBackupAt)}` : 'Noch kein erfolgreiches Backup.'}
+        {lastBackupAt ? `Letztes erfolgreiches Backup: ${formatDate(lastBackupAt)}` : $t('settings.noSuccessfulBackupYet')}
       </p>
     </div>
 
     <div class="space-y-1">
       <Button variant="outline" onclick={requestIntegrityCheck} disabled={checkDisabled}>
-        {requestingCheck ? 'Anfrage läuft…' : 'Integritätsprüfung anfragen'}
+        {requestingCheck ? $t('settings.requestRunning') : $t('settings.requestIntegrityCheck')}
       </Button>
       {#if checkMessage}
         <p class="text-sm text-green-700" role="status">{checkMessage}</p>
@@ -320,11 +321,11 @@
        would read as "no backups exist", so it is only shown when it has entries. -->
   {#if !notManaged || backupRuns.length > 0}
   <div class="space-y-2">
-    <h3 class="text-sm font-semibold">Backup-Protokoll</h3>
+    <h3 class="text-sm font-semibold">{$t('settings.backupLog')}</h3>
     {#if logLoading}
-      <p class="text-sm text-ink-muted">Lade…</p>
+      <p class="text-sm text-ink-muted">{$t('files.loading')}</p>
     {:else if backupRuns.length === 0}
-      <p class="text-sm text-ink-muted">Keine Backups vorhanden.</p>
+      <p class="text-sm text-ink-muted">{$t('settings.noBackupsAvailable')}</p>
     {:else}
       <div class="space-y-2">
         {#each backupRuns as run (run.run_id)}
@@ -336,9 +337,9 @@
             >
               <span class="font-mono text-xs text-ink-muted">{formatDate(run.timestamp)}</span>
               <span class="flex items-center gap-4">
-                <span class="text-xs text-ink-muted">{run.total_duration_s}s gesamt</span>
+                <span class="text-xs text-ink-muted">{$t('settings.sTotal', { total_duration_s: run.total_duration_s })}</span>
                 {#if run.status === 'ok'}
-                  <span class="text-green-700 text-xs font-medium">✓ OK</span>
+                  <span class="text-green-700 text-xs font-medium">{$t('settings.ok')}</span>
                 {:else}
                   <span class="text-rust text-xs font-medium">✗ {run.status}</span>
                 {/if}
@@ -352,10 +353,10 @@
                 <table class="w-full text-xs">
                   <thead>
                     <tr class="text-ink-muted">
-                      <th class="text-left px-3 py-1.5 font-medium">Schritt</th>
-                      <th class="text-right px-3 py-1.5 font-medium">Dauer</th>
-                      <th class="text-right px-3 py-1.5 font-medium">Größe</th>
-                      <th class="text-right px-3 py-1.5 font-medium">Status</th>
+                      <th class="text-left px-3 py-1.5 font-medium">{$t('settings.step')}</th>
+                      <th class="text-right px-3 py-1.5 font-medium">{$t('settings.duration')}</th>
+                      <th class="text-right px-3 py-1.5 font-medium">{$t('files.col.size')}</th>
+                      <th class="text-right px-3 py-1.5 font-medium">{$t('minutes.status2')}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-border/50">
