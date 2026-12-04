@@ -34,7 +34,7 @@
     if (page.status !== 403 || !msg.startsWith('module-disabled')) return null
     const id = msg.split(':')[1] ?? ''
     const mod = PLUGGABLE_MODULES.find((m) => m.id === id)
-    return { id, label: mod?.label ?? 'Dieses Modul', note: mod?.note ?? '' }
+    return { id, label: mod?.label ?? $t('common.module'), note: mod?.note ?? '' }
   })
 
   // v5 Task 4.4 — 403 role context. The layout payload threads the session
@@ -72,7 +72,7 @@
 
   const heading = $derived(
     moduleOff
-      ? 'Modul nicht aktiv'
+      ? $t('common.moduleNotActive')
       : page.status === 404
         ? $t('error.heading.404')
         : $t('error.heading.generic'),

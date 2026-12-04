@@ -1,12 +1,1 @@
-{
-  "/committees": 1,
-  "/elections": 1,
-  "/elections/[id]": 2,
-  "/members/committees/new": 1,
-  "/members/committees/[id]/protokolle/[protocolId]": 5,
-  "/news": 2,
-  "/newsletter": 2,
-  "/settings": 1,
-  "/settings/[section]": 1,
-  "/votes": 3
-}
+{}

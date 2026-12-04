@@ -40,7 +40,7 @@
   </div>
   <h2 class="text-lg font-semibold">{questionText}</h2>
   {#if !isRadio}
-    <p class="text-xs text-ink-muted">Wähle {min === max ? `genau ${min}` : `${min}–${max}`} Option{max !== 1 ? 'en' : ''}.</p>
+    <p class="text-xs text-ink-muted">{min === max ? (max === 1 ? $t('ballot.chooseExactly1Option') : $t('ballot.chooseExactlyOptions', { count: min })) : $t('ballot.chooseOptions', { min, max })}</p>
   {/if}
   <ul class="space-y-2" role="list">
     {#each answers as a (a.index)}

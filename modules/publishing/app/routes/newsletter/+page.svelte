@@ -20,9 +20,7 @@
     <div class="eyebrow">{$t('content.newsletterMailing')}</div>
     <h1 class="page-title">{$t('content.issues')}</h1>
     <div class="page-sub">
-      {data.newsletters.length}
-      {data.newsletters.length === 1 ? 'Ausgabe' : 'Ausgaben'} ·
-      {data.subscriberCount} Abonnent·innen · Versand über Mailman 3
+      {data.newsletters.length === 1 ? $t('content.issueSubscribersSentVia', { count: data.newsletters.length, subscribers: data.subscriberCount }) : $t('content.issuesSubscribersSentVia', { count: data.newsletters.length, subscribers: data.subscriberCount })}
     </div>
   </div>
   <a href="/newsletter/new" class="btn btn-primary btn-sm">
@@ -96,7 +94,7 @@
     <h2>{$t('content.distributionLists')}</h2>
     <a href="/newsletter/lists" class="nl-lists-link">{$t('elections.manage')}</a>
   </div>
-  <p class="nl-lists-sub">{data.lists.length} {data.lists.length === 1 ? 'Liste' : 'Listen'} vorhanden</p>
+  <p class="nl-lists-sub">{data.lists.length === 1 ? $t('content.1ListAvailable') : $t('content.listsAvailable', { count: data.lists.length })}</p>
 </div>
 
 <style>

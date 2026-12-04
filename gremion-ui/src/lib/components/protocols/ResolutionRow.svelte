@@ -268,7 +268,7 @@
                show and the stored rule is inert (mirror of /beschluesse). -->
           <span class="text-xs text-ink-muted">{$t('protocols.byAcclamation')}</span>
         {:else}
-          · {resolution.votes_yes} Ja / {resolution.votes_no} Nein / {resolution.votes_abstain} {resolution.votes_abstain === 1 ? 'Enthaltung' : 'Enthaltungen'}
+          {resolution.votes_abstain === 1 ? $t('protocols.yesNoAbstention', { yes: resolution.votes_yes, no: resolution.votes_no, abstain: resolution.votes_abstain }) : $t('protocols.yesNoAbstentions', { yes: resolution.votes_yes, no: resolution.votes_no, abstain: resolution.votes_abstain })}
           <span class="text-xs text-ink-muted">· {RULE_LABEL[ruleOf(resolution)]}</span>
         {/if}
       </div>

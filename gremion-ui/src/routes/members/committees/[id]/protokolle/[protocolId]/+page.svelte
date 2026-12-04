@@ -663,7 +663,7 @@
           </ul>
           {#if approval.unnamedApprovers > 0}
             <p>
-              und {approval.unnamedApprovers} weitere {approval.unnamedApprovers === 1 ? 'Person' : 'Personen'} ohne Anzeigenamen
+              {approval.unnamedApprovers === 1 ? $t('members.1MorePersonWithout') : $t('members.morePeopleWithoutDisplay', { count: approval.unnamedApprovers })}
             </p>
           {/if}
           <p class="mt-1 text-xs">

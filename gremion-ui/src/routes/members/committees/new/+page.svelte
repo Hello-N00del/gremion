@@ -97,7 +97,7 @@
     {#if kindDef && kindDef.allowedParentKinds.length > 0}
       <div class="space-y-1">
         <label for="parentId" class="block text-xs font-medium">
-          Übergeordnete Einheit{kindDef.canBeRoot ? ' (optional)' : ''}
+          {kindDef.canBeRoot ? $t('members.parentUnitOptional') : $t('members.parentUnit')}
         </label>
         <select
           id="parentId"

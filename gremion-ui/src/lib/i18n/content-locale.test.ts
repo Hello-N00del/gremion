@@ -215,6 +215,8 @@ const NOT_TRANSLATED: ReadonlySet<string> = new Set([
   'Element Call',
   'LiveKit',
   'ElGamal · 4096 bit',
+  'HELIOS',
+  'HELIOS · E2E',
   'OK',
   'AGPL-3.0'
 ])

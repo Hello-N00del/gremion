@@ -36,7 +36,7 @@
   <div>
     <div class="eyebrow">{navCommittees}</div>
     <h1 class="page-title">{$t('settings.section.organisation')}</h1>
-    <div class="page-sub">{totalBodies} {totalBodies === 1 ? gremiumSingular : gremienPlural} · {totalMembers} {totalMembers === 1 ? 'Mitglied' : 'Mitglieder'} inkl. Untereinheiten</div>
+    <div class="page-sub">{totalMembers === 1 ? $t('committees.1MemberInclSub', { bodies: totalBodies, term: totalBodies === 1 ? gremiumSingular : gremienPlural }) : $t('committees.membersInclSubUnits', { bodies: totalBodies, term: totalBodies === 1 ? gremiumSingular : gremienPlural, members: totalMembers })}</div>
   </div>
   {#if data.canCreate}
     <a class="btn btn-primary" href="/members/committees/new">{$t('committees.createCommittee')}</a>

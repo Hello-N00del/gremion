@@ -291,7 +291,7 @@
           </p>
         {:else}
           <p class="text-sm text-rust" role="alert" data-testid="backup-run-state">
-            Backup fehlgeschlagen{run.finishedAt ? ` am ${formatDate(run.finishedAt)}` : ''}{run.error ? `: ${run.error}` : '.'}
+            {$t('settings.backupFailed')}{run.finishedAt ? $t('settings.on', { date: formatDate(run.finishedAt) }) : ''}{run.error ? `: ${run.error}` : '.'}
           </p>
         {/if}
       {/if}

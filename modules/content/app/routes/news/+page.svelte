@@ -55,7 +55,7 @@
     <div class="eyebrow">{$t('content.newsDeskSturaPublic')}</div>
     <h1 class="page-title">{$t('content.publications')}</h1>
     <div class="page-sub">
-      {published} veröffentlicht · {drafts} {drafts === 1 ? 'Entwurf' : $t('content.drafts')} · Wird im öffentlichen Portal angezeigt.
+      {drafts === 1 ? $t('content.publishedDraftShownPublic', { published, drafts }) : $t('content.publishedDraftsShownPublic', { published, drafts })}
     </div>
   </div>
   <button type="button" class="btn btn-primary btn-sm" onclick={openCreate}>
