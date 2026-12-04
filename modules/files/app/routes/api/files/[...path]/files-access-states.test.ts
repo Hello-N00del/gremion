@@ -12,6 +12,15 @@ const h = vi.hoisted(() => ({
   move: vi.fn(),
   resolve: vi.fn(),
   isRoot: vi.fn(),
+  getUnit: vi.fn(),
+  isMember: vi.fn(),
+}))
+
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnit: h.getUnit,
+  isMemberOf: h.isMember,
+  listOrgUnits: async () => [],
+  getOrgUnitIdsForUser: async () => [],
 }))
 
 vi.mock('$lib/server/files/backend/resolve', () => ({
@@ -35,10 +44,10 @@ const unit = { unitId: UNIT, name: 'Vorstand', mountPoint: MOUNT }
 const upstream = (status: number) =>
   new NextcloudResponseError({ method: 'PROPFIND', path: '/x', status, contentType: 'application/xml', bodySnippet: '' })
 
-function event(path: string, init: { method?: string; body?: unknown } = {}) {
+function event(path: string, init: { method?: string; body?: unknown; roles?: string[] } = {}) {
   return {
     params: { path },
-    locals: { user: { id: UID, email: '', name: 'A', roles: ['member'], groups: [], loa: 0, authTime: 0 }, accessToken: 'tok', accessTokenExpires: null },
+    locals: { user: { id: UID, email: '', name: 'A', roles: init.roles ?? ['member'], groups: [], loa: 0, authTime: 0 }, accessToken: 'tok', accessTokenExpires: null },
     url: new URL(`http://localhost/api/files/${path}`),
     request: new Request(`http://localhost/api/files/${path}`, {
       method: init.method ?? 'GET',
@@ -58,9 +67,11 @@ async function outcome(run: () => Promise<Response> | Response): Promise<{ statu
 }
 
 beforeEach(() => {
-  for (const m of [h.propfind, h.del, h.move, h.resolve, h.isRoot]) m.mockReset()
+  for (const m of [h.propfind, h.del, h.move, h.resolve, h.isRoot, h.getUnit, h.isMember]) m.mockReset()
   h.resolve.mockImplementation(async (p: string) => ({ path: p, unit: null }))
   h.isRoot.mockResolvedValue(false)
+  h.getUnit.mockResolvedValue({ id: UNIT, visibility: 'all_members' })
+  h.isMember.mockResolvedValue(false)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 afterEach(() => vi.restoreAllMocks())
@@ -91,6 +102,37 @@ describe('GET: a unit folder the member cannot open', () => {
     const { status, text } = await outcome(() => GET(event(`${UNIT}/Gibtsnicht`)) as Promise<Response>)
     expect(status).toBe(404)
     expect(text).not.toContain('no_folder_access')
+  })
+
+  describe('a unit that is visible to its own committee only', () => {
+    beforeEach(() => {
+      h.getUnit.mockResolvedValue({ id: UNIT, visibility: 'committee_only' })
+      h.propfind.mockRejectedValue(upstream(404))
+    })
+
+    it('tells a member of another unit nothing about it: the same plain 404 as for a folder that is not there', async () => {
+      const { status, text } = await outcome(() => GET(event(UNIT)) as Promise<Response>)
+      expect(status).toBe(404)
+      expect(text).not.toContain('no_folder_access')
+    })
+
+    it('a member of the unit whom Nextcloud does not show the folder yet gets the typed no-access answer', async () => {
+      h.isMember.mockResolvedValue(true)
+      const { status, text } = await outcome(() => GET(event(UNIT)) as Promise<Response>)
+      expect(status).toBe(403)
+      expect(JSON.parse(text).reason).toBe('no_folder_access')
+    })
+
+    it('a council admin gets the typed answer too', async () => {
+      const { status } = await outcome(() => GET(event(UNIT, { roles: ['council-admin'] })) as Promise<Response>)
+      expect(status).toBe(403)
+    })
+
+    it('a unit that cannot be read is answered as not found, never as "no access"', async () => {
+      h.getUnit.mockRejectedValue(new Error('database down'))
+      const { status } = await outcome(() => GET(event(UNIT)) as Promise<Response>)
+      expect(status).toBe(404)
+    })
   })
 
   it('an upstream failure that is neither a 404 nor a 403 is not read as "no access"', async () => {

@@ -97,6 +97,14 @@ describe('a folder that is not there', () => {
     expect(goto).toHaveBeenCalledWith('/files')
   })
 
+  it('a 404 at the top level (/files itself) is a load failure with a retry, not "folder is gone" with a button back to the same page', async () => {
+    stubFetch(() => ({ status: 404, body: { message: 'Nicht gefunden.' } }))
+    const { container } = render(FileBrowser, { props: { rootPath: '', readonly: false } })
+    expect(await screen.findByRole('button', { name: de['files.retry'] })).toBeTruthy()
+    expect(container.textContent).not.toContain(de['files.notFoundTitle'])
+    expect(container.textContent).not.toMatch(/HTTP/)
+  })
+
   it('a failure that is neither keeps the retry and the toolbar (nothing says the folder is gone)', async () => {
     stubFetch(() => ({ status: 502, body: { success: false, error: 'nextcloud_unavailable', reason: 'nextcloud_unavailable' } }))
     render(FileBrowser, { props: { rootPath: 'Ordner', readonly: false } })

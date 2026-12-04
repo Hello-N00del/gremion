@@ -3,7 +3,7 @@ import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
-import { lacksFolderAccess } from '$lib/server/files/folder-access'
+import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { NAME_TAKEN, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
@@ -218,6 +218,8 @@ export const GET: RequestHandler = async (event) => {
     // A unit's folder the member has no access to is answered as not found by Nextcloud. The browser is told
     // what that means (typed, no raw status), decided by what Nextcloud shows this member of the unit's top level.
     if (unit && (failure.status === 404 || failure.status === 403) && (await lacksFolderAccess(backend, ncUsername(user), unit, ncPath))) {
+      // a unit that is visible to its own committee only is not confirmed to anybody else: the answer stays the plain 404
+      if (!(await mayLearnOfUnit(user, unit.unitId))) throw error(404, 'Nicht gefunden.')
       return json({ success: false, error: 'no_folder_access', reason: 'no_folder_access' }, { status: 403 })
     }
     throw error(failure.status, failure.message)

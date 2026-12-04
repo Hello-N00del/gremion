@@ -83,6 +83,39 @@ describe('a step an adapter could not finish', () => {
     expect(report.subsystems.find((s) => s.subsystem === 'nextcloud')).toMatchObject({ status: 'ok', willRetry: false })
   })
 
+  it('the row it leaves is marked as unfinished, so the single-member add of the unit still reaches the resource', async () => {
+    const { addMember } = await import('./orchestrator')
+    const ledger = await import('./ledger')
+    const added: string[] = []
+    const nc = adapter('nextcloud', async () => ({ externalId: '7:ou-k-u1' }))
+    nc.addMember = async (externalId, userId) => { added.push(`${externalId}|${userId}`) }
+    // what a pass that leaves a step unfinished writes into the ledger row: the failure text carries the marker
+    const unfinishing = adapter('nextcloud', async () => ({ externalId: '7:ou-k-u1', unfinished: 'the folder could not be renamed' }))
+    await provisionOrgUnit('u1', adapters(unfinishing))
+    const written = h.marks.find((m) => m.startsWith('failed:nextcloud:')) ?? ''
+    const lastError = written.slice('failed:nextcloud:'.length)
+    vi.mocked(ledger.getResources).mockResolvedValue([
+      { subsystem: 'keycloak', external_id: 'kc1', status: 'ok', last_error: null },
+      { subsystem: 'nextcloud', external_id: '7:ou-k-u1', status: 'failed', last_error: lastError },
+    ] as never)
+    await addMember('u1', 'm9', 'member' as never, null, null, adapters(nc))
+    expect(added).toEqual(['7:ou-k-u1|m9'])
+  })
+
+  it('a resource that failed for any other reason is still skipped by the single-member add, as before', async () => {
+    const { addMember } = await import('./orchestrator')
+    const ledger = await import('./ledger')
+    const added: string[] = []
+    const nc = adapter('nextcloud', async () => ({ externalId: '7:ou-k-u1' }))
+    nc.addMember = async (externalId, userId) => { added.push(`${externalId}|${userId}`) }
+    vi.mocked(ledger.getResources).mockResolvedValue([
+      { subsystem: 'keycloak', external_id: 'kc1', status: 'ok', last_error: null },
+      { subsystem: 'nextcloud', external_id: '7:ou-k-u1', status: 'failed', last_error: 'member sync: boom' },
+    ] as never)
+    await addMember('u1', 'm9', 'member' as never, null, null, adapters(nc))
+    expect(added).toEqual([])
+  })
+
   it('an adapter that throws is still a failed pass without a member sync, as before', async () => {
     const nc = adapter('nextcloud', async () => { throw new Error('folder creation refused') })
     const report = await provisionOrgUnit('u1', adapters(nc))

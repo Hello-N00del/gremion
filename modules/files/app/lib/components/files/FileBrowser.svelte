@@ -103,7 +103,9 @@
         return
       }
       if (res.status === 404) {
-        notFound = true
+        // at the top level there is no folder to be gone: a retry, not a button back to this very page
+        if (rootPath.replace(/^\/+/, '') === '') loadError = $t('files.loadFailed')
+        else notFound = true
         return
       }
       if (!json.success) {

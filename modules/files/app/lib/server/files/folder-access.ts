@@ -7,6 +7,9 @@ import { buildWebdavPath } from './webdav-path'
 import { upstreamStatus } from './upstream-failure'
 import type { UnitFolder } from './unit-folders'
 import type { FilesBackendPort } from './backend/port'
+import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
+import { canSeeOrgUnit } from '$lib/server/governance/visibility'
+import type { Viewer } from '$lib/server/governance/visibility'
 
 type Prober = Pick<FilesBackendPort, 'propfind'>
 
@@ -14,6 +17,24 @@ type Prober = Pick<FilesBackendPort, 'propfind'>
 export function isNotThereForYou(err: unknown): boolean {
   const status = upstreamStatus(err)
   return status === 404 || status === 403
+}
+
+/**
+ * May this viewer be told that the unit (and so its folder) exists? The same rule as the committee pages
+ * (governance/visibility.ts canSeeOrgUnit): a unit that is visible to its own committee only is not told to
+ * anybody else, so "no access to this folder" must not confirm it; they get the answer of a folder that is not
+ * there. A unit that cannot be read is answered the same way (logged, with the unit id).
+ */
+export async function mayLearnOfUnit(viewer: Viewer, unitId: string): Promise<boolean> {
+  try {
+    const unit = await getOrgUnit(unitId)
+    if (!unit) return false
+    const member = unit.visibility === 'all_members' ? false : await isMemberOf(unitId, viewer.id)
+    return canSeeOrgUnit(viewer, unit, member)
+  } catch {
+    console.error('[files:upstream]', { op: 'unit-visibility', unitId, detail: 'the unit could not be read' })
+    return false
+  }
 }
 
 /**

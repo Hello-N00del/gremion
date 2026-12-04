@@ -68,6 +68,11 @@ describe('the folder page asks whether the path is there', () => {
     expect(err.body?.message).toBe('Diesen Ordner gibt es nicht (mehr).')
   })
 
+  it('an upstream 403 is "no access", not "gone": the page loads and the browser says so (only a 404 is the 404 page)', async () => {
+    h.propfind.mockRejectedValue(upstream(403))
+    expect(await run('Fremd/Ordner')).toMatchObject({ user: { id: UID } })
+  })
+
   it('asks as the member, about the path itself, without reading the folder (Depth 0)', async () => {
     h.propfind.mockResolvedValue([])
     await run('Ordner')
