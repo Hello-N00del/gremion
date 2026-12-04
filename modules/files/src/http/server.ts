@@ -210,7 +210,9 @@ export function createServer(opts: ServerOptions): http.Server {
         return sendJson(res, 401, { success: false, error: 'missing x-webdav-bearer' })
       }
       if (err instanceof NextcloudUpstreamError) {
-        return sendJson(res, 502, { success: false, error: err.message })
+        // The status Nextcloud answered with is a field of its own: the caller must not have to find it in the
+        // text, which it cuts short (the path in it can be long).
+        return sendJson(res, 502, { success: false, error: err.message, upstreamStatus: err.status })
       }
       throw err
     }
