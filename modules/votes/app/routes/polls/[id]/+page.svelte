@@ -175,7 +175,7 @@
           disabled={submitting}
           class="w-full"
         >
-          {submitting ? $t('votes.voting') : 'Abstimmen'}
+          {submitting ? $t('votes.voting') : $t('votes.submit')}
         </Button>
       {:else if closed}
         <p class="text-sm text-center text-ink-muted">{$t('votes.pollHasEnded')}</p>

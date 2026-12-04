@@ -253,27 +253,27 @@
                     if (e.key === 'Escape') cancelRename()
                   }}
                 />
-                <button type="button" class="btn btn-sm btn-primary" aria-label={`Speichern: ${roomName}`} disabled={busyKey === unit.unitId || !renameValue.trim()} onclick={() => submitRename(unit.unitId, unit.roomId!, roomName)}>
+                <button type="button" class="btn btn-sm btn-primary" aria-label={$t('messages.saveNamed', { room: roomName })} disabled={busyKey === unit.unitId || !renameValue.trim()} onclick={() => submitRename(unit.unitId, unit.roomId!, roomName)}>
                   {$t('settings.general.save')}
                 </button>
-                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelRename}>{$t('members.new.cancel')}</button>
+                <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.cancelNamed', { room: roomName })} onclick={cancelRename}>{$t('members.new.cancel')}</button>
               {:else}
-                <button type="button" class="btn btn-sm" aria-label={`Umbenennen: ${roomName}`} disabled={busyKey === unit.unitId} onclick={() => startRename(unit.unitId, roomName)}>
+                <button type="button" class="btn btn-sm" aria-label={$t('messages.renameNamed', { room: roomName })} disabled={busyKey === unit.unitId} onclick={() => startRename(unit.unitId, roomName)}>
                   {$t('files.rename')}
                 </button>
               {/if}
               {#if confirmKey === unit.unitId && confirmAction === 'archive'}
                 <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmArchive', { roomName })} disabled={busyKey === unit.unitId} onclick={() => archiveRoom(unit.unitId, unit.roomId!)}>{$t('elections.confirm')}</button>
-                <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
+                <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.cancelNamed', { room: roomName })} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
               {:else}
-                <button type="button" class="btn btn-sm" aria-label={`Archivieren: ${roomName}`} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'archive')}>
+                <button type="button" class="btn btn-sm" aria-label={$t('messages.archiveNamed', { room: roomName })} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'archive')}>
                   {$t('messages.archive2')}
                 </button>
               {/if}
               {#if isITAdmin}
                 {#if confirmKey === unit.unitId && confirmAction === 'delete'}
                   <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmDelete2', { roomName })} disabled={busyKey === unit.unitId} onclick={() => deleteRoom(unit.unitId, unit.unitId, unit.roomId!)}>{$t('elections.confirm')}</button>
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${roomName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.cancelNamed', { room: roomName })} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
                 {:else}
                   <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.delete2', { roomName })} disabled={busyKey === unit.unitId} onclick={() => requestConfirm(unit.unitId, 'delete')}>
                     {$t('members.action.delete')}
@@ -316,16 +316,16 @@
               {/if}
             </div>
             <div class="room-row-actions">
-              <a class="btn btn-sm btn-ghost" aria-label={`Verlauf lesen: ${archivedName}`} href={`/messages?room=${encodeURIComponent(room.roomId)}`}>{$t('messages.readHistory')}</a>
+              <a class="btn btn-sm btn-ghost" aria-label={$t('messages.readHistoryNamed', { room: archivedName })} href={`/messages?room=${encodeURIComponent(room.roomId)}`}>{$t('messages.readHistory')}</a>
               {#if room.restorable}
-                <button type="button" class="btn btn-sm" aria-label={`Wiederherstellen: ${archivedName}`} disabled={busyKey === room.roomId} onclick={() => restoreRoom(room.unitId, room.roomId)}>
+                <button type="button" class="btn btn-sm" aria-label={$t('messages.restoreNamed', { room: archivedName })} disabled={busyKey === room.roomId} onclick={() => restoreRoom(room.unitId, room.roomId)}>
                   {$t('messages.restore')}
                 </button>
               {/if}
               {#if isITAdmin}
                 {#if confirmKey === room.roomId && confirmAction === 'delete'}
                   <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmDelete', { archivedName })} disabled={busyKey === room.roomId} onclick={() => deleteRoom(room.roomId, room.unitId, room.roomId)}>{$t('elections.confirm')}</button>
-                  <button type="button" class="btn btn-sm btn-ghost" aria-label={`Abbrechen: ${archivedName}`} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
+                  <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.cancelNamed', { room: archivedName })} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
                 {:else}
                   <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.delete', { archivedName })} disabled={busyKey === room.roomId} onclick={() => requestConfirm(room.roomId, 'delete')}>
                     {$t('members.action.delete')}

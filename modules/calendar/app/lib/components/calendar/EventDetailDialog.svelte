@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
@@ -40,9 +41,9 @@
 
   function formatDt(d: Date, allDay: boolean): string {
     if (allDay) {
-      return new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(d)
+      return new Intl.DateTimeFormat(currentIntlTag(), { dateStyle: 'full' }).format(d)
     }
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       dateStyle: 'full',
       timeStyle: 'short',
       timeZone: 'Europe/Berlin',

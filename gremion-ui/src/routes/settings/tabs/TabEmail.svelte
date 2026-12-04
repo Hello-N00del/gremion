@@ -133,7 +133,7 @@
     {/if}
 
     <div class="flex items-center gap-3">
-      <Button type="submit" disabled={saving}>{saving ? 'Speichere…' : 'Speichern'}</Button>
+      <Button type="submit" disabled={saving}>{saving ? $t('settings.general.saving') : $t('settings.general.save')}</Button>
       {#if saved}
         <span class="text-sm text-green-600" role="status">{$t('settings.saved')}</span>
       {/if}
@@ -157,7 +157,7 @@
       </div>
     </div>
     <Button variant="outline" onclick={testEmail} disabled={testing}>
-      {testing ? 'Sende…' : 'Test-E-Mail senden'}
+      {testing ? $t('settings.sending') : $t('settings.sendTestEmail')}
     </Button>
     {#if testResult}
       <p class="text-sm text-green-700" role="status">{testResult}</p>

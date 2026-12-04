@@ -206,7 +206,7 @@
           <p class="text-sm text-rust">{pollError}</p>
         {/if}
         <Button type="submit" disabled={pollSubmitting} class="w-full">
-          {pollSubmitting ? 'Erstelle…' : $t('elections.createPoll')}
+          {pollSubmitting ? $t('elections.creating') : $t('elections.createPoll')}
         </Button>
       </form>
     </div>

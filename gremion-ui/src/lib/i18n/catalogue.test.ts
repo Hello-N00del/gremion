@@ -142,7 +142,29 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     '✓ OK',
     'Collabora Editor',
     'Name (optional)',
-    '← Newsletter'
+    '← Newsletter',
+    // Loanwords and technical words both languages use as they are.
+    'Domain',
+    'Port',
+    'Portal',
+    'Instagram',
+    'Live',
+    'Status:',
+    'Editor',
+    'ESC',
+    'Slide {n}',
+    // The two words of the list-import format (the first line of the pasted list), not prose.
+    'email',
+    'name',
+    // Example values and addresses in a placeholder: not language.
+    'https://{domain}',
+    'https://…',
+    'dpo@example.org',
+    'smtp.example.de',
+    'noreply@example.de',
+    'stura.example.de',
+    // The example option lines of the poll form ("Option A, B, C" reads the same in both languages).
+    'Option A\nOption B\nOption C'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])
@@ -154,13 +176,11 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     expect(offenders).toEqual([])
   })
 
-  // One word, address or code (no space) that is the same in both languages: Port, Domain, an email address.
-  // The German-only word list above already refuses a German word here; a sentence needs an allow-list entry.
-  const isSingleToken = (value: string) => !/\s/.test(value)
-
+  // No blanket exemption for a one-word value: a German word pasted into en.json (a button label that
+  // reads the same by accident of a copy) must be named here, value by value, to stay.
   test('no English value is identical to its German value, except names and shared words', () => {
     const identical = Object.keys(de as Catalogue)
-      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has((de as Catalogue)[key]!) && !isSingleToken((de as Catalogue)[key]!))
+      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has((de as Catalogue)[key]!))
       .map((key) => `${key}: ${(de as Catalogue)[key]}`)
     expect(identical).toEqual([])
   })

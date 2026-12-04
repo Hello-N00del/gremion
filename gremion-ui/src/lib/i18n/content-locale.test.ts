@@ -234,6 +234,51 @@ function staticAttribute(node: AstNode, name: string): string | null {
     : null
 }
 
+/**
+ * The text a JavaScript expression can put on the page: its string literals and template-literal text, found
+ * through the value positions only (conditional branches, `||`/`&&`/`??` operands, `+` concatenation, template
+ * parts). Call arguments ($t('a.b'), a function name), comparison operands (x === 'deciding') and member keys
+ * are not text on the page and are not entered.
+ */
+function expressionTexts(node: unknown, out: string[]): string[] {
+  if (!node || typeof node !== 'object') return out
+  const n = node as AstNode
+  switch (n.type) {
+    case 'Literal':
+      if (typeof n.value === 'string' && /\p{L}{2,}/u.test(n.value.trim())) out.push(n.value.trim())
+      break
+    case 'TemplateLiteral':
+      for (const quasi of n.quasis as Array<{ value: { cooked?: string | null } }>) {
+        const text = (quasi.value.cooked ?? '').trim()
+        if (/\p{L}{2,}/u.test(text)) out.push(text)
+      }
+      for (const e of n.expressions as unknown[]) expressionTexts(e, out)
+      break
+    case 'ConditionalExpression':
+      expressionTexts(n.consequent, out)
+      expressionTexts(n.alternate, out)
+      break
+    case 'LogicalExpression':
+      expressionTexts(n.left, out)
+      expressionTexts(n.right, out)
+      break
+    case 'BinaryExpression':
+      if (n.operator === '+') {
+        expressionTexts(n.left, out)
+        expressionTexts(n.right, out)
+      }
+      break
+    case 'ChainExpression':
+    case 'TSAsExpression':
+    case 'TSNonNullExpression':
+      expressionTexts(n.expression, out)
+      break
+    default:
+      break
+  }
+  return out
+}
+
 /** Hard-coded, human-readable text in a component's markup (script, style and parts marked lang="de" excluded). */
 function literalTexts(node: unknown, out: string[]): string[] {
   if (Array.isArray(node)) {
@@ -247,8 +292,11 @@ function literalTexts(node: unknown, out: string[]): string[] {
     if (/\p{L}{2,}/u.test(text)) out.push(text)
     return out
   }
+  // {expression} in the markup: a ternary, a fallback or a template literal can hold text just as a text node does.
+  if (n.type === 'ExpressionTag') return expressionTexts(n.expression, out)
   if (n.type === 'Attribute') {
-    if (USER_FACING.has(String(n.name)) && Array.isArray(n.value)) literalTexts(n.value, out)
+    // value is true (bare attribute), one ExpressionTag (title={...}) or an array of Text / ExpressionTag parts.
+    if (USER_FACING.has(String(n.name)) && n.value && typeof n.value === 'object') literalTexts(n.value, out)
     return out
   }
   if ((n.type === 'RegularElement' || n.type === 'SvelteElement') && (n.name === 'script' || n.name === 'style')) return out
@@ -300,6 +348,24 @@ describe('the proof itself', () => {
     expect(probe('{#if x}<p>Keine Einträge</p>{:else}<p>{$t("a.b")}</p>{/if}')).toEqual(['Keine Einträge'])
     expect(probe('<p class="text-sm text-ink">{$t("a.b")} · {n}</p>')).toEqual([])
     expect(probe('<a lang="de" href="#main">Zum Inhalt springen</a>')).toEqual([])
+  })
+
+  // Literals inside expressions are text on the page too: a ternary branch, a fallback, a template literal.
+  it("finds text inside expressions: a ternary title, a template aria-label, a fallback, a text-position ternary", () => {
+    expect(probe(`<span title={a ? $t('x.y') : 'Beratend'}>x</span>`)).toEqual(['Beratend'])
+    expect(probe('<button aria-label={`Verwalten — ${node.label}`}>x</button>')).toEqual(['Verwalten —'])
+    expect(probe(`<p>{c ? 'Keine Optionen' : ''}</p>`)).toEqual(['Keine Optionen'])
+    expect(probe(`<p>{name || 'Unbekannt'}</p>`)).toEqual(['Unbekannt'])
+    expect(probe(`<Foo title={'Erledigt: ' + item.text} />`)).toEqual(['Erledigt:'])
+    expect(probe(`<Foo placeholder={a ? 'Suche' : $t('b.c')} />`)).toEqual(['Suche'])
+  })
+
+  it('does not count what is not text: catalogue calls, comparisons, member keys, classes, short codes', () => {
+    expect(probe(`<span title={$t('committee.decisionMaking')}>{$t('a.b')}</span>`)).toEqual([])
+    expect(probe(`<p>{n.authority === 'deciding' ? $t('a.b') : $t('c.d')}</p>`)).toEqual([])
+    expect(probe(`<p class={active ? 'text-ink' : 'text-muted'}>{row['title']}</p>`)).toEqual([])
+    expect(probe(`<p>{x ? '✓' : '–'}</p>`)).toEqual([])
+    expect(probe(`<p>{fmt('Datum', x)}</p>`)).toEqual([])
   })
 })
 
@@ -370,9 +436,18 @@ describe('hard-coded German in the page trees only shrinks (ratchet)', () => {
     expect(typeof baseline, 'the baseline is a plain object').toBe('object')
     if (process.env.GREMION_WRITE_I18N_BASELINE !== '1') return
     const out: Record<string, number> = {}
+    const detail: Record<string, string[]> = {}
     for (const { file, id } of pages.filter((p) => !isGermanOnlyRoute(p.id))) {
-      const n = evidenceFor(pageTree(file)).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2))).length
-      if (n > 0) out[id] = n
+      const found = evidenceFor(pageTree(file)).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2)))
+      if (found.length > 0) {
+        out[id] = found.length
+        detail[id] = found
+      }
+    }
+    // GREMION_I18N_RESIDUE_FILE=<path> also writes WHICH literals are left, page by page.
+    if (process.env.GREMION_I18N_RESIDUE_FILE) {
+      const { writeFileSync: write } = await import('node:fs')
+      write(process.env.GREMION_I18N_RESIDUE_FILE, JSON.stringify(detail, null, 2) + '\n')
     }
     const n = evidenceFor([join(ROUTES, '+error.svelte')]).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2))).length
     if (n > 0) out['(error)'] = n

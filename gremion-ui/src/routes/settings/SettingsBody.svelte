@@ -343,7 +343,7 @@
           {#if compSaved}<p class="text-sm text-green-600">{$t('settings.savedDeletionConceptUpdated')}</p>{/if}
           <div class="flex items-center gap-3">
             <Button onclick={saveCompliance} disabled={compSaving}>
-              {compSaving ? $t('settings.saving') : 'Speichern'}
+              {compSaving ? $t('settings.saving') : $t('settings.general.save')}
             </Button>
             <a href="/settings/compliance/print" target="_blank" rel="noopener" class="text-sm text-accent hover:underline">
               {$t('settings.printDeletionConcept')}
@@ -363,7 +363,7 @@
             </p>
             {#each vvtActivities as a (a.moduleId)}
               <div class="space-y-2 rounded-md border p-3">
-                <div class="text-sm font-medium">{a.activity}{a.overridden ? ' (angepasst)' : ''}</div>
+                <div class="text-sm font-medium">{a.activity}{a.overridden ? ` ${$t('settings.customised')}` : ''}</div>
                 <Label for={`vvt-purpose-${a.moduleId}`}>{$t('settings.purpose')}</Label>
                 <Input
                   id={`vvt-purpose-${a.moduleId}`}

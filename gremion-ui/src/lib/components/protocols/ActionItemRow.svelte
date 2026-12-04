@@ -123,7 +123,7 @@
   <div class="flex items-center gap-3 rounded-md border px-3 py-2">
     <input
       type="checkbox"
-      aria-label={`Erledigt: ${item.text}`}
+      aria-label={$t('minutes.doneNamed', { text: item.text })}
       checked={item.completed}
       disabled={!canToggle}
       title={canToggle ? undefined : $t('protocols.onlyAdminsCanTick')}

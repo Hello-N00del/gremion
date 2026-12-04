@@ -31,6 +31,6 @@
     {/each}
   </ul>
   <Button onclick={onsubmit} disabled={submitting || disabled} class="w-full">
-    {submitting ? $t('ballot.encryptingSubmitting') : 'Stimme abgeben'}
+    {submitting ? $t('ballot.encryptingSubmitting') : $t('ballot.submitVote')}
   </Button>
 </div>

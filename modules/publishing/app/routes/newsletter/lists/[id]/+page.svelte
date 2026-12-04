@@ -94,7 +94,7 @@
 
     <!-- Member list -->
     <div>
-      <h2 class="font-medium mb-3">{data.members.length} {data.members.length === 1 ? 'Mitglied' : 'Mitglieder'}</h2>
+      <h2 class="font-medium mb-3">{data.members.length === 1 ? $t('news.memberCountOne', { count: 1 }) : $t('news.memberCountMany', { count: data.members.length })}</h2>
       {#if data.members.length === 0}
         <p class="text-sm text-ink-muted">{$t('members.empty.members')}</p>
       {:else}

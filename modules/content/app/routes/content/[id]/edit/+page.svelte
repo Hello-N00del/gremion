@@ -590,7 +590,7 @@
               <button class="btn-secondary" onclick={addGroupById}>+</button>
             </div>
             <button class="btn-secondary" onclick={saveRecipients} disabled={recipientsSaving}>
-              {recipientsSaving ? 'Speichert…' : $t('content.saveRecipients')}
+              {recipientsSaving ? $t('content.savingRecipients') : $t('content.saveRecipients')}
             </button>
             {#if recipientsSaved}<span class="ok-note">{$t('settings.general.saved')}</span>{/if}
             {#if recipientsRemovedNote}<p class="warn" role="status">{recipientsRemovedNote}</p>{/if}
@@ -637,7 +637,7 @@
           <div class="slides">
             {#each instagramPreview.slides as slide (slide.index)}
               <figure class="slide">
-                <img src={slideSrc(slide.index)} alt={`Slide ${slide.index + 1}`} loading="lazy" />
+                <img src={slideSrc(slide.index)} alt={$t('content.slideNumber', { n: slide.index + 1 })} loading="lazy" />
                 <figcaption>{slide.index + 1}/{slide.total}</figcaption>
               </figure>
             {/each}

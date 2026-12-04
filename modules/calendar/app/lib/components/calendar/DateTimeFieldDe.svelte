@@ -87,7 +87,7 @@
       type="text"
       inputmode="numeric"
       autocomplete="off"
-      placeholder={dateOnly ? 'TT.MM.JJJJ' : 'TT.MM.JJJJ HH:MM'}
+      placeholder={dateOnly ? $t('calendar.datePlaceholder') : $t('calendar.dateTimePlaceholder')}
       aria-label={inputLabel}
       aria-invalid={invalid || error ? 'true' : undefined}
       aria-describedby={invalid ? `${id}-hint` : error ? `${id}-error` : undefined}

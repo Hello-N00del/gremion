@@ -395,7 +395,7 @@
   }
 </script>
 
-<PageTitle title={`${data.protocol.title || 'Protokoll'} – ${data.committee.name}`} />
+<PageTitle title={`${data.protocol.title || $t('minutes.defaultTitle')} – ${data.committee.name}`} />
 
 <div class="space-y-6 max-w-4xl">
   <div class="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 bg-surface-2/30">

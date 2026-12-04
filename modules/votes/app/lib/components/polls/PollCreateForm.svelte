@@ -72,7 +72,7 @@
       name="options"
       required
       rows="4"
-      placeholder={"Option A\nOption B\nOption C"}
+      placeholder={$t('polls.optionsPlaceholder')}
       class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-accent resize-none"
     ></textarea>
   </div>
@@ -85,7 +85,7 @@
   <div class="flex justify-end gap-2 pt-2">
     <Button type="button" variant="outline" onclick={() => oncancel?.()}>{$t('members.new.cancel')}</Button>
     <Button type="submit" disabled={submitting}>
-      {submitting ? 'Erstelle…' : 'Erstellen'}
+      {submitting ? $t('polls.creating') : $t('polls.create')}
     </Button>
   </div>
 </form>

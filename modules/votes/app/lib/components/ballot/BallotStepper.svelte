@@ -111,7 +111,7 @@
             <div></div>
           {/if}
           <Button onclick={() => { step += 1 }} disabled={!canAdvance(step)}>
-            {step < REVIEW_STEP - 1 ? 'Weiter →' : $t('ballot.review')}
+            {step < REVIEW_STEP - 1 ? $t('ballot.next') : $t('ballot.review')}
           </Button>
         </div>
       </div>

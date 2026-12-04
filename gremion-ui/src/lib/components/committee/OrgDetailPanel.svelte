@@ -9,7 +9,7 @@
   } = $props()
   const eur0 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
   // #289: full beratend/beschließend label for the authority badge.
-  const authorityLabel = (a: TreeNodeDTO['authority']) => (a === 'deciding' ? $t('committee.decisionMaking') : 'Beratend')
+  const authorityLabel = (a: TreeNodeDTO['authority']) => (a === 'deciding' ? $t('committee.decisionMaking') : $t('committee.advisory'))
   // D6 (design v11): the caucus panel is GATED on the tenant term-map —
   // kommunales Vokabular ("Fraktionszusammensetzung") must not leak into
   // tenants without caucuses. A tenant that HAS them says so by defining the
@@ -92,7 +92,7 @@
              every committee's detail panel — an aria-label naming the unit
              makes it distinguishable for screen-reader users navigating by
              a links list, without changing the visible text. -->
-        <a class="btn" href={`/members/committees/${node.id}`} aria-label={`Verwalten — ${node.label}`}>{$t('committee.manage')}</a>
+        <a class="btn" href={`/members/committees/${node.id}`} aria-label={$t('committee.manageNamed', { name: node.label })}>{$t('committee.manage')}</a>
       </div>
     {/if}
   </aside>

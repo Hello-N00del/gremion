@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
@@ -9,7 +10,7 @@
   // v5 Task 4.1 — newsletter issue-card grid (prototype: screens-v4.jsx:293-342).
   // Status pills + German labels are rendered inline below per status branch.
   function fmtDate(d: string | null): string {
-    return d ? new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
+    return d ? new Date(d).toLocaleDateString(currentIntlTag(), { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
   }
 </script>
 
@@ -78,7 +79,7 @@
 
         <div class="nl-actions">
           <a class="btn btn-sm btn-ghost nl-grow" href="/newsletter/{n.id}{n.status === 'draft' ? '' : '/preview'}">
-            {n.status === 'draft' ? 'Bearbeiten' : 'Vorschau'}
+            {n.status === 'draft' ? $t('news.edit') : $t('news.preview')}
           </a>
           {#if n.status !== 'sent' && n.status !== 'sending'}
             <a class="btn btn-sm btn-primary" href="/newsletter/{n.id}">{$t('messages.send')}</a>

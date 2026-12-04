@@ -14,7 +14,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { resolveCalendarBackendOr503 } from '$lib/server/calendar/backend/resolve'
 import type { DbEvent, DbRecurrence } from '$lib/server/calendar/backend'
 import { expandRecurringEvents } from '$lib/server/calendar/recurrence-expand'
-import { END_BEFORE_START_MESSAGE, endsBeforeStart } from '$lib/server/calendar/event-validation'
+import { endBeforeStartMessage, endsBeforeStart } from '$lib/server/calendar/event-validation'
 import {
   canManageEvent,
   canPublishEvent,
@@ -101,7 +101,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   // that is wrong by itself is checked here, before the series handling below,
   // so it answers 400 and never 409.
   if (d.startAt && d.endAt && endsBeforeStart(new Date(d.startAt), new Date(d.endAt))) {
-    return json({ success: false, error: END_BEFORE_START_MESSAGE }, { status: 400 })
+    return json({ success: false, error: endBeforeStartMessage() }, { status: 400 })
   }
 
   // S3#29: creator, committee member or CouncilAdmin only; publishing and
@@ -154,7 +154,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
     (startAt !== undefined || endAt !== undefined) &&
     endsBeforeStart(startAt ?? new Date(existing.startAt), endAt ?? new Date(existing.endAt))
   ) {
-    return json({ success: false, error: END_BEFORE_START_MESSAGE }, { status: 400 })
+    return json({ success: false, error: endBeforeStartMessage() }, { status: 400 })
   }
 
   let recurrence: DbRecurrence | null | undefined = undefined

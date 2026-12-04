@@ -23,7 +23,7 @@
   }
 </script>
 
-<PageTitle title={`${e.name} verwalten`} />
+<PageTitle title={$t('elections.manageNamed', { name: e.name })} />
 
 <div class="mx-auto max-w-4xl space-y-6 p-6">
   <div class="flex items-center gap-3">

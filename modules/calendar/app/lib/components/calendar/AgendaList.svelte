@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import { calendarEvents, type CalendarViewEvent } from '$lib/stores/calendar'
 
@@ -21,14 +22,14 @@
 
   function formatTime(d: Date, allDay: boolean): string {
     if (allDay) return $t('calendar.allDay')
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       timeStyle: 'short',
       timeZone: 'Europe/Berlin',
     }).format(d)
   }
 
   function formatDateHeading(d: Date): string {
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       weekday: 'long',
       day: 'numeric',
       month: 'long',

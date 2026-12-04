@@ -42,7 +42,7 @@
   }
 </script>
 
-<PageTitle title={`${ev.summary} – Einladung`} />
+<PageTitle title={$t('calendar.summaryInvitation', { summary: ev.summary })} />
 
 <div class="space-y-6 max-w-lg">
   <div>

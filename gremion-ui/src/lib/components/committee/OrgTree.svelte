@@ -20,7 +20,7 @@
         <button class="node-main" onclick={() => onselect(n)}>
           <span class="node-mono">{n.abbr}</span>
           <span class="node-label">{n.label}</span>
-          <span class="authority-dot" class:advisory={n.authority === 'advisory'} class:deciding={n.authority === 'deciding'} title={n.authority === 'deciding' ? $t('committee.decisionMaking') : 'Beratend'} aria-hidden="true"></span>
+          <span class="authority-dot" class:advisory={n.authority === 'advisory'} class:deciding={n.authority === 'deciding'} title={n.authority === 'deciding' ? $t('committee.decisionMaking') : $t('committee.advisory')} aria-hidden="true"></span>
           <span class="node-kind mono">{n.kind_friendly}</span>
           <span class="node-count mono">{n.memberCount}</span>
         </button>

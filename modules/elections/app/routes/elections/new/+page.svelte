@@ -396,7 +396,7 @@
             onkeydown={(e) => e.key === 'Enter' && searchVoters()}
           />
           <button type="button" class="btn btn-sm" onclick={searchVoters} disabled={loadingSearch}>
-            <Icon name="search" size={13} /> {loadingSearch ? '…' : 'Suchen'}
+            <Icon name="search" size={13} /> {loadingSearch ? '…' : $t('elections.search')}
           </button>
         </div>
 
@@ -476,8 +476,8 @@
               – {votingEndsAt ? new Date(votingEndsAt).toLocaleString('de-DE') : '—'}
             </dd>
           </div>
-          <div class="wiz-sum-row"><dt>{$t('elections.calendarEntry')}</dt><dd>{createCalendarEvents ? 'Ja' : 'Nein'}</dd></div>
-          <div class="wiz-sum-row"><dt>{$t('elections.startImmediately')}</dt><dd>{freeze ? 'Ja' : 'Nein'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.calendarEntry')}</dt><dd>{createCalendarEvents ? $t('common.yes') : $t('common.no')}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.startImmediately')}</dt><dd>{freeze ? $t('common.yes') : $t('common.no')}</dd></div>
         </dl>
         <div class="notice-strip" style="background:var(--accent-soft);color:var(--accent-ink);margin-top:18px;margin-bottom:0">
           <Icon name="shield" size={15} />

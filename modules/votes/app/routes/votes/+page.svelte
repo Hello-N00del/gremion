@@ -67,10 +67,10 @@
   })
 
   const TABS: { key: FilterTab; label: string }[] = [
-    { key: 'open',    label: 'Laufend'  },
-    { key: 'planned', label: 'Geplant'  },
-    { key: 'closed',  label: 'Beendet'  },
-    { key: 'all',     label: 'Alle'     },
+    { key: 'open',    label: $t('votes.tabOpen')  },
+    { key: 'planned', label: $t('votes.tabPlanned')  },
+    { key: 'closed',  label: $t('votes.ended')  },
+    { key: 'all',     label: $t('votes.tabAll')     },
   ]
 
   // What an empty filter says, so a list with no rows next to nothing never reads as "no polls at all".
@@ -156,7 +156,7 @@
   }
 
   function lifecycleLabel(lc: VoteItem['lifecycle']) {
-    return lc === 'open' ? 'Laufend' : lc === 'planned' ? 'Geplant' : 'Beendet'
+    return lc === 'open' ? $t('votes.tabOpen') : lc === 'planned' ? $t('votes.tabPlanned') : $t('votes.ended')
   }
 
   function turnoutPct(v: VoteItem): number {
@@ -198,8 +198,8 @@
   <!-- Page head -->
   <div class="page-head">
     <div>
-      <div class="eyebrow">{data.electionsEnabled ? $t('nav.item.votesElections') : 'Abstimmungen'}</div>
-      <h1 class="page-title">{data.electionsEnabled ? $t('votes.electionsOpinionPolls') : 'Meinungsbilder'}</h1>
+      <div class="eyebrow">{data.electionsEnabled ? $t('nav.item.votesElections') : $t('nav.item.votes')}</div>
+      <h1 class="page-title">{data.electionsEnabled ? $t('votes.electionsOpinionPolls') : $t('votes.opinionPolls')}</h1>
       <div class="page-sub">
         {#if data.electionsEnabled}
           {$t('votes.twoKindsVotes')} <b>Helios</b> {$t('votes.anonymousVerifiableElections')}
@@ -291,7 +291,7 @@
           {/if}
           <div class="vote-card-meta">
             <div class="vote-meta-col">
-              <div class="vote-meta-label">{vote.lifecycle === 'closed' ? 'Beendet am' : 'Frist'}</div>
+              <div class="vote-meta-label">{vote.lifecycle === 'closed' ? $t('votes.endedOn') : $t('votes.deadline')}</div>
               <div class="vote-meta-val mono">{fmt(vote.closes)}</div>
             </div>
             <div class="vote-meta-col">
@@ -492,7 +492,7 @@
 
         <div class="detail-foot mono">
           {#if s.opens}<span>{$t('votes.opens', { v: fmt(s.opens) })}</span>{/if}
-          {#if s.closes}<span>{s.lifecycle === 'closed' ? 'Beendet' : $t('votes.closes')} {fmt(s.closes)}</span>{/if}
+          {#if s.closes}<span>{s.lifecycle === 'closed' ? $t('votes.ended') : $t('votes.closes')} {fmt(s.closes)}</span>{/if}
         </div>
       {:else}
         <div class="empty-card">

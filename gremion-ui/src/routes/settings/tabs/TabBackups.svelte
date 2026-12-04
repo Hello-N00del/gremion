@@ -235,7 +235,7 @@
       <p class="text-sm text-rust" role="alert">{saveError}</p>
     {/if}
     <div class="flex items-center gap-3">
-      <Button type="submit" disabled={saving}>{saving ? 'Speichere…' : 'Speichern'}</Button>
+      <Button type="submit" disabled={saving}>{saving ? $t('settings.general.saving') : $t('settings.general.save')}</Button>
       {#if saved}
         <span class="text-sm text-green-600" role="status">{$t('settings.saved')}</span>
       {/if}
@@ -278,7 +278,7 @@
   <div class="flex flex-wrap gap-3 items-start">
     <div class="space-y-1">
       <Button variant="outline" onclick={triggerBackup} disabled={buttonDisabled}>
-        {running ? $t('settings.backupRunning') : triggeringBackup ? 'Starte Backup…' : $t('settings.createBackupNow')}
+        {running ? $t('settings.backupRunning') : triggeringBackup ? $t('settings.startingBackup') : $t('settings.createBackupNow')}
       </Button>
       {#if run}
         {#if run.state === 'started'}
@@ -299,7 +299,7 @@
         <p class="text-sm text-rust" role="alert">{backupError}</p>
       {/if}
       <p class="text-xs text-ink-muted" data-testid="backup-last-at">
-        {lastBackupAt ? `Letztes erfolgreiches Backup: ${formatDate(lastBackupAt)}` : $t('settings.noSuccessfulBackupYet')}
+        {lastBackupAt ? $t('settings.lastSuccessfulBackup', { date: formatDate(lastBackupAt) }) : $t('settings.noSuccessfulBackupYet')}
       </p>
     </div>
 

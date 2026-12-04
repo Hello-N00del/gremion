@@ -4,7 +4,12 @@
 // the create dialog sends exactly that for an all-day event (both are the one
 // chosen date), and neither the store nor the CalDAV push treat it as an error.
 
-export const END_BEFORE_START_MESSAGE = 'Das Ende darf nicht vor dem Beginn liegen.'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+/** The refusal text, in the locale of the request that is being answered. */
+export function endBeforeStartMessage(): string {
+  return m['calendar.endMustNotBe']()
+}
 
 /** True when `end` lies strictly before `start`. */
 export function endsBeforeStart(start: Date, end: Date): boolean {

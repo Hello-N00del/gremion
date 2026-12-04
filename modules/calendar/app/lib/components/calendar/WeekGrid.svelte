@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import {
     calendarEvents,
     calendarDate,
@@ -86,7 +87,7 @@
     {#each getWeekDays($calendarDate) as day (day.toISOString())}
       <div class="flex-1 border-l relative" style="height: {HOURS.length * 48}px; min-width: 80px">
         <div class="text-[10px] text-center font-medium py-0.5 border-b sticky top-0 bg-paper">
-          {new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric' }).format(day)}
+          {new Intl.DateTimeFormat(currentIntlTag(), { weekday: 'short', day: 'numeric' }).format(day)}
         </div>
         {#each HOURS as _ (_)}
           <div class="border-b" style="height: 48px"></div>

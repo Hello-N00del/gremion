@@ -66,8 +66,7 @@
     <div class="eyebrow">{$t('nav.section.administration')}</div>
     <h1 class="page-title">{$t('nav.item.members')}</h1>
     <div class="page-sub">
-      {data.members.length}
-      {data.members.length === 1 ? 'Person' : 'Personen'}
+      {data.members.length === 1 ? $t('members.countPerson', { count: 1 }) : $t('members.countPeople', { count: data.members.length })}
     </div>
   </div>
 </div>

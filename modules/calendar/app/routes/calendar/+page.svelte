@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -53,7 +54,7 @@
   // v4 page-head: eyebrow tracks the calendar's anchor month so it stays in
   // sync as the user navigates (prototype hardcodes "April 2026").
   const monthLabel = $derived(
-    $calendarDate.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }),
+    $calendarDate.toLocaleDateString(currentIntlTag(), { month: 'long', year: 'numeric' }),
   )
 
   // Meeting-type legend is driven by data.eventTypes (server-loaded from the

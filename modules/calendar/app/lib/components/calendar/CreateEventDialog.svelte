@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
+  import { m } from '$lib/i18n/paraglide/messages.js'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
@@ -333,8 +334,9 @@
     }
     if (res.status === 403) return $t('calendar.notAllowedEditEvent')
     if (res.status === 404) return $t('calendar.eventNoLongerExists')
-    if (res.status === 400 && serverText === 'Das Ende darf nicht vor dem Beginn liegen.') {
-      return serverText
+    // The server answers in the person's locale; the text it sends is the catalogue sentence, in either language.
+    if (res.status === 400 && (serverText === m['calendar.endMustNotBe']({}, { locale: 'de' }) || serverText === m['calendar.endMustNotBe']({}, { locale: 'en' }))) {
+      return $t('calendar.endMustNotBe')
     }
     if (res.status === 400) return $t('calendar.dataNotValidPlease')
     if (res.status === 409) {
@@ -505,9 +507,9 @@
             class="w-20"
           />
           <span>
-            {recurrenceFreq === 'daily' ? 'Tage'
-              : recurrenceFreq === 'weekly' ? 'Wochen'
-              : recurrenceFreq === 'monthly' ? 'Monate' : 'Jahre'}
+            {recurrenceFreq === 'daily' ? $t('calendar.unitDays')
+              : recurrenceFreq === 'weekly' ? $t('calendar.unitWeeks')
+              : recurrenceFreq === 'monthly' ? $t('calendar.unitMonths') : $t('calendar.unitYears')}
           </span>
         </div>
 
@@ -594,7 +596,7 @@
     <DialogFooter>
       <Button variant="outline" onclick={onClose}>{$t('members.new.cancel')}</Button>
       <Button onclick={save} disabled={!datesValid || !recurrenceValid || saving || loadingEvent || loadFailed}>
-        {saving ? 'Speichern...' : 'Speichern'}
+        {saving ? $t('calendar.saving') : $t('settings.general.save')}
       </Button>
     </DialogFooter>
   </div>

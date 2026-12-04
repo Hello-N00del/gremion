@@ -254,7 +254,7 @@
       </div>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
       <div class="actions">
-        <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>{busy ? $t('protocols.saving') : 'Speichern'}</button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>{busy ? $t('protocols.saving') : $t('board.save')}</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick={close}>{$t('members.new.cancel')}</button>
       </div>
     </form>

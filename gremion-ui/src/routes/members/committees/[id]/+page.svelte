@@ -446,7 +446,7 @@
             disabled={memberSearchLoading}
             class="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
           >
-            {memberSearchLoading ? '…' : 'Suchen'}
+            {memberSearchLoading ? '…' : $t('members.search')}
           </button>
         </div>
 
@@ -711,7 +711,7 @@
           disabled={recalling || !recallReason.trim()}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
         >
-          {recalling ? $t('members.removingFromOffice') : 'Abberufen'}
+          {recalling ? $t('members.removingFromOffice') : $t('members.removeFromOffice')}
         </button>
       </div>
     {/if}
@@ -763,7 +763,7 @@
           disabled={assigning || !assignUserId || !assignTermValid}
           class="rounded-md border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 disabled:opacity-50"
         >
-          {assigning ? $t('members.assigning') : 'Zuweisen'}
+          {assigning ? $t('members.assigning') : $t('members.assign')}
         </button>
       </div>
     {/if}
