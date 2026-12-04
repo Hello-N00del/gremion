@@ -27,9 +27,9 @@ import { uiLocaleOf } from './content-locale'
 export type Language = Locale
 
 /** Values for the `{name}` placeholders of a message. */
-export type MessageParams = Record<string, string | number>
+export type MessageParams = Record<string, string | number | null | undefined>
 type TranslateFn = (key: string, params?: MessageParams) => string
-type MessageFn = (inputs?: MessageParams, options?: { locale?: Language }) => string
+type MessageFn = (inputs?: Record<string, string | number>, options?: { locale?: Language }) => string
 const messages = compiled as unknown as Record<string, MessageFn | undefined>
 
 if (browser) {
@@ -60,7 +60,9 @@ function currentLocale(): Language {
 export function translate(locale: Language): TranslateFn {
   return (key: string, params?: MessageParams): string => {
     const fn = messages[key]
-    return typeof fn === 'function' ? fn(params ?? {}, { locale }) : key
+    // A missing value (null/undefined) renders as nothing, the way `{x}` does in markup, never as "undefined".
+    const inputs = Object.fromEntries(Object.entries(params ?? {}).map(([name, value]) => [name, value ?? '']))
+    return typeof fn === 'function' ? fn(inputs, { locale }) : key
   }
 }
 

@@ -83,7 +83,7 @@
   }
 </script>
 
-<PageTitle title={moduleOff ? 'Modul nicht aktiv' : `${page.status}`} />
+<PageTitle title={moduleOff ? $t('common.moduleNotActive') : `${page.status}`} />
 
 {#if moduleOff}
   <ModuleOffNotice moduleId={moduleOff.id} isItAdmin={isItAdmin} />

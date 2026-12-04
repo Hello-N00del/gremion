@@ -124,7 +124,7 @@
     open: 'offen',
     upheld: 'stattgegeben',
     dismissed: 'abgewiesen',
-    withdrawn: 'zurückgezogen',
+    withdrawn: $t('minutes.withdrawn'),
   }
 
   function fmtDate(iso: string): string {

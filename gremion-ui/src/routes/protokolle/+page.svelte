@@ -63,7 +63,7 @@
                names that for a screen reader instead of a bare number. -->
           <div class="mono">
             <span aria-hidden="true">{p.tops}</span>
-            <span class="sr-only">{p.tops === 1 ? '1 Beschluss oder Aufgabe' : `${p.tops} Beschlüsse und Aufgaben`}</span>
+            <span class="sr-only">{p.tops === 1 ? $t('minutes.1ResolutionTask') : $t('minutes.resolutionsTasks2', { tops: p.tops })}</span>
           </div>
           <div class="mono td-muted">{p.attended}/{p.total}</div>
           <div class="status-cell">

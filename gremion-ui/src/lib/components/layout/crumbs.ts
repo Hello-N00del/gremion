@@ -100,6 +100,8 @@ export interface CrumbInput {
   params?: Readonly<Record<string, string | undefined>>
   overrides?: CrumbOverrides
   terms?: Record<string, string>
+  /** The `$t` of the bar: a route folder's name is looked up as `crumbs.<segment>`; without it, or without that key, the German name. */
+  translate?: (key: string) => string
 }
 
 function decoded(segment: string): string {
@@ -150,16 +152,21 @@ function idSegments(
   return ids
 }
 
-export function crumbsFor({ pathname, routeId, params = {}, overrides = {}, terms }: CrumbInput): string[] {
+export function crumbsFor({ pathname, routeId, params = {}, overrides = {}, terms, translate }: CrumbInput): string[] {
   const ids = idSegments(routeId, params)
+  const named = (seg: string, german: string): string => {
+    const key = `crumbs.${seg}`
+    const text = translate?.(key)
+    return text && text !== key ? text : german
+  }
   return pathname
     .split('/')
     .filter(Boolean)
     .map((seg): string | null => {
       const override = overrideFor(overrides, seg)
       if (override.found) return override.value
-      if (seg === 'committees') return committeesTerm(terms) ?? CRUMB_LABELS.committees ?? seg
-      if (Object.hasOwn(CRUMB_LABELS, seg)) return CRUMB_LABELS[seg] ?? null
+      if (seg === 'committees') return committeesTerm(terms) ?? named(seg, CRUMB_LABELS.committees ?? seg)
+      if (Object.hasOwn(CRUMB_LABELS, seg)) return named(seg, CRUMB_LABELS[seg] ?? seg)
       if (ids.has(seg)) return null
       return decoded(seg)
     })

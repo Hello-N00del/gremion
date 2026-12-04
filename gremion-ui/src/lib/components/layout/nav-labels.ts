@@ -6,7 +6,7 @@
  */
 import de from '$lib/i18n/messages/de.json'
 
-export const NAV_LABEL_KEYS = ['nav.main', 'nav.sidebar', 'nav.sidebar.saved', 'nav.legal'] as const
+export const NAV_LABEL_KEYS = ['nav.main', 'nav.sidebar', 'nav.sidebar.saved', 'nav.legal', 'nav.sourceCode'] as const
 export type NavLabels = Record<(typeof NAV_LABEL_KEYS)[number], string>
 
 export function navLabels(t: (key: string) => string): NavLabels {

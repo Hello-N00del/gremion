@@ -4,7 +4,6 @@
   // disclosure button ('Rechtliches'), because a 64 px column cannot hold them.
   import Icon from '$lib/components/ui/Icon.svelte'
   import { DEFAULT_NAV_LABELS, type NavLabels } from './nav-labels'
-  import { SOURCE_OFFER_LABEL } from '$lib/source-offer'
   import { LEGAL_HREFS } from '$lib/legal-links'
 
   let {
@@ -62,13 +61,13 @@
   >
     <Icon name="scale" size={18} />
   </button>
-  <!-- The legal pages and the source offer are written in German only (content-locale.ts), whatever the chrome around them speaks (WCAG 3.1.2). -->
-  <ul class="legal-list sb-legal" class:open id="{idPrefix}-legal" lang="de">
+  <!-- The legal pages are written in German only (content-locale.ts), whatever the chrome around them speaks (WCAG 3.1.2): each such link is marked. The source offer is chrome and speaks the person's locale (nav.sourceCode). -->
+  <ul class="legal-list sb-legal" class:open id="{idPrefix}-legal">
     {#each LINKS as l (l.href)}
-      <li><a href={l.href} onclick={(e) => onnavigate?.(l.href, e)}>{l.label}</a></li>
+      <li lang="de"><a href={l.href} onclick={(e) => onnavigate?.(l.href, e)}>{l.label}</a></li>
     {/each}
     <li class="sb-source">
-      <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{SOURCE_OFFER_LABEL}</a>
+      <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{labels['nav.sourceCode']}</a>
     </li>
   </ul>
 </div>

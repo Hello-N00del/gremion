@@ -20,7 +20,7 @@
         <div class="row-main">
           <div class="primary">
             {liveVotesCount}
-            {liveVotesCount === 1 ? 'laufende Abstimmung' : 'laufende Abstimmungen'}
+            {liveVotesCount === 1 ? $t('dashboard.ongoingVote') : $t('dashboard.ongoingVotes')}
           </div>
           <div class="secondary">{$t('dashboard.openVotesCanTake')}</div>
         </div>

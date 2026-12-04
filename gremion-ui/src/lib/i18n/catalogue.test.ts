@@ -14,6 +14,7 @@ import { join, relative } from 'node:path'
 import de from './messages/de.json'
 import en from './messages/en.json'
 import * as m from './paraglide/messages.js'
+import { containsGerman, germanLetters, wordRe } from './german-words.testkit'
 
 const SRC = join(__dirname, '..', '..')
 const I18N = __dirname
@@ -104,22 +105,6 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
 //   - no English value is identical to its German twin, except names and words both languages
 //     share (a German value pasted into en.json goes RED).
 describe('the English catalogue is English (fu22-english-complete)', () => {
-  // Words that exist in German and not in English. Matched on word boundaries, case-insensitively.
-  // Proper names (Matrix, Helios, ...) are not on it. Pronouns that collide with English words
-  // (die, der, das, sie when it is not "sie") are left out on purpose.
-  const GERMAN_ONLY_WORDS = [
-    'protokoll', 'protokolle', 'gremium', 'gremien', 'einheit', 'einheiten', 'abstimmung', 'abstimmungen',
-    'speichern', 'abbrechen', 'loeschen', 'löschen', 'ordner', 'hochladen', 'herunterladen', 'beschluss',
-    'beschlüsse', 'beschluesse', 'mitglieder', 'mitglied', 'aufgabe', 'aufgaben', 'termin', 'termine',
-    'einstellungen', 'nachricht', 'nachrichten', 'schließen', 'schliessen', 'zurück', 'wähle', 'bitte',
-    'nicht', 'keine', 'kein', 'noch', 'oder', 'und', 'für', 'wird', 'werden', 'wurde', 'diese', 'dieser',
-    'dein', 'deine', 'deinen', 'deiner', 'dich', 'dir', 'ihre', 'aktiv', 'anzeigen', 'ändern', 'erstellen',
-    'hinzufügen', 'entfernen', 'öffnen', 'laden', 'fehler', 'wahl', 'wahlen', 'umfrage', 'umfragen',
-    'datei', 'dateien', 'vorstand', 'sitzung', 'tagesordnung'
-  ]
-  const wordRe = new RegExp(`(^|[^\\p{L}])(${GERMAN_ONLY_WORDS.join('|')})(?![\\p{L}])`, 'iu')
-  const germanLetters = /[äöüßÄÖÜ]/
-
   /**
    * Names, abbreviations and loanwords that are spelled the same in both languages, listed by VALUE (a
    * new key with the same word needs no new entry; a German sentence pasted into en.json still fails).
@@ -164,7 +149,7 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
 
   test('no English value contains a German-only word or a German letter', () => {
     const offenders = Object.entries(en as Catalogue)
-      .filter(([key, value]) => !OWN_LANGUAGE_NAME.has(key) && (wordRe.test(value) || germanLetters.test(value)))
+      .filter(([key, value]) => !OWN_LANGUAGE_NAME.has(key) && (containsGerman(value)))
       .map(([key, value]) => `${key}: ${value}`)
     expect(offenders).toEqual([])
   })

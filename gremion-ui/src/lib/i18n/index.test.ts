@@ -62,6 +62,13 @@ describe('legacy $t shim in the browser (TASK-062 item 6)', () => {
     expect(get(de.t)('dashboard.head.eventsMany', { count: 3, gremienPlural: 'Gremien' })).toBe('3 Termine in deinen Gremien')
   })
 
+  test('a null or undefined parameter renders as nothing, never as the word undefined', async () => {
+    document.documentElement.lang = 'en'
+    const { t } = await freshI18n()
+    expect(get(t)('dashboard.head.eventsMany', { count: 3, gremienPlural: undefined })).toBe('3 events in your ')
+    expect(get(t)('dashboard.head.eventsMany', { count: null, gremienPlural: 'X' })).toBe(' events in your X')
+  })
+
   // The retired gremion.lang / stura-lang keys are pinned in index.storage-keys.test.ts.
 
   test('an unknown key falls back to the key itself (legacy contract)', async () => {
