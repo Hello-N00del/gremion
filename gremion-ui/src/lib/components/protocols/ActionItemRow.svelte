@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Input } from '$lib/components/ui/input'
   import { Button } from '$lib/components/ui/button'
 
@@ -86,36 +87,36 @@
 
 {#if editing && isAdmin}
   <div class="rounded-md border p-3 space-y-2">
-    <Input bind:value={draft.text} placeholder="Aufgabe" aria-label="Aufgabe" aria-invalid={titleMissing || undefined} />
+    <Input bind:value={draft.text} placeholder={$t('protocols.task')} aria-label={$t('protocols.task')} aria-invalid={titleMissing || undefined} />
     {#if titleMissing || error}
-      <p role="alert" class="text-sm text-red-700">{titleMissing ? 'Bitte einen Titel für die Aufgabe eingeben.' : error}</p>
+      <p role="alert" class="text-sm text-red-700">{titleMissing ? $t('protocols.pleaseEnterTitleTask') : error}</p>
     {/if}
     <div class="flex flex-wrap items-end gap-3">
       <div class="flex flex-col gap-0.5">
-        <label for="{uid}-due" class="text-xs text-ink-muted">Fällig bis</label>
+        <label for="{uid}-due" class="text-xs text-ink-muted">{$t('protocols.dueBy')}</label>
         <Input id="{uid}-due" bind:value={draft.due_date as string} type="date" class="w-40" />
       </div>
       <div class="flex flex-col gap-0.5">
-        <label for="{uid}-assignee" class="text-xs text-ink-muted">Zuständig</label>
+        <label for="{uid}-assignee" class="text-xs text-ink-muted">{$t('protocols.responsible')}</label>
         <select
           id="{uid}-assignee"
           bind:value={draft.assignee_keycloak_id}
           class="flex h-10 rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
         >
-          <option value="">Niemand</option>
+          <option value="">{$t('protocols.nobody')}</option>
           {#each members as m (m.user_id)}
             <option value={m.user_id}>{m.displayName}</option>
           {/each}
           {#if item.assignee_keycloak_id && !assigneeName}
             <!-- The stored person is no longer in the body: kept until another choice is made. -->
-            <option value={item.assignee_keycloak_id}>Bisher Zuständige (nicht mehr im Gremium)</option>
+            <option value={item.assignee_keycloak_id}>{$t('protocols.previouslyResponsibleNoLonger')}</option>
           {/if}
         </select>
       </div>
     </div>
     <div class="flex gap-2">
-      <Button size="sm" onclick={save}>Speichern</Button>
-      <Button size="sm" variant="ghost" onclick={cancel}>Abbrechen</Button>
+      <Button size="sm" onclick={save}>{$t('settings.general.save')}</Button>
+      <Button size="sm" variant="ghost" onclick={cancel}>{$t('members.new.cancel')}</Button>
     </div>
   </div>
 {:else}
@@ -125,7 +126,7 @@
       aria-label={`Erledigt: ${item.text}`}
       checked={item.completed}
       disabled={!canToggle}
-      title={canToggle ? undefined : 'Nur Admins können Aufgaben abhaken.'}
+      title={canToggle ? undefined : $t('protocols.onlyAdminsCanTick')}
       onchange={() => item.id && onToggle(item.id, !item.completed)}
       class="h-4 w-4"
     />
@@ -136,10 +137,10 @@
       <span class="text-xs text-ink-muted">{assigneeName}</span>
     {/if}
     {#if itemDate}
-      <span class="text-xs text-ink-muted ml-auto">bis {showDate(itemDate)}</span>
+      <span class="text-xs text-ink-muted ml-auto">{$t('protocols.by', { v: showDate(itemDate) })}</span>
     {/if}
     {#if isAdmin}
-      <Button size="sm" variant="ghost" aria-label={`Aufgabe bearbeiten: ${item.text}`} onclick={open}>✎</Button>
+      <Button size="sm" variant="ghost" aria-label={$t('protocols.editTask', { text: item.text })} onclick={open}>✎</Button>
     {/if}
   </div>
 {/if}

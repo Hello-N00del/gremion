@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { textToBodyHtml, bodyHtmlToText, isPlainBody } from '$lib/governance/protocol-body-text'
 
@@ -32,9 +33,9 @@
 </script>
 
 <div class="space-y-2">
-  <label for="protokolltext" class="block text-sm font-medium">Protokolltext</label>
+  <label for="protokolltext" class="block text-sm font-medium">{$t('protocols.minutesText')}</label>
   <p id="protokolltext-hint" class="text-xs text-ink-muted">
-    Eine Leerzeile beginnt einen neuen Absatz.{#if flattens} Der vorhandene Text enthält Formatierungen; beim Speichern bleibt nur reiner Text erhalten.{/if}
+    {$t('protocols.blankLineStartsNew')}{#if flattens} {$t('protocols.existingTextContainsFormatting')}{/if}
   </p>
   <textarea
     id="protokolltext"
@@ -44,9 +45,9 @@
     oninput={() => (status = 'idle')}
   ></textarea>
   <div class="flex items-center gap-3">
-    <Button size="sm" onclick={save} disabled={saving}>{saving ? 'Speichern …' : 'Protokolltext speichern'}</Button>
+    <Button size="sm" onclick={save} disabled={saving}>{saving ? $t('protocols.saving') : $t('protocols.saveMinutesText')}</Button>
     <span role="status" class="text-sm">
-      {#if status === 'saved'}Gespeichert.{:else if status === 'error'}Speichern fehlgeschlagen.{/if}
+      {#if status === 'saved'}{$t('protocols.saved')}{:else if status === 'error'}{$t('protocols.savingFailed')}{/if}
     </span>
   </div>
 </div>

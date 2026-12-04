@@ -120,24 +120,26 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
   const wordRe = new RegExp(`(^|[^\\p{L}])(${GERMAN_ONLY_WORDS.join('|')})(?![\\p{L}])`, 'iu')
   const germanLetters = /[äöüßÄÖÜ]/
 
-  /** Names, abbreviations and words that are the same in both languages. */
+  /**
+   * Names, abbreviations and loanwords that are spelled the same in both languages, listed by VALUE (a
+   * new key with the same word needs no new entry; a German sentence pasted into en.json still fails).
+   */
   const SAME_IN_BOTH: ReadonlySet<string> = new Set([
-    'nav.drawer',
-    'nav.item.chat',
-    'nav.item.newsletter',
-    'members.col.name',
-    'members.new.name',
-    'files.col.name',
-    'settings.tab.backups',
-    'settings.appearance.lang.de',
-    'settings.appearance.lang.en',
-    'settings.appearance.font.normal',
-    'settings.group.system',
-    'settings.section.organisation',
-    'settings.profile.name.h',
-    'theme.cb.none',
-    'dashboard.live',
-    'dashboard.export'
+    'Navigation',
+    'Matrix · Chat',
+    'Newsletter',
+    'Name',
+    'Backups',
+    'Deutsch',
+    'English',
+    'Normal',
+    'System',
+    'Organisation',
+    'Export',
+    'Link',
+    'Status',
+    'Status: {status}',
+    '{liveVotesCount} live'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])
@@ -151,16 +153,14 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
 
   test('no English value is identical to its German value, except names and shared words', () => {
     const identical = Object.keys(de as Catalogue)
-      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has(key))
+      .filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key] && !SAME_IN_BOTH.has((de as Catalogue)[key]!))
       .map((key) => `${key}: ${(de as Catalogue)[key]}`)
     expect(identical).toEqual([])
   })
 
-  test('the allow-list holds no stale entry (each key exists and is still identical)', () => {
-    for (const key of SAME_IN_BOTH) {
-      expect(key in (de as Catalogue), `${key} exists`).toBe(true)
-      expect((en as Catalogue)[key], `${key} is still identical`).toBe((de as Catalogue)[key])
-    }
+  test('the allow-list holds no stale entry (each value is still identical under some key)', () => {
+    const identicalValues = new Set(Object.keys(de).filter((key) => (en as Catalogue)[key] === (de as Catalogue)[key]).map((key) => (de as Catalogue)[key]!))
+    for (const value of SAME_IN_BOTH) expect(identicalValues.has(value), `${value} is no longer identical in any key`).toBe(true)
   })
 
   test('the German-only word list does catch German (the probe)', () => {

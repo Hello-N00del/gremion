@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Button } from '$lib/components/ui/button'
@@ -17,14 +18,14 @@
 
 <div class="space-y-4">
   <div class="flex items-center justify-between">
-    <h2 class="text-xl font-semibold">Protokolle</h2>
+    <h2 class="text-xl font-semibold">{$t('palette.section.minutes')}</h2>
     {#if isAdmin}
-      <Button href="protokolle/new">+ Neues Protokoll</Button>
+      <Button href="protokolle/new">{$t('members.newMinutes')}</Button>
     {/if}
   </div>
 
   {#if data.protocols.length === 0}
-    <p class="text-ink-muted text-sm">Noch keine Protokolle vorhanden.</p>
+    <p class="text-ink-muted text-sm">{$t('members.noMinutesYet')}</p>
   {:else}
     <div class="divide-y rounded-md border">
       {#each data.protocols as protocol}
