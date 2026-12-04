@@ -61,7 +61,7 @@ export async function previewSwitchOff(tenant: TenantContext, catalogueId: strin
       const d = await participant.describe(tenant)
       d.deletes.forEach((item, i) => deletes.push({ key: `participant:${i}`, label: item.label, count: item.count, unit: '' }))
       d.retained.forEach((item, i) =>
-        retained.push({ key: `participant:${i}`, label: withCount(item.label, item.count), basis: item.retentionClass ? retainedBasis(item.retentionClass) : '' }),
+        retained.push({ key: `participant:${i}`, label: withCount(item.label, item.count), basis: item.retentionClass ? retainedBasis(item.retentionClass) : '', lang: 'de' }),
       )
     } catch (err) {
       console.error(`[module-switch] the Karenz description of ${catalogueId} failed:`, err instanceof Error ? err.message : err)

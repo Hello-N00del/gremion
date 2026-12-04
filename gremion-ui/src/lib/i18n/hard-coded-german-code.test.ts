@@ -47,7 +47,7 @@ export function estreeGermanLiterals(node: unknown, out: string[] = []): string[
     case 'TSInterfaceDeclaration':
       return out
     case 'BinaryExpression':
-      if (COMPARISON.has(String(n.operator))) return out
+      if (typeof n.operator === 'string' && COMPARISON.has(n.operator)) return out
       break
     case 'SwitchCase':
       estreeGermanLiterals(n.consequent, out)
@@ -171,7 +171,7 @@ function scan(): Record<string, string[]> {
     try {
       literals = path.endsWith('.svelte') ? svelteScriptGermanLiterals(text) : tsGermanLiterals(text, path)
     } catch (err) {
-      throw new Error(`${key}: ${err instanceof Error ? err.message : String(err)}`)
+      throw new Error(`${key}: ${err instanceof Error ? err.message : 'the file could not be parsed'}`)
     }
     if (literals.length > 0) found[key] = literals
   }

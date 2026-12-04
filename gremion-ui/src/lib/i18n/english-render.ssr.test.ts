@@ -18,7 +18,6 @@ import ModuleOffNotice from '$lib/components/ModuleOffNotice.svelte'
 import TabRetention from '../../routes/settings/tabs/TabRetention.svelte'
 import MembersPage from '../../routes/members/+page.svelte'
 import ProtocolsPage from '../../routes/protokolle/+page.svelte'
-import PollCreateForm from '$lib/components/polls/PollCreateForm.svelte'
 import { INSTANCE_STATE_META } from '$lib/instance-status'
 import { paraglideMiddleware } from './paraglide/server.js'
 import { defineCustomServerStrategy } from './paraglide/runtime.js'
@@ -59,7 +58,8 @@ const AREAS: Array<[string, unknown, Record<string, unknown>]> = [
   // (The danger zone's confirmation dialog sets a context the unit project's client build refuses in a server render, so it
   // is not rendered here: its sentence is one catalogue message, covered by catalogue.test.ts.)
   ['settings: retention', TabRetention, {}],
-  ['quick poll form', PollCreateForm, {}],
+  // Kernel surfaces only: this test also runs with the feature modules deselected (vitest.deselection.config.ts), where a
+  // module's component does not exist. A module's own pages are covered by the two ratchets and the catalogue guards.
   ['members page (admin)', MembersPage, { data: { isAdmin: true, members: [{ id: 'ada', name: 'Ada Lovelace', email: 'ada@example.org', enabled: true, roles: ['Member', 'Admin'], scopes: ['Manage members'], memberships: [], placed: true }] } }],
   ...(['draft', 'submitted', 'published'] as const).map((status): [string, unknown, Record<string, unknown>] => [
     `minutes list (${status})`,

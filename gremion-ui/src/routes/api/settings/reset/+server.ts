@@ -14,6 +14,11 @@ function confirmWords(): string[] {
   return [...new Set([m['settings.resetConfirmWord']({}, { locale: 'de' }), m['settings.resetConfirmWord']()])]
 }
 
+/** Only a string is a confirmation (an array or object that would print as the word is not one). */
+function isConfirmation(value: unknown): boolean {
+  return typeof value === 'string' && confirmWords().includes(value)
+}
+
 // F1-FIX-10-K / K2#9: server-side "Konfiguration zurücksetzen". It rebuilds the
 // organisation, SMTP, module and backup-retention sections from the real defaults
 // (parseConfig({}) is DEFAULT_CONFIG through the same merge readConfig uses), so
@@ -35,7 +40,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   } catch {
     /* handled below as a missing confirmation */
   }
-  if (typeof body !== 'object' || body === null || !confirmWords().includes(String((body as { confirm?: unknown }).confirm))) {
+  if (typeof body !== 'object' || body === null || !isConfirmation((body as { confirm?: unknown }).confirm)) {
     return json({ success: false, error: m['settings.pleaseType']({ word: m['settings.resetConfirmWord']() }) }, { status: 422 })
   }
 

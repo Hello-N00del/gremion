@@ -93,8 +93,9 @@ describe('previewSwitchOff: what is kept', () => {
     const p = await previewSwitchOff(tenant, 'votes', { now: NOW })
     expect(p.deletes).toEqual([{ key: 'participant:0', label: 'Umfragen im Entwurf', count: 4, unit: '' }])
     expect(p.retained).toEqual([
-      { key: 'participant:0', label: 'Beschluesse mit Terminbezug: 2', basis: 'Protokollfrist' },
-      { key: 'participant:1', label: 'Dateien bleiben in Nextcloud: 9', basis: '' },
+      // a participant describes itself in German: the page marks the line so
+      { key: 'participant:0', label: 'Beschluesse mit Terminbezug: 2', basis: 'Protokollfrist', lang: 'de' },
+      { key: 'participant:1', label: 'Dateien bleiben in Nextcloud: 9', basis: '', lang: 'de' },
     ])
   })
 
