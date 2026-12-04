@@ -11,7 +11,8 @@ import { decodeSegment, isUnitSegment, plainMountLabel } from '$lib/server/files
 export const load: LayoutServerLoad = async ({ url, locals }) => {
   const crumbOverrides: Record<string, string | null> = {}
   const unitNames: Record<string, string> = {}
-  const viewer = ((await locals.auth())?.user ?? undefined) as SessionUser | undefined
+  const session = await locals.auth()
+  const viewer = session?.user
   // /files/<unit>/... and /files/edit/<unit>/...: the unit is the first or second segment below /files
   const segments = url.pathname.split('/').filter(Boolean)
   for (const segment of segments.slice(1, 3)) {
@@ -35,7 +36,7 @@ export const load: LayoutServerLoad = async ({ url, locals }) => {
     // only a unit that keeps a folder is named: the same set the sidebar lists, so no other unit's name is read off an id
     if (!unit?.wants_nextcloud_folder) continue
     // ... and only to somebody who may be told the unit exists (a committee_only unit is named to its own committee)
-    if (!(await mayLearnOfLoadedUnit(viewer, unit).catch(() => false))) continue
+    if (!viewer || !(await mayLearnOfLoadedUnit(viewer as SessionUser, unit).catch(() => false))) continue
     crumbOverrides[segment] = unit.name
     unitNames[segment] = unit.name
   }

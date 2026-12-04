@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // The same rule as every other surface of the module: a unit that is visible to its own committee only is not
   // listed for anybody else (folder-access.ts mayLearnOfLoadedUnit), and so cannot be reached by ?ou= either.
   const viewer = session?.user as SessionUser | undefined
-  const withFolder = await learnableUnits(viewer, units.filter((u) => u.wants_nextcloud_folder))
+  const withFolder = viewer ? await learnableUnits(viewer, units.filter((u) => u.wants_nextcloud_folder)) : []
   // The folder of a unit is addressed by the unit's id, not by a name: its mount point on the Nextcloud shared by
   // every customer carries the customer's key and follows the unit when it is renamed. The files API finds the
   // folder by the id the ledger stores (lib/server/files/unit-folders.ts), so this page asks Nextcloud for nothing.

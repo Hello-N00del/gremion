@@ -26,8 +26,7 @@ export function isNotThereForYou(err: unknown): boolean {
  * committee only is not told to anybody else. The sidebar does not list it, the top bar does not name it, the
  * page and the API answer it like a folder that is not there. Throws when the membership cannot be read.
  */
-export async function mayLearnOfLoadedUnit(viewer: Viewer | null | undefined, unit: Pick<OrgUnit, 'id' | 'visibility'>): Promise<boolean> {
-  if (!viewer) return false
+export async function mayLearnOfLoadedUnit(viewer: Viewer, unit: Pick<OrgUnit, 'id' | 'visibility'>): Promise<boolean> {
   const member = unit.visibility === 'all_members' || seesAllGovernance(viewer) ? false : await isMemberOf(unit.id, viewer.id)
   return canSeeOrgUnit(viewer, unit, member)
 }
@@ -50,8 +49,7 @@ export async function mayLearnOfUnit(viewer: Viewer, unitId: string): Promise<bo
  * when it cannot change the answer. A membership that cannot be read leaves only what is visible without it
  * (logged): never a unit that is hidden from the viewer.
  */
-export async function learnableUnits<T extends Pick<OrgUnit, 'id' | 'visibility'>>(viewer: Viewer | null | undefined, units: readonly T[]): Promise<T[]> {
-  if (!viewer) return []
+export async function learnableUnits<T extends Pick<OrgUnit, 'id' | 'visibility'>>(viewer: Viewer, units: readonly T[]): Promise<T[]> {
   const needsMembership = !seesAllGovernance(viewer) && units.some((u) => !canSeeOrgUnit(viewer, u, false))
   let own: ReadonlySet<string> = new Set()
   if (needsMembership) {

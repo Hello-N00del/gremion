@@ -142,12 +142,9 @@ describe('files list below 640 px', () => {
 // 16 px text below 640 px (the phone block of the list ends at 640 px inclusive). Wider, the compact field stays.
 function expectDialogField(input: HTMLInputElement, width: number) {
   expect(input, 'dialog field').toBeTruthy()
-  if (width <= 640) {
-    expect(rect(input).height, 'dialog field height').toBeGreaterThanOrEqual(44)
-    expect(parseFloat(getComputedStyle(input).fontSize), 'dialog field font size').toBeGreaterThanOrEqual(16)
-  } else {
-    expect(rect(input).height, 'dialog field height').toBeGreaterThanOrEqual(36)
-  }
+  const phone = width <= 640
+  expect(rect(input).height, 'dialog field height').toBeGreaterThanOrEqual(phone ? 44 : 36)
+  expect(parseFloat(getComputedStyle(input).fontSize), 'dialog field font size').toBeGreaterThanOrEqual(phone ? 16 : 14)
   expect(rect(input).left).toBeGreaterThanOrEqual(0)
   expect(rect(input).right).toBeLessThanOrEqual(window.innerWidth + 0.5)
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
