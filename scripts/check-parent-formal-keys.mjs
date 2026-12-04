@@ -38,6 +38,11 @@ export const PARENT_BUNDLES = /** @type {const} */ ({
  *  "sie" (they) is over-reported at the price of one more override; missing one leaves a page in Sie. */
 const FORMAL = /\b(?:sie|ihnen|ihr(?:e|em|en|er|es)?)\b/i
 
+/** Code-point order, so the lists are stable on every machine and locale.
+ *  @param {string} a
+ *  @param {string} b */
+const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
 /** @param {string} value */
 export function isFormal(value) {
   return FORMAL.test(value)
@@ -128,7 +133,7 @@ export function deriveFormalKeys(jar) {
       for (const [k, v] of parseProperties(entry.toString('utf8'))) if (isFormal(v)) keys.add(k)
     }
     if (found === 0) throw new Error(`the jar carries no theme/*/${kind}/messages/messages_de.properties: the layout changed, the check would vacuously pass`)
-    out[kind] = [...keys].sort()
+    out[kind] = [...keys].sort(byCode)
   }
   return out
 }
@@ -144,8 +149,8 @@ export function compareFormalKeys(pinned, derived) {
   for (const kind of /** @type {const} */ (['login', 'email'])) {
     const have = new Set(pinned[kind])
     const want = new Set(derived[kind])
-    const missing = [...want].filter((k) => !have.has(k)).sort()
-    const stale = [...have].filter((k) => !want.has(k)).sort()
+    const missing = [...want].filter((k) => !have.has(k)).sort(byCode)
+    const stale = [...have].filter((k) => !want.has(k)).sort(byCode)
     if (missing.length > 0) problems.push(`${kind}: ${missing.length} formal parent key(s) missing from parent-formal-keys.json (override them in the gremion theme, then list them): ${missing.join(', ')}`)
     if (stale.length > 0) problems.push(`${kind}: ${stale.length} stale key(s) in parent-formal-keys.json, not formal in the parent any more: ${stale.join(', ')}`)
   }
@@ -158,7 +163,7 @@ export function compareFormalKeys(pinned, derived) {
  * @returns {{ ref: string, version: string }}
  */
 export function pinnedKeycloakImage(composeText) {
-  const m = /^\s*image:\s*(quay\.io\/keycloak\/keycloak:([0-9][0-9A-Za-z.\-]*)(?:@sha256:[0-9a-f]{64})?)\s*$/m.exec(composeText)
+  const m = /^\s*image:\s*(quay\.io\/keycloak\/keycloak:([0-9][0-9A-Za-z.-]*)(?:@sha256:[0-9a-f]{64})?)\s*$/m.exec(composeText)
   if (!m) throw new Error('docker-compose.yml pins no quay.io/keycloak/keycloak image')
   return { ref: m[1] ?? '', version: m[2] ?? '' }
 }
