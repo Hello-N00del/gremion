@@ -89,17 +89,34 @@ German text amid English labels (logout page on Keycloak 26.6.1). `t3c` and the
 `german-address` test enforce it.
 
 - `parent-formal-keys.json` lists those parent keys for the pinned Keycloak
-  version. After a Keycloak bump, regenerate it from the parent
-  `messages_de.properties` (keys whose value contains Sie/Ihr/Ihnen), override
-  the new keys, and run `node scripts/kernel-hygiene-check.mjs` (`t3c`) and the
-  `german-address` test in `gremion-ui`.
+  version. `node scripts/check-parent-formal-keys.mjs` compares it with the
+  parent `messages_de.properties` bundles inside the pinned image's themes jar
+  (keys whose value contains Sie/Ihr/Ihnen, in any case) and fails on a formal key
+  the list lacks and on a listed key that is not formal any more. It needs docker
+  and the image from `docker-compose.yml`; without them it prints one `SKIP` line
+  and exits 0, and with `--require` (the CI step) the same absence fails.
+
+  **Keycloak bump checklist** (in this order):
+  1. Change the image tag and digest in `docker-compose.yml` (and `k8s/base`).
+  2. Run `node scripts/check-parent-formal-keys.mjs`. It fails at once while
+     `parent-formal-keys.json` still names the old Keycloak version.
+  3. Regenerate the lists: `node scripts/check-parent-formal-keys.mjs --print`
+     prints the `login` and `email` key arrays of the new version. Put them into
+     `parent-formal-keys.json` and set its `keycloak` field to the new version.
+  4. Override every new key with du wording in the German bundles of the login
+     and e-mail theme (see above), drop the overrides of keys that left the list.
+  5. Run the script again (it must print `OK`), `node scripts/kernel-hygiene-check.mjs`
+     (`t3c`) and the `german-address` test in `gremion-ui`.
 - The e-mail theme has no default and no English file on purpose: either wins
   over the parent's English copy and gave an English-locale e-mail an English
   subject over a German body. An English-locale e-mail uses the parent's English
   copy complete.
 - `realm-export.base.json` selects the theme with `emailTheme`. A realm created
-  before that was added keeps the stock e-mail theme until
-  `kcadm.sh update realms/<realm> -s emailTheme=gremion` is run against it.
+  before that was added would keep the stock formal e-mail theme: the tenant
+  reconcile (`email-theme` check, run with `--apply` for every customer on an
+  upgrade, see `docs/runbooks/tenant-lifecycle.md`) sets `emailTheme=gremion` on
+  it, one partial realm update, idempotent. By hand it is
+  `kcadm.sh update realms/<realm> -s emailTheme=gremion`.
 
 ## Login-theme realm attributes (opt-in, v12 apex topology)
 

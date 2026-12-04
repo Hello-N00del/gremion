@@ -984,6 +984,13 @@ role references its roles, and Keycloak's mailed invitation links fall back to i
 client. Such an invitation (`execute-actions-email` without a client) therefore still works: it runs
 under `account`, and its completion page carries no link into the console.
 
+A fourth realm check, `email-theme`, holds when the realm's `emailTheme` is `gremion` (the du
+wording of the mails Keycloak sends). Only a realm created from the template that selects it has
+the theme; an earlier realm keeps Keycloak's stock formal (Sie) e-mails while every page speaks
+du, so it shows RED. Apply sets that one field with a partial realm update (nothing else of the
+realm is sent), logs one line naming the realm, and a second apply changes nothing. The
+`gremion-tenant reconcile <slug>` read without `--apply` is the post-deploy check of it.
+
 A suspended customer is ensured with the empty module set (suspension evicts the
 modules; reconcile does not restore them) and keeps the `kernel-api` identity like the
 kernel. A customer that is neither active nor suspended has no `kernel-api-nats-seed`
