@@ -44,7 +44,28 @@ function loadBrand(): Brand {
 // is enabled, so a finance-OFF tenant never even issues the query (the genuine-
 // gate). An absent finance module (provider unregistered) degrades to 0. The
 // always-on liveVotes COUNT (committee_elections) stays kernel-owned, unchanged.
-async function loadCounts(canApprove: boolean, financeEnabled: boolean): Promise<Pick<Counts, 'approvals' | 'liveVotes'>> {
+//
+// The running quick polls live in Nextcloud, not in the kernel database, so they come from the votes module's
+// data provider and are ADDED to the elections (without them the overview said "0 Abstimmungen laufen" while a
+// poll was running). The provider answers from a short cache and caps its own wait; here a rejection or a bad
+// number only means "no polls counted", never a broken shell. Skipped while the votes module is off.
+async function loadRunningPolls(votesEnabled: boolean): Promise<number> {
+  if (!votesEnabled) return 0
+  try {
+    const n = await (getDataProvider('votes:running-polls-count')?.() ?? 0)
+    return Number.isInteger(n) && n > 0 ? n : 0
+  } catch (e) {
+    console.warn('[shell] running polls count unavailable:', e instanceof Error ? e.message : 'unknown error')
+    return 0
+  }
+}
+
+async function loadCounts(
+  canApprove: boolean,
+  financeEnabled: boolean,
+  votesEnabled: boolean,
+): Promise<Pick<Counts, 'approvals' | 'liveVotes'>> {
+  const polls = loadRunningPolls(votesEnabled)
   try {
     const sql = getDb()
     const approvals =
@@ -53,9 +74,9 @@ async function loadCounts(canApprove: boolean, financeEnabled: boolean): Promise
         : 0
     const [votesRow] =
       await sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM committee_elections WHERE archived_at IS NULL`
-    return { approvals, liveVotes: votesRow?.n ?? 0 }
+    return { approvals, liveVotes: (votesRow?.n ?? 0) + (await polls) }
   } catch {
-    return { approvals: 0, liveVotes: 0 }
+    return { approvals: 0, liveVotes: await polls }
   }
 }
 
@@ -154,7 +175,8 @@ export const load: LayoutServerLoad = async (event) => {
   // Matrix /sync is independent of the Postgres COUNT(*)s.
   const accessToken = (event.locals as { accessToken?: string | null }).accessToken ?? null
   const [dbCounts, unread] = await Promise.all([
-    loadCounts(helpers.canApproveAny(), financeEnabled),
+    // An absent key means on (same rule as the module gate); only an explicit false switches the poll count off.
+    loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
     loadUnread(accessToken),
   ])
   const counts: Counts = { ...dbCounts, unread }

@@ -4,7 +4,7 @@
 // function that answers by the SQL text; nothing here opens a connection.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const OPERATOR = '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
@@ -41,6 +41,7 @@ const row = (over: Partial<Row> = {}): Row => ({
 let rows: Row[] = []
 let customer: { id: string; slug: string; status: string; host: string | null } | null = null
 let modules: { enabled: { id: string; name: string }[]; available: { id: string; name: string; denied: string | null }[] } = { enabled: [], available: [] }
+let loaderArgs: unknown[] = []
 let events: { level: string; step: string; message: string }[] = []
 let submits: unknown[][] = []
 const fakeSql = Object.assign(
@@ -79,7 +80,7 @@ vi.mock('$lib/server/customers', async (orig) => {
 })
 vi.mock('$lib/server/modules', async (orig) => {
   const real = await orig<typeof import('$lib/server/modules')>()
-  return { ...real, loadCustomerModules: async () => modules, requestEvents: async () => events }
+  return { ...real, loadCustomerModules: async (...args: unknown[]) => ((loaderArgs = args), modules), requestEvents: async () => events }
 })
 vi.mock('$lib/server/auth', () => ({
   evidenceFromRequest: async () => ({ token: 'x'.repeat(120), acr: 'loa2', authTime: new Date(), sessionAt: new Date() }),
@@ -89,6 +90,7 @@ vi.mock('./wiring', async (orig) => ({ ...(await orig<typeof import('./wiring')>
 
 const { load, actions } = await import('./+page.server')
 const { DISABLE_LOCKED } = await import('$lib/modules')
+const { UNAVAILABLE_LABEL, moduleUnavailability } = await import('$lib/module-availability')
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const loadFor = () => (load as unknown as (e: unknown) => Promise<any>)({ params: { slug: 'proof-z' } })
@@ -220,6 +222,80 @@ describe('enable_module', () => {
   ])('%s is refused with 409', async (_n, module) => {
     expect((await act('enable_module', { ...ENABLE, module })).status).toBe(409)
     expect(submits).toHaveLength(0)
+  })
+  // a module that cannot run on this install is refused with the reason of the one helper (module-availability.ts),
+  // whatever the module list says: the action does not trust the loader, so the listed-as-available case is tried too
+  it.each(['elections', 'finance', 'handover', 'vault'])('%s is refused with 409 and its reason, even when the module list offers it', async (module) => {
+    modules = { ...modules, available: [...modules.available.filter((m) => m.id !== module), { id: module, name: module, denied: null }] }
+    const res = await act('enable_module', { ...ENABLE, module })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toBe(`${UNAVAILABLE_LABEL}: ${moduleUnavailability(module)!.reason}`)
+    expect(submits).toHaveLength(0)
+  })
+  it.each(['elections', 'finance', 'handover'])('%s is refused with its reason when the catalogue has no row for it either', async (module) => {
+    const res = await act('enable_module', { ...ENABLE, module })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toContain(moduleUnavailability(module)!.reason)
+    expect(submits).toHaveLength(0)
+  })
+  it('the refusal comes before the DPIA check: no DPIA text for a module that cannot be enabled at all', async () => {
+    const res = await act('enable_module', { module: 'elections', dpia: '', dpiaRef: '' })
+    expect(res.status).toBe(409)
+    expect(res.data.moduleError).toContain(UNAVAILABLE_LABEL)
+  })
+  describe('a customer on a secondary host (core-only unless the install opts a module in)', () => {
+    const SECONDARY = 'canary.example.org'
+    const withHosts = (over: Record<string, string> = {}) => {
+      Object.assign(ENV, { PILOT_TENANT_HOST: 'rat.proof.example', SECONDARY_TENANT_HOSTS: SECONDARY, ...over })
+      customer = { ...cust('active'), host: SECONDARY }
+    }
+    afterEach(() => {
+      delete ENV.PILOT_TENANT_HOST
+      delete ENV.SECONDARY_TENANT_HOSTS
+      delete ENV.SECONDARY_TENANT_MODULES
+    })
+    it.each(['content', 'publishing', 'votes', 'files'])('%s without the install opt-in: 409 with the reason, nothing queued, even when the list offers it', async (module) => {
+      withHosts()
+      modules = { ...modules, available: [{ id: module, name: module, denied: null }] }
+      const res = await act('enable_module', { ...ENABLE, module })
+      expect(res.status).toBe(409)
+      expect(res.data.moduleError).toBe(`${UNAVAILABLE_LABEL}: ${moduleUnavailability(module, ['board', 'calendar'])!.reason}`)
+      expect(res.data.moduleError).toContain('zusätzlichen Host')
+      expect(submits).toHaveLength(0)
+    })
+    it('the same module with the install opt-in is queued', async () => {
+      withHosts({ SECONDARY_TENANT_MODULES: 'votes' })
+      await expect(act('enable_module', ENABLE)).rejects.toMatchObject({ status: 303 })
+      expect(submits).toHaveLength(1)
+    })
+    it('the page list is drawn for the customer host class: the loader is given the allowed ids', async () => {
+      withHosts({ SECONDARY_TENANT_MODULES: 'files' })
+      await loadFor()
+      expect(loaderArgs[3]).toEqual(['board', 'calendar', 'files'])
+    })
+    it('on the install own host the loader is given no limit', async () => {
+      withHosts()
+      customer = { ...cust('active'), host: 'rat.proof.example' }
+      await loadFor()
+      expect(loaderArgs[3] ?? null).toBeNull()
+    })
+    it('a core module is queued', async () => {
+      withHosts()
+      modules = { ...modules, available: [{ id: 'board', name: 'Board', denied: null }] }
+      await expect(act('enable_module', { ...ENABLE, module: 'board' })).rejects.toMatchObject({ status: 303 })
+      expect(submits).toHaveLength(1)
+    })
+    it('a customer on the install own host is unaffected by the secondary host list', async () => {
+      withHosts()
+      customer = { ...cust('active'), host: 'rat.proof.example' }
+      modules = { ...modules, available: [{ id: 'content', name: 'Inhalte', denied: null }] }
+      await expect(act('enable_module', { ...ENABLE, module: 'content' })).rejects.toMatchObject({ status: 303 })
+      expect(submits).toHaveLength(1)
+    })
+  })
+  it('a module that can run is unaffected (votes is still queued)', async () => {
+    await expect(act('enable_module', { ...ENABLE, module: 'votes' })).rejects.toMatchObject({ status: 303 })
+    expect(submits).toHaveLength(1)
   })
 })
 

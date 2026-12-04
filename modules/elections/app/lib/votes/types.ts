@@ -11,8 +11,9 @@
  *     - Polls active    → 'open'      (Nextcloud Polls has no "planned" state)
  * - `turnout` / `quorum` / `voterCount` are 0 when the source doesn't expose
  *   them (Nextcloud Polls list response carries no voter-count surface).
- * - `castVotes` is `num_cast_votes` for Helios. For polls it's 0 in the list
- *   response; populated when options are fetched on click.
+ * - `castVotes` is `num_cast_votes` for Helios. For polls it is the number of
+ *   participants Nextcloud Polls reports in the list response
+ *   (`status.countParticipants`, 0 when it reports none).
  * - `opens` / `closes` are ISO strings; empty string when missing.
  * - `candidates` / `options` are populated lazily — list view leaves them
  *   undefined; detail view fills them via dedicated endpoints. */

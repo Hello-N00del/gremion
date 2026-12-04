@@ -29,7 +29,8 @@ export interface NcPoll {
     expire: number
   }
   /** Closed: always a real boolean once a poll has left this client (see `withClosedFlag`). */
-  status: { expired: boolean; countOptions: number }
+  /** `countParticipants`: members who voted (0 or absent when Nextcloud does not report it). */
+  status: { expired: boolean; countOptions: number; countParticipants?: number }
   currentUserStatus: { userRole: string; isLocked: boolean; countVotes: number }
   options?: NcPollOption[]
 }

@@ -364,3 +364,30 @@ describe('ResolutionRow — deleting a recorded decision', () => {
     expect(getByRole('button', { name: 'Beschluss löschen: Antrag auf X' })).toBeTruthy()
   })
 })
+
+// The result line writes the abbreviation out: "0 Enthal." was read as a typo.
+describe('ResolutionRow — result line wording', () => {
+  const lineOf = (over: Record<string, unknown>) => {
+    const { container } = render(ResolutionRow, {
+      props: {
+        resolution: { ...baseResolution, ...over } as never,
+        isAdmin: false,
+        protocolId: 'p-1',
+        onSave: () => {},
+        onDelete: () => {},
+      },
+    })
+    return container.textContent ?? ''
+  }
+
+  test('writes Enthaltungen out, with the count before it', () => {
+    const text = lineOf({ votes_yes: 5, votes_no: 1, votes_abstain: 0 })
+    expect(text).toContain('5 Ja / 1 Nein / 0 Enthaltungen')
+    expect(text).not.toContain('Enthal.')
+  })
+
+  test('uses the singular for exactly one abstention', () => {
+    expect(lineOf({ votes_abstain: 1 })).toContain('1 Enthaltung')
+    expect(lineOf({ votes_abstain: 1 })).not.toContain('1 Enthaltungen')
+  })
+})

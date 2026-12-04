@@ -19,7 +19,7 @@ import { roleLabel } from '$lib/auth/labels'
 import { getKeycloakAdminClientForCurrentTenant, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch } from './search-words'
 import { foldedIncludes } from '$lib/server/search/fold'
-import { getOrgUnitIdsForUser, getOrgUnit, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
+import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnit, listOrgUnitMembers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
 import { canSeeOrgUnit, seesAllGovernance, type Viewer } from '$lib/server/governance/visibility'
 
@@ -191,7 +191,14 @@ const PEOPLE_SCAN_MAX = 500
  */
 export async function searchMembers(
   kc: KeycloakAdminClient,
-  opts: { words: readonly string[]; adminView: boolean; viewer: Viewer | null; limit: number },
+  opts: {
+    words: readonly string[]
+    adminView: boolean
+    viewer: Viewer | null
+    limit: number
+    /** Called once when the viewer's own units could not be read and the search went on without them. */
+    onViewerLookupFailed?: () => void
+  },
 ): Promise<PersonHit[]> {
   if (opts.words.length === 0 || opts.limit < 1) return []
   const search = infixSearch(opts.words)
@@ -208,15 +215,23 @@ export async function searchMembers(
       })
   }
 
-  const own = new Set(
-    opts.viewer
-      ? await getOrgUnitIdsForUser(opts.viewer.id).catch((err) => {
-          tlog('warn', 'people search: viewer unit lookup failed, hiding committee_only units', { error: err instanceof Error ? err.name : 'error' })
-          return [] as readonly string[]
-        })
-      : [],
-  )
-  const unitCache = new Map<string, Awaited<ReturnType<typeof getOrgUnit>>>()
+  // The viewer's own units, read once and only when a candidate with a unit is there to compare them with.
+  let own: ReadonlySet<string> | null = null
+  const ownUnits = async (): Promise<ReadonlySet<string>> => {
+    own ??= new Set(
+      opts.viewer
+        ? await getOrgUnitIdsForUser(opts.viewer.id).catch((err) => {
+            opts.onViewerLookupFailed?.()
+            tlog('warn', 'people search: viewer unit lookup failed, hiding committee_only units', { error: err instanceof Error ? err.name : 'error' })
+            return [] as readonly string[]
+          })
+        : [],
+    )
+    return own
+  }
+  // The units are read once for the whole search, and only when a candidate has a membership; the
+  // memberships of a page of candidates are one query.
+  let unitsById: ReadonlyMap<string, Awaited<ReturnType<typeof listOrgUnits>>[number]> | null = null
   const hits: PersonHit[] = []
   for (let first = 0; first < PEOPLE_SCAN_MAX && hits.length < opts.limit; first += PEOPLE_PAGE) {
     const page = await kc.listUsers({ search, max: PEOPLE_PAGE, first, enabled: true })
@@ -227,13 +242,17 @@ export async function searchMembers(
         return { u, name: fullName || (u.username.includes('@') ? '' : u.username) }
       })
       .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
+    const memberships = named.length > 0 ? await getOrgUnitIdsForUsers(named.map(({ u }) => u.id)) : new Map<string, readonly string[]>()
+    if ([...memberships.values()].some((ids) => ids.length > 0)) {
+      unitsById ??= new Map((await listOrgUnits()).map((unit) => [unit.id, unit]))
+    }
+    const mine = unitsById ? await ownUnits() : new Set<string>()
     for (const { u, name } of named) {
       if (hits.length >= opts.limit) break
       const units: string[] = []
-      for (const id of await getOrgUnitIdsForUser(u.id)) {
-        if (!unitCache.has(id)) unitCache.set(id, await getOrgUnit(id))
-        const unit = unitCache.get(id)
-        if (unit && canSeeOrgUnit(opts.viewer, unit, own.has(id))) units.push(unit.name)
+      for (const id of memberships.get(u.id) ?? []) {
+        const unit = unitsById?.get(id)
+        if (unit && canSeeOrgUnit(opts.viewer, unit, mine.has(id))) units.push(unit.name)
       }
       if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })
     }

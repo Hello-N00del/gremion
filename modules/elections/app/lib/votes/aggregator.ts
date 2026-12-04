@@ -22,6 +22,13 @@ export function mapHeliosToVoteItem(e: HeliosElection): VoteItem {
   }
 }
 
+/** How many members took part: Nextcloud Polls reports it as `status.countParticipants`. Anything that is not a
+ *  whole count of zero or more reads as 0 (the list then shows no participation rather than a wrong one). */
+function pollParticipants(p: NcPoll): number {
+  const n = Number(p.status.countParticipants)
+  return Number.isInteger(n) && n > 0 ? n : 0
+}
+
 export function mapPollToVoteItem(p: NcPoll): VoteItem {
   const expireMs = p.configuration.expire * 1000
   return {
@@ -33,7 +40,7 @@ export function mapPollToVoteItem(p: NcPoll): VoteItem {
     turnout: 0,
     quorum: 0,
     voterCount: 0,
-    castVotes: 0,
+    castVotes: pollParticipants(p),
     opens: '',
     closes: p.configuration.expire ? new Date(expireMs).toISOString() : '',
   }

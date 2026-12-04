@@ -32,6 +32,7 @@ import * as wopi from './[id]/wopi-token/+server'
 import * as resolutions from './[id]/resolutions/+server'
 import * as resolutionOne from './[id]/resolutions/[resId]/+server'
 import * as submit from './[id]/submit/+server'
+import * as withdraw from './[id]/withdraw/+server'
 import * as actionItems from './[id]/action-items/+server'
 import * as actionItemOne from './[id]/action-items/[itemId]/+server'
 import * as challenges from './resolutions/[resId]/challenges/+server'
@@ -79,6 +80,8 @@ const CASES: Case[] = [
   { label: 'PATCH /api/protocols/[id]/resolutions/[resId] (bad resId)', handler: resolutionOne.PATCH as Handler, param: 'resId', body: { text: 'x' } },
   { label: 'DELETE /api/protocols/[id]/resolutions/[resId] (bad resId)', handler: resolutionOne.DELETE as Handler, param: 'resId' },
   { label: 'POST /api/protocols/[id]/submit', handler: submit.POST as Handler, param: 'id' },
+  { label: 'DELETE /api/protocols/[id]', handler: protocolOne.DELETE as Handler, param: 'id' },
+  { label: 'POST /api/protocols/[id]/withdraw', handler: withdraw.POST as Handler, param: 'id' },
   { label: 'POST /api/protocols/[id]/action-items', handler: actionItems.POST as Handler, param: 'id', body: { text: 'x' } },
   { label: 'PATCH /api/protocols/[id]/action-items/[itemId] (bad itemId)', handler: actionItemOne.PATCH as Handler, param: 'itemId', body: { completed: true } },
   { label: 'POST /api/protocols/resolutions/[resId]/challenges', handler: challenges.POST as Handler, param: 'resId', body: { grounds: 'x' } },
@@ -92,7 +95,7 @@ describe('non-UUID ids under /api/protocols answer 400/404, never 500', () => {
   })
 
   it('exercises every route handler (a scan of zero cases proves nothing)', () => {
-    expect(CASES.length).toBe(13)
+    expect(CASES.length).toBe(15)
     for (const c of CASES) expect(typeof c.handler, c.label).toBe('function')
   })
 

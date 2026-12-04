@@ -30,12 +30,16 @@
   let {
     open = $bindable(false),
     nav = [],
-    lang
+    lang,
+    unitsLabel
   }: {
     open?: boolean
     nav?: NavItem[]
     /** The language of the dialog when it differs from the page's (WCAG 3.1.2); unset: the page's. */
     lang?: string
+    /** The customer's own word for committees (the term the breadcrumbs use), the heading of the units
+     *  results; unset: the catalogue's word. */
+    unitsLabel?: string
   } = $props()
 
   // Quick actions — institutional Sie-Form labels. Theme-toggle runs locally;
@@ -54,6 +58,10 @@
   let searching = $state(false)
   // The last server search could not be answered (not the same as an answer without hits).
   let searchFailed = $state(false)
+  // The search was refused because this person has searched too often for the minute (a 429).
+  let searchBusy = $state(false)
+  // The answer is right but may leave something out (the server names the kinds it answered without a lookup).
+  let searchPartial = $state(false)
   let inputEl = $state<HTMLInputElement | null>(null)
   const listboxId = 'command-palette-listbox'
 
@@ -64,6 +72,10 @@
   // The most the endpoint takes; the input stops here so the request cannot be refused for its length.
   const SEARCH_MAX_LENGTH = 100
   const SEARCH_DEBOUNCE_MS = 200
+  // The longest the palette waits for an answer; after that the request is cancelled and the search counts as
+  // unavailable. (A timer cancels the request through the same controller a newer query uses, so the two
+  // cases are told apart by `superseded`.)
+  const SEARCH_TIMEOUT_MS = 8000
   const GROUPS: { group: ResultGroup; icon: string; titleKey: string }[] = [
     { group: 'minutes', icon: 'file', titleKey: 'palette.section.minutes' },
     { group: 'events', icon: 'calendar', titleKey: 'palette.section.events' },
@@ -89,14 +101,22 @@
       remote = emptyRemote()
       searching = false
       searchFailed = false
+      searchBusy = false
+      searchPartial = false
       return
     }
     const ctrl = new AbortController()
+    let superseded = false
     searching = true
     searchFailed = false
+    searchBusy = false
+    searchPartial = false
     const timer = setTimeout(async () => {
       let next = emptyRemote()
       let failed = false
+      let busy = false
+      let partial = false
+      const giveUp = setTimeout(() => ctrl.abort(), SEARCH_TIMEOUT_MS)
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
           signal: ctrl.signal,
@@ -114,23 +134,33 @@
           // other kind, that is an unanswered search, not an answer without hits.
           const noHits = GROUPS.every((g) => next[g.group].length === 0)
           failed = noHits && Array.isArray(data.degraded) && data.degraded.length > 0
+          partial = Array.isArray(data.partial) && data.partial.length > 0
+        } else if (res.status === 429) {
+          busy = true
+          console.warn('[palette] search refused, too many requests')
         } else {
           failed = true
           console.warn(`[palette] search answered ${res.status}`)
         }
       } catch (err) {
-        // Aborted: a newer query took over. Anything else: unreachable or unreadable; the page matches stay.
-        if (!ctrl.signal.aborted) {
+        // Superseded: a newer query took over. Anything else (including the wait running out): unreachable or
+        // unreadable; the page matches stay.
+        if (!superseded) {
           failed = true
           console.warn('[palette] search failed', err instanceof Error ? err.name : 'unknown')
         }
+      } finally {
+        clearTimeout(giveUp)
       }
-      if (ctrl.signal.aborted) return
+      if (superseded) return
       remote = next
       searchFailed = failed
+      searchBusy = busy
+      searchPartial = partial
       searching = false
     }, SEARCH_DEBOUNCE_MS)
     return () => {
+      superseded = true
       clearTimeout(timer)
       ctrl.abort()
     }
@@ -290,10 +320,15 @@
       </div>
 
       <div class="cp-results" id={listboxId} role="listbox" aria-label={$t('palette.results')}>
-        {#if searchFailed}
+        {#if searchBusy}
+          <div class="cp-empty" role="status">{$t('palette.searchBusy')}</div>
+        {:else if searchFailed}
           <div class="cp-empty" role="status">{$t('palette.searchFailed')}</div>
         {:else if flatResults.length === 0 && !searching}
           <div class="cp-empty">{$t('palette.noMatches.before')}{query}{$t('palette.noMatches.after')}</div>
+        {/if}
+        {#if searchPartial && !searchBusy && !searchFailed}
+          <div class="cp-empty" role="status">{$t('palette.partial')}</div>
         {/if}
 
         {#if filteredPages.length > 0}
@@ -342,7 +377,9 @@
 
         {#each GROUPS as g (g.group)}
           {#if remote[g.group].length > 0}
-            <div class="cp-section">{$t(g.titleKey)}</div>
+            <div class="cp-section" lang={g.group === 'units' && unitsLabel && lang ? 'de' : undefined}>
+              {g.group === 'units' && unitsLabel ? unitsLabel : $t(g.titleKey)}
+            </div>
             {#each remote[g.group] as hit, i (hit.id)}
               {@const idx = groupStart(g.group) + i}
               <!-- svelte-ignore a11y_click_events_have_key_events -->

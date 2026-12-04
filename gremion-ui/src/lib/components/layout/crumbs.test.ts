@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { crumbsFor } from './crumbs'
+import { committeesTerm, crumbsFor } from './crumbs'
 
 const UUID = '0b0f6c1e-6d0a-4f0e-9a43-0f7f6f1f2a10'
 
@@ -68,6 +68,12 @@ describe('crumbsFor: the section names in the top bar', () => {
       'Ausschüsse',
     ])
     expect(crumbsFor({ pathname: '/committees', routeId: '/committees' })).toEqual(['Gremien'])
+  })
+
+  it("names the customer's own word for committees, or none, for the places that fall back to their own wording", () => {
+    expect(committeesTerm({ gremien: 'Ausschüsse' })).toBe('Ausschüsse')
+    expect(committeesTerm({})).toBeNull()
+    expect(committeesTerm(undefined)).toBeNull()
   })
 
   it('finds a folder name override whichever way the segment is escaped', () => {

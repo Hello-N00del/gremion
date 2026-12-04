@@ -71,8 +71,34 @@ export function countOtherEligible(
   adminIds: readonly string[],
   votingMemberIds: readonly string[],
 ): number {
-  const eligible = new Set<string>([...adminIds, ...votingMemberIds])
-  if (subject.submitted_by) eligible.delete(subject.submitted_by)
-  if (subject.created_by) eligible.delete(subject.created_by)
-  return eligible.size
+  return listOtherEligible(subject, adminIds, votingMemberIds).length
+}
+
+export interface EligibleApprover {
+  readonly id: string
+  /** How this person may approve: as a customer admin, as a voting member of the body, or both. */
+  readonly roles: readonly ('admin' | 'voting')[]
+}
+
+/**
+ * The people behind `countOtherEligible`, each once, with the way they may approve, in the
+ * order they were passed (admins first). The count is this list's length, so the two cannot
+ * disagree. Ids only: the page resolves names.
+ */
+export function listOtherEligible(
+  subject: ApprovalSubject,
+  adminIds: readonly string[],
+  votingMemberIds: readonly string[],
+): EligibleApprover[] {
+  const roles = new Map<string, ('admin' | 'voting')[]>()
+  const add = (id: string, role: 'admin' | 'voting') => {
+    const have = roles.get(id)
+    if (!have) roles.set(id, [role])
+    else if (!have.includes(role)) have.push(role)
+  }
+  for (const id of adminIds) add(id, 'admin')
+  for (const id of votingMemberIds) add(id, 'voting')
+  if (subject.submitted_by) roles.delete(subject.submitted_by)
+  if (subject.created_by) roles.delete(subject.created_by)
+  return [...roles].map(([id, r]) => ({ id, roles: r }))
 }

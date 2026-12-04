@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   getPoll: vi.fn(),
   perUser: vi.fn(),
   referenced: vi.fn(),
+  forget: vi.fn(),
 }))
 
 vi.mock('$lib/server/polls/polls-client', () => ({
@@ -17,6 +18,7 @@ vi.mock('$lib/server/polls/polls-client', () => ({
   NextcloudPollsClient: { closePoll: h.closePoll, deletePoll: h.deletePoll, getPoll: h.getPoll },
 }))
 vi.mock('$lib/server/protocols/protocol-db', () => ({ protocolReferencesPoll: h.referenced }))
+vi.mock('$lib/server/polls/running-polls-cache', () => ({ forgetRunningPolls: h.forget }))
 vi.mock('$lib/auth', () => {
   const ladder: Record<string, string[]> = {
     'it-admin': ['it-admin', 'council-admin', 'member'],
@@ -112,5 +114,30 @@ describe('DELETE /api/polls/[id]', () => {
   it('a malformed poll id is a 400', async () => {
     expect((await del('0', ['council-admin'])).status).toBe(400)
     expect(h.deletePoll).not.toHaveBeenCalled()
+  })
+})
+
+describe('the remembered running-polls count', () => {
+  beforeEach(() => h.getPoll.mockResolvedValue(undefined)) // an earlier case leaves it rejecting
+  // The shell keeps the number for a while; a change made here must drop it, or the overview still says
+  // "0 Abstimmungen laufen" right after a poll was created.
+  it('is dropped after a poll was closed', async () => {
+    await patch('7', { closed: true }, ['council-admin'])
+    expect(h.forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('is dropped after a poll was deleted', async () => {
+    await del('7', ['council-admin'])
+    expect(h.forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('is kept when nothing was changed (refused, kept for a protocol, unknown poll)', async () => {
+    await patch('7', { closed: true }, ['member'])
+    await del('7', ['member'])
+    h.referenced.mockResolvedValue(true)
+    await del('7', ['council-admin'])
+    h.closePoll.mockRejectedValue(Object.assign(new Error('poll not found'), { pollsStatus: 404 }))
+    await patch('7', { closed: true }, ['council-admin'])
+    expect(h.forget).not.toHaveBeenCalled()
   })
 })

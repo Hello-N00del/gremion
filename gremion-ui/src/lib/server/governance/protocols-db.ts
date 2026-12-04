@@ -161,7 +161,9 @@ export interface ProtocolSearchRow {
 
 // Minutes whose title, body text or meeting date contains `query` (case-insensitive; the date as
 // DD.MM.YYYY or YYYY-MM-DD), newest meeting first, at most `limit` rows. The body is searched as text:
-// markup between < and > is left out and blanks are collapsed, as the query's are. UNFILTERED across units, like listProtocols: the caller applies
+// markup between < and > is left out and blanks are collapsed, as the query's are. The title and the date are
+// checked first (a CASE decides in the order written) and the body text is only worked out for a row they did not
+// match. UNFILTERED across units, like listProtocols: the caller applies
 // governance/visibility.ts BEFORE it caps the list, so it asks for more rows than it shows.
 export async function searchProtocols(query: string, limit: number): Promise<readonly ProtocolSearchRow[]> {
   const pattern = containsPattern(query)
@@ -175,10 +177,12 @@ export async function searchProtocols(query: string, limit: number): Promise<rea
            ou.visibility                         AS "visibility"
     FROM protocols p
     JOIN org_units ou ON ou.id = p.committee_id
-    WHERE p.title ILIKE ${pattern} ESCAPE '\\'
-       OR regexp_replace(regexp_replace(coalesce(p.body_html, ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g') ILIKE ${pattern} ESCAPE '\\'
-       OR to_char(p.meeting_date, 'DD.MM.YYYY') ILIKE ${pattern} ESCAPE '\\'
-       OR to_char(p.meeting_date, 'YYYY-MM-DD') ILIKE ${pattern} ESCAPE '\\'
+    WHERE CASE
+            WHEN p.title ILIKE ${pattern} ESCAPE '\\' THEN true
+            WHEN to_char(p.meeting_date, 'DD.MM.YYYY') ILIKE ${pattern} ESCAPE '\\' THEN true
+            WHEN to_char(p.meeting_date, 'YYYY-MM-DD') ILIKE ${pattern} ESCAPE '\\' THEN true
+            ELSE regexp_replace(regexp_replace(coalesce(p.body_html, ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g') ILIKE ${pattern} ESCAPE '\\'
+          END
     ORDER BY p.meeting_date DESC, p.id
     LIMIT ${limit}`
 }

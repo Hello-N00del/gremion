@@ -138,6 +138,43 @@ describe("calendar 'calendar:search-events' provider", () => {
     expect(rows.map((r) => [r.id, r.startAt.toISOString()])).toEqual([['series', '2026-06-15T16:00:00.000Z']])
   })
 
+  describe('a date query on a recurring series', () => {
+    // NOW is Wednesday 2026-06-10. The master starts on Monday 2026-01-05 (17:00 UTC, 18:00 in Berlin in winter),
+    // so the Mondays 2026-05-04, 2026-06-15, 2026-06-22 and 2026-07-13 are occurrences; the Tuesday is not.
+    const series = () =>
+      ev({ id: 'series', title: 'Plenum woechentlich', startAt: new Date('2026-01-05T17:00:00Z'), endAt: new Date('2026-01-05T18:00:00Z') }, weekly)
+    const start = async (query: string) => {
+      h.listEvents.mockResolvedValueOnce([series()])
+      return (await provider()({ query, limit: 5 })).map((r) => [r.id, r.startAt.toISOString()])
+    }
+
+    it('finds the series on a later date, with the occurrence of that day', async () => {
+      expect(await start('22.06.2026')).toEqual([['series', '2026-06-22T16:00:00.000Z']])
+      expect(await start('2026-07-13')).toEqual([['series', '2026-07-13T16:00:00.000Z']])
+    })
+
+    it('finds the series on a past date inside the window, with the occurrence of that day', async () => {
+      expect(await start('04.05.2026')).toEqual([['series', '2026-05-04T16:00:00.000Z']])
+    })
+
+    it('finds nothing on a day the series has no occurrence', async () => {
+      expect(await start('23.06.2026')).toEqual([])
+    })
+
+    it('still lists a series once, at its next occurrence, for a title query', async () => {
+      expect(await start('plenum')).toEqual([['series', '2026-06-15T16:00:00.000Z']])
+    })
+
+    it('a one-off event and a series on the same day are both found, each once', async () => {
+      h.listEvents.mockResolvedValueOnce([
+        series(),
+        ev({ id: 'once', title: 'Sprechstunde', startAt: new Date('2026-06-22T09:00:00Z') }),
+      ])
+      const rows = await provider()({ query: '22.06.2026', limit: 5 })
+      expect(rows.map((r) => r.id).sort()).toEqual(['once', 'series'])
+    })
+  })
+
   it('hands back only id, title, start and the all-day flag', async () => {
     h.listEvents.mockResolvedValueOnce([
       ev({ id: 'a', title: 'Plenum', allDay: true, description: 'geheim', location: 'Raum 1', startAt: new Date('2026-06-20T00:00:00Z') }),

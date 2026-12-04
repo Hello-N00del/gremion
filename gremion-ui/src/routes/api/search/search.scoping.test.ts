@@ -113,6 +113,7 @@ vi.mock('@gremion/db', () => ({ createDb: (profile: { url: string }) => fakeSql(
 
 import { GET } from './+server'
 import { _resetPoolRegistryForTests } from '$lib/server/db/pool-registry'
+import { __resetRateLimits } from '$lib/server/rate-limit'
 // The calendar module's own registration of 'calendar:search-events' (a side effect of the import).
 await import('$lib/server/calendar/register.server')
 
@@ -133,6 +134,7 @@ async function search(q: string) {
 }
 
 beforeEach(() => {
+  __resetRateLimits()
   _resetPoolRegistryForTests()
   h.queried = []
 })

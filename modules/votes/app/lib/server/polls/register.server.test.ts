@@ -9,9 +9,11 @@ const h = vi.hoisted(() => ({
   participants: [] as unknown[],
   extractors: [] as unknown[],
   previews: [] as Array<[string, unknown]>,
+  providers: [] as Array<[string, unknown]>,
 }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({
   registerErasureHook: (hook: { moduleId: string }) => h.erasure.push(hook),
+  registerDataProvider: (key: string, p: unknown) => h.providers.push([key, p]),
 }))
 vi.mock('$lib/server/module-karenz/participants', async (orig) => ({
   ...(await orig<typeof import('$lib/server/module-karenz/participants')>()),
@@ -39,5 +41,10 @@ describe('votes register.server', () => {
     expect(h.participants).toEqual([votesKarenz])
     expect(h.extractors).toEqual([pollResultsExtractor])
     expect(h.previews).toEqual([['votes', votesDeletionPreview]])
+  })
+
+  it('registers the running-polls count the shell adds to its live-votes number', async () => {
+    const { countRunningPolls } = await import('./running-count')
+    expect(h.providers).toEqual([['votes:running-polls-count', countRunningPolls]])
   })
 })

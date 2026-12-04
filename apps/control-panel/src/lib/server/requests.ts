@@ -6,6 +6,7 @@
 // host-side executor claims it, re-verifies the evidence on the trusted layer
 // and runs the create. The panel image holds neither docker nor gremion-tenant.
 import type postgres from 'postgres'
+import { moduleUnavailability } from '../module-availability'
 import { accessWords } from './access-log'
 
 export interface NewCustomerInput {
@@ -270,10 +271,16 @@ export const PROVEN_MODULES: ReadonlySet<string> = new Set(['board', 'calendar',
 
 const NOT_PROVEN = 'keine Isolationsprüfung auf diesem Stand; das Modul kann beim Anlegen nicht gewählt werden.'
 
-/** The module checkboxes: plt.module's toggleable rows; the deny set and every module without isolation evidence shown disabled with the reason. */
+/**
+ * The module checkboxes: plt.module's toggleable rows; a module that cannot run on this install (module-availability.ts,
+ * the same helper as the customer page), the deny set and every module without isolation evidence shown disabled with the reason.
+ */
 export async function listModuleChoices(sql: postgres.Sql, deny: Readonly<Record<string, string>> = DENY_REASONS): Promise<ModuleChoice[]> {
   const rows = await sql<{ module_key: string; name: string }[]>`SELECT module_key, name FROM plt.module WHERE toggleable ORDER BY module_key`
-  return rows.map((r) => ({ id: r.module_key, name: r.name, denied: deny[r.module_key] ?? (PROVEN_MODULES.has(r.module_key) ? null : NOT_PROVEN) }))
+  return rows.map((r) => {
+    const unavailable = moduleUnavailability(r.module_key)
+    return { id: r.module_key, name: r.name, denied: unavailable ? `${unavailable.label}: ${unavailable.reason}` : (deny[r.module_key] ?? (PROVEN_MODULES.has(r.module_key) ? null : NOT_PROVEN)) }
+  })
 }
 
 /** Seconds since the executor's newest heartbeat, or null when there is none. */

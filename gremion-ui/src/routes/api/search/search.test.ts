@@ -87,6 +87,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => UNITS[id] ?? null),
   isMemberOf: vi.fn(async (unitId: string, userId: string) => (MEMBERSHIPS[userId] ?? []).includes(unitId)),
   getOrgUnitIdsForUser: vi.fn(async (userId: string) => MEMBERSHIPS[userId] ?? []),
+  getOrgUnitIdsForUsers: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, MEMBERSHIPS[id] ?? []]))),
 }))
 
 import { GET } from './+server'
@@ -95,8 +96,9 @@ import {
   _resetRuntimeRegistryForTests,
 } from '$lib/server/modules/runtime-registry'
 import { searchProtocols } from '$lib/server/governance/protocols-db'
-import { getOrgUnitIdsForUser, listOrgUnits } from '$lib/server/governance/org-units-db'
+import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { searchForPalette } from '$lib/server/search/palette-search'
+import { RATE_LIMITS, __resetRateLimits } from '$lib/server/rate-limit'
 
 type FakeUser = { id: string; username: string; email: string; firstName: string; lastName: string; enabled: boolean }
 const user = (id: string, first: string, last: string, enabled = true): FakeUser => ({
@@ -146,6 +148,7 @@ const ADMIN = { id: 'admin', roles: [Role.CouncilAdmin] }
 type Caller = { id: string; roles: Role[] }
 
 beforeEach(() => {
+  __resetRateLimits()
   adminUrls = []
   h.config = { modules: { calendar: true } }
   _resetRuntimeRegistryForTests()
@@ -177,7 +180,7 @@ function event(q: string | null, caller: Caller | null = STRANGER, tenant: 'a' |
 }
 
 interface Hit { id: string; label: string; hint: string | null; href: string }
-interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[]; degraded?: string[] }
+interface Found { minutes: Hit[]; events: Hit[]; units: Hit[]; people: Hit[]; degraded?: string[]; partial?: string[] }
 
 async function search(q: string, caller: Caller | null = STRANGER, tenant: 'a' | 'b' | null = 'a'): Promise<Found> {
   const res = await GET(event(q, caller, tenant))
@@ -545,6 +548,56 @@ describe('a failed membership lookup', () => {
   })
 })
 
+describe('an answer given without the membership lookup is reported as partial', () => {
+  // The fallback hides what only a unit member may see. The palette is told, so it can say the results may
+  // be incomplete; the kinds that did not need the lookup are not named.
+  async function withFailingLookup<T>(run: () => Promise<T>): Promise<T> {
+    const real = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    vi.mocked(getOrgUnitIdsForUser).mockImplementation(async (id: string) => {
+      if (id === 'insider') throw new Error('lookup failed')
+      return real(id)
+    })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      return await run()
+    } finally {
+      vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
+      quiet.mockRestore()
+    }
+  }
+
+  it('names minutes, units and people, each when its own fallback was used', async () => {
+    await withFailingLookup(async () => {
+      expect((await search('haushalt', INSIDER)).partial).toEqual(['minutes'])
+      expect((await search('vorstandsklausur', INSIDER)).partial).toEqual(['units'])
+      expect((await search('geheim', INSIDER)).partial).toEqual(['people'])
+    })
+  })
+
+  it('keeps the hits that remain next to the partial list', async () => {
+    await withFailingLookup(async () => {
+      const found = await search('haus', INSIDER)
+      expect(ids(found.minutes)).toEqual(['p1', 'p2'])
+      expect(found.partial).toEqual(['minutes'])
+    })
+  })
+
+  it('an admin needs no membership lookup, so nothing is partial even while it fails', async () => {
+    const real = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    vi.mocked(getOrgUnitIdsForUser).mockRejectedValue(new Error('lookup failed'))
+    try {
+      expect('partial' in (await search('haushalt', ADMIN))).toBe(false)
+    } finally {
+      vi.mocked(getOrgUnitIdsForUser).mockImplementation(real)
+    }
+  })
+
+  it('a healthy answer carries no partial list, with or without hits', async () => {
+    expect('partial' in (await search('haushaltsplan', INSIDER))).toBe(false)
+    expect('partial' in (await search('zzzkeintreffer', INSIDER))).toBe(false)
+  })
+})
+
 describe('a kind that could not answer is reported, not passed off as no hits', () => {
   // The palette tells "no matches" from "search unavailable" by this list: a kind that threw answers empty
   // AND is named in `degraded`, so an unanswered search is never read as an answer without hits.
@@ -552,9 +605,11 @@ describe('a kind that could not answer is reported, not passed off as no hits', 
     const realUnits = vi.mocked(listOrgUnits).getMockImplementation()!
     const realProtocols = vi.mocked(searchProtocols).getMockImplementation()!
     const realMembership = vi.mocked(getOrgUnitIdsForUser).getMockImplementation()!
+    const realBatch = vi.mocked(getOrgUnitIdsForUsers).getMockImplementation()!
     vi.mocked(listOrgUnits).mockRejectedValue(new Error('db down'))
     vi.mocked(searchProtocols).mockRejectedValue(new Error('db down'))
     vi.mocked(getOrgUnitIdsForUser).mockRejectedValue(new Error('db down'))
+    vi.mocked(getOrgUnitIdsForUsers).mockRejectedValue(new Error('db down'))
     registerDataProvider('calendar:search-events', async () => {
       throw new Error('db down')
     })
@@ -570,6 +625,7 @@ describe('a kind that could not answer is reported, not passed off as no hits', 
       vi.mocked(listOrgUnits).mockImplementation(realUnits)
       vi.mocked(searchProtocols).mockImplementation(realProtocols)
       vi.mocked(getOrgUnitIdsForUser).mockImplementation(realMembership)
+      vi.mocked(getOrgUnitIdsForUsers).mockImplementation(realBatch)
       quiet.mockRestore()
     }
   })
@@ -591,5 +647,60 @@ describe('a kind that could not answer is reported, not passed off as no hits', 
   it('a healthy answer, with or without hits, carries no degraded list', async () => {
     expect('degraded' in (await search('haushaltsplan'))).toBe(false)
     expect('degraded' in (await search('zzzkeintreffer'))).toBe(false)
+  })
+})
+
+describe('request budget per person', () => {
+  const BUDGET = 60
+
+  it('is 60 searches a minute', () => {
+    expect(RATE_LIMITS.search.limit).toBe(BUDGET)
+    expect(RATE_LIMITS.search.windowMs).toBe(60_000)
+  })
+
+  it('answers the request after the budget with a 429 in German, and asks no backend for it', async () => {
+    for (let i = 0; i < BUDGET; i++) expect((await GET(event('haushalt'))).status).toBe(200)
+    vi.mocked(searchProtocols).mockClear()
+    const urlsBefore = adminUrls.length
+    const res = await GET(event('haushalt'))
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('60')
+    const body = (await res.json()) as { success: boolean; error: string }
+    expect(body.success).toBe(false)
+    expect(body.error).toMatch(/Suchanfragen/)
+    expect(searchProtocols).not.toHaveBeenCalled()
+    expect(adminUrls).toHaveLength(urlsBefore)
+  })
+
+  it('counts each person apart: one person using up the budget leaves the others alone', async () => {
+    for (let i = 0; i < BUDGET; i++) await GET(event('haushalt', STRANGER))
+    expect((await GET(event('haushalt', STRANGER))).status).toBe(429)
+    expect((await GET(event('haushalt', INSIDER))).status).toBe(200)
+  })
+
+  it('counts each customer apart for the same person id', async () => {
+    for (let i = 0; i < BUDGET; i++) await GET(event('haushalt', STRANGER, 'a'))
+    expect((await GET(event('haushalt', STRANGER, 'a'))).status).toBe(429)
+    expect((await GET(event('haushalt', STRANGER, 'b'))).status).toBe(200)
+  })
+
+  it('a refused sign-in or a missing customer is answered before anything is counted', async () => {
+    for (let i = 0; i < BUDGET + 5; i++) {
+      expect((await GET(event('haushalt', null))).status).toBe(401)
+      expect((await GET(event('haushalt', STRANGER, null))).status).toBe(403)
+    }
+    expect((await GET(event('haushalt', STRANGER))).status).toBe(200)
+  })
+
+  it('the budget comes back after the minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      for (let i = 0; i < BUDGET; i++) await GET(event('haushalt'))
+      expect((await GET(event('haushalt'))).status).toBe(429)
+      vi.setSystemTime(Date.now() + 61_000)
+      expect((await GET(event('haushalt'))).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

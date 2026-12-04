@@ -11,11 +11,14 @@
   // The roster arrives from the page load; the chips own the saved status and
   // hand it back through the bindings, so the quorum line below is derived from
   // what the server has persisted (a failed save never reaches the list).
-  let { attendance, advisoryAttendance, isAdmin, protocolId, onQuorum }: {
+  let { attendance, advisoryAttendance, isAdmin, protocolId, lockedReason = null, onQuorum }: {
     attendance: AttendanceEntry[]
     advisoryAttendance: AttendanceEntry[]
     isAdmin: boolean
     protocolId: string
+    // Why the roster cannot be changed now (a submitted or published record): the chips are
+    // disabled and this short text says so.
+    lockedReason?: string | null
     // Told the saved attendance numbers after a saved change, so the rest of the
     // page (the decision form) judges against the roster as it is now. Never told
     // on first render or on a reseed from new load data: until a click is saved the
@@ -64,9 +67,12 @@
       {quorate ? `Beschlussfähig ${present}/${eligible}` : 'Nicht beschlussfähig'}
     </span>
   </div>
-  <AttendanceChips bind:entries={voting} {isAdmin} {protocolId} />
+  {#if lockedReason}
+    <p class="text-xs text-ink-muted">{lockedReason}</p>
+  {/if}
+  <AttendanceChips bind:entries={voting} {isAdmin} {protocolId} {lockedReason} />
   {#if advisory.length > 0}
     <div class="text-xs text-ink-muted pt-1">beratend (nicht stimmberechtigt)</div>
-    <AttendanceChips bind:entries={advisory} {isAdmin} {protocolId} />
+    <AttendanceChips bind:entries={advisory} {isAdmin} {protocolId} {lockedReason} />
   {/if}
 </section>

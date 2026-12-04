@@ -14,9 +14,9 @@ vi.mock('$lib/server/polls/polls-client', () => ({
 const { load } = await import('./+page.server')
 const { default: Page } = await import('./+page.svelte')
 
-function poll(over: { expired?: boolean; voted?: boolean } = {}) {
+function poll(over: { expired?: boolean; voted?: boolean; id?: number } = {}) {
   return {
-    id: 7,
+    id: over.id ?? 7,
     configuration: { title: 'Sommerfest', description: '', anonymous: false },
     status: { expired: over.expired ?? false },
     currentUserStatus: { countVotes: over.voted ? 1 : 0, isLocked: false },
@@ -135,5 +135,59 @@ describe('the load', () => {
     getPollWithOptions.mockResolvedValue(poll())
     const data = (await load(event(roles))) as { canManage: boolean }
     expect(data.canManage).toBe(expected)
+  })
+})
+
+describe('the closed state', () => {
+  const closeNow = async () => {
+    await fireEvent.click(screen.getByRole('button', { name: 'Umfrage beenden' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Jetzt beenden' }))
+  }
+
+  test('shows at once after the confirmation, even while the reloaded data still says running', async () => {
+    // invalidateAll is a no-op here: the page must not wait for the reload to say the poll is closed.
+    const { container } = open()
+    await closeNow()
+    await waitFor(() => expect(screen.getByText('Beendet')).toBeTruthy())
+    expect(screen.queryByText('Offen')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Jetzt beenden' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Umfrage beenden' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Abstimmen' })).toBeNull()
+    expect(container.querySelector('fieldset')?.disabled).toBe(true)
+    expect(container.textContent).toContain('Diese Umfrage ist beendet.')
+  })
+
+  test('a failed close leaves the poll running', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 500 }))
+    open()
+    await closeNow()
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Beendet')).toBeNull()
+    expect(screen.getByText('Offen')).toBeTruthy()
+  })
+
+  test('a closed poll says "Beendet" everywhere, never "Abgelaufen"', () => {
+    const { container } = open({ expired: true })
+    expect(screen.getByText('Beendet')).toBeTruthy()
+    expect(container.textContent).toContain('Diese Umfrage ist beendet.')
+    expect(container.textContent).not.toMatch(/bgelaufen/)
+  })
+
+  test('the next poll opened in the same page does not inherit the closed state', async () => {
+    // SvelteKit keeps the page component when only the [id] changes.
+    const { rerender } = open()
+    await closeNow()
+    await waitFor(() => expect(screen.getByText('Beendet')).toBeTruthy())
+    await rerender({ data: { poll: poll({ id: 8 }), canManage: true } as never })
+    expect(screen.getByText('Offen')).toBeTruthy()
+    expect(screen.queryByText('Beendet')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Abstimmen' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Umfrage beenden' })).toBeTruthy()
+  })
+
+  test('the close is sent for the poll that was on screen when it was confirmed', async () => {
+    open()
+    await closeNow()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/polls/7', expect.objectContaining({ method: 'PATCH' })))
   })
 })

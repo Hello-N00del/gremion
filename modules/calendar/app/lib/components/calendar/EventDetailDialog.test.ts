@@ -77,3 +77,72 @@ describe('event details: delete confirmation', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 })
+
+describe('event details: edit button', () => {
+  it('"Bearbeiten" sits next to "Löschen" for whoever may delete', () => {
+    mount()
+    expect(screen.getByRole('button', { name: 'Bearbeiten' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Löschen' })).toBeTruthy()
+  })
+
+  it('a guest and an automatic event see neither "Bearbeiten" nor "Löschen"', () => {
+    mount({ readonly: true })
+    expect(screen.queryByRole('button', { name: 'Bearbeiten' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Löschen' })).toBeNull()
+  })
+
+  it('an automatic event is not editable', () => {
+    mount({ event: { ...EVENT, readOnly: true, source: 'holiday' } as never })
+    expect(screen.queryByRole('button', { name: 'Bearbeiten' })).toBeNull()
+  })
+
+  it('"Bearbeiten" hands the event to the page and deletes nothing', async () => {
+    const onEdit = vi.fn()
+    mount({ onEdit })
+    await fireEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }))
+    expect(onEdit).toHaveBeenCalledWith(EVENT)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('event details: units', () => {
+  const units = [
+    { key: 'c1', label: 'Fachschaftsrat Physik' },
+    { key: 'c2', label: 'Haushaltsausschuss' },
+  ]
+
+  it('names the unit(s) the event belongs to, with the tenant label', () => {
+    mount({
+      event: { ...EVENT, committeeIds: ['c1', 'c2'] } as never,
+      committees: units,
+      committeesLabel: 'Gremien',
+      committeeLabel: 'Gremium',
+    })
+    const row = screen.getByText('Gremien:').parentElement!
+    expect(row.textContent).toContain('Fachschaftsrat Physik')
+    expect(row.textContent).toContain('Haushaltsausschuss')
+  })
+
+  it('names one unit with the singular label', () => {
+    mount({
+      event: { ...EVENT, committeeIds: ['c2'] } as never,
+      committees: units,
+      committeesLabel: 'Gremien',
+      committeeLabel: 'Gremium',
+    })
+    expect(screen.getByText('Gremium:').parentElement!.textContent).toContain('Haushaltsausschuss')
+  })
+
+  it('an id the page does not know is not shown as a raw id', () => {
+    mount({ event: { ...EVENT, committeeIds: ['c1', 'c-gone'] } as never, committees: units })
+    const text = screen.getByRole('dialog').textContent ?? ''
+    expect(text).toContain('Fachschaftsrat Physik')
+    expect(text).not.toContain('c-gone')
+  })
+
+  it('an event without a unit shows no unit row', () => {
+    mount({ committees: units })
+    expect(screen.queryByText('Gremien:')).toBeNull()
+    expect(screen.queryByText('Gremium:')).toBeNull()
+  })
+})

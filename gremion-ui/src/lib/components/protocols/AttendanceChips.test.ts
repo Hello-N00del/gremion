@@ -105,3 +105,36 @@ describe('AttendanceChips', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Anna Beispiel: abwesend' })).toBeTruthy())
   })
 })
+
+// A chip that nobody may click is disabled, with the reason, instead of looking live and doing nothing.
+describe('AttendanceChips: locked', () => {
+  test('a locked roster has disabled chips that carry the reason, and a click sends nothing', async () => {
+    const fetchMock = stubFetch(200)
+    const { getByRole } = render(AttendanceChips, {
+      props: { entries: entries(), isAdmin: true, protocolId: 'p-1', lockedReason: 'Gesperrt nach dem Einreichen.' },
+    })
+    const chip = getByRole('button', { name: 'Anna Beispiel: anwesend' }) as HTMLButtonElement
+    expect(chip.disabled).toBe(true)
+    expect(chip.title).toBe('Gesperrt nach dem Einreichen.')
+    await fireEvent.click(chip)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('a viewer who is not an admin gets disabled chips with a reason too', () => {
+    const { getByRole } = render(AttendanceChips, {
+      props: { entries: entries(), isAdmin: false, protocolId: 'p-1' },
+    })
+    const chip = getByRole('button', { name: 'Anna Beispiel: anwesend' }) as HTMLButtonElement
+    expect(chip.disabled).toBe(true)
+    expect(chip.title).toMatch(/Admins/)
+  })
+
+  test('an admin on an open roster keeps live chips without a tooltip', () => {
+    const { getByRole } = render(AttendanceChips, {
+      props: { entries: entries(), isAdmin: true, protocolId: 'p-1' },
+    })
+    const chip = getByRole('button', { name: 'Anna Beispiel: anwesend' }) as HTMLButtonElement
+    expect(chip.disabled).toBe(false)
+    expect(chip.getAttribute('title')).toBeNull()
+  })
+})

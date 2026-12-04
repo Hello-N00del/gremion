@@ -26,6 +26,29 @@ export interface CalendarViewEvent {
   source: string
 }
 
+/**
+ * The listed event to show again after an edit: the one with that id that starts nearest to
+ * `nearStart`. A series is listed once per occurrence, all with the series id, so the id alone
+ * would pick the first occurrence. Null when the event is not in the loaded range any more.
+ */
+export function pickUpdatedEvent(
+  events: CalendarViewEvent[],
+  id: string,
+  nearStart: Date,
+): CalendarViewEvent | null {
+  let best: CalendarViewEvent | null = null
+  let bestGap = Infinity
+  for (const ev of events) {
+    if (ev.id !== id) continue
+    const gap = Math.abs(ev.dtstart.getTime() - nearStart.getTime())
+    if (gap < bestGap) {
+      best = ev
+      bestGap = gap
+    }
+  }
+  return best
+}
+
 export interface CalendarFilter {
   committeeId: string | null
   eventTypeId: string | null

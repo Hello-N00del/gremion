@@ -3,6 +3,7 @@ import { getRunner as genericGetRunner, type PgTransaction } from '$lib/server/d
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { isUntalliedResolution } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError } from './untallied-resolution'
+import { ProtocolStatusChangedError, ProtocolNotDeletableError } from './protocol-status-changed'
 
 // #235 (defects 2 & 3): the publish flow runs updateProtocol + the per-resolution
 // global_nr assignment + setProtocolStatus inside ONE getDb().begin(...) tx. These
@@ -260,24 +261,74 @@ export async function protocolReferencesPoll(pollId: string): Promise<boolean> {
 }
 
 /**
- * Delete a protocol. The published-guard rides in the statement (same shape as
- * updateProtocol), so a publish committing right before the delete cannot lose
- * an adopted, audit-chained protocol. Zero rows (unknown id OR published) throws
- * the same text updateProtocol uses. The only in-tree caller rolls back a
- * just-created draft, for which the guard is harmless.
+ * Delete a protocol. The guards ride in the statement (same shape as updateProtocol), so a
+ * publish or a submit committing right before the delete cannot lose an adopted,
+ * audit-chained protocol or a record somebody else is about to approve. Zero rows (unknown
+ * id, published, or with `draftOnly` not a draft) throws the same text updateProtocol uses.
+ * The rollback of a just-created draft passes neither option; the delete route passes
+ * `draftOnly`.
  */
 export async function deleteProtocol(
   id: string,
-  opts?: { tx?: PgTransaction; allowPublished?: boolean },
+  opts?: { tx?: PgTransaction; allowPublished?: boolean; draftOnly?: boolean },
 ): Promise<void> {
   const sql = getRunner(opts?.tx)
   const allowPublished = opts?.allowPublished ?? false
+  const draftOnly = opts?.draftOnly ?? false
   const rows = await sql<{ id: string }[]>`
     DELETE FROM protocols
-    WHERE id = ${id} AND (${allowPublished} OR status != 'published')
+    WHERE id = ${id} AND (${allowPublished} OR status != 'published') AND (NOT ${draftOnly} OR status = 'draft')
     RETURNING id
   `
-  if (!rows[0]) throw new Error(`Protocol ${id} not found or is published`)
+  if (!rows[0]) throw new ProtocolNotDeletableError(id)
+}
+
+/**
+ * Take a submitted protocol back to a draft: the status returns to 'draft' and the submitter
+ * and the time of the submission are cleared (the two-person publish starts over with the next
+ * submission). One guarded transaction: the row is locked while it is still 'submitted', the
+ * previous submitter is read from it, and the audit entry that keeps who submitted and who
+ * withdrew commits or rolls back with the status change. Returns null when the protocol is not
+ * submitted (any more): a publish committed first, or somebody else withdrew it.
+ */
+export async function withdrawSubmission(id: string, actorId: string): Promise<Protocol | null> {
+  return getDb().begin(async (tx) => {
+    const previous = await tx<{ submitted_by: string | null; submitted_at: string | null }[]>`
+      SELECT submitted_by, submitted_at FROM protocols WHERE id = ${id} AND status = 'submitted' FOR UPDATE
+    `
+    if (!previous[0]) return null
+    const rows = await tx<Protocol[]>`
+      UPDATE protocols SET
+        status       = 'draft',
+        submitted_by = NULL,
+        submitted_at = NULL,
+        updated_at   = now()
+      WHERE id = ${id} AND status = 'submitted'
+      RETURNING *
+    `
+    if (!rows[0]) return null
+    await writeAuditEntry(
+      {
+        userId: actorId,
+        field: 'protocol.submission_withdrawn',
+        oldValue: null,
+        newValue: JSON.stringify({
+          protocolId: id,
+          submittedBy: previous[0].submitted_by,
+          submittedAt: previous[0].submitted_at,
+        }),
+      },
+      tx,
+    )
+    return rows[0]
+  })
+}
+
+// A timestamp column as milliseconds, whether the driver hands over a Date or a string.
+function instantMs(value: string | Date | null): number | null {
+  if (value === null || value === undefined) return null
+  const ms = new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
 }
 
 export async function setProtocolStatus(
@@ -285,12 +336,35 @@ export async function setProtocolStatus(
   newStatus: ProtocolStatus,
   // actorId: the person who performs the change. On 'submitted' it is recorded as the
   // submitter, on 'published' as the approver (each with now()); other changes ignore it.
-  opts?: { appendRevisionNote?: string; tx?: PgTransaction; actorId?: string }
+  // expectFrom: the status the row must be in; another one throws ProtocolStatusChangedError.
+  // The publish transaction passes 'submitted', so a protocol withdrawn after the route read it
+  // is not published as a draft that nobody submitted.
+  // expectSubmission: who submitted and when, as the caller read it. A record withdrawn and
+  // submitted again in between is still 'submitted' but is a different submission (maybe by
+  // the person who now wants to approve it), so a change of either value refuses too.
+  opts?: {
+    appendRevisionNote?: string
+    tx?: PgTransaction
+    actorId?: string
+    expectFrom?: ProtocolStatus
+    expectSubmission?: { submittedBy: string | null; submittedAt: string | Date | null }
+  }
 ): Promise<Protocol> {
   const sql = getRunner(opts?.tx)
-  const current = await sql<{ status: string }[]>`SELECT status FROM protocols WHERE id = ${id}`
+  const current = await sql<{ status: string; submitted_by: string | null; submitted_at: string | Date | null }[]>`
+    SELECT status, submitted_by, submitted_at FROM protocols WHERE id = ${id}`
   if (!current[0]) throw new Error(`Protocol ${id} not found`)
   if (current[0].status === 'published') throw new Error(`Cannot change status of published protocol`)
+  if (opts?.expectFrom && current[0].status !== opts.expectFrom) {
+    throw new ProtocolStatusChangedError(id, opts.expectFrom, current[0].status)
+  }
+  if (opts?.expectSubmission) {
+    const sameBy = (current[0].submitted_by ?? null) === (opts.expectSubmission.submittedBy ?? null)
+    const sameAt = instantMs(current[0].submitted_at) === instantMs(opts.expectSubmission.submittedAt)
+    if (!sameBy || !sameAt) {
+      throw new ProtocolStatusChangedError(id, 'submitted by the same submission', current[0].status)
+    }
+  }
 
   const actorId = opts?.actorId ?? null
   const submitting = newStatus === 'submitted' && actorId !== null

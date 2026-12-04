@@ -83,6 +83,16 @@ describe('mapPollToVoteItem', () => {
     expect(item.closes).toBe('')
   })
 
+  it('shows the real participation of a poll in castVotes (Nextcloud reports it as status.countParticipants)', () => {
+    const item = mapPollToVoteItem(fakePoll({ status: { expired: false, countOptions: 3, countParticipants: 4 } }))
+    expect(item.castVotes).toBe(4)
+  })
+
+  it.each([undefined, null, -1, 'x', Number.NaN])('falls back to 0 participants when the count is %s', (bad) => {
+    const status = { expired: false, countOptions: 3, countParticipants: bad } as unknown as NcPoll['status']
+    expect(mapPollToVoteItem(fakePoll({ status })).castVotes).toBe(0)
+  })
+
   it('converts a non-zero expire to ISO string', () => {
     const expireSec = 1_900_000_000 // 2030-03-17
     const item = mapPollToVoteItem(fakePoll({

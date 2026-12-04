@@ -259,6 +259,12 @@ export interface DataProviderContract {
    *  A rejection is logged by the caller and never undoes the delete. Absent provider (board module off) =
    *  no call. */
   'board:delete-org-unit-boards': (orgUnitId: string) => Promise<BoardOrgUnitCleanup>
+  /** Votes: how many quick polls of the calling tenant are running right now (not closed, deadline not passed).
+   *  Added to the tracked elections in the shell's `liveVotes` count (the "N Abstimmungen laufen" sentence, the
+   *  tile, the sidebar badge). The provider answers from a short cache and gives up on a slow Nextcloud, so the
+   *  shell never waits on it; any failure is a rejection or a stale number, never an exception the shell sees.
+   *  Absent provider (votes module off) = 0. */
+  'votes:running-polls-count': () => Promise<number>
   /** Messages: Matrix unread total for the shell bell/sidebar badge (layout loadUnread). */
   'messages:unread-count': (accessToken: string | null) => Promise<number>
   /** Messages: rooms with unread>0 (name + count + last activity) for the D11

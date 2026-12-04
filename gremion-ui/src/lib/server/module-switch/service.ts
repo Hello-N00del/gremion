@@ -29,6 +29,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { evaluateStepUp } from '$lib/auth/step-up'
 import { confirmationMatches, manifestIdOf, SWITCHABLE_CATALOGUE_IDS, TOGGLEABLE_PAIRS } from '$lib/modules/catalogue-map'
+import { moduleUnavailability } from '$lib/modules/availability'
 import { isHeldOffModule } from '$lib/modules/held-off'
 import type { KarenzView, ModuleOverview, ModuleOverviewItem } from '$lib/modules/switch-preview'
 import { writeAuditEntry } from '$lib/server/audit-db'
@@ -378,8 +379,9 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
   const karenzViews = await loadKarenzViews(tenant, deps)
   if (karenzViews === null) problems.push('Der Stand der 30-Tage-Frist konnte nicht geladen werden.')
 
-  // A held-off module is invisible here: a row with an enable button that can never take effect is a lie.
-  const items: ModuleOverviewItem[] = TOGGLEABLE_PAIRS.filter((pair) => !isHeldOffModule(pair.manifestId)).map((pair) => {
+  // A module that cannot run on this install (the same helper as the control panel: held off, no app, no service) is
+  // invisible here: a row with an enable button that can never take effect is a lie.
+  const items: ModuleOverviewItem[] = TOGGLEABLE_PAIRS.filter((pair) => moduleUnavailability(pair.catalogueId) === null).map((pair) => {
     const row = state.get(pair.catalogueId)
     const managed = row?.has_row === true
     const rows = switches.filter((s) => s.moduleId === pair.catalogueId)

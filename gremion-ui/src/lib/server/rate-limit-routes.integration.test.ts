@@ -30,6 +30,7 @@ import {
   requireSetupRateLimit,
   requireUnsubscribeRateLimit,
   requireNewsletterSendNowRateLimit,
+  requireSearchRateLimit,
 } from './rate-limit'
 import type { ClientAddress } from '$lib/server/client-ip'
 // The vi.mock above replaces runWithTenant with a string-keyed test double
@@ -61,7 +62,7 @@ function drain(fn: () => Response | null, n: number): Array<Response | null> {
 
 describe('T3.1 rate-limit tiers', () => {
   describe('config table', () => {
-    it('publishes the three documented tiers with matching limits', () => {
+    it('publishes the documented tiers with matching limits', () => {
       // The table in docs/rate-limit.md is the contract; if these change,
       // the doc must change too. The numeric values are intentionally
       // hard-coded here rather than re-imported from RATE_LIMITS — that
@@ -69,7 +70,7 @@ describe('T3.1 rate-limit tiers', () => {
       expect(RATE_LIMITS.setup.limit).toBe(5)
       expect(RATE_LIMITS.unsubscribe.limit).toBe(10)
       expect(RATE_LIMITS.newsletterSendNow.limit).toBe(3)
-      // All tiers share a 1-hour window.
+      // The setup, unsubscribe and send-now tiers share a 1-hour window (the palette search has its own, below).
       const oneHour = 60 * 60 * 1000
       expect(RATE_LIMITS.setup.windowMs).toBe(oneHour)
       expect(RATE_LIMITS.unsubscribe.windowMs).toBe(oneHour)
@@ -164,6 +165,28 @@ describe('T3.1 rate-limit tiers', () => {
       drain(() => requireNewsletterSendNowRateLimit(id), 3)
       expect(requireNewsletterSendNowRateLimit(id)).not.toBeNull()
       expect(requireSetupRateLimit(addr(id))).toBeNull()
+    })
+  })
+
+  describe('Tier 4 — palette search (60/minute, user-id-keyed)', () => {
+    it('publishes 60 requests in a one-minute window', () => {
+      expect(RATE_LIMITS.search.limit).toBe(60)
+      expect(RATE_LIMITS.search.windowMs).toBe(60 * 1000)
+    })
+
+    it('allows 60 calls for one user, then 429s the 61st with a German message', async () => {
+      for (const r of drain(() => requireSearchRateLimit('t1', 'u1'), 60)) expect(r).toBeNull()
+      const blocked = requireSearchRateLimit('t1', 'u1')
+      expect(blocked!.status).toBe(429)
+      expect(blocked!.headers.get('Retry-After')).toBe('60')
+      expect(((await blocked!.json()) as { error: string }).error).toMatch(/Suchanfragen/)
+    })
+
+    it('counts a user and a customer apart', () => {
+      drain(() => requireSearchRateLimit('t1', 'u1'), 60)
+      expect(requireSearchRateLimit('t1', 'u1')).not.toBeNull()
+      expect(requireSearchRateLimit('t1', 'u2')).toBeNull()
+      expect(requireSearchRateLimit('t2', 'u1')).toBeNull()
     })
   })
 

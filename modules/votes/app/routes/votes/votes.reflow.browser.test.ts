@@ -8,9 +8,9 @@ import { page as vpage } from 'vitest/browser'
  * 320/390 px — council-admin session only (the live test env's TASK-209
  * spec, deploy dd432250, reports it there but not for a plain member): the
  * page's `.head-actions` row has no `flex-wrap`, and for a manager/admin
- * session it holds THREE non-wrapping items (the Helios status pill, "Neue
- * Schnellumfrage" and "Neue Abstimmung") instead of the member's one, which
- * do not fit 320/390 px. The overflow amount is CONSTANT regardless of
+ * session it held THREE non-wrapping items (the Helios status pill, a
+ * separate quick-poll button, since merged into "Neue Abstimmung", and
+ * "Neue Abstimmung") instead of the member's one, which did not fit 320/390 px. The overflow amount is CONSTANT regardless of
  * viewport (84 px at 320, 14 px at 390 — the same ~404 px content width both
  * times), the signature of a fixed set of non-shrinking inline items rather
  * than anything proportional.
