@@ -66,7 +66,7 @@ export const RECONCILE_CHECK_NAMES = [
   'update-email-action', // the required action UPDATE_EMAIL is registered AND enabled (Keycloak ships it disabled): Settings > Profil offers the e-mail change only then
   'account-console-disabled', // the built-in account-console client is disabled (no client scopes on a customer realm, so its page is broken; the app edits the profile). Absent = nothing to disable
   'update-email-verification', // the action's own config verifyEmail == "true": Keycloak 26.6.1 then mails the new address a confirmation link instead of applying it at once
-  'email-theme', // realm.emailTheme == gremion (the du wording of the mails Keycloak sends); a realm made before the template selected it keeps the stock formal (Sie) theme
+  'email-theme', // realm.emailTheme == gremion (the du wording of the mails Keycloak sends); a realm made before the template selected it keeps the stock formal theme
 ] as const
 
 /** Failed checks only the HOST can repair (TASK-043 Q7): the realm's sender is
@@ -624,7 +624,7 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
   if (realmRep.passwordPolicy === REALM_PASSWORD_POLICY) pass('password-policy')
   else fail('password-policy', `passwordPolicy is ${JSON.stringify(realmRep.passwordPolicy)} (expected ${JSON.stringify(REALM_PASSWORD_POLICY)})`)
   // The du e-mail theme: only a NEW realm gets it from the template; without it the realm sends the stock
-  // formal (Sie) mails while every page speaks du.
+  // formal mails while every page speaks du.
   if (realmRep.emailTheme === TENANT_EMAIL_THEME) pass('email-theme')
   else fail('email-theme', `emailTheme is ${JSON.stringify(realmRep.emailTheme)} (expected ${JSON.stringify(TENANT_EMAIL_THEME)}: without it the realm sends the stock formal e-mails)`)
   // Refresh-token rotation (revokeRefreshToken / refreshTokenMaxReuse) is
