@@ -76,7 +76,7 @@ describe('/auth/login legal links (R27-SIGNIN-LEGAL-K)', () => {
     mockPage.url = new URL('http://localhost/auth/login?loggedOut=1')
     const { container, getByText } = render(Page)
 
-    expect(getByText('Sie wurden abgemeldet')).toBeTruthy() // sanity: the loggedOut branch
+    expect(getByText('Du wurdest abgemeldet')).toBeTruthy() // sanity: the loggedOut branch
     const hrefs = Array.from(container.querySelectorAll('footer a')).map((a) => a.getAttribute('href'))
     expect(hrefs).toEqual(EXPECTED_HREFS)
   })

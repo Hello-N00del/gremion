@@ -25,7 +25,7 @@
   <header class="page-head">
     <div class="eyebrow">Protokolle · Sitzungsdokumentation</div>
     <h1 class="display">Protokolle</h1>
-    <p class="page-sub">Sitzungsprotokolle aller Gremien — finalisiert oder im Entwurf.</p>
+    <p class="page-sub">Sitzungsprotokolle aller Gremien — im Entwurf, eingereicht oder final.</p>
   </header>
 
   {#if protocols.length === 0}
@@ -34,7 +34,7 @@
       <div class="ttl">Noch keine Protokolle</div>
       <div class="sub">
         Sobald Gremien ihre Sitzungen protokollieren, erscheinen die Niederschriften hier
-        gebündelt. Einzelprotokolle finden Sie vorerst im jeweiligen Gremium unter
+        gebündelt. Einzelprotokolle findest du vorerst im jeweiligen Gremium unter
         <a href="/committees">Gremien &amp; Referate</a>.
       </div>
     </div>
@@ -63,7 +63,7 @@
                names that for a screen reader instead of a bare number. -->
           <div class="mono">
             <span aria-hidden="true">{p.tops}</span>
-            <span class="sr-only">{p.tops} Beschlüsse und Aufgaben</span>
+            <span class="sr-only">{p.tops === 1 ? '1 Beschluss oder Aufgabe' : `${p.tops} Beschlüsse und Aufgaben`}</span>
           </div>
           <div class="mono td-muted">{p.attended}/{p.total}</div>
           <div class="status-cell">

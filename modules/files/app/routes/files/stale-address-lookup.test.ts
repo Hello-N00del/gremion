@@ -19,6 +19,8 @@ vi.mock('$lib/server/files/nextcloud-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/server/files/nextcloud-client')>()),
   createNextcloudClient: () => ({ getFileId: h.getFileId, getCollaboraEditorUrl: h.editorUrl }),
 }))
+// the folder page also asks Nextcloud whether the path is there: it is, for these tests
+vi.mock('$lib/server/files/backend/resolve', () => ({ resolveFilesBackendOr503: () => ({ propfind: async () => [] }) }))
 vi.mock('$env/dynamic/private', () => ({ env: {} }))
 
 import { load as loadFolder } from './[...path]/+page.server'

@@ -468,7 +468,7 @@
     <DialogTitle>Eintrag löschen</DialogTitle>
   </DialogHeader>
   <p class="vt-hint">
-    „{deleteTarget?.name}" wird endgültig aus dem Fach entfernt. Das Zugriffsprotokoll bleibt
+    „{deleteTarget?.name}“ wird endgültig aus dem Fach entfernt. Das Zugriffsprotokoll bleibt
     erhalten.
   </p>
   <div class="flex gap-2 justify-end mt-1">

@@ -2,11 +2,10 @@
   import Icon from '$lib/components/ui/Icon.svelte'
   import type { FileWorkspace } from '../../../routes/files/+page.server'
 
-  // Workspace/tags sidebar (Task 3.4) — ported from the v5 prototype
-  // (screens.jsx:416-433). Workspaces are seeder-backed org-unit folders passed
-  // from the loader; tags are generic document categories (forward-looking
-  // filters — Nextcloud systemtags have no WebDAV path, so selecting one does
-  // not change the browser path yet). No hardcoded institution strings.
+  // Workspace sidebar (Task 3.4) — ported from the v5 prototype (screens.jsx:416-433). Workspaces are
+  // seeder-backed org-unit folders passed from the loader. The prototype also listed four document
+  // categories as filters; they filtered nothing (Nextcloud systemtags have no WebDAV path) and are gone.
+  // No hardcoded institution strings.
   interface Props {
     workspaces: FileWorkspace[]
     active: string
@@ -14,8 +13,6 @@
   }
 
   let { workspaces, active, onSelect }: Props = $props()
-
-  const TAGS = ['Protokolle', 'Anträge', 'Vorlagen', 'Archiv']
 </script>
 
 <aside class="ws-sidebar">
@@ -40,16 +37,6 @@
       <span class="ws-dot" style="--c-hue: {ws.hue};" aria-hidden="true"></span>
       <span class="ws-name">{ws.label}</span>
     </button>
-  {/each}
-
-  <div class="ws-divider" aria-hidden="true"></div>
-
-  <div class="eyebrow ws-label">Schlagwörter</div>
-  {#each TAGS as tag (tag)}
-    <div class="tree-row tree-row-tag">
-      <span class="tag-swatch" aria-hidden="true"></span>
-      <span class="tag-name">{tag}</span>
-    </div>
   {/each}
 </aside>
 
@@ -88,13 +75,6 @@
     color: var(--accent-ink);
     font-weight: 500;
   }
-  .tree-row-tag {
-    cursor: default;
-  }
-  .tree-row-tag:hover {
-    background: transparent;
-    color: var(--ink-2);
-  }
   .ws-name {
     min-width: 0;
     overflow: hidden;
@@ -110,21 +90,5 @@
   }
   :global(.dark) .ws-dot {
     background: oklch(72% 0.14 var(--c-hue, 252));
-  }
-  .ws-divider {
-    height: 1px;
-    background: var(--border);
-    margin: 14px 6px;
-  }
-  .tag-swatch {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    flex-shrink: 0;
-    background: var(--accent);
-  }
-  .tag-name {
-    color: var(--ink-2);
   }
 </style>

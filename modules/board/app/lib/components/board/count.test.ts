@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cardCount, stackCount } from './count'
+import { assignedToYouCount, cardCount, stackCount } from './count'
 
 describe('German count labels', () => {
   it('reads "1 Karte" for exactly one card', () => {
@@ -20,6 +20,14 @@ describe('German count labels', () => {
   })
 })
 
+describe('the assigned-to-you count', () => {
+  it('says what it counts, the same for one and for several', () => {
+    expect(assignedToYouCount(0)).toBe('0 dir zugewiesen')
+    expect(assignedToYouCount(1)).toBe('1 dir zugewiesen')
+    expect(assignedToYouCount(4)).toBe('4 dir zugewiesen')
+  })
+})
+
 // The page prints the count twice (header sub-line and the filter bar); neither may glue "Karten"
 // onto a number again.
 describe('the board page', () => {
@@ -30,6 +38,11 @@ describe('the board page', () => {
     expect(src).not.toMatch(/\}\s+Stacks\b/)
     expect(src).toContain('cardCount(visibleCards.length)')
     expect(src).toContain('stackCount(deck.stacks.length)')
+  })
+
+  it('no longer calls the assigned cards "offen für dich"', () => {
+    expect(src).not.toContain('offen für dich')
+    expect(src).toContain('assignedToYouCount(')
   })
 })
 

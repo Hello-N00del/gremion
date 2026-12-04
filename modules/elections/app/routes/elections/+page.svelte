@@ -82,9 +82,9 @@
     <div class="empty-card">
       <Icon name="shield" size={26} />
       {#if data.isAdmin}
-        <span>Noch keine Wahlen angelegt. Verwenden Sie „Neue Wahl anlegen", um zu starten.</span>
+        <span>Noch keine Wahlen angelegt. Verwende „Neue Wahl anlegen“, um zu starten.</span>
       {:else}
-        <span>Aktuell sind keine Wahlen für Ihre Gremien offen.</span>
+        <span>Aktuell sind keine Wahlen für deine Gremien offen.</span>
       {/if}
     </div>
   {:else}

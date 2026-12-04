@@ -19,7 +19,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // Workspaces = org-units that provision a Nextcloud folder (seeder-backed, not
   // hardcoded). The sidebar uses these to scope the FileBrowser; absent a DB the
   // list degrades to empty and the sidebar shows only the "Alle Dateien" root.
-  const units = await listOrgUnits().catch(() => [])
+  const units = await listOrgUnits().catch(() => {
+    // not silent: the sidebar then lists no workspaces, and the log says why
+    console.error('[files] the units could not be read; the page lists no workspaces')
+    return []
+  })
   const withFolder = units.filter((u) => u.wants_nextcloud_folder)
   // The folder of a unit is addressed by the unit's id, not by a name: its mount point on the Nextcloud shared by
   // every customer carries the customer's key and follows the unit when it is renamed. The files API finds the

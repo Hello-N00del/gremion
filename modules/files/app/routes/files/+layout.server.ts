@@ -23,7 +23,12 @@ export const load: LayoutServerLoad = async ({ url }) => {
       continue
     }
     // a name that cannot be looked up leaves the segment as it is; the page itself does not depend on it
-    const unit = await getOrgUnit(segment.toLowerCase()).catch(() => null)
+    const unitId = segment.toLowerCase()
+    const unit = await getOrgUnit(unitId).catch(() => {
+      // not silent: the bar shows the id instead of the name, and the log says for which unit (no name, no error text)
+      console.error('[files] the name of a unit could not be read for the top bar:', { unitId })
+      return null
+    })
     // only a unit that keeps a folder is named: the same set the sidebar lists, so no other unit's name is read off an id
     if (!unit?.wants_nextcloud_folder) continue
     crumbOverrides[segment] = unit.name

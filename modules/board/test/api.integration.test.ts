@@ -212,6 +212,48 @@ describe('POST /api/v1/cards', () => {
   })
 })
 
+describe('where a new card lands in its stack', () => {
+  const post = (body: Record<string, unknown>) =>
+    callServer(server, 'POST', '/api/v1/cards', guardHeaders(), { createdBy: 'u1', ...body })
+  const deckTitles = async (boardId: string, stackId: string): Promise<string[]> => {
+    const r = await callServer(server, 'GET', `/api/v1/boards/${boardId}/deck`, guardHeaders())
+    const cards = (r.body as { cards: { title: string; stack_id: string }[] }).cards
+    return cards.filter((c) => c.stack_id === stackId).map((c) => c.title)
+  }
+
+  it('puts a card created without an order after the cards already there, and leaves theirs alone', async () => {
+    const b = await createBoard(sql, { orgUnitId: OU1, name: 'StuRa' })
+    const s = await createStack(sql, { boardId: b.id, name: 'To Do', order: 0 })
+    await createCard(sql, { stackId: s.id, title: 'A', order: 0 })
+    await createCard(sql, { stackId: s.id, title: 'B', order: 1 })
+    await createCard(sql, { stackId: s.id, title: 'C', order: 5 })
+    const r = await post({ stackId: s.id, title: 'Neu' })
+    expect(r.status).toBe(201)
+    expect((r.body as { sort_order: number }).sort_order).toBe(6)
+    expect(await deckTitles(b.id, s.id)).toEqual(['A', 'B', 'C', 'Neu'])
+    const old = await sql<{ title: string; sort_order: number }[]>`SELECT title, sort_order FROM card WHERE title <> 'Neu' ORDER BY title`
+    expect(old.map((c) => c.sort_order)).toEqual([0, 1, 5])
+  })
+
+  it('keeps adding at the end card after card, and counts each stack on its own', async () => {
+    const b = await createBoard(sql, { orgUnitId: OU1, name: 'StuRa' })
+    const s1 = await createStack(sql, { boardId: b.id, name: 'To Do', order: 0 })
+    const s2 = await createStack(sql, { boardId: b.id, name: 'Done', order: 1 })
+    for (const title of ['1', '2', '3']) await post({ stackId: s1.id, title })
+    const first = await post({ stackId: s2.id, title: 'x' })
+    expect((first.body as { sort_order: number }).sort_order).toBe(0)
+    expect(await deckTitles(b.id, s1.id)).toEqual(['1', '2', '3'])
+  })
+
+  it('still honours an order the caller names', async () => {
+    const b = await createBoard(sql, { orgUnitId: OU1, name: 'StuRa' })
+    const s = await createStack(sql, { boardId: b.id, name: 'To Do', order: 0 })
+    await createCard(sql, { stackId: s.id, title: 'A', order: 3 })
+    const r = await post({ stackId: s.id, title: 'Vorn', order: 0 })
+    expect((r.body as { sort_order: number }).sort_order).toBe(0)
+  })
+})
+
 describe('PATCH /api/v1/cards/:id (the card edit)', () => {
   async function seedCard(): Promise<string> {
     const b = await createBoard(sql, { orgUnitId: OU1, name: 'StuRa' })
@@ -309,6 +351,17 @@ describe('POST /api/v1/boards/:id/promote', () => {
     expect(r2.status).toBe(201)
     const count = await sql<{ c: string }[]>`SELECT COUNT(*) AS c FROM card WHERE protocol_action_item_id = ${item.id}`
     expect(Number(count[0]!.c)).toBe(1)
+  })
+
+  it('puts the promoted card after the cards already in the first stack', async () => {
+    const b = await createBoard(sql, { orgUnitId: OU1, name: 'StuRa' })
+    const s = await createStack(sql, { boardId: b.id, name: 'To Do', order: 0 })
+    await createCard(sql, { stackId: s.id, title: 'A', order: 0 })
+    await createCard(sql, { stackId: s.id, title: 'B', order: 1 })
+    const item = { id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', text: 'Aus dem Protokoll', assigneeKeycloakId: null, dueDate: null }
+    const r = await callServer(server, 'POST', `/api/v1/boards/${b.id}/promote`, guardHeaders(), { item, createdBy: 'u1' })
+    expect(r.status).toBe(201)
+    expect((r.body as { sort_order: number }).sort_order).toBe(2)
   })
 
   it('returns 409 when the board has no stacks', async () => {

@@ -38,13 +38,26 @@
   let folderError = $state<string | null>(null)
   let showDeleteDialog = $state(false)
   let deleteTarget = $state<DavEntry | null>(null)
-  let renamingHref = $state<string | null>(null)
-  let renameValue = $state('')
+  // The rename dialog: the entry being renamed, the name typed, and why the dialog did not rename (a refused name,
+  // a name that is taken, the server's refusal), shown inside the dialog.
+  let renameTarget = $state<DavEntry | null>(null)
+  let renameName = $state('')
+  let renameError = $state<string | null>(null)
+  let renameBusy = $state(false)
+  // Why a delete did not happen; shown above the list.
+  let actionError = $state<string | null>(null)
+  // The unit's folder the server does not show this member: a plain state, no actions (not a failure to retry).
+  let folderDenied = $state(false)
+  // The folder is not there (a path typed by hand, a folder deleted meanwhile): a plain state with the way back.
+  let notFound = $state(false)
 
   async function loadEntries() {
     loading = true
     loadError = null
+    actionError = null
     noAccess = false
+    folderDenied = false
+    notFound = false
     try {
       const url = '/api/files/' + rootPath.replace(/^\/+/, '')
       const res = await fetch(url)
@@ -81,6 +94,18 @@
       // #194: guests have no Nextcloud account — render a calm no-access state.
       if (json.reason === 'no_document_access' || (res.status === 403 && json.error === 'no_document_access')) {
         noAccess = true
+        return
+      }
+      // A unit's folder this member does not see (the server read it off Nextcloud's own answer), or a folder
+      // Nextcloud refuses: said plainly, with no raw status and no retry. A folder that is not there likewise.
+      if (json.reason === 'no_folder_access' || res.status === 403) {
+        folderDenied = true
+        return
+      }
+      if (res.status === 404) {
+        // at the top level there is no folder to be gone: a retry, not a button back to this very page
+        if (rootPath.replace(/^\/+/, '') === '') loadError = $t('files.loadFailed')
+        else notFound = true
         return
       }
       if (!json.success) {
@@ -201,35 +226,91 @@
   }
 
   async function handleDelete() {
-    if (!deleteTarget) return
-    const res = await fetch('/api/files/' + deleteTarget.href.replace(/^\/+/, ''), {
-      method: 'DELETE'
-    })
-    if (res.ok) {
-      entries = entries.filter((e) => e.href !== deleteTarget?.href)
+    const target = deleteTarget
+    if (!target) return
+    actionError = null
+    try {
+      const res = await fetch('/api/files/' + target.href.replace(/^\/+/, ''), { method: 'DELETE' })
+      if (res.ok) {
+        entries = entries.filter((e) => e.href !== target.href)
+      } else {
+        actionError = $t('files.deleteFailed')
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[FileBrowser] delete failed', e)
+      actionError = $t('files.deleteFailed')
     }
     showDeleteDialog = false
     deleteTarget = null
   }
 
-  async function handleRename(entry: DavEntry) {
-    if (!renameValue || renameValue === entry.displayName) {
-      renamingHref = null
+  const NAME_PROBLEM_KEY: Record<FolderNameProblem, string> = {
+    empty: 'files.nameEmpty',
+    separator: 'files.nameSeparator',
+    dots: 'files.nameDots',
+    characters: 'files.nameCharacters'
+  }
+
+  function openRenameDialog(entry: DavEntry) {
+    renameTarget = entry
+    renameName = entry.displayName
+    renameError = null
+  }
+
+  function closeRenameDialog() {
+    renameTarget = null
+    renameError = null
+  }
+
+  /** A path as it goes into the JSON body of a rename: each segment percent-encoded once, as the API reads it. */
+  function encodedPath(path: string): string {
+    return path.split('/').map(encodeURIComponent).join('/')
+  }
+
+  async function submitRename() {
+    const entry = renameTarget
+    if (!entry || renameBusy) return
+    // The same rule as a new folder: a separator or a dot name would leave this folder; refused here with the
+    // reason before anything is sent (the API refuses it too).
+    const problem = folderNameProblem(renameName)
+    if (problem) {
+      renameError = $t(NAME_PROBLEM_KEY[problem])
       return
     }
-    // G-021b: send the full path (current dir + new basename) as the
-    // rename destination. The server runs `buildWebdavPath(uname, destination)`
-    // which treats `destination` as a path relative to the user's webdav
-    // root. Sending just the basename would move the file to that root.
-    // Pattern mirrors createFolder() above.
-    const destination = (rootPath ? rootPath + '/' : '') + renameValue
-    const res = await fetch('/api/files/' + entry.href.replace(/^\/+/, ''), {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'rename', destination })
-    })
-    if (res.ok) await loadEntries()
-    renamingHref = null
+    if (renameName === entry.displayName) {
+      closeRenameDialog()
+      return
+    }
+    // A name that is already in this folder: the server would refuse it too (nothing is overwritten); said before the round trip.
+    if (entries.some((e) => e.href !== entry.href && e.displayName === renameName)) {
+      renameError = $t('files.nameTaken')
+      return
+    }
+    // The destination is the full path (this folder + the new name): the server reads it relative to the member's
+    // root and checks it like every other path, so each segment is sent encoded once.
+    const destination = encodedPath((rootPath ? rootPath + '/' : '') + renameName)
+    renameBusy = true
+    try {
+      const res = await fetch('/api/files/' + entry.href.replace(/^\/+/, ''), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rename', destination })
+      })
+      if (!res.ok) {
+        renameError = res.status === 409 ? $t('files.nameTaken') : $t('files.renameFailed')
+        return
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[FileBrowser] rename failed', e)
+      renameError = $t('files.renameFailed')
+      return
+    } finally {
+      renameBusy = false
+    }
+    closeRenameDialog()
+    await loadEntries()
   }
 
   const FOLDER_PROBLEM_KEY: Record<FolderNameProblem, string> = {
@@ -289,8 +370,8 @@
     {/each}
   </nav>
 
-  <!-- Toolbar -->
-  {#if !readonly}
+  <!-- Toolbar: not offered where there is nothing to act on (a folder that is not shown to this member, or not there) -->
+  {#if !readonly && !folderDenied && !notFound}
     <div class="fb-toolbar">
       <label class="btn btn-sm fb-upload-label">
         <Icon name="upload" size={14} />
@@ -318,6 +399,20 @@
       <div class="ttl">{$t('files.noAccessTitle')}</div>
       <div class="fb-muted">{$t('files.noAccessBody')}</div>
     </div>
+  {:else if folderDenied}
+    <!-- The folder of a unit the member is not shown: Nextcloud's own answer, read by the server. A plain
+         state, not an error to retry, and nothing to upload into. -->
+    <div class="empty-state">
+      <div class="glyph"><Icon name="folder" size={22} /></div>
+      <div class="ttl">{$t('files.noFolderAccessTitle')}</div>
+      <div class="fb-muted">{$t('files.noFolderAccessBody')}</div>
+    </div>
+  {:else if notFound}
+    <div class="empty-state">
+      <div class="glyph"><Icon name="folder" size={22} /></div>
+      <div class="ttl">{$t('files.notFoundTitle')}</div>
+      <button class="btn btn-sm" onclick={() => navigate('')}>{$t('files.backToFiles')}</button>
+    </div>
   {:else if loadError}
     <Alert variant="destructive">
       {loadError}
@@ -326,58 +421,44 @@
   {:else if loading}
     <div class="fb-muted">{$t('files.loading')}</div>
   {:else if entries.length === 0}
+    {#if actionError}<Alert variant="destructive">{actionError}</Alert>{/if}
     <div class="empty-state">
       <div class="glyph"><Icon name="folder" size={22} /></div>
       <div class="ttl">{$t('files.empty')}</div>
     </div>
   {:else}
-    <div class="card fb-table">
-      <div class="fb-head">
-        <div></div>
-        <div>{$t('files.col.name')}</div>
-        <div>{$t('files.col.modified')}</div>
-        <div>{$t('files.col.size')}</div>
-        <div class="fb-col-action"></div>
+    {#if actionError}<Alert variant="destructive">{actionError}</Alert>{/if}
+    <div class="card fb-table" role="table" aria-label={$t('files.listLabel')}>
+      <div class="fb-head" role="row">
+        <div aria-hidden="true"></div>
+        <div role="columnheader">{$t('files.col.name')}</div>
+        <div role="columnheader">{$t('files.col.modified')}</div>
+        <div role="columnheader">{$t('files.col.size')}</div>
+        <div class="fb-col-action" role="columnheader"><span class="sr-only">{$t('files.col.actions')}</span></div>
       </div>
       {#each entries as entry (entry.href)}
-        <div class="fb-row">
+        <div class="fb-row" role="row">
           {#if entry.isCollection}
             <Icon name="folder" size={18} class="fb-ext-icon" />
           {:else}
-            <span class="fb-ext">{(entry.displayName.split('.').pop() ?? '').slice(0, 4).toUpperCase()}</span>
+            <span class="fb-ext" aria-hidden="true">{(entry.displayName.split('.').pop() ?? '').slice(0, 4).toUpperCase()}</span>
           {/if}
-          <div class="fb-name-cell" lang="">
-            {#if renamingHref === entry.href}
-              <Input
-                value={renameValue}
-                onchange={(e) => (renameValue = (e.target as HTMLInputElement).value)}
-                onblur={() => handleRename(entry)}
-                onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter') handleRename(entry); if (e.key === 'Escape') renamingHref = null }}
-                class="fb-rename"
-              />
-            {:else if entry.isCollection}
-              <button
-                class="fb-name fb-name-folder"
-                ondblclick={() => { if (!isUnitFolder(entry)) { renamingHref = entry.href; renameValue = entry.displayName } }}
-                onclick={() => navigate(entry.href)}
-              >
+          <div class="fb-name-cell" lang="" role="cell">
+            {#if entry.isCollection}
+              <button class="fb-name fb-name-folder" onclick={() => navigate(entry.href)}>
                 {entry.displayName}
               </button>
             {:else}
-              <a
-                href={'/api/files/' + entry.href.replace(/^\/+/, '')}
-                class="fb-name"
-                ondblclick={() => { if (!readonly) { renamingHref = entry.href; renameValue = entry.displayName } }}
-              >
+              <a href={'/api/files/' + entry.href.replace(/^\/+/, '')} class="fb-name">
                 {entry.displayName}
               </a>
             {/if}
           </div>
           <div class="fb-meta">
-            <div class="fb-mod">{formatDate(entry.lastModified)}</div>
-            <div class="fb-size">{formatSize(entry.contentLength)}</div>
+            <div class="fb-mod" role="cell">{formatDate(entry.lastModified)}</div>
+            <div class="fb-size" role="cell">{formatSize(entry.contentLength)}</div>
           </div>
-          <div class="fb-actions">
+          <div class="fb-actions" role="cell">
             {#if !entry.isCollection && isEditableFile(entry.displayName) && !readonly}
               <!-- A new tab on every device: the editor takes the whole screen there, and the calendar and the
                    chat stay open here. noopener empties window.opener, so the tab is marked in the URL. -->
@@ -402,10 +483,19 @@
               </a>
             {/if}
             {#if !readonly && !isUnitFolder(entry)}
+              <!-- The accessible names carry the item: a screen reader lists many identical buttons otherwise.
+                   lang="": the item's name is the person's own text, whatever its language. -->
+              <button
+                class="btn btn-ghost btn-sm fb-rename-btn"
+                onclick={() => openRenameDialog(entry)}
+                aria-label={`${$t('files.rename')}: ${entry.displayName}`}
+              >
+                ✎
+              </button>
               <button
                 class="btn btn-ghost btn-sm fb-delete"
                 onclick={() => { deleteTarget = entry; showDeleteDialog = true }}
-                aria-label={$t('files.delete')}
+                aria-label={`${$t('files.delete')}: ${entry.displayName}`}
               >
                 ✕
               </button>
@@ -561,14 +651,6 @@
     display: contents;
   }
 
-  /* The inline rename field. Its size follows the component's own phone breakpoint below, not a Tailwind
-     sm: variant: sm: is inclusive at 640 px, exactly where this phone block is also still active, so at 640 px
-     the two disagreed and the field dropped to 28 px inside the phone layout. */
-  :global(.fb-rename) {
-    height: 28px;
-    width: 12rem;
-  }
-
   /* A phone. The five fixed columns (22 + 130 + 100 + 160 px) are wider than the screen, so the row actions sat
      outside the card, cut off by its overflow. Below 640 px a row is three columns, the type badge, the name
      with date and size under it, and the actions; text is 16 / 13 px and every target at least 44 px. */
@@ -632,15 +714,17 @@
     .fb-breadcrumb {
       gap: 2px;
     }
-    :global(.fb-rename) {
-      height: 44px;
-      width: 100%;
-    }
   }
-  /* Narrow phones: the label gives way to the icon (the accessible name stays), so the name keeps its width. */
+  /* Narrow phones: the label gives way to the icon (the accessible name stays), so the name keeps its width. The
+     three row actions (open, rename, delete) are 44 px targets each: three in a line would take the name's width,
+     so the third wraps under the first two. */
   @media (max-width: 420px) {
     .fb-open-label {
       display: none;
+    }
+    .fb-actions {
+      flex-wrap: wrap;
+      max-width: calc(44px * 2 + 4px);
     }
   }
 </style>
@@ -651,7 +735,10 @@
     <DialogTitle>{$t('files.newFolder')}</DialogTitle>
   </DialogHeader>
   <div class="py-4">
+    <!-- a real label, not only the placeholder (which is gone as soon as something is typed) -->
+    <label for="fb-new-folder-name" class="sr-only">{$t('files.newFolderLabel')}</label>
     <Input
+      id="fb-new-folder-name"
       bind:value={newFolderName}
       placeholder={$t('files.folderName')}
       aria-invalid={folderError ? 'true' : undefined}
@@ -665,6 +752,31 @@
   <DialogFooter>
     <Button variant="outline" onclick={closeNewFolderDialog}>{$t('files.cancel')}</Button>
     <Button onclick={createFolder} disabled={!newFolderName}>{$t('files.create')}</Button>
+  </DialogFooter>
+</Dialog>
+
+<!-- Rename dialog: the same shape as the new-folder dialog, the same rule for the name -->
+<Dialog open={renameTarget !== null} onClose={closeRenameDialog} lang={$lang}>
+  <DialogHeader>
+    <DialogTitle>{$t('files.rename')}</DialogTitle>
+  </DialogHeader>
+  <div class="py-4">
+    <label for="fb-rename-name" class="mb-1 block text-sm">{$t('files.newName')}</label>
+    <Input
+      id="fb-rename-name"
+      bind:value={renameName}
+      lang=""
+      aria-invalid={renameError ? 'true' : undefined}
+      oninput={() => (renameError = null)}
+      onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter') submitRename() }}
+    />
+    {#if renameError}
+      <Alert variant="destructive" class="mt-3 py-2 text-sm">{renameError}</Alert>
+    {/if}
+  </div>
+  <DialogFooter>
+    <Button variant="outline" onclick={closeRenameDialog}>{$t('files.cancel')}</Button>
+    <Button onclick={submitRename} disabled={renameBusy}>{$t('files.rename')}</Button>
   </DialogFooter>
 </Dialog>
 

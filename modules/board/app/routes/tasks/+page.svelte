@@ -7,7 +7,7 @@
   import CardEditor from '$lib/components/board/CardEditor.svelte'
   import BoardCreate from '$lib/components/board/BoardCreate.svelte'
   import BoardSwitcher from '$lib/components/board/BoardSwitcher.svelte'
-  import { cardCount, stackCount } from '$lib/components/board/count'
+  import { assignedToYouCount, cardCount, stackCount } from '$lib/components/board/count'
   import { deriveHue } from '$lib/governance/committee-color'
   import { dueState } from '$lib/components/board/due'
   import type { PageData } from './$types'
@@ -76,9 +76,8 @@
   const overdueCount = $derived(
     visibleCards.filter((c) => !doneStackIds.has(c.stack_id) && dueState(c.due_date)?.cls === 'over').length,
   )
-  const myOpenCount = $derived(
-    (data.deck?.cards ?? []).filter((c) => c.is_mine && !doneStackIds.has(c.stack_id)).length,
-  )
+  // Counted from the same cards as the "N Karten" next to it, so the two numbers always speak of one set.
+  const assignedToMeCount = $derived(visibleCards.filter((c) => c.is_mine).length)
 
   function selectBoard(id: string) {
     // Same route, same component instance: drop a stale create error from the board left behind.
@@ -134,7 +133,7 @@
     <h1 class="page-title">Aufgaben</h1>
     {#if deck}
       <div class="page-sub">
-        Board <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(visibleCards.length)}{#if overdueCount > 0} · <span class="overdue">{overdueCount} überfällig</span>{/if} · {myOpenCount} offen für dich
+        Board <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(visibleCards.length)}{#if overdueCount > 0} · <span class="overdue">{overdueCount} überfällig</span>{/if} · {assignedToYouCount(assignedToMeCount)}
       </div>
     {:else}
       <div class="page-sub">Aufgabenboards der Gremien — ziehen zum Verschieben.</div>

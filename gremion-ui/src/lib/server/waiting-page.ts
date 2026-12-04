@@ -20,13 +20,13 @@ const COPY: Record<WaitingKind, { title: string; text: string; refresh: boolean 
     refresh: true,
   },
   tenant: {
-    title: 'Ihr Bereich wird vorbereitet',
-    text: 'Ihr Bereich wird gerade vorbereitet. Das dauert meist nur wenige Sekunden.',
+    title: 'Dein Bereich wird vorbereitet',
+    text: 'Dein Bereich wird gerade vorbereitet. Das dauert meist nur wenige Sekunden.',
     refresh: true,
   },
   'tenant-failed': {
-    title: 'Ihr Bereich ist gerade nicht verfügbar',
-    text: 'Die Vorbereitung Ihres Bereichs ist nicht abgeschlossen worden. Bitte versuchen Sie es in einigen Minuten erneut. Besteht das Problem weiter, melden Sie es der Betreuung Ihrer Installation.',
+    title: 'Dein Bereich ist gerade nicht verfügbar',
+    text: 'Die Vorbereitung deines Bereichs ist nicht abgeschlossen worden. Bitte versuche es in einigen Minuten erneut. Besteht das Problem weiter, melde es der Betreuung deiner Installation.',
     refresh: false,
   },
 }

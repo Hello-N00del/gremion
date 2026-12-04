@@ -75,6 +75,32 @@ There is no need to run it before `docker compose up` any more — nothing reads
 the output at container start. The assembler invokes the generator explicitly
 inside an assembled tree.
 
+## German address: du in the login pages and in the e-mails
+
+The interface addresses people with "du". Keycloak's own parent themes
+(keycloak.v2, keycloak, base) ship a German bundle with "Sie", and every page or
+e-mail the gremion theme does not override falls back to it. The theme therefore
+overrides every formal parent key, in the German bundles only:
+`themes/gremion/login/messages/messages_de.properties` and
+`themes/gremion/email/messages/messages_de.properties`. The default and the
+English login bundles must not carry those keys: a theme's default or `_en`
+file wins over the parent's English copy, so an English-locale page would show
+German text amid English labels (logout page on Keycloak 26.6.1). `t3c` and the
+`german-address` test enforce it.
+
+- `parent-formal-keys.json` lists those parent keys for the pinned Keycloak
+  version. After a Keycloak bump, regenerate it from the parent
+  `messages_de.properties` (keys whose value contains Sie/Ihr/Ihnen), override
+  the new keys, and run `node scripts/kernel-hygiene-check.mjs` (`t3c`) and the
+  `german-address` test in `gremion-ui`.
+- The e-mail theme has no default and no English file on purpose: either wins
+  over the parent's English copy and gave an English-locale e-mail an English
+  subject over a German body. An English-locale e-mail uses the parent's English
+  copy complete.
+- `realm-export.base.json` selects the theme with `emailTheme`. A realm created
+  before that was added keeps the stock e-mail theme until
+  `kcadm.sh update realms/<realm> -s emailTheme=gremion` is run against it.
+
 ## Login-theme realm attributes (opt-in, v12 apex topology)
 
 The login theme reads **realm attributes**. Every one is optional and strictly

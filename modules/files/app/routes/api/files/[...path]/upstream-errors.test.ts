@@ -134,13 +134,21 @@ describe('PUT, DELETE and PATCH do not echo the internal path either', () => {
     expectClean(text)
   })
   it('PATCH', async () => {
-    mockMove.mockRejectedValue(upstream(412))
+    mockMove.mockRejectedValue(upstream(500))
     const { status, text } = await outcome(
       () => PATCH(event('Missing/x.txt', { method: 'PATCH', body: { action: 'move', destination: 'y.txt' } })) as Promise<Response>,
     )
     expect(status).toBe(502)
     expectClean(text)
     expect(text).toContain('Dokumentenspeicher')
+  })
+  it('PATCH onto a taken name (412) is a 409 that does not echo the path either', async () => {
+    mockMove.mockRejectedValue(upstream(412))
+    const { status, text } = await outcome(
+      () => PATCH(event('Missing/x.txt', { method: 'PATCH', body: { action: 'move', destination: 'y.txt' } })) as Promise<Response>,
+    )
+    expect(status).toBe(409)
+    expectClean(text)
   })
   it('PATCH of a missing source is a 502 with the German message', async () => {
     mockMove.mockRejectedValue(upstream(404))

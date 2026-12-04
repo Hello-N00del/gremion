@@ -180,12 +180,12 @@ export class ServiceFilesClient implements FilesBackendPort {
 
   // ── Browser WebDAV ops ───────────────────────────────────────────────────────
 
-  async propfind(webdavPath: string, uname: string): Promise<DavEntry[]> {
+  async propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]> {
     const res = await this.leafJson<{ entries: DavEntry[] }>(
       'propfind',
       'POST',
       '/api/v1/propfind',
-      { path: webdavPath, user: uname },
+      depth === undefined ? { path: webdavPath, user: uname } : { path: webdavPath, user: uname, depth },
       true,
     )
     return res.entries ?? []

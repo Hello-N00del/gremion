@@ -42,7 +42,7 @@
     unitsLabel?: string
   } = $props()
 
-  // Quick actions — institutional Sie-Form labels. Theme-toggle runs locally;
+  // Quick actions — labels in the du form. Theme-toggle runs locally;
   // the rest navigate. New entries here automatically join the fuzzy index.
   // Carve note: the feature-module quick actions (Finanzantrag, Abstimmung,
   // Umfrage) rode with their now-carved-out modules; the governance-only kernel

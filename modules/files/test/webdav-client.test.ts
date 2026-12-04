@@ -195,6 +195,21 @@ describe('every path is validated before it reaches Nextcloud (K5#3, K5#32)', ()
     })
   }
 
+  it('propfind with depth 0 asks Nextcloud for Depth 0; any other depth is a 400 and nothing is fetched', async () => {
+    const ok = await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice', depth: '0' }))
+    expect(ok.status).toBe(200)
+    expect(calls.at(-1)?.headers.Depth).toBe('0')
+    calls = []
+    const bad = await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice', depth: 'infinity' }))
+    expect(bad.status).toBe(400)
+    expect(calls).toEqual([])
+  })
+
+  it('propfind without a depth stays Depth 1', async () => {
+    await post('/api/v1/propfind', { ...JSON_H, 'x-webdav-bearer': 'tok' }, JSON.stringify({ path: '/remote.php/dav/files/alice/Ordner', user: 'alice' }))
+    expect(calls.at(-1)?.headers.Depth).toBe('1')
+  })
+
   it('a move whose DESTINATION escapes the user tree is a 400 and nothing is fetched', async () => {
     const r = await post(
       '/api/v1/move',
@@ -237,6 +252,33 @@ describe('WebdavClient propfind names', () => {
     try {
       const entries = await client().propfind('/remote.php/dav/files/u-1/', 'tok')
       expect(entries.map((e) => e.displayName)).toEqual(['Pr\u00e4sidium (abc)', '100% sicher.txt'])
+    } finally {
+      vi.stubGlobal('fetch', stubFetch)
+    }
+  })
+})
+
+describe('WebdavClient propfind sizes', () => {
+  const xml = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/Ordner/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:size>20480</oc:size></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/Leer/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' +
+    '<d:response><d:href>/remote.php/dav/files/u-1/a.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>12</d:getcontentlength></d:prop></d:propstat></d:response>' +
+    '</d:multistatus>'
+
+  it('asks Nextcloud for the folder size and reports it; a folder with no reported size is null, a file keeps its length', async () => {
+    const bodies: string[] = []
+    vi.stubGlobal('fetch', (async (_url: string, init: RequestInit) => {
+      bodies.push(typeof init.body === 'string' ? init.body : '')
+      return new Response(xml, { status: 207 })
+    }) as unknown as typeof fetch)
+    try {
+      const entries = await client().propfind('/remote.php/dav/files/u-1/', 'tok')
+      expect(bodies[0]).toContain('oc:size')
+      const size = (name: string) => entries.find((e) => e.displayName === name)?.contentLength
+      expect(size('Ordner')).toBe(20480)
+      expect(size('Leer')).toBeNull()
+      expect(size('a.txt')).toBe(12)
     } finally {
       vi.stubGlobal('fetch', stubFetch)
     }

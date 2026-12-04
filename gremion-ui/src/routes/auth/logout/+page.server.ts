@@ -16,7 +16,7 @@ export const actions: Actions = {
     // Build Keycloak end-session URL so the KC SSO session is also cleared.
     // id_token_hint can be stale after token refresh — only include when present.
     // post_logout_redirect_uri points to /auth/login?loggedOut=1 so the user
-    // lands on the "Sie wurden abgemeldet" notice instead of being instantly
+    // lands on the "Du wurdest abgemeldet" notice instead of being instantly
     // bounced back into Keycloak by the login page's auto-redirect (v6 P1).
     //
     // Per-tenant (#202): both the realm end-session base and the redirect origin

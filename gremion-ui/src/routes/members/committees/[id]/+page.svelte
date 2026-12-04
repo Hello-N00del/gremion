@@ -345,7 +345,7 @@
   // Why there is no "Amt zuweisen" on the page: no office exists, or every office is taken.
   const officeAssignHint = $derived.by(() => {
     if (roles.length === 0) {
-      return 'Für dieses Gremium sind keine Ämter angelegt, deshalb gibt es kein „Amt zuweisen“. Ämter lassen sich auf dieser Seite nicht anlegen.'
+      return `Für „${data.committee.name}“ (${kindLabel}) sind keine Ämter angelegt, deshalb gibt es kein „Amt zuweisen“. Ämter lassen sich auf dieser Seite nicht anlegen.`
     }
     if (roles.every((r) => r.currentAssignment)) {
       return 'Alle Ämter sind besetzt. Ein Amt wird mit „Abberufen“ frei und lässt sich danach neu zuweisen.'
@@ -623,7 +623,7 @@
     </DialogHeader>
     {#if removeTarget}
       <p class="mt-2 text-sm text-ink-muted">
-        <strong>{removeTarget.name}</strong> wird aus „{data.committee.name}" entfernt und verliert damit den Chatraum
+        <strong>{removeTarget.name}</strong> wird aus „{data.committee.name}“ entfernt und verliert damit den Chatraum
         und den Ordner dieser Einheit.
       </p>
       <div class="mt-4 flex justify-end gap-2">
@@ -655,7 +655,7 @@
       <DialogTitle class="text-rust">{kindLabel} löschen?</DialogTitle>
     </DialogHeader>
     <p class="mt-2 text-sm text-ink-muted">
-      {kindLabel} „{data.committee.name}" wird gelöscht. Die Gruppe der Mitglieder, der gemeinsame Ordner und der
+      {kindLabel} „{data.committee.name}“ wird gelöscht. Die Gruppe der Mitglieder, der gemeinsame Ordner und der
       Chatraum werden, soweit vorhanden, mit entfernt. Das lässt sich nicht rückgängig machen.
     </p>
     <div class="mt-4 flex justify-end gap-2">
@@ -683,7 +683,7 @@
     </DialogHeader>
     {#if recallTarget}
       <p class="mt-2 text-sm text-ink-muted">
-        Soll <strong>{recallTarget.holderName}</strong> wirklich aus dem Amt „{recallTarget.roleName}" abberufen werden?
+        Soll <strong>{recallTarget.holderName}</strong> wirklich aus dem Amt „{recallTarget.roleName}“ abberufen werden?
       </p>
       <div class="mt-3 space-y-1">
         <label for="recall-reason" class="text-sm font-medium">Grund (erforderlich)</label>
@@ -725,7 +725,7 @@
       <DialogTitle>Amt zuweisen</DialogTitle>
     </DialogHeader>
     {#if assignTarget}
-      <p class="mt-2 text-sm text-ink-muted">Wer soll das Amt „{assignTarget.roleName}" übernehmen?</p>
+      <p class="mt-2 text-sm text-ink-muted">Wer soll das Amt „{assignTarget.roleName}“ übernehmen?</p>
       <div class="mt-3 space-y-3">
         <div class="space-y-1">
           <label for="assign-member" class="text-sm font-medium">Mitglied</label>

@@ -27,11 +27,11 @@
     <div class="w-full max-w-sm rounded-lg border border-border bg-surface p-6 text-center shadow-xs">
       <h1 class="text-base font-semibold text-ink">Zweiter Faktor erforderlich</h1>
       <p class="mt-2 text-sm text-ink-muted">
-        Für diese Bestätigung brauchen Sie einen zweiten Faktor (Authenticator-App). Bei Ihrem Konto ist noch keiner
+        Für diese Bestätigung brauchst du einen zweiten Faktor (Authenticator-App). Bei deinem Konto ist noch keiner
         eingerichtet, deshalb wurde die Bestätigung abgelehnt.
       </p>
       <p class="mt-2 text-sm text-ink-muted">
-        Richten Sie ihn zuerst unter Einstellungen, Profil mit „Zwei-Faktor-Code neu einrichten“ ein und versuchen Sie
+        Richte ihn zuerst unter Einstellungen, Profil mit „Zwei-Faktor-Code neu einrichten“ ein und versuche
         es danach erneut.
       </p>
       <a href="/settings/profil" class="mt-5 inline-flex items-center justify-center text-sm font-medium text-ink hover:underline">

@@ -32,6 +32,19 @@ async function runLoad(rawUrl: string) {
   return load({ locals: makeLocals(), url: new URL(rawUrl) })
 }
 
+describe('GET /files loader: a unit list that cannot be read', () => {
+  it('lists no workspaces, loads the page, and says so once in the log', async () => {
+    mockListOrgUnits.mockReset()
+    mockListOrgUnits.mockRejectedValue(new Error('database down'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const out = await runLoad('http://localhost/files')
+    expect(out).toMatchObject({ workspaces: [], initialWorkspace: '' })
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(log.mock.calls[0])).toContain('workspaces')
+    log.mockRestore()
+  })
+})
+
 describe('GET /files loader — ?ou deep-link (#157)', () => {
   beforeEach(() => {
     mockListOrgUnits.mockReset()

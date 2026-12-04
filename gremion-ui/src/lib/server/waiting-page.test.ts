@@ -16,7 +16,7 @@ describe('German waiting page', () => {
 
   it('tenant: names the tenant case, no English, no em dash', async () => {
     const html = await waitingResponse('tenant').text()
-    expect(html).toContain('Ihr Bereich wird vorbereitet')
+    expect(html).toContain('Dein Bereich wird vorbereitet')
     expect(html).not.toContain('Service Unavailable')
     expect(html).not.toContain('—')
     expect(html).toMatch(/<meta http-equiv="refresh" content="5">/)
@@ -31,7 +31,7 @@ describe('German waiting page', () => {
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(60)
     const html = await res.text()
     expect(html).toContain('<html lang="de">')
-    expect(html).toContain('Ihr Bereich ist gerade nicht verfügbar')
+    expect(html).toContain('Dein Bereich ist gerade nicht verfügbar')
     expect(html).not.toContain('http-equiv="refresh"')
     expect(html).not.toContain('wenige Sekunden')
     expect(html).not.toContain('von selbst neu')

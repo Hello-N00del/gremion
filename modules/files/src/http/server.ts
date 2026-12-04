@@ -120,8 +120,11 @@ export function createServer(opts: ServerOptions): http.Server {
     try {
       switch (path) {
         case '/api/v1/propfind': {
-          const { path: p } = await readJson<{ path: string; user: string }>(req)
-          const entries = await client.propfind(p, bearer)
+          const { path: p, depth } = await readJson<{ path: string; user: string; depth?: string }>(req)
+          if (depth !== undefined && depth !== '0' && depth !== '1') {
+            return sendJson(res, 400, { success: false, error: 'depth must be 0 or 1' })
+          }
+          const entries = await client.propfind(p, bearer, depth)
           return sendJson(res, 200, { entries })
         }
         case '/api/v1/download': {

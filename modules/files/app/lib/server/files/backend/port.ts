@@ -56,8 +56,10 @@ export interface FilesBackendPort {
   readonly kind: 'inprocess' | 'service'
 
   // ── Browser WebDAV ops (webdav-path-level, mirror NextcloudClient) ──────────
-  /** PROPFIND a directory (Depth:1) → the DAV entry rows. */
-  propfind(webdavPath: string, uname: string): Promise<DavEntry[]>
+  /** PROPFIND a directory (Depth:1 unless `depth` says otherwise) → the DAV entry rows. Depth '0' asks about the
+   *  path itself and lists nothing: it answers (an empty list) or fails with the upstream status (404 = not there or
+   *  not visible to this user), which is how a caller finds out whether a folder exists without reading it. */
+  propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]>
   /** GET a file → the raw upstream streaming Response. */
   download(webdavPath: string, uname: string): Promise<Response>
   /** PUT a file body. */

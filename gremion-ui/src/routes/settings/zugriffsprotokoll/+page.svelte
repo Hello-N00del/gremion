@@ -14,7 +14,7 @@
   <a href="/settings/datenschutz" class="text-sm text-ink-muted hover:underline">← Zurück zu den Einstellungen</a>
   <h1 class="mt-3 text-xl font-semibold">Zugriffsprotokoll des Betreibers</h1>
   <p class="mt-2 text-sm text-ink-muted">
-    Jeder Zugriff des Betreibers oder von Personen, die für den Betreiber handeln, auf die Daten Ihres Gremiums wird
+    Jeder Zugriff des Betreibers oder von Personen, die für den Betreiber handeln, auf die Daten deines Gremiums wird
     festgehalten: wer, wann, was und warum. Die Einträge sind nicht veränderbar und werden mindestens so lange
     aufbewahrt wie die Sicherheitsprotokolle (derzeit 27 Tage); danach werden die ältesten Einträge gelöscht.
   </p>
@@ -25,7 +25,7 @@
     <p class="mt-6 text-sm text-ink-muted" data-testid="zugriffsprotokoll-leer">
       {data.paged
         ? 'Vor diesem Zeitpunkt ist im Aufbewahrungszeitraum kein weiterer Zugriff protokolliert.'
-        : 'Im Aufbewahrungszeitraum wurde kein Zugriff des Betreibers auf Ihre Daten protokolliert.'}
+        : 'Im Aufbewahrungszeitraum wurde kein Zugriff des Betreibers auf deine Daten protokolliert.'}
     </p>
   {:else}
     {#if data.older || data.paged}

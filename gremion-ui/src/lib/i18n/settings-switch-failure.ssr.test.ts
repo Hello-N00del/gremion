@@ -47,7 +47,7 @@ function renderSettings(form: Record<string, unknown> | null): string {
 describe('/settings after a failed language switch (TASK-062, JS off)', () => {
   test('a not-saved failure opens Darstellung and shows the alert', () => {
     const body = renderSettings({ localeError: 'not-saved', locale: 'en' })
-    expect(body).toMatch(/<p[^>]*role="alert"[^>]*>[^<]*konnte aber nicht in Ihrem Konto gespeichert werden/)
+    expect(body).toMatch(/<p[^>]*role="alert"[^>]*>[^<]*konnte aber nicht in deinem Konto gespeichert werden/)
     expect(body).toContain('action="/settings?/locale"')
   })
 

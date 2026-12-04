@@ -20,6 +20,10 @@ import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, S
 
 const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
 
+/** Starts the failure text of a row whose resource is usable but whose adapter left one step unfinished (types.ts
+ *  `unfinished`). Such a row is retried like a failed one, but a single-member add still reaches its resource. */
+const UNFINISHED_MARK = 'unfinished: '
+
 /** Feature module that owns each optional subsystem. */
 const SUBSYSTEM_MODULE: Record<'matrix' | 'nextcloud', string> = {
   matrix: 'messages',
@@ -105,9 +109,17 @@ async function ensureOne(
     recordExternalId: (externalId) => recordResourceExternalId(unitId, subsystem, externalId)
   }
   try {
-    const { externalId } = await adapters[subsystem].ensureResource(
+    const { externalId, unfinished } = await adapters[subsystem].ensureResource(
       unit, unitCtx, existing?.external_id ?? null
     )
+    if (unfinished !== undefined) {
+      // The resource is there and usable; one step was not carried out. The pass goes on (the members of the unit
+      // are still reconciled below), and the row is left due: its id kept, marked failed so the retry backs off.
+      console.error(`[provisioning] unit ${unitId}: ${subsystem}: ${unfinished}; the pass goes on and the step is retried`)
+      await recordResourceExternalId(unitId, subsystem, externalId)
+      await markResourceFailed(unitId, subsystem, UNFINISHED_MARK + unfinished)
+      return { subsystem, status: 'ok', error: unfinished, willRetry: true }
+    }
     if (mark === null) {
       await markResourceOk(unitId, subsystem, externalId)
     } else if (!(await markResourceOkIfUnchanged(unitId, subsystem, externalId, mark))) {
@@ -322,7 +334,9 @@ async function fanOut(
   }
   const results: SubsystemResult[] = []
   for (const r of resources) {
-    if (r.status !== 'ok' || !r.external_id) continue
+    // an ok resource, or one that is only unfinished (a refused folder rename): the resource is there and usable
+    const usable = r.status === 'ok' || (r.status === 'failed' && (r.last_error ?? '').startsWith(UNFINISHED_MARK))
+    if (!usable || !r.external_id) continue
     try {
       if (op === 'add') await adapters[r.subsystem].addMember(r.external_id, userId)
       else await adapters[r.subsystem].removeMember(r.external_id, userId)

@@ -42,8 +42,11 @@ export interface ProvisioningSubsystem {
   /** Create (or verify+reuse `existing`) this node's resource. Returns its external id.
    *  `existing` is whatever the ledger row holds: the id of a finished resource whose later step
    *  (member sync) failed, or one recorded through `ctx.recordExternalId` by an attempt that stopped
-   *  half way. */
-  ensureResource(unit: OrgUnit, ctx: ProvisionContext, existing: string | null): Promise<{ externalId: string }>
+   *  half way.
+   *  `unfinished`: the resource exists and is usable, but one step could not be carried out (a renamed
+   *  unit's folder that the system refuses to rename). The pass goes on, members included, and the resource
+   *  stays due (failed, with backoff) so the step is tried again. The text is logged: no person ids, no content. */
+  ensureResource(unit: OrgUnit, ctx: ProvisionContext, existing: string | null): Promise<{ externalId: string; unfinished?: string }>
   /** Tear the resource down. */
   removeResource(externalId: string): Promise<void>
   /** Add one member. A no-op if already present. */

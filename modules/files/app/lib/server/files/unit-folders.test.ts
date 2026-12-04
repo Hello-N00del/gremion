@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   folders: [] as Array<{ id: number; mountPoint: string; groups?: string[] }>,
   listFails: false,
   ledgerFails: false,
+  listCalls: 0,
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnits: vi.fn(async () => h.units),
@@ -26,6 +27,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 vi.mock('./nextcloud-client', () => ({
   createNextcloudClient: () => ({
     listGroupFolders: async () => {
+      h.listCalls++
       if (h.listFails) throw new Error('nextcloud down')
       return h.folders.map((f) => ({ ...f, groups: f.groups ?? [] }))
     },
@@ -33,8 +35,8 @@ vi.mock('./nextcloud-client', () => ({
 }))
 
 import {
-  byMountPoint, currentAddress, findUnitFolder, isUnitFolderRoot, isUnitSegment, listUnitFolders,
-  plainTopLevelNames, resolveUrlPath, toAddressEntry,
+  byMountPoint, createFolderLookup, currentAddress, findUnitFolder, isUnitFolderRoot, isUnitSegment, listUnitFolders,
+  plainTopLevelNames, resolveAddress, resolveUrlPath, toAddressEntry,
 } from './unit-folders'
 import { tenantKey, unitFragment, unitMountPoint } from './namespace'
 
@@ -260,5 +262,58 @@ describe('unit folders', () => {
   it('findUnitFolder answers null for an unknown unit', async () => {
     setup([], [])
     expect(await findUnitFolder(U1)).toBeNull()
+  })
+
+  describe('the first load after a rename, before the provisioning pass renamed the mount point (a pin)', () => {
+    it('lists the folder under the unit\'s NEW name at its address, and finds it below at the OLD mount point', async () => {
+      // the unit row says "Präsidium" at once (the rename commits name and mark together); Nextcloud still calls the folder "Vorstand (...)"
+      setup([[U1, 'Präsidium']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1]])
+      const folders = await inTenant(() => listUnitFolders(h.units))
+      const old = unitMountPoint(KEY, 'Vorstand', U1)
+      const row = toAddressEntry({ path: encodeURIComponent(old), name: old, is_dir: true }, byMountPoint(folders))
+      expect(row).toMatchObject({ path: U1, name: 'Präsidium' })
+      expect((await inTenant(() => resolveUrlPath(`${U1}/Protokolle`))).path).toBe(`${old}/Protokolle`)
+      expect(JSON.stringify(row)).not.toContain('Vorstand')
+    })
+  })
+
+  describe('one look-up per request', () => {
+    beforeEach(() => {
+      h.listCalls = 0
+    })
+
+    it('a rename (its source, the question whether that is a unit top level, its destination) reads the folder list once', async () => {
+      setup([[U1, 'Vorstand']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1]])
+      const lookup = createFolderLookup()
+      await resolveAddress(`${U1}/a.txt`, '[t]', {}, lookup)
+      await isUnitFolderRoot(`${U1}/a.txt`, lookup)
+      await isUnitFolderRoot(U1, lookup)
+      const dest = await resolveAddress(`${U1}/b.txt`, '[t]', {}, lookup)
+      expect(dest.path).toBe(`${unitMountPoint(KEY, 'Vorstand', U1)}/b.txt`)
+      expect(h.listCalls).toBe(1)
+    })
+
+    it('a listing of the top level reads the folder list once, however many entries it shows', async () => {
+      setup([[U1, 'Vorstand'], [U2, 'Finanzen']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1], [13, unitMountPoint(KEY, 'Finanzen', U2), U2]])
+      const lookup = createFolderLookup()
+      await Promise.all([lookup.all(), lookup.all(), lookup.all()])
+      expect(h.listCalls).toBe(1)
+    })
+
+    it('a lookup is not shared between requests: a rename shows at the next one', async () => {
+      setup([[U1, 'Vorstand']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1]])
+      expect((await resolveAddress(`${U1}/x`, '[t]', {}, createFolderLookup())).path).toBe(`${unitMountPoint(KEY, 'Vorstand', U1)}/x`)
+      h.folders = [{ id: 12, mountPoint: unitMountPoint(KEY, 'Neu', U1) }]
+      expect((await resolveAddress(`${U1}/x`, '[t]', {}, createFolderLookup())).path).toBe(`${unitMountPoint(KEY, 'Neu', U1)}/x`)
+    })
+
+    it('a failed look-up is answered the same way for the rest of the request, not asked again', async () => {
+      setup([[U1, 'Vorstand']], [[12, unitMountPoint(KEY, 'Vorstand', U1), U1]])
+      h.listFails = true
+      const lookup = createFolderLookup()
+      await expect(lookup.unit(U1)).rejects.toThrow('nextcloud down')
+      await expect(lookup.unit(U1)).rejects.toThrow('nextcloud down')
+      expect(h.listCalls).toBe(1)
+    })
   })
 })

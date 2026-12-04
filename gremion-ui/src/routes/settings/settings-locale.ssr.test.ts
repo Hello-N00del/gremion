@@ -89,7 +89,7 @@ describe('settings chrome follows the interface locale', () => {
 
   test('de: the appearance tab keeps its German wording', async () => {
     const html = (await settings('de', 'darstellung')).replace(/\s+/g, ' ')
-    for (const text of ['>Farbsehkorrektur<', 'Keine Korrektur', 'Deuteranopie / Protanopie — betrifft ca. 8 % der Männer', '>Vorschau<', '>Bernstein<', '>Erscheinungsbild<', 'Wählen Sie zwischen hellem und dunklem Modus.', ' Hell<', '>Schriftgröße<', 'Sehr groß', 'aria-label="Animationen reduzieren"', 'Deaktiviert Übergänge und Bewegungseffekte in der Oberfläche']) {
+    for (const text of ['>Farbsehkorrektur<', 'Keine Korrektur', 'Deuteranopie / Protanopie — betrifft ca. 8 % der Männer', '>Vorschau<', '>Bernstein<', '>Erscheinungsbild<', 'Wähle zwischen hellem und dunklem Modus.', ' Hell<', '>Schriftgröße<', 'Sehr groß', 'aria-label="Animationen reduzieren"', 'Deaktiviert Übergänge und Bewegungseffekte in der Oberfläche']) {
       expect(html, text).toContain(text)
     }
     expect(html).not.toContain('Colour vision')
@@ -107,7 +107,7 @@ describe('settings chrome follows the interface locale', () => {
     for (const text of ['>First name<', '>Last name<', 'Save name', 'Sign-in', 'Change password', 'Set up two-factor code again', 'Change email address', 'This is how you appear in committees, messages and files.']) {
       expect(html, text).toContain(text)
     }
-    for (const german of ['Vorname', 'Nachname', 'Namen speichern', 'Anmeldung', 'Passwort ändern', 'neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinen Sie']) {
+    for (const german of ['Vorname', 'Nachname', 'Namen speichern', 'Anmeldung', 'Passwort ändern', 'neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinst du']) {
       expect(html, german).not.toContain(german)
     }
   })
@@ -121,7 +121,7 @@ describe('settings chrome follows the interface locale', () => {
       () => new Response(render(SettingsBody, { props: { data: withProfile as never, activeSection: 'profil' } }).body)
     )
     const html = (await response.text()).replace(/\s+/g, ' ')
-    for (const text of ['>Vorname<', '>Nachname<', 'Namen speichern', '>Anmeldung<', 'Passwort ändern', 'Zwei-Faktor-Code neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinen Sie in Gremium, Nachrichten und Dateien.']) {
+    for (const text of ['>Vorname<', '>Nachname<', 'Namen speichern', '>Anmeldung<', 'Passwort ändern', 'Zwei-Faktor-Code neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinst du in Gremium, Nachrichten und Dateien.']) {
       expect(html, text).toContain(text)
     }
     expect(html).not.toContain('Save name')
@@ -135,13 +135,13 @@ describe('settings chrome follows the interface locale', () => {
     expect(html).toContain('<b>Members</b>, <b>Committees</b> and <b>Votes</b> are managed directly through the navigation')
     expect(html).toMatch(/You find the interface language under <b[^>]*>Appearance &amp; accessibility<\/b>/)
     expect(html).not.toContain('Sprache der Oberfläche')
-    expect(html).not.toContain('verwalten Sie direkt')
+    expect(html).not.toContain('verwaltest du direkt')
   })
 
   test('de: the sidebar note keeps its German wording and bold words', async () => {
     const html = flat(await settings('de'))
-    expect(html).toContain('<b>Mitglieder</b>, <b>Gremien</b> und <b>Abstimmungen</b> verwalten Sie direkt über die Navigation')
-    expect(html).toMatch(/Sprache der Oberfläche finden Sie unter <b[^>]*>Darstellung &amp; Barrierefreiheit<\/b>/)
+    expect(html).toContain('<b>Mitglieder</b>, <b>Gremien</b> und <b>Abstimmungen</b> verwaltest du direkt über die Navigation')
+    expect(html).toMatch(/Sprache der Oberfläche findest du unter <b[^>]*>Darstellung &amp; Barrierefreiheit<\/b>/)
     expect(html).not.toContain('managed directly')
   })
 })
