@@ -2078,5 +2078,6 @@
   "messages.loginExpired": "Your sign-in has expired. Please sign in again.",
   "settings.errorWithStatus": "Error {status}",
   "settings.retention.accessLogs": "Access logs",
-  "settings.retention.appLogs": "Application logs"
+  "settings.retention.appLogs": "Application logs",
+  "module.label.chat": "Chat"
 }

@@ -12,7 +12,7 @@
   <ul class="space-y-3" lang={$lang} aria-label={$t('settings.modules.operator.list')}>
     {#each modules as m (m.moduleId)}
       <li class="space-y-1 rounded-lg border border-border p-4" data-module={m.moduleId} data-managed-by="operator">
-        <h3 class="text-sm font-semibold" lang="de">{m.label}</h3>
+        <h3 class="text-sm font-semibold">{m.label}</h3>
         <p class="text-xs text-ink-muted">
           <span>{$t('settings.modules.state.on')}</span>
           ·

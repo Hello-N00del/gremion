@@ -2078,5 +2078,6 @@
   "messages.loginExpired": "Die Anmeldung ist abgelaufen. Bitte erneut anmelden.",
   "settings.errorWithStatus": "Fehler {status}",
   "settings.retention.accessLogs": "Zugriffsprotokolle",
-  "settings.retention.appLogs": "Anwendungsprotokolle"
+  "settings.retention.appLogs": "Anwendungsprotokolle",
+  "module.label.chat": "Chat"
 }

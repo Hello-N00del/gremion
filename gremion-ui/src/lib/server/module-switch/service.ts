@@ -43,6 +43,10 @@ import { buildKarenzView, type KarenzViewDeps } from './karenz-view'
 import { insertSwitch, listSwitches, type SwitchRow } from './store'
 import { MODULE_SWITCH_REQUIRED_LOA, moduleSwitchStepUpFreshnessSeconds } from './step-up'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { moduleLabel } from '$lib/modules/module-text'
+
+/** The module's name in the language of the request (the manifest's German status.label is the fallback). */
+const shownLabel = (pair: { manifestId: string; label: string }): string => moduleLabel(pair.manifestId, pair.label)
 
 export interface SwitchInput {
   moduleId: string
@@ -235,22 +239,23 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
     return mapPlatformError(err)
   }
   if (action === 'enable' && karenz?.state === 'finalizing') {
-    return fail(409, 'KARENZ_FINALIZING', m['server.finalDeletionRunningRight']({ label: pair.label }))
+    return fail(409, 'KARENZ_FINALIZING', m['server.finalDeletionRunningRight']({ label: shownLabel(pair) }))
   }
 
   // No-op: the platform state AND config.modules must both already say so. When they disagree the request is
   // queued and the reconciler writes the platform truth where a platform row exists.
   const platformOn = stateRow.state === 'enabled'
   const cfgOn = configOn(readConfig(tenant).modules, manifestId)
-  if (action === 'enable' && platformOn && cfgOn) return fail(409, 'NOOP', m['server.alreadySwitched']({ label: pair.label }))
-  if (action === 'disable' && !platformOn && !cfgOn) return fail(409, 'NOOP', m['server.alreadySwitchedOff']({ label: pair.label }))
+  if (action === 'enable' && platformOn && cfgOn) return fail(409, 'NOOP', m['server.alreadySwitched']({ label: shownLabel(pair) }))
+  if (action === 'disable' && !platformOn && !cfgOn) return fail(409, 'NOOP', m['server.alreadySwitchedOff']({ label: shownLabel(pair) }))
 
   if (action === 'disable' && karenz?.state === 'restoring') {
-    return fail(409, 'RESTORE_PENDING', m['server.beingRestoredRightNow']({ label: pair.label }))
+    return fail(409, 'RESTORE_PENDING', m['server.beingRestoredRightNow']({ label: shownLabel(pair) }))
   }
 
-  if (action === 'disable' && !confirmationMatches(confirm, pair.label)) {
-    return fail(422, 'CONFIRM_MISMATCH', m['server.confirmEnterNameModule']({ label: pair.label }))
+  // The person types the name they see (the one in their language); the German name of the manifest stays accepted.
+  if (action === 'disable' && !confirmationMatches(confirm, pair.label) && !confirmationMatches(confirm, shownLabel(pair))) {
+    return fail(422, 'CONFIRM_MISMATCH', m['server.confirmEnterNameModule']({ label: shownLabel(pair) }))
   }
 
   // The module may object to being switched off right now (an election that cannot be paused). A guard that
@@ -392,7 +397,7 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
     const enabled = managed && pendingRows.length === 0 ? row!.state === 'enabled' : configOn(modules, pair.manifestId)
     return {
       moduleId: pair.catalogueId,
-      label: pair.label,
+      label: shownLabel(pair),
       enabled,
       managed,
       dpiaRecorded: row?.dpia_recorded === true,

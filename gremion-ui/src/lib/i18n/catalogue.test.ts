@@ -161,6 +161,7 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'Instagram',
     'Live',
     'Final',
+    'Chat',
     'Admin',
     'Administration',
     'Status:',

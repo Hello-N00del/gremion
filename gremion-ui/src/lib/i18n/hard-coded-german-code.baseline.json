@@ -18,7 +18,6 @@
   "gremion-ui/src/lib/server/module-karenz/notices.ts": 1,
   "gremion-ui/src/lib/server/module-switch/guards.ts": 1,
   "gremion-ui/src/lib/server/module-switch/leaf-guards.ts": 1,
-  "gremion-ui/src/lib/server/module-switch/operator-modules.ts": 1,
   "gremion-ui/src/lib/server/module-switch/reconciler.ts": 6,
   "gremion-ui/src/lib/server/protocols/protocol-db.ts": 11,
   "gremion-ui/src/lib/server/protocols/protocol-status-changed.ts": 2,
