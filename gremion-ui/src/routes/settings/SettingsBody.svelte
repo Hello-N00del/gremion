@@ -309,7 +309,7 @@
           {#if data.isAdmin}
             <p class="text-sm">
               <a href="/settings/zugriffsprotokoll" class="underline" data-testid="link-zugriffsprotokoll">Zugriffsprotokoll des Betreibers ansehen</a>
-              — wer, wann und warum auf die Daten deines Gremiums zugegriffen hat.
+              — wer wann und warum auf die Daten deines Gremiums zugegriffen hat.
             </p>
           {/if}
           <div class="grid gap-4 sm:grid-cols-2">

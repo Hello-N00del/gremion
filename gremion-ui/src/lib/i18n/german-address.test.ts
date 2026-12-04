@@ -60,7 +60,47 @@ function catalogueFiles(): string[] {
     if (!statSync(base).isDirectory()) continue
     out.push(...walk(base, (n) => n === 'de.json'))
   }
+  // Vertical wording overrides (German) and the Keycloak login theme bundles (German default and _de).
+  const verticalsDir = join(ROOT, 'verticals')
+  if (existsSync(verticalsDir)) {
+    for (const v of readdirSync(verticalsDir)) out.push(join(verticalsDir, v, 'wording.de.json'))
+  }
+  const kcDir = join(ROOT, 'docker/keycloak/themes/gremion/login/messages')
+  out.push(join(kcDir, 'messages.properties'), join(kcDir, 'messages_de.properties'))
   return out.filter((f) => existsSync(f))
+}
+
+// Flat key -> text view of a catalogue: JSON (nested objects joined with dots) or Java .properties
+// (key=value lines, # and ! comments skipped, a trailing backslash continues the value).
+function catalogueEntries(file: string): Array<[string, string]> {
+  const text = readFileSync(file, 'utf8')
+  const out: Array<[string, string]> = []
+  if (file.endsWith('.properties')) {
+    let pendingKey: string | null = null
+    for (const raw of text.split(/\r?\n/)) {
+      if (pendingKey === null && /^\s*[#!]/.test(raw)) continue
+      let line = raw
+      let key: string | null = pendingKey
+      if (key === null) {
+        const m = /^\s*([^=:\s]+)\s*[=:]\s*(.*)$/.exec(raw)
+        if (!m) continue
+        key = m[1]!
+        line = m[2]!
+      }
+      const continues = line.endsWith('\\')
+      out.push([key, continues ? line.slice(0, -1) : line])
+      pendingKey = continues ? key : null
+    }
+    return out
+  }
+  const walkJson = (node: unknown, path: string) => {
+    if (typeof node === 'string') out.push([path, node])
+    else if (node && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) walkJson(v, path ? `${path}.${k}` : k)
+    }
+  }
+  walkJson(JSON.parse(text), '')
+  return out
 }
 
 function sourceFiles(): string[] {
@@ -86,37 +126,52 @@ function sourceFiles(): string[] {
 // Code text of a file, line by line, without comments. Block comments (/* ... */, <!-- ... -->) are tracked
 // across lines, so a continuation line is skipped because it sits inside a comment, not because it starts
 // with "*" or "#": a template-literal line that starts with "*" or "#" (markdown in a generated text) is
-// code and is scanned.
+// code and is scanned. A comment opener inside a string literal ('/api/public/*/pdf') is text, not a comment:
+// quotes are tracked so it does not swallow the lines that follow. ' and " end at the line end (an apostrophe
+// in prose then only makes the rest of that line count as code, which errs towards scanning); a backtick
+// string runs across lines.
 function codeLines(text: string): Array<{ line: string; no: number }> {
   const out: Array<{ line: string; no: number }> = []
   let inBlock: '*/' | '-->' | null = null
+  let quote: "'" | '"' | '`' | null = null
   text.split('\n').forEach((raw, i) => {
-    let rest = raw
+    if (quote === "'" || quote === '"') quote = null
     let code = ''
-    while (rest.length > 0) {
+    let at = 0
+    while (at < raw.length) {
       if (inBlock) {
-        const end = rest.indexOf(inBlock)
-        if (end === -1) {
-          rest = ''
-        } else {
-          rest = rest.slice(end + inBlock.length)
-          inBlock = null
+        const end = raw.indexOf(inBlock, at)
+        if (end === -1) break
+        at = end + inBlock.length
+        inBlock = null
+        continue
+      }
+      const c = raw[at]!
+      if (quote) {
+        if (c === '\\' && quote !== '`') {
+          code += raw.slice(at, at + 2)
+          at += 2
+          continue
         }
+        if (c === quote) quote = null
+        code += c
+        at += 1
         continue
       }
-      if (code.trim() === '' && rest.trimStart().startsWith('//')) {
-        rest = ''
+      if (code.trim() === '' && raw.slice(at).trimStart().startsWith('//')) break
+      if (raw.startsWith('/*', at)) {
+        inBlock = '*/'
+        at += 2
         continue
       }
-      const open = /\/\*|<!--/.exec(rest)
-      if (!open) {
-        code += rest
-        rest = ''
+      if (raw.startsWith('<!--', at)) {
+        inBlock = '-->'
+        at += 4
         continue
       }
-      code += rest.slice(0, open.index)
-      inBlock = open[0] === '/*' ? '*/' : '-->'
-      rest = rest.slice(open.index + open[0].length)
+      if (c === "'" || c === '"' || c === '`') quote = c
+      code += c
+      at += 1
     }
     if (code.trim() !== '') out.push({ line: code, no: i + 1 })
   })
@@ -137,9 +192,8 @@ describe('German address is du (operator decision 2026-12-03)', () => {
   test('no German catalogue value uses a formal address form', () => {
     const offenders: string[] = []
     for (const file of catalogueFiles()) {
-      const catalogue = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
-      for (const [key, value] of Object.entries(catalogue)) {
-        if (typeof value !== 'string' || !FORMAL.test(value)) continue
+      for (const [key, value] of catalogueEntries(file)) {
+        if (!FORMAL.test(value)) continue
         if (ALLOWED_KEYS.has(key)) continue
         offenders.push(`${relative(ROOT, file).replaceAll('\\', '/')} ${key}: ${value}`)
       }
@@ -171,9 +225,8 @@ describe('German address is du (operator decision 2026-12-03)', () => {
   test('no du sentence keeps a plural verb from the formal original', () => {
     const offenders: string[] = []
     for (const file of catalogueFiles()) {
-      const catalogue = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
-      for (const [key, value] of Object.entries(catalogue)) {
-        if (typeof value === 'string' && HALF_CONVERTED.test(value)) {
+      for (const [key, value] of catalogueEntries(file)) {
+        if (HALF_CONVERTED.test(value)) {
           offenders.push(`${relative(ROOT, file).replaceAll('\\', '/')} ${key}: ${value}`)
         }
       }
@@ -190,6 +243,44 @@ describe('German address is du (operator decision 2026-12-03)', () => {
   test('the comment stripper drops comment text and keeps template-literal lines that start with * or #', () => {
     const text = ['/* Sie sind', ' * Ihnen', ' */', '// Sie', 'const a = `', '* Sie', '# Ihr', '`', '<!-- Sie --> Ihr'].join('\n')
     expect(codeLines(text).map((l) => l.line.trim())).toEqual(['const a = `', '* Sie', '# Ihr', '`', 'Ihr'])
+  })
+
+  test('a comment opener inside a string literal does not hide the lines after it', () => {
+    const text = [
+      "const route = '/api/public/protocols/*/pdf'",
+      "const msg = 'Bitte melden Sie sich an.'",
+      'const glob = "modules/*/src"',
+      "const msg2 = 'Ihr Konto'",
+      'const t = `',
+      '/* not a comment',
+      'Sie',
+      '`',
+      "const msg3 = 'Sie' /* c */",
+      'const html = "<!-- x"',
+      "const after = 'Ihnen'",
+    ].join('\n')
+    const lines = codeLines(text).map((l) => l.line)
+    expect(lines).toContain("const msg = 'Bitte melden Sie sich an.'")
+    expect(lines).toContain("const msg2 = 'Ihr Konto'")
+    expect(lines).toContain('Sie')
+    expect(lines).toContain("const msg3 = 'Sie' ")
+    expect(lines).toContain("const after = 'Ihnen'")
+    expect(lines.filter((l) => FORMAL.test(l)).length).toBe(5)
+  })
+
+  test('an escaped quote inside a string does not end it', () => {
+    const lines = codeLines(["const a = 'it\\'s /* here'", "const b = 'Sie'"].join('\n')).map((l) => l.line)
+    expect(lines).toEqual(["const a = 'it\\'s /* here'", "const b = 'Sie'"])
+  })
+
+  test('the catalogue reader reaches the Keycloak bundles and flattens nested JSON', () => {
+    const files = catalogueFiles().map((f) => relative(ROOT, f).replaceAll('\\', '/'))
+    expect(files).toContain('docker/keycloak/themes/gremion/login/messages/messages_de.properties')
+    expect(files).toContain('verticals/stura/wording.de.json')
+    const kc = catalogueEntries(join(ROOT, 'docker/keycloak/themes/gremion/login/messages/messages_de.properties'))
+    expect(kc.length).toBeGreaterThan(10)
+    expect(kc.map(([k]) => k)).toContain('gremionBackToPortal')
+    expect(kc.every(([k]) => !k.startsWith('#'))).toBe(true)
   })
 
   // A German quotation opens with U+201E and closes with U+201C. A dialog that quoted a name
