@@ -35,7 +35,7 @@ import {
   type KcTransport,
 } from './kc-admin-api'
 import { ADMIN_CLIENT_ID, GREMION_ADMIN_SA_REALM_ROLES, ACCOUNT_CONSOLE_CLIENT_ID, UPDATE_EMAIL_ACTION, UPDATE_EMAIL_ACTION_CONFIG } from './pipeline'
-import { frontendUrlFor, REALM_PASSWORD_POLICY } from './realm-doc'
+import { frontendUrlFor, REALM_PASSWORD_POLICY, TENANT_EMAIL_THEME } from './realm-doc'
 import type { TenantStatus } from '../registry'
 import { DEFAULT_AUDIENCES } from '../../../auth/audience'
 
@@ -66,6 +66,7 @@ export const RECONCILE_CHECK_NAMES = [
   'update-email-action', // the required action UPDATE_EMAIL is registered AND enabled (Keycloak ships it disabled): Settings > Profil offers the e-mail change only then
   'account-console-disabled', // the built-in account-console client is disabled (no client scopes on a customer realm, so its page is broken; the app edits the profile). Absent = nothing to disable
   'update-email-verification', // the action's own config verifyEmail == "true": Keycloak 26.6.1 then mails the new address a confirmation link instead of applying it at once
+  'email-theme', // realm.emailTheme == gremion (the du wording of the mails Keycloak sends); a realm made before the template selected it keeps the stock formal theme
 ] as const
 
 /** Failed checks only the HOST can repair (TASK-043 Q7): the realm's sender is
@@ -217,6 +218,8 @@ export interface ReconcileOptions {
    *  id parsed from the kernel chain's *_seed.sql files (pad-agnostic) and every
    *  template fixture username (fixture-identities.ts). */
   fixtures: { ids: ReadonlySet<string>; usernames: ReadonlySet<string> }
+  /** One line per realm setting apply changed on its own (the realm name, never user data). Optional. */
+  log?: (line: string) => void
 }
 
 // ── KC Admin-API shapes (the subset reconcile reads) ──────────────────────────
@@ -228,6 +231,7 @@ interface RealmRep {
   otpPolicyDigits?: number
   otpPolicyPeriod?: number
   passwordPolicy?: string
+  emailTheme?: string
   attributes?: Record<string, unknown>
   smtpServer?: Record<string, unknown>
 }
@@ -619,6 +623,10 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
   // ── sweep 2 #6: password policy ───────────────────
   if (realmRep.passwordPolicy === REALM_PASSWORD_POLICY) pass('password-policy')
   else fail('password-policy', `passwordPolicy is ${JSON.stringify(realmRep.passwordPolicy)} (expected ${JSON.stringify(REALM_PASSWORD_POLICY)})`)
+  // The du e-mail theme: only a NEW realm gets it from the template; without it the realm sends the stock
+  // formal mails while every page speaks du.
+  if (realmRep.emailTheme === TENANT_EMAIL_THEME) pass('email-theme')
+  else fail('email-theme', `emailTheme is ${JSON.stringify(realmRep.emailTheme)} (expected ${JSON.stringify(TENANT_EMAIL_THEME)}: without it the realm sends the stock formal e-mails)`)
   // Refresh-token rotation (revokeRefreshToken / refreshTokenMaxReuse) is
   // deliberately NOT checked or set: gremion-ui refreshes concurrently (several
   // locals.auth() consumers per request, parallel tabs), so rotation with no
@@ -901,6 +909,17 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
       passwordPolicy: REALM_PASSWORD_POLICY,
     })
     applied.push('password-policy')
+  }
+
+  // The du e-mail theme: one partial realm PUT with exactly this field (the realm's other fields and attributes
+  // are never sent), logged as one line naming the realm. A realm that already has the theme never gets here.
+  if (failedNames.has('email-theme')) {
+    await transport('PUT', `/admin/realms/${realmSeg(realm)}`, {
+      realm,
+      emailTheme: TENANT_EMAIL_THEME,
+    })
+    applied.push('email-theme')
+    opts.log?.(`reconcile: realm "${realm}" emailTheme set to "${TENANT_EMAIL_THEME}"`)
   }
 
   // The verified e-mail change: ONE call, which writes the action's config BEFORE it enables the action, so the

@@ -714,6 +714,12 @@
     .fb-breadcrumb {
       gap: 2px;
     }
+    /* The fields of the new-folder and rename dialogs (the Input component's own element, so :global): a touch
+       target, and 16 px text, below which a phone browser zooms the page in when the field takes focus. */
+    :global(.fb-dialog-input) {
+      min-height: 44px;
+      font-size: 16px;
+    }
   }
   /* Narrow phones: the label gives way to the icon (the accessible name stays), so the name keeps its width. The
      three row actions (open, rename, delete) are 44 px targets each: three in a line would take the name's width,
@@ -739,6 +745,7 @@
     <label for="fb-new-folder-name" class="sr-only">{$t('files.newFolderLabel')}</label>
     <Input
       id="fb-new-folder-name"
+      class="fb-dialog-input"
       bind:value={newFolderName}
       placeholder={$t('files.folderName')}
       aria-invalid={folderError ? 'true' : undefined}
@@ -764,6 +771,7 @@
     <label for="fb-rename-name" class="mb-1 block text-sm">{$t('files.newName')}</label>
     <Input
       id="fb-rename-name"
+      class="fb-dialog-input"
       bind:value={renameName}
       lang=""
       aria-invalid={renameError ? 'true' : undefined}

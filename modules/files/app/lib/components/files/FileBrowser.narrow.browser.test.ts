@@ -138,20 +138,41 @@ describe('files list below 640 px', () => {
   })
 })
 
+// A dialog field on a phone is a touch target and must not make the browser zoom in on focus: at least 44 px tall and
+// 16 px text below 640 px (the phone block of the list ends at 640 px inclusive). Wider, the compact field stays.
+function expectDialogField(input: HTMLInputElement, width: number) {
+  expect(input, 'dialog field').toBeTruthy()
+  const phone = width <= 640
+  expect(rect(input).height, 'dialog field height').toBeGreaterThanOrEqual(phone ? 44 : 36)
+  expect(parseFloat(getComputedStyle(input).fontSize), 'dialog field font size').toBeGreaterThanOrEqual(phone ? 16 : 14)
+  expect(rect(input).left).toBeGreaterThanOrEqual(0)
+  expect(rect(input).right).toBeLessThanOrEqual(window.innerWidth + 0.5)
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
+}
+
 describe('renaming a file on a phone', () => {
   for (const width of [320, 360, 640, 1280]) {
-    test(`${width} px: the rename dialog opens from the row, its field stays inside the viewport and the page does not scroll sideways`, async () => {
+    test(`${width} px: the rename dialog opens from the row, its field is a touch target inside the viewport and the page does not scroll sideways`, async () => {
       const { host } = await mount(width)
       const open = host.querySelector('.fb-row .fb-actions button[aria-label^="Umbenennen"]') as HTMLElement
       expect(open, 'rename button').toBeTruthy()
       open.click()
       await nextFrame()
-      const input = document.querySelector('[role="dialog"] input') as HTMLInputElement
-      expect(input, 'rename field').toBeTruthy()
-      expect(rect(input).height, 'rename field height').toBeGreaterThanOrEqual(36)
-      expect(rect(input).left).toBeGreaterThanOrEqual(0)
-      expect(rect(input).right).toBeLessThanOrEqual(window.innerWidth + 0.5)
-      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
+      expectDialogField(document.querySelector('[role="dialog"] input') as HTMLInputElement, width)
+      asserted++
+    })
+  }
+})
+
+describe('creating a folder on a phone', () => {
+  for (const width of [320, 360, 640, 1280]) {
+    test(`${width} px: the new-folder dialog's field is a touch target inside the viewport and the page does not scroll sideways`, async () => {
+      const { host } = await mount(width)
+      const open = [...host.querySelectorAll('.fb-toolbar .btn')].find((b) => /Ordner/.test(b.textContent ?? '')) as HTMLElement
+      expect(open, 'new folder button').toBeTruthy()
+      open.click()
+      await nextFrame()
+      expectDialogField(document.querySelector('[role="dialog"] input') as HTMLInputElement, width)
       asserted++
     })
   }

@@ -11,12 +11,42 @@ export interface UpstreamFailure {
   message: string
 }
 
+function isHttpStatus(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599
+}
+
 /** The HTTP status Nextcloud answered a failed call with, or null when the failure is not an answer of Nextcloud's
- *  (a network error, a leaf that is down). Read off the error text the clients write ("Nextcloud <METHOD> <path> → <status>: …"). */
+ *  (a network error, a leaf that is down). Read off the error itself, never off its text where the error says it:
+ *    the in-process client throws NextcloudResponseError, which carries the status it got;
+ *    the files service client throws FilesServiceError, whose `status` is the LEAF's (a refused Nextcloud call is a
+ *    502 there) and whose `upstreamStatus` is the one the leaf relayed in its 502 body.
+ *  The classes are told by name, not by instanceof: the module that holds them is mocked wholesale in tests, and
+ *  this file must not depend on it. The error text ("Nextcloud <METHOD> <path> -> <status>: ...") is the last
+ *  fallback only, for an error that carries neither. */
 export function upstreamStatus(err: unknown): number | null {
+  if (err instanceof Error) {
+    const fields = err as Error & { status?: unknown; upstreamStatus?: unknown }
+    if (err.name === 'NextcloudResponseError' && isHttpStatus(fields.status)) return fields.status
+    if (err.name === 'FilesServiceError' && isHttpStatus(fields.upstreamStatus)) return fields.upstreamStatus
+  }
   const detail = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
   const found = /→ (\d{3}):/.exec(detail)?.[1]
   return found === undefined ? null : Number(found)
+}
+
+/** What of a caught error may go into a log line next to a unit id: its kind (`error`: the name, or the type of what
+ *  was thrown), the HTTP status when it is an answer of Nextcloud's, and, for an error of ours (a bug, a database
+ *  that is down), its message. Never the text of an answer of Nextcloud's (it names the DAV path, and with it the
+ *  person's Nextcloud id) and never a path or any content. */
+export function errorLogDescriptor(err: unknown): { error: string; status?: number; message?: string } {
+  const name = err instanceof Error ? err.name : typeof err
+  const status = upstreamStatus(err)
+  const fromNextcloud = status !== null || name === 'NextcloudResponseError' || name === 'FilesServiceError'
+  return {
+    error: name,
+    ...(status === null ? {} : { status }),
+    ...(!fromNextcloud && err instanceof Error ? { message: err.message } : {}),
+  }
 }
 
 /** What a member is told when a rename or move would overwrite something: nothing is overwritten. */

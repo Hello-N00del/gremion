@@ -19,6 +19,7 @@ import {
   type ReconcileReport,
   type FleetTenant,
 } from './reconcile'
+import { TENANT_EMAIL_THEME } from './realm-doc'
 import type { TenantStatus } from '../registry'
 
 const KC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..', 'docker', 'keycloak')
@@ -99,6 +100,8 @@ function greenRoutes(): Record<string, unknown> {
       otpPolicyDigits: 6,
       otpPolicyPeriod: 30,
       ...GREEN_HARDENING,
+      // The du e-mail theme (the template's emailTheme): a realm made before it was added has none
+      emailTheme: 'gremion',
       // TASK-043 r4: the customer's own host (realm-doc.ts (2d))
       attributes: { 'acr.loa.map': '{"loa1":1,"loa2":2}', frontendUrl: `https://${HOST}/auth` },
       // TASK-043 R-E5b: stamped by the host with the realm's OWN principal
@@ -1625,5 +1628,65 @@ describe('withKernelAuditCheck: the audit-append-only check', () => {
     const red: ReconcileReport = { ...green, ok: false, checks: [{ name: 'ssl-required', ok: false, detail: 'x' }] }
     const r = await withKernelAuditCheck(red, fakePort([[]]), true)
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('reconcileRealm — the du e-mail theme (email-theme)', () => {
+  it("is named in the contract, and the constant is the template's own theme", () => {
+    expect(RECONCILE_CHECK_NAMES).toContain('email-theme')
+    expect(TENANT_EMAIL_THEME).toBe('gremion')
+    expect(TENANT_EMAIL_THEME).toBe(base.emailTheme)
+    expect(TENANT_EMAIL_THEME).toBe(base.loginTheme)
+  })
+
+  it.each([
+    ['absent (a realm made before the theme existed)', undefined],
+    ['the stock Keycloak theme', 'keycloak'],
+    ['the stock base theme', 'base'],
+    ['empty', ''],
+    ['another theme name', 'gremion-old'],
+  ])('an e-mail theme that is %s -> only email-theme fails, and verify issues no write', async (_w, value) => {
+    const routes = greenRoutes()
+    ;(routes[`GET /admin/realms/${REALM}`] as any).emailTheme = value
+    const { transport, calls } = scriptedTransport(routes)
+    const report = await reconcileRealm(transport, { ...opts, verifyOnly: true })
+    expect(report.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['email-theme'])
+    expect(report.checks.find((c) => c.name === 'email-theme')!.detail).toMatch(/gremion/)
+    expect(calls.every((c) => c.method === 'GET')).toBe(true)
+  })
+
+  it('apply -> ONE partial realm PUT with exactly realm + emailTheme (no other realm field, no step-up replay)', async () => {
+    const routes = greenRoutes()
+    ;(routes[`GET /admin/realms/${REALM}`] as any).emailTheme = 'keycloak'
+    const { transport, calls } = scriptedTransport(routes)
+    const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([
+      { method: 'PUT', path: `/admin/realms/${REALM}`, body: { realm: REALM, emailTheme: 'gremion' } },
+    ])
+    expect(report.applied).toEqual(['email-theme'])
+  })
+
+  it('apply on a realm that already has the theme -> no write at all, nothing applied', async () => {
+    const { transport, calls } = scriptedTransport(greenRoutes())
+    const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([])
+    expect(report.applied).toEqual([])
+  })
+
+  it('apply logs ONE line naming the realm when it changes it, none when it does not or on verify', async () => {
+    const drifted = greenRoutes()
+    ;(drifted[`GET /admin/realms/${REALM}`] as any).emailTheme = undefined
+    const lines: string[] = []
+    await reconcileRealm(scriptedTransport(drifted).transport, { ...opts, verifyOnly: false, log: (l) => lines.push(l) })
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(REALM)
+    expect(lines[0]).toContain('emailTheme')
+
+    const quiet: string[] = []
+    await reconcileRealm(scriptedTransport(greenRoutes()).transport, { ...opts, verifyOnly: false, log: (l) => quiet.push(l) })
+    expect(quiet).toEqual([])
+    const verifyLines: string[] = []
+    await reconcileRealm(scriptedTransport(drifted).transport, { ...opts, verifyOnly: true, log: (l) => verifyLines.push(l) })
+    expect(verifyLines).toEqual([])
   })
 })

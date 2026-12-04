@@ -60,4 +60,20 @@ describe('the board header', () => {
     expect(one).toContain('1 Karte · 0 dir zugewiesen')
     expect(one).not.toContain('1 Karten')
   })
+
+  // B2: the header shows open work. A card in a done stack ("Erledigt") is neither open nor open for the member.
+  it('does not count cards in a done stack, neither as cards nor as assigned to the member', () => {
+    const line = header([
+      card('1', 's1', { is_mine: true }),
+      card('2', 's1'),
+      card('3', 's2', { is_mine: true }),
+      card('4', 's2'),
+    ])
+    expect(line).toContain('2 Karten · 1 dir zugewiesen')
+  })
+
+  it('reads zero when every card is done', () => {
+    const line = header([card('1', 's2', { is_mine: true })])
+    expect(line).toContain('0 Karten · 0 dir zugewiesen')
+  })
 })

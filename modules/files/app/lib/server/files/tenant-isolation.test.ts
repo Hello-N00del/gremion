@@ -42,12 +42,14 @@ const NC_ENV: Record<string, string> = {
 vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: (name: string) => NC_ENV[name] }))
 // the Files page loader reads the customer's units and its provisioning ledger: one customer's, from a table here
 const db = vi.hoisted(() => ({
-  units: [] as Array<{ id: string; name: string; wants_nextcloud_folder: boolean }>,
+  units: [] as Array<{ id: string; name: string; wants_nextcloud_folder: boolean; visibility: 'all_members' | 'committee_only' }>,
   ledger: new Map<string, string>(),
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnits: async () => db.units,
   getOrgUnit: async (id: string) => db.units.find((u) => u.id === id) ?? null,
+  isMemberOf: async () => false,
+  getOrgUnitIdsForUser: async () => [],
 }))
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
@@ -290,6 +292,7 @@ const R = {
   edit: 'GET /api/files/edit-token/[...path]',
   editPage: 'LOAD /files/edit/[...path]',
   filesPathPage: 'LOAD /files/[...path]',
+  filesPage: 'LOAD /files',
 } as const
 
 // ---- request builders ---------------------------------------------------------
@@ -884,22 +887,23 @@ describe("LOAD /files: a unit's folder is addressed by the unit id, never by a n
   }))
 
   beforeEach(() => {
-    db.units = [{ id: UNIT_A, name: 'Vorstand', wants_nextcloud_folder: true }]
+    db.units = [{ id: UNIT_A, name: 'Vorstand', wants_nextcloud_folder: true, visibility: 'all_members' }]
     db.ledger.clear()
   })
 
-  it('the sidebar names the unit and opens its id; Nextcloud is asked for nothing, so no name of another customer can be reached', async () => {
+  it('the sidebar names the unit and opens its id; Nextcloud is asked for nothing, so no name of another customer can be reached', attack(R.filesPage, async () => {
+    controlled.add(R.filesPage)
     const fake = new FakeGroupFolders('array')
     fake.seed('Vorstand', [`ou-${UNIT_B}`]) // another customer's folder, from before the namespace, same name
     subsystemOn(fake)
     const out = await load('tenant-a')
     expect(out.workspaces).toEqual([expect.objectContaining({ id: UNIT_A, label: 'Vorstand', rootPath: UNIT_A })])
     expect(fake.requests).toEqual([])
-  })
+}))
 
   it('a rename changes the label and nothing else: the address stays the unit id', async () => {
     const before = await load('tenant-a')
-    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true, visibility: 'all_members' }]
     const after = await load('tenant-a')
     expect(after.workspaces[0]).toMatchObject({ label: 'Präsidium', rootPath: before.workspaces[0]!.rootPath })
   })
@@ -916,7 +920,7 @@ describe("LOAD /files/[...path]: an old address leads to the unit's id, and only
   }))
 
   beforeEach(() => {
-    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true, visibility: 'all_members' }]
     db.ledger.clear()
   })
 
@@ -979,7 +983,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
   function seedUnitFolder(fake: FakeGroupFolders, name: string): number {
     const mountPoint = mount(KEY_A, name, UNIT_A)
     const id = fake.seed(mountPoint, [`ou-${KEY_A}-${UNIT_A}`])
-    db.units = [{ id: UNIT_A, name, wants_nextcloud_folder: true }]
+    db.units = [{ id: UNIT_A, name, wants_nextcloud_folder: true, visibility: 'all_members' }]
     db.ledger.set(UNIT_A, `${id}:ou-${KEY_A}-${UNIT_A}`)
     nc.seed(A_ID, `${mountPoint}/Plan.txt`, 'canary-plan')
     return id
@@ -1021,7 +1025,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     for (const k of nc.files.keys()) if (k.startsWith(`${A_ROOT}/${mount(KEY_A, 'Vorstand', UNIT_A)}/`)) nc.files.delete(k)
     nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/`, '')
     nc.files.set(`${A_ROOT}/${mount(KEY_A, 'Präsidium', UNIT_A)}/Plan.txt`, 'canary-plan')
-    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true }]
+    db.units = [{ id: UNIT_A, name: 'Präsidium', wants_nextcloud_folder: true, visibility: 'all_members' }]
 
     const list = async (path: string) => ((await asA(() => call(listOrDownload, event(A, 'tok-A', { path })))) as Response).json() as Promise<{ files: Array<{ name: string; path: string }> }>
     const root = await list('')
