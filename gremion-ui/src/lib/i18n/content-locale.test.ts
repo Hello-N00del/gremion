@@ -367,6 +367,7 @@ describe('hard-coded German in the page trees only shrinks (ratchet)', () => {
 
   // GREMION_WRITE_I18N_BASELINE=1 rewrites the baseline from the scan (run it after lowering the text, review the diff).
   it('writes the baseline on request', async () => {
+    expect(typeof baseline, 'the baseline is a plain object').toBe('object')
     if (process.env.GREMION_WRITE_I18N_BASELINE !== '1') return
     const out: Record<string, number> = {}
     for (const { file, id } of pages.filter((p) => !isGermanOnlyRoute(p.id))) {
