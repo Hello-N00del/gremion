@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Alert } from '$lib/components/ui/alert'
@@ -47,7 +48,7 @@
 
 <div class="mx-auto max-w-4xl space-y-6 p-6">
   <div class="flex items-center gap-3">
-    <a href="/elections" class="text-sm text-ink-muted hover:underline">← Wahlen</a>
+    <a href="/elections" class="text-sm text-ink-muted hover:underline">{$t('elections.elections')}</a>
   </div>
 
   <!-- Header card -->
@@ -56,12 +57,12 @@
       <div class="flex items-start justify-between gap-2">
         <div>
           <h1 class="text-xl font-semibold">{e.name}</h1>
-          <p class="text-sm text-ink-muted">Kurzname: <code>{e.shortName}</code></p>
+          <p class="text-sm text-ink-muted">{$t('elections.shortName')} <code>{e.shortName}</code></p>
         </div>
         <div class="flex gap-1 shrink-0">
           <Pill tone={lifecycleTone(e.lifecycle)} icon={lifecycleIcon(e.lifecycle)}>{lifecycleLabel(e.lifecycle)}</Pill>
           {#if e.calendarLinked}
-            <Pill>Kalender</Pill>
+            <Pill>{$t('nav.calendar')}</Pill>
           {/if}
         </div>
       </div>
@@ -71,14 +72,14 @@
     </div>
     <div class="p-6 space-y-2 text-sm">
       <div class="grid grid-cols-2 gap-2">
-        <div><span class="text-ink-muted">Start:</span> {formatDateTime(e.votingStartsAt)}</div>
-        <div><span class="text-ink-muted">Ende:</span> {formatDateTime(e.votingEndsAt)}</div>
-        <div><span class="text-ink-muted">Eingefroren:</span> {formatDateTime(e.frozenAt)}</div>
-        <div><span class="text-ink-muted">Abgegebene Stimmen:</span> {e.numCastVotes}</div>
+        <div><span class="text-ink-muted">{$t('elections.start')}</span> {formatDateTime(e.votingStartsAt)}</div>
+        <div><span class="text-ink-muted">{$t('elections.end')}</span> {formatDateTime(e.votingEndsAt)}</div>
+        <div><span class="text-ink-muted">{$t('elections.frozen')}</span> {formatDateTime(e.frozenAt)}</div>
+        <div><span class="text-ink-muted">{$t('elections.votesCast2')}</span> {e.numCastVotes}</div>
       </div>
       {#if e.lifecycle === 'draft' && data.isAdmin}
         <div class="pt-3">
-          <Button href="/elections/{e.uuid}/manage" variant="outline">Verwalten →</Button>
+          <Button href="/elections/{e.uuid}/manage" variant="outline">{$t('elections.manage')}</Button>
         </div>
       {/if}
     </div>
@@ -87,7 +88,7 @@
   <!-- Native ballot (open elections) -->
   {#if e.lifecycle === 'open'}
     <section aria-labelledby="ballot-heading" class="rounded-lg border bg-surface p-6">
-      <h2 id="ballot-heading" class="text-lg font-semibold mb-6">Abstimmung</h2>
+      <h2 id="ballot-heading" class="text-lg font-semibold mb-6">{$t('elections.vote')}</h2>
       {#if data.questions?.length && data.publicKey}
         <BallotStepper
           electionUuid={e.uuid}
@@ -96,8 +97,8 @@
           {heliosBase}
         />
       {:else}
-        <p class="text-sm text-ink-muted mb-4">Direkter Zugriff auf Helios erforderlich.</p>
-        <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{e.uuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">In Helios abstimmen ↗</a>
+        <p class="text-sm text-ink-muted mb-4">{$t('elections.directAccessHeliosRequired')}</p>
+        <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{e.uuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">{$t('elections.voteHelios')}</a>
       {/if}
     </section>
   {/if}
@@ -106,28 +107,27 @@
   {#if data.isAdmin}
     <section aria-labelledby="voters-heading" class="rounded-lg border bg-surface">
       <div class="px-6 pt-6 pb-0 flex items-center justify-between">
-        <h2 id="voters-heading" class="text-lg font-semibold">Wählerverzeichnis</h2>
+        <h2 id="voters-heading" class="text-lg font-semibold">{$t('elections.voterList')}</h2>
         {#if totalVoters > 0}
           <span class="text-sm text-ink-muted">
-            Wahlbeteiligung: {castVoters}/{totalVoters} ({turnout}%)
+            {$t('elections.turnout', { castVoters, totalVoters, turnout })}
           </span>
         {/if}
       </div>
       <div class="p-6">
         {#if data.voters.length === 0}
           <Alert>
-            Kein Wählerverzeichnis verfügbar. (Entweder nicht hochgeladen oder Helios nicht
-            erreichbar.)
+            {$t('elections.noVoterListAvailable')}
           </Alert>
         {:else}
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="border-b text-left">
                 <tr>
-                  <th class="py-2 pr-4 font-medium">Name</th>
-                  <th class="py-2 pr-4 font-medium">Login-ID</th>
-                  <th class="py-2 pr-4 font-medium">Status</th>
-                  <th class="py-2 font-medium">Abgegeben am</th>
+                  <th class="py-2 pr-4 font-medium">{$t('members.col.name')}</th>
+                  <th class="py-2 pr-4 font-medium">{$t('elections.loginId')}</th>
+                  <th class="py-2 pr-4 font-medium">{$t('minutes.status2')}</th>
+                  <th class="py-2 font-medium">{$t('elections.cast')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -137,9 +137,9 @@
                     <td class="py-2 pr-4 font-mono text-xs">{v.voter_login_id ?? '–'}</td>
                     <td class="py-2 pr-4">
                       {#if v.cast_at}
-                        <Pill tone="success">Abgestimmt</Pill>
+                        <Pill tone="success">{$t('votes.voted')}</Pill>
                       {:else}
-                        <Pill tone="warn">Offen</Pill>
+                        <Pill tone="warn">{$t('votes.open')}</Pill>
                       {/if}
                     </td>
                     <td class="py-2">{formatDateTime(v.cast_at)}</td>
@@ -157,19 +157,19 @@
   {#if e.lifecycle === 'closed'}
     <section aria-labelledby="result-heading" class="rounded-lg border bg-surface">
       <div class="px-6 pt-6 pb-0">
-        <h2 id="result-heading" class="text-lg font-semibold">Ergebnis</h2>
+        <h2 id="result-heading" class="text-lg font-semibold">{$t('members.result')}</h2>
       </div>
       <div class="p-6 space-y-6">
         {#if data.result === null}
           <Alert>
-            Ergebnis noch nicht berechnet. Die Auszählung muss im Helios-Admin ausgelöst werden.
+            {$t('elections.resultNotCalculatedYet')}
           </Alert>
         {:else}
           {#each data.result.questions as q, qIdx (qIdx)}
             {@const maxCount = Math.max(1, ...q.tally)}
             <div>
               <h3 class="font-semibold mb-1">{q.question}</h3>
-              <p class="text-xs text-ink-muted mb-3">{q.num_tallied} Stimmen gezählt</p>
+              <p class="text-xs text-ink-muted mb-3">{$t('elections.votesCounted', { num_tallied: q.num_tallied })}</p>
               <ul class="space-y-2" role="list">
                 {#each q.answers as answer, i (i)}
                   {@const count = q.tally[i] ?? 0}

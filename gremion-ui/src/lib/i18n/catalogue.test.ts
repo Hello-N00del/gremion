@@ -139,7 +139,14 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'Link',
     'Status',
     'Status: {status}',
-    '{liveVotesCount} live'
+    '{liveVotesCount} live',
+    'Quorum',
+    'Details',
+    'Start:',
+    'Option',
+    'Option {v}',
+    'Helios · E2E',
+    'Trustees'
   ])
   // A language's own name is written in that language (the switch reads "Deutsch" in both locales).
   const OWN_LANGUAGE_NAME: ReadonlySet<string> = new Set(['settings.appearance.lang.de'])

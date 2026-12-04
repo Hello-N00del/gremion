@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Alert } from '$lib/components/ui/alert'
@@ -49,17 +50,17 @@
         else await invalidateAll()
         return
       }
-      const what = action === 'close' ? 'beendet' : 'gelöscht'
+      const what = action === 'close' ? $t('votes.ended2') : $t('votes.deleted')
       manageMsg =
         action === 'delete' && res.status === 409
-          ? 'Die Umfrage gehört zu einem Protokoll und kann nicht gelöscht werden.'
+          ? $t('votes.pollBelongsMinutesCannot')
           : res.status === 403
-            ? `Dafür fehlt die Berechtigung. Die Umfrage wurde nicht ${what}.`
+            ? $t('votes.doNotHavePermission', { what })
             : res.status === 404
-              ? `Die Umfrage gibt es nicht mehr. Bitte lade die Seite neu.`
-              : `Die Umfrage wurde nicht ${what}. Bitte erneut versuchen.`
+              ? $t('votes.pollNoLongerExists')
+              : $t('votes.pollWasNotPlease', { what })
     } catch {
-      manageMsg = `Verbindungsfehler. Die Umfrage wurde nicht ${action === 'close' ? 'beendet' : 'gelöscht'}.`
+      manageMsg = $t('votes.connectionErrorPollWas', { what: action === 'close' ? $t('votes.ended2') : $t('votes.deleted') })
     } finally {
       managing = false
     }
@@ -68,7 +69,7 @@
   async function submitVote() {
     if (isLocked) return
     if (selectedOptionId === null) {
-      choiceMsg = 'Bitte wähle eine Option aus.'
+      choiceMsg = $t('votes.pleaseChooseOption')
       return
     }
     submitting = true
@@ -82,14 +83,14 @@
       })
       if (!res.ok) {
         const body = await res.json()
-        errorMsg = body.error ?? 'Fehler beim Abstimmen.'
+        errorMsg = body.error ?? $t('votes.errorWhileVoting')
       } else {
         voted = true
         // Reload to get updated tallies
         window.location.reload()
       }
     } catch {
-      errorMsg = 'Verbindungsfehler. Bitte erneut versuchen.'
+      errorMsg = $t('members.connectionErrorPleaseTry')
     } finally {
       submitting = false
     }
@@ -100,7 +101,7 @@
 
 <div class="mx-auto max-w-2xl space-y-6 p-6">
   <div class="flex items-center gap-3">
-    <a href="/votes" class="text-sm text-ink-muted hover:underline">← Abstimmungen</a>
+    <a href="/votes" class="text-sm text-ink-muted hover:underline">{$t('votes.votes')}</a>
   </div>
 
   <div class="rounded-lg border border-border bg-surface">
@@ -112,14 +113,14 @@
         <span class="text-lg font-semibold">{poll.configuration.title}</span>
         <div class="flex gap-1 shrink-0">
           {#if closed}
-            <Pill tone="neutral" icon="clock">Beendet</Pill>
+            <Pill tone="neutral" icon="clock">{$t('votes.ended')}</Pill>
           {:else if voted}
-            <Pill tone="success">Abgestimmt</Pill>
+            <Pill tone="success">{$t('votes.voted')}</Pill>
           {:else}
-            <Pill tone="warn">Offen</Pill>
+            <Pill tone="warn">{$t('votes.open')}</Pill>
           {/if}
           {#if poll.configuration.anonymous}
-            <Pill>Anonym</Pill>
+            <Pill>{$t('polls.anonymous')}</Pill>
           {/if}
         </div>
       </div>
@@ -137,7 +138,7 @@
         disabled={isLocked}
         aria-describedby={choiceMsg ? 'poll-choice-msg' : undefined}
       >
-        <legend class="sr-only">Abstimmungsoptionen</legend>
+        <legend class="sr-only">{$t('votes.votingOptions')}</legend>
         <ul class="space-y-2" role="list">
           {#each poll.options ?? [] as option (option.id)}
             <li>
@@ -174,12 +175,12 @@
           disabled={submitting}
           class="w-full"
         >
-          {submitting ? 'Wird abgestimmt…' : 'Abstimmen'}
+          {submitting ? $t('votes.voting') : 'Abstimmen'}
         </Button>
       {:else if closed}
-        <p class="text-sm text-center text-ink-muted">Diese Umfrage ist beendet.</p>
+        <p class="text-sm text-center text-ink-muted">{$t('votes.pollHasEnded')}</p>
       {:else if voted}
-        <p class="text-sm text-center text-ink-muted">Du hast bereits abgestimmt.</p>
+        <p class="text-sm text-center text-ink-muted">{$t('votes.haveAlreadyVoted')}</p>
       {/if}
 
       {#if canManage}
@@ -188,23 +189,23 @@
             <Alert variant="destructive">{manageMsg}</Alert>
           {/if}
           {#if confirming === 'close'}
-            <p class="text-sm text-ink-muted">Die Umfrage wird beendet. Danach werden keine Stimmen mehr abgegeben, die Ergebnisse bleiben sichtbar.</p>
+            <p class="text-sm text-ink-muted">{$t('votes.pollWillBeEnded')}</p>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
-              <Button size="sm" disabled={managing} onclick={() => manage('close')}>Jetzt beenden</Button>
-              <Button size="sm" variant="outline" onclick={() => (confirming = null)}>Abbrechen</Button>
+              <Button size="sm" disabled={managing} onclick={() => manage('close')}>{$t('votes.endNow')}</Button>
+              <Button size="sm" variant="outline" onclick={() => (confirming = null)}>{$t('members.new.cancel')}</Button>
             </div>
           {:else if confirming === 'delete'}
-            <p class="text-sm text-ink-muted">Die Umfrage wird mit allen Stimmen endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+            <p class="text-sm text-ink-muted">{$t('votes.pollDeletedPermanentlyTogether')}</p>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
-              <Button size="sm" variant="destructive" disabled={managing} onclick={() => manage('delete')}>Endgültig löschen</Button>
-              <Button size="sm" variant="outline" onclick={() => (confirming = null)}>Abbrechen</Button>
+              <Button size="sm" variant="destructive" disabled={managing} onclick={() => manage('delete')}>{$t('protocols.deletePermanently')}</Button>
+              <Button size="sm" variant="outline" onclick={() => (confirming = null)}>{$t('members.new.cancel')}</Button>
             </div>
           {:else}
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap">
               {#if !closed}
-                <Button size="sm" variant="outline" onclick={() => (confirming = 'close')}>Umfrage beenden</Button>
+                <Button size="sm" variant="outline" onclick={() => (confirming = 'close')}>{$t('votes.endPoll')}</Button>
               {/if}
-              <Button size="sm" variant="outline" onclick={() => (confirming = 'delete')}>Umfrage löschen</Button>
+              <Button size="sm" variant="outline" onclick={() => (confirming = 'delete')}>{$t('votes.deletePoll')}</Button>
             </div>
           {/if}
         </div>

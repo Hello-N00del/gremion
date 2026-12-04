@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   interface Answer {
     index: number
     text: string
@@ -32,7 +33,7 @@
 
 <div class="space-y-6">
   <div>
-    <p class="text-xs text-ink-muted mb-1">Frage {questionIndex + 1} von {questionTotal}</p>
+    <p class="text-xs text-ink-muted mb-1">{$t('ballot.question', { v: questionIndex + 1, questionTotal })}</p>
     <div class="h-1 rounded-full bg-surface-2 overflow-hidden">
       <div class="h-full bg-accent transition-[width] duration-300" style="width: {((questionIndex + 1) / questionTotal) * 100}%"></div>
     </div>

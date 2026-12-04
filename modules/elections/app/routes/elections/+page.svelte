@@ -45,21 +45,20 @@
   }
 </script>
 
-<PageTitle title="Wahlen" />
+<PageTitle title={$t('nav.elections')} />
 
 <div class="elections-page">
   <div class="page-head">
     <div>
-      <div class="eyebrow"><Icon name="shield" size={12} /> Wahlen · Helios</div>
-      <h1 class="page-title">Personenwahlen</h1>
+      <div class="eyebrow"><Icon name="shield" size={12} /> {$t('elections.electionsHelios')}</div>
+      <h1 class="page-title">{$t('elections.electionsPersons')}</h1>
       <p class="page-sub">
-        Verifizierbare, kryptografisch nachprüfbare Wahlen. Stimmen werden in einer externen
-        Helios-Instanz abgegeben — Trustees verteilen die Schlüssel. Für offene Umfragen siehe
-        <a href="/votes" class="inline-link">Abstimmungen</a>.
+        {$t('elections.verifiableCryptographicallyAuditableElections')}
+        <a href="/votes" class="inline-link">{$t('nav.item.votes')}</a>.
       </p>
     </div>
     {#if data.isAdmin}
-      <a href="/elections/new" class="btn btn-sm btn-primary"><Icon name="plus" size={14} /> Neue Wahl anlegen</a>
+      <a href="/elections/new" class="btn btn-sm btn-primary"><Icon name="plus" size={14} /> {$t('elections.createNewElection')}</a>
     {/if}
   </div>
 
@@ -67,12 +66,12 @@
     <div class="segmented">
       <button type="button" class="seg-btn" class:on={activeTab === 'aktiv'} onclick={() => (activeTab = 'aktiv')}>
         <span class="seg-dot live" aria-hidden="true"></span>
-        <span>Aktiv</span>
+        <span>{$t('members.status.active')}</span>
         <span class="mono seg-n">{liveCount}</span>
       </button>
       <button type="button" class="seg-btn" class:on={activeTab === 'closed'} onclick={() => (activeTab = 'closed')}>
         <span class="seg-dot" aria-hidden="true"></span>
-        <span>Geschlossen</span>
+        <span>{$t('elections.closed')}</span>
         <span class="mono seg-n">{closedCount}</span>
       </button>
     </div>
@@ -82,9 +81,9 @@
     <div class="empty-card">
       <Icon name="shield" size={26} />
       {#if data.isAdmin}
-        <span>Noch keine Wahlen angelegt. Verwende „Neue Wahl anlegen“, um zu starten.</span>
+        <span>{$t('elections.noElectionsCreatedYet')}</span>
       {:else}
-        <span>Aktuell sind keine Wahlen für deine Gremien offen.</span>
+        <span>{$t('elections.thereCurrentlyNoOpen')}</span>
       {/if}
     </div>
   {:else}
@@ -101,7 +100,7 @@
                 class:pill-warn={election.lifecycle === 'draft'}
               >{lifecycleLabel(election.lifecycle)}</span>
               {#if election.calendarLinked}
-                <span class="pill"><Icon name="calendar" size={11} /> Kalender</span>
+                <span class="pill"><Icon name="calendar" size={11} /> {$t('nav.calendar')}</span>
               {/if}
             </div>
           </div>
@@ -110,14 +109,13 @@
             <p class="election-desc">{election.description}</p>
           {/if}
           <div class="election-meta mono">
-            {formatDate(election.votingStartsAt)} – {formatDate(election.votingEndsAt)} ·
-            {election.numCastVotes} abgegebene Stimmen
+            {$t('elections.votesCast', { v: formatDate(election.votingStartsAt), v2: formatDate(election.votingEndsAt), numCastVotes: election.numCastVotes })}
           </div>
           <div class="election-actions">
             {#if election.lifecycle === 'open' && heliosBase}
-              <a href="/elections/{election.uuid}" class="btn btn-sm btn-primary"><Icon name="shield" size={13} /> Zur Wahl</a>
+              <a href="/elections/{election.uuid}" class="btn btn-sm btn-primary"><Icon name="shield" size={13} /> {$t('elections.goElection')}</a>
             {/if}
-            <a href="/elections/{election.uuid}" class="btn btn-sm">Details <Icon name="arrow-right" size={13} /></a>
+            <a href="/elections/{election.uuid}" class="btn btn-sm">{$t('elections.details')} <Icon name="arrow-right" size={13} /></a>
           </div>
         </li>
       {/each}

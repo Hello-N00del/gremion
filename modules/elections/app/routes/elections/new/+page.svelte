@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { goto } from '$app/navigation'
@@ -103,7 +104,7 @@
     try {
       const res = await fetch(`/api/governance/committees/${selectedCommittee.id}/members`)
       if (!res.ok) {
-        errorMsg = 'Mitglieder konnten nicht geladen werden.'
+        errorMsg = $t('elections.membersCouldNotBe')
         members = []
       } else {
         const body = await res.json()
@@ -116,7 +117,7 @@
         }))
       }
     } catch {
-      errorMsg = 'Verbindungsfehler beim Laden der Mitglieder.'
+      errorMsg = $t('elections.connectionErrorWhileLoading')
       members = []
     } finally {
       loadingMembers = false
@@ -169,7 +170,7 @@
         `/api/users?search=${encodeURIComponent(voterSearch.trim())}&slim=true&max=10`,
       )
       if (!res.ok) {
-        errorMsg = 'Personensuche fehlgeschlagen. Bitte erneut versuchen.'
+        errorMsg = $t('elections.personSearchFailedPlease')
         return
       }
       const body = await res.json()
@@ -185,7 +186,7 @@
           name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || u.email || u.id,
         }))
     } catch {
-      errorMsg = 'Verbindungsfehler bei der Personensuche.'
+      errorMsg = $t('elections.connectionErrorDuringPerson')
     } finally {
       loadingSearch = false
     }
@@ -239,16 +240,16 @@
       }
       await goto(`/elections/${body.data.uuid}`)
     } catch {
-      errorMsg = 'Verbindungsfehler. Bitte erneut versuchen.'
+      errorMsg = $t('members.connectionErrorPleaseTry')
       submitting = false
     }
   }
 
   // Stepper labels (the five-step flow is unchanged; #166 is presentation only).
-  const STEPS = ['Grunddaten', 'Fragen', 'Wähler', 'Termin', 'Bestätigen']
+  const STEPS = ['Grunddaten', 'Fragen', $t('elections.voter'), 'Termin', $t('elections.confirm')]
 </script>
 
-<PageTitle title="Neue Wahl" />
+<PageTitle title={$t('elections.newElection')} />
 
 <!-- #166 — restyled from generic shadcn into the shared design-token idiom: a
      real stepper, token field cards, and a persistent Helios trust rail. The
@@ -258,14 +259,14 @@
   <div class="wiz-top">
     <a class="wiz-back" href="/elections">
       <span style="display:inline-flex;transform:rotate(180deg)"><Icon name="arrow-right" size={14} /></span>
-      Zurück zu Wahlen
+      {$t('elections.backElections')}
     </a>
-    <span class="wiz-kindpill"><Icon name="shield" size={11} /> Helios-Wahl</span>
+    <span class="wiz-kindpill"><Icon name="shield" size={11} /> {$t('votes.heliosElection')}</span>
   </div>
 
-  <div class="wiz-title">Neue Wahl anlegen</div>
+  <div class="wiz-title">{$t('elections.createNewElection')}</div>
   <div class="wiz-sub">
-    End-to-end verschlüsselt, anonym und öffentlich verifizierbar. Anlage durch Vorstand / Wahlausschuss.
+    {$t('elections.endEndEncryptedAnonymous')}
   </div>
 
   <!-- Stepper -->
@@ -292,66 +293,66 @@
     <div class="wiz-card">
       {#if step === 1}
         <!-- STEP 1: Basics -->
-        <h2>Grunddaten</h2>
+        <h2>{$t('elections.basicData')}</h2>
         <div class="wiz-field">
-          <label for="title">Titel der Wahl</label>
-          <input id="title" class="wiz-input" bind:value={title} placeholder="z. B. Vorstandswahl SoSe 2026" />
+          <label for="title">{$t('elections.electionTitle')}</label>
+          <input id="title" class="wiz-input" bind:value={title} placeholder={$t('elections.eGBoardElection')} />
         </div>
         <div class="wiz-field">
-          <label for="shortName">Kurzname (URL-tauglich)</label>
-          <input id="shortName" class="wiz-input mono" bind:value={shortName} placeholder="vorstandswahl-sose-2026" pattern="[a-z0-9-]+" />
-          <span class="hint">Nur Kleinbuchstaben, Ziffern, Bindestriche.</span>
+          <label for="shortName">{$t('elections.shortNameUrlSafe')}</label>
+          <input id="shortName" class="wiz-input mono" bind:value={shortName} placeholder={$t('elections.boardElectionSummer2026')} pattern="[a-z0-9-]+" />
+          <span class="hint">{$t('elections.lowercaseLettersDigitsHyphens')}</span>
         </div>
         <div class="wiz-field">
-          <label for="description">Beschreibung</label>
-          <textarea id="description" class="wiz-textarea" bind:value={description} placeholder="Worüber wird abgestimmt?"></textarea>
+          <label for="description">{$t('members.new.description')}</label>
+          <textarea id="description" class="wiz-textarea" bind:value={description} placeholder={$t('elections.whatBeingVoted')}></textarea>
         </div>
         <div class="wiz-field" style="margin-bottom:0">
-          <label for="committee">Gremium</label>
+          <label for="committee">{$t('committee.kind.generic')}</label>
           <select id="committee" class="wiz-select" bind:value={committeeId}>
-            <option value="">Bitte wählen …</option>
+            <option value="">{$t('elections.pleaseSelect')}</option>
             {#each data.committees as c}
               <option value={c.id}>{c.name}</option>
             {/each}
           </select>
-          <span class="hint">Die Wähler:innen werden aus dem Gremium übernommen (Schritt 3).</span>
+          <span class="hint">{$t('elections.votersTakenFromCommittee')}</span>
         </div>
       {:else if step === 2}
         <!-- STEP 2: Questions -->
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
-          <h2 style="margin:0">Fragen &amp; Antwortoptionen</h2>
-          <button type="button" class="btn btn-sm" onclick={addQuestion}><Icon name="plus" size={13} /> Frage</button>
+          <h2 style="margin:0">{$t('elections.questionsAnswerOptions')}</h2>
+          <button type="button" class="btn btn-sm" onclick={addQuestion}><Icon name="plus" size={13} /> {$t('elections.question')}</button>
         </div>
         {#each questions as q, qIdx (qIdx)}
           <div class="wiz-q">
             <div class="wiz-q-head">
-              <span class="qn">Frage {qIdx + 1}</span>
+              <span class="qn">{$t('elections.question2', { v: qIdx + 1 })}</span>
               {#if questions.length > 1}
-                <button type="button" class="wiz-iconbtn" onclick={() => removeQuestion(qIdx)} aria-label="Frage entfernen"><Icon name="x" size={13} /></button>
+                <button type="button" class="wiz-iconbtn" onclick={() => removeQuestion(qIdx)} aria-label={$t('elections.removeQuestion')}><Icon name="x" size={13} /></button>
               {/if}
             </div>
             <div class="wiz-field">
-              <label for="q-{qIdx}">Fragetext</label>
-              <input id="q-{qIdx}" class="wiz-input" bind:value={q.question} placeholder="z. B. Wer soll den Vorsitz übernehmen?" />
+              <label for="q-{qIdx}">{$t('elections.questionText')}</label>
+              <input id="q-{qIdx}" class="wiz-input" bind:value={q.question} placeholder={$t('elections.eGWhoShould')} />
             </div>
-            <span class="wiz-ans-label">Antwortoptionen</span>
+            <span class="wiz-ans-label">{$t('votes.answerOptions')}</span>
             {#each q.answers as _answer, aIdx (aIdx)}
               <div class="wiz-ans-row">
                 <span class="dot"></span>
-                <input class="wiz-input" bind:value={q.answers[aIdx]} placeholder="Option {aIdx + 1}" />
+                <input class="wiz-input" bind:value={q.answers[aIdx]} placeholder={$t('elections.option', { v: aIdx + 1 })} />
                 {#if q.answers.length > 2}
-                  <button type="button" class="wiz-iconbtn" onclick={() => removeAnswer(qIdx, aIdx)} aria-label="Option entfernen"><Icon name="x" size={12} /></button>
+                  <button type="button" class="wiz-iconbtn" onclick={() => removeAnswer(qIdx, aIdx)} aria-label={$t('elections.removeOption')}><Icon name="x" size={12} /></button>
                 {/if}
               </div>
             {/each}
-            <button type="button" class="btn btn-sm btn-ghost" style="margin-top:4px" onclick={() => addAnswer(qIdx)}><Icon name="plus" size={12} /> Option</button>
+            <button type="button" class="btn btn-sm btn-ghost" style="margin-top:4px" onclick={() => addAnswer(qIdx)}><Icon name="plus" size={12} /> {$t('elections.option2')}</button>
             <div class="wiz-row2" style="margin-top:14px">
               <div class="wiz-field" style="margin-bottom:0">
-                <label for="min-{qIdx}">Min. Kreuze</label>
+                <label for="min-{qIdx}">{$t('elections.minChoices')}</label>
                 <input id="min-{qIdx}" class="wiz-input mono" type="number" min="0" max={q.answers.length} bind:value={q.min} />
               </div>
               <div class="wiz-field" style="margin-bottom:0">
-                <label for="max-{qIdx}">Max. Kreuze</label>
+                <label for="max-{qIdx}">{$t('elections.maxChoices')}</label>
                 <input id="max-{qIdx}" class="wiz-input mono" type="number" min={q.min} max={q.answers.length} bind:value={q.max} />
               </div>
             </div>
@@ -360,22 +361,22 @@
       {:else if step === 3}
         <!-- STEP 3: Voters -->
         <h2>
-          Wähler:innen{#if selectedCommittee}<span style="font-weight:400;color:var(--ink-muted);font-size:14px"> · aus {selectedCommittee.name}</span>{/if}
+          {$t('elections.voters2')}{#if selectedCommittee}<span style="font-weight:400;color:var(--ink-muted);font-size:14px"> {$t('elections.from', { name: selectedCommittee.name })}</span>{/if}
         </h2>
         {#if loadingMembers}
-          <div style="font-size:12.5px;color:var(--ink-muted)">Lade Mitglieder…</div>
+          <div style="font-size:12.5px;color:var(--ink-muted)">{$t('elections.loadingMembers')}</div>
         {:else if members.length === 0}
           <div class="notice-strip" style="margin-bottom:12px">
-            <Icon name="info" size={14} /> Keine Mitglieder gefunden. Bitte das Gremium zuerst unter Mitglieder pflegen.
+            <Icon name="info" size={14} /> {$t('elections.noMembersFoundPlease')}
           </div>
         {:else}
           <div style="font-size:12.5px;color:var(--ink-muted);margin-bottom:12px">
-            <b style="color:var(--ink)">{voterCount}</b> stimmberechtigt · per Häkchen ausschließen.
+            <b style="color:var(--ink)">{voterCount}</b> {$t('elections.eligibleVoteUntickExclude')}
           </div>
           <div class="wiz-voterbox">
             {#each members as m (m.keycloakId)}
               <label class="wiz-voter" style="cursor:pointer">
-                <input type="checkbox" checked={!removedEmails.has(m.email)} onchange={() => toggleRemoved(m.email)} aria-label="Einschließen: {m.name}" />
+                <input type="checkbox" checked={!removedEmails.has(m.email)} onchange={() => toggleRemoved(m.email)} aria-label={$t('elections.include', { name: m.name })} />
                 <div style="flex:1;min-width:0">
                   <div class="nm">{m.name}</div>
                   <div class="em">{m.email}</div>
@@ -390,7 +391,7 @@
           <input
             class="wiz-input"
             style="flex:1"
-            placeholder="Weitere Person suchen (Name oder E-Mail) …"
+            placeholder={$t('elections.searchAnotherPersonName')}
             bind:value={voterSearch}
             onkeydown={(e) => e.key === 'Enter' && searchVoters()}
           />
@@ -407,14 +408,14 @@
                   <div class="nm">{r.name}</div>
                   <div class="em">{r.email}</div>
                 </div>
-                <button type="button" class="wiz-iconbtn" onclick={() => addExtraVoter(r)} aria-label="Hinzufügen"><Icon name="plus" size={14} /></button>
+                <button type="button" class="wiz-iconbtn" onclick={() => addExtraVoter(r)} aria-label={$t('elections.add')}><Icon name="plus" size={14} /></button>
               </div>
             {/each}
           </div>
         {/if}
 
         {#if extraVoters.length > 0}
-          <div style="font-size:11.5px;color:var(--ink-muted);margin-top:12px;margin-bottom:4px">Zusätzlich hinzugefügt:</div>
+          <div style="font-size:11.5px;color:var(--ink-muted);margin-top:12px;margin-bottom:4px">{$t('elections.addedAdditionally')}</div>
           <div class="wiz-voterbox">
             {#each extraVoters as v (v.keycloakId)}
               <div class="wiz-voter" style="justify-content:space-between">
@@ -422,86 +423,86 @@
                   <div class="nm">{v.name}</div>
                   <div class="em">{v.email}</div>
                 </div>
-                <button type="button" class="wiz-iconbtn" onclick={() => removeExtraVoter(v.keycloakId)} aria-label="Entfernen"><Icon name="x" size={13} /></button>
+                <button type="button" class="wiz-iconbtn" onclick={() => removeExtraVoter(v.keycloakId)} aria-label={$t('members.action.remove')}><Icon name="x" size={13} /></button>
               </div>
             {/each}
           </div>
         {/if}
       {:else if step === 4}
         <!-- STEP 4: Schedule -->
-        <h2>Termin &amp; Kalender</h2>
+        <h2>{$t('elections.dateCalendar')}</h2>
         <div class="wiz-row2">
           <div class="wiz-field">
-            <label for="startsAt">Beginn der Stimmabgabe</label>
+            <label for="startsAt">{$t('elections.startVoting')}</label>
             <input id="startsAt" class="wiz-input [color-scheme:light] dark:[color-scheme:dark]" type="datetime-local" bind:value={votingStartsAt} />
           </div>
           <div class="wiz-field">
-            <label for="endsAt">Ende der Stimmabgabe</label>
+            <label for="endsAt">{$t('elections.endVoting')}</label>
             <input id="endsAt" class="wiz-input [color-scheme:light] dark:[color-scheme:dark]" type="datetime-local" bind:value={votingEndsAt} />
           </div>
         </div>
         {#if votingStartsAt && votingEndsAt && new Date(votingStartsAt) >= new Date(votingEndsAt)}
           <div class="notice-strip" style="background:var(--rust-soft);color:var(--rust-ink);margin-bottom:14px">
-            <Icon name="info" size={14} /> Das Ende muss nach dem Beginn liegen.
+            <Icon name="info" size={14} /> {$t('elections.endMustBeAfter')}
           </div>
         {/if}
         <label class="wiz-voter wiz-checkbox-card">
-          <input type="checkbox" aria-label="Kalendereintrag für das Gremium erstellen" bind:checked={createCalendarEvents} />
+          <input type="checkbox" aria-label={$t('elections.createCalendarEntryCommittee')} bind:checked={createCalendarEvents} />
           <div>
-            <div class="nm">Kalendereintrag für das Gremium erstellen</div>
-            <div class="em" style="font-family:var(--font-body)">Beginn und Ende werden im Gremiumskalender eingetragen.</div>
+            <div class="nm">{$t('elections.createCalendarEntryCommittee')}</div>
+            <div class="em" style="font-family:var(--font-body)">{$t('elections.startEndEnteredCommittee')}</div>
           </div>
         </label>
         <label class="wiz-voter wiz-checkbox-card">
-          <input type="checkbox" aria-label="Sofort einfrieren und starten" bind:checked={freeze} />
+          <input type="checkbox" aria-label={$t('elections.freezeStartImmediately')} bind:checked={freeze} />
           <div>
-            <div class="nm">Sofort einfrieren &amp; starten</div>
-            <div class="em" style="font-family:var(--font-body)">Ohne Häkchen bleibt die Wahl ein Entwurf im Helios-Admin.</div>
+            <div class="nm">{$t('elections.freezeStartImmediately2')}</div>
+            <div class="em" style="font-family:var(--font-body)">{$t('elections.withoutTickElectionStays')}</div>
           </div>
         </label>
       {:else if step === 5}
         <!-- STEP 5: Confirm -->
-        <h2>Zusammenfassung</h2>
+        <h2>{$t('elections.summary')}</h2>
         <dl style="margin:0">
-          <div class="wiz-sum-row"><dt>Titel</dt><dd>{title || '—'}</dd></div>
-          <div class="wiz-sum-row"><dt>Kurzname</dt><dd class="mono">{shortName || '—'}</dd></div>
-          <div class="wiz-sum-row"><dt>Gremium</dt><dd>{selectedCommittee?.name ?? '—'}</dd></div>
-          <div class="wiz-sum-row"><dt>Fragen</dt><dd>{questions.length}</dd></div>
-          <div class="wiz-sum-row"><dt>Wähler:innen</dt><dd>{voterCount}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('members.title2')}</dt><dd>{title || '—'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.shortName2')}</dt><dd class="mono">{shortName || '—'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('committee.kind.generic')}</dt><dd>{selectedCommittee?.name ?? '—'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.questions')}</dt><dd>{questions.length}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.voters2')}</dt><dd>{voterCount}</dd></div>
           <div class="wiz-sum-row">
-            <dt>Zeitraum</dt>
+            <dt>{$t('elections.period')}</dt>
             <dd>
               {votingStartsAt ? new Date(votingStartsAt).toLocaleString('de-DE') : '—'}
               – {votingEndsAt ? new Date(votingEndsAt).toLocaleString('de-DE') : '—'}
             </dd>
           </div>
-          <div class="wiz-sum-row"><dt>Kalendereintrag</dt><dd>{createCalendarEvents ? 'Ja' : 'Nein'}</dd></div>
-          <div class="wiz-sum-row"><dt>Sofort starten</dt><dd>{freeze ? 'Ja' : 'Nein'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.calendarEntry')}</dt><dd>{createCalendarEvents ? 'Ja' : 'Nein'}</dd></div>
+          <div class="wiz-sum-row"><dt>{$t('elections.startImmediately')}</dt><dd>{freeze ? 'Ja' : 'Nein'}</dd></div>
         </dl>
         <div class="notice-strip" style="background:var(--accent-soft);color:var(--accent-ink);margin-top:18px;margin-bottom:0">
           <Icon name="shield" size={15} />
-          <span>Nach dem Anlegen erzeugt Helios die Wahl-Schlüssel. Der Wahlausschuss (Trustees) zeichnet sie frei, bevor die Stimmabgabe öffnet.</span>
+          <span>{$t('elections.afterCreationHeliosGenerates')}</span>
         </div>
       {/if}
     </div>
 
     <!-- Persistent Helios trust rail — the e2e framing carried from the detail panel. -->
     <aside class="wiz-rail">
-      <div class="wiz-rail-h"><Icon name="shield" size={12} /> Helios · E2E</div>
+      <div class="wiz-rail-h"><Icon name="shield" size={12} /> {$t('elections.heliosE2e')}</div>
       <div class="wiz-rail-row">
         <span class="ic"><Icon name="key" size={15} /></span>
-        <div><div class="t">Verschlüsselung</div><div class="d">ElGamal · 4096 bit</div></div>
+        <div><div class="t">{$t('votes.encryption')}</div><div class="d">ElGamal · 4096 bit</div></div>
       </div>
       <div class="wiz-rail-row">
         <span class="ic"><Icon name="users" size={15} /></span>
-        <div><div class="t">Trustees</div><div class="d">Wahlausschuss zeichnet</div></div>
+        <div><div class="t">{$t('elections.trustees')}</div><div class="d">{$t('elections.electionCommitteeSigns')}</div></div>
       </div>
       <div class="wiz-rail-row">
         <span class="ic"><Icon name="lock" size={15} /></span>
-        <div><div class="t">Anonym</div><div class="d">RE-MIX · ZK-Proof</div></div>
+        <div><div class="t">{$t('polls.anonymous')}</div><div class="d">{$t('votes.reMixZkProof')}</div></div>
       </div>
       <div class="wiz-rail-foot">
-        Stimmzettel werden im Browser verschlüsselt, bevor sie den Server erreichen. {brand.product} sieht keine Einzelstimme.
+        {$t('elections.ballotsEncryptedBrowserBefore', { product: brand.product })}
       </div>
     </aside>
   </div>
@@ -509,22 +510,22 @@
   <!-- Footer nav (per-step routing unchanged: step 2→3 loads members via goToStep3). -->
   <div class="wiz-foot">
     {#if step > 1}
-      <button type="button" class="btn" onclick={() => (step = (step - 1) as 1 | 2 | 3 | 4 | 5)}>Zurück</button>
+      <button type="button" class="btn" onclick={() => (step = (step - 1) as 1 | 2 | 3 | 4 | 5)}>{$t('elections.back')}</button>
     {:else}
-      <a class="btn btn-ghost" href="/elections">Abbrechen</a>
+      <a class="btn btn-ghost" href="/elections">{$t('members.new.cancel')}</a>
     {/if}
 
     {#if step === 1}
-      <button type="button" class="btn btn-primary" onclick={() => (step = 2)} disabled={!step1Valid}>Weiter <Icon name="arrow-right" size={14} /></button>
+      <button type="button" class="btn btn-primary" onclick={() => (step = 2)} disabled={!step1Valid}>{$t('elections.next')} <Icon name="arrow-right" size={14} /></button>
     {:else if step === 2}
-      <button type="button" class="btn btn-primary" onclick={goToStep3} disabled={!step2Valid}>Weiter <Icon name="arrow-right" size={14} /></button>
+      <button type="button" class="btn btn-primary" onclick={goToStep3} disabled={!step2Valid}>{$t('elections.next')} <Icon name="arrow-right" size={14} /></button>
     {:else if step === 3}
-      <button type="button" class="btn btn-primary" onclick={() => { errorMsg = ''; step = 4 }} disabled={loadingMembers || voterCount < 1}>Weiter <Icon name="arrow-right" size={14} /></button>
+      <button type="button" class="btn btn-primary" onclick={() => { errorMsg = ''; step = 4 }} disabled={loadingMembers || voterCount < 1}>{$t('elections.next')} <Icon name="arrow-right" size={14} /></button>
     {:else if step === 4}
-      <button type="button" class="btn btn-primary" onclick={() => { errorMsg = ''; step = 5 }} disabled={!step4Valid}>Weiter <Icon name="arrow-right" size={14} /></button>
+      <button type="button" class="btn btn-primary" onclick={() => { errorMsg = ''; step = 5 }} disabled={!step4Valid}>{$t('elections.next')} <Icon name="arrow-right" size={14} /></button>
     {:else}
       <button type="button" class="btn btn-primary" onclick={submit} disabled={submitting}>
-        <Icon name="shield" size={14} /> {submitting ? 'Wird angelegt…' : 'Wahl anlegen'}
+        <Icon name="shield" size={14} /> {submitting ? $t('news.create.creating') : $t('elections.createElection')}
       </button>
     {/if}
   </div>

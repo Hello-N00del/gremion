@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { enhance } from '$app/forms'
   import { Alert } from '$lib/components/ui/alert'
   import { Button } from '$lib/components/ui/button'
@@ -42,9 +43,9 @@
       submitting = false
       if (result.type === 'failure') {
         const data = result.data as { error?: string } | undefined
-        internalError = data?.error ?? 'Fehler beim Erstellen'
+        internalError = data?.error ?? $t('polls.errorWhileCreating')
       } else if (result.type === 'error') {
-        internalError = result.error?.message ?? 'Fehler beim Erstellen'
+        internalError = result.error?.message ?? $t('polls.errorWhileCreating')
       } else {
         oncreate?.()
       }
@@ -53,19 +54,19 @@
   }}
   class="space-y-4 p-6"
 >
-  <h2 class="text-lg font-semibold">Neue Umfrage erstellen</h2>
+  <h2 class="text-lg font-semibold">{$t('polls.createNewPoll')}</h2>
 
   {#if displayError}
     <Alert variant="destructive">{displayError}</Alert>
   {/if}
 
   <div class="space-y-1">
-    <Label for="title">Titel</Label>
-    <Input id="title" name="title" required placeholder="Umfragetitel" />
+    <Label for="title">{$t('members.title2')}</Label>
+    <Input id="title" name="title" required placeholder={$t('polls.pollTitle')} />
   </div>
 
   <div class="space-y-1">
-    <Label for="options">Optionen <span class="text-ink-muted text-xs">(eine pro Zeile, mind. 2)</span></Label>
+    <Label for="options">{$t('polls.options')} <span class="text-ink-muted text-xs">{$t('polls.onePerLineAt')}</span></Label>
     <textarea
       id="options"
       name="options"
@@ -78,11 +79,11 @@
 
   <div class="flex items-center gap-2">
     <input id="anonymous" name="anonymous" type="checkbox" class="h-4 w-4 rounded border-border-strong" />
-    <Label for="anonymous">Anonym</Label>
+    <Label for="anonymous">{$t('polls.anonymous')}</Label>
   </div>
 
   <div class="flex justify-end gap-2 pt-2">
-    <Button type="button" variant="outline" onclick={() => oncancel?.()}>Abbrechen</Button>
+    <Button type="button" variant="outline" onclick={() => oncancel?.()}>{$t('members.new.cancel')}</Button>
     <Button type="submit" disabled={submitting}>
       {submitting ? 'Erstelle…' : 'Erstellen'}
     </Button>
