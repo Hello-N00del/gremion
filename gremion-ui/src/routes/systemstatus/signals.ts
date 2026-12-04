@@ -8,6 +8,7 @@
 //   * every other row is a probe result from ./probes.server.ts, or it is absent.
 // Nothing here guesses, and no text names a component the app cannot see.
 import type { ProbedKey, ProbeStatus } from './probes.server'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export type RowStatus = ProbeStatus
 
@@ -38,26 +39,38 @@ export interface SystemHeadline {
 
 /** Pill per row status. The base `.pill` is neutral (`cls: ''`). */
 export const ROW_PILL: Record<RowStatus, { cls: string; icon: string; label: string }> = {
-  ok: { cls: 'pill-success', icon: 'check', label: 'Erreichbar' },
-  unreachable: { cls: 'pill-danger', icon: 'alert-triangle', label: 'Nicht erreichbar' },
-  off: { cls: '', icon: 'toggle-left', label: 'Aus' },
+  ok: { cls: 'pill-success', icon: 'check', get label() { return m['status.reachable']() } },
+  unreachable: { cls: 'pill-danger', icon: 'alert-triangle', get label() { return m['status.notReachable']() } },
+  off: { cls: '', icon: 'toggle-left', get label() { return m['status.off']() } },
 }
 
 const SHARED: readonly SystemService[] = [
   {
     key: 'app',
-    name: 'Anwendung',
+    get name() {
+      return m['status.application']()
+    },
     plane: 'shared',
-    tech: 'Webanwendung',
-    message: 'Diese Seite wurde von der Anwendung ausgeliefert.',
+    get tech() {
+      return m['status.webApplication']()
+    },
+    get message() {
+      return m['status.pageWasServedBy']()
+    },
     status: 'ok',
   },
   {
     key: 'registry',
-    name: 'Modul-Registry',
+    get name() {
+      return m['status.moduleRegistry']()
+    },
     plane: 'shared',
-    tech: 'Modul-Manifeste',
-    message: 'Die Manifeste der Module sind geladen.',
+    get tech() {
+      return m['status.moduleManifests']()
+    },
+    get message() {
+      return m['status.moduleManifestsLoaded']()
+    },
     status: 'ok',
   },
 ]
@@ -73,31 +86,61 @@ interface ProbedCopy {
 const PROBED: Record<ProbedKey, ProbedCopy> = {
   db: {
     name: 'PostgreSQL',
-    tech: 'eigene Datenbank',
-    ok: 'Die Datenbank dieses Mandanten antwortet.',
+    get tech() {
+      return m['status.ownDatabase']()
+    },
+    get ok() {
+      return m['status.tenantSDatabaseAnswering']()
+    },
     off: '',
-    down: 'Die Datenbank dieses Mandanten antwortet nicht.',
+    get down() {
+      return m['status.tenantSDatabaseNot']()
+    },
   },
   keycloak: {
-    name: 'Keycloak-Realm',
-    tech: 'Anmeldung und Rollen',
-    ok: 'Der Realm dieses Mandanten antwortet.',
+    get name() {
+      return m['status.keycloakRealm']()
+    },
+    get tech() {
+      return m['status.signRoles']()
+    },
+    get ok() {
+      return m['status.tenantSRealmAnswering']()
+    },
     off: '',
-    down: 'Der Realm dieses Mandanten antwortet nicht. Neue Anmeldungen sind betroffen.',
+    get down() {
+      return m['status.tenantSRealmNot']()
+    },
   },
   nextcloud: {
     name: 'Nextcloud',
-    tech: 'Dateien und Kalender',
-    ok: 'Der Dateidienst antwortet.',
-    off: 'Das Modul Dateien ist ausgeschaltet.',
-    down: 'Der Dateidienst antwortet nicht. Dateien und Protokoll-Dokumente sind betroffen.',
+    get tech() {
+      return m['status.filesCalendar']()
+    },
+    get ok() {
+      return m['status.fileServiceAnswering']()
+    },
+    get off() {
+      return m['status.filesModuleSwitchedOff']()
+    },
+    get down() {
+      return m['status.fileServiceNotAnswering']()
+    },
   },
   matrix: {
-    name: 'Matrix-Homeserver',
+    get name() {
+      return m['status.matrixHomeserver']()
+    },
     tech: 'Synapse',
-    ok: 'Der Chat-Server antwortet.',
-    off: 'Das Modul Chat ist ausgeschaltet.',
-    down: 'Der Chat-Server antwortet nicht. Chat ist betroffen.',
+    get ok() {
+      return m['status.chatServerAnswering']()
+    },
+    get off() {
+      return m['status.chatModuleSwitchedOff']()
+    },
+    get down() {
+      return m['status.chatServerNotAnswering']()
+    },
   },
 }
 
@@ -129,42 +172,42 @@ export function countReachable(services: readonly SystemService[]): { ok: number
 export function systemHeadline(tenantActive: boolean, services: readonly SystemService[]): SystemHeadline {
   if (!tenantActive) {
     return {
-      label: 'Unbekannt',
+      label: m['status.unknown'](),
       tone: 'warn',
       icon: 'info',
-      eyebrow: 'Kein Mandant',
-      headline: 'Kein Mandant aufgelöst.',
-      sub: 'Für diese Anfrage wurde kein Mandant gefunden, deshalb gibt es nichts zu prüfen.',
+      eyebrow: m['status.noTenant'](),
+      headline: m['api.noTenantResolved'](),
+      sub: m['status.noTenantWasFound'](),
     }
   }
   const down = services.filter((s) => s.status === 'unreachable')
   const core = down.filter((s) => s.key === 'db' || s.key === 'keycloak')
   if (core.length > 0) {
     return {
-      label: 'Fehler',
+      label: m['messages.error'](),
       tone: 'danger',
       icon: 'alert-triangle',
-      eyebrow: 'Kerndienst nicht erreichbar',
-      headline: 'Ein Kerndienst dieser Instanz antwortet nicht.',
-      sub: `Betroffen: ${core.map((s) => s.name).join(', ')}. Anmeldung und Daten können gestört sein.`,
+      eyebrow: m['status.coreServiceNotReachable'](),
+      headline: m['status.coreServiceInstanceNot'](),
+      sub: m['status.affectedSignDataMay']({ names: core.map((s) => s.name).join(', ') }),
     }
   }
   if (down.length > 0) {
     return {
-      label: 'Eingeschränkt',
+      label: m['status.limited'](),
       tone: 'warn',
       icon: 'alert-triangle',
-      eyebrow: 'Dienst nicht erreichbar',
-      headline: 'Ein Dienst dieser Instanz antwortet nicht.',
-      sub: `Betroffen: ${down.map((s) => s.name).join(', ')}. Die übrigen Funktionen laufen weiter.`,
+      eyebrow: m['status.serviceNotReachable'](),
+      headline: m['status.serviceInstanceNotAnswering'](),
+      sub: m['status.affectedOtherFunctionsKeep']({ names: down.map((s) => s.name).join(', ') }),
     }
   }
   return {
-    label: 'In Ordnung',
+    label: m['status.allGood'](),
     tone: 'success',
     icon: 'check',
-    eyebrow: 'Alles erreichbar',
-    headline: 'Alle geprüften Dienste sind erreichbar.',
-    sub: 'Die Anwendung hat jeden Dienst beim Laden dieser Seite geprüft. Ausgeschaltete Module werden nicht geprüft.',
+    eyebrow: m['status.everythingReachable'](),
+    headline: m['status.allCheckedServicesReachable'](),
+    sub: m['status.applicationCheckedEveryService'](),
   }
 }
