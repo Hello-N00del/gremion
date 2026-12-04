@@ -14,6 +14,7 @@ const MOUNT = 'Vorstand (80a707af7d-67ef440a)'
 const OPEN_MOUNT = 'Fachschaft (80a707af7d-91c2d3e4)'
 const MEMBER = 'u-member'
 const OUTSIDER = 'u-outsider'
+const GUEST_MEMBER = 'u-guest-member'
 
 const h = vi.hoisted(() => ({
   propfind: vi.fn(),
@@ -56,6 +57,8 @@ const unit = (id: string, name: string, visibility: 'all_members' | 'committee_o
 const member: User = { id: MEMBER, roles: ['member'] }
 const outsider: User = { id: OUTSIDER, roles: ['member'] }
 const admin: User = { id: 'u-admin', roles: ['council-admin'] }
+// in a unit, but without the Member role: the list and the single answers must agree about such a person
+const guestMember: User = { id: GUEST_MEMBER, roles: ['guest'] }
 
 const locals = (user: User) => ({ auth: async () => ({ user }), user, accessToken: 'tok', accessTokenExpires: null })
 const nc = (status: number) =>
@@ -111,7 +114,7 @@ async function api(user: User, path: string): Promise<{ status: number; text: st
 
 beforeEach(() => {
   h.units = [unit(UNIT, 'Vorstand', 'committee_only'), unit(OPEN_UNIT, 'Fachschaft', 'all_members')]
-  h.memberOf = new Map([[MEMBER, [UNIT]]])
+  h.memberOf = new Map([[MEMBER, [UNIT]], [GUEST_MEMBER, [OPEN_UNIT]]])
   h.propfind.mockReset()
   nextcloudAnswers()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -172,5 +175,13 @@ describe('an administrator sees every unit', () => {
   it('lists, names and opens a committee_only unit it is not in', async () => {
     expect((await sidebar(admin)).workspaces.map((w) => w.id).sort()).toEqual([UNIT, OPEN_UNIT].sort())
     expect((await layout(admin, `/files/${UNIT}`)).unitNames).toEqual({ [UNIT]: 'Vorstand' })
+  })
+})
+
+describe('a member of a unit who has no Member role', () => {
+  it('is listed the unit in the sidebar and named it in the top bar: one answer on both surfaces, never listed but unnamed', async () => {
+    expect((await sidebar(guestMember)).workspaces.map((w) => w.id)).toEqual([OPEN_UNIT])
+    expect((await layout(guestMember, `/files/${OPEN_UNIT}`)).unitNames).toEqual({ [OPEN_UNIT]: 'Fachschaft' })
+    expect((await layout(guestMember, `/files/${UNIT}`)).unitNames).toEqual({})
   })
 })

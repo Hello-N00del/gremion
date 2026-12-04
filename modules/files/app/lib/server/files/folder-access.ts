@@ -27,8 +27,10 @@ export function isNotThereForYou(err: unknown): boolean {
  * page and the API answer it like a folder that is not there. Throws when the membership cannot be read.
  */
 export async function mayLearnOfLoadedUnit(viewer: Viewer, unit: Pick<OrgUnit, 'id' | 'visibility'>): Promise<boolean> {
-  const member = unit.visibility === 'all_members' || seesAllGovernance(viewer) ? false : await isMemberOf(unit.id, viewer.id)
-  return canSeeOrgUnit(viewer, unit, member)
+  // the membership is asked only when it can change the answer: the same test learnableUnits makes for the sidebar, so
+  // the list and the single answers cannot disagree about a person (a unit member without the Member role, say)
+  if (canSeeOrgUnit(viewer, unit, false)) return true
+  return canSeeOrgUnit(viewer, unit, await isMemberOf(unit.id, viewer.id))
 }
 
 /** mayLearnOfLoadedUnit for a unit id: a unit that does not exist, or cannot be read, is answered the same way (no),
@@ -55,8 +57,8 @@ export async function learnableUnits<T extends Pick<OrgUnit, 'id' | 'visibility'
   if (needsMembership) {
     try {
       own = new Set(await getOrgUnitIdsForUser(viewer.id))
-    } catch {
-      console.error('[files] the units of a member could not be read; the sidebar lists the units that need no membership')
+    } catch (err) {
+      console.error('[files] the units of a member could not be read; the sidebar lists the units that need no membership', errorLogDescriptor(err))
     }
   }
   return units.filter((u) => canSeeOrgUnit(viewer, u, own.has(u.id)))

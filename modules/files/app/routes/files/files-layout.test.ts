@@ -8,13 +8,17 @@ import { crumbsFor } from '$lib/components/layout/crumbs'
 const h = vi.hoisted(() => ({
   units: new Map<string, { id: string; name: string; wants_nextcloud_folder: boolean; visibility: 'all_members' | 'committee_only' }>(),
   fails: false,
+  memberFails: false,
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => {
     if (h.fails) throw new Error('database down')
     return h.units.get(id) ?? null
   }),
-  isMemberOf: vi.fn(async () => false),
+  isMemberOf: vi.fn(async () => {
+    if (h.memberFails) throw new TypeError('rows is not iterable')
+    return false
+  }),
 }))
 
 import { load } from './+layout.server'
@@ -31,6 +35,7 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
   beforeEach(() => {
     h.units = new Map([[UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true, visibility: 'all_members' }]])
     h.fails = false
+    h.memberFails = false
   })
   const crumbs = async (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides })
 
@@ -80,6 +85,19 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
     const line = JSON.stringify(log.mock.calls[0])
     expect(line).toContain(UNIT)
     expect(line).not.toContain('database down')
+    log.mockRestore()
+  })
+
+  it('a unit whose visibility cannot be decided is not named (fail closed), and the log names the unit and the kind of error', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    h.units.set(UNIT, { id: UNIT, name: 'Vorstand', wants_nextcloud_folder: true, visibility: 'committee_only' })
+    h.memberFails = true
+    expect(await run(`/files/${UNIT}/Protokolle`)).toEqual({ crumbOverrides: {}, unitNames: {} })
+    expect(log).toHaveBeenCalledTimes(1)
+    const line = JSON.stringify(log.mock.calls[0])
+    expect(line).toContain(UNIT)
+    expect(line).toContain('TypeError')
+    expect(line).not.toContain('Vorstand')
     log.mockRestore()
   })
 })

@@ -2,6 +2,7 @@ import type { LayoutServerLoad } from './$types'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import type { SessionUser } from '$lib/auth'
 import { mayLearnOfLoadedUnit } from '$lib/server/files/folder-access'
+import { errorLogDescriptor } from '$lib/server/files/upstream-failure'
 import { decodeSegment, isUnitSegment, plainMountLabel } from '$lib/server/files/unit-folders'
 
 // A unit's folder is addressed by the unit id (/files/<unit id>/..., lib/server/files/unit-folders.ts), so the
@@ -36,7 +37,14 @@ export const load: LayoutServerLoad = async ({ url, locals }) => {
     // only a unit that keeps a folder is named: the same set the sidebar lists, so no other unit's name is read off an id
     if (!unit?.wants_nextcloud_folder) continue
     // ... and only to somebody who may be told the unit exists (a committee_only unit is named to its own committee)
-    if (!viewer || !(await mayLearnOfLoadedUnit(viewer as SessionUser, unit).catch(() => false))) continue
+    let may = false
+    try {
+      may = !!viewer && (await mayLearnOfLoadedUnit(viewer as SessionUser, unit))
+    } catch (err) {
+      // not silent: the unit is then not named (fail closed), and the log says for which unit and why
+      console.error('[files] whether a unit may be named in the top bar could not be decided:', { unitId, ...errorLogDescriptor(err) })
+    }
+    if (!may) continue
     crumbOverrides[segment] = unit.name
     unitNames[segment] = unit.name
   }
