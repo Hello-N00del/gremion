@@ -1,0 +1,240 @@
+#!/usr/bin/env bats
+# Unit tests for scripts/backup/restore-module-db.sh, the per-module database
+# restore the release tree hands to gremion-restore-into for a
+# <service>__<database>.sql.gz dump of a module or service Postgres server.
+# docker is shimmed: this file never touches a real engine. The real restore is
+# the timed drill on the host (backup.md, restore.md arm B).
+
+load 'test_helper/host'
+
+KERNEL_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
+HELPER_SRC="${KERNEL_ROOT}/scripts/backup/restore-module-db.sh"
+
+setup() {
+    setup_host_root
+    # The helper runs from the shadow root gremion-restore-into builds
+    # (scripts/backup/<helper>, .env beside scripts/); the same shape here.
+    TREE="${GREMION_ROOT}/tree"
+    HELPER="${TREE}/scripts/backup/restore-module-db.sh"
+    mkdir -p "${TREE}/scripts/backup"
+    cp "$HELPER_SRC" "$HELPER" 2>/dev/null || true
+    printf 'POSTGRES_USER=kernelsu\nCOMPOSE_FILE=/nonexistent/docker-compose.yml\n' >"${TREE}/.env"
+    DUMP="${GREMION_ROOT}/mod__ledger.sql.gz"
+    make_dump "$DUMP"
+    printf 'modsuper\n' >"${GREMION_ROOT}/runtime/su"
+    printf 'modsuper\napp\npg_database_owner\n' >"${GREMION_ROOT}/runtime/roles"
+    : >"${GREMION_ROOT}/runtime/dbowner"
+    printf '3\n' >"${GREMION_ROOT}/runtime/tablecount"
+    shim_docker_pg
+}
+
+teardown() {
+    teardown_host_root
+}
+
+# A plain-format pg_dump as the pipeline writes it (no -O, no -x, no -C): the
+# object owners and the grants are in the file, the CREATE DATABASE is not.
+make_dump() {   # <path> [extra sql lines]
+    {
+        printf -- '--\n-- PostgreSQL database dump\n--\n\nSET statement_timeout = 0;\n'
+        printf 'CREATE TABLE public.entries (id integer NOT NULL);\n'
+        printf 'ALTER TABLE public.entries OWNER TO app;\n'
+        printf 'COPY public.entries (id) FROM stdin;\n1\n\\.\n'
+        if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi
+    } | gzip >"$1"
+}
+
+# docker shim modelling the one server: it answers the superuser lookup, the
+# role list, the existing database owner and the table count from files, records
+# what is piped to a DDL heredoc and to the load, and records every call.
+shim_docker_pg() {
+    shim docker '
+R="$GREMION_ROOT/runtime"
+args="$*"
+case "$args" in
+  *printenv*POSTGRES_USER*) cat "$R/su"; exit 0 ;;
+  *"FROM pg_roles"*)        cat "$R/roles"; exit 0 ;;
+  *pg_get_userbyid*)        cat "$R/dbowner"; exit 0 ;;
+  *pg_tables*)              cat "$R/tablecount"; exit 0 ;;
+  *--single-transaction*)   cat >>"$R/loaded.sql"; exit "$(cat "$R/loadrc" 2>/dev/null || echo 0)" ;;
+  *_target=*)               cat >>"$R/ddl.sql"; exit 0 ;;
+  *) exit 0 ;;
+esac'
+}
+
+run_helper() {   # <service> <database> <dump>
+    run bash -c 'printf "yes\n" | "$0" "$@"' "$HELPER" "$@"
+}
+
+@test "restore-module-db.sh exists, is executable strict-mode bash and shellchecks clean" {
+    [ -x "$HELPER_SRC" ]
+    grep -q '^#!/usr/bin/env bash$' "$HELPER_SRC"
+    grep -q '^set -euo pipefail$' "$HELPER_SRC"
+    if command -v shellcheck >/dev/null 2>&1; then shellcheck -x "$HELPER_SRC"; fi
+}
+
+@test "restore-module-db.sh refuses a malformed service name with exit 2 and touches nothing" {
+    local bad
+    for bad in 'a;b' '-x' 'a b' '' 'a"b' 'a$(id)'; do
+        run_helper "$bad" ledger "$DUMP"
+        [ "$status" -eq 2 ]
+    done
+    [ ! -s "$SHIM_LOG" ]
+}
+
+@test "restore-module-db.sh refuses a malformed database name with exit 2 and touches nothing" {
+    local bad
+    for bad in 'a;b' '-x' 'a b' '' 'a"b' "a'b" 'a$(id)'; do
+        run_helper modsvc "$bad" "$DUMP"
+        [ "$status" -eq 2 ]
+    done
+    [ ! -s "$SHIM_LOG" ]
+}
+
+@test "restore-module-db.sh refuses a wrong argument count and a missing dump file with exit 2" {
+    run_helper modsvc ledger
+    [ "$status" -eq 2 ]
+    run_helper modsvc ledger "${GREMION_ROOT}/does-not-exist.sql.gz"
+    [ "$status" -eq 2 ]
+    [ ! -s "$SHIM_LOG" ]
+}
+
+@test "restore-module-db.sh does nothing without the typed confirmation" {
+    run bash -c 'printf "no\n" | "$0" modsvc ledger "$1"' "$HELPER" "$DUMP"
+    [ "$status" -eq 2 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    run bash -c '"$0" modsvc ledger "$1" </dev/null' "$HELPER" "$DUMP"
+    [ "$status" -eq 2 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+}
+
+@test "restore-module-db.sh drops, recreates and loads the database on the named service as that server's superuser" {
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"holds 3 table(s)"* ]]
+    # the superuser came from the TARGET container's environment, not the kernel's
+    assert_recorded docker "exec -T modsvc printenv POSTGRES_USER"
+    assert_recorded docker "exec -T modsvc psql -U modsuper -d postgres"
+    refute_recorded docker "kernelsu"
+    # sessions terminated, then drop, then create, then load, in one transaction
+    grep -q 'pg_terminate_backend' "${GREMION_ROOT}/runtime/ddl.sql"
+    grep -q 'DROP DATABASE' "${GREMION_ROOT}/runtime/ddl.sql"
+    grep -q 'CREATE DATABASE' "${GREMION_ROOT}/runtime/ddl.sql"
+    assert_recorded docker "exec -T modsvc psql -U modsuper -v ON_ERROR_STOP=1 --single-transaction -d ledger"
+    # what reached the server is the dump, byte for byte
+    [ "$(gzip -dc "$DUMP" | sha256sum | cut -d' ' -f1)" = "$(sha256sum <"${GREMION_ROOT}/runtime/loaded.sql" | cut -d' ' -f1)" ]
+    # the post-condition was read from the restored database
+    assert_recorded docker "exec -T modsvc psql -U modsuper -d ledger"
+}
+
+@test "restore-module-db.sh falls back to the kernel POSTGRES_USER, announced, when the server cannot answer" {
+    : >"${GREMION_ROOT}/runtime/su"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"could not read POSTGRES_USER from modsvc; using kernelsu"* ]]
+    assert_recorded docker "exec -T modsvc psql -U kernelsu -d postgres"
+}
+
+@test "restore-module-db.sh keeps the owner the existing database had" {
+    printf 'app\n' >"${GREMION_ROOT}/runtime/dbowner"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    assert_recorded docker "_owner=app"
+}
+
+@test "restore-module-db.sh gives a database that did not exist the server superuser as owner" {
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    assert_recorded docker "_owner=modsuper"
+}
+
+# WATCH IT FAIL: gzip of nothing is ~20 bytes and a header-only dump is a few
+# comment lines; both used to load as success and leave an empty database.
+@test "restore-module-db.sh exits 1 for an empty dump and drops nothing" {
+    : | gzip >"$DUMP"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+}
+
+@test "restore-module-db.sh exits 1 for a header-only dump and drops nothing" {
+    printf -- '--\n-- PostgreSQL database dump\n--\n\nSET statement_timeout = 0;\n' | gzip >"$DUMP"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+}
+
+@test "restore-module-db.sh exits 1 for a file that is not gzip" {
+    printf 'not a dump\n' >"$DUMP"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+}
+
+# WATCH IT FAIL: the post-condition is read from the restored database. A load
+# that exits 0 and leaves no table (the shim answers 0) must fail the run.
+@test "restore-module-db.sh exits 1 when the restored database has no tables" {
+    printf '0\n' >"${GREMION_ROOT}/runtime/tablecount"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"no tables"* ]]
+}
+
+@test "restore-module-db.sh exits 1 when the post-condition cannot be read" {
+    printf 'oops\n' >"${GREMION_ROOT}/runtime/tablecount"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+}
+
+@test "restore-module-db.sh exits 1 and says the database is not usable when the load fails" {
+    printf '3\n' >"${GREMION_ROOT}/runtime/loadrc"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"dropped and is not usable"* ]]
+}
+
+# WATCH IT FAIL: the owner role named in the dump is missing on the target
+# server. The load would die on its first ALTER ... OWNER TO inside the single
+# transaction, AFTER the drop; it is refused before anything is dropped.
+@test "restore-module-db.sh exits 3 BLOCKED for an owner role missing on the server and drops nothing" {
+    printf 'modsuper\n' >"${GREMION_ROOT}/runtime/roles"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"app"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    [ ! -f "${GREMION_ROOT}/runtime/loaded.sql" ]
+}
+
+@test "restore-module-db.sh exits 3 for a role that only a GRANT or REVOKE names, quoted names included" {
+    make_dump "$DUMP" 'GRANT SELECT ON TABLE public.entries TO "report-ro" WITH GRANT OPTION;'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"report-ro"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    make_dump "$DUMP" 'REVOKE ALL ON TABLE public.entries FROM ghost;'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"ghost"* ]]
+}
+
+@test "restore-module-db.sh restores when every named role exists, PUBLIC and predefined roles aside" {
+    printf 'modsuper\napp\nreport-ro\n' >"${GREMION_ROOT}/runtime/roles"
+    make_dump "$DUMP" 'GRANT SELECT ON TABLE public.entries TO "report-ro";
+GRANT SELECT ON TABLE public.entries TO PUBLIC;
+GRANT USAGE ON SCHEMA public TO pg_read_all_data;'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+}
+
+# Row data is not SQL: a line inside a COPY block that merely looks like a GRANT
+# must not be read as one.
+@test "restore-module-db.sh ignores lines inside COPY data when it reads the roles" {
+    {
+        printf 'CREATE TABLE public.notes (t text);\nALTER TABLE public.notes OWNER TO app;\n'
+        printf 'COPY public.notes (t) FROM stdin;\n'
+        printf 'GRANT ALL ON TABLE public.x TO ghostrole;\nALTER TABLE y OWNER TO ghostrole;\n\\.\n'
+    } | gzip >"$DUMP"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+}

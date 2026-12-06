@@ -70,6 +70,43 @@ EOF
     export NEUTER_BIN="${GREMION_ROOT}/bin/neuter-stub"
 }
 
+# The per-module restore helper of the release tree (scripts/backup/). A stub:
+# it records the argv it was given and the confirmation it read from stdin, the
+# way the real helper reads one, and restores nothing.
+write_release_helper() {
+    mkdir -p "${GREMION_ROOT}/current/scripts/backup"
+    cat >"${GREMION_ROOT}/current/scripts/backup/restore-module-db.sh" <<'HELPER'
+#!/usr/bin/env bash
+set -euo pipefail
+read -r CONFIRM
+echo "helper svc=$1 db=$2 dump=$(basename "$3") confirm=${CONFIRM}" >>"${GREMION_ROOT}/runtime/helper.log"
+HELPER
+    chmod 755 "${GREMION_ROOT}/current/scripts/backup/restore-module-db.sh"
+}
+
+# The Postgres servers the engine reports as running in the target project
+# (label org.gremion.postgres), one compose service per line.
+set_pg_running() {
+    printf '%s\n' "$@" >"${GREMION_ROOT}/runtime/pg-running"
+}
+
+# restic shim staging exactly the dumps named (basenames without .sql.gz).
+shim_restic_dumps() {
+    local names="$*"
+    shim restic '
+target=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--target" ]; then target="$a"; fi
+  prev="$a"
+done
+s="$target/opt/gremion/backups/current"
+mkdir -p "$s/volumes" "$target/opt/gremion/etc/env"
+for n in '"$names"'; do : >"$s/$n.sql.gz"; done
+printf "STACK=alpha\n" >"$target/opt/gremion/etc/env/state.env"
+printf "x" >"$s/volumes/alpha_traefik_acme.tar"
+exit 0'
+}
+
 # restic restore materialises the REAL Task 9 layout: backups/current.
 #
 # The shim also MODELS restic itself: restic takes its repository and password
@@ -112,6 +149,8 @@ case "$args" in
   "volume inspect stg_traefik_acme") exit 0 ;;
   *"ps -q nextcloud"*) echo cid-nc; exit 0 ;;
   *"ps -q postgres"*)  echo cid-pg; exit 0 ;;
+  *"label=org.gremion.postgres"*)
+      cat "$GREMION_ROOT/runtime/pg-running" 2>/dev/null || true; exit 0 ;;
   "exec cid-nc sha256sum /files/proof.txt")
       echo "d0be2dc421be4fcd0172e5afceea3970e2f3d940  /files/proof.txt"; exit 0 ;;
   *"FROM proof_row"*) echo ratified; exit 0 ;;
@@ -391,52 +430,141 @@ exit 0'
     [[ "$output" == *"databases restored: 1"* ]]
 }
 
-# WATCH IT FAIL: a dump taken from a SECOND Postgres server cannot be addressed
-# by a restore.sh that restores into one fixed compose service.
-@test "gremion-restore-into exits 3 for a dump from a Postgres service restore.sh cannot address" {
-    shim restic '
-target=""; prev=""
-for a in "$@"; do
-  if [ "$prev" = "--target" ]; then target="$a"; fi
-  prev="$a"
-done
-s="$target/opt/gremion/backups/current"
-mkdir -p "$s/volumes" "$target/opt/gremion/etc/env"
-: >"$s/analytics__control.sql.gz"
-printf "STACK=alpha\n" >"$target/opt/gremion/etc/env/state.env"
-printf "x" >"$s/volumes/alpha_traefik_acme.tar"
-exit 0'
+# A dump taken from a SECOND Postgres server (a module's own <id>-postgres) is
+# restored through the helper of the release tree (scripts/backup/
+# restore-module-db.sh), into the compose service named in the staged name.
+# This is the revised meaning of the old "exits 3 for a dump from a Postgres
+# service restore.sh cannot address" test: exit 3 now only happens when the
+# helper or the server is missing, see the tests after this one.
+@test "gremion-restore-into restores a module-server dump through the helper into the right service" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__metrics
     run "$RESTORE_INTO" --stack stg --snapshot latest \
         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
-    [ "$status" -eq 3 ]
-    [[ "$output" == *"BLOCKED: restore.sh cannot target 'control'"* ]]
-    [[ "$output" == *"compose service 'analytics'"* ]]
-    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"analytics__metrics.sql.gz -> service analytics database metrics"* ]]
+    [[ "$output" == *"databases restored: 2"* ]]
+    grep -qx "helper svc=analytics db=metrics dump=analytics__metrics.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
+    grep -q "restored control from " "${GREMION_ROOT}/runtime/restore-sh.log"
+    # the kernel dump never goes through the helper, the module dump never through restore.sh
+    run grep -c "svc=postgres" "${GREMION_ROOT}/runtime/helper.log"
+    [ "$status" -ne 0 ]
+    run grep -c "restored metrics" "${GREMION_ROOT}/runtime/restore-sh.log"
+    [ "$status" -ne 0 ]
+    # the servers were asked of the TARGET project, by label
+    assert_recorded docker "label=org.gremion.postgres"
+    assert_recorded docker "label=com.docker.compose.project=stg-state"
 }
 
-# WATCH IT FAIL: the exact shape Task 9's round-5 finding was about — ONE
+@test "gremion-restore-into counts helper and restore.sh databases together" {
+    write_release_helper
+    set_pg_running postgres analytics billing
+    shim_restic_dumps control keycloak analytics__metrics billing__ledger
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"databases restored: 4"* ]]
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/helper.log")" -eq 2 ]
+    jq -e '.artefacts.databases == 4' "${GREMION_ROOT}/runtime/last-restore.json"
+}
+
+# WATCH IT FAIL: the exact shape Task 9's round-5 finding was about: ONE
 # database name present on TWO Postgres servers. Keyed on the database name
 # alone the two dumps collapse onto one target and one server's data is lost
-# without a word; here each stays its own (service, database) pair.
+# without a word; here each stays its own (service, database) pair, and the
+# module server's copy reaches ITS service through the helper, never the kernel
+# server's restore.sh.
 @test "gremion-restore-into keeps two same-named databases from different services distinct" {
-    shim restic '
-target=""; prev=""
-for a in "$@"; do
-  if [ "$prev" = "--target" ]; then target="$a"; fi
-  prev="$a"
-done
-s="$target/opt/gremion/backups/current"
-mkdir -p "$s/volumes" "$target/opt/gremion/etc/env"
-: >"$s/postgres__shared.sql.gz"
-: >"$s/analytics__shared.sql.gz"
-printf "STACK=alpha\n" >"$target/opt/gremion/etc/env/state.env"
-printf "x" >"$s/volumes/alpha_traefik_acme.tar"
-exit 0'
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps postgres__control analytics__control
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"postgres__control.sql.gz -> service postgres database control"* ]]
+    [[ "$output" == *"analytics__control.sql.gz -> service analytics database control"* ]]
+    [ "$(grep -c "restored control from " "${GREMION_ROOT}/runtime/restore-sh.log")" -eq 1 ]
+    grep -q "restored control from .*postgres__control.sql.gz" "${GREMION_ROOT}/runtime/restore-sh.log"
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/helper.log")" -eq 1 ]
+    grep -qx "helper svc=analytics db=control dump=analytics__control.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
+}
+
+# WATCH IT FAIL: the helper is part of the all-or-nothing pre-flight. A release
+# tree without it blocks the whole restore, naming the helper, before the kernel
+# dump that WOULD have been restorable is touched.
+@test "gremion-restore-into exits 3 naming the helper when the release tree lacks it" {
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__metrics
     run "$RESTORE_INTO" --stack stg --snapshot latest \
         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
     [ "$status" -eq 3 ]
-    [[ "$output" == *"postgres__shared.sql.gz -> service postgres database shared"* ]]
-    [[ "$output" == *"analytics__shared.sql.gz -> service analytics database shared"* ]]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"scripts/backup/restore-module-db.sh"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    run grep -cE "volume create|tar -xf" "$SHIM_LOG"
+    [ "$status" -ne 0 ]
+}
+
+# WATCH IT FAIL: a needed server that is not a running container of the target
+# project blocks the restore up front, so the kernel dump staged BEFORE it
+# (control sorts first) is untouched.
+@test "gremion-restore-into exits 3 naming a service that is not running and restores nothing" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control analytics__metrics
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"'analytics'"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+@test "gremion-restore-into exits 3 when the engine cannot list the running servers" {
+    write_release_helper
+    shim docker '
+case "$*" in
+  *"label=org.gremion.postgres"*) exit 1 ;;
+  *) exit 0 ;;
+esac'
+    shim_restic_dumps control analytics__metrics
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# A kernel-only snapshot never needs the helper, so a release tree without it
+# (an older tag) still restores, and the engine is not even asked.
+@test "gremion-restore-into does not need the helper or the engine listing for kernel-zone dumps" {
+    shim_restic_dumps control keycloak
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    refute_recorded docker "label=org.gremion.postgres"
+}
+
+# When the release's restore.sh names no readable service the old behaviour was
+# to block every <service>__<database> dump; the helper addresses the service by
+# the name in the dump, so they are restored through it (and need the pre-flight).
+@test "gremion-restore-into sends service dumps through the helper when restore.sh names no service" {
+    write_release_helper
+    set_pg_running postgres
+    sed -i '/docker compose exec -T postgres/d' "${GREMION_ROOT}/current/scripts/restore.sh"
+    shim_restic_dumps postgres__control
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"RESTORE-WARN"* ]]
+    grep -qx "helper svc=postgres db=control dump=postgres__control.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
 }
 
