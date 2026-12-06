@@ -500,6 +500,28 @@ echo ready; rc=0; cd_commit_promote || rc=$?; echo "rc=$rc"'
     [ "$(calls 'fake cd_colour_isolation_record')" -eq 0 ]
 }
 
+# ------------------------------------------------------------------ the fake clock
+
+# A parked process reads the fake clock every poll. cd_now falls back to the REAL clock when it
+# reads an empty file, so a rewrite that truncates first lets a reader see "empty" and jump about
+# 90 million seconds: the one-mail-per-hour dedupe of the kill switch mail then sends a second
+# mail (the flake of the test below). The rewrite must replace the file in one step.
+@test "the fake clock is replaced in one step: a reader never sees it empty while a test moves it" {
+    local out i
+    out="${GREMION_ROOT}/.clock-reads"
+    : > "$out"
+    bash -c 'f="$1"; o="$2"; for _ in $(seq 1 4000); do v="$(cat "$f" 2>/dev/null)"; [ -n "$v" ] || echo empty >> "$o"; done; echo done >> "$o"' \
+        clock-reader "$GREMION_CD_NOW_FILE" "$out" 3>&- < /dev/null &
+    CD_BG_PIDS+=("$!")
+    for i in $(seq 1 1500); do
+        cd_fake_now "$((1700000000 + i))"
+        grep -q '^done' "$out" && break
+    done
+    wait_for "grep -q '^done' '$out'" 100
+    run grep -c '^empty' "$out"
+    [ "$output" = 0 ]
+}
+
 # ------------------------------------------------------------------ the kill switch
 
 @test "kill switch in the watch: the process stays alive holding both locks, stops evaluating, keeps the heartbeat, resumes with the same observed time" {
@@ -508,6 +530,8 @@ echo ready; rc=0; cd_commit_promote || rc=$?; echo "rc=$rc"'
     echo 3 > "$FK/killat"
     cdc_bg 'echo ready; rc=0; cd_commit_watch_loop || rc=$?; echo "rc=$rc"'
     wait_for "ls '${GREMION_ROOT}'/data/cd/outbox/*-killswitch*.eml"
+    # the mail file is written before its dedupe mark: count only once the mark is down
+    wait_for "jq -e '.notified | keys | map(select(startswith(\"killswitch\"))) | length == 1' '${GREMION_ROOT}/data/cd/state.json'"
     # held by the parked process: neither lock can be taken by anyone else
     run cd_lib 'cd_hostlock_take'
     [ "$status" -eq 3 ]
