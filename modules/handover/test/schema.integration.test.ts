@@ -1,13 +1,14 @@
 // modules/handover/test/schema.integration.test.ts
 //
 // The handover schema against a real throwaway Postgres: migrations 001 and 002 apply
-// through the ONE runner (runMigrations) on a BARE database (no module roles exist, so
-// 002 must not assume them), the schema gate accepts manifest.json, the 13 tables are
-// there, and the constraints the plan pins (conditional module id, one open event per
-// person and track, binding xor, value ranges) hold.
+// through the ONE runner (runMigrations) on a database that has no lifecycle around it
+// (the one thing 002 needs from the lifecycle, the role m_handover_app, is created first),
+// the schema gate accepts manifest.json, the 13 tables are there, and the constraints the
+// plan pins (conditional module id, one open event per person and track, binding xor,
+// value ranges) hold. A missing app role is a loud failure of 002, never a silent skip.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { checkSchemaCurrent } from '@gremion/tenant-store'
-import { connectAdmin, connectScratchDb, createEmptyDb, dropScratchDb, HANDOVER_MIGRATIONS_DIR, migrate, type ScratchSql } from './support/scratch-pg.ts'
+import { APP_ROLE, connectAdmin, connectScratchDb, createEmptyDb, dropScratchDb, HANDOVER_MIGRATIONS_DIR, migrate, type ScratchSql } from './support/scratch-pg.ts'
 
 const DB = 'handover_test_schema'
 
@@ -54,6 +55,7 @@ async function newTrack(key: string): Promise<string> {
 
 beforeAll(async () => {
   admin = connectAdmin()
+  await admin.unsafe(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_ROLE}') THEN CREATE ROLE ${APP_ROLE} NOLOGIN; END IF; END $$`)
   await createEmptyDb(admin, DB)
   sql = connectScratchDb(DB, { max: 2 })
   applied = await migrate(sql)
@@ -241,5 +243,30 @@ describe('handover_snapshot', () => {
     const [e2] = await sql<{ id: string }[]>`INSERT INTO handover_event (track_id, outgoing_user_id) VALUES (${track2}, ${USER_A}) RETURNING id`
     expect((await rejected(() => sql`INSERT INTO handover_snapshot (event_id, payload, content_hash, audit_log_id) VALUES (${e2!.id}, ${payload}, 'h3', 5)`)).code).toBe('23514')
     expect((await rejected(() => sql`INSERT INTO handover_snapshot (event_id, payload, content_hash, finalized_at) VALUES (${e2!.id}, ${payload}, 'h3', now())`)).code).toBe('23514')
+  })
+})
+
+describe('002 needs the app role (fail loudly, never skip)', () => {
+  it('on a database migrated without m_handover_app, 002 fails and rolls back whole', async () => {
+    // the role is cluster-wide: this file's own database is the only thing that holds privileges for it,
+    // so it goes first. A leftover database from an aborted run keeps the role alive and fails this test
+    // loudly on DROP ROLE instead of letting it pass without proving anything.
+    await sql.end({ timeout: 5 })
+    await dropScratchDb(admin, DB)
+    await admin.unsafe(`DROP ROLE "${APP_ROLE}"`)
+    const db = 'handover_test_schema_norole'
+    await createEmptyDb(admin, db)
+    const bare = connectScratchDb(db, { max: 2 })
+    try {
+      await expect(migrate(bare)).rejects.toThrow(/002_snapshot_immutability\.sql failed and was rolled back.*m_handover_app/)
+      const [t] = await bare<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_tables WHERE tablename = 'handover_snapshot'`
+      expect(t!.n).toBe(0)
+      const [ledger] = await bare<{ files: string[] }[]>`SELECT array_agg(filename ORDER BY filename) AS files FROM schema_migrations`
+      expect(ledger!.files).toEqual(['001_init.sql'])
+    } finally {
+      await bare.end({ timeout: 5 })
+      await dropScratchDb(admin, db)
+      await admin.unsafe(`CREATE ROLE "${APP_ROLE}" NOLOGIN`)
+    }
   })
 })

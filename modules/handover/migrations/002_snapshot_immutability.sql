@@ -1,7 +1,9 @@
 -- gremion:phase expand
+-- gremion:manual-dump pg_dump -Fc of the customer's handover database before a hand upgrade (docs/runbooks/tenant-lifecycle.md)
 -- modules/handover/migrations/002_snapshot_immutability.sql
 --
--- A signed snapshot never changes, except through three functions that each do ONE thing:
+-- The sealed snapshot: three tables created and sealed in this one file, so that none of them is ever
+-- visible unsealed. A signed snapshot never changes, except through three functions that each do ONE thing:
 --   handover_finalize_snapshot                  sets the audit anchor once (null -> value)
 --   handover_redact_value                       nulls one field's value and salt, records the redaction
 --   handover_pseudonymise_redaction_actor       replaces a user id in the redaction log (person erasure)
@@ -24,15 +26,59 @@
 -- lifecycle state (blanket grant in place).
 --
 -- WHY THESE TABLES ARE NOT IN APPEND_ONLY_TABLES (lifecycle/audit-append-only.ts): that mechanism
--- REVOKEs privileges from the app role AND the owner role. The two owner-run functions above need the
+-- REVOKEs privileges from the app role AND the owner role. The owner-run functions below need the
 -- owner to keep UPDATE on these tables, and a REVOKE cannot tell an owner running a definer function
 -- from an owner at a prompt. The triggers are the guard instead.
 --
 -- The functions pin search_path (pg_temp last) and name every object schema-qualified, and EXECUTE is
--- revoked from PUBLIC. The app role may not exist yet in a bare database (a test database); in a
--- lifecycle database it was created before the migrations ran, so its grants are conditional.
+-- revoked from PUBLIC. The role m_handover_app must exist when this file runs: the lifecycle creates
+-- both module roles before it migrates (ensureModuleRoles, step 5 of enableModule), and a database
+-- migrated without it (a bare test database) has to create the role first; the GRANT fails loudly
+-- otherwise, never silently skips.
+--
+-- The foreign keys are RESTRICT, never CASCADE: deleting a track or an event cannot take a sealed
+-- record with it.
 
-CREATE OR REPLACE FUNCTION public.handover_snapshot_guard() RETURNS trigger
+SET LOCAL lock_timeout = '5s';
+
+-- The sealed snapshot. payload holds the document structure with a per-field commitment only; the
+-- field values live in handover_snapshot_value so that erasure can remove a value and leave the
+-- commitment. audit_log_id and audit_row_hash anchor the snapshot in the kernel's audit chain and are
+-- set once, by handover_finalize_snapshot; finalized_at says they are.
+CREATE TABLE handover_snapshot (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id        UUID NOT NULL UNIQUE REFERENCES handover_event(id) ON DELETE RESTRICT,
+  payload         JSONB NOT NULL,
+  content_hash    TEXT NOT NULL,
+  audit_log_id    BIGINT,
+  audit_row_hash  TEXT,
+  finalized_at    TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT handover_snapshot_audit_all_or_none CHECK (
+    (audit_log_id IS NULL) = (audit_row_hash IS NULL) AND (audit_log_id IS NULL) = (finalized_at IS NULL)
+  )
+);
+
+CREATE TABLE handover_snapshot_value (
+  snapshot_id  UUID NOT NULL REFERENCES handover_snapshot(id) ON DELETE RESTRICT,
+  path         TEXT NOT NULL,
+  value        TEXT,
+  salt         TEXT,
+  PRIMARY KEY (snapshot_id, path)
+);
+
+CREATE TABLE handover_snapshot_redaction (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  snapshot_id  UUID NOT NULL REFERENCES handover_snapshot(id) ON DELETE RESTRICT,
+  path         TEXT NOT NULL,
+  reason       TEXT NOT NULL,
+  actor        TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_handover_redaction_snapshot ON handover_snapshot_redaction (snapshot_id);
+
+CREATE FUNCTION public.handover_snapshot_guard() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
@@ -50,22 +96,19 @@ BEGIN
 END
 $fn$;
 
-DROP TRIGGER IF EXISTS handover_snapshot_guard ON public.handover_snapshot;
 CREATE TRIGGER handover_snapshot_guard BEFORE UPDATE OR DELETE ON public.handover_snapshot
   FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_guard();
 
-DROP TRIGGER IF EXISTS handover_snapshot_value_guard ON public.handover_snapshot_value;
 CREATE TRIGGER handover_snapshot_value_guard BEFORE UPDATE OR DELETE ON public.handover_snapshot_value
   FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_guard();
 
-DROP TRIGGER IF EXISTS handover_snapshot_redaction_guard ON public.handover_snapshot_redaction;
 CREATE TRIGGER handover_snapshot_redaction_guard BEFORE UPDATE OR DELETE ON public.handover_snapshot_redaction
   FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_guard();
 
 -- The one allowed change to handover_snapshot: the audit anchor, from null to a value, once. The same
 -- values again are a no-op (a retry after a crash between the audit write and this call); other values
 -- raise audit_mismatch. payload, content_hash and event_id are never touched.
-CREATE OR REPLACE FUNCTION public.handover_finalize_snapshot(p_snapshot_id uuid, p_audit_log_id bigint, p_audit_row_hash text)
+CREATE FUNCTION public.handover_finalize_snapshot(p_snapshot_id uuid, p_audit_log_id bigint, p_audit_row_hash text)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -97,7 +140,7 @@ $fn$;
 -- Erasure of one field: value and salt go to null for that path, the commitment in the snapshot's
 -- payload stays, and one redaction row records who and why. A repeat for an already redacted path
 -- changes nothing and adds no row.
-CREATE OR REPLACE FUNCTION public.handover_redact_value(p_snapshot_id uuid, p_path text, p_reason text, p_actor text)
+CREATE FUNCTION public.handover_redact_value(p_snapshot_id uuid, p_path text, p_reason text, p_actor text)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -129,7 +172,7 @@ $fn$;
 -- Person erasure: the redaction log names the user who asked for a redaction; when that user is erased
 -- their id is replaced by a pseudonym. Only handover_snapshot_redaction.actor changes. Returns how many
 -- rows were replaced.
-CREATE OR REPLACE FUNCTION public.handover_pseudonymise_redaction_actor(p_old_actor text, p_pseudonym text)
+CREATE FUNCTION public.handover_pseudonymise_redaction_actor(p_old_actor text, p_pseudonym text)
 RETURNS bigint
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -151,14 +194,8 @@ REVOKE ALL ON FUNCTION public.handover_finalize_snapshot(uuid, bigint, text) FRO
 REVOKE ALL ON FUNCTION public.handover_redact_value(uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handover_pseudonymise_redaction_actor(text, text) FROM PUBLIC;
 REVOKE UPDATE, DELETE ON TABLE public.handover_snapshot, public.handover_snapshot_value, public.handover_snapshot_redaction FROM PUBLIC;
+REVOKE UPDATE, DELETE ON TABLE public.handover_snapshot, public.handover_snapshot_value, public.handover_snapshot_redaction FROM m_handover_app;
 
-DO $grants$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'm_handover_app') THEN
-    REVOKE UPDATE, DELETE ON TABLE public.handover_snapshot, public.handover_snapshot_value, public.handover_snapshot_redaction FROM m_handover_app;
-    GRANT EXECUTE ON FUNCTION public.handover_finalize_snapshot(uuid, bigint, text) TO m_handover_app;
-    GRANT EXECUTE ON FUNCTION public.handover_redact_value(uuid, text, text, text) TO m_handover_app;
-    GRANT EXECUTE ON FUNCTION public.handover_pseudonymise_redaction_actor(text, text) TO m_handover_app;
-  END IF;
-END
-$grants$;
+GRANT EXECUTE ON FUNCTION public.handover_finalize_snapshot(uuid, bigint, text) TO m_handover_app;
+GRANT EXECUTE ON FUNCTION public.handover_redact_value(uuid, text, text, text) TO m_handover_app;
+GRANT EXECUTE ON FUNCTION public.handover_pseudonymise_redaction_actor(text, text) TO m_handover_app;

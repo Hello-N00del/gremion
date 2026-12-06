@@ -1,4 +1,5 @@
 -- gremion:phase expand
+-- gremion:manual-dump pg_dump -Fc of the customer's handover database before a hand upgrade (docs/runbooks/tenant-lifecycle.md)
 -- modules/handover/migrations/001_init.sql
 --
 -- Handover leaf schema: tracks (one per office) with a living playbook, the handover event
@@ -10,12 +11,15 @@
 -- the app half's job (it resolves them before the leaf is called). The leaf's own tables reference
 -- each other normally.
 --
--- Sealing: handover_snapshot, handover_snapshot_value and handover_snapshot_redaction are made
--- immutable by migration 002. Their foreign keys are RESTRICT, never CASCADE, so deleting a track or
--- an event cannot take a sealed record with it.
+-- The three snapshot tables (handover_snapshot, handover_snapshot_value, handover_snapshot_redaction)
+-- are created by migration 002, in the same file that seals them: the expand lint lets a file put a
+-- trigger only on a table it creates itself, and a sealed table is then never visible unsealed.
 --
 -- Idempotent (IF NOT EXISTS) so a re-run against an already migrated database is a no-op.
--- Inverse (development only; the sealed tables refuse deletes): DROP the tables in reverse order.
+-- Inverse (development only): DROP the tables in reverse order, after 002's.
+
+-- A statement that cannot get its lock fails the migration instead of queueing every query behind it.
+SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS handover_track (
   id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -170,40 +174,3 @@ CREATE TABLE IF NOT EXISTS handover_event_contribution (
 );
 
 CREATE INDEX IF NOT EXISTS idx_handover_contribution_event ON handover_event_contribution (event_id);
-
--- The sealed snapshot. payload holds the document structure with a per-field commitment only; the
--- field values live in handover_snapshot_value so that erasure can remove a value and leave the
--- commitment. audit_log_id and audit_row_hash anchor the snapshot in the kernel's audit chain and are
--- set once, by handover_finalize_snapshot (migration 002); finalized_at says they are.
-CREATE TABLE IF NOT EXISTS handover_snapshot (
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  event_id        UUID NOT NULL UNIQUE REFERENCES handover_event(id) ON DELETE RESTRICT,
-  payload         JSONB NOT NULL,
-  content_hash    TEXT NOT NULL,
-  audit_log_id    BIGINT,
-  audit_row_hash  TEXT,
-  finalized_at    TIMESTAMPTZ,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT handover_snapshot_audit_all_or_none CHECK (
-    (audit_log_id IS NULL) = (audit_row_hash IS NULL) AND (audit_log_id IS NULL) = (finalized_at IS NULL)
-  )
-);
-
-CREATE TABLE IF NOT EXISTS handover_snapshot_value (
-  snapshot_id  UUID NOT NULL REFERENCES handover_snapshot(id) ON DELETE RESTRICT,
-  path         TEXT NOT NULL,
-  value        TEXT,
-  salt         TEXT,
-  PRIMARY KEY (snapshot_id, path)
-);
-
-CREATE TABLE IF NOT EXISTS handover_snapshot_redaction (
-  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  snapshot_id  UUID NOT NULL REFERENCES handover_snapshot(id) ON DELETE RESTRICT,
-  path         TEXT NOT NULL,
-  reason       TEXT NOT NULL,
-  actor        TEXT NOT NULL,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS idx_handover_redaction_snapshot ON handover_snapshot_redaction (snapshot_id);
