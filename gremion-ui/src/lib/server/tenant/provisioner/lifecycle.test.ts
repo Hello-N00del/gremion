@@ -5,7 +5,7 @@
 // slug is never re-provisionable), every-tenant-equal deletion (TASK-042), and the T21
 // leaf-shred step (drop newsletter_<slug> + delete catalog row on the leaf PG).
 import { describe, it, expect, vi } from 'vitest'
-import { deleteTenant, type DeleteDeps, type LeafShredExecutor } from './lifecycle'
+import { deleteTenant, formatDeleteResiduals, type DeleteDeps, type LeafShredPlan } from './lifecycle'
 import type { Tenant } from '$lib/server/tenant/registry'
 
 function tenant(over: Partial<Tenant> = {}): Tenant {
@@ -84,6 +84,7 @@ function harness(opts: { row?: Tenant | null; shredFailsOnce?: boolean; dbDropFa
     },
     tenantSecretsDir: './secrets/tenants',
     governanceSecretsDir: './secrets/governance',
+    leaves: [],
   }
   return {
     deps,
@@ -271,72 +272,133 @@ describe('deleteTenant — resumable mid-sequence ledger state', () => {
   })
 })
 
-// ── T21 §8.7 leaf-shred tests ─────────────────────────────────────────────────
+describe('deleteTenant — leaf databases (content, publishing, finance)', () => {
+  const MODULES = ['content', 'publishing', 'finance'] as const
+  const PREFIX: Record<string, string> = { content: 'content_', publishing: 'newsletter_', finance: 'finance_' }
 
-describe('deleteTenant — leaf shred step (T21, §8.7)', () => {
-  function leafShredHarness(opts: { leafFailsOnce?: boolean } = {}) {
+  /** One fake leaf per module; every call lands in the harness's order list. */
+  function leafHarness(opts: { dropFailsOnce?: string } = {}) {
     const h = harness()
-    let leafDropCalls = 0
-    const leaf: LeafShredExecutor = {
-      dropNewsletterDb: vi.fn(async (slug: string) => {
-        leafDropCalls++
-        if (opts.leafFailsOnce && leafDropCalls === 1) throw new Error('boom: leaf drop failed')
-        h.order.push(`leaf-drop:newsletter_${slug}`)
-      }),
-      deleteCatalogRow: vi.fn(async (tenantId: string) => {
-        h.order.push(`leaf-catalog-delete:${tenantId}`)
-      }),
-    }
-    h.deps.leaf = leaf
-    // Return h directly (not spread) so h.row getter stays live across the async call.
-    return Object.assign(h, { leaf })
+    const calls: Record<string, { catalog: number; drop: number; close: number }> = {}
+    let failed = false
+    const plans: LeafShredPlan[] = MODULES.map((module) => {
+      calls[module] = { catalog: 0, drop: 0, close: 0 }
+      return {
+        module,
+        state: 'ready' as const,
+        open: () => ({
+          deleteCatalogRow: async (tenantId: string) => {
+            calls[module].catalog++
+            h.order.push(`${module}:catalog-delete:${tenantId}`)
+          },
+          dropDatabase: async (slug: string) => {
+            calls[module].drop++
+            if (opts.dropFailsOnce === module && !failed) {
+              failed = true
+              throw new Error(`boom: ${module} drop failed`)
+            }
+            h.order.push(`${module}:drop:${PREFIX[module]}${slug}`)
+            return true
+          },
+          close: async () => {
+            calls[module].close++
+          },
+        }),
+      }
+    })
+    h.deps.leaves = plans
+    return Object.assign(h, { calls, plans })
   }
 
-  it('calls dropNewsletterDb then deleteCatalogRow when leaf dep is present', async () => {
-    const h = leafShredHarness()
+  it('deletes the catalog row BEFORE dropping the database, for every leaf', async () => {
+    const h = leafHarness()
     await deleteTenant('t2', h.deps)
-    expect(h.leaf.dropNewsletterDb).toHaveBeenCalledWith('t2')
-    expect(h.leaf.deleteCatalogRow).toHaveBeenCalledWith('id-t2')
+    for (const m of MODULES) {
+      const catalog = h.order.indexOf(`${m}:catalog-delete:id-t2`)
+      const drop = h.order.indexOf(`${m}:drop:${PREFIX[m]}t2`)
+      expect(catalog, `${m} catalog row`).toBeGreaterThanOrEqual(0)
+      expect(drop, `${m} database`).toBeGreaterThan(catalog)
+    }
   })
 
-  it('leaf-shred happens AFTER data-plane DB drop (step 3b = after step 3)', async () => {
-    const h = leafShredHarness()
+  it('runs after the governance drop and before the realm delete', async () => {
+    const h = leafHarness()
     await deleteTenant('t2', h.deps)
-    const dbDropIdx = h.order.indexOf('db-drop')
-    const leafDropIdx = h.order.findIndex((s) => s.startsWith('leaf-drop:'))
-    expect(dbDropIdx).toBeGreaterThanOrEqual(0)
-    expect(leafDropIdx).toBeGreaterThan(dbDropIdx)
+    const first = h.order.findIndex((s) => s.includes(':catalog-delete:'))
+    const last = h.order.map((s) => s.includes(':drop:')).lastIndexOf(true)
+    expect(first).toBeGreaterThan(h.order.indexOf('db-drop'))
+    expect(last).toBeLessThan(h.order.indexOf('realm-delete'))
   })
 
-  it('leaf-shred happens BEFORE realm delete (step 3b = before step 4)', async () => {
-    const h = leafShredHarness()
-    await deleteTenant('t2', h.deps)
-    const leafDropIdx = h.order.findIndex((s) => s.startsWith('leaf-drop:'))
-    const realmDeleteIdx = h.order.indexOf('realm-delete')
-    expect(leafDropIdx).toBeGreaterThanOrEqual(0)
-    expect(leafDropIdx).toBeLessThan(realmDeleteIdx)
+  it('closes every leaf connection it opened, a failing one included', async () => {
+    const h = leafHarness({ dropFailsOnce: 'publishing' })
+    await expect(deleteTenant('t2', h.deps)).rejects.toThrow(/publishing/)
+    expect(h.calls.content.close).toBe(1)
+    expect(h.calls.publishing.close).toBe(1)
   })
 
-  it('configured-leaf shred failure ABORTS deleteTenant — no tombstone written (F-1 data-remanence fix)', async () => {
-    const h = leafShredHarness({ leafFailsOnce: true })
-    // The delete MUST throw when the configured leaf drop fails
-    await expect(deleteTenant('t2', h.deps)).rejects.toThrow(/leaf drop failed/i)
-    // The tombstone must NOT have been written — status remains 'deleting' (resumable)
+  it('a failing leaf drop stops the delete before the tombstone, names the module, and a re-run completes it', async () => {
+    const h = leafHarness({ dropFailsOnce: 'publishing' })
+    await expect(deleteTenant('t2', h.deps)).rejects.toThrow(/publishing.*boom: publishing drop failed/s)
     expect(h.row!.status).toBe('deleting')
-    // The realm delete + tombstone must NOT have run
     expect(h.order).not.toContain('realm-delete')
     expect(h.order).not.toContain('status:deleted')
-    // A re-run re-attempts the leaf shred and completes (idempotent up to the tombstone)
-    await deleteTenant('t2', h.deps)
+    expect(h.calls.finance.drop).toBe(0)
+    const again = await deleteTenant('t2', h.deps)
     expect(h.row!.status).toBe('deleted')
-    expect(h.leaf.dropNewsletterDb).toHaveBeenCalledTimes(2)
+    expect(again.shredded).toBe(true)
+    expect(h.calls.publishing.drop).toBe(2)
+    expect(h.calls.finance.drop).toBe(1)
   })
 
-  it('unconfigured leaf (deps.leaf absent) is skipped cleanly — delete still completes (F-1)', async () => {
+  it('a deployed leaf without a usable credential is refused before anything is changed, naming the module', async () => {
+    const h = leafHarness()
+    h.deps.leaves = [...h.plans, { module: 'newsletter-x', state: 'no-credential', detail: 'MODULE_PG_ADMIN_X_FILE is not set' }]
+    await expect(deleteTenant('t2', h.deps)).rejects.toThrow(/newsletter-x.*MODULE_PG_ADMIN_X_FILE is not set/s)
+    expect(h.deps.shredSecretFiles).not.toHaveBeenCalled()
+    expect(h.deps.db.dropKernelDatabase).not.toHaveBeenCalled()
+    expect(h.row!.status).toBe('active')
+    expect(h.order).toEqual([])
+  })
+
+  it('a leaf that is not deployed is skipped and named in the result, never silent', async () => {
     const h = harness()
-    // Explicitly ensure no `leaf` property
-    expect('leaf' in h.deps).toBe(false)
+    h.deps.leaves = [{ module: 'finance', state: 'not-deployed', detail: 'not part of this release' }]
+    const result = await deleteTenant('t2', h.deps)
+    expect(h.row!.status).toBe('deleted')
+    expect(result.outcomes).toContainEqual(expect.objectContaining({ module: 'finance', kind: 'not-deployed' }))
+  })
+
+  it('the result lists a per-module outcome: dropped leaves, and the manual Nextcloud and Matrix teardown', async () => {
+    const h = leafHarness()
+    const result = await deleteTenant('t2', h.deps)
+    const kinds = Object.fromEntries(result.outcomes.map((o) => [o.module, o.kind]))
+    expect(kinds).toEqual({ content: 'dropped', publishing: 'dropped', finance: 'dropped', nextcloud: 'manual', matrix: 'manual' })
+  })
+
+  it('the tombstone no-op reports no outcomes', async () => {
+    const h = leafHarness()
+    await deleteTenant('t2', h.deps)
+    const second = await deleteTenant('t2', h.deps)
+    expect(second.shredded).toBe(false)
+    expect(second.outcomes).toEqual([])
+  })
+
+  it('formatDeleteResiduals names everything the delete did not remove, and nothing that it dropped', async () => {
+    const h = leafHarness()
+    h.deps.leaves = [...h.plans, { module: 'calendarish', state: 'not-deployed', detail: 'not part of this release' }]
+    const result = await deleteTenant('t2', h.deps)
+    const text = formatDeleteResiduals(result.outcomes).join('\n')
+    expect(text).toMatch(/nextcloud/)
+    expect(text).toMatch(/matrix/)
+    expect(text).toMatch(/calendarish/)
+    expect(text).not.toMatch(/content|publishing|finance/)
+  })
+
+  it('an install with no leaf plans at all still deletes (the list is the install, not a requirement)', async () => {
+    const h = harness()
     await expect(deleteTenant('t2', h.deps)).resolves.toMatchObject({ slug: 't2', shredded: true })
     expect(h.row!.status).toBe('deleted')
   })
 })
+

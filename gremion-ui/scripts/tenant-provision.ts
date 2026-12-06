@@ -110,8 +110,9 @@ import {
 import { materializeConfig, assertBrandIdentityComplete } from '../src/lib/server/tenant/provisioner/materialize'
 import { opsOperatorEnrolmentNotice } from '../src/lib/server/tenant/provisioner/ops-enrolment'
 import { tlog } from '../src/lib/server/observability/tenant-log'
-import { deleteTenant, type DeleteDeps, type LeafShredExecutor } from '../src/lib/server/tenant/provisioner/lifecycle'
-import { requestVerb } from './tenant-provision-requests'
+import { deleteTenant, formatDeleteResiduals, type DeleteDeps } from '../src/lib/server/tenant/provisioner/lifecycle'
+import { buildLeafPlans, postgresLeafConnection } from '../src/lib/server/tenant/provisioner/leaf-shred'
+import { disabledModuleIds, requestVerb } from './tenant-provision-requests'
 import { GATE_USAGE, GATE_VERBS, refusalLine, runGateVerb } from './tenant-provision-gate'
 import { EXPORT_USAGE, EXPORT_VERBS, exportVerb } from './tenant-provision-export'
 import { KARENZ_USAGE, KARENZ_VERBS, karenzVerb, liveModuleDatabases, liveModuleDatabasesRefusal } from './tenant-provision-karenz'
@@ -1055,27 +1056,16 @@ async function cmdReconcile(): Promise<void> {
 }
 
 // ── delete, bootstrap-provisioner, materialize-config ───────────────────────
-function makeLeafShredExecutor(): LeafShredExecutor | null {
-  const leafUrl = process.env.NEWSLETTER_PG_URL
-  if (!leafUrl) return null
-  const leafSql = postgres(leafUrl, { max: 1, idle_timeout: 5, connect_timeout: 10 })
-  return {
-    async dropNewsletterDb(slug: string): Promise<void> {
-      try {
-        await leafSql.unsafe(`DROP DATABASE IF EXISTS "newsletter_${slug}"`)
-      } catch (err) {
-        await leafSql.end({ timeout: 5 }).catch(() => undefined)
-        throw err
-      }
-    },
-    async deleteCatalogRow(tenantId: string): Promise<void> {
-      try {
-        await leafSql`DELETE FROM tenant_catalog WHERE tenant_id = ${tenantId}::uuid`
-      } finally {
-        await leafSql.end({ timeout: 5 })
-      }
-    },
-  }
+/** What delete does about the leaf modules' slug databases: deployed = the catalogue's modules without the
+ *  disabled ones; each deployed leaf's admin login is the one the module's server variable names. */
+function leafShredPlans() {
+  const disabled = new Set(disabledModuleIds(MODULES_DIR))
+  return buildLeafPlans({
+    env: process.env,
+    readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf-8') : null),
+    deployed: new Set(loadModules().map((m) => m.id).filter((id) => !disabled.has(id))),
+    connect: postgresLeafConnection,
+  })
 }
 
 async function cmdDelete(): Promise<void> {
@@ -1125,7 +1115,13 @@ async function cmdDelete(): Promise<void> {
       throw err
     }
   }
-  const leaf = makeLeafShredExecutor()
+  let leaves: ReturnType<typeof leafShredPlans>
+  try {
+    leaves = leafShredPlans()
+  } catch (err) {
+    await closeServers()
+    throw err
+  }
   const kernelDb: { dropped: boolean | null } = { dropped: null }
   const govDb: { dropped: boolean | null } = { dropped: null }
   const deps: DeleteDeps = {
@@ -1145,13 +1141,20 @@ async function cmdDelete(): Promise<void> {
     registry: { getTenantBySlug, updateTenantStatus, markTenantResourceFailed, evictTenantRuntime },
     tenantSecretsDir: tenantSecretsDir(),
     governanceSecretsDir: govDir,
-    ...(leaf ? { leaf } : {}),
+    leaves,
   }
   try {
     const result = await deleteTenant(slug, deps)
     const kernel = kernelDb.dropped === true ? 'kernel database dropped' : kernelDb.dropped === false ? 'no kernel database was present' : 'kernel database not touched'
     const governance = govDb.dropped === true ? 'governance database dropped' : govDb.dropped === false ? 'no governance database was present' : 'governance database not touched'
-    log(result.shredded ? `${slug} DELETED (${result.shreddedPaths.length} secret file(s) shredded, ${kernel}, ${governance}, realm dropped, row tombstoned)` : `${slug} is already a tombstone`)
+    if (!result.shredded) {
+      log(`${slug} is already a tombstone`)
+      return
+    }
+    const leafLine = result.outcomes.filter((o) => o.kind !== 'manual').map((o) => `${o.module} ${o.kind === 'dropped' ? o.detail : 'not deployed'}`)
+    log(`${slug} DELETED (${result.shreddedPaths.length} secret file(s) shredded, ${kernel}, ${governance}, ${leafLine.length ? `${leafLine.join(', ')}, ` : ''}realm dropped, row tombstoned)`)
+    // Everything the delete did not remove itself stays in front of the operator (the runbook has the steps).
+    for (const residual of formatDeleteResiduals(result.outcomes)) log(`NOT REMOVED  ${residual}`)
   } finally {
     await closeServers()
   }
