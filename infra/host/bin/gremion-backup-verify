@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#
+# gremion-backup-verify - skeleton (tests are written against this first).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+. "$SCRIPT_DIR/../lib/common.sh"
+
+exit 0
