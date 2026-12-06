@@ -495,7 +495,7 @@
 
     <label class="lbl" for="body">{$t('content.content2')}</label>
     <div class="composer">
-      <RichTextComposer bind:value={body} ariaLabel="Inhalt bearbeiten" />
+      <RichTextComposer bind:value={body} ariaLabel={$t('content.editContent')} />
     </div>
 
     <fieldset class="channels">

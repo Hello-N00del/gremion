@@ -50,7 +50,7 @@
     bind:this={bellBtn}
     aria-haspopup="dialog"
     aria-expanded={open}
-    aria-label={hasUnread ? $t('messaging.notificationsUnreadItemsPresent') : 'Benachrichtigungen'}
+    aria-label={hasUnread ? $t('messaging.notificationsUnreadItemsPresent') : $t('topbar.notifications')}
     title={$t('topbar.notifications')}
     onclick={toggle}
   >

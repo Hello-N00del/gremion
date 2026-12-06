@@ -2079,5 +2079,8 @@
   "settings.errorWithStatus": "Error {status}",
   "settings.retention.accessLogs": "Access logs",
   "settings.retention.appLogs": "Application logs",
-  "module.label.chat": "Chat"
+  "module.label.chat": "Chat",
+  "messaging.endCallShort": "End",
+  "messaging.videoCallFullscreen": "Video call, full screen",
+  "messaging.videoCallSidebar": "Video call, sidebar"
 }

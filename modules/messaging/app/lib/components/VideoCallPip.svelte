@@ -1,6 +1,6 @@
 <!-- gremion-ui/src/lib/components/VideoCallPip.svelte -->
 <script lang="ts">
-  import { t } from '$lib/i18n'
+  import { lang, t } from '$lib/i18n'
   import { untrack } from 'svelte'
   import { callStore, endCall, setFullscreen, setExpanded } from '$lib/stores/call-store.svelte'
   import { draggable } from '$lib/actions/draggable'
@@ -167,7 +167,7 @@
       pw.close()
     })
 
-    const endBtn = makeBtn('✕ Beenden', '#ef4444', '#dc2626', 'none')
+    const endBtn = makeBtn('✕ ' + $t('messaging.endCallShort'), '#ef4444', '#dc2626', 'none')
     endBtn.addEventListener('click', () => {
       endCall()
       pw.close()
@@ -185,10 +185,10 @@
     if (!callStore.matrixRoomId || callStore.status === 'idle' || !matrixCreds) return null
 
     const { userId, matrixBaseUrl } = matrixCreds
-    const displayName = user?.name ?? 'Unbekannt'
+    const displayName = user?.name ?? $t('status.unknown')
     const params = new URLSearchParams({
       skipLobby: 'true',
-      lang: 'de',
+      lang: $lang,
       displayName,
       // Widget API params — enable widget mode so element-call skips the login
       // screen and instead uses postMessage to get OpenID credentials from us.
@@ -601,10 +601,10 @@
     class="call-chrome call-{callStore.status}"
     role="dialog"
     aria-label={callStore.status === 'fullscreen'
-      ? 'Videoanruf — Vollbild'
+      ? $t('messaging.videoCallFullscreen')
       : callStore.status === 'expanded'
-        ? 'Videoanruf — Seitenleiste'
-        : 'Videoanruf'}
+        ? $t('messaging.videoCallSidebar')
+        : $t('common.videoCall')}
   >
     <!-- App-owned chrome (v5 tokens). The Element Call in-iframe controls
          are NOT re-skinned — only this outer frame/header/bar. -->
