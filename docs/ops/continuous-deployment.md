@@ -136,10 +136,12 @@ A red verdict is not final. CI can fail once on a flaky test and go green when t
 are re-run, and the commit is the same. So a tip whose verdict is red is asked again, at most once
 per `CD_RED_RECHECK_MIN` minutes and inside the same call budget; a re-run that has turned green
 then releases like any other green commit. Until the recheck is due `status` says
-`verdict red, recheck in N min`, and with the hourly call budget used up it says
-`verdict red, recheck due on the next tick` and no call is made. An answer that cannot be read is
-"no verdict", never green. A verdict of none (nothing to release) is not asked again until the tip
-changes.
+`verdict red, recheck in N min`. A recheck is only started when the hour's budget holds a whole
+walk (`CD_WALKBACK` + 1 calls); with less left, or the hourly budget used up, `status` says
+`verdict red, recheck due on the next tick` and no call is made. An answer that cannot be read
+(an error, the budget running dry half way) is "no verdict", never green, and does not replace
+the stored red of the same tip: it stays red and is asked again after the next interval. A
+verdict of none (nothing to release) is not asked again until the tip changes.
 
 A tick does not start a release when any start gate is closed, and says which one in
 `status` and in the history: the kill switch exists, `CD_POLICY_ACK` or `CD_MAIL_TO` is unset,

@@ -75,11 +75,13 @@
 # minutes since poll.asked_at (the time of the last real answer; last_at moves on every tick,
 # so it cannot say when the tip was last looked at): a failed job that is re-run and goes green
 # is then picked up without a new commit. In between the answer is none with the reason
-# red_wait and "wait_s", the seconds left; with no budget left for the hour (or the server's
-# limit reached) the due recheck is not made and the answer is red_wait with wait_s 0, so the
+# red_wait and "wait_s", the seconds left; with less budget left for the hour than a whole walk
+# needs (CD_WALKBACK + 1 calls, or the whole budget when that is smaller) or with the server's
+# limit reached, the due recheck is not made and the answer is red_wait with wait_s 0, so the
 # red stays red instead of turning into an unknown. A missing or unreadable asked_at is due at
 # once. The recheck is the normal walk: a green answer is the normal green candidate, and an
-# answer that cannot be read is unknown, never green.
+# answer that cannot be read is unknown, never green (the driver does not let that unknown
+# replace the stored red of the same tip, see _cd_drv_candidate).
 #
 # THE REAL-DATA BOUNDARY. A mail carries a reason code and short commit SHAs only.
 #
@@ -854,6 +856,19 @@ _cd_gh_red_wait_s() {
     printf '%s\n' "$left"
 }
 
+# _cd_gh_red_budget_ok -- 0 when the hour's budget holds a whole walk: CD_WALKBACK runs lists and
+# the jobs call of a green one (at most CD_API_BUDGET_PER_HOUR). A recheck that started on less
+# could run dry half way and end as an unknown, so it waits instead: the red stays red.
+_cd_gh_red_budget_ok() {
+    local budget walkback need left
+    budget="$(cd_cfg CD_API_BUDGET_PER_HOUR)" || return 1
+    walkback="$(cd_cfg CD_WALKBACK)" || return 1
+    need=$((walkback + 1))
+    (( need > budget )) && need="$budget"
+    left="$(cd_gh_budget_left 2>/dev/null)" || return 1
+    [[ "$left" =~ ^[0-9]+$ ]] && (( left >= need ))
+}
+
 # cd_gh_candidate [FLAGS] [SHA] -- see the header.
 cd_gh_candidate() {
     local dry=0 accept_range="" allow_blocked=0 force_blocked=0 allow_batch=0 want="" live="" poll_tip="" poll_verdict="" poll_at="" poll_asked=""
@@ -912,7 +927,7 @@ cd_gh_candidate() {
                     # a red verdict is asked again once per CD_RED_RECHECK_MIN minutes
                     local red_wait
                     red_wait="$(_cd_gh_red_wait_s "$poll_asked" "$now")" || return 2
-                    if (( red_wait > 0 )) || ! cd_gh_budget_left >/dev/null 2>&1; then
+                    if (( red_wait > 0 )) || ! _cd_gh_red_budget_ok; then
                         _cd_gh_out none "" red_wait "$(jq -cn --argjson w "$red_wait" '{wait_s: $w}')"
                         return 0
                     fi

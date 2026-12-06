@@ -1519,7 +1519,19 @@ _cd_drv_candidate() {
     _cd_drv_load
     case "$verdict" in
         green) pv=green ;;
-        pending | unknown) pv="$verdict" ;;
+        unknown)
+            pv=unknown
+            # a recheck of the stored RED tip that could not be answered (an error, the budget run
+            # dry half way) is no news: the red stays, and asked_at moves so the next try is one
+            # interval away. Storing unknown would end a red main for the watchdog (red_since) and
+            # only a full walk could bring the red back. Never green: red is the safe side.
+            if [[ "$(printf '%s' "$CD_STATE_DOC" | jq -r '.poll.verdict // ""')" == red ]]; then
+                if [[ -z "$tip12" || "$tip12" == "$(printf '%s' "$CD_STATE_DOC" | jq -r '.poll.tip12 // ""')" ]]; then
+                    pv=red
+                fi
+            fi
+            ;;
+        pending) pv="$verdict" ;;
         none | hold)
             if [[ "$final" == true ]]; then
                 if [[ "$reason" == no_green_commit ]]; then

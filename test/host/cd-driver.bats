@@ -2063,6 +2063,32 @@ DRV_STATE_TIER='{"v":1,"holds":[{"kind":"state_tier","reason":"edge"}],"hold":{"
     [ "$(drv_state '.poll.verdict')" = pending ]
 }
 
+@test "poll: a recheck of a stored red tip that cannot be answered (budget, error) keeps the red and moves asked_at; an unknown for another tip is stored as unknown" {
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"unknown","sha":"cccccccccccccccccccccccccccccccccccccccc","reason":"budget","final":false,"tip":"cccccccccccccccccccccccccccccccccccccccc"}'
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [ "$(drv_state '.poll.verdict')" = red ]
+    [ "$(drv_state '.poll.tip12')" = cccccccccccc ]
+    [ "$(drv_state '.poll.asked_at')" != 2026-11-01T00:00:00Z ]
+    # the mirror could not be read: no tip in the answer, the stored red stays
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"unknown","sha":"","reason":"mirror_unavailable","final":false}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.verdict')" = red ]
+    # a NEW tip that cannot be judged is unknown, as before
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"unknown","sha":"dddddddddddddddddddddddddddddddddddddddd","reason":"budget","final":false,"tip":"dddddddddddddddddddddddddddddddddddddddd"}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.verdict')" = unknown ]
+    [ "$(drv_state '.poll.tip12')" = dddddddddddd ]
+    # a stored verdict that was not red is stored as unknown, as before
+    drv_seed ".poll.verdict = \"pending\" | .poll.tip12 = \"cccccccccccc\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"unknown","sha":"cccccccccccccccccccccccccccccccccccccccc","reason":"budget","final":false,"tip":"cccccccccccccccccccccccccccccccccccccccc"}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.verdict')" = unknown ]
+}
+
 @test "classify refusal: a rollback request made while the classifier ran for a held candidate is consumed with the refused release, it never rolls the LIVE release back" {
     drv_seed
     cd_stub_set cd_classify 0 '{"v":1,"holds":[{"kind":"ci_changed","reason":"x"}],"hold":{"kind":"ci_changed","reason":"x"},"migrations":{"total":0}}'

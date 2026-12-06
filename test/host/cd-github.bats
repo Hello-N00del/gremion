@@ -194,6 +194,28 @@ gh_refused_run() {
     gh_expect green
 }
 
+@test "red recheck: with less budget left than a whole walk needs (CD_WALKBACK + 1), a due recheck makes no call and the red stays" {
+    gh_scn_green
+    local now i
+    now="$(cd_clock)"
+    # 25 of the 30 calls of the hour are used: 5 are left, the walk may need 11
+    for i in $(seq 1 25); do echo $((now - 60)); done > "${GREMION_ROOT}/data/cd/gh-calls"
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -9000)\""
+    gh_verdict
+    gh_expect none red_wait
+    [ "$(gh_calls)" -eq 0 ]
+    [ "$(printf '%s' "$output" | jq -r .wait_s)" = 0 ]
+    [ "$(printf '%s' "$output" | jq -r .final)" = true ]
+}
+
+@test "red recheck: a budget smaller than a whole walk is needed only in full, the recheck is made when all of it is free" {
+    gh_scn_green
+    cd_write_cfg CD_REPO_URL=https://github.com/org/repo CD_API_BUDGET_PER_HOUR=5
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -9000)\""
+    gh_verdict
+    gh_expect green
+}
+
 @test "red recheck: a named commit is judged afresh whatever the red cache says" {
     gh_scn_green
     gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -1)\""
