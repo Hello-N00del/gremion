@@ -46,6 +46,7 @@ export async function POST(event: RequestEvent) {
         throw error(
           422,
           m['api.resolution']({ sequence_nr: misfit.resolution.sequence_nr, message: misfit.refusal.message }) +
+            ' ' +
             m['api.beforeSubmittingCorrectAttendance'](),
         )
       }
