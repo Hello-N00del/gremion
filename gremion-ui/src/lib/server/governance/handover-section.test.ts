@@ -168,6 +168,15 @@ describe('minutesHandoverSection', () => {
       expect(open.items.map((i) => i.id)).toEqual(['a1'])
     })
 
+    it('drops a row of a unit that was not asked for, even if the database hands one over', async () => {
+      h.getOrgUnitIdsForUser.mockResolvedValue([UNIT_A, UNIT_B])
+      h.actionRows = [row('a1'), row('b1', { committeeId: UNIT_B })]
+      h.resolutionRows = [row('rb', { committeeId: UNIT_B })]
+      const { open, resolutions } = await section()
+      expect(open.items.map((i) => i.id)).toEqual(['a1'])
+      expect(resolutions.items).toEqual([])
+    })
+
     it('rejects when the membership cannot be read: never an answer built from a guess', async () => {
       h.getOrgUnitIdsForUser.mockRejectedValue(new Error('database down'))
       h.actionRows = [closedDraft('ai1')]
