@@ -352,7 +352,10 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
 }
 
 @test "a truncated gzip stream fails (exit 1) and is named" {
-    head -c 40 "${SNAP_TREE}${SNAP_ROOT}/gremion.sql.gz" >"${GREMION_ROOT}/.cut"
+    # cut in the middle of the stream, well above any size floor: only reading the
+    # stream to its end (the gzip integrity test) can see it
+    [ "$(stat -c %s "${SNAP_TREE}${SNAP_ROOT}/gremion.sql.gz")" -gt 400 ]
+    head -c 300 "${SNAP_TREE}${SNAP_ROOT}/gremion.sql.gz" >"${GREMION_ROOT}/.cut"
     mv "${GREMION_ROOT}/.cut" "${SNAP_TREE}${SNAP_ROOT}/gremion.sql.gz"
     run "$VERIFY"
     [ "$status" -eq 1 ]
