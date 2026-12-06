@@ -114,9 +114,19 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
 - Its `/opt/gremion/current` is the release tree of the same tag.
 - The proof values were recorded on the production host at backup time. The
   proof row is a kernel database on the state project's `postgres`:
-  `gremion-restore-into` proves rows there only, and stops with `BLOCKED:` on a
-  dump of a module's own `<id>-postgres` server until the release's restore
-  script can target a second server (PENDING TASK-089, `scripts/backup/`).
+  `gremion-restore-into` proves rows there only. A dump of a module's own
+  `<id>-postgres` server (or any other service server, staged as
+  `<service>__<database>.sql.gz`) is restored through
+  `scripts/backup/restore-module-db.sh` of the same release tree, into that
+  service of the target project. Before the first drop the program requires the
+  helper in the release tree and every needed service to be a running
+  `org.gremion.postgres` container of the target compose project, else it stops
+  with `BLOCKED:` (exit 3), names the helper or the service and restores nothing.
+  The helper drops, recreates and loads the database in one transaction and
+  proves it by reading the restored database (more than zero tables); every role
+  the dump names must exist on that server, else `BLOCKED:` before the drop.
+  The proof row stays a kernel database. The timed drill of the module path on
+  the host is still owed.
 
 ### Steps
 
@@ -266,5 +276,6 @@ export of its data, and both Beschluss texts say so.
 
 ## Changelog
 
+- 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the timed drill on the host is still owed.
 - 2.0.0 (2026-09-30): R29-MAIN-DEFECTS (R29-MD-A). Arm B's post-condition lists only the restored stack's (`staging-*`) containers, counts them, and prints one `SMTP_HOST` line per container with `EXEC-FAILED` for an exec that failed, instead of an unscoped loop whose silenced errors let an empty or failing list pass. Arm C's sign-in read passes the Keycloak admin password as `KC_CLI_PASSWORD` by name (no `--password` on a command line), uses `--server` with the `/auth` relative path and removes kcadm's cached token. Major: post-conditions and a step changed (Q9).
 - 1.0.0 (2026-09-27): first version (TASK-037).
