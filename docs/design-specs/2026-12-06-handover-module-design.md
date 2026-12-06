@@ -1,6 +1,6 @@
 # Handover module (Amtsuebergabe): kernel design
 
-Date: 2026-12-06. Status: draft for operator approval. Plan row: TASK-154 (medium priority, needed before the
+Date: 2026-12-06. Status: approved by the operator 2026-12-06. Plan row: TASK-154 (medium priority, needed before the
 council turnover in March 2027).
 
 This document carries the approved July 2026 handover design (StuRaOS fork,
