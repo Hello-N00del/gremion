@@ -90,6 +90,15 @@
         "revoke"
       ],
       "reason": "REVOKE EXECUTE ON FUNCTION gov.remove_test_run(uuid) FROM PUBLIC on a function this same file creates: mandatory hardening (PostgreSQL grants EXECUTE to PUBLIC by default), applied only to a database created in the same provisioning step. The file sets lock_timeout first and creates every relation it touches."
+    },
+    {
+      "chain": "module-handover",
+      "file": "002_snapshot_immutability.sql",
+      "sha256": "709141b7483adc4807acfe19685cfdaffc5b2e6df897ea6eee01e28a41ff190b",
+      "rules": [
+        "revoke"
+      ],
+      "reason": "Seals the three snapshot tables of the handover leaf: the PUBLIC revoke on the three SECURITY DEFINER functions this same file creates is mandatory hardening (Postgres grants EXECUTE to PUBLIC by default), and the revoke of UPDATE and DELETE on the three tables this same file creates only tightens objects no colour has seen. The file creates every table it touches, so no lock on a live relation is taken, and it sets lock_timeout first."
     }
   ]
 }
