@@ -61,16 +61,25 @@
 # final is false for a tip whose runs do not exist yet or were cut short by their age, for a
 # hold that costs no call to judge again (not_ancestor, batch_too_large, blocked) and for
 # ruleset_missing (the operator may restore the rule without a new commit); it is true for
-# up_to_date, tip_unchanged, range_unverified and a walk that ended on completed red runs.
-# Because a completed red run is final, a green re-run of the SAME tip is not seen by the
-# poll; it is seen after a new commit, or by a release-now of that commit (a named commit
-# is judged afresh, whatever poll.verdict says). The driver and the operator documentation
-# say so.
+# up_to_date, tip_unchanged, red_wait, range_unverified and a walk that ended on completed red
+# runs. A completed red run is final, but not for ever: the red tip is asked again once per
+# CD_RED_RECHECK_MIN minutes (see below), so a green re-run of the SAME tip is seen after at most
+# that long; a release-now of that commit sees it at once (a named commit is judged afresh,
+# whatever poll.verdict says).
 #
 # THE STATE THIS FILE READS (the driver writes it, this file never writes poll): poll.tip12,
-# poll.verdict and poll.last_at. A tip that equals the live commit, or equals the tip of a
-# FINAL last verdict (poll.verdict red or none), makes no API call. A pending or unknown
-# verdict is asked again at most once per five minutes (reason recheck_wait in between).
+# poll.verdict, poll.last_at and poll.asked_at. A tip that equals the live commit, or equals
+# the tip of a FINAL last verdict of none, makes no API call. A pending or unknown verdict is
+# asked again at most once per five minutes (reason recheck_wait in between).
+# A FINAL RED verdict of the same tip is asked again too, at most once per CD_RED_RECHECK_MIN
+# minutes since poll.asked_at (the time of the last real answer; last_at moves on every tick,
+# so it cannot say when the tip was last looked at): a failed job that is re-run and goes green
+# is then picked up without a new commit. In between the answer is none with the reason
+# red_wait and "wait_s", the seconds left; with no budget left for the hour (or the server's
+# limit reached) the due recheck is not made and the answer is red_wait with wait_s 0, so the
+# red stays red instead of turning into an unknown. A missing or unreadable asked_at is due at
+# once. The recheck is the normal walk: a green answer is the normal green candidate, and an
+# answer that cannot be read is unknown, never green.
 #
 # THE REAL-DATA BOUNDARY. A mail carries a reason code and short commit SHAs only.
 #
@@ -812,7 +821,7 @@ _cd_gh_out() {
     # caller stores pending): a run that has not been created yet, a run that was cut short
     # by its age, a rule that the operator may restore, a hold that costs no call to re-judge.
     case "$1:$3" in
-        green:* | none:up_to_date | none:tip_unchanged | none:unknown_commit | none:not_on_main | hold:range_unverified)
+        green:* | none:up_to_date | none:tip_unchanged | none:red_wait | none:unknown_commit | none:not_on_main | hold:range_unverified)
             final=true
             ;;
         none:no_green_commit)
@@ -823,9 +832,31 @@ _cd_gh_out() {
         '{verdict: $v, sha: $s, reason: $r, final: $f} + $x'
 }
 
+# _cd_gh_red_wait_s ASKED NOW -- prints the seconds until a red verdict of the tip may be asked
+# again (0 when it is due: CD_RED_RECHECK_MIN minutes after ASKED, an ISO time). A missing or
+# unreadable ASKED is due at once.
+_cd_gh_red_wait_s() {
+    local asked="$1" now="$2" min epoch left
+    min="$(cd_cfg CD_RED_RECHECK_MIN)" || return 2
+    if [[ -z "$asked" ]]; then
+        echo 0
+        return 0
+    fi
+    epoch="$(jq -rn --arg t "$asked" '$t | try fromdateiso8601 catch ""')"
+    if [[ ! "$epoch" =~ ^[0-9]+$ ]]; then
+        echo 0
+        return 0
+    fi
+    left=$((epoch + min * 60 - now))
+    # an asked_at in the future (a clock that went back) never waits longer than the interval
+    (( left > min * 60 )) && left=$((min * 60))
+    (( left < 0 )) && left=0
+    printf '%s\n' "$left"
+}
+
 # cd_gh_candidate [FLAGS] [SHA] -- see the header.
 cd_gh_candidate() {
-    local dry=0 accept_range="" allow_blocked=0 force_blocked=0 allow_batch=0 want="" live="" poll_tip="" poll_verdict="" poll_at=""
+    local dry=0 accept_range="" allow_blocked=0 force_blocked=0 allow_batch=0 want="" live="" poll_tip="" poll_verdict="" poll_at="" poll_asked=""
     local tip="" tip12 slug max_batch walkback now line rc n limit i found="" found_i=0 c
     local -a range=() slice=()
     _CD_GH_TIMEDEP=0
@@ -855,8 +886,8 @@ cd_gh_candidate() {
     slug="$(_cd_gh_repo)" || return 2
     max_batch="$(cd_cfg CD_MAX_BATCH)" || return 2
     walkback="$(cd_cfg CD_WALKBACK)" || return 2
-    line="$(cd_state_get '[(.live.sha // ""), .poll.tip12, .poll.verdict, .poll.last_at] | join("|")')" || return 2
-    IFS='|' read -r live poll_tip poll_verdict poll_at <<< "$line"
+    line="$(cd_state_get '[(.live.sha // ""), .poll.tip12, .poll.verdict, .poll.last_at, (.poll.asked_at // "")] | join("|")')" || return 2
+    IFS='|' read -r live poll_tip poll_verdict poll_at poll_asked <<< "$line"
     if [[ ! "$live" =~ ^[0-9a-f]{40}$ ]]; then
         _cd_gh_err "no live release in the state (gremion-cd adopt first)"
         return 2
@@ -873,9 +904,18 @@ cd_gh_candidate() {
         fi
         if [[ "$poll_tip" == "$tip12" ]]; then
             case "$poll_verdict" in
-                red | none)
+                none)
                     _cd_gh_out none "" tip_unchanged
                     return 0
+                    ;;
+                red)
+                    # a red verdict is asked again once per CD_RED_RECHECK_MIN minutes
+                    local red_wait
+                    red_wait="$(_cd_gh_red_wait_s "$poll_asked" "$now")" || return 2
+                    if (( red_wait > 0 )) || ! cd_gh_budget_left >/dev/null 2>&1; then
+                        _cd_gh_out none "" red_wait "$(jq -cn --argjson w "$red_wait" '{wait_s: $w}')"
+                        return 0
+                    fi
                     ;;
                 pending | unknown)
                     if [[ -n "$poll_at" ]]; then

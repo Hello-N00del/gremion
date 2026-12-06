@@ -2036,6 +2036,33 @@ DRV_STATE_TIER='{"v":1,"holds":[{"kind":"state_tier","reason":"edge"}],"hold":{"
     [ "$(drv_state '.poll.verdict')" = none ]
 }
 
+@test "poll: red_wait (a red tip whose recheck is not due) keeps the stored red AND its asked_at; a real answer moves asked_at" {
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"none","sha":"","reason":"red_wait","final":true,"wait_s":600}'
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [ "$(drv_state '.poll.verdict')" = red ]
+    [ "$(drv_state '.poll.tip12')" = cccccccccccc ]
+    [ "$(drv_state '.poll.asked_at')" = 2026-11-01T00:00:00Z ]
+    # the same for tip_unchanged (a final none)
+    drv_seed ".poll.verdict = \"none\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"none","sha":"","reason":"tip_unchanged","final":true}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.asked_at')" = 2026-11-01T00:00:00Z ]
+    # a recheck that found the tip red again is a real answer: red, asked now
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"none","sha":"","reason":"no_green_commit","final":true,"tip":"cccccccccccccccccccccccccccccccccccccccc"}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.verdict')" = red ]
+    [ "$(drv_state '.poll.asked_at')" != 2026-11-01T00:00:00Z ]
+    [ "$(drv_state '.poll.asked_at')" = "$(drv_state '.poll.last_at')" ]
+    # and a recheck that found a re-run pending is pending, asked now
+    drv_seed ".poll.verdict = \"red\" | .poll.tip12 = \"cccccccccccc\" | .poll.asked_at = \"2026-11-01T00:00:00Z\""
+    cd_stub_set cd_gh_candidate 0 '{"verdict":"pending","sha":"cccccccccccccccccccccccccccccccccccccccc","reason":"run_in_progress","final":false,"tip":"cccccccccccccccccccccccccccccccccccccccc"}'
+    run cd_prog tick
+    [ "$(drv_state '.poll.verdict')" = pending ]
+}
+
 @test "classify refusal: a rollback request made while the classifier ran for a held candidate is consumed with the refused release, it never rolls the LIVE release back" {
     drv_seed
     cd_stub_set cd_classify 0 '{"v":1,"holds":[{"kind":"ci_changed","reason":"x"}],"hold":{"kind":"ci_changed","reason":"x"},"migrations":{"total":0}}'

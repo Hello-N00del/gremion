@@ -99,15 +99,106 @@ gh_refused_run() {
     gh_never grep -q ' fetch ' "$SHIM_LOG"
 }
 
-@test "tip unchanged: the tip of a FINAL last verdict (red or none) makes no API call" {
-    local v
-    for v in red none; do
-        gh_scn_green
-        gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"${v}\" | .poll.last_at = \"$(gh_iso -9000)\""
-        gh_verdict
-        gh_expect none tip_unchanged
-        [ "$(gh_calls)" -eq 0 ]
-    done
+@test "tip unchanged: the tip of a FINAL last verdict makes no API call (none for ever, red until its recheck is due)" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"none\" | .poll.last_at = \"$(gh_iso -9000)\""
+    gh_verdict
+    gh_expect none tip_unchanged
+    [ "$(gh_calls)" -eq 0 ]
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.last_at = \"$(gh_iso -9000)\" | .poll.asked_at = \"$(gh_iso -60)\""
+    gh_verdict
+    gh_expect none red_wait
+    [ "$(gh_calls)" -eq 0 ]
+}
+
+# a red verdict of the tip was cached for ever: a failed job that was re-run and went green
+# stayed red to the poll until a new commit or a release-now
+
+@test "red recheck: a red verdict asked 5 minutes ago is not asked again; it says how long is left, final, no call" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.last_at = \"$(gh_iso -1)\" | .poll.asked_at = \"$(gh_iso -300)\""
+    gh_verdict
+    gh_expect none red_wait
+    [ "$(gh_calls)" -eq 0 ]
+    [ "$(printf '%s' "$output" | jq -r .final)" = true ]
+    [ "$(printf '%s' "$output" | jq -r .wait_s)" = 600 ]
+    # nothing was fetched either
+    gh_never grep -q ' fetch ' "$SHIM_LOG"
+}
+
+@test "red recheck: after CD_RED_RECHECK_MIN minutes the red tip is asked again, and a re-run that turned green is the green candidate" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.last_at = \"$(gh_iso -1)\" | .poll.asked_at = \"$(gh_iso -901)\""
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_B" ]
+    [ "$(gh_calls)" -gt 0 ]
+}
+
+@test "red recheck: the interval is CD_RED_RECHECK_MIN (default 15), read from the config" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -400)\""
+    cd_write_cfg CD_REPO_URL=https://github.com/org/repo CD_RED_RECHECK_MIN=5
+    gh_verdict
+    gh_expect green
+    cd_write_cfg CD_REPO_URL=https://github.com/org/repo CD_RED_RECHECK_MIN=30
+    gh_verdict
+    gh_expect none red_wait
+}
+
+@test "red recheck: a red tip that is still red after the interval stays a final none (no_green_commit)" {
+    gh_scn_green
+    gh_route_ci "$C_B" '.workflow_runs[0].conclusion = "failure"'
+    gh_route_ci "$C_A" '.workflow_runs[0].conclusion = "failure"'
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -901)\""
+    gh_verdict
+    gh_expect none no_green_commit
+    [ "$(printf '%s' "$output" | jq -r .final)" = true ]
+    [ "$(gh_calls)" -eq 2 ]
+}
+
+@test "red recheck: a state without asked_at (written before the key existed) is due at once" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.last_at = \"$(gh_iso -1)\""
+    gh_verdict
+    gh_expect green
+    # an unreadable time is due as well, never a wait that cannot end
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"not a time\""
+    gh_verdict
+    gh_expect green
+}
+
+@test "red recheck: an unreadable answer to the recheck is no verdict, never green" {
+    gh_scn_green
+    gh_route "*/workflows/ci.yml/runs?*head_sha=${C_B}*" 500
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -901)\""
+    gh_verdict
+    gh_expect unknown
+    [ "$V" != green ]
+}
+
+@test "red recheck: with the hourly budget used, a due recheck makes no call and the red stays (a wait, not an unknown)" {
+    gh_scn_green
+    local now i
+    now="$(cd_clock)"
+    for i in $(seq 1 30); do echo $((now - 60)); done > "${GREMION_ROOT}/data/cd/gh-calls"
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -9000)\""
+    gh_verdict
+    gh_expect none red_wait
+    [ "$(gh_calls)" -eq 0 ]
+    [ "$(printf '%s' "$output" | jq -r .wait_s)" = 0 ]
+    # an hour later the calls of that hour are forgotten and the recheck is made
+    cd_advance 3700
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -9000)\""
+    gh_verdict
+    gh_expect green
+}
+
+@test "red recheck: a named commit is judged afresh whatever the red cache says" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"red\" | .poll.asked_at = \"$(gh_iso -1)\""
+    gh_verdict "$C_B"
+    gh_expect green
 }
 
 @test "tip unchanged: a green last verdict is NOT final, the candidate is asked again (from the cache)" {

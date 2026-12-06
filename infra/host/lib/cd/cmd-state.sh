@@ -101,7 +101,13 @@ cd_cmd_status() {
         live_j="$(printf '%s' "$doc" | jq -c '.live | if . == null then null else {sha12, tag, colour, since, proof: (.proof // false)} end')"
         prev_j="$(printf '%s' "$doc" | jq -c '.previous | if . == null then null else {sha12, tag, colour, startable} end')"
         rel_j="$(printf '%s' "$doc" | jq -c '.release | if . == null then null else {id, sha12, colour, stage, stage_status, attempt: (.attempt // 1), committed: (.committed_at != null)} end')"
-        poll_j="$(printf '%s' "$doc" | jq -c '.poll')"
+        # a red verdict of the tip is asked again CD_RED_RECHECK_MIN minutes after asked_at (github.sh):
+        # recheck_in_min says how long is left, so a cached red is told from a fresh one
+        poll_j="$(printf '%s' "$doc" | jq -c --argjson now "$now" --argjson iv "$(( $(cd_cfg CD_RED_RECHECK_MIN) * 60 ))" '
+            .poll | . + (if .verdict == "red" and .tip12 != "" then
+                ((.asked_at // "" | try fromdateiso8601 catch 0) + $iv - $now) as $left
+                | {recheck_in_min: (if $left <= 0 then 0 elif $left > $iv then ($iv / 60 | ceil) else (($left + 59) / 60 | floor) end)}
+              else {} end)')"
         mods_j="$(printf '%s' "$doc" | jq -c '.live.modules // null')"
         leaves_j="$(printf '%s' "$doc" | jq -c '.live.leaves // null')"
         rec_j="$(printf '%s' "$doc" | jq -c '.live.reconcile // null')"
@@ -261,7 +267,7 @@ cd_cmd_status() {
         if [[ "$watch_left" != null ]]; then
             printf 'watch: %s minutes left\n' "$watch_left"
         fi
-        printf 'poll: %s\n' "$(printf '%s' "$poll_j" | jq -r 'if .last_at == "" then "never" else "last " + .last_at + (if .last_ok then " ok" else " FAILED" end) + ", candidate " + (if .tip12 == "" then "none" else .tip12 end) + " verdict " + .verdict + ", " + (.api_calls_hour | tostring) + " api calls this hour" end')"
+        printf 'poll: %s\n' "$(printf '%s' "$poll_j" | jq -r 'if .last_at == "" then "never" else "last " + .last_at + (if .last_ok then " ok" else " FAILED" end) + ", candidate " + (if .tip12 == "" then "none" else .tip12 end) + " verdict " + .verdict + (if .recheck_in_min == null then "" elif .recheck_in_min == 0 then ", recheck due on the next tick" else ", recheck in " + (.recheck_in_min | tostring) + " min" end) + ", " + (.api_calls_hour | tostring) + " api calls this hour" end')"
     fi
     if (( blocks_n > 0 )); then
         printf 'blocks: %s open (%s)\n' "$blocks_n" "$blocks_rules"

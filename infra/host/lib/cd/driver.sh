@@ -1377,9 +1377,12 @@ _cd_drv_resume_rollback() {
 }
 
 # -- candidates and the hold of a candidate ------------------------------------------
-# _cd_drv_poll_store VERDICT FINAL TIP12 OK -- the driver owns state.poll (github.sh header).
+# _cd_drv_poll_store VERDICT FINAL TIP12 OK [KEEP_ASKED] -- the driver owns state.poll (github.sh
+# header). last_at is the time of this tick; asked_at is the time of the last REAL answer about the
+# tip (github.sh asks a red tip again CD_RED_RECHECK_MIN minutes after it), so an answer that only
+# repeats the stored one (KEEP_ASKED 1: tip_unchanged, red_wait) leaves it alone.
 _cd_drv_poll_store() {
-    local v="$1" final="$2" tip12="$3" ok="$4" at n="" cur
+    local v="$1" final="$2" tip12="$3" ok="$4" keep="${5:-0}" at n="" cur
     at="$(cd_iso)" || return 0
     if declare -F cd_gh_calls_hour >/dev/null 2>&1; then
         n="$(cd_gh_calls_hour 2>/dev/null)" || n=""
@@ -1388,8 +1391,9 @@ _cd_drv_poll_store() {
     cur="$(printf '%s' "$CD_STATE_DOC" | jq -r '.poll.tip12')"
     [[ "$tip12" =~ ^[0-9a-f]{12}$ ]] || tip12="$cur"
     _cd_drv_set '.poll.last_at = $t | .poll.last_ok = $ok | .poll.tip12 = $tip | .poll.verdict = $v
+                 | (if $keep == "1" then (.) else .poll.asked_at = $t end)
                  | (if $n == "" then (.) else .poll.api_calls_hour = ($n | tonumber) end)' \
-        --arg t "$at" --argjson ok "$ok" --arg tip "$tip12" --arg v "$v" --arg n "$n"
+        --arg t "$at" --argjson ok "$ok" --arg tip "$tip12" --arg v "$v" --arg n "$n" --arg keep "$keep"
     : "$final"
 }
 
@@ -1497,7 +1501,7 @@ _cd_drv_start_gate() {
 # _cd_drv_candidate -- the auto path of an idle tick: ask for the newest candidate, store the
 # poll, hold what must be held, start what may start.
 _cd_drv_candidate() {
-    local out rc=0 verdict sha reason final tip12 pv commits gate
+    local out rc=0 verdict sha reason final tip12 pv commits gate keep_asked=0
     out="$(cd_gh_candidate)" || rc=$?
     if ((rc != 0)) || ! printf '%s' "$out" | jq -e 'type == "object" and (.verdict | type == "string")' >/dev/null 2>&1; then
         cd_hist candidate_error code="$rc" || true
@@ -1520,11 +1524,14 @@ _cd_drv_candidate() {
             if [[ "$final" == true ]]; then
                 if [[ "$reason" == no_green_commit ]]; then
                     pv=red
-                elif [[ "$reason" == tip_unchanged ]]; then
+                elif [[ "$reason" == tip_unchanged || "$reason" == red_wait ]]; then
                     # github.sh answers this for a tip it judged on an earlier tick (stored red
-                    # or none) without asking again: it says nothing new, so the stored verdict
-                    # stays. Storing `none` here would end a red main after one tick, and the
-                    # watchdog's red_since with it.
+                    # or none) without asking again (a red one is asked again after
+                    # CD_RED_RECHECK_MIN minutes, red_wait until then): it says nothing new, so
+                    # the stored verdict stays, and so does the time it was asked. Storing `none`
+                    # here would end a red main after one tick, and the watchdog's red_since
+                    # with it.
+                    keep_asked=1
                     pv="$(printf '%s' "$CD_STATE_DOC" | jq -r '.poll.verdict // "none"')"
                     [[ "$pv" =~ ^(green|red|pending|none|unknown)$ ]] || pv=none
                 else
@@ -1537,7 +1544,7 @@ _cd_drv_candidate() {
         *) pv=unknown ;;
     esac
     _cd_drv_load
-    _cd_drv_poll_store "$pv" "$final" "$tip12" true
+    _cd_drv_poll_store "$pv" "$final" "$tip12" true "$keep_asked"
     _cd_drv_load
     case "$verdict" in
         hold)

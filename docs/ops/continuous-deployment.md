@@ -132,6 +132,15 @@ green. It also checks, on every pick-up, that the branch rules are in force and 
 repository allows squash merges only with a linear history (unless `CD_ALLOW_ANY_MERGE_METHOD` is
 1).
 
+A red verdict is not final. CI can fail once on a flaky test and go green when the failed jobs
+are re-run, and the commit is the same. So a tip whose verdict is red is asked again, at most once
+per `CD_RED_RECHECK_MIN` minutes and inside the same call budget; a re-run that has turned green
+then releases like any other green commit. Until the recheck is due `status` says
+`verdict red, recheck in N min`, and with the hourly call budget used up it says
+`verdict red, recheck due on the next tick` and no call is made. An answer that cannot be read is
+"no verdict", never green. A verdict of none (nothing to release) is not asked again until the tip
+changes.
+
 A tick does not start a release when any start gate is closed, and says which one in
 `status` and in the history: the kill switch exists, `CD_POLICY_ACK` or `CD_MAIL_TO` is unset,
 the mail path is not the relay (unless `CD_ALLOW_NO_MAIL` is 1), `data/cd/ALERT` exists, a queued
@@ -238,6 +247,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_MAX_BATCH` | `50` | the most commits one release may carry; a bigger batch is held |
 | `CD_WALKBACK` | `10` | how far back the walk over the main branch goes for a green commit |
 | `CD_PENDING_MAX_MIN` | `90` | how long a pending CI run is waited for |
+| `CD_RED_RECHECK_MIN` | `15` | minutes after which a red verdict of the same tip is asked again (a re-run that went green is then picked up) |
 | `CD_QUIET_WINDOWS` | `01:45-03:15` | windows (`HH:MM-HH:MM`, comma separated, host time) in which no release starts |
 | `CD_LOCK_SPAN_MIN` | `60` | minutes of host-lock time after which the `released` mail notes that the lock was held long |
 | `CD_LOCK_SPAN_MAX_MIN` | `180` | the worst-case host-lock span the timer guard plans for; it must not be below the floor (see [Locks](#locks-the-timer-guard-and-the-reboot-case)) |
