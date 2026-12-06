@@ -1109,6 +1109,244 @@ exit 0'
 }
 
 # ---------------------------------------------------------------------------
+# Two alert sinks (TASK-089c): the run is reported to every CONFIGURED sink,
+# the webhook (ALERT_WEBHOOK_URL) and a mail (ALERT_EMAIL_TO) sent through the
+# host's own mail transport (gremion-mail, the path gremion-cd uses). A sink
+# that is empty, a CHANGE_ME_ sentinel or on the .invalid TLD is "not
+# configured", not a failed delivery. The run is alerted when at least one
+# configured sink accepted it; it fails closed when none did or none exists.
+# ---------------------------------------------------------------------------
+
+RELAY_PW="relay-password-not-a-real-secret-9z"
+
+write_relay_mail_env() {   # [transport, default relay]
+    mkdir -p "${GREMION_ROOT}/etc/secrets/mail"
+    printf '%s\n' "$RELAY_PW" >"${GREMION_ROOT}/etc/secrets/mail/relay-password"
+    chmod 600 "${GREMION_ROOT}/etc/secrets/mail/relay-password"
+    {
+        printf 'STACK=staging\nPLATFORM_DOMAIN=example.org\n'
+        printf 'MAIL_TRANSPORT=%s\n' "${1:-relay}"
+        printf 'RELAY_SMTP_HOST=relay.example.net\nRELAY_SMTP_PORT=587\n'
+        printf 'RELAY_SMTP_USER=relay-user@example.org\n'
+        printf 'RELAY_SMTP_PASSWORD_REF=secret:mail/relay-password\n'
+    } >"${GREMION_ROOT}/etc/env/mail.env"
+}
+
+set_state_key() {   # $1 key, $2 value: replace or add it in the fixture state.env
+    drop_state_key "$1"
+    printf '%s=%s\n' "$1" "$2" >>"${GREMION_ROOT}/etc/env/state.env"
+}
+
+# One curl for both sinks. The mail leg is `curl ... -K -` (the config comes on
+# stdin and names the message file); the webhook leg is `curl -X POST url`.
+# .mail-down / .hook-down make the respective leg fail with curl's exit 7.
+shim_curl_sinks() {
+    shim curl "$(cat <<'SH'
+case " $* " in
+  *" -K "*)
+    cfg="$(cat)"
+    printf '%s\n' "$cfg" >>"$GREMION_ROOT/.mail-cfgs"
+    [ -f "$GREMION_ROOT/.mail-down" ] && exit 7
+    up="$(printf '%s\n' "$cfg" | sed -n 's/^upload-file = "\(.*\)"$/\1/p')"
+    n="$(ls "$GREMION_ROOT"/.mail-sent.* 2>/dev/null | wc -l)"
+    cp "$up" "$GREMION_ROOT/.mail-sent.$n"
+    exit 0 ;;
+  *)
+    cat >/dev/null
+    [ -f "$GREMION_ROOT/.hook-down" ] && exit 7
+    exit 0 ;;
+esac
+SH
+)"
+}
+
+mail_count() { ls "${GREMION_ROOT}"/.mail-sent.* 2>/dev/null | wc -l; }
+post_count() { grep -c '^curl .*-X POST' "$SHIM_LOG" || true; }
+mail_attempts() { grep -c '^curl .* -K ' "$SHIM_LOG" || true; }
+
+alert_run_fixture() {   # a green backup environment with both sinks' tooling in place
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    write_relay_mail_env
+    shim_curl_sinks
+}
+
+@test "alert sinks: a placeholder webhook with a mail configured exits 0 and queues exactly one mail, no POST" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-1
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [ "$(mail_count)" -eq 1 ]
+    [ "$(post_count)" -eq 0 ]
+    [[ "$output" == *"alert webhook not configured"* ]]
+    [[ "$output" == *"alert delivered by mail"* ]]
+    [[ "$output" != *"BACKUP-ALERT: delivery failed"* ]]
+}
+
+@test "alert sinks: a real webhook and a mail are both delivered" {
+    alert_run_fixture
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-2
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [ "$(mail_count)" -eq 1 ]
+    [ "$(post_count)" -eq 1 ]
+    [[ "$output" == *"alert delivered by webhook"* ]]
+    [[ "$output" == *"alert delivered by mail"* ]]
+}
+
+@test "alert sinks: both configured sinks failing exits 1 and names both" {
+    alert_run_fixture
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    : >"${GREMION_ROOT}/.mail-down"; : >"${GREMION_ROOT}/.hook-down"
+    run "$BACKUP" --label sink-3
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: delivery failed to ALERT_WEBHOOK_URL, ALERT_EMAIL_TO"* ]]
+    # The backup itself was fine and its report says so.
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "true" ]
+    [[ "${lines[-1]}" == "BACKUP-RESULT {"*'"state":"failed"'*'"exitCode":1}' ]]
+}
+
+@test "alert sinks: one failing sink is reported but the run counts as alerted by the other" {
+    alert_run_fixture
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    : >"${GREMION_ROOT}/.hook-down"
+    run "$BACKUP" --label sink-4
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"BACKUP-ALERT: delivery failed to ALERT_WEBHOOK_URL"* ]]
+    [ "$(mail_count)" -eq 1 ]
+    rm -f "${GREMION_ROOT}/.hook-down" "${GREMION_ROOT}"/.mail-sent.*
+    : >"${GREMION_ROOT}/.mail-down"
+    run "$BACKUP" --label sink-4b
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"BACKUP-ALERT: delivery failed to ALERT_EMAIL_TO"* ]]
+    [ "$(post_count)" -ge 1 ]
+}
+
+@test "alert sinks: no configured sink at all fails closed with a named message" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    run "$BACKUP" --label sink-5
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
+    [[ "$output" == *"ALERT_WEBHOOK_URL"* && "$output" == *"ALERT_EMAIL_TO"* ]]
+    [ "$(post_count)" -eq 0 ]
+    [ "$(mail_attempts)" -eq 0 ]
+}
+
+@test "alert sinks: a failed run with no configured sink keeps its own exit code" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    touch "${GREMION_ROOT}/.offsite-down"
+    run "$BACKUP" --label sink-6
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
+}
+
+@test "alert sinks: empty and CHANGE_ME_ values are not configured, for both keys" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL ""
+    set_state_key ALERT_EMAIL_TO CHANGE_ME_OPERATOR_alert_email_to
+    ALLOW_SENTINELS=1 run "$BACKUP" --label sink-7
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
+    [ "$(post_count)" -eq 0 ]
+    [ "$(mail_attempts)" -eq 0 ]
+    set_state_key ALERT_WEBHOOK_URL CHANGE_ME_OPERATOR_alert_webhook_url
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    ALLOW_SENTINELS=1 run "$BACKUP" --label sink-7b
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [ "$(post_count)" -eq 0 ]
+    [ "$(mail_count)" -eq 1 ]
+}
+
+@test "alert sinks: only the HOST of the webhook decides whether it is a placeholder" {
+    alert_run_fixture
+    local url
+    for url in 'https://hook.invalid/x' 'https://HOOK.Invalid./x' 'https://user:pw@hook.invalid:8443/x?y=1' 'https://invalid/x'; do
+        : >"$SHIM_LOG"
+        set_state_key ALERT_WEBHOOK_URL "$url"
+        run "$BACKUP" --label sink-8
+        [ "$status" -eq 1 ] || { echo "${url}: status=$status"; return 1; }
+        [ "$(post_count)" -eq 0 ] || { echo "${url}: a POST went out"; return 1; }
+    done
+    for url in 'https://example.org/a.invalid' 'https://hook.invalid.example.org/x' 'https://example.org/x?h=hook.invalid'; do
+        : >"$SHIM_LOG"
+        set_state_key ALERT_WEBHOOK_URL "$url"
+        run "$BACKUP" --label sink-8b
+        [ "$status" -eq 0 ] || { echo "${url}: status=$status"; return 1; }
+        [ "$(post_count)" -eq 1 ] || { echo "${url}: no POST"; return 1; }
+    done
+}
+
+@test "alert sinks: the mail carries a German du-form subject naming ok, label and exit code, and the JSON facts" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-9
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    local m="${GREMION_ROOT}/.mail-sent.0"
+    grep -qx $'To: ops@example.org\r' "$m"
+    grep -qx $'Subject: Backup ok: sink-9 (Exit 0)\r' "$m"
+    grep -qE '^From: system@example.org' "$m"
+    grep -q 'Dein Backup' "$m"
+    grep -qF '"event":"backup"' "$m"
+    grep -qF '"ok":true' "$m"
+    grep -qF '"label":"sink-9"' "$m"
+    grep -qF '"exit":0' "$m"
+    # the envelope of the transport is the configured recipient
+    grep -qF 'mail-rcpt = "ops@example.org"' "${GREMION_ROOT}/.mail-cfgs"
+    # a failed run says failed, with its own exit code
+    rm -f "${GREMION_ROOT}"/.mail-sent.*
+    touch "${GREMION_ROOT}/.offsite-down"
+    run "$BACKUP" --label sink-9b
+    [ "$status" -eq 2 ]
+    m="${GREMION_ROOT}/.mail-sent.0"
+    grep -qx $'Subject: Backup fehlgeschlagen: sink-9b (Exit 2)\r' "$m"
+    grep -qF '"ok":false' "$m"
+}
+
+@test "alert sinks: the mail carries no secret (restic password, webhook URL, relay password)" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.example.org/services/hook-token-s3cr3t
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-10
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [ "$(mail_count)" -eq 1 ]
+    local m="${GREMION_ROOT}/.mail-sent.0"
+    ! grep -qF 'test-restic-passphrase-not-a-real-secret' "$m"
+    ! grep -qF 'RESTIC_PASSWORD' "$m"
+    ! grep -qF 'hook-token-s3cr3t' "$m"
+    ! grep -qF "$RELAY_PW" "$m"
+    ! grep -qF 'test-secret-access-key' "$m"
+    # the relay password reaches curl on stdin only, never in an argument or the log
+    ! grep -qF "$RELAY_PW" "$SHIM_LOG"
+    ! grep -qF "$RELAY_PW" <<<"$output"
+    # and the message file does not outlive the run
+    [ -z "$(find "${GREMION_ROOT}/runtime" -name '.alert-mail*' 2>/dev/null)" ]
+}
+
+@test "alert sinks: a mail on a transport that cannot send is a named mail failure" {
+    alert_run_fixture
+    write_relay_mail_env stalwart
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-11
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: delivery failed to ALERT_EMAIL_TO"* ]]
+    [ "$(mail_attempts)" -eq 0 ]
+}
+
+@test "alert sinks: an ALERT_EMAIL_TO that is not one plain address is a named mail failure, never a header" {
+    alert_run_fixture
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    set_state_key ALERT_EMAIL_TO 'ops@example.org, other@example.org'
+    run "$BACKUP" --label sink-12
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: delivery failed to ALERT_EMAIL_TO"* ]]
+    [ "$(mail_attempts)" -eq 0 ]
+}
+
+# ---------------------------------------------------------------------------
 # The trigger contract's result line (F1-FIX-09, D-4)
 #
 # Contract pinned in R29-F1-WAVE2/addendum.md ("D-4 trigger contract"): the
