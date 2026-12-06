@@ -66,7 +66,6 @@ SUBSET_RE='^[0-9]+(\.[0-9]+)?%$'
 # Report fields, initialised before the EXIT trap exists so a failure in any
 # phase still produces a complete report.
 OK=false
-REPORT_ARMED=false
 SNAP_ID=""
 SNAP_ROOT=""
 EXPECTED=""
@@ -176,8 +175,9 @@ load_state() {
 
     MAX_AGE_HOURS="${BACKUP_VERIFY_MAX_AGE_HOURS:-$(state_key BACKUP_VERIFY_MAX_AGE_HOURS || true)}"
     MAX_AGE_HOURS="${MAX_AGE_HOURS:-$VERIFY_MAX_AGE_HOURS_DEFAULT}"
-    [[ "$MAX_AGE_HOURS" =~ ^[0-9]+$ ]] && [ "$MAX_AGE_HOURS" -ge 1 ] \
-        || stop "BACKUP_VERIFY_MAX_AGE_HOURS must be a positive whole number of hours, got '${MAX_AGE_HOURS}'" 2
+    if ! [[ "$MAX_AGE_HOURS" =~ ^[0-9]+$ ]] || [ "$MAX_AGE_HOURS" -lt 1 ]; then
+        stop "BACKUP_VERIFY_MAX_AGE_HOURS must be a positive whole number of hours, got '${MAX_AGE_HOURS}'" 2
+    fi
     MIN_DUMP_BYTES="${BACKUP_VERIFY_MIN_DUMP_BYTES:-$(state_key BACKUP_VERIFY_MIN_DUMP_BYTES || true)}"
     MIN_DUMP_BYTES="${MIN_DUMP_BYTES:-$VERIFY_MIN_DUMP_BYTES_DEFAULT}"
     [[ "$MIN_DUMP_BYTES" =~ ^[0-9]+$ ]] \
@@ -252,9 +252,10 @@ read_kernel_contract() {
     fi
     if [ "$(printf '%s\n' "$svc" | grep -c . || true)" -eq 1 ] && [ -n "$dbs" ]; then
         KERNEL_PG_SERVICE="$svc"
-        KERNEL_DUMPS="$(printf '%s\n' "$dbs")"
+        KERNEL_DUMPS="$dbs"
     else
         KERNEL_PG_SERVICE="$KERNEL_PG_SERVICE_DEFAULT"
+        # shellcheck disable=SC2086  # one database name per word
         KERNEL_DUMPS="$(printf '%s\n' $KERNEL_DUMPS_DEFAULT)"
         info "kernel dump contract not readable from ${script}; using ${KERNEL_PG_SERVICE}: ${KERNEL_DUMPS_DEFAULT}" >&2
     fi
@@ -292,7 +293,7 @@ enumerate_expected() {
         return 1
     fi
     while read -r cid svc <&3; do
-        [ -n "$cid" ] && [ -n "$svc" ] || continue
+        if [ -z "$cid" ] || [ -z "$svc" ]; then continue; fi
         case "$svc" in
             *__*) fail_assert "PostgreSQL service name contains '__' (ambiguous staged name): ${svc}"; continue ;;
         esac
@@ -330,11 +331,17 @@ enumerate_expected() {
 
 # -- the assertions -----------------------------------------------------------
 
-compare_dumps() {
+# The dumps the snapshot holds: *.sql.gz directly under its staged root. Deeper
+# ones (the kept module exports under data/, anything under etc/) are not staged
+# databases.
+collect_found() {
     local found_lines
     found_lines="$(top_files '.sql.gz')"
     FOUND="$(printf '%s\n' "$found_lines" | cut -f1 | sed '/^$/d' | sort)"
     DUMP_BYTES="$(printf '%s\n' "$found_lines" | awk -F'\t' '{ s += $2 } END { printf "%d", s }')"
+}
+
+compare_dumps() {
     MISSING="$(comm -23 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$FOUND") | sed '/^$/d')"
     UNEXPECTED="$(comm -13 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$FOUND") | sed '/^$/d')"
     local n
@@ -386,7 +393,7 @@ check_volumes() {
         [ "$t" = file ] || continue
         case "$path" in
             "${SNAP_ROOT}/volumes/"*.tar)
-                [ "${size:-0}" -gt 0 ] && have="${have}${path#"${SNAP_ROOT}"/volumes/}"$'\n' ;;
+                if [ "${size:-0}" -gt 0 ]; then have="${have}${path#"${SNAP_ROOT}"/volumes/}"$'\n'; fi ;;
         esac
     done 4<<<"$TREE"
     missing_v=""
@@ -506,12 +513,12 @@ main() {
     # From here every outcome is reported: a precondition that stops the check is
     # exactly what the operator reading the record has to see.
     trap on_exit EXIT
-    REPORT_ARMED=true
     require_tools
     load_state
     resolve_snapshot
     list_snapshot
     read_kernel_contract
+    collect_found
     if enumerate_expected; then
         compare_dumps
     fi

@@ -622,6 +622,7 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
     for art in $(grep -oE 'runtime/[a-z0-9.-]*[a-z0-9]' "$DRILL" | sort -u); do
         n=$((n + 1))
         grep -rqF -- "$art" "${PROJECT_ROOT}/infra/host/bin" \
+            || grep -rqF -- "${art#*/}" "${PROJECT_ROOT}/infra/host/bin" \
             || { echo "backup-drill.md cites ${art}, which nothing under infra/host/bin writes" >&2; return 1; }
     done
     [ "$n" -ge 3 ]
@@ -632,6 +633,12 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
     for t in '^## Preconditions$' '^## Steps$' '^## Post-condition$' '^## Changelog$' '^- Version: [0-9]+\.[0-9]+\.[0-9]+$' '^- Wall-clock budget: '; do
         assert_present "$t" "$DRILL" "drill page lacks its shape element"
     done
+    # one fenced bash block per numbered step, none left over
+    local steps blocks
+    steps="$(awk '/^## /{ s = ($0 == "## Steps"); next } /^```/{ f = !f; next } s && !f && /^[0-9]+\. /{ n++ } END { print n + 0 }' "$DRILL")"
+    blocks="$(awk '/^## /{ s = ($0 == "## Steps"); next } s && /^```bash[[:space:]]*$/{ n++ } END { print n + 0 }' "$DRILL")"
+    [ "$steps" -ge 4 ]
+    [ "$steps" -eq "$blocks" ] || { echo "drill page: ${steps} steps but ${blocks} bash blocks" >&2; return 1; }
     local target
     while IFS= read -r target; do
         case "$target" in http://*|https://*|'#'*) continue ;; esac
