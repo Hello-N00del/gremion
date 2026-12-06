@@ -1242,14 +1242,24 @@ alert_run_fixture() {   # a green backup environment with both sinks' tooling in
     [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
 }
 
-@test "alert sinks: empty and CHANGE_ME_ values are not configured, for both keys" {
+@test "alert sinks: empty, CHANGE_ME_ and .invalid values are not configured, for the mail key too" {
     alert_run_fixture
-    set_state_key ALERT_WEBHOOK_URL ""
+    # (an EMPTY ALERT_WEBHOOK_URL never gets this far: require_keys refuses it, exit 2)
+    set_state_key ALERT_WEBHOOK_URL CHANGE_ME_OPERATOR_alert_webhook_url
     set_state_key ALERT_EMAIL_TO CHANGE_ME_OPERATOR_alert_email_to
     ALLOW_SENTINELS=1 run "$BACKUP" --label sink-7
     [ "$status" -eq 1 ]
     [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
     [ "$(post_count)" -eq 0 ]
+    [ "$(mail_attempts)" -eq 0 ]
+    set_state_key ALERT_EMAIL_TO ""
+    ALLOW_SENTINELS=1 run "$BACKUP" --label sink-7a
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
+    set_state_key ALERT_EMAIL_TO ops@mail.invalid
+    ALLOW_SENTINELS=1 run "$BACKUP" --label sink-7c
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-ALERT: no alert sink is configured"* ]]
     [ "$(mail_attempts)" -eq 0 ]
     set_state_key ALERT_WEBHOOK_URL CHANGE_ME_OPERATOR_alert_webhook_url
     set_state_key ALERT_EMAIL_TO ops@example.org
