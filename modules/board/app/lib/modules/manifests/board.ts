@@ -34,4 +34,11 @@ export const boardManifest: ModuleManifest = {
   // environment only and not what a created customer runs.
   pages: [{ segment: 'tasks', minRole: Role.Member }],
   routePrefixes: ['/tasks', '/api/board'],
+  // What a handover takes from the board: the open cards of the units' boards ('board:handover-section').
+  handover: {
+    sectionTypes: ['open_cards'],
+    requiredSteps: [],
+    dataCategories: ['task titles', 'assignee ids'],
+    retentionProfile: 'rp-brd-module-data',
+  },
 }

@@ -25,4 +25,11 @@ export const filesManifest: ModuleManifest = {
   // (defense in depth).
   pages: [{ segment: 'files', minRole: Role.Member }],
   routePrefixes: ['/files', '/api/files'],
+  // What a handover takes from files: the address of each unit's folder ('files:handover-section'), no file content.
+  handover: {
+    sectionTypes: ['unit_folder'],
+    requiredSteps: [],
+    dataCategories: ['unit folder names'],
+    retentionProfile: 'rp-fil-module-data',
+  },
 }

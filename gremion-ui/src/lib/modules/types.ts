@@ -40,6 +40,18 @@ export interface ModuleProcessing {
   retention: string
 }
 
+/** A module's handover contribution, declared once (see ModuleManifest.handover). */
+export interface ModuleHandoverDeclaration {
+  /** The section types its provider answers with; distinct across all modules. */
+  sectionTypes: string[]
+  /** Steps a handover must complete for this module (id, and the catalogue key of its label). */
+  requiredSteps: { id: string; labelKey: string }[]
+  /** The personal-data categories its sections carry, in words. Never empty. */
+  dataCategories: string[]
+  /** The retention profile id (rp-...) from docs/compliance/retention-catalogue.md that covers them. */
+  retentionProfile: string
+}
+
 export interface ModuleManifest {
   /** Stable id. For toggleable modules this MUST equal the config.modules key. */
   id: string
@@ -95,6 +107,11 @@ export interface ModuleManifest {
   /** Processing declaration feeding the record of processing activities
    *  (TRD-162). A module without one is still listed, flagged "not recorded". */
   processing?: ModuleProcessing
+  /** What this module contributes to a handover (the handover module's `<module>:handover-section` provider).
+   *  Lives on the TypeScript manifest for every module, minutes (governance, kernel code) included, because
+   *  only some modules have a module.json; gremion-ui/src/lib/modules/handover-declaration.test.ts validates
+   *  every block. A module without one contributes nothing. */
+  handover?: ModuleHandoverDeclaration
   /** Nav-rail fragments this module owns (P3-WP1). Woven back into the
    *  module-neutral baseNavSchema by composeNavSchema at each module's
    *  declared anchor slot; absent for modules with no rail entry. */
