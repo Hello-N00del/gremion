@@ -131,6 +131,17 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   roles of a tenant database come from provisioning that tenant and its modules,
   so restoring tenant databases into a stack that does not carry those tenants
   yet stops on `BLOCKED:` and a restore of the tenants goes first.
+  The database itself must already exist on that server: the dump carries no
+  `CREATE DATABASE`, so its owner, its lock-down (the database-level ACL that
+  keeps `PUBLIC` out and lets only the module's app role connect, and that a
+  Karenz block takes away) and its `ALTER DATABASE` / `ALTER ROLE ... IN DATABASE`
+  settings (timezone) are not in the file. The helper reads those from the
+  existing database before the drop, recreates it with the same owner, puts the
+  ACL and the settings back, and reads them again after the load: a difference
+  fails the run. A database that does not exist, or a setting it cannot write
+  back faithfully, is `BLOCKED:` before anything is dropped (provision the
+  tenant or module first). The connection limit and the allow-connections flag of
+  the database are not carried.
   Before the first drop `gremion-restore-into` also asks the helper to check
   every such dump (`--check`: names, dump and roles against the live server,
   nothing changed), so a missing role refuses the whole run instead of stopping
@@ -297,6 +308,6 @@ export of its data, and both Beschluss texts say so.
 
 ## Changelog
 
-- 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the timed drill on the host is still owed.
+- 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the helper carries a database's owner, ACL and settings across the drop and recreate and refuses (`BLOCKED:`) a database that does not exist; the timed drill on the host is still owed.
 - 2.0.0 (2026-09-30): R29-MAIN-DEFECTS (R29-MD-A). Arm B's post-condition lists only the restored stack's (`staging-*`) containers, counts them, and prints one `SMTP_HOST` line per container with `EXEC-FAILED` for an exec that failed, instead of an unscoped loop whose silenced errors let an empty or failing list pass. Arm C's sign-in read passes the Keycloak admin password as `KC_CLI_PASSWORD` by name (no `--password` on a command line), uses `--server` with the `/auth` relative path and removes kcadm's cached token. Major: post-conditions and a step changed (Q9).
 - 1.0.0 (2026-09-27): first version (TASK-037).

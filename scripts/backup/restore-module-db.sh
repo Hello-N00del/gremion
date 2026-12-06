@@ -25,12 +25,15 @@
 #   1. validates both names against an identifier pattern (exit 2 on a bad one),
 #      reads a typed `yes` from stdin like restore.sh does;
 #   2. refuses, before touching the database, a dump that is not gzip or holds no
-#      CREATE TABLE (exit 1), and a dump that names a role missing on the
-#      server (exit 3, BLOCKED);
-#   3. terminates the sessions, drops and recreates the database;
+#      CREATE TABLE (exit 1), a dump that names a role missing on the server, a
+#      database that does not exist and a database setting it cannot reproduce
+#      (exit 3, BLOCKED);
+#   3. terminates the sessions, drops and recreates the database with its owner,
+#      and puts its ACL and settings back;
 #   4. loads the dump with ON_ERROR_STOP in ONE transaction;
 #   5. proves the result by reading the restored database: more than zero
-#      tables. The exit codes of the steps above are never the proof.
+#      tables, and the same ACL and settings as before. The exit codes of the
+#      steps above are never the proof.
 #
 # Every statement runs as the server's own superuser, read from the container's
 # POSTGRES_USER the way gremion-backup reads it (a module server has no
@@ -46,17 +49,32 @@
 # app and purger roles, and a module's per-tenant app role) are created when the
 # tenant and its modules are provisioned, so a target stack that does not carry
 # those tenants yet lacks them: the run stops with exit 3 BEFORE the drop, and
-# --check lets a caller learn that for every database before restoring any. The
-# database owner is not in a plain dump: the existing database's owner is kept,
-# and a database that did not exist is owned by the superuser.
+# --check lets a caller learn that for every database before restoring any.
 #
-# --check: validates the names, the dump and the roles against the live server,
+# Database-level state. A plain dump has no CREATE DATABASE, so what lives on the
+# database row and not in the dump is lost by the drop: the owner, the ACL (the
+# tenant lock-down: PUBLIC without CONNECT and TEMPORARY, only the app role may
+# connect, and a Karenz block that takes even that away) and the ALTER DATABASE
+# and ALTER ROLE ... IN DATABASE settings (timezone UTC). The helper reads all
+# three from the EXISTING database before the drop, recreates it with the same
+# owner, puts the ACL and the settings back as the server's own statements
+# (generated with quote_ident / quote_literal, never spliced from shell text) and
+# reads them again after the load: a difference fails the run. A database that
+# does not exist on the server is BLOCKED (exit 3): its owner, its lock-down and
+# its settings are not knowable, and a database the superuser owns is one the
+# tenant lifecycle refuses afterwards. A setting the helper cannot write back
+# faithfully is named and BLOCKED the same way. Not carried: the connection limit
+# and the allow-connections flag of the database.
+#
+# --check: validates the names, the dump, the roles, the database and its
+# settings against the live server,
 # needs no confirmation and changes nothing. gremion-restore-into runs it for
 # every helper dump before the first drop of the whole restore.
 #
 # Exit: 0 restored and proven (with --check: restorable) · 1 failed or
 #       post-condition not met · 2 usage / precondition · 3 BLOCKED (a role the
-#       dump names is missing)
+#       dump names is missing, the database does not exist, or one of its
+#       settings cannot be reproduced)
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -219,15 +237,74 @@ done 3< <(referenced_roles "$DUMP")
 [[ -z "$MISSING" ]] || \
     die "BLOCKED: ${DUMP} names role(s) ${MISSING} that do not exist on service '${SERVICE}'; create them (same names) first - nothing dropped" 3
 
+# The existing database: its owner, and the statements that put its ACL and its
+# settings back. One query, run again after the load as the proof. Every line is
+# one statement; a line starting with '!' is a setting that cannot be written
+# back faithfully. The database name is regex-validated above, so it is safe in
+# the literal. Lists in a setting (search_path and friends) are written back
+# verbatim only when they hold nothing but identifier-ish characters.
+OWNER="$(pg_q postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${DB}'")" \
+    || die "cannot read the owner of ${DB} on ${SERVICE}; nothing dropped" 1
+OWNER="${OWNER//[$'\r\n\t ']/}"
+[[ -n "$OWNER" ]] || \
+    die "BLOCKED: database '${DB}' does not exist on service '${SERVICE}'; its owner, lock-down and settings are not in the dump. Provision the tenant or module that owns it first - nothing dropped" 3
+
+# A quoted heredoc: the SQL is not shell text. __DB__ is replaced below by the
+# validated database name.
+read -r -d '' REAPPLY_SQL <<'SQL' || true
+WITH d AS (
+    SELECT oid, datname, datacl, pg_get_userbyid(datdba) AS own
+    FROM pg_database WHERE datname = '__DB__'
+), s AS (
+    SELECT 1 AS ord, format('REVOKE ALL ON DATABASE %I FROM PUBLIC', datname) AS line FROM d WHERE datacl IS NOT NULL
+    UNION ALL
+    SELECT 2, format('REVOKE ALL ON DATABASE %I FROM %I', datname, own) FROM d WHERE datacl IS NOT NULL
+    UNION ALL
+    SELECT 3, format('GRANT %s ON DATABASE %I TO %s%s', a.privilege_type, d.datname,
+                     CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+                     CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+    FROM d, aclexplode(d.datacl) a WHERE d.datacl IS NOT NULL
+    UNION ALL
+    SELECT 4,
+           CASE
+             WHEN r.name !~ '^[A-Za-z_][A-Za-z0-9_]*([.][A-Za-z_][A-Za-z0-9_]*)?$' OR r.val ~ '[\r\n]'
+               THEN format('!setting %L of database %s cannot be reproduced', r.name, r.dbname)
+             WHEN r.name IN ('search_path', 'temp_tablespaces', 'session_preload_libraries', 'local_preload_libraries')
+                  AND r.val !~ '^[A-Za-z0-9_$", .-]*$'
+               THEN format('!setting %L of database %s cannot be reproduced', r.name, r.dbname)
+             ELSE format('%s SET %s TO %s', r.target, r.name,
+                         CASE WHEN r.name IN ('search_path', 'temp_tablespaces', 'session_preload_libraries', 'local_preload_libraries')
+                              THEN r.val ELSE quote_literal(r.val) END)
+           END
+    FROM (
+        SELECT CASE WHEN s.setrole = 0 THEN format('ALTER DATABASE %I', d.datname)
+                    ELSE format('ALTER ROLE %I IN DATABASE %I', pg_get_userbyid(s.setrole), d.datname) END AS target,
+               d.datname AS dbname,
+               split_part(c.item, '=', 1) AS name,
+               substr(c.item, strpos(c.item, '=') + 1) AS val
+        FROM d
+        JOIN pg_db_role_setting s ON s.setdatabase = d.oid
+        CROSS JOIN LATERAL unnest(s.setconfig) AS c(item)
+    ) r
+)
+SELECT CASE WHEN line LIKE '!%' THEN line ELSE line || ';' END FROM s ORDER BY ord, line
+SQL
+REAPPLY_SQL="${REAPPLY_SQL//__DB__/${DB}}"
+read_reapply() {
+    local out
+    out="$(pg_q postgres -c "$REAPPLY_SQL")" || return 1
+    printf '%s\n' "${out//$'\r'/}"
+}
+REAPPLY_BEFORE="$(read_reapply)" \
+    || die "cannot read the ACL and settings of ${DB} on ${SERVICE}; nothing dropped" 1
+UNSUPPORTED="$(grep '^!' <<<"$REAPPLY_BEFORE" | sed 's/^!//' | paste -sd ';' - || true)"
+[[ -z "$UNSUPPORTED" ]] || \
+    die "BLOCKED: ${UNSUPPORTED} - nothing dropped" 3
+
 if [[ "$CHECK_ONLY" == true ]]; then
     info "check ok: ${DUMP} can be restored into '${DB}' on ${SERVICE} (nothing changed)"
     exit 0
 fi
-
-OWNER="$(pg_q postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${DB}'")" \
-    || die "cannot read the owner of ${DB} on ${SERVICE}; nothing dropped" 1
-OWNER="${OWNER//[$'\r\n\t ']/}"
-[[ -n "$OWNER" ]] || OWNER="$PG_USER"
 
 # ── drop, recreate, load, prove ───────────────────────────────────────────
 info "restoring database ${DB} on ${SERVICE} (owner ${OWNER})"
@@ -240,6 +317,16 @@ WHERE datname = :'_target' AND pid <> pg_backend_pid();
 SELECT format('DROP DATABASE IF EXISTS %I', :'_target') \gexec
 SELECT format('CREATE DATABASE %I OWNER %I', :'_target', :'_owner') \gexec
 SQL
+
+# The ACL and the settings go back BEFORE the load (the load connects as the
+# superuser, which the lock-down does not touch). Nothing recorded, nothing to do.
+if [[ -n "${REAPPLY_BEFORE//[$'\n']/}" ]]; then
+    info "putting the database-level ACL and settings of ${DB} back"
+    if ! printf '%s\n' "$REAPPLY_BEFORE" \
+        | docker compose exec -T "$SERVICE" psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 --single-transaction -v _reapply=1 >/dev/null; then
+        die "could not reapply the database-level ACL and settings of ${DB} on ${SERVICE}; the database was recreated empty and is not usable" 1
+    fi
+fi
 
 # ON_ERROR_STOP plus ONE transaction: the load either lands in full or leaves
 # the freshly created, empty database. pipefail makes a gzip failure fail the
@@ -258,5 +345,9 @@ TABLES="${TABLES//[$'\r\n\t ']/}"
     die "restore of ${DB} on ${SERVICE} could not be verified (post-condition read '${TABLES:-nothing}')" 1
 [[ "$TABLES" -gt 0 ]] || \
     die "restore of ${DB} on ${SERVICE} FAILED: the restored database has no tables" 1
-info "Post-condition: '${DB}' on ${SERVICE} holds ${TABLES} table(s)."
+REAPPLY_AFTER="$(read_reapply)" \
+    || die "restore of ${DB} on ${SERVICE} could not be verified (ACL and settings query failed)" 1
+[[ "$REAPPLY_AFTER" == "$REAPPLY_BEFORE" ]] || \
+    die "restore of ${DB} on ${SERVICE} FAILED: the database-level ACL or settings read back after the restore differ from the ones before" 1
+info "Post-condition: '${DB}' on ${SERVICE} holds ${TABLES} table(s), database-level ACL and settings unchanged."
 info "Restore complete for '${DB}' on ${SERVICE}."

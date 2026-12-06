@@ -23,7 +23,8 @@ setup() {
     make_dump "$DUMP"
     printf 'modsuper\n' >"${GREMION_ROOT}/runtime/su"
     printf 'modsuper\napp\npg_database_owner\n' >"${GREMION_ROOT}/runtime/roles"
-    : >"${GREMION_ROOT}/runtime/dbowner"
+    printf 'app\n' >"${GREMION_ROOT}/runtime/dbowner"
+    : >"${GREMION_ROOT}/runtime/reapply"
     printf '3\n' >"${GREMION_ROOT}/runtime/tablecount"
     shim_docker_pg
 }
@@ -45,8 +46,13 @@ make_dump() {   # <path> [extra sql lines]
 }
 
 # docker shim modelling the one server: it answers the superuser lookup, the
-# role list, the existing database owner and the table count from files, records
-# what is piped to a DDL heredoc and to the load, and records every call.
+# role list, the existing database owner, the database-level ACL and settings
+# (as the statements that would put them back) and the table count from files,
+# records what is piped to a DDL heredoc, to the reapply call and to the load,
+# and records the ORDER of those three in order.log. The reapply query is
+# answered from runtime/reapply on its first call and from runtime/reapply.after
+# (when present) on every later one, which is how a test models a restore that
+# loses the ACL.
 shim_docker_pg() {
     shim docker '
 R="$GREMION_ROOT/runtime"
@@ -54,10 +60,16 @@ args="$*"
 case "$args" in
   *printenv*POSTGRES_USER*) cat "$R/su"; exit 0 ;;
   *"FROM pg_roles"*)        cat "$R/roles"; exit 0 ;;
+  *pg_db_role_setting*)
+      echo "$args" >>"$R/reapply.query"
+      n="$(cat "$R/rq.n" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" >"$R/rq.n"
+      if [ "$n" -ge 2 ] && [ -f "$R/reapply.after" ]; then cat "$R/reapply.after"; else cat "$R/reapply"; fi
+      exit 0 ;;
   *pg_get_userbyid*)        cat "$R/dbowner"; exit 0 ;;
   *pg_tables*)              cat "$R/tablecount"; exit 0 ;;
-  *--single-transaction*)   cat >>"$R/loaded.sql"; exit "$(cat "$R/loadrc" 2>/dev/null || echo 0)" ;;
-  *_target=*)               cat >>"$R/ddl.sql"; exit 0 ;;
+  *_reapply=*)              echo reapply >>"$R/order.log"; cat >>"$R/reapply.sql"; exit "$(cat "$R/reapplyrc" 2>/dev/null || echo 0)" ;;
+  *--single-transaction*)   echo load >>"$R/order.log"; cat >>"$R/loaded.sql"; exit "$(cat "$R/loadrc" 2>/dev/null || echo 0)" ;;
+  *_target=*)               echo ddl >>"$R/order.log"; cat >>"$R/ddl.sql"; exit 0 ;;
   *) exit 0 ;;
 esac'
 }
@@ -128,6 +140,8 @@ echo "env project=${COMPOSE_PROJECT_NAME:-unset} quoted=${QUOTED:-unset}" >>"$R/
 case "$*" in
   *printenv*POSTGRES_USER*) cat "$R/su"; exit 0 ;;
   *"FROM pg_roles"*)        cat "$R/roles"; exit 0 ;;
+  *pg_db_role_setting*)     exit 0 ;;
+  *pg_get_userbyid*)        cat "$R/dbowner"; exit 0 ;;
   *pg_tables*)              cat "$R/tablecount"; exit 0 ;;
   *) cat >/dev/null; exit 0 ;;
 esac'
@@ -195,10 +209,21 @@ esac'
     assert_recorded docker "_owner=app"
 }
 
-@test "restore-module-db.sh gives a database that did not exist the server superuser as owner" {
+# WATCH IT FAIL: the database that did not exist used to be created owned by the
+# server superuser. The tenant lifecycle refuses a database owned by anything but
+# its owner role (DATABASE_FOREIGN_OWNER), and the lock-down it carries
+# (database-level ACL) cannot be known for a database that is not there, so the
+# run is BLOCKED before anything is dropped or created.
+@test "restore-module-db.sh exits 3 BLOCKED for a database that does not exist on the server and creates nothing" {
+    : >"${GREMION_ROOT}/runtime/dbowner"
     run_helper modsvc ledger "$DUMP"
-    [ "$status" -eq 0 ]
-    assert_recorded docker "_owner=modsuper"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"ledger"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    [ ! -f "${GREMION_ROOT}/runtime/loaded.sql" ]
+    run_check modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
 }
 
 # WATCH IT FAIL: gzip of nothing is ~20 bytes and a header-only dump is a few
@@ -364,4 +389,93 @@ run_check() {   # <service> <database> <dump>
     [ "$status" -eq 2 ]
     run_check modsvc postgres "$DUMP"
     [ "$status" -eq 2 ]
+}
+
+# Database-level state is not in a plain pg_dump (no -C): the ACL (the tenant
+# lock-down: PUBLIC loses CONNECT and TEMPORARY, only the app role may connect,
+# a Karenz block takes that away too) and the ALTER DATABASE / ALTER ROLE IN
+# DATABASE settings (timezone UTC) live on the database row, and a drop and
+# create resets them to the defaults. The helper reads them before the drop and
+# puts them back after the create, and proves the result by reading them again.
+# WATCH IT FAIL: before this, none of it was read.
+set_reapply() {   # <line>...
+    printf '%s\n' "$@" >"${GREMION_ROOT}/runtime/reapply"
+}
+
+@test "restore-module-db.sh reads the database ACL and settings before it drops anything" {
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    local q="${GREMION_ROOT}/runtime/reapply.query"
+    [ -f "$q" ]
+    grep -q 'aclexplode' "$q"
+    grep -q 'datacl' "$q"
+    grep -q 'pg_db_role_setting' "$q"
+    grep -q "datname = 'ledger'" "$q"
+}
+
+@test "restore-module-db.sh puts the recorded database ACL and settings back after the create and before the load" {
+    set_reapply \
+        'REVOKE ALL ON DATABASE ledger FROM PUBLIC;' \
+        'REVOKE ALL ON DATABASE ledger FROM app;' \
+        'GRANT CONNECT ON DATABASE ledger TO m_ledger_app;' \
+        'GRANT CONNECT ON DATABASE ledger TO app;' \
+        "ALTER DATABASE ledger SET timezone TO 'UTC';"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [ "$(tr '\n' ' ' <"${GREMION_ROOT}/runtime/order.log")" = "ddl reapply load " ]
+    [ "$(cat "${GREMION_ROOT}/runtime/reapply.sql")" = "$(cat "${GREMION_ROOT}/runtime/reapply")" ]
+    # one transaction, on the maintenance database, as the server superuser
+    assert_recorded docker "exec -T modsvc psql -U modsuper -d postgres -v ON_ERROR_STOP=1 --single-transaction -v _reapply=1"
+    [[ "$output" == *"database-level ACL and settings"* ]]
+}
+
+@test "restore-module-db.sh makes no reapply call for a database whose ACL and settings are the defaults" {
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [ ! -f "${GREMION_ROOT}/runtime/reapply.sql" ]
+    [ "$(tr '\n' ' ' <"${GREMION_ROOT}/runtime/order.log")" = "ddl load " ]
+}
+
+@test "restore-module-db.sh exits 1 when the database ACL read back after the restore differs from the one before" {
+    set_reapply 'REVOKE ALL ON DATABASE ledger FROM PUBLIC;' 'GRANT CONNECT ON DATABASE ledger TO m_ledger_app;'
+    : >"${GREMION_ROOT}/runtime/reapply.after"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"database-level ACL or settings"* ]]
+}
+
+@test "restore-module-db.sh exits 1 and says the database is not usable when the reapply fails" {
+    set_reapply 'REVOKE ALL ON DATABASE ledger FROM PUBLIC;'
+    printf '3\n' >"${GREMION_ROOT}/runtime/reapplyrc"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"could not reapply"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/loaded.sql" ]
+}
+
+# A setting the helper cannot write back faithfully (a list-valued setting with
+# characters outside a safe set, a value with a line break) is not skipped: it
+# is named, and the run is BLOCKED before the drop, --check included.
+@test "restore-module-db.sh exits 3 BLOCKED for a database setting it cannot reproduce and drops nothing" {
+    set_reapply "!setting 'search_path' of database ledger cannot be reproduced"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"search_path"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    run_check modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+}
+
+# The statements are generated by the server from the catalog, with quote_ident
+# and quote_literal, never by splicing a value into shell text.
+@test "restore-module-db.sh builds the reapply statements with quote_ident and quote_literal on the server" {
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    local q="${GREMION_ROOT}/runtime/reapply.query"
+    grep -q 'quote_ident' "$q"
+    grep -q 'quote_literal' "$q"
+    # psql runs the piped statements one by one: each needs its terminating
+    # semicolon (a real server showed 'syntax error at or near REVOKE' without it)
+    grep -q "|| ';'" "$q"
 }
