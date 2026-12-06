@@ -529,8 +529,41 @@ exit 0'
     [ "$status" -eq 3 ]
     [[ "$output" == *"BLOCKED:"* ]]
     [[ "$output" == *"'analytics'"* ]]
+    # The old refusal ("restore.sh cannot target ...") also named the service
+    # and also exited 3; only the new pre-flight says WHY: not running in the
+    # TARGET project.
+    [[ "$output" == *"is not a running PostgreSQL server"* ]]
+    [[ "$output" == *"target project stg-state"* ]]
+    [[ "$output" != *"restore.sh cannot target"* ]]
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
     [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# WATCH IT FAIL: a staged name outside the identifier pattern the helper accepts
+# would be refused by the helper with exit 2, but only AFTER the dumps sorted
+# before it were replaced. The pre-flight applies the same pattern, so nothing
+# is touched.
+@test "gremion-restore-into exits 3 for a module dump whose name the helper would refuse and restores nothing" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__-lead analytics__template1
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"identifier"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# The two programs carry the same pattern text; one drifting from the other is
+# the failure above again.
+@test "gremion-restore-into and the helper carry the same identifier patterns" {
+    local f
+    for f in SERVICE_RE DATABASE_RE; do
+        [ -n "$(grep "^${f}=" "$RESTORE_INTO")" ]
+        [ "$(grep "^${f}=" "$RESTORE_INTO")" = "$(grep "^${f}=" "${KERNEL_ROOT}/scripts/backup/restore-module-db.sh")" ]
+    done
 }
 
 @test "gremion-restore-into exits 3 when the engine cannot list the running servers" {

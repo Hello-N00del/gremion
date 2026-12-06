@@ -47,6 +47,12 @@ RESTORE_PG_SERVICE=""
 # The per-module restore helper of the release tree, and whether it is there.
 MODULE_HELPER_REL="scripts/backup/restore-module-db.sh"
 HELPER_PRESENT=false
+# The identifier patterns of the helper (scripts/backup/restore-module-db.sh),
+# repeated here so the pre-flight refuses, before the first drop, a name the
+# helper would refuse after the dumps sorted before it were replaced. The two
+# lines must stay identical to the helper's (restore-into.bats compares them).
+SERVICE_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$'
+DATABASE_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$'
 
 usage() {
     cat >&2 <<'EOF'
@@ -510,6 +516,10 @@ restore_databases() {
             fi
         elif [[ "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ]]; then
             via_helper+=(true)
+            if ! [[ "$DUMP_SVC" =~ $SERVICE_RE && "$DUMP_SVC" != *__* && "$DUMP_DB" =~ $DATABASE_RE ]] \
+                || [[ "$DUMP_DB" == template0 || "$DUMP_DB" == template1 ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz names a service or database outside the identifier pattern the per-module restore accepts (letters, digits, '_', '.', '-'; a template database is never restored) - nothing restored"
+            fi
             # The helper proves its result by a table count above zero, so a
             # dump with no CREATE TABLE could only fail after earlier
             # databases were replaced: refused here instead.

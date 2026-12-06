@@ -101,7 +101,9 @@ TABLE_STATEMENTS="$(gzip -dc "$DUMP" | grep -cE '^CREATE (UNLOGGED )?TABLE ' || 
 [[ "$TABLE_STATEMENTS" =~ ^[0-9]+$ && "$TABLE_STATEMENTS" -gt 0 ]] || \
     die "${DUMP} holds no CREATE TABLE statement (empty or header-only dump); nothing dropped" 1
 
-# Every role the dump names, one per line, unquoted, unique. Lines inside a
+# Every role the dump names, one per line, unquoted, unique: owners (ALTER ...
+# OWNER TO), grantees and revokees (GRANT, REVOKE, ALTER DEFAULT PRIVILEGES) and
+# the roles of a row-level-security policy (CREATE POLICY ... TO). Lines inside a
 # COPY block are row data, not SQL, and are skipped. Role lists after TO/FROM
 # are split on commas; PUBLIC and the CURRENT_/SESSION_ keywords are not roles.
 referenced_roles() {   # <dump>
@@ -120,6 +122,31 @@ referenced_roles() {   # <dump>
                 if (r != "") print r
             }
         }
+        # CREATE POLICY ... [AS ...] [FOR cmd] TO role[, role] [USING (...)] [WITH CHECK (...)]:
+        # the role list sits between the first TO outside double quotes and the
+        # USING / WITH CHECK clause. A policy with no TO applies to PUBLIC, and a
+        # TO inside a string literal of a clause comes after USING / WITH CHECK
+        # and is never reached.
+        function policy_roles(s,    n, i, c, q, start, lst, u, w) {
+            u = " USING ("; w = " WITH CHECK ("
+            n = length(s); q = 0; start = 0
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c == "\"") { q = !q; continue }
+                if (q) continue
+                if (substr(s, i, 4) == " TO ") { start = i + 4; break }
+                if (substr(s, i, length(u)) == u || substr(s, i, length(w)) == w) return
+            }
+            if (start == 0) return
+            lst = ""; q = 0
+            for (i = start; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c == "\"") q = !q
+                else if (!q && (substr(s, i, length(u)) == u || substr(s, i, length(w)) == w)) break
+                lst = lst c
+            }
+            emit(lst)
+        }
         /^COPY .* FROM stdin;$/ { incopy = 1; next }
         incopy { if ($0 == "\\.") incopy = 0; next }
         /^ALTER DEFAULT PRIVILEGES / {
@@ -129,6 +156,7 @@ referenced_roles() {   # <dump>
             else if (s ~ / FROM /) { sub(/^.* FROM /, "", s); emit(s) }
             next
         }
+        /^CREATE POLICY / { policy_roles(substr($0, 15)); next }
         /^ALTER .* OWNER TO / { s = $0; sub(/^.* OWNER TO /, "", s); emit(s); next }
         /^GRANT /  { s = $0; if (s ~ / TO /)   { sub(/^.* TO /, "", s);   emit(s) }; next }
         /^REVOKE / { s = $0; if (s ~ / FROM /) { sub(/^.* FROM /, "", s); emit(s) }; next }

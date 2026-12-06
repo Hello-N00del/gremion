@@ -62,6 +62,20 @@ case "$args" in
 esac'
 }
 
+# A DROP DATABASE on a database with open sessions fails, and a terminate that
+# hits the wrong sessions (no database filter) takes the whole server down or,
+# without the own-pid exclusion, the restore's own connection. The statement has
+# to (1) filter on the target database variable, (2) exclude its own backend and
+# (3) come BEFORE the drop: the check reads the statement, not just the word.
+assert_sessions_terminated_first() {   # <ddl.sql>
+    local term_line drop_line
+    term_line="$(grep -n 'pg_terminate_backend' "$1" | head -n 1 | cut -d: -f1)"
+    drop_line="$(grep -n 'DROP DATABASE' "$1" | head -n 1 | cut -d: -f1)"
+    [ -n "$term_line" ] && [ -n "$drop_line" ] && [ "$term_line" -lt "$drop_line" ]
+    # the lines of the terminate statement, up to its terminating semicolon
+    sed -n "${term_line},/;/p" "$1" | tr '\n' ' ' | grep -q "WHERE datname = :'_target' AND pid <> pg_backend_pid()"
+}
+
 run_helper() {   # <service> <database> <dump>
     run bash -c 'printf "yes\n" | "$0" "$@"' "$HELPER" "$@"
 }
@@ -158,6 +172,7 @@ esac'
     grep -q 'pg_terminate_backend' "${GREMION_ROOT}/runtime/ddl.sql"
     grep -q 'DROP DATABASE' "${GREMION_ROOT}/runtime/ddl.sql"
     grep -q 'CREATE DATABASE' "${GREMION_ROOT}/runtime/ddl.sql"
+    assert_sessions_terminated_first "${GREMION_ROOT}/runtime/ddl.sql"
     assert_recorded docker "exec -T modsvc psql -U modsuper -v ON_ERROR_STOP=1 --single-transaction -d ledger"
     # what reached the server is the dump, byte for byte
     [ "$(gzip -dc "$DUMP" | sha256sum | cut -d' ' -f1)" = "$(sha256sum <"${GREMION_ROOT}/runtime/loaded.sql" | cut -d' ' -f1)" ]
@@ -273,6 +288,46 @@ GRANT USAGE ON SCHEMA public TO pg_read_all_data;'
         printf 'COPY public.notes (t) FROM stdin;\n'
         printf 'GRANT ALL ON TABLE public.x TO ghostrole;\nALTER TABLE y OWNER TO ghostrole;\n\\.\n'
     } | gzip >"$DUMP"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+}
+
+# WATCH IT FAIL: a role that ONLY a row-level-security policy names (the shipped
+# content module's public reader is one) is part of what the dump needs. Read
+# from GRANT and ALTER OWNER alone, the check let such a dump through, the
+# database was dropped and the load died on the policy: an empty database and
+# exit 1. It is refused before the drop, like every other role.
+@test "restore-module-db.sh exits 3 for a role that only a CREATE POLICY names and drops nothing" {
+    make_dump "$DUMP" 'CREATE POLICY public_read ON public.entries FOR SELECT TO policy_only_reader USING ((id > 0));'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"policy_only_reader"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    [ ! -f "${GREMION_ROOT}/runtime/loaded.sql" ]
+}
+
+@test "restore-module-db.sh reads every role of a CREATE POLICY list, quoted and restrictive forms included" {
+    printf 'modsuper\napp\npg_database_owner\nsees-all\n' >"${GREMION_ROOT}/runtime/roles"
+    make_dump "$DUMP" 'CREATE POLICY p1 ON public.entries AS RESTRICTIVE FOR ALL TO "sees-all", ghost_two USING (true) WITH CHECK (true);'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"ghost_two"* ]]
+    [[ "$output" != *"sees-all"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    # a policy with a WITH CHECK clause and no USING clause is read the same way
+    make_dump "$DUMP" 'CREATE POLICY p2 ON public.entries FOR INSERT TO ghost_three WITH CHECK ((id > 0));'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"ghost_three"* ]]
+}
+
+# Not a role: the default (no TO clause, everybody) and a TO that sits inside an
+# expression's string literal. Both must restore.
+@test "restore-module-db.sh does not read a role out of a policy without a TO clause" {
+    make_dump "$DUMP" "CREATE POLICY p3 ON public.entries USING ((note = 'sent TO nobody'::text));
+CREATE POLICY p4 ON public.entries FOR SELECT TO PUBLIC USING (true);
+CREATE POLICY p5 ON public.entries FOR SELECT TO app, CURRENT_USER USING (true);"
     run_helper modsvc ledger "$DUMP"
     [ "$status" -eq 0 ]
 }

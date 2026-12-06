@@ -124,11 +124,12 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   with `BLOCKED:` (exit 3), names the helper or the service and restores nothing.
   The helper drops, recreates and loads the database in one transaction and
   proves it by reading the restored database (more than zero tables); every role
-  the dump names must exist on that server, else `BLOCKED:` before the drop.
+  the dump names (object owners, grantees and the roles of row-level-security policies) must exist on that server, else `BLOCKED:` before that database is dropped.
   The maintenance database `postgres`, which `gremion-backup` stages for every
   server, is skipped and announced when its dump holds no table, and is
   `BLOCKED:` when it does; a module dump that holds no table is `BLOCKED:` too.
-  Both checks run before the first drop. A missing role is only found by the
+  Both checks, and a check that every service and database name fits the
+  identifier pattern the helper accepts, run before the first drop. A missing role is only found by the
   helper itself, so it can stop the run after earlier databases were replaced;
   the target is a non-production stack and the run is repeated after the role
   exists. The proof row stays a kernel database. The timed drill of the module
