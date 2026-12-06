@@ -26,10 +26,26 @@ import type {
  *  HTTP status so callers can map it to SvelteKit errors / Responses. */
 export class FilesServiceError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** The status NEXTCLOUD answered the leaf with, when the leaf relays one in its 502 body (`upstreamStatus`).
+   *  `status` is the leaf's own answer (a refused Nextcloud call is a 502 there), never this. Null when the leaf
+   *  relayed none: the failure is then not an answer of Nextcloud's (the leaf is down, the guard refused). */
+  readonly upstreamStatus: number | null
+  constructor(status: number, message: string, upstreamStatus: number | null = null) {
     super(`[files-service-client] Leaf returned ${status}: ${message}`)
     this.name = 'FilesServiceError'
     this.status = status
+    this.upstreamStatus = upstreamStatus
+  }
+}
+
+/** The Nextcloud status a leaf relays in the JSON body of a failed answer, or null. Read from the WHOLE body: the
+ *  message of the error keeps only its first 200 characters, and a long path pushes the status text out of them. */
+function relayedUpstreamStatus(body: string): number | null {
+  try {
+    const value: unknown = (JSON.parse(body) as { upstreamStatus?: unknown } | null)?.upstreamStatus
+    return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599 ? value : null
+  } catch {
+    return null
   }
 }
 
@@ -148,7 +164,7 @@ export class ServiceFilesClient implements FilesBackendPort {
       }
       if (!res.ok) {
         const msg = await res.text().catch(() => `HTTP ${res.status}`)
-        throw new FilesServiceError(res.status, msg.slice(0, 200))
+        throw new FilesServiceError(res.status, msg.slice(0, 200), relayedUpstreamStatus(msg))
       }
       span.end()
       return res

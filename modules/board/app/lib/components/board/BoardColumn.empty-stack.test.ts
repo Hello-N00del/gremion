@@ -57,6 +57,28 @@ describe('an empty stack', () => {
     expect(zoneOf(container).closest('.deck-list-wrap')?.classList.contains('fill')).toBe(false)
   })
 
+  // The hint and the fill layout judge emptiness the same way: the hint shows only where the drop zone fills
+  // the stack (no cards from the server and none in the local drag list). While a card is in flight the
+  // local list and the server's cards can disagree, and then the hint must not be left behind.
+  const consider = (zone: HTMLElement, items: CardView[]) =>
+    zone.dispatchEvent(new CustomEvent('consider', { detail: { items, info: { trigger: 'draggedEntered', id: 'x', source: 'pointer' } } }))
+
+  it('drops the hint while a card is dragged over an empty stack (the zone still fills)', async () => {
+    const { container } = render(BoardColumn, { boardId: 'b1', stack: { id: 's9', name: 'Offen' }, cards: [] })
+    consider(zoneOf(container), [{ ...CARD, id: 'shadow' }])
+    await vi.waitFor(() => expect(container.querySelector('.deck-card')).not.toBeNull())
+    expect(zoneOf(container).closest('.deck-list-wrap')?.classList.contains('fill')).toBe(true)
+    expect(screen.queryByText('Karte hierher ziehen')).toBeNull()
+  })
+
+  it('shows no hint while the only card is dragged out of its stack (the zone does not fill)', async () => {
+    const { container } = render(BoardColumn, { boardId: 'b1', stack: { id: 's3', name: 'Offen' }, cards: [CARD] })
+    consider(zoneOf(container), [])
+    await vi.waitFor(() => expect(container.querySelector('.deck-card')).toBeNull())
+    expect(zoneOf(container).closest('.deck-list-wrap')?.classList.contains('fill')).toBe(false)
+    expect(screen.queryByText('Karte hierher ziehen')).toBeNull()
+  })
+
   it('takes a dropped card at the first place through the existing drag code', async () => {
     const fetchMock = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })))
     vi.stubGlobal('fetch', fetchMock)

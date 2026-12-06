@@ -1019,6 +1019,7 @@ async function reconcileRealmOnly(tenant: Tenant, base: Record<string, unknown>,
     // descriptor of its deploy-time mail transport; absent = stalwart (legacy).
     sender: parseMailSenderJson(flag('--sender-json'), reqEnv('PLATFORM_DOMAIN'), tokenFor(tenant.slug)),
     fixtures: fixtureIdentities(MIGRATIONS_DIR),
+    log: (line) => console.error(line),
   })
 }
 function printFleetSummary(fleet: FleetReport): void {

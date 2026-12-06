@@ -24,6 +24,13 @@
     items = [...cards]
   })
 
+  // The zone fills an empty stack, judged on the cards the server sent (a card dragged over it adds a shadow
+  // item to `items`, and a zone that shrank under the pointer would let go of it). The hint speaks only where
+  // that zone is also empty of local items: while a card is in flight the two lists can disagree (a shadow
+  // item over an empty stack, the only card lifted out of a full one) and the hint then stays away.
+  const fills = $derived(cards.length === 0)
+  const showHint = $derived(fills && items.length === 0)
+
   let composing = $state(false)
   let draft = $state('')
 
@@ -96,10 +103,9 @@
     <span class="t">{stack.name}</span>
     <span class="c">{items.length}</span>
   </div>
-  <!-- An empty stack's drop zone fills the stack (`fill`), judged on the cards the server sent: a card
-       dragged over it adds a shadow item to `items`, and a zone that shrank under the pointer would
-       let go of it. The hint sits beside the zone, not in it: the zone's children are its items. -->
-  <div class="deck-list-wrap" class:fill={cards.length === 0}>
+  <!-- An empty stack's drop zone fills the stack (`fill`). The hint sits beside the zone, not in it: the
+       zone's children are its items. -->
+  <div class="deck-list-wrap" class:fill={fills}>
     <div
       class="deck-list"
       use:dndzone={{ items, flipDurationMs: 120 }}
@@ -110,7 +116,7 @@
         <Card card={c} {done} {onopen} />
       {/each}
     </div>
-    {#if items.length === 0}
+    {#if showHint}
       <div class="deck-empty-hint" aria-hidden="true">Karte hierher ziehen</div>
     {/if}
   </div>

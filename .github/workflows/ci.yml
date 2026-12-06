@@ -1689,6 +1689,17 @@ jobs:
       - name: Pull Docker images
         run: docker compose pull postgres keycloak
 
+      # docker/keycloak/parent-formal-keys.json is pinned by hand: this reads the formal (Sie) keys out of
+      # the pulled image's own parent themes and fails when the list differs. --require: no docker or image
+      # here is a failure, never a skip. The script is ESM with no dependency; it gets the same pinned
+      # node the other jobs use rather than whatever the runner image carries.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Parent formal-key list matches the pinned Keycloak
+        run: node scripts/check-parent-formal-keys.mjs --require
+
       # The state tier names its networks and volumes as externals (${STACK}_state
       # etc.; bootstrap.sh creates them on a host). Create them for the .env's STACK
       # first, or compose refuses to start postgres.
@@ -1763,6 +1774,15 @@ jobs:
             exit 1
           fi
           echo "created realm ${KEYCLOAK_REALM} (loginTheme=${theme})"
+          # The e-mail theme is the du wording of the mails Keycloak sends: read it back off the
+          # created realm the same way. It must be the theme the login pages use (the template
+          # selects both), or this realm would send the stock formal e-mails.
+          mail_theme=$(curl -sf -H "Authorization: Bearer ${TOKEN}" "http://localhost:8082/auth/admin/realms/${KEYCLOAK_REALM}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("emailTheme") or "")')
+          if [ "$mail_theme" != "gremion" ]; then
+            echo "::error::realm ${KEYCLOAK_REALM} carries emailTheme '${mail_theme}', expected 'gremion'"
+            exit 1
+          fi
+          echo "realm ${KEYCLOAK_REALM} emailTheme=${mail_theme}"
 
       - name: Run integration tests (health)
         run: |

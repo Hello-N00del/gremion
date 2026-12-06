@@ -76,8 +76,10 @@
   const overdueCount = $derived(
     visibleCards.filter((c) => !doneStackIds.has(c.stack_id) && dueState(c.due_date)?.cls === 'over').length,
   )
-  // Counted from the same cards as the "N Karten" next to it, so the two numbers always speak of one set.
-  const assignedToMeCount = $derived(visibleCards.filter((c) => c.is_mine).length)
+  // The header shows open work: cards in a done stack count in neither number. Both are taken from the same
+  // set, so "N Karten" and "M dir zugewiesen" always speak of one set.
+  const openCards = $derived(visibleCards.filter((c) => !doneStackIds.has(c.stack_id)))
+  const assignedToMeCount = $derived(openCards.filter((c) => c.is_mine).length)
 
   function selectBoard(id: string) {
     // Same route, same component instance: drop a stale create error from the board left behind.
@@ -133,7 +135,7 @@
     <h1 class="page-title">Aufgaben</h1>
     {#if deck}
       <div class="page-sub">
-        Board <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(visibleCards.length)}{#if overdueCount > 0} · <span class="overdue">{overdueCount} überfällig</span>{/if} · {assignedToYouCount(assignedToMeCount)}
+        Board <strong>{deck.board.name}</strong> · {deck.board.org_unit_name} · {cardCount(openCards.length)}{#if overdueCount > 0} · <span class="overdue">{overdueCount} überfällig</span>{/if} · {assignedToYouCount(assignedToMeCount)}
       </div>
     {:else}
       <div class="page-sub">Aufgabenboards der Gremien — ziehen zum Verschieben.</div>

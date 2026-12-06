@@ -361,6 +361,10 @@ docker compose --env-file /opt/gremion/etc/env/state.env ps pgbouncer  # running
    `reconcile --apply` re-ensures both, idempotently, from the registry's current
    state (the customer's real module set, never a list typed by hand), and the
    report names them as the checks `purger-connect` and `kernel-api-nats-seed`.
+   The same apply sets a realm's e-mail theme to `gremion` (check `email-theme`,
+   one partial realm update that sends nothing else): a realm made before the
+   template selected it keeps Keycloak's stock formal e-mails until then, and a
+   plain `reconcile` without `--apply` shows that check RED.
    Run it for every customer after the switch (the control panel's reconcile
    request does the same), and again whenever a later release names a new check.
    A customer that is suspended is ensured without its modules (reconcile does

@@ -8,6 +8,7 @@ import type { NextcloudClient, GroupFolderListing } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
 import type { ProvisioningSubsystem } from '../../governance/provisioning/types'
 import { isOtherCustomersMount, stripMountSuffix } from '$lib/files/mount-label'
+import { errorLogDescriptor, upstreamStatus } from '../upstream-failure'
 import { isAddressableMountPoint, unitGroupId, unitMountPoint } from '../namespace'
 
 interface NextcloudDeps {
@@ -90,7 +91,8 @@ export function createNextcloudSubsystem(
     await nc.renameGroupFolder(folder.id, mountPoint)
     const after = (await nc.listGroupFolders()).find((f) => f.id === folder.id)
     if (after?.mountPoint !== mountPoint) {
-      throw new Error(`Nextcloud: group folder ${folder.id} is not named "${mountPoint}" after the rename`)
+      // no mount point in the text: it is the unit's name, and this error is logged
+      throw new Error(`Nextcloud: group folder ${folder.id} did not take its new name after the rename`)
     }
   }
 
@@ -105,9 +107,9 @@ export function createNextcloudSubsystem(
       await followUnitName(folder, unit, key, mountPoint)
       return undefined
     } catch (err) {
-      const status = /→ (\d{3}):/.exec(err instanceof Error ? err.message : '')?.[1]
-      const reason = status ? `the folder could not be renamed (status ${status})` : 'the folder could not be renamed'
-      console.error(`[nextcloud] unit ${unit.id}: group folder ${folder.id}: ${reason}`)
+      const status = upstreamStatus(err)
+      const reason = status === null ? 'the folder could not be renamed' : `the folder could not be renamed (status ${status})`
+      console.error(`[nextcloud] unit ${unit.id}: group folder ${folder.id}: ${reason}`, errorLogDescriptor(err))
       return reason
     }
   }
