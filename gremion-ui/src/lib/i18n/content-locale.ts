@@ -18,7 +18,7 @@
 // named in a baseline, not a hidden state.
 //
 // The exception is a page whose CONTENT is a German-only document: the legal
-// texts (Impressum, Datenschutz, Barrierefreiheit), the setup wizard and the
+// texts (Impressum, Datenschutz, Barrierefreiheit) and the
 // compliance print views are written in German whatever the person's locale
 // (their texts are legal documents, maintained in German). GERMAN_ONLY_ROUTE_IDS
 // declares them German, as before: lang="de", the person's locale aside in

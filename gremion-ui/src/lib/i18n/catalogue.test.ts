@@ -53,8 +53,8 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
 
   test('both locales name the same placeholders in every message (a dropped {name} goes RED)', () => {
     const names = (text: string) => [...text.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]!)
-    // Two locales may order the placeholders differently; the set of names must agree, except that a German
-    // message may omit one the English one needs only if the key is a singular form (it still names the same ones).
+    // Two locales may order the placeholders differently; the set of names must agree, with no exception: a
+    // message that names a placeholder in one language names it in the other (a singular form names it too).
     const diverging = Object.keys(de).filter((key) => [...new Set(names((de as Catalogue)[key]!))].sort().join() !== [...new Set(names((en as Catalogue)[key]!))].sort().join())
     expect(diverging).toEqual([])
   })

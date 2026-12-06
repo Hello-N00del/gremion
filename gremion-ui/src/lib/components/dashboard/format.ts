@@ -79,8 +79,3 @@ export function relativeTime(iso: string | null, translate: (key: string, params
   return days === 1 ? translate('dashboard.relative.yesterday') : translate('dashboard.relative.days', { count: days })
 }
 
-// German noun/verb agreement for a count: the singular form for exactly 1, the plural form for 0
-// and for several ("1 Termin", "2 Termine", "0 Termine").
-export function pluralDe(n: number, singular: string, plural: string): string {
-  return n === 1 ? singular : plural
-}

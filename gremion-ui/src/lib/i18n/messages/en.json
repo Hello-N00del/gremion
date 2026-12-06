@@ -1320,7 +1320,7 @@
   "settings.everyAccessByOperator": "Every access by the operator, or by people acting for the operator, to the data of your committee is recorded: who, when, what and why. The entries cannot be changed and are kept at least as long as the security logs (currently 27 days); after that the oldest entries are deleted.",
   "settings.when": "When",
   "settings.who": "Who",
-  "settings.about": "About",
+  "settings.about": "Via",
   "settings.what": "What",
   "settings.why": "Why",
   "settings.pagesAccessLog": "Pages of the access log",
