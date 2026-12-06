@@ -16,6 +16,7 @@ import { startNotificationScheduler } from './notification-scheduler'
 import { startCalDavSyncWorker } from './caldav-sync'
 import { getCalendarBackend } from './backend'
 import { calendarRefsOfOrgUnit } from './org-unit-refs'
+import { calendarHandoverSection } from './handover-section'
 import { expandRecurringEvents } from './recurrence-expand'
 import { makeLogTracer, noopTracer } from '$lib/server/ports/tracer'
 import { platformEnv } from '$lib/server/env/platform-env'
@@ -165,6 +166,10 @@ function foldForSearch(s: string): string {
 // delete asks this first and refuses while the answer is yes. Unlike the provider above, a failure is NOT
 // degraded to an empty answer: the delete refuses on a failure instead of reading it as "no events".
 registerDataProvider('calendar:org-unit-refs', calendarRefsOfOrgUnit)
+
+// The handover's calendar section: the events of the units a handover is bound to in the next six months. A
+// failure rejects (unlike the dashboard provider above); absent (calendar module off) = nothing contributed.
+registerDataProvider('calendar:handover-section', calendarHandoverSection)
 
 /**
  * One event per id from a start-sorted expansion: the first occurrence that

@@ -66,6 +66,13 @@ describe('calendar org-unit refs provider', () => {
   })
 })
 
+describe('calendar handover section provider', () => {
+  it('registers the calendar\'s contribution to a handover', async () => {
+    const { calendarHandoverSection } = await import('./handover-section')
+    expect(h.providers.get('calendar:handover-section')).toBe(calendarHandoverSection)
+  })
+})
+
 describe('calendar Karenz retention declaration', () => {
   it('declares that the calendar seals no retained records (otherwise a council switch-off fails its retained step and can never be finalized or switched back on)', async () => {
     const { hasRetentionDeclaration, extractorsFor } = await import('$lib/server/module-karenz/retained/extractors')
