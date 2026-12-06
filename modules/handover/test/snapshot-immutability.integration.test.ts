@@ -151,8 +151,10 @@ describe('the app role cannot change a sealed row (the owner check is the guard)
   it('other tables stay writable for the app role (the guard is limited to the three snapshot tables)', async () => {
     await seedSnapshot()
     const [t] = await app<{ id: string }[]>`INSERT INTO handover_track (key, name) VALUES ('still-writable', 'x') RETURNING id`
-    await app`UPDATE handover_track SET name = 'y' WHERE id = ${t!.id}`
-    await app`DELETE FROM handover_track WHERE id = ${t!.id}`
+    const updated = await app`UPDATE handover_track SET name = 'y' WHERE id = ${t!.id}`
+    expect(updated.count).toBe(1)
+    const deleted = await app`DELETE FROM handover_track WHERE id = ${t!.id}`
+    expect(deleted.count).toBe(1)
   })
 })
 
@@ -160,8 +162,10 @@ describe('the owner: retention may purge values, but a snapshot row itself is ne
   it('the owner can DELETE value and redaction rows', async () => {
     const { snapshotId } = await seedSnapshot()
     await app`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', 'r', ${USER_A})`
-    await owner`DELETE FROM handover_snapshot_redaction WHERE snapshot_id = ${snapshotId}`
-    await owner`DELETE FROM handover_snapshot_value WHERE snapshot_id = ${snapshotId}`
+    const redactions = await owner`DELETE FROM handover_snapshot_redaction WHERE snapshot_id = ${snapshotId}`
+    expect(redactions.count).toBe(1)
+    const values = await owner`DELETE FROM handover_snapshot_value WHERE snapshot_id = ${snapshotId}`
+    expect(values.count).toBe(2)
   })
 
   it('even the owner cannot DELETE a handover_snapshot row', async () => {

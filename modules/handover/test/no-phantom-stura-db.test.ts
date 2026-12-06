@@ -64,7 +64,7 @@ function* walkSrc(dir: string): Generator<string> {
   }
 }
 
-const allDeps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) }
+const allDeps = { ...pkg.dependencies, ...pkg.devDependencies }
 
 describe('forbiddenWorkspaceDeps (self-test)', () => {
   it('allows exactly @gremion/tenant-store', () => {

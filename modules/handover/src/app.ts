@@ -63,7 +63,7 @@ export function buildApp(env: HandoverEnv, opts: BuildAppOptions = {}): Handover
   try {
     resolveTarget(PROBE_TENANT, MODULE_ID)
   } catch (err) {
-    throw new Error(`${variable} is unusable: ${(err as Error).message}`)
+    throw new Error(`${variable} is unusable: ${(err as Error).message}`, { cause: err })
   }
   const store = createTenantStore({ resolveTarget, maxPools: 64 })
   const gate = schemaGate({

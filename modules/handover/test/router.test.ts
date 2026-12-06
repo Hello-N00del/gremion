@@ -13,15 +13,11 @@ describe('createRouter', () => {
 
   it('matches a static path and a path with one captured segment', () => {
     expect(router.match('GET', '/api/v1/tracks').type).toBe('matched')
-    const m = router.match('GET', '/api/v1/tracks/abc')
-    expect(m.type).toBe('matched')
-    if (m.type === 'matched') expect(m.params).toEqual({ id: 'abc' })
+    expect(router.match('GET', '/api/v1/tracks/abc')).toMatchObject({ type: 'matched', params: { id: 'abc' } })
   })
 
   it('captures several segments and decodes them', () => {
-    const m = router.match('POST', '/api/v1/events/e%201/signatories/s2/sign')
-    expect(m.type).toBe('matched')
-    if (m.type === 'matched') expect(m.params).toEqual({ id: 'e 1', sid: 's2' })
+    expect(router.match('POST', '/api/v1/events/e%201/signatories/s2/sign')).toMatchObject({ type: 'matched', params: { id: 'e 1', sid: 's2' } })
   })
 
   it('a :param captures exactly one segment', () => {
@@ -30,9 +26,7 @@ describe('createRouter', () => {
   })
 
   it('answers method-not-allowed with the allowed methods, and not-found for an unknown path', () => {
-    const m = router.match('DELETE', '/api/v1/tracks')
-    expect(m.type).toBe('method-not-allowed')
-    if (m.type === 'method-not-allowed') expect([...m.allowed].sort()).toEqual(['GET', 'POST'])
+    expect(router.match('DELETE', '/api/v1/tracks')).toEqual({ type: 'method-not-allowed', allowed: new Set(['GET', 'POST']) })
     expect(router.match('GET', '/nope').type).toBe('not-found')
   })
 
