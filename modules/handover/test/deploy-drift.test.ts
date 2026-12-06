@@ -25,12 +25,13 @@ function sha256hex(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex')
 }
 
-/** The sources of every COPY line of a Dockerfile that name a modules/ path. */
+/** The build-context sources of every COPY line of a Dockerfile that name a modules/ path. */
 export function moduleCopySources(dockerfileText: string): string[] {
   const out: string[] = []
   for (const raw of dockerfileText.split(/\r?\n/)) {
     const line = raw.trim()
-    if (!/^COPY\s/.test(line)) continue
+    // a COPY --from=<stage> reads another stage, not the build context
+    if (!/^COPY\s/.test(line) || /^COPY\s+--from=/.test(line)) continue
     const args = line.slice(4).trim().split(/\s+/).filter((a) => !a.startsWith('--'))
     for (const src of args.slice(0, -1)) if (src.includes('modules/')) out.push(src.replace(/\/+$/, ''))
   }
