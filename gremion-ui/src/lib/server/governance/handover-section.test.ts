@@ -24,6 +24,7 @@ vi.mock('../db', () => ({
 vi.mock('./org-units-db', () => ({ getOrgUnitIdsForUser: h.getOrgUnitIdsForUser, isMemberOf: h.isMemberOf }))
 
 import { minutesHandoverSection } from './handover-section'
+import type { HandoverSectionRequest } from '$lib/server/modules/runtime-registry'
 
 const UNIT_A = '0192f0c4-1111-7000-8000-00000000000a'
 const UNIT_B = '0192f0c4-1111-7000-8000-00000000000b'
@@ -39,7 +40,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
   visibility: 'all_members', protocolTitle: 'Sitzung 12', meetingDate: '2026-05-12', ...over,
 })
 
-const section = async (req = REQ) => {
+const section = async (req: HandoverSectionRequest = REQ) => {
   const [open, resolutions] = await minutesHandoverSection(req)
   return { open: open!, resolutions: resolutions! }
 }
