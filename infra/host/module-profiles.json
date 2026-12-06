@@ -7,6 +7,7 @@
     "collabora",
     "content",
     "finance",
+    "handover",
     "messaging",
     "newsletter",
     "nextcloud",
@@ -54,7 +55,7 @@
       "pilot": false,
       "profiles": [],
       "postRealm": [],
-      "reason": "no service of its own; not requested on the pilot"
+      "reason": "handover-postgres exists in compose (profile handover) but no leaf is wired on the install yet; not requested on the pilot"
     },
     "messaging": {
       "pilot": true,

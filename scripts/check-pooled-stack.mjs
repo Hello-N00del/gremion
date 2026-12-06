@@ -81,7 +81,7 @@ export const EVICT_IMPLEMENTERS = {
   'control-panel': 'apps/control-panel/src/routes/api/internal/evict/+server.ts',
 }
 export const ONE_SHOTS = { migrate: 'migrate', 'tenant-create': 'tenant-create', 'kernel-api-migrate': 'kernel-api-migrate' }
-export const MODULE_POSTGRES_IDS = ['board', 'calendar', 'content', 'finance', 'newsletter', 'vault', 'messaging']
+export const MODULE_POSTGRES_IDS = ['board', 'calendar', 'content', 'finance', 'handover', 'newsletter', 'vault', 'messaging']
 /**
  * TASK-084-a: dedicated service servers (governance-postgres), state-tier stores like the module servers.
  * The pilot adds nextcloud-postgres (label service:nextcloud, profile nextcloud). It is a SERVICE server,

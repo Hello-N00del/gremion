@@ -641,9 +641,9 @@ import {
 
 const VAR_IMAGE = '    image: ${CALENDAR_PG_IMAGE}'
 
-test('the module set is the six extraction-source leaves and the chat module (TASK-198)', () => {
+test('the module set is the six extraction-source leaves, the chat module (TASK-198) and handover', () => {
   assert.deepEqual([...MODULE_POSTGRES_IDS].sort(),
-    ['board', 'calendar', 'content', 'finance', 'messaging', 'newsletter', 'vault'])
+    ['board', 'calendar', 'content', 'finance', 'handover', 'messaging', 'newsletter', 'vault'])
 })
 
 test('composeServices reads name, image, label, profiles and merge key off a compose file', () => {

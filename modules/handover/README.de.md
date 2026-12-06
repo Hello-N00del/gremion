@@ -1,47 +1,85 @@
-<!-- i18n-sync: source=README.md sha256=375e7340e76b29f279ef1cc2721ba456c159f4d65d001f290963b1d089a7a92a -->
+<!-- i18n-sync: source=README.md sha256=db9c335683ec728f2a823f511b6c3e7209681110064ccd61cbf9029637f2a99d -->
 [English](./README.md) | **Deutsch**
 
 # handover
 
-Platzhalter für das Modul Übergabe (Übergabe der Unterlagen einer Organisation an ihre
-Nachfolger:innen). Status: **nur Manifest** ([docs/modules.de.md](../../docs/modules.de.md)).
-Das Verzeichnis enthält `module.json` und `package.json` und sonst nichts: keine Routen,
-keine Migrationen, keinen Dienst, keine Tests.
+Übergabe der Unterlagen einer Organisation an ihre Nachfolger:innen: Übergabestränge je Amt, ein
+Übergabe-Ereignis mit Unterzeichnenden und ein versiegelter Schnappschuss dessen, was übergeben
+wurde. Status: **in Entwicklung** ([docs/modules.de.md](../../docs/modules.de.md)). Dieses
+Verzeichnis enthält die Hülle des Leaf-Service, seine Datenbank und seine Plattform-Deklaration; die
+Routen des Leafs und die App-Hälfte (`app/`) kommen mit späterer Arbeit dazu, und auf einer
+Pilot-Installation ist hiervon noch nichts angeschlossen.
 
 | | |
 |---|---|
 | Verzeichnis / `module.json`-ID | `handover` |
-| Manifest-ID (Schlüssel in `config.modules`) | keine in diesem Baum |
-| Paket | `handover-module` (keine Skripte, keine Abhängigkeiten) |
-| Leaf-Service | keiner |
+| Manifest-ID (Schlüssel in `config.modules`) | in diesem Baum noch keine |
+| Paket | `handover-service` |
+| Leaf-Service | nur die Hülle: sie startet, prüft den Zugriff und beantwortet `/healthz`, hat aber noch keine `/api/v1`-Route |
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `src/` | Der Leaf-Service: `app.ts` (der eine Aufbaupfad), `http/` (Router, Guard, Server, je Bereich eine Routen-Datei, vorerst alle Platzhalter), `store/` (die Nahtstelle zur Mandantendatenbank und je Bereich eine Store-Datei, vorerst Platzhalter). |
+| `migrations/` | Leaf-Schema, die Versiegelungs-Migration und die erzeugte `manifest.json`. |
+| `scripts/build-migration-manifest.mjs` | Schreibt `migrations/manifest.json` (SHA-256 je Migration); läuft als `prebuild`. |
+| `Dockerfile` | Image des Leafs; der Build-Kontext ist die Wurzel des Repositorys. Kopiert werden nur `package.json`, `migrations`, `src` und `scripts` dieses Moduls. |
+| `test/` | Unit-Tests, Integrationstests gegen eine Wegwerf-PostgreSQL, ein Bundle-Smoke-Test. |
 
 ## Was `module.json` deklariert
 
-Schema-Version 1, Runtime-Version `0.1.0`, keine Datenbank, kein Export, keine zeitgesteuerten
-Jobs und kein Plattform-Server (`database`, `export` und `platformServer` sind `null`). Die
-Beschreibung in `package.json` besagt, dass das Verzeichnis ein Platzhalter ist, bis eine
-`app/`-Hälfte hinzukommt.
+Schema-Version 1, Runtime-Version `1.0.0`. Das Modul hat eine eigene Datenbank auf dem
+PostgreSQL-Dienst `handover-postgres` (Migrationen in `migrations/`) und einen Export (`pg_dump`,
+Aufbewahrungsprofil `rp-hnd-record`, ein RC-HND-*-Profil des Aufbewahrungskatalogs). Keine
+zeitgesteuerten Jobs, kein Plattform-Server. Eine Datenbank je Kunde, `t_<hex32>__handover`: Das
+Aktivieren des Moduls legt sie an und wendet `migrations/` über `runMigrations` aus
+`@gremion/tenant-store` an; der Leaf öffnet sie nur, legt nichts an, migriert nicht und verbindet sich
+als App-Rolle `m_handover_app` des Moduls.
 
-## Routen, Migrationen, Konfiguration, externe Dienste
+## Datenbank
 
-Keine. Jede Aussage über die beiden Dateien hinaus wäre nicht aus Code abgeleitet.
+`001_init.sql` legt 13 Tabellen an: `handover_track`, `handover_track_binding`,
+`handover_track_module`, `handover_section`, `handover_event`, `handover_event_signatory`,
+`handover_event_gap`, `handover_event_step`, `handover_event_question`,
+`handover_event_contribution`, `handover_snapshot`, `handover_snapshot_value` und
+`handover_snapshot_redaction`. Kennungen aus dem Kernel (Nutzer, Rollen, Organisationseinheiten)
+stehen als einfaches `uuid` oder `text` ohne Fremdschlüssel, weil diese Datenbankgrenzen
+überschreiten würden. Eine Person hat je Strang höchstens ein offenes Ereignis (partieller
+Unique-Index).
 
-## Aktivieren und Deaktivieren
+`002_snapshot_immutability.sql` versiegelt die drei Schnappschuss-Tabellen. Ein Trigger verweigert
+jedes UPDATE und DELETE, sofern die verbundene Rolle nicht Eigentümerin der Tabelle ist (die Rolle,
+die die Migrationen ausgeführt hat), und verweigert ein DELETE auf `handover_snapshot` für alle. Drei
+`SECURITY DEFINER`-Funktionen sind der einzige Weg, eine versiegelte Zeile zu ändern, jede tut genau
+eine Sache: `handover_finalize_snapshot` setzt den Audit-Anker einmalig, `handover_redact_value`
+entfernt Wert und Salt eines Feldes und protokolliert die Schwärzung,
+`handover_pseudonymise_redaction_actor` ersetzt eine Nutzerkennung im Schwärzungsprotokoll. Keine
+Sitzungsvariable und keine Einstellung schaltet den Schutz ab. Der Schutz ist der Trigger und nicht
+die Rechte, weil der Lebenszyklus der App-Rolle nach jedem Migrationslauf UPDATE und DELETE auf allen
+Tabellen wieder gewährt.
 
-- Build: nicht in `modules/disabled.json`, und es gibt keine `app/`-Hälfte, die darübergelegt
-  werden könnte; das Modul trägt daher nichts zu einem Build bei.
-- Pro Kunde: Die Pilot-Anlageanfrage nennt es nicht
-  ([pilot/module-defaults.de.md](../../docs/pilot/module-defaults.de.md)). Was ein Aktivieren
-  bewirken würde, ist durch nichts in diesem Verzeichnis definiert.
+Ein Schema-Gate prüft die angewendeten Dateien gegen `migrations/manifest.json`, bevor die Datenbank
+eines Kunden benutzt wird; der Leaf antwortet mit `404 tenant_not_provisioned` für einen Kunden ohne
+solche Datenbank und mit `503 schema_not_current`, solange sie zurückliegt.
+
+## Konfiguration
+
+| Variable | Verwendet von | Bedeutung |
+|---|---|---|
+| `INTERNAL_HANDOVER_SECRET` | Leaf | Gemeinsames Geheimnis im Header `x-internal-auth`. Nicht gesetzt: der Leaf startet, und jede geschützte Route antwortet mit 403. |
+| `GREMION_HANDOVER_PG_URL` | Leaf | PostgreSQL-Server des Moduls als App-Rolle des Moduls; der Datenbankname wird je Mandant ersetzt. Erforderlich, es gibt keinen Standardwert; ohne sie startet der Leaf nicht. |
+| `PORT` | Leaf | Listen-Port, Standard 8080. |
+| `HANDOVER_PG_USER`, `HANDOVER_PG_PASSWORD` | Compose | Superuser des Dienstes `handover-postgres` (Profil `handover`). Das Passwort hat keinen Standardwert. |
 
 ## Tests
 
-Keine. Die repositoryweiten Modulprüfungen (`scripts/check-module-source-scan.mjs`,
-`scripts/check-pilot-module-defaults.mjs`, `scripts/check-module-docs.mjs`) lesen die Dateien
-dieses Verzeichnisses.
+`pnpm --filter handover-service test` führt die Unit-Tests aus. Die Integrationstests brauchen eine
+Wegwerf-PostgreSQL auf einem anderen Port als 5432 und die Variable `HANDOVER_TEST_PG_URL`; ohne sie
+schlägt der Lauf fehl, statt zu überspringen. `pnpm --filter handover-service test:bundle` baut das
+Bundle und startet es.
 
-## Nicht aus dem Code belegt
+## Noch nicht in diesem Verzeichnis
 
-- Der geplante Umfang des Moduls. Andere Dokumente im Repository erwähnen die Übergabe in
-  einer Liste von Modulen; keines davon ist eine Spezifikation, und diese Beschreibung stützt sich
-  auf keines davon.
+Die Routen des Leafs, die App-Hälfte (`app/`), der Compose-Dienst des Leafs und die Host-Anbindung.
+Jede Aussage darüber wäre nicht aus Code abgeleitet.
