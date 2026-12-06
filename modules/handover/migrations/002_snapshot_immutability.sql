@@ -35,8 +35,8 @@
 -- anchor (only handover_finalize_snapshot sets it), no value row is added to a snapshot that is already
 -- finalized, and a redaction row exists only through handover_redact_value. Without these a sealed
 -- record could be extended or its audit trail forged by plain INSERTs, which the UPDATE and DELETE
--- triggers do not see. (A restore loads the data before pg_restore creates the triggers, so it is not
--- in the way.)
+-- triggers do not see. (A restore is a full pg_restore run as the owner: it loads the data before it
+-- creates the triggers, and the owner is let through either way, so it is not in the way.)
 --
 -- The functions pin search_path (pg_temp last) and name every object schema-qualified, and EXECUTE is
 -- revoked from PUBLIC. The role m_handover_app must exist when this file runs: the lifecycle creates

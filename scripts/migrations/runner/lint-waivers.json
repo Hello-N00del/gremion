@@ -94,7 +94,7 @@
     {
       "chain": "module-handover",
       "file": "002_snapshot_immutability.sql",
-      "sha256": "97805441567c6765930c3776d1b3546b8e196e41953a49597feb23cb8a6c6156",
+      "sha256": "2b3bdce3e59e63f223fa335d6f5263f35454c51627f85fbcc5928a583b95ab45",
       "rules": [
         "revoke"
       ],

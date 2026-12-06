@@ -155,6 +155,16 @@ describe('the sealed snapshot on the real lifecycle', () => {
       expect(Number(n!.n)).toBe(1)
       const [snap] = await app<{ audit_log_id: string; payload: unknown }[]>`SELECT audit_log_id::text, payload FROM handover_snapshot WHERE id = ${s!.id}`
       expect(snap).toEqual({ audit_log_id: '7', payload: { v: 1 } })
+
+      // additions are refused through the real grant order as well: a value after finalize, a redaction row by
+      // hand, and a snapshot inserted with its audit anchor already set
+      expect(await failure(() => app`INSERT INTO handover_snapshot_value (snapshot_id, path, value, salt) VALUES (${s!.id}, '/forged', 'v', 's')`)).toMatch(/handover_snapshot_immutable/)
+      expect(await failure(() => app`INSERT INTO handover_snapshot_redaction (snapshot_id, path, reason, actor) VALUES (${s!.id}, '/notes', 'forged', ${USER_A})`)).toMatch(/handover_snapshot_immutable/)
+      const [t2] = await app<{ id: string }[]>`INSERT INTO handover_track (key, name) VALUES ('lifecycle-2', 'Kassenwart') RETURNING id`
+      const [e2] = await app<{ id: string }[]>`INSERT INTO handover_event (track_id, outgoing_user_id, state) VALUES (${t2!.id}, ${USER_A}, 'HANDOFF') RETURNING id`
+      expect(
+        await failure(() => app`INSERT INTO handover_snapshot (event_id, payload, content_hash, audit_log_id, audit_row_hash, finalized_at) VALUES (${e2!.id}, ${app.json({ v: 1 })}, 'h', 1, 'forged', now())`),
+      ).toMatch(/handover_snapshot_immutable/)
     } finally {
       await app.end({ timeout: 5 })
     }

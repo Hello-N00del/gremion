@@ -37,6 +37,9 @@ export function declaredServers(root = ROOT) {
 
 const SERVERS = declaredServers()
 
+/** A parsed YAML scalar as text; anything else is the empty string, so a non-string value fails the match. */
+const asText = (v) => (typeof v === 'string' ? v : '')
+
 test('the catalogue declares module database servers (the check is not vacuous)', () => {
   assert.ok(SERVERS.length >= 7, `only ${SERVERS.length} declared: ${SERVERS.join(', ')}`)
   assert.ok(SERVERS.includes('handover'), 'handover declares its database')
@@ -45,7 +48,7 @@ test('the catalogue declares module database servers (the check is not vacuous)'
 test('tenant-create receives an admin file and an app-password file for every declared server', () => {
   const doc = parse(read('docker-compose.app.yml'), { merge: true, logLevel: 'error' })
   const env = doc?.services?.['tenant-create']?.environment ?? {}
-  const keys = Array.isArray(env) ? env.map((l) => String(l).split('=')[0]) : Object.keys(env)
+  const keys = Array.isArray(env) ? env.map((l) => (typeof l === 'string' ? l.split('=')[0] : '')) : Object.keys(env)
   const missing = []
   for (const id of SERVERS) {
     for (const k of [`MODULE_PG_ADMIN_${envId(id)}_FILE`, `MODULE_APP_PASSWORD_${envId(id)}_FILE`]) if (!keys.includes(k)) missing.push(k)
@@ -78,7 +81,7 @@ test('docker-compose.yml runs a <id>-postgres service for every declared server,
     const svc = doc?.services?.[`${id}-postgres`]
     assert.ok(svc, `${id}-postgres is not a compose service`)
     const env = svc.environment ?? {}
-    assert.match(String(env.POSTGRES_USER ?? ''), new RegExp(`\\$\\{${envId(id)}_PG_USER`), `${id}-postgres POSTGRES_USER`)
-    assert.match(String(env.POSTGRES_PASSWORD ?? ''), new RegExp(`\\$\\{${envId(id)}_PG_PASSWORD`), `${id}-postgres POSTGRES_PASSWORD`)
+    assert.match(asText(env.POSTGRES_USER), new RegExp(`\\$\\{${envId(id)}_PG_USER`), `${id}-postgres POSTGRES_USER`)
+    assert.match(asText(env.POSTGRES_PASSWORD), new RegExp(`\\$\\{${envId(id)}_PG_PASSWORD`), `${id}-postgres POSTGRES_PASSWORD`)
   }
 })
