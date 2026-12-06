@@ -90,7 +90,7 @@ list of keys still to fill. The non-secret set, with generic examples:
 | `RESTIC_REPOSITORY` | `/opt/gremion/backups/repo` | local restic repository |
 | `RCLONE_REMOTE` / `RCLONE_BUCKET` / `RCLONE_REMOTE_PATH` | `backup` / `<bucket>` / `gremion-restic` | the off-site copy; a missing off-site copy is a failure |
 | `BACKUP_RETENTION_DAILY/WEEKLY/MONTHLY` | `14` / `8` / `6` | restic retention classes |
-| `ALERT_WEBHOOK_URL` / `ALERT_EMAIL_TO` | — | the two alert sinks |
+| `ALERT_WEBHOOK_URL` / `ALERT_EMAIL_TO` | `https://hook.invalid/backup` / `ops@example.org` | the two alert sinks of `gremion-backup`: a JSON POST and a mail (through the host mail transport, relay only, the path `gremion-cd` uses). A value that is empty, a `CHANGE_ME_` sentinel or on the `.invalid` TLD is "not configured", not a failed delivery; a `.invalid` URL is how an operator says "no webhook" while the template still requires the key. A run is alerted when at least one configured sink accepted it; with none configured, or every configured sink refusing, `gremion-backup` exits 1 (a more specific code is kept) |
 | `SOAK_MINUTES` | `30` | how long both colours run after a switch |
 | `HEALTH_EXEMPT_SERVICES` | (empty) | one-shot containers asserted `exited 0`, not healthy; each project's list must name services of its own render (TASK-036 census), and a new entry is a reviewed change |
 | `RESERVED_HOSTS` | `www control rs1 mail mta-sts autoconfig autodiscover _dmarc` | names no tenant may claim |
