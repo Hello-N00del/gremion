@@ -3,6 +3,7 @@ import { error } from '@sveltejs/kit'
 import { Role, hasRole } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { resolveBoardOrgUnitScope } from '$lib/server/board/scope'
+import { dayOf } from '$lib/server/board/due-day'
 import { mapBoardUnavailableForPage, resolveBoardBackendForPage } from '$lib/server/board/backend/resolve'
 import { listOrgUnits, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { getDisplayNameResolver } from '$lib/server/identity/display-names'
@@ -14,14 +15,7 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 // members of the selected board's own committee as {id, name}, and `assignee_id` on a card
 // only while its assignee is one of them. CardView lives in a client-safe module so components
 // can type against it.
-// The in-process backend reads the DATE column through the kernel pool, whose driver parses it
-// to a JS Date (UTC midnight); the service backend sends an ISO string. String(Date) would give
-// "Tue Dec 15 ..." and break the editor's date field and the due pill, so a Date is formatted explicitly.
-function dayOf(v: unknown): string | null {
-  if (!v) return null
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10)
-  return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 10) : null
-}
+// The due date is normalised by dayOf (server/board/due-day.ts): the in-process backend hands over a JS Date.
 
 export const load: PageServerLoad = mapBoardUnavailableForPage(async ({ locals, url }) => {
   const session = await locals.auth()

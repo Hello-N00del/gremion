@@ -7,7 +7,7 @@
 // answer: it rejects, and the caller records the section as unavailable instead of reading "nothing planned".
 // No description and no creator leave this file; the declared data categories are titles and places.
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
-import { capHandoverSection } from '$lib/server/modules/handover-section'
+import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getCalendarBackend } from './backend'
 import type { DbEvent } from './backend/port'
 import { expandRecurringEvents } from './recurrence-expand'
@@ -37,7 +37,7 @@ function addMonthsUtc(from: Date, months: number): Date {
 
 export async function calendarHandoverSection(req: HandoverSectionRequest): Promise<HandoverSectionResult[]> {
   const unitIds = [...new Set(req.orgUnitIds)]
-  if (unitIds.length === 0) return [capHandoverSection('calendar', 'upcoming_events', [])]
+  if (unitIds.length === 0) return [emptyHandoverSection('calendar', 'upcoming_events')]
 
   const from = new Date(req.at)
   if (Number.isNaN(from.getTime())) throw new Error(`calendar handover section: 'at' is not a date: ${req.at}`)

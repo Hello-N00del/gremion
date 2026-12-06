@@ -7,8 +7,10 @@ const h = vi.hoisted(() => ({
   listBoardsForOrgUnits: vi.fn(),
   deckFor: vi.fn(),
   getBoardBackend: vi.fn(),
+  resolveScope: vi.fn(),
 }))
 vi.mock('./backend', () => ({ getBoardBackend: h.getBoardBackend }))
+vi.mock('./scope', () => ({ resolveBoardOrgUnitScope: h.resolveScope }))
 
 import { boardHandoverSection } from './handover-section'
 
@@ -48,6 +50,8 @@ describe('boardHandoverSection', () => {
   beforeEach(() => {
     h.listBoardsForOrgUnits.mockReset()
     h.deckFor.mockReset()
+    // The actor may see both units unless a test narrows it: the scope is the board page's own rule.
+    h.resolveScope.mockReset().mockResolvedValue([UNIT_A, UNIT_B])
     h.getBoardBackend.mockReset().mockReturnValue({ listBoardsForOrgUnits: h.listBoardsForOrgUnits, deckFor: h.deckFor })
   })
 
@@ -125,5 +129,59 @@ describe('boardHandoverSection', () => {
     fixture()
     h.deckFor.mockRejectedValueOnce(new Error('board database blocked'))
     await expect(boardHandoverSection(REQ)).rejects.toHaveProperty('message', 'board database blocked')
+  })
+
+  it('keeps a due date whatever form the driver hands over: a Date from the kernel pool, a day, a timestamp', async () => {
+    const b = board('b-d', UNIT_A)
+    h.listBoardsForOrgUnits.mockResolvedValue([b])
+    h.deckFor.mockResolvedValue({
+      board: b,
+      stacks: [stack('s1', 'b-d', 'Offen')],
+      cards: [
+        card('date', 's1', 'A', { due_date: new Date('2027-02-01T00:00:00Z') }),
+        card('day', 's1', 'B', { due_date: '2027-03-01' }),
+        card('stamp', 's1', 'C', { due_date: '2027-04-01T00:00:00.000Z' }),
+        card('none', 's1', 'D', { due_date: null }),
+        card('bad', 's1', 'E', { due_date: new Date('nonsense') }),
+      ],
+    })
+    const [section] = await boardHandoverSection(REQ)
+    const due = Object.fromEntries(section!.items.map((i) => [i.id, i.dueDate]))
+    expect(due).toEqual({ date: '2027-02-01', day: '2027-03-01', stamp: '2027-04-01', none: null, bad: null })
+    // The cut at 200 depends on the order, which depends on the dates being read.
+    expect(section!.items.map((i) => i.id).slice(0, 3)).toEqual(['date', 'day', 'stamp'])
+  })
+
+  describe('visibility: the actor gets only the units the board page would show them', () => {
+    it('asks only for the units both requested and in the actor scope', async () => {
+      fixture()
+      h.resolveScope.mockResolvedValue([UNIT_B])
+      const [section] = await boardHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })
+      expect(h.resolveScope).toHaveBeenCalledWith({ userId: 'user-alice', roles: [] })
+      expect(h.listBoardsForOrgUnits).toHaveBeenCalledWith([UNIT_B])
+      expect(section!.items.map((i) => i.id)).toEqual(['c4'])
+    })
+
+    it('answers empty without touching the backend when the actor belongs to none of the units', async () => {
+      fixture()
+      h.resolveScope.mockResolvedValue([UNIT_B])
+      const [section] = await boardHandoverSection(REQ)
+      expect(section).toMatchObject({ moduleId: 'board', sectionType: 'open_cards', items: [], totalCount: 0 })
+      expect(h.getBoardBackend).not.toHaveBeenCalled()
+      expect(h.listBoardsForOrgUnits).not.toHaveBeenCalled()
+    })
+
+    it('hands the actor roles to the scope, so an it-admin sees all, and none when the request has none', async () => {
+      fixture()
+      await boardHandoverSection({ ...REQ, actorRoles: ['it-admin'] })
+      expect(h.resolveScope).toHaveBeenCalledWith({ userId: 'user-alice', roles: ['it-admin'] })
+    })
+
+    it('rejects when the scope lookup fails: never an answer for an actor that could not be checked', async () => {
+      fixture()
+      h.resolveScope.mockRejectedValue(new Error('membership lookup failed'))
+      await expect(boardHandoverSection(REQ)).rejects.toHaveProperty('message', 'membership lookup failed')
+      expect(h.listBoardsForOrgUnits).not.toHaveBeenCalled()
+    })
   })
 })

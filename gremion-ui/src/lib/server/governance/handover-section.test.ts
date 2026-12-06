@@ -92,6 +92,14 @@ describe('minutesHandoverSection', () => {
     expect(resolutions!.values).toContain('2026-12-06')
   })
 
+  it('reads a unit id in upper case as the same unit: the answer is not silently empty', async () => {
+    h.actionRows = [row('ai1')]
+    const upper = UNIT_A.toUpperCase()
+    const { open } = await section({ ...REQ, orgUnitIds: [upper] })
+    expect(open.items.map((i) => i.id)).toEqual(['ai1'])
+    expect(h.calls[0]!.values).toContainEqual([UNIT_A])
+  })
+
   it('takes the term start from the request when it has one', async () => {
     await section({ ...REQ, termFrom: '2026-03-01' })
     expect(h.calls[1]!.values).toContain('2026-03-01')

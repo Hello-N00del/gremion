@@ -14,7 +14,7 @@
 // section as unavailable and never reads it as "nothing open".
 import { Role } from '$lib/auth/types'
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
-import { capHandoverSection } from '$lib/server/modules/handover-section'
+import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getDb } from '../db'
 import { getOrgUnitIdsForUser } from './org-units-db'
 import { canSeeProtocol, seesAllGovernance, type OrgUnitVisibility, type GovernanceStatus } from './visibility'
@@ -58,8 +58,10 @@ function monthsBefore(from: Date, months: number): Date {
 }
 
 export async function minutesHandoverSection(req: HandoverSectionRequest): Promise<HandoverSectionResult[]> {
-  const unitIds = [...new Set(req.orgUnitIds)].filter((id) => UUID.test(id))
-  if (unitIds.length === 0) return both([], [])
+  const unitIds = [...new Set(req.orgUnitIds.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))]
+  if (unitIds.length === 0) {
+    return [emptyHandoverSection('minutes', 'open_action_items'), emptyHandoverSection('minutes', 'resolutions_in_term')]
+  }
 
   const at = new Date(req.at)
   if (Number.isNaN(at.getTime())) throw new Error(`minutes handover section: 'at' is not a date: ${req.at}`)

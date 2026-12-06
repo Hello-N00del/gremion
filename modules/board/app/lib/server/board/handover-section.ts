@@ -4,25 +4,28 @@
 // column; which columns are finished is decided by name, exactly as the board page does it (BoardColumn.svelte,
 // tasks/+page.svelte). Archived boards are left out, as the board page leaves them out.
 //
-// The answer is for the units in the request and no others: the backend is asked for those units, and a board of
-// any other unit that is handed over anyway is dropped. A failing backend rejects; the caller records the
+// The answer is for the units in the request that the actor may see, and no others: the backend is asked for
+// those units, and a board of any other unit that is handed over anyway is dropped. A failing backend rejects; the caller records the
 // section as unavailable and never reads a failure as "no open cards".
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
-import { capHandoverSection } from '$lib/server/modules/handover-section'
+import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getBoardBackend } from './backend'
+import { dayOf } from './due-day'
+import { resolveBoardOrgUnitScope } from './scope'
 
 /** The finished columns, by name: the same two names the board page treats as done. */
 const DONE_STACK_NAMES: ReadonlySet<string> = new Set(['Erledigt', 'Veröffentlicht'])
 
-/** A due date as the YYYY-MM-DD day it names, or null when the card has none (or none that reads as a day). */
-function dueDay(value: string | null): string | null {
-  const match = value === null ? null : /^\d{4}-\d{2}-\d{2}/.exec(value)
-  return match ? match[0] : null
-}
-
 export async function boardHandoverSection(req: HandoverSectionRequest): Promise<HandoverSectionResult[]> {
-  const unitIds = [...new Set(req.orgUnitIds)]
-  if (unitIds.length === 0) return [capHandoverSection('board', 'open_cards', [])]
+  const requested = [...new Set(req.orgUnitIds)]
+  if (requested.length === 0) return [emptyHandoverSection('board', 'open_cards')]
+
+  // Only the units the actor may see on the board page: a card promoted from a non-public protocol must not
+  // reach someone who could not read it in the minutes. No roles in the request = none, which only narrows.
+  // A failing lookup rejects: an actor that could not be checked gets no answer, not an empty one.
+  const inScope = new Set(await resolveBoardOrgUnitScope({ userId: req.actorUserId, roles: req.actorRoles ?? [] }))
+  const unitIds = requested.filter((id) => inScope.has(id))
+  if (unitIds.length === 0) return [emptyHandoverSection('board', 'open_cards')]
 
   const backend = getBoardBackend()
   const wanted = new Set(unitIds)
@@ -39,7 +42,7 @@ export async function boardHandoverSection(req: HandoverSectionRequest): Promise
         id: card.id,
         title: card.title,
         detail: `${board.name}: ${stackName}`,
-        dueDate: dueDay(card.due_date),
+        dueDate: dayOf(card.due_date),
         assignee: card.assignee_keycloak_id,
       })
     }

@@ -9,7 +9,7 @@
 // is its own address, and `link` is set only when exactly one folder was found. A ledger or Nextcloud that
 // cannot answer rejects: the caller records the section as unavailable and never reads "no folder".
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
-import { capHandoverSection } from '$lib/server/modules/handover-section'
+import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { listUnitFolders } from './unit-folders'
 
@@ -18,7 +18,7 @@ const addressOf = (unitId: string): string => `/files/${unitId}`
 
 export async function filesHandoverSection(req: HandoverSectionRequest): Promise<HandoverSectionResult[]> {
   const unitIds = [...new Set(req.orgUnitIds)]
-  if (unitIds.length === 0) return [capHandoverSection('files', 'unit_folder', [])]
+  if (unitIds.length === 0) return [emptyHandoverSection('files', 'unit_folder')]
 
   // only a unit that keeps a Nextcloud folder has one (the same set the files sidebar lists)
   const units = (await Promise.all(unitIds.map((id) => getOrgUnit(id)))).filter(
