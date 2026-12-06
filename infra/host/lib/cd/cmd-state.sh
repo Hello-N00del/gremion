@@ -104,8 +104,8 @@ cd_cmd_status() {
         # a red verdict of the tip is asked again CD_RED_RECHECK_MIN minutes after asked_at (github.sh):
         # recheck_in_min says how long is left, so a cached red is told from a fresh one
         poll_j="$(printf '%s' "$doc" | jq -c --argjson now "$now" --argjson iv "$(( $(cd_cfg CD_RED_RECHECK_MIN) * 60 ))" '
-            .poll | . + (if .verdict == "red" and .tip12 != "" then
-                ((.asked_at // "" | try fromdateiso8601 catch 0) + $iv - $now) as $left
+            .poll as $p | $p + (if $p.verdict == "red" and $p.tip12 != "" then
+                (($p.asked_at // "" | try fromdateiso8601 catch 0) + $iv - $now) as $left
                 | {recheck_in_min: (if $left <= 0 then 0 elif $left > $iv then ($iv / 60 | ceil) else (($left + 59) / 60 | floor) end)}
               else {} end)')"
         mods_j="$(printf '%s' "$doc" | jq -c '.live.modules // null')"
