@@ -305,6 +305,7 @@ test-ports-nats-nruns:
 lint-sh:
 	@echo "Linting shell scripts..."
 	@shellcheck -x scripts/*.sh ops/scripts/*.sh docker/postgres/init-databases.sh docker/legal/entrypoint.sh packages/ports/scripts/nats-test.sh packages/ports/scripts/nats-test-nruns.sh packages/nats-auth/scripts/proof.sh packages/nats-auth/scripts/image-check.sh packages/events/scripts/proof.sh packages/events/scripts/alert-proof.sh packages/events/scripts/image-check.sh
+	@shellcheck -x scripts/backup/*.sh
 	@shellcheck -x -S warning docker/vector/*.sh docker/keycloak/certs/gen-internal-ca.sh
 	@shellcheck -x -s sh gremion-ui/scripts/hooks/pre-commit
 	@shellcheck -x modules/messaging/synapse/*.sh modules/messaging/synapse/postgres-init/*.sh modules/messaging/synapse/test/*.sh
