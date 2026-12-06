@@ -1160,6 +1160,16 @@ SH
 )"
 }
 
+# leak_absent NEEDLE FILE -- fail the calling test when FILE contains NEEDLE.
+# Explicit `if`, because a bare negated grep does not fail a test unless it is
+# the last command (SC2314). The failure message never prints the needle.
+leak_absent() {
+    if grep -qF -- "$1" "$2"; then
+        echo "leak: a forbidden value is present in $2"
+        return 1
+    fi
+}
+
 mail_count() { ls "${GREMION_ROOT}"/.mail-sent.* 2>/dev/null | wc -l; }
 post_count() { grep -c '^curl .*-X POST' "$SHIM_LOG" || true; }
 mail_attempts() { grep -c '^curl .* -K ' "$SHIM_LOG" || true; }
@@ -1315,6 +1325,25 @@ alert_run_fixture() {   # a green backup environment with both sinks' tooling in
     grep -qF '"ok":false' "$m"
 }
 
+@test "alert sinks: the mail Date header is locale independent (English day and month names)" {
+    alert_run_fixture
+    # A host with a German system locale prints "Mo"/"Mrz" for %a/%b unless the
+    # caller pins the locale: this date shim does exactly that, so only a script
+    # that runs date under LC_ALL=C gets a valid RFC 5322 header.
+    shim date 'if [ "${LC_ALL:-}" != C ]; then
+  case "$*" in *%a*) echo "Mo, 01 Mrz 2026 00:00:00 +0000"; exit 0 ;; esac
+fi
+exec /bin/date "$@"'
+    set_state_key ALERT_WEBHOOK_URL https://hook.invalid/x
+    set_state_key ALERT_EMAIL_TO ops@example.org
+    run "$BACKUP" --label sink-date
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [ "$(mail_count)" -eq 1 ]
+    local hdr re='^Date: (Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} [+]0000$'
+    hdr="$(grep -m1 '^Date:' "${GREMION_ROOT}/.mail-sent.0" | tr -d '[:cntrl:]')"
+    [[ "$hdr" =~ $re ]] || { echo "bad Date header: ${hdr}"; return 1; }
+}
+
 @test "alert sinks: the mail carries no secret (restic password, webhook URL, relay password)" {
     alert_run_fixture
     set_state_key ALERT_WEBHOOK_URL https://hook.example.org/services/hook-token-s3cr3t
@@ -1323,14 +1352,17 @@ alert_run_fixture() {   # a green backup environment with both sinks' tooling in
     [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
     [ "$(mail_count)" -eq 1 ]
     local m="${GREMION_ROOT}/.mail-sent.0"
-    ! grep -qF 'test-restic-passphrase-not-a-real-secret' "$m"
-    ! grep -qF 'RESTIC_PASSWORD' "$m"
-    ! grep -qF 'hook-token-s3cr3t' "$m"
-    ! grep -qF "$RELAY_PW" "$m"
-    ! grep -qF 'test-secret-access-key' "$m"
+    # Each check is an explicit `if ...; then return 1`: a bare `! grep` only
+    # fails the test while it is the LAST command in the body (SC2314), and
+    # these are not. The message names the file, never the secret.
+    leak_absent 'test-restic-passphrase-not-a-real-secret' "$m"
+    leak_absent 'RESTIC_PASSWORD' "$m"
+    leak_absent 'hook-token-s3cr3t' "$m"
+    leak_absent "$RELAY_PW" "$m"
+    leak_absent 'test-secret-access-key' "$m"
     # the relay password reaches curl on stdin only, never in an argument or the log
-    ! grep -qF "$RELAY_PW" "$SHIM_LOG"
-    ! grep -qF "$RELAY_PW" <<<"$output"
+    leak_absent "$RELAY_PW" "$SHIM_LOG"
+    if [[ "$output" == *"$RELAY_PW"* ]]; then echo "leak: relay password in the output"; return 1; fi
     # and the message file does not outlive the run
     [ -z "$(find "${GREMION_ROOT}/runtime" -name '.alert-mail*' 2>/dev/null)" ]
 }

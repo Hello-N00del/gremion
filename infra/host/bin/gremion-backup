@@ -1066,10 +1066,12 @@ send_alert_mail() {
         subject="Backup fehlgeschlagen: ${LABEL} (Exit ${code})"
         intro="Dein Backup-Lauf ist fehlgeschlagen. Schau im Protokoll des Hosts nach, was passiert ist."
     fi
+    # LC_ALL=C below: %a and %b follow the system locale, and the Date header
+    # of a mail is English by RFC 5322 whatever the host speaks.
     now="$(date -u +%s)"
     if ! {
         printf 'From: %s\nTo: %s\nSubject: %s\nDate: %s\nMessage-ID: <%s.backup.%s%s@gremion-backup.invalid>\n' \
-            "$from" "$to" "$subject" "$(date -u -d "@${now}" '+%a, %d %b %Y %H:%M:%S +0000')" \
+            "$from" "$to" "$subject" "$(LC_ALL=C date -u -d "@${now}" '+%a, %d %b %Y %H:%M:%S +0000')" \
             "$now" "$RANDOM" "$RANDOM"
         printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n'
         printf '%s\n\nDie Fakten dieses Laufs:\n%s\n' "$intro" "$json"
