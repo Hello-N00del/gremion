@@ -1,6 +1,31 @@
 {
-  "name": "handover-module",
-  "version": "0.1.0",
+  "name": "handover-service",
+  "version": "1.0.0",
   "private": true,
-  "description": "Handover module placeholder: module.json only (TASK-021); TASK-205 adds app/"
+  "type": "module",
+  "description": "Handover leaf service: tracks, handover events and sealed snapshots, one database per (tenant, handover) through @gremion/tenant-store",
+  "main": "dist/index.js",
+  "scripts": {
+    "build:manifest": "node scripts/build-migration-manifest.mjs",
+    "prebuild": "node scripts/build-migration-manifest.mjs",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js --external:postgres --external:zod",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:bundle": "pnpm build && node test/bundle-smoke.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@gremion/tenant-store": "workspace:*",
+    "postgres": "^3.4.4",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.0",
+    "esbuild": "^0.28.1",
+    "tsx": "^4.19.0",
+    "typescript": "^5.4.5",
+    "vitest": "^5.0.1"
+  }
 }
