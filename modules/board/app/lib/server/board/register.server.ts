@@ -6,6 +6,7 @@ import { registerDataProvider, registerErasureHook } from '$lib/server/modules/r
 import { registerNoRetention } from '$lib/server/module-karenz/retained/extractors'
 import { boardErasureHook, deleteBoardsOfOrgUnit } from './erasure'
 import { boardRefsOfOrgUnit } from './org-unit-refs'
+import { boardHandoverSection } from './handover-section'
 
 registerErasureHook(boardErasureHook)
 
@@ -18,6 +19,10 @@ registerDataProvider('board:delete-org-unit-boards', deleteBoardsOfOrgUnit)
 // The question before the delete: does the unit still have boards? The kernel's committee delete asks
 // this first and refuses while the answer is yes, so a council never loses its cards through a delete.
 registerDataProvider('board:org-unit-refs', boardRefsOfOrgUnit)
+
+// The handover's board section: the open cards of the boards of the units a handover is bound to. Absent
+// (board module off) = the board contributes nothing to a handover.
+registerDataProvider('board:handover-section', boardHandoverSection)
 
 // Module Karenz (phase 2): the board is a module like finance. Where its rows live is one flag per
 // customer (backend/location.ts): in the customer's kernel tables (migration 0034, read through getDb()) or,
