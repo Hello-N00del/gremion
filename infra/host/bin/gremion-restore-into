@@ -418,6 +418,15 @@ resolve_dump() {   # <staged basename without .sql.gz>; sets DUMP_SVC and DUMP_D
     fi
 }
 
+# How many CREATE TABLE statements a staged dump holds. `grep -c` reads to the
+# end (a `grep -q` would close the pipe early and, under pipefail, turn the
+# passing path into a 141); a dump that cannot be decompressed reads as 0.
+dump_table_count() {   # <dump.sql.gz>
+    local n
+    n="$(gzip -dc "$1" 2>/dev/null | grep -cE '^CREATE (UNLOGGED )?TABLE ' || true)"
+    printf '%s\n' "${n:-0}"
+}
+
 # The compose project the target's Postgres servers run in: the project name
 # the rendered state.env carries, `<stack>-state` (the name gremion-backup
 # lists its servers under) when it carries none.
@@ -489,7 +498,17 @@ restore_databases() {
         resolve_dump "$name"
         info "dump ${name}.sql.gz -> service ${DUMP_SVC} database ${DUMP_DB}"
         targets+=("$DUMP_DB"); services+=("$DUMP_SVC")
-        if [[ "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ]]; then
+        if [[ "$DUMP_DB" == postgres ]]; then
+            # The maintenance database every server has; gremion-backup stages
+            # it like any other. Every restore session connects through it, so
+            # it cannot be dropped, and a fresh server already has it empty.
+            via_helper+=(skip)
+            if [[ "$(dump_table_count "$f")" -gt 0 ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz holds tables in the maintenance database 'postgres' of service '${DUMP_SVC}'; it cannot be dropped and recreated by a restore, so its content cannot be put back - nothing restored"
+            else
+                info "SKIP dump ${name}.sql.gz: the maintenance database 'postgres' of service ${DUMP_SVC} holds no tables, nothing to restore"
+            fi
+        elif [[ "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ]]; then
             via_helper+=(true)
             seen=false
             for s in ${helper_svcs[@]+"${helper_svcs[@]}"}; do
@@ -509,6 +528,7 @@ restore_databases() {
     [[ -z "$blocked" ]] || die "$blocked" 3
 
     for i in "${!dumps[@]}"; do
+        [[ "${via_helper[$i]}" != skip ]] || continue
         if [[ "${via_helper[$i]}" == true ]]; then
             info "restoring database ${targets[$i]} on service ${services[$i]} of ${STACK}-state (per-module helper)"
             printf 'yes\n' | ( cd "$SHADOW_ROOT" && "./${MODULE_HELPER_REL}" "${services[$i]}" "${targets[$i]}" "${dumps[$i]}" )
@@ -620,7 +640,7 @@ run_neuter() {
 
 main() {
     parse_args "$@"
-    need_cmd docker restic sha256sum mktemp find awk sed grep sort tr xargs basename
+    need_cmd docker restic sha256sum mktemp find awk sed grep sort tr xargs basename gzip
     START_TS="$(date +%s)"
     trap on_exit EXIT
     assert_not_public

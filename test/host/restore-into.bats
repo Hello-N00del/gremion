@@ -101,7 +101,12 @@ for a in "$@"; do
 done
 s="$target/opt/gremion/backups/current"
 mkdir -p "$s/volumes" "$target/opt/gremion/etc/env"
-for n in '"$names"'; do : >"$s/$n.sql.gz"; done
+for n in '"$names"'; do
+  case "$n" in
+    *:tables) printf "CREATE TABLE public.t (a integer);\n" | gzip >"$s/${n%:tables}.sql.gz" ;;
+    *) : >"$s/$n.sql.gz" ;;
+  esac
+done
 printf "STACK=alpha\n" >"$target/opt/gremion/etc/env/state.env"
 printf "x" >"$s/volumes/alpha_traefik_acme.tar"
 exit 0'
@@ -536,7 +541,7 @@ esac'
     run "$RESTORE_INTO" --stack stg --snapshot latest \
         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
     [ "$status" -eq 3 ]
-    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"BLOCKED: cannot list the running PostgreSQL servers of stg-state"* ]]
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
     [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
 }
@@ -566,6 +571,56 @@ esac'
     grep -qx "helper svc=postgres db=control dump=postgres__control.sql.gz confirm=yes" \
         "${GREMION_ROOT}/runtime/helper.log"
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+# gremion-backup enumerates every non-template database of every server, the
+# maintenance database `postgres` included, so a real snapshot carries a
+# <service>__postgres.sql.gz for EACH server (the kernel's too). That database is
+# the one every restore session connects through: it cannot be dropped, and it
+# holds nothing a restore has to bring back. An empty one is announced and
+# skipped, and its server need not even be running; it is not counted as restored.
+@test "gremion-restore-into skips an empty maintenance-database dump of every server" {
+    shim_restic_dumps control postgres__postgres analytics__postgres
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"SKIP dump postgres__postgres.sql.gz"* ]]
+    [[ "$output" == *"SKIP dump analytics__postgres.sql.gz"* ]]
+    [[ "$output" == *"databases restored: 1"* ]]
+    [ "$(grep -c "restored " "${GREMION_ROOT}/runtime/restore-sh.log")" -eq 1 ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# A maintenance database that DOES carry tables is data the restore cannot put
+# back (it cannot drop the database it connects through): refused up front,
+# before anything else is touched, never skipped.
+@test "gremion-restore-into exits 3 for a maintenance-database dump that holds tables" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__postgres:tables
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"maintenance database"* ]]
+    [[ "$output" == *"analytics__postgres.sql.gz"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# A real snapshot, in shape: kernel dumps, the maintenance database of two
+# servers, and a module database that does have tables.
+@test "gremion-restore-into restores a real-shaped snapshot: kernel dumps, module dump, maintenance dumps skipped" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control keycloak postgres__postgres analytics__postgres analytics__metrics
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"databases restored: 3"* ]]
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/helper.log")" -eq 1 ]
+    grep -qx "helper svc=analytics db=metrics dump=analytics__metrics.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
 }
 
 # WATCH IT FAIL: every dump name is resolved and checked BEFORE the first one is

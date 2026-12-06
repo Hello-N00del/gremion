@@ -66,7 +66,23 @@ SERVICE="$1"; DB="$2"; DUMP="$3"
     die "invalid service name '${SERVICE}' (want letters, digits, '_', '.', '-', no '__', not starting with a symbol)" 2
 [[ "$DB" =~ $DATABASE_RE ]] || \
     die "invalid database name '${DB}' (want letters, digits, '_', '.', '-', not starting with '-' or '.')" 2
+case "$DB" in
+    postgres|template0|template1)
+        die "refusing '${DB}': a maintenance or template database. Every restore session connects through 'postgres', so it cannot be dropped here, and the templates are not user data" 2 ;;
+esac
 [[ -f "$DUMP" && -r "$DUMP" ]] || die "dump file not found or not readable: ${DUMP}" 2
+[[ -f .env ]] || die ".env not found in $(pwd) (the shadow root gremion-restore-into builds carries it)" 2
+
+# Parsed safely, without executing it as a shell script (sourcing would run any
+# command substitution in the file), and exported like scripts/restore.sh does
+# before its compose calls: compose resolves the whole model, required ${VAR:?}
+# interpolations included, on every exec.
+while IFS='=' read -r key val; do
+    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+    val="${val#\"}"; val="${val%\"}"   # strip surrounding double quotes
+    val="${val#\'}"; val="${val%\'}"   # strip surrounding single quotes
+    export "$key=$val"
+done < <(grep -v '^[[:space:]]*#' .env | grep -v '^[[:space:]]*$' || true)
 
 echo ""
 echo "  WARNING: This will DESTROY database '${DB}' on service '${SERVICE}' and restore from:"

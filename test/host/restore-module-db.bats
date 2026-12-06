@@ -91,6 +91,44 @@ run_helper() {   # <service> <database> <dump>
     [ ! -s "$SHIM_LOG" ]
 }
 
+# The restore sessions connect through the maintenance database, so it cannot be
+# dropped by them; the templates are not user data. Refused before any docker call.
+@test "restore-module-db.sh refuses the maintenance and template databases with exit 2" {
+    local db
+    for db in postgres template0 template1; do
+        run_helper modsvc "$db" "$DUMP"
+        [ "$status" -eq 2 ]
+        [[ "$output" == *"maintenance or template database"* ]]
+    done
+    [ ! -s "$SHIM_LOG" ]
+}
+
+# restore.sh exports every key of ./.env before its compose calls; compose
+# resolves the model of the whole file (required ${VAR:?} included) on every
+# exec, so the helper must hand it the same environment.
+@test "restore-module-db.sh exports the keys of ./.env to every compose call" {
+    printf 'COMPOSE_PROJECT_NAME=stg-state\nPOSTGRES_USER=kernelsu\nQUOTED="a b"\n' >"${TREE}/.env"
+    shim docker '
+R="$GREMION_ROOT/runtime"
+echo "env project=${COMPOSE_PROJECT_NAME:-unset} quoted=${QUOTED:-unset}" >>"$R/env.log"
+case "$*" in
+  *printenv*POSTGRES_USER*) cat "$R/su"; exit 0 ;;
+  *"FROM pg_roles"*)        cat "$R/roles"; exit 0 ;;
+  *pg_tables*)              cat "$R/tablecount"; exit 0 ;;
+  *) cat >/dev/null; exit 0 ;;
+esac'
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "${GREMION_ROOT}/runtime/env.log")" = "env project=stg-state quoted=a b" ]
+}
+
+@test "restore-module-db.sh exits 2 without ./.env" {
+    rm -f "${TREE}/.env"
+    run_helper modsvc ledger "$DUMP"
+    [ "$status" -eq 2 ]
+    [ ! -s "$SHIM_LOG" ]
+}
+
 @test "restore-module-db.sh refuses a wrong argument count and a missing dump file with exit 2" {
     run_helper modsvc ledger
     [ "$status" -eq 2 ]
