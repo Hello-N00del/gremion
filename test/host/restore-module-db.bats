@@ -331,3 +331,37 @@ CREATE POLICY p5 ON public.entries FOR SELECT TO app, CURRENT_USER USING (true);
     run_helper modsvc ledger "$DUMP"
     [ "$status" -eq 0 ]
 }
+
+# --check is the pre-flight mode gremion-restore-into runs for every helper dump
+# BEFORE the first database of the whole restore is dropped: the names, the dump
+# and the roles are checked against the server, nothing is confirmed, dropped or
+# loaded. WATCH IT FAIL: without it a missing role showed up only when the helper
+# reached that database, after the databases sorted before it were replaced.
+run_check() {   # <service> <database> <dump>
+    run bash -c '"$0" --check "$@" </dev/null' "$HELPER" "$@"
+}
+
+@test "restore-module-db.sh --check passes a restorable dump without confirmation and changes nothing" {
+    run_check modsvc ledger "$DUMP"
+    [ "$status" -eq 0 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+    [ ! -f "${GREMION_ROOT}/runtime/loaded.sql" ]
+}
+
+@test "restore-module-db.sh --check exits 3 for a missing role and exits 1 for a dump without a table" {
+    printf 'modsuper\npg_database_owner\n' >"${GREMION_ROOT}/runtime/roles"
+    run_check modsvc ledger "$DUMP"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    printf -- '--\nSET statement_timeout = 0;\n' | gzip >"${GREMION_ROOT}/hdr.sql.gz"
+    run_check modsvc ledger "${GREMION_ROOT}/hdr.sql.gz"
+    [ "$status" -eq 1 ]
+    [ ! -f "${GREMION_ROOT}/runtime/ddl.sql" ]
+}
+
+@test "restore-module-db.sh --check still refuses a bad identifier with exit 2" {
+    run_check 'a;b' ledger "$DUMP"
+    [ "$status" -eq 2 ]
+    run_check modsvc postgres "$DUMP"
+    [ "$status" -eq 2 ]
+}

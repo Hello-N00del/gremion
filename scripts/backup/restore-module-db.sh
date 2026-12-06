@@ -5,7 +5,7 @@
 # WARNING: This DESTROYS and recreates the target database.
 #
 # Usage:
-#   scripts/backup/restore-module-db.sh <service> <database> <dump.sql.gz>
+#   scripts/backup/restore-module-db.sh [--check] <service> <database> <dump.sql.gz>
 #
 # <service> is the compose service of a PostgreSQL server (the kernel's own
 # `postgres`, or a module or service server such as governance-postgres or
@@ -41,14 +41,22 @@
 # file carries `ALTER ... OWNER TO <role>` and GRANT/REVOKE statements and no
 # CREATE DATABASE. Those are kept (stripping them would put every object under
 # the superuser and drop the privilege model), which means every role the dump
-# names must already exist on the target server. A module server creates its
-# roles at first start from its own environment, so on a restore into a stack
-# they are there; a role that is missing stops the run BEFORE the drop with
-# exit 3. The database owner is not in a plain dump: the existing database's
-# owner is kept, and a database that did not exist is owned by the superuser.
+# names must already exist on the target server. A module server creates only
+# its own superuser at first start. The roles of a tenant database (its owner,
+# app and purger roles, and a module's per-tenant app role) are created when the
+# tenant and its modules are provisioned, so a target stack that does not carry
+# those tenants yet lacks them: the run stops with exit 3 BEFORE the drop, and
+# --check lets a caller learn that for every database before restoring any. The
+# database owner is not in a plain dump: the existing database's owner is kept,
+# and a database that did not exist is owned by the superuser.
 #
-# Exit: 0 restored and proven · 1 failed or post-condition not met
-#       2 usage / precondition · 3 BLOCKED (a role the dump names is missing)
+# --check: validates the names, the dump and the roles against the live server,
+# needs no confirmation and changes nothing. gremion-restore-into runs it for
+# every helper dump before the first drop of the whole restore.
+#
+# Exit: 0 restored and proven (with --check: restorable) · 1 failed or
+#       post-condition not met · 2 usage / precondition · 3 BLOCKED (a role the
+#       dump names is missing)
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -60,7 +68,9 @@ die()  { bad "$1"; exit "${2:-1}"; }
 SERVICE_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$'
 DATABASE_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$'
 
-[[ $# -eq 3 ]] || die "usage: $0 <service> <database> <dump.sql.gz>" 2
+CHECK_ONLY=false
+if [[ "${1:-}" == --check ]]; then CHECK_ONLY=true; shift; fi
+[[ $# -eq 3 ]] || die "usage: $0 [--check] <service> <database> <dump.sql.gz>" 2
 SERVICE="$1"; DB="$2"; DUMP="$3"
 [[ "$SERVICE" =~ $SERVICE_RE && "$SERVICE" != *__* ]] || \
     die "invalid service name '${SERVICE}' (want letters, digits, '_', '.', '-', no '__', not starting with a symbol)" 2
@@ -84,13 +94,15 @@ while IFS='=' read -r key val; do
     export "$key=$val"
 done < <(grep -v '^[[:space:]]*#' .env | grep -v '^[[:space:]]*$' || true)
 
-echo ""
-echo "  WARNING: This will DESTROY database '${DB}' on service '${SERVICE}' and restore from:"
-echo "     ${DUMP}"
-echo ""
-CONFIRM=""
-read -r CONFIRM || CONFIRM=""
-[[ "$CONFIRM" == "yes" ]] || die "not confirmed (type 'yes' on stdin); nothing changed" 2
+if [[ "$CHECK_ONLY" != true ]]; then
+    echo ""
+    echo "  WARNING: This will DESTROY database '${DB}' on service '${SERVICE}' and restore from:"
+    echo "     ${DUMP}"
+    echo ""
+    CONFIRM=""
+    read -r CONFIRM || CONFIRM=""
+    [[ "$CONFIRM" == "yes" ]] || die "not confirmed (type 'yes' on stdin); nothing changed" 2
+fi
 
 # ── the dump, read offline ────────────────────────────────────────────────
 gzip -t "$DUMP" 2>/dev/null || die "${DUMP} is not a valid gzip file; nothing dropped" 1
@@ -206,6 +218,11 @@ while IFS= read -r role <&3; do
 done 3< <(referenced_roles "$DUMP")
 [[ -z "$MISSING" ]] || \
     die "BLOCKED: ${DUMP} names role(s) ${MISSING} that do not exist on service '${SERVICE}'; create them (same names) first - nothing dropped" 3
+
+if [[ "$CHECK_ONLY" == true ]]; then
+    info "check ok: ${DUMP} can be restored into '${DB}' on ${SERVICE} (nothing changed)"
+    exit 0
+fi
 
 OWNER="$(pg_q postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${DB}'")" \
     || die "cannot read the owner of ${DB} on ${SERVICE}; nothing dropped" 1

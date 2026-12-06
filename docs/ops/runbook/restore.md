@@ -122,18 +122,32 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   helper in the release tree and every needed service to be a running
   `org.gremion.postgres` container of the target compose project, else it stops
   with `BLOCKED:` (exit 3), names the helper or the service and restores nothing.
-  The helper drops, recreates and loads the database in one transaction and
-  proves it by reading the restored database (more than zero tables); every role
-  the dump names (object owners, grantees and the roles of row-level-security policies) must exist on that server, else `BLOCKED:` before that database is dropped.
-  The maintenance database `postgres`, which `gremion-backup` stages for every
-  server, is skipped and announced when its dump holds no table, and is
-  `BLOCKED:` when it does; a module dump that holds no table is `BLOCKED:` too.
-  Both checks, and a check that every service and database name fits the
-  identifier pattern the helper accepts, run before the first drop. A missing role is only found by the
-  helper itself, so it can stop the run after earlier databases were replaced;
-  the target is a non-production stack and the run is repeated after the role
-  exists. The proof row stays a kernel database. The timed drill of the module
-  path on the host is still owed.
+  The helper terminates the sessions, drops and recreates the database, loads
+  the dump in one transaction (a failed load leaves an empty database, the helper
+  says so and exits 1) and proves the result by reading the restored database
+  (more than zero tables). Every role the dump names (object owners, grantees and
+  the roles of row-level-security policies) must exist on that server. A module
+  server creates only its own superuser at first start; the owner, app and purger
+  roles of a tenant database come from provisioning that tenant and its modules,
+  so restoring tenant databases into a stack that does not carry those tenants
+  yet stops on `BLOCKED:` and a restore of the tenants goes first.
+  Before the first drop `gremion-restore-into` also asks the helper to check
+  every such dump (`--check`: names, dump and roles against the live server,
+  nothing changed), so a missing role refuses the whole run instead of stopping
+  it after earlier databases were replaced.
+  `gremion-backup` stages every non-template database of every server. Two kinds
+  of dump therefore hold nothing to restore and are skipped and announced, not
+  counted and without needing their server: the maintenance database `postgres`
+  of each server, and the empty database the Postgres image creates under the
+  name of `POSTGRES_USER` on a server whose `POSTGRES_DB` is unset (for example
+  `board`, `calendar`, `messaging`). The module servers keep their data in
+  per-tenant databases (`t_<hex>__<module>`) and Synapse in `synapse`. A dump of
+  the maintenance database that holds content is `BLOCKED:` (it cannot be dropped
+  and recreated), and so is a module dump that holds objects but no table. A staged
+  dump that is not valid gzip is `BLOCKED:` whatever its name. All of these, and
+  a check that every service and database name fits the identifier pattern the
+  helper accepts, run before the first drop. The proof row stays a kernel
+  database. The timed drill of the module path on the host is still owed.
 
 ### Steps
 
