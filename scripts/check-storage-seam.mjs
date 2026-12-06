@@ -170,7 +170,7 @@ export const ALLOWLIST = [
       'false positive of the write-capable-open pattern: `open(file, \'r\')` reads the first bytes of the host\'s one-per-colour worker gate file (a read-only bind mount, `off` stops the background ticks); nothing is written, and the file is not a tenant file/draft/media object',
     residual: 'the pin makes any real fs write added to this file fail the guard until it is reviewed',
   },
-  ...['board', 'calendar', 'content', 'finance', 'publishing', 'vault'].map((m) => ({
+  ...['board', 'calendar', 'content', 'finance', 'handover', 'publishing', 'vault'].map((m) => ({
     path: `modules/${m}/scripts/build-migration-manifest.mjs`,
     sites: 2,
     reason:
