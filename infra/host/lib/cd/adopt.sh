@@ -566,25 +566,36 @@ _cd_ad_scope_file() { printf '%s\n' "${CD_DATA}/state-scope.json"; }
 # files and links), printed. "absent" for a path that is not there. 1 when it cannot be read or
 # a directory holds more than 2000 entries.
 _cd_ad_digest_path() {
-    local p="$1" n
+    local p="$1" n out
     if [[ -f "$p" ]]; then
-        sha256sum -- "$p" 2>/dev/null </dev/null | cut -c1-64
-        [[ "${PIPESTATUS[0]}" == 0 ]]
-        return
+        out="$(sha256sum -- "$p" 2>/dev/null </dev/null)" || return 1
+        out="${out:0:64}"
+        [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+        printf '%s\n' "$out"
+        return 0
     fi
     if [[ -d "$p" ]]; then
         n="$(cd -- "$p" 2>/dev/null && find . \( -type f -o -type l \) -print 2>/dev/null | head -n 2001 | wc -l)" || return 1
         [[ "$n" =~ ^[0-9]+$ ]] && ((n <= 2000)) || return 1
-        (
+        # every step must succeed: a file or directory that cannot be read ends the walk with 1 and
+        # prints nothing, never the id of the part that could be read
+        # (the redirections sit inside the substitution: on the assignment they would swallow its status)
+        out="$(
+            exec </dev/null 2>/dev/null
+            set -o pipefail
             cd -- "$p" || exit 1
             find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
                 if [[ -L "$f" ]]; then
-                    printf 'l %s %s\n' "$f" "$(readlink -- "$f")"
+                    t="$(readlink -- "$f")" || exit 1
+                    printf 'l %s %s\n' "$f" "$t"
                 else
-                    printf 'f %s %s\n' "$f" "$(sha256sum -- "$f" | cut -c1-64)"
+                    h="$(sha256sum -- "$f")" || exit 1
+                    printf 'f %s %s\n' "$f" "${h:0:64}"
                 fi
             done | sha256sum | cut -c1-64
-        ) </dev/null 2>/dev/null || return 1
+        )" || return 1
+        [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+        printf '%s\n' "$out"
         return 0
     fi
     printf 'absent\n'

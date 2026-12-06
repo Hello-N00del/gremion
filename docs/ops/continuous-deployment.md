@@ -958,7 +958,13 @@ healthy and edge checks run in every case. The whole project comes up, as before
 comparison exists: no record yet (the first state apply after this program is installed, and the one
 that installs it, which runs the old code), a changed network or volume definition, or a render, an
 image lookup or an inspect that does not answer. A recreated service does not restart the services that
-depend on it; they reconnect on their own, and the healthy check judges the result. The history keeps a
+depend on it; they reconnect on their own, and the healthy check judges the result (when several
+services that wait for each other are recreated in one apply, the order of their start is not
+enforced). A file or directory that cannot be read ends the comparison like any other missing
+answer: the whole project comes up. A directory mounted from outside the release tree (the edge's
+dynamic configuration, a secrets directory) counts by its path only, because such directories can
+hold data; a change of its content alone does not recreate the service, so after one, recreate that
+service by hand (`up -d --force-recreate --no-deps <service>` on the state project). The history keeps a
 `state_scope` event before the `up` (scope, services, reason, per-service cause) and the same fields on
 `state_applied`; `gremion-cd status` prints the last one as `state apply (last)` and says `NOT
 finished` when the apply began and did not end. A service that stays keeps mounting the release tree it

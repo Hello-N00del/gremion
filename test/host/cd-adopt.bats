@@ -1031,6 +1031,59 @@ sc_apply_ok() {
     [ "$(sc_hist recreated)" = keycloak ]
 }
 
+@test "state scope: the content id of a mounted directory never skips what it cannot read, and a content change moves it" {
+    [ "$(id -u)" != 0 ] || skip "root reads every file; the guard needs the deploy user"
+    ad_scope_world
+    d="${GREMION_ROOT}/dg"
+    mkdir -p "$d/sub"
+    printf 'one\n' > "$d/a.txt"
+    printf 'two\n' > "$d/sub/b.txt"
+    run adlib 'a="$(_cd_ad_digest_path "$1")"; echo "dg=$a"' "$d"
+    [[ "$output" =~ dg=[0-9a-f]{64} ]]
+    first="${output#dg=}"
+    printf 'three\n' > "$d/sub/b.txt"
+    run adlib 'a="$(_cd_ad_digest_path "$1")"; echo "dg=$a"' "$d"
+    [ "$output" != "dg=${first}" ]
+    # an unreadable file, and an unreadable subdirectory: no id at all, never the id of the rest
+    chmod 000 "$d/a.txt"
+    run adlib 'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
+    chmod 600 "$d/a.txt"
+    [[ "$output" == *"rc=1 a=[]"* ]] || { echo "$output" >&2; return 1; }
+    chmod 000 "$d/sub"
+    run adlib 'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
+    chmod 755 "$d/sub"
+    [[ "$output" == *"rc=1 a=[]"* ]] || { echo "$output" >&2; return 1; }
+    # an unreadable single file as well
+    printf 'x\n' > "$d/f"
+    chmod 000 "$d/f"
+    run adlib 'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc"' "$d/f"
+    chmod 600 "$d/f"
+    [[ "$output" == *"rc=1"* ]]
+}
+
+@test "state scope: a single file mounted from outside the tree counts by its content, and an unchanged one recreates nothing" {
+    sc_baseline
+    f="${GREMION_ROOT}/example-extra.conf"
+    printf 'level one\n' > "$f"
+    jq --arg f "$f" '.services.keycloak.volumes += [{"type":"bind","source":$f,"target":"/opt/extra.conf","read_only":true}]' "${DK}/state.config.tmpl" > "${DK}/state.config.new"
+    mv "${DK}/state.config.new" "${DK}/state.config.tmpl"
+    # the mount itself is a change of keycloak's render
+    sc_next C
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = keycloak ]
+    k="$(ad_scope_cid keycloak)"
+    sc_next D
+    sc_apply_ok
+    [ "$(sc_hist recreated)" = none ]
+    [ "$(ad_scope_cid keycloak)" = "$k" ]
+    # the content of that file moves: keycloak is recreated, nothing else
+    printf 'level two\n' > "$f"
+    sc_next E
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = keycloak ]
+    [ "$(ad_scope_cid keycloak)" != "$k" ]
+}
+
 # ---------------------------------------------------------------- selftest
 
 # ad_green -- adopted, and everything a green selftest needs behind it.
