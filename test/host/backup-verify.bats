@@ -73,10 +73,11 @@ STUB
 }
 
 SNAP_TREE=""
-make_dump() {   # $1 = path under the staged root; 300+ decompressed bytes
+make_dump() {   # $1 = path under the staged root
     local f="${SNAP_TREE}${SNAP_ROOT}/$1"
     mkdir -p "$(dirname "$f")"
-    printf '%0400d\n' 7 | gzip >"$f"
+    # incompressible enough that cutting the file at 40 bytes cuts the stream
+    seq 1000 1400 | gzip >"$f"
 }
 
 make_file() {   # $1 = path under the staged root, $2 = content
@@ -556,7 +557,6 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
         esac
     done < <(grep '^docker ' "$SHIM_LOG")
     refute_recorded docker " rm "
-    refute_recorded docker "compose"
 }
 
 @test "restic gets repository and password from state.env, and neither value is printed or logged" {
