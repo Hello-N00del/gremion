@@ -59,7 +59,7 @@ describe('the real modules/ tree', () => {
     expect(text).toMatch(/calendar: migrations\/manifest\.json is on disk but runtime\.database is null/)
   })
 
-  it('the derived backup list is the kernel server, the six database servers, then messaging-postgres exactly when compose carries it; removing calendar drops calendar-postgres, which is then unclaimed', () => {
+  it('the derived backup list is the kernel server, the seven database servers, then messaging-postgres exactly when compose carries it; removing calendar drops calendar-postgres, which is then unclaimed', () => {
     // Amendment R27 order (TASK-198 route (a)): the platform server is listed
     // after the database servers, and only once compose carries it.
     const platform = compose.services.has('messaging-postgres') ? ['messaging-postgres'] : []
@@ -69,6 +69,7 @@ describe('the real modules/ tree', () => {
       'calendar-postgres',
       'content-postgres',
       'finance-postgres',
+      'handover-postgres',
       'newsletter-postgres',
       'vault-postgres',
       ...platform,
@@ -102,6 +103,7 @@ describe('the real modules/ tree', () => {
     expect(platformDatabases('postgres', { compose, catalogue: cat })).toEqual([...KERNEL_PLATFORM_DATABASES].sort())
     expect(platformDatabases('board-postgres', { compose, catalogue: cat })).toEqual(['board', 'postgres', 'template0', 'template1'])
     expect(platformDatabases('newsletter-postgres', { compose, catalogue: cat })).toEqual(['newsletter', 'postgres', 'template0', 'template1'])
+    expect(platformDatabases('handover-postgres', { compose, catalogue: cat })).toEqual(['handover', 'postgres', 'template0', 'template1'])
     // TASK-198: messaging's platform server holds only platform databases (synapse), never a customer one.
     const messagingServer = compose.services.has('messaging-postgres')
     expect(messagingServer ? platformDatabases('messaging-postgres', { compose, catalogue: cat }) : null).toEqual(
