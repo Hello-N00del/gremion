@@ -107,6 +107,11 @@ case "$1" in
     exit 0 ;;
   inspect)
     cid="${@: -1}"
+    # `inspect -f {{.Image}} CID`: the image id a state container runs (ad_scope_world)
+    if [ "$2" = -f ] && [ "$3" = '{{.Image}}' ]; then
+      cat "$DK/img.$cid" 2>/dev/null || exit 1
+      exit 0
+    fi
     cat "$DK/imgline.$cid" 2>/dev/null || exit 1
     exit 0 ;;
   image)
@@ -128,6 +133,41 @@ case "$1" in
     cat "$DK/psql.count" 2>/dev/null || echo 1
     exit 0 ;;
   compose)
+    # the state project of ad_scope_world: its services, its render and its containers
+    envf=''; prev=''
+    for a in "$@"; do [ "$prev" = --env-file ] && envf="$a"; prev="$a"; done
+    case " $* " in
+      *" config "*)
+        case " $* " in
+          *" --services"*) [ -f "$DK/state.services" ] && cat "$DK/state.services"; exit 0 ;;
+          *" --format json"*)
+            [ -f "$DK/state.config.tmpl" ] && [ ! -f "$DK/config.fail" ] || exit 1
+            tag="$(sed -n 's/^IMAGE_TAG=//p' "$envf")"
+            sed -e "s#@TREE@#$PWD#g" -e "s#@TAG@#$tag#g" "$DK/state.config.tmpl"
+            exit 0 ;;
+        esac ;;
+      *" up "*)
+        if [ -f "$DK/state.services" ] && [ "${envf##*/}" = state.env ] && [ ! -f "$DK/up.fail" ]; then
+          svcs=''; seen=0
+          for a in "$@"; do
+            if [ "$seen" = 1 ]; then svcs="$svcs $a"; fi
+            [ "$a" = --no-deps ] && seen=1
+          done
+          [ -n "$svcs" ] || svcs="$(cat "$DK/state.services")"
+          tag="$(sed -n 's/^IMAGE_TAG=//p' "$envf")"
+          gen="$(cat "$DK/gen" 2>/dev/null || echo 0)"
+          for s in $svcs; do
+            gen=$((gen + 1))
+            ref="$(sed -e "s#@TREE@#$PWD#g" -e "s#@TAG@#$tag#g" "$DK/state.config.tmpl" | jq -r --arg s "$s" '.services[$s].image')"
+            id="$(cat "$DK/image.$(printf '%s' "$ref" | tr '/:' '__')")"
+            printf 'c-%s-%s\n' "$s" "$gen" > "$DK/cid.teststack-state.$s"
+            printf '%s\n' "$id" > "$DK/img.c-$s-$gen"
+            printf '%s\n' "$s" >> "$DK/recreated.log"
+          done
+          printf '%s\n' "$gen" > "$DK/gen"
+          printf -- '--\n' >> "$DK/recreated.log"
+        fi ;;
+    esac
     case " $* " in
       *" pull "*) [ -f "$DK/pull.fail" ] && { cat "$DK/pull.fail" >&2; exit 1; } ;;
     esac
@@ -277,4 +317,53 @@ ad_nothing_written() {
     [[ ! -e "${GREMION_ROOT}/data/cd/host-manifest.json" ]] || { echo "a manifest was written" >&2; return 1; }
     [[ "$(mail_count)" == 0 ]] || { echo "a mail was queued" >&2; return 1; }
     return 0
+}
+
+# ad_scope_tree TREE12 [THEME] -- the files of tree TREE12 that the state project mounts, and the
+# image its nextcloud reference names (the same content under every release tag, as an unchanged
+# service is on the host: only the tag string moves).
+ad_scope_tree() {
+    local t="${GREMION_ROOT}/releases/${1}"
+    mkdir -p "$t/docker/traefik" "$t/docker/postgres" "$t/docker/keycloak/themes/x"
+    printf 'entryPoints: web\n' > "$t/docker/traefik/traefik.yml"
+    printf 'create database example\n' > "$t/docker/postgres/init.sh"
+    printf '%s\n' "${2:-theme one}" > "$t/docker/keycloak/themes/x/theme.css"
+    ad_image_ref "example.org/app/nextcloud:pilot-${1}" "$(ad_image_id nextcloud-image)"
+}
+
+# ad_scope_cid SERVICE -- the container id the fake host runs for a state service.
+ad_scope_cid() { cat "${DK}/cid.teststack-state.${1}"; }
+
+# ad_scope_world -- the state apply is armed (ad_state_setup) over four services: an edge with
+# a config file of the tree, a database with an init file of the tree, a login server with a
+# theme directory of the tree, a file server whose image reference carries the release tag.
+# Every release renders other absolute paths and another tag, which is what the host's compose
+# does; only what a test changes is a real change. The containers run from tree A.
+ad_scope_world() {
+    local s ref
+    ad_state_setup "$CLASS_STATE"
+    printf 'traefik\npostgres\nkeycloak\nnextcloud\n' > "${DK}/state.services"
+    cat > "${DK}/state.config.tmpl" <<'EOT'
+{"name":"teststack-state","services":{
+"traefik":{"image":"example.org/edge/traefik@sha256:aaaa","environment":{"STACK":"teststack"},"networks":{"edge":null},
+  "volumes":[{"type":"bind","source":"@TREE@/docker/traefik/traefik.yml","target":"/etc/traefik/traefik.yml","read_only":true},
+             {"type":"bind","source":"/srv/example/etc/edge","target":"/etc/traefik/dynamic","read_only":true}]},
+"postgres":{"image":"example.org/db/postgres@sha256:bbbb","environment":{"POSTGRES_PASSWORD":"example-secret-value"},"networks":{"state":null},
+  "volumes":[{"type":"bind","source":"@TREE@/docker/postgres/init.sh","target":"/docker-entrypoint-initdb.d/init.sh"},
+             {"type":"volume","source":"pg-data","target":"/var/lib/postgresql/data"}]},
+"keycloak":{"image":"example.org/login/keycloak@sha256:cccc","depends_on":{"postgres":{"condition":"service_healthy"}},"networks":{"state":null},
+  "volumes":[{"type":"bind","source":"@TREE@/docker/keycloak/themes","target":"/opt/keycloak/themes","read_only":true}]},
+"nextcloud":{"image":"example.org/app/nextcloud:@TAG@","environment":{"MODE":"one"},"networks":{"state":null},"build":{"context":"@TREE@"}}},
+"networks":{"edge":{"name":"teststack_edge","external":true},"state":{"name":"teststack_state","external":true}},
+"volumes":{"pg-data":{"name":"teststack-state_pg-data"}}}
+EOT
+    ad_scope_tree "$A12"
+    ad_scope_tree "$B12"
+    for s in traefik postgres keycloak nextcloud; do
+        ref="$(sed -e "s#@TREE@#x#g" -e "s#@TAG@#pilot-${A12}#g" "${DK}/state.config.tmpl" | jq -r --arg s "$s" '.services[$s].image')"
+        [[ "$s" == nextcloud ]] || ad_image_ref "$ref" "$(ad_image_id "$ref")"
+        printf 'c-%s-0\n' "$s" > "${DK}/cid.teststack-state.${s}"
+        printf '%s\n' "$(cat "${DK}/image.$(printf '%s' "$ref" | tr '/:' '__')")" > "${DK}/img.c-${s}-0"
+    done
+    : > "${DK}/recreated.log"
 }

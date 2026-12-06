@@ -831,6 +831,206 @@ ad_apply_state() {
     refute_recorded stub "cd_data_dumpset_take"
 }
 
+# ---------------------------------------------------------------- scope of the state apply
+# A state apply recreates only what changed. The fake host (ad_scope_world) renders another
+# tree path and another release tag for EVERY service with every release, as compose does on the
+# host: compose's own hash would change for all of them, so a test that only changes one thing
+# proves the comparison looks at the content.
+
+# sc_hist FIELD -- a field of the last state_applied event of the history.
+sc_hist() { jq -rs --arg f "$1" '[.[] | select(.event == "state_applied")] | last | .[$f]' "${GREMION_ROOT}/data/cd/history.jsonl"; }
+
+# sc_last_up -- the last compose `up` call in the shim log.
+sc_last_up() { grep '^docker compose' "$SHIM_LOG" | grep ' up -d' | tail -n 1; }
+
+# sc_recreated_last -- the services the fake host recreated in its last `up`, comma separated.
+sc_recreated_last() {
+    awk '/^--$/ { last = r; r = ""; next } { r = r (r == "" ? "" : ",") $0 } END { print last }' "${DK}/recreated.log"
+}
+
+# sc_next MARK [THEME] -- the next release tree, its mounted files written; it becomes the target.
+sc_next() {
+    local sha
+    sha="$(ad_make_tree "$1")"
+    ad_scope_tree "${sha:0:12}" "${2:-theme one}"
+    export AD_TARGET="${sha:0:12}"
+    SC_TREE="${GREMION_ROOT}/releases/${sha:0:12}"
+    : > "$SHIM_LOG"
+}
+
+# sc_baseline -- the first apply, release B. It has no record of what runs.
+sc_baseline() {
+    ad_scope_world
+    run ad_apply_state
+    [[ "$output" == *"rc=0 applied=1"* ]] || { echo "$output" >&2; return 1; }
+}
+
+# sc_apply_ok -- the next apply succeeded.
+sc_apply_ok() {
+    run ad_apply_state
+    [[ "$output" == *"rc=0 applied=1"* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "state scope: the first apply has no record of what runs, so it brings the whole project up and says why" {
+    sc_baseline
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = no_record ]
+    [ "$(sc_recreated_last)" = "traefik,postgres,keycloak,nextcloud" ]
+    [[ "$(sc_last_up)" != *"--no-deps"* ]]
+    f="${GREMION_ROOT}/data/cd/state-scope.json"
+    [ "$(stat -c %a "$f")" = 600 ]
+    jq -e '.v == 1 and (.services | keys | length) == 4 and (.services.keycloak.cid | startswith("c-keycloak-"))' "$f"
+    # no value of the render reaches the record, the history or the output
+    run grep -rq "example-secret-value" "$f" "${GREMION_ROOT}/data/cd/history.jsonl"
+    [ "$status" -ne 0 ]
+    [[ "$output" != *example-secret-value* ]]
+}
+
+@test "state scope: one service changed (its mounted theme), only that service is recreated and the edge and the database keep running" {
+    sc_baseline
+    t="$(ad_scope_cid traefik)"; p="$(ad_scope_cid postgres)"; n="$(ad_scope_cid nextcloud)"; k="$(ad_scope_cid keycloak)"
+    sc_next C "theme two"
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = keycloak ]
+    [[ "$(sc_last_up)" == *" up -d --pull never --no-deps keycloak" ]]
+    [ "$(ad_scope_cid traefik)" = "$t" ]
+    [ "$(ad_scope_cid postgres)" = "$p" ]
+    [ "$(ad_scope_cid nextcloud)" = "$n" ]
+    [ "$(ad_scope_cid keycloak)" != "$k" ]
+    [ "$(sc_hist scope)" = scoped ]
+    [ "$(sc_hist recreated)" = keycloak ]
+    # the project is still judged healthy and the edge still has to answer
+    ad_order "up -d --pull never --no-deps keycloak" "stub cd_wait_healthy state" "stub cd_watch_probe_public"
+}
+
+@test "state scope: the edge's own config file changed, so the edge is recreated and nothing else is" {
+    sc_baseline
+    sc_next C
+    printf 'entryPoints: websecure\n' > "${SC_TREE}/docker/traefik/traefik.yml"
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = traefik ]
+    [[ "$(sc_last_up)" == *" --no-deps traefik" ]]
+    [ "$(sc_hist recreated)" = traefik ]
+}
+
+@test "state scope: a changed setting of the render recreates that service only (the tree path and the tag moved for all of them)" {
+    sc_baseline
+    sc_next C
+    sed -i 's#"MODE":"one"#"MODE":"two"#' "${DK}/state.config.tmpl"
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = nextcloud ]
+}
+
+@test "state scope: a changed image id recreates that service although its reference only moved with the tag" {
+    sc_baseline
+    sc_next C
+    ad_image_ref "example.org/app/nextcloud:pilot-${AD_TARGET}" "$(ad_image_id another-image)"
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = nextcloud ]
+}
+
+@test "state scope: an unchanged release recreates nothing and makes no up call, and the healthy and edge checks still run" {
+    sc_baseline
+    t="$(ad_scope_cid traefik)"; p="$(ad_scope_cid postgres)"; n="$(ad_scope_cid nextcloud)"; k="$(ad_scope_cid keycloak)"
+    sc_next C
+    sc_apply_ok
+    run grep ' up -d' "$SHIM_LOG"
+    [ "$status" -ne 0 ]
+    [ "$(ad_scope_cid traefik)" = "$t" ]
+    [ "$(ad_scope_cid postgres)" = "$p" ]
+    [ "$(ad_scope_cid nextcloud)" = "$n" ]
+    [ "$(ad_scope_cid keycloak)" = "$k" ]
+    [ "$(sc_hist scope)" = scoped ]
+    [ "$(sc_hist recreated)" = none ]
+    ad_order "stub cd_wait_healthy state" "stub cd_watch_probe_public"
+    # the retag still happened: the apply is the release's, only no container needed to move
+    grep -q "^IMAGE_TAG=pilot-${AD_TARGET}$" "${GREMION_ROOT}/etc/env/state.env"
+    [ "$(jq -r '.sha12' "${GREMION_ROOT}/data/cd/state-scope.json")" = "$AD_TARGET" ]
+}
+
+@test "state scope: a changed network or volume definition falls back to the whole project, and the reason is recorded" {
+    sc_baseline
+    sc_next C
+    sed -i 's#"name":"teststack_state"#"name":"teststack_state_two"#' "${DK}/state.config.tmpl"
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = networks_volumes_changed ]
+    [ "$(sc_recreated_last)" = "traefik,postgres,keycloak,nextcloud" ]
+    [[ "$(sc_last_up)" != *"--no-deps"* ]]
+    # the full apply wrote the record again: the next release is scoped
+    sc_next D
+    sed -i 's#"name":"teststack-state_pg-data"#"name":"teststack-state_pg-data2"#' "${DK}/state.config.tmpl"
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = networks_volumes_changed ]
+    sc_next E
+    sc_apply_ok
+    [ "$(sc_hist scope)" = scoped ]
+    [ "$(sc_hist recreated)" = none ]
+}
+
+@test "state scope: a container the record does not name (made by another tool), a service that does not run and a container on another image are recreated" {
+    sc_baseline
+    # keycloak was recreated by hand: it runs the right image, but not the container the record saw
+    cp "${DK}/img.$(ad_scope_cid keycloak)" "${DK}/img.c-keycloak-hand"
+    printf 'c-keycloak-hand\n' > "${DK}/cid.teststack-state.keycloak"
+    # postgres does not run
+    rm -f "${DK}/cid.teststack-state.postgres"
+    # traefik runs, recorded, but on another image than the render names
+    printf 'sha256:%064d\n' 7 > "${DK}/img.$(ad_scope_cid traefik)"
+    sc_next C
+    sc_apply_ok
+    [ "$(sc_recreated_last | tr ',' '\n' | sort | paste -sd,)" = "keycloak,postgres,traefik" ]
+    [[ "$(sc_last_up)" == *" --no-deps "* ]]
+    [[ "$(sc_last_up)" != *nextcloud* ]]
+}
+
+@test "state scope: a render that cannot be read, or lists no service, is never read as unchanged: the whole project comes up" {
+    sc_baseline
+    sc_next C
+    : > "${DK}/config.fail"
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = render_failed ]
+    [ "$(sc_recreated_last)" = "traefik,postgres,keycloak,nextcloud" ]
+    rm -f "${DK}/config.fail"
+    sc_next D
+    sc_apply_ok
+    [ "$(sc_hist scope)" = scoped ]
+    cp "${DK}/state.services" "${DK}/state.services.keep"
+    : > "${DK}/state.services"
+    sc_next E
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = render_failed ]
+}
+
+@test "state scope: a damaged or foreign record is no baseline, the whole project comes up" {
+    sc_baseline
+    printf 'garbage\n' > "${GREMION_ROOT}/data/cd/state-scope.json"
+    sc_next C
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = no_record ]
+    jq -e '.v == 1' "${GREMION_ROOT}/data/cd/state-scope.json"
+}
+
+@test "state scope: a failed apply leaves the record alone and a retry recreates the service again, nothing is skipped" {
+    sc_baseline
+    cp "${GREMION_ROOT}/data/cd/state-scope.json" "${GREMION_ROOT}/rec.keep"
+    sc_next C "theme two"
+    cd_stub_set cd_wait_healthy 3
+    run ad_apply_state
+    [[ "$output" == *"rc=1 applied=0"* ]]
+    cmp "${GREMION_ROOT}/data/cd/state-scope.json" "${GREMION_ROOT}/rec.keep"
+    # what was about to be touched is in the history even though the apply did not end
+    jq -e -s '[.[] | select(.event == "state_scope")] | last | .scope == "scoped" and .recreated == "keycloak"' "${GREMION_ROOT}/data/cd/history.jsonl"
+    cd_stub_set cd_wait_healthy 0
+    sc_apply_ok
+    [ "$(sc_recreated_last)" = keycloak ]
+    [ "$(sc_hist recreated)" = keycloak ]
+}
+
 # ---------------------------------------------------------------- selftest
 
 # ad_green -- adopted, and everything a green selftest needs behind it.
