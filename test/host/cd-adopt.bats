@@ -892,7 +892,7 @@ sc_apply_ok() {
     sc_next C "theme two"
     sc_apply_ok
     [ "$(sc_recreated_last)" = keycloak ]
-    [[ "$(sc_last_up)" == *" up -d --pull never --no-deps keycloak" ]]
+    [[ "$(sc_last_up)" == *" up -d --pull never --force-recreate --no-deps keycloak" ]]
     [ "$(ad_scope_cid traefik)" = "$t" ]
     [ "$(ad_scope_cid postgres)" = "$p" ]
     [ "$(ad_scope_cid nextcloud)" = "$n" ]
@@ -900,7 +900,7 @@ sc_apply_ok() {
     [ "$(sc_hist scope)" = scoped ]
     [ "$(sc_hist recreated)" = keycloak ]
     # the project is still judged healthy and the edge still has to answer
-    ad_order "up -d --pull never --no-deps keycloak" "stub cd_wait_healthy state" "stub cd_watch_probe_public"
+    ad_order "up -d --pull never --force-recreate --no-deps keycloak" "stub cd_wait_healthy state" "stub cd_watch_probe_public"
 }
 
 @test "state scope: the edge's own config file changed, so the edge is recreated and nothing else is" {
@@ -909,7 +909,7 @@ sc_apply_ok() {
     printf 'entryPoints: websecure\n' > "${SC_TREE}/docker/traefik/traefik.yml"
     sc_apply_ok
     [ "$(sc_recreated_last)" = traefik ]
-    [[ "$(sc_last_up)" == *" --no-deps traefik" ]]
+    [[ "$(sc_last_up)" == *" --force-recreate --no-deps traefik" ]]
     [ "$(sc_hist recreated)" = traefik ]
 }
 
