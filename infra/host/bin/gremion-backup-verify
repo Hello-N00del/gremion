@@ -34,8 +34,9 @@
 # Exit codes (the gremion-* family): 0 ok - 1 an assertion failed - 2 usage or
 # a missing precondition - 3 blocked: the repository could not be read.
 #
-# runtime/last-backup-verify.json is written on EVERY outcome of a started
-# check, from an EXIT trap, and one summary line is printed last:
+# runtime/last-backup-verify.json is written on EVERY outcome, a refused usage
+# included (only --help writes nothing), from an EXIT trap, and one summary line
+# is printed last:
 #   {ts, ok, snapshot, expected, found, missing, unexpected, bytes, failures}
 # expected/found/missing/unexpected are artefact file names, bytes is the stored
 # size of the dumps found, failures the reasons, in words. Never a secret.
@@ -101,17 +102,18 @@ USAGE
 parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
-            --snapshot) [ $# -ge 2 ] || { usage; die "--snapshot needs a value" 2; }
+            --snapshot) [ $# -ge 2 ] || { usage; stop "--snapshot needs a value" 2; }
                         SNAPSHOT_ARG="$2"; shift 2 ;;
-            --read-data-subset) [ $# -ge 2 ] || { usage; die "--read-data-subset needs a value" 2; }
+            --read-data-subset) [ $# -ge 2 ] || { usage; stop "--read-data-subset needs a value" 2; }
                         SUBSET="$2"; shift 2 ;;
-            -h|--help) usage; exit 0 ;;
-            *) usage; die "unknown argument: $1" 2 ;;
+            # Asking for help is not a check: no report, the last one stays.
+            -h|--help) usage; trap - EXIT; exit 0 ;;
+            *) usage; stop "unknown argument: $1" 2 ;;
         esac
     done
-    [[ "$SNAPSHOT_ARG" =~ $SNAPSHOT_RE ]] || die "invalid --snapshot: ${SNAPSHOT_ARG}" 2
+    [[ "$SNAPSHOT_ARG" =~ $SNAPSHOT_RE ]] || stop "invalid --snapshot: ${SNAPSHOT_ARG}" 2
     if [ -n "$SUBSET" ]; then
-        [[ "$SUBSET" =~ $SUBSET_RE ]] || die "invalid --read-data-subset: ${SUBSET} (want N%, for example 5%)" 2
+        [[ "$SUBSET" =~ $SUBSET_RE ]] || stop "invalid --read-data-subset: ${SUBSET} (want N%, for example 5%)" 2
     fi
 }
 
@@ -182,7 +184,9 @@ load_state() {
     MIN_DUMP_BYTES="${MIN_DUMP_BYTES:-$VERIFY_MIN_DUMP_BYTES_DEFAULT}"
     [[ "$MIN_DUMP_BYTES" =~ ^[0-9]+$ ]] \
         || stop "BACKUP_VERIFY_MIN_DUMP_BYTES must be a whole number, got '${MIN_DUMP_BYTES}'" 2
-    info "repository: ${RESTIC_REPOSITORY} (stack ${STACK})"
+    # The repository location is never printed: a REST or SFTP location may carry
+    # credentials in its user-info part, and a log line is not a safe place for it.
+    info "stack ${STACK}; repository and password read from ${STATE_ENV}"
 }
 
 # -- the snapshot -------------------------------------------------------------
@@ -195,7 +199,7 @@ load_state() {
 resolve_snapshot() {
     local raw picked
     raw="$(restic snapshots --no-lock --json </dev/null)" \
-        || stop "BLOCKED: cannot read the restic repository ${RESTIC_REPOSITORY} (unreachable, locked out, or the key in state.env does not open it)" 3
+        || stop "BLOCKED: cannot read the restic repository named by RESTIC_REPOSITORY in ${STATE_ENV} (unreachable, locked out, or the key in state.env does not open it)" 3
     jq -e 'type == "array"' <<<"$raw" >/dev/null 2>&1 \
         || stop "BLOCKED: restic snapshots returned something other than a snapshot list" 3
     if [ "$SNAPSHOT_ARG" = latest ]; then
@@ -509,10 +513,11 @@ on_exit() {
 }
 
 main() {
-    parse_args "$@"
-    # From here every outcome is reported: a precondition that stops the check is
-    # exactly what the operator reading the record has to see.
+    # Every outcome is reported, a usage error included: the drill reads
+    # last-backup-verify.json, and an older ok:true must not outlive a run that
+    # was refused. --help is the one exit that writes nothing (parse_args).
     trap on_exit EXIT
+    parse_args "$@"
     require_tools
     load_state
     resolve_snapshot

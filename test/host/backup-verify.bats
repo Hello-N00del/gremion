@@ -32,6 +32,9 @@ SNAP_ROOT="/srv/stage/backups/current"
 SNAP_ID="aaaaaaaa00000000000000000000000000000000000000000000000000000001"
 OLD_ID="bbbbbbbb00000000000000000000000000000000000000000000000000000002"
 RESTIC_PW="fixture-restic-passphrase-not-a-real-secret"
+# A repository location that carries credentials in its userinfo part, which
+# restic accepts for REST and SFTP backends. Documentation values only.
+CRED_REPO="rest:https://backup-user:repo-credential-marker@backup.example.org/repo"
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -224,6 +227,16 @@ teardown() {
 }
 
 report() { cat "${GREMION_ROOT}/runtime/last-backup-verify.json"; }
+
+# The drill page without carriage returns. A Windows checkout (autocrlf) turns
+# every line end into CRLF, which breaks every anchored pattern and the awk
+# equality tests below; test/host/runbook.bats strips CR for the same reason
+# (norm_copy). Sets DRILL_LF to the stripped copy.
+drill_lf() {
+    DRILL_LF="${BATS_TEST_TMPDIR:-${GREMION_ROOT}}/backup-drill.lf.md"
+    sed 's/[[:cntrl:]]$//' "$DRILL" > "$DRILL_LF"
+}
+
 report_field() { jq -c "$1" "${GREMION_ROOT}/runtime/last-backup-verify.json"; }
 
 # The restic verbs the program called, one per line, from the shim log.
@@ -593,36 +606,40 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
 # ---------------------------------------------------------------------------
 
 @test "backup-drill.md exists and states that the drill runs on the host and is owed" {
-    [ -s "$DRILL" ]
-    grep -qiE 'owed' "$DRILL"
-    grep -qiE 'runs on the host' "$DRILL"
+    drill_lf
+    [ -s "$DRILL_LF" ]
+    grep -qiE 'owed' "$DRILL_LF"
+    grep -qiE 'runs on the host' "$DRILL_LF"
 }
 
 @test "the drill page names the verifier, the restore arm and the figures its record carries" {
+    drill_lf
     local t
     for t in gremion-backup-verify gremion-restore-into 'restore.md' 'arm B' \
              last-backup-verify.json last-restore.json rtoSeconds proofs \
              'RTO' 'NOT covered' 'provider' 'snapshot id'; do
-        grep -qF -- "$t" "$DRILL" || { echo "backup-drill.md does not carry '${t}'" >&2; return 1; }
+        grep -qF -- "$t" "$DRILL_LF" || { echo "backup-drill.md does not carry '${t}'" >&2; return 1; }
     done
 }
 
 @test "every gremion-* program the drill page names exists, and no forbidden shape is on it" {
+    drill_lf
     local name
-    for name in $(grep -oE 'gremion-[a-z0-9-]+' "$DRILL" | sort -u); do
+    for name in $(grep -oE 'gremion-[a-z0-9-]+' "$DRILL_LF" | sort -u); do
         [ -f "${PROJECT_ROOT}/infra/host/bin/${name}" ] \
             || { echo "backup-drill.md names ${name}, which is not in infra/host/bin" >&2; return 1; }
     done
-    assert_absent 'docker compose[^|#]*( -f | --profile | -p )' "$DRILL" "forbidden compose flag"
-    assert_absent 'down (-v|--volumes)' "$DRILL" "a volume-removing down"
-    assert_absent '(^|[^A-Za-z])prune([^A-Za-z]|$)' "$DRILL" "a prune"
-    assert_absent '(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9.]|$)' "$DRILL" "an address (use documentation values only)"
+    assert_absent 'docker compose[^|#]*( -f | --profile | -p )' "$DRILL_LF" "forbidden compose flag"
+    assert_absent 'down (-v|--volumes)' "$DRILL_LF" "a volume-removing down"
+    assert_absent '(^|[^A-Za-z])prune([^A-Za-z]|$)' "$DRILL_LF" "a prune"
+    assert_absent '(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9.]|$)' "$DRILL_LF" "an address (use documentation values only)"
 }
 
 @test "the drill page cites only runtime artefacts the host programs write" {
+    drill_lf
     local art n=0
-    [ -s "$DRILL" ]
-    for art in $(grep -oE 'runtime/[a-z0-9.-]*[a-z0-9]' "$DRILL" | sort -u); do
+    [ -s "$DRILL_LF" ]
+    for art in $(grep -oE 'runtime/[a-z0-9.-]*[a-z0-9]' "$DRILL_LF" | sort -u); do
         n=$((n + 1))
         grep -rqF -- "$art" "${PROJECT_ROOT}/infra/host/bin" \
             || grep -rqF -- "${art#*/}" "${PROJECT_ROOT}/infra/host/bin" \
@@ -632,21 +649,22 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
 }
 
 @test "every drill step is a bash block, and every relative link in the drill page resolves" {
+    drill_lf
     local t
     for t in '^## Preconditions$' '^## Steps$' '^## Post-condition$' '^## Changelog$' '^- Version: [0-9]+\.[0-9]+\.[0-9]+$' '^- Wall-clock budget: '; do
-        assert_present "$t" "$DRILL" "drill page lacks its shape element"
+        assert_present "$t" "$DRILL_LF" "drill page lacks its shape element"
     done
     # one fenced bash block per numbered step, none left over
     local steps blocks
-    steps="$(awk '/^## /{ s = ($0 == "## Steps"); next } /^```/{ f = !f; next } s && !f && /^[0-9]+\. /{ n++ } END { print n + 0 }' "$DRILL")"
-    blocks="$(awk '/^## /{ s = ($0 == "## Steps"); next } s && /^```bash[[:space:]]*$/{ n++ } END { print n + 0 }' "$DRILL")"
+    steps="$(awk '/^## /{ s = ($0 == "## Steps"); next } /^```/{ f = !f; next } s && !f && /^[0-9]+\. /{ n++ } END { print n + 0 }' "$DRILL_LF")"
+    blocks="$(awk '/^## /{ s = ($0 == "## Steps"); next } s && /^```bash[[:space:]]*$/{ n++ } END { print n + 0 }' "$DRILL_LF")"
     [ "$steps" -ge 4 ]
     [ "$steps" -eq "$blocks" ] || { echo "drill page: ${steps} steps but ${blocks} bash blocks" >&2; return 1; }
     local target
     while IFS= read -r target; do
         case "$target" in http://*|https://*|'#'*) continue ;; esac
         [ -e "${RUNBOOK_DIR}/${target%%#*}" ] || { echo "broken link in backup-drill.md: ${target}" >&2; return 1; }
-    done < <(grep -oE '\]\([^)[:space:]]+\)' "$DRILL" | sed -E 's/^\]\((.*)\)$/\1/')
+    done < <(grep -oE '\]\([^)[:space:]]+\)' "$DRILL_LF" | sed -E 's/^\]\((.*)\)$/\1/')
 }
 
 @test "the runbook README indexes the drill page and the verifier, and no longer calls the verifier pending" {
@@ -657,4 +675,74 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
 
 @test "host-tooling.md documents the verifier" {
     assert_present 'gremion-backup-verify' "${PROJECT_ROOT}/docs/ops/host-tooling.md" "host-tooling row"
+}
+
+# ---------------------------------------------------------------------------
+# Review round 1: usage errors reported, no repository location printed, and the
+# drill page tells the truth about what the restore half can reach today
+# ---------------------------------------------------------------------------
+
+@test "a usage error replaces an earlier ok report with ok:false, and --help leaves it alone" {
+    run "$VERIFY"
+    [ "$status" -eq 0 ]
+    [ "$(report_field '.ok')" = true ]
+    run "$VERIFY" --prune-everything
+    [ "$status" -eq 2 ]
+    [ "$(report_field '.ok')" = false ]
+    [[ "$(report_field '.failures[0]')" == *"unknown argument: --prune-everything"* ]]
+    run "$VERIFY" --snapshot 'x/../y'
+    [ "$status" -eq 2 ]
+    [ "$(report_field '.ok')" = false ]
+    [[ "$(report_field '.failures[0]')" == *"invalid --snapshot"* ]]
+    run "$VERIFY"
+    [ "$status" -eq 0 ]
+    local before
+    before="$(report)"
+    run "$VERIFY" --help
+    [ "$status" -eq 0 ]
+    [ "$(report)" = "$before" ]
+}
+
+@test "a repository location that carries credentials is never printed, logged or reported" {
+    sed -i "s|^RESTIC_REPOSITORY=.*|RESTIC_REPOSITORY=${CRED_REPO}|" "${GREMION_ROOT}/etc/env/state.env"
+    run "$VERIFY"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"repo-credential-marker"* ]]
+    : > "${GREMION_ROOT}/.repo-down"
+    run "$VERIFY"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: "* ]]
+    [[ "$output" != *"repo-credential-marker"* ]]
+    run grep -F "repo-credential-marker" "$SHIM_LOG" "${GREMION_ROOT}/runtime/last-backup-verify.json"
+    [ "$status" -ne 0 ]
+}
+
+@test "the drill page says the restore half is BLOCKED today and names why, so steps 3 and 4 are not read as reachable" {
+    drill_lf
+    # every snapshot the verifier passes holds the maintenance database's dump
+    assert_present 'postgres__postgres\.sql\.gz' "$DRILL_LF" "the page names the dump that blocks the restore"
+    assert_present 'BLOCKED' "$DRILL_LF" "the page says the restore stops BLOCKED"
+    assert_present 'exit 3' "$DRILL_LF" "the page gives the exit code"
+    assert_present '`ok` is `false`' "$DRILL_LF" "the page says what last-restore.json reads"
+    # the post-condition must not demand a passed restore of a snapshot that cannot be restored
+    local post
+    post="$(awk '/^## /{ s = ($0 == "## Post-condition"); next } s' "$DRILL_LF")"
+    [[ "$post" == *"BLOCKED"* ]] || { echo "the Post-condition section does not address the BLOCKED restore half" >&2; return 1; }
+}
+
+@test "the claim that restore.sh has no arm for the maintenance database still holds" {
+    # The drill page's BLOCKED statement is true while the release tree's
+    # restore.sh addresses only the kernel's three databases. When it gains an
+    # arm for any other database this fails, and the page has to be revisited.
+    local arms
+    arms="$(sed -n 's/^[[:space:]]*\([a-z|_-]*\))[[:space:]]*$/\1/p' "${PROJECT_ROOT}/scripts/restore.sh" | tr '|' '\n' | sort -u | tr '\n' ' ')"
+    [ "$arms" = "control gremion keycloak " ] || { echo "restore.sh arms are now: ${arms}; revisit backup-drill.md (BLOCKED section)" >&2; return 1; }
+}
+
+@test "the drill record template calls acme a boolean, and step 3 does not send the operator to arm B step 1" {
+    drill_lf
+    assert_present 'acme \(true or false\)' "$DRILL_LF" "the template says acme is true or false"
+    assert_absent 'counts from last-restore\.json\)?:? *files, rows, acme' "$DRILL_LF" "acme listed as a count"
+    assert_absent 'steps 1 and 2' "$DRILL_LF" "arm B step 1 runs on the production host before the backup"
+    assert_present 'arm B, step 2' "$DRILL_LF" "step 3 names exactly arm B step 2"
 }

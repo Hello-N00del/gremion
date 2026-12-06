@@ -4,6 +4,7 @@
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-170 and TRD-174 in their pilot form (R15-1), TASK-089b; it joins [backup.md](backup.md) step 3 and [restore.md](restore.md) arm B into one dated record
 - First run: owed. The drill runs on the host, on the rebuilt installation before any council data exists, and **has not been run**: this page holds the procedure and an empty record template, never a dated record
+- Restore half: **BLOCKED today**, see [The restore half stops at BLOCKED today](#the-restore-half-stops-at-blocked-today). Steps 1 and 2 (verify) can run now; steps 3 and 4 record the stop until the per-module restore path lands (PENDING TASK-089)
 
 backup.md step 3 used to be a look at `restic ls latest | grep sql.gz`, and
 `gremion-backup` checks coverage only inside its own run, from the staging tree
@@ -30,7 +31,9 @@ after the backup it checks.
   verifier refuses a `runtime/last-backup.json` older than
   `BACKUP_VERIFY_MAX_AGE_HOURS` (default 26) or one that says `ok: false`.
 - A non-production unit is ready for [restore.md](restore.md), arm B, with its
-  proof values recorded on the production host before the backup.
+  proof values recorded on the production host before the backup (arm B, step 1:
+  that step runs on the production host ahead of the backup, it is not a step of
+  this drill).
 - The program is installed beside the other host programs:
   `/opt/gremion/bin/gremion-backup-verify`.
 
@@ -57,19 +60,27 @@ jq '{expected: (.expected | length), found: (.found | length)}' /opt/gremion/run
 ```
 
 3. **Restore that snapshot, timed, into the non-production unit.** On that unit,
-   confirm it is not the production stack, then follow [restore.md](restore.md),
-   arm B, steps 1 and 2, with `--snapshot "$snap"` instead of `latest`.
+   confirm it is not the production stack, then run [restore.md](restore.md),
+   arm B, step 2, with `--snapshot "$snap"` instead of `latest` and the proof
+   values recorded in arm B, step 1. **Today this ends in `BLOCKED:` (exit 3)
+   before anything is restored**, see the section after the post-condition; keep
+   the `BLOCKED:` line for the record.
 
 ```bash
 grep -E '^(STACK|TRAEFIK_CERT_RESOLVER)=' /opt/gremion/etc/env/state.env
+sudo -u gremion /opt/gremion/bin/gremion-restore-into --stack staging --snapshot "$snap" --rto \
+  --proof-file "${file}:${sha}" --proof-row "db=${db}" "sql=${sql}" "want=${want}" \
+  --proof-file-service "$svc"
 ```
 
 4. **Read the restore record.** `gremion-restore-into` writes
-   `runtime/last-restore.json`; its `rtoSeconds` is the timed restore and its
-   `proofs` are the file, row and certificate proofs by content.
+   `runtime/last-restore.json` on every outcome; its `rtoSeconds` is the timed
+   restore and its `proofs` are the file, row and certificate proofs by content.
+   While the restore is BLOCKED, `ok` is `false`, `exit` is `3` and the proofs
+   are zero: that is the finding to record, not a fault of the unit.
 
 ```bash
-jq '{ts, ok, stack, snapshot, rtoSeconds, artefacts, proofs}' /opt/gremion/runtime/last-restore.json
+jq '{ts, ok, exit, stack, snapshot, rtoSeconds, artefacts, proofs}' /opt/gremion/runtime/last-restore.json
 ```
 
 5. **Write the drill record** from the template below, in the deployment's
@@ -81,8 +92,8 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 ## Post-condition
 
-Both halves of the drill read as passed on the hosts that ran them. On the host
-that holds the repository, the stored snapshot is complete and was verified
+The verify half is reachable today; the restore half is not, and says so. On the
+host that holds the repository, the stored snapshot is complete and was verified
 against the running system:
 
 ```bash
@@ -91,13 +102,39 @@ jq -e '.ok == true and (.missing | length) == 0 and (.unexpected | length) == 0 
 jq -e '.ok == true and .artefacts.databases > 0' /opt/gremion/runtime/last-backup.json
 ```
 
-On the non-production unit, the restore of that same snapshot proved itself by
-content and was timed:
+On the non-production unit, while the restore is BLOCKED, the record says
+exactly that and nothing was restored (this is the passing reading of the
+restore half today; it is **not** a passed restore, and no RTO exists):
 
 ```bash
-jq -e '.ok == true and .rtoSeconds != null and .proofs.files >= 1 and .proofs.rows >= 1' \
+jq -e '.ok == false and .exit == 3 and .artefacts.databases == 0 and .rtoSeconds != null' \
   /opt/gremion/runtime/last-restore.json
 ```
+
+Once the per-module restore path has landed, the restore of that same snapshot
+must prove itself by content and be timed, and this replaces the reading above:
+
+```bash
+jq -e '.ok == true and .rtoSeconds != null and .proofs.files >= 1 and .proofs.rows >= 1 and .proofs.acme == true' \
+  /opt/gremion/runtime/last-restore.json
+```
+
+## The restore half stops at BLOCKED today
+
+`gremion-backup` stages a dump for every database of every running PostgreSQL
+server, so a snapshot the verifier passes always holds `postgres__postgres.sql.gz`
+(the kernel server's maintenance database), one `postgres__<database>.sql.gz` per
+tenant database on that server, and one `<service>__<database>.sql.gz` per module
+server database, next to the kernel's `keycloak`, `gremion` and `control` dumps.
+The release's `scripts/restore.sh` has arms for those three kernel databases
+only. `gremion-restore-into` resolves every dump before it drops the first
+database and stops with `BLOCKED:` (exit 3), naming the first dump it cannot
+target, so **no snapshot that passes the verifier can be restored through arm B
+today**: arm B's proofs and the post-condition `.ok == true` of
+[restore.md](restore.md) are out of reach, and so is an RTO. Nothing is restored
+or dropped when it stops. The restore half becomes reachable when the release's
+restore path can address every database a snapshot holds (PENDING TASK-089,
+`scripts/backup/`); this page, its post-condition and its test change then.
 
 ## The drill record
 
@@ -108,8 +145,8 @@ filled one is never committed here.
 drill date (UTC):
 snapshot id (the full id from step 2):
 verify result: ok, expected / found / missing / unexpected counts, bytes
-restore: ok, stack restored into, RTO seconds (rtoSeconds in last-restore.json)
-proofs (counts from last-restore.json): files, rows, acme
+restore: ok, stack restored into, RTO seconds (rtoSeconds in last-restore.json); while BLOCKED, the BLOCKED line verbatim and exit 3
+proofs (from last-restore.json): files (count), rows (count), acme (true or false)
 done by (a pseudonymous id, never a name, R12-11):
 what was NOT covered (see below, plus anything this run skipped):
 provider-product step (backup.md step 5, restore.md arm A): switched off yes or no, time, the panel's own confirmation:
@@ -124,17 +161,21 @@ Say so in the record. None of these is proven by a passing drill:
   [backup.md](backup.md) step 5, a step at the provider's panel;
 - the off-site copy: `gremion-backup-verify` reads the repository named by
   `RESTIC_REPOSITORY`, not the mirror at the remote;
-- module databases restored by `gremion-restore-into`: it restores into the
-  kernel's `postgres` only and stops with `BLOCKED:` on a module server's dump,
-  so for those the drill proves the dump is stored and a complete gzip stream,
-  not that it restores (PENDING TASK-089, `scripts/backup/`);
+- any database restored by `gremion-restore-into` other than the kernel's three:
+  it stops with `BLOCKED:` on the first dump `scripts/restore.sh` has no arm for
+  (the maintenance database, tenant databases and module server databases), so
+  for those the drill proves the dump is stored and a complete gzip stream, not
+  that it restores; and because that stop comes before the first restore, the
+  kernel's three are not restored either (PENDING TASK-089, `scripts/backup/`);
 - the contents of a dump beyond its gzip stream: a stream can decompress and
   still hold the wrong rows; arm B's proof row is the only content check;
-- the app tier's external config volumes, which no compose project labels (the
-  verifier asks for the archive of every volume the state and mail projects
-  label), and the directories under `etc/` and `data/`;
+- the app tier's external volumes (for example the Traefik certificate volume
+  `<stack>_traefik_acme`): `gremion-backup` archives them, but the verifier asks
+  only for the archive of every volume the state and mail projects label, so
+  their presence in the snapshot is not asserted; nor are the directories under
+  `etc/` and `data/`;
 - the repository's data beyond the 5% subset `restic check` read.
 
 ## Changelog
 
-- 1.0.0 (2026-12-06): first version (TASK-089b). The drill is owed; no run is recorded.
+- 1.0.0 (2026-12-06): first version (TASK-089b). The drill is owed; no run is recorded. The restore half is documented as BLOCKED until the release restore path addresses every dumped database.
