@@ -22,7 +22,7 @@ beforeAll(() => {
 }, 120_000)
 
 // the modules that declare runtime.database (board: its own database on board-postgres)
-const MODULE_SERVERS = ['BOARD', 'CALENDAR', 'CONTENT', 'FINANCE', 'NEWSLETTER', 'VAULT']
+const MODULE_SERVERS = ['BOARD', 'CALENDAR', 'CONTENT', 'FINANCE', 'HANDOVER', 'NEWSLETTER', 'VAULT']
 
 const CONTRACT: Record<string, string> = {
   PLATFORM_DATABASE_URL: 'postgres://gremion_platform:unit@postgres-unitstack:5432/gremion_platform',
