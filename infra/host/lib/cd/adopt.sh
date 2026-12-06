@@ -575,7 +575,9 @@ _cd_ad_digest_path() {
         return 0
     fi
     if [[ -d "$p" ]]; then
-        n="$(cd -- "$p" 2>/dev/null && find . \( -type f -o -type l \) -print 2>/dev/null | head -n 2001 | wc -l)" || return 1
+        # the count only caps the size (the walk below is what fails on an unreadable part); head ends
+        # the pipe early on purpose, so a pipefail of the caller must not turn that into a failure here
+        n="$(set +o pipefail; cd -- "$p" 2>/dev/null && find . \( -type f -o -type l \) -print 2>/dev/null | head -n 2001 | wc -l)" || return 1
         [[ "$n" =~ ^[0-9]+$ ]] && ((n <= 2000)) || return 1
         # every step must succeed: a file or directory that cannot be read ends the walk with 1 and
         # prints nothing, never the id of the part that could be read
@@ -604,7 +606,7 @@ _cd_ad_digest_path() {
 # _cd_ad_scope_render TREE -- the fingerprints of the project as TREE renders it. 0, or 1 with
 # CD_AD_SC_WHY set (render_failed, image_unresolved, digest_failed).
 _cd_ad_scope_render() {
-    local tree="$1" listing cfg svc ref id src real dg name line ids='{}' digs='{}'
+    local tree="$1" listing cfg svc ref id src real dg name line srcout ids='{}' digs='{}'
     local -a srcs=()
     local -A inlist=()
     CD_AD_SC_LIST=()
@@ -642,10 +644,13 @@ _cd_ad_scope_render() {
 
     # the content of the files and directories a service mounts from the tree, and of single
     # files it mounts from elsewhere; any other source counts by its path only
-    mapfile -t srcs < <(printf '%s' "$cfg" | jq -r '
+    # (read into a variable first: a failing jq inside a process substitution would pass for "no
+    # mounts", and every service would then carry the same empty content)
+    srcout="$(printf '%s' "$cfg" | jq -r '
         ([.services[]?.volumes[]? | select(type == "object" and .type == "bind") | .source]
          + [.secrets[]?.file?] + [.configs[]?.file?])
-        | map(select(type == "string")) | unique | .[]')
+        | map(select(type == "string")) | unique | .[]' 2>/dev/null)" || return 1
+    mapfile -t srcs < <(printf '%s\n' "$srcout" | sed -e '/^[[:space:]]*$/d')
     for src in "${srcs[@]}"; do
         real="${src//@TREE@/$tree}"
         if [[ "$src" == "@TREE@"* || -f "$real" ]]; then

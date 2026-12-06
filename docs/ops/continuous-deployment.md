@@ -964,7 +964,7 @@ enforced). A file or directory that cannot be read ends the comparison like any 
 answer: the whole project comes up. A directory mounted from outside the release tree (the edge's
 dynamic configuration, a secrets directory) counts by its path only, because such directories can
 hold data; a change of its content alone does not recreate the service, so after one, recreate that
-service by hand (`up -d --force-recreate --no-deps <service>` on the state project). The history keeps a
+service by hand (`docker compose up -d --force-recreate --no-deps <service>` on the state project). The history keeps a
 `state_scope` event before the `up` (scope, services, reason, per-service cause) and the same fields on
 `state_applied`; `gremion-cd status` prints the last one as `state apply (last)` and says `NOT
 finished` when the apply began and did not end. A service that stays keeps mounting the release tree it

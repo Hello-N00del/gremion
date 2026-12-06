@@ -1005,6 +1005,20 @@ sc_apply_ok() {
     [ "$(sc_hist reason)" = render_failed ]
 }
 
+@test "state scope: a failed read of the mount sources is a render that does not answer, never a set of mounts without content" {
+    sc_baseline
+    sc_next C
+    # a jq that fails on the one program which lists the mounted sources, and nothing else
+    real_jq="$(command -v jq)"
+    shim jq "[[ -f \"${DK}/jq.fail\" && \"\$*\" == *'.type == \"bind\") | .source'* ]] && exit 5
+exec ${real_jq} \"\$@\""
+    : > "${DK}/jq.fail"
+    sc_apply_ok
+    [ "$(sc_hist scope)" = full ]
+    [ "$(sc_hist reason)" = render_failed ]
+    [ "$(sc_recreated_last)" = "traefik,postgres,keycloak,nextcloud" ]
+}
+
 @test "state scope: a damaged or foreign record is no baseline, the whole project comes up" {
     sc_baseline
     printf 'garbage\n' > "${GREMION_ROOT}/data/cd/state-scope.json"
@@ -1044,15 +1058,18 @@ sc_apply_ok() {
     printf 'three\n' > "$d/sub/b.txt"
     run adlib 'a="$(_cd_ad_digest_path "$1")"; echo "dg=$a"' "$d"
     [ "$output" != "dg=${first}" ]
-    # an unreadable file, and an unreadable subdirectory: no id at all, never the id of the rest
-    chmod 000 "$d/a.txt"
-    run adlib 'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
-    chmod 600 "$d/a.txt"
-    [[ "$output" == *"rc=1 a=[]"* ]] || { echo "$output" >&2; return 1; }
-    chmod 000 "$d/sub"
-    run adlib 'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
-    chmod 755 "$d/sub"
-    [[ "$output" == *"rc=1 a=[]"* ]] || { echo "$output" >&2; return 1; }
+    # an unreadable file, and an unreadable subdirectory: no id at all, never the id of the rest. Run
+    # with the caller's pipefail on AND off: the walk must not lean on its caller's shell options
+    for opt in "-o" "+o"; do
+        chmod 000 "$d/a.txt"
+        run adlib "set ${opt} pipefail; "'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
+        chmod 600 "$d/a.txt"
+        [[ "$output" == *"rc=1 a=[]"* ]] || { echo "unreadable file, pipefail ${opt}: $output" >&2; return 1; }
+        chmod 000 "$d/sub"
+        run adlib "set ${opt} pipefail; "'rc=0; a="$(_cd_ad_digest_path "$1")" || rc=$?; echo "rc=$rc a=[${a}]"' "$d"
+        chmod 755 "$d/sub"
+        [[ "$output" == *"rc=1 a=[]"* ]] || { echo "unreadable subdirectory, pipefail ${opt}: $output" >&2; return 1; }
+    done
     # an unreadable single file as well
     printf 'x\n' > "$d/f"
     chmod 000 "$d/f"
