@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# ============================================================
+# Gremion — per-module database restore
+#
+# WARNING: This DESTROYS and recreates the target database.
+#
+# Usage:
+#   scripts/backup/restore-module-db.sh <service> <database> <dump.sql.gz>
+#
+# <service> is the compose service of a PostgreSQL server (the kernel's own
+# `postgres`, or a module or service server such as governance-postgres or
+# <id>-postgres); <database> is the database on that server; the dump is a
+# plain-format pg_dump of that database, gzipped, as gremion-backup stages it
+# under the name <service>__<database>.sql.gz.
+#
+# This is the per-module counterpart of scripts/restore.sh, which restores into
+# the one service it execs and cannot address a second server. It is called by
+# gremion-restore-into, from the shadow root that program builds from the
+# release tree (this file beside .env, COMPOSE_FILE absolutised), and every
+# compose call below is made from that root, exactly as restore.sh makes its
+# own. It sources nothing from the host library: the release tree carries it,
+# the host does not.
+#
+# What it does:
+#   1. validates both names against an identifier pattern (exit 2 on a bad one),
+#      reads a typed `yes` from stdin like restore.sh does;
+#   2. refuses, before touching the database, a dump that is not gzip or holds no
+#      CREATE TABLE (exit 1), and a dump that names a role missing on the
+#      server (exit 3, BLOCKED);
+#   3. terminates the sessions, drops and recreates the database;
+#   4. loads the dump with ON_ERROR_STOP in ONE transaction;
+#   5. proves the result by reading the restored database: more than zero
+#      tables. The exit codes of the steps above are never the proof.
+#
+# Every statement runs as the server's own superuser, read from the container's
+# POSTGRES_USER the way gremion-backup reads it (a module server has no
+# `postgres` role); the kernel's POSTGRES_USER from ./.env is the announced
+# fallback.
+#
+# Owner roles. gremion-backup runs a plain `pg_dump` without -O and -x, so the
+# file carries `ALTER ... OWNER TO <role>` and GRANT/REVOKE statements and no
+# CREATE DATABASE. Those are kept (stripping them would put every object under
+# the superuser and drop the privilege model), which means every role the dump
+# names must already exist on the target server. A module server creates its
+# roles at first start from its own environment, so on a restore into a stack
+# they are there; a role that is missing stops the run BEFORE the drop with
+# exit 3. The database owner is not in a plain dump: the existing database's
+# owner is kept, and a database that did not exist is owned by the superuser.
+#
+# Exit: 0 restored and proven · 1 failed or post-condition not met
+#       2 usage / precondition · 3 BLOCKED (a role the dump names is missing)
+# ============================================================
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+info() { echo "[restore-module-db] $*"; }
+bad()  { echo "[restore-module-db] ERROR: $*" >&2; }
+die()  { bad "$1"; exit "${2:-1}"; }
+
+SERVICE_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$'
+DATABASE_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$'
+
+[[ $# -eq 3 ]] || die "usage: $0 <service> <database> <dump.sql.gz>" 2
+SERVICE="$1"; DB="$2"; DUMP="$3"
+[[ "$SERVICE" =~ $SERVICE_RE && "$SERVICE" != *__* ]] || \
+    die "invalid service name '${SERVICE}' (want letters, digits, '_', '.', '-', no '__', not starting with a symbol)" 2
+[[ "$DB" =~ $DATABASE_RE ]] || \
+    die "invalid database name '${DB}' (want letters, digits, '_', '.', '-', not starting with '-' or '.')" 2
+[[ -f "$DUMP" && -r "$DUMP" ]] || die "dump file not found or not readable: ${DUMP}" 2
+
+echo ""
+echo "  WARNING: This will DESTROY database '${DB}' on service '${SERVICE}' and restore from:"
+echo "     ${DUMP}"
+echo ""
+CONFIRM=""
+read -r CONFIRM || CONFIRM=""
+[[ "$CONFIRM" == "yes" ]] || die "not confirmed (type 'yes' on stdin); nothing changed" 2
+
+# ── the dump, read offline ────────────────────────────────────────────────
+gzip -t "$DUMP" 2>/dev/null || die "${DUMP} is not a valid gzip file; nothing dropped" 1
+
+# `grep -c` reads to the end: `grep -q` would close the pipe early and, under
+# pipefail, turn the passing path into a 141.
+TABLE_STATEMENTS="$(gzip -dc "$DUMP" | grep -cE '^CREATE (UNLOGGED )?TABLE ' || true)"
+[[ "$TABLE_STATEMENTS" =~ ^[0-9]+$ && "$TABLE_STATEMENTS" -gt 0 ]] || \
+    die "${DUMP} holds no CREATE TABLE statement (empty or header-only dump); nothing dropped" 1
+
+# Every role the dump names, one per line, unquoted, unique. Lines inside a
+# COPY block are row data, not SQL, and are skipped. Role lists after TO/FROM
+# are split on commas; PUBLIC and the CURRENT_/SESSION_ keywords are not roles.
+referenced_roles() {   # <dump>
+    gzip -dc "$1" | awk '
+        function emit(list,    n, a, i, r) {
+            sub(/;[[:space:]]*$/, "", list)
+            sub(/[[:space:]]+WITH GRANT OPTION.*$/, "", list)
+            sub(/[[:space:]]+GRANTED BY .*$/, "", list)
+            sub(/[[:space:]]+(CASCADE|RESTRICT)$/, "", list)
+            n = split(list, a, /,[[:space:]]*/)
+            for (i = 1; i <= n; i++) {
+                r = a[i]
+                sub(/^[[:space:]]+/, "", r); sub(/[[:space:]]+$/, "", r)
+                sub(/^GROUP /, "", r)
+                if (r ~ /^".*"$/) { r = substr(r, 2, length(r) - 2); gsub(/""/, "\"", r) }
+                if (r != "") print r
+            }
+        }
+        /^COPY .* FROM stdin;$/ { incopy = 1; next }
+        incopy { if ($0 == "\\.") incopy = 0; next }
+        /^ALTER DEFAULT PRIVILEGES / {
+            s = $0
+            if (s ~ / FOR ROLE /) { f = s; sub(/^.* FOR ROLE /, "", f); sub(/[[:space:]].*$/, "", f); emit(f) }
+            if (s ~ / TO /)   { sub(/^.* TO /, "", s);   emit(s) }
+            else if (s ~ / FROM /) { sub(/^.* FROM /, "", s); emit(s) }
+            next
+        }
+        /^ALTER .* OWNER TO / { s = $0; sub(/^.* OWNER TO /, "", s); emit(s); next }
+        /^GRANT /  { s = $0; if (s ~ / TO /)   { sub(/^.* TO /, "", s);   emit(s) }; next }
+        /^REVOKE / { s = $0; if (s ~ / FROM /) { sub(/^.* FROM /, "", s); emit(s) }; next }
+    ' | sort -u
+}
+
+# ── the server ────────────────────────────────────────────────────────────
+# `docker compose exec -T` forwards its stdin into the container: every call
+# that does not carry data is handed /dev/null.
+read_env_value() {   # <file> <key>
+    sed -n "s/^${2}=//p" "$1" 2>/dev/null | sed -n '1p'
+}
+
+resolve_pg_user() {
+    local u=""
+    u="$(docker compose exec -T "$SERVICE" printenv POSTGRES_USER </dev/null 2>/dev/null)" || u=""
+    u="${u//$'\r'/}"; u="${u%%$'\n'*}"
+    if ! [[ "$u" =~ ^[A-Za-z0-9_]+$ ]]; then
+        u="$(read_env_value .env POSTGRES_USER)"
+        [[ "$u" =~ ^[A-Za-z0-9_]+$ ]] || \
+            die "cannot read POSTGRES_USER from ${SERVICE} and ./.env carries none" 2
+        # Said on stderr so a later "role does not exist" traces back to here.
+        info "could not read POSTGRES_USER from ${SERVICE}; using ${u}" >&2
+    fi
+    PG_USER="$u"
+}
+
+# One query, one value or list. -tA: unaligned, no headers.
+pg_q() {   # <database> <psql args...>
+    local db="$1"; shift
+    docker compose exec -T "$SERVICE" psql -U "$PG_USER" -d "$db" -v ON_ERROR_STOP=1 -tA "$@" </dev/null
+}
+
+resolve_pg_user
+
+ROLES_ON_SERVER="$(pg_q postgres -c "SELECT rolname FROM pg_roles ORDER BY 1")" \
+    || die "cannot list the roles of ${SERVICE}; nothing dropped" 1
+ROLES_ON_SERVER="${ROLES_ON_SERVER//$'\r'/}"
+
+MISSING=""
+while IFS= read -r role <&3; do
+    [[ -n "$role" ]] || continue
+    case "$role" in
+        PUBLIC|CURRENT_USER|CURRENT_ROLE|SESSION_USER) continue ;;
+    esac
+    [[ $'\n'"$ROLES_ON_SERVER"$'\n' == *$'\n'"$role"$'\n'* ]] || MISSING="${MISSING:+${MISSING}, }'${role}'"
+done 3< <(referenced_roles "$DUMP")
+[[ -z "$MISSING" ]] || \
+    die "BLOCKED: ${DUMP} names role(s) ${MISSING} that do not exist on service '${SERVICE}'; create them (same names) first - nothing dropped" 3
+
+OWNER="$(pg_q postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${DB}'")" \
+    || die "cannot read the owner of ${DB} on ${SERVICE}; nothing dropped" 1
+OWNER="${OWNER//[$'\r\n\t ']/}"
+[[ -n "$OWNER" ]] || OWNER="$PG_USER"
+
+# ── drop, recreate, load, prove ───────────────────────────────────────────
+info "restoring database ${DB} on ${SERVICE} (owner ${OWNER})"
+docker compose exec -T "$SERVICE" psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
+    -v _target="$DB" -v _owner="$OWNER" <<'SQL' \
+    || die "could not drop and recreate ${DB} on ${SERVICE}" 1
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = :'_target' AND pid <> pg_backend_pid();
+SELECT format('DROP DATABASE IF EXISTS %I', :'_target') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'_target', :'_owner') \gexec
+SQL
+
+# ON_ERROR_STOP plus ONE transaction: the load either lands in full or leaves
+# the freshly created, empty database. pipefail makes a gzip failure fail the
+# pipeline as well as a psql failure.
+if ! gzip -dc "$DUMP" \
+    | docker compose exec -T "$SERVICE" psql -U "$PG_USER" -v ON_ERROR_STOP=1 --single-transaction -d "$DB" >/dev/null; then
+    die "restore of ${DB} on ${SERVICE} FAILED while loading ${DUMP}; the database was dropped and is not usable" 1
+fi
+
+# Post-condition, read from the restored database and not from the exit codes
+# above: a dump that loaded nothing exits 0 everywhere.
+TABLES="$(pg_q "$DB" -c "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")" \
+    || die "restore of ${DB} on ${SERVICE} could not be verified (post-condition query failed)" 1
+TABLES="${TABLES//[$'\r\n\t ']/}"
+[[ "$TABLES" =~ ^[0-9]+$ ]] || \
+    die "restore of ${DB} on ${SERVICE} could not be verified (post-condition read '${TABLES:-nothing}')" 1
+[[ "$TABLES" -gt 0 ]] || \
+    die "restore of ${DB} on ${SERVICE} FAILED: the restored database has no tables" 1
+info "Post-condition: '${DB}' on ${SERVICE} holds ${TABLES} table(s)."
+info "Restore complete for '${DB}' on ${SERVICE}."

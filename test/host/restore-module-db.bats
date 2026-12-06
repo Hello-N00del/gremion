@@ -219,7 +219,7 @@ run_helper() {   # <service> <database> <dump>
 }
 
 @test "restore-module-db.sh restores when every named role exists, PUBLIC and predefined roles aside" {
-    printf 'modsuper\napp\nreport-ro\n' >"${GREMION_ROOT}/runtime/roles"
+    printf 'modsuper\napp\nreport-ro\npg_read_all_data\n' >"${GREMION_ROOT}/runtime/roles"
     make_dump "$DUMP" 'GRANT SELECT ON TABLE public.entries TO "report-ro";
 GRANT SELECT ON TABLE public.entries TO PUBLIC;
 GRANT USAGE ON SCHEMA public TO pg_read_all_data;'
