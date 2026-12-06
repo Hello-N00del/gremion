@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -9,7 +10,7 @@
   const ev = $derived(data.event)
 
   function fmt(d: Date | string): string {
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       dateStyle: 'full',
       timeStyle: 'short',
       timeZone: 'Europe/Berlin'

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   // FLOW-MSG-001 (TASK-009 lane B, rows-plan.md row 14 / S2.6): the
   // "Verwaltung -> Räume" overview. One row per org unit; the room actions
@@ -71,7 +72,7 @@
     if (!iso) return ''
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    return date.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })
   }
 
   async function createRoom(unitId: string) {

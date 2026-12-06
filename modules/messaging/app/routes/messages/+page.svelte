@@ -124,8 +124,8 @@
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate()
     return sameDay
-      ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-      : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+      ? d.toLocaleTimeString(currentIntlTag(), { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit' })
   }
 
   async function loadRooms() {

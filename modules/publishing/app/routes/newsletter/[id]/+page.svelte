@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { invalidateAll } from '$app/navigation'
@@ -94,7 +95,7 @@
         </div>
       </div>
     {:else if data.newsletter.status === 'sent'}
-      <p class="text-sm text-ink-muted">{$t('content.sent2', { v: new Date(data.newsletter.sent_at!).toLocaleString('de-DE') })}</p>
+      <p class="text-sm text-ink-muted">{$t('content.sent2', { v: new Date(data.newsletter.sent_at!).toLocaleString(currentIntlTag()) })}</p>
     {/if}
   </div>
 </div>

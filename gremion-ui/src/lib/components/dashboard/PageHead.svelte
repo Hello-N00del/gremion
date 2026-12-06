@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte'
   import { lang, t } from '$lib/i18n'
-  import { fmtMeetingPill, greeting, isMeetingToday } from './format'
+  import { fmtMeetingPill, greeting } from './format'
   import type { Upcoming } from './types'
 
   // Page head: title block (left) + actions (right).
@@ -32,7 +32,7 @@
 <div class="page-head">
   <div>
     {#if nextMeeting}
-      <span class="pill pill-accent pill-live">{nextMeeting.title} · <span lang={isMeetingToday(nextMeeting.startIso) ? $lang : 'de'}>{fmtMeetingPill(nextMeeting.startIso, $t)}</span></span>
+      <span class="pill pill-accent pill-live">{nextMeeting.title} · <span lang={$lang}>{fmtMeetingPill(nextMeeting.startIso, $t)}</span></span>
     {/if}
     <h1 class="page-title" style="margin-top: 10px;" lang={$lang}>{greeting($t)}, {firstName}.</h1>
     <div class="page-sub">

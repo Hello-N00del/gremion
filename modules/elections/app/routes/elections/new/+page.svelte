@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -472,8 +473,8 @@
           <div class="wiz-sum-row">
             <dt>{$t('elections.period')}</dt>
             <dd>
-              {votingStartsAt ? new Date(votingStartsAt).toLocaleString('de-DE') : '—'}
-              – {votingEndsAt ? new Date(votingEndsAt).toLocaleString('de-DE') : '—'}
+              {votingStartsAt ? new Date(votingStartsAt).toLocaleString(currentIntlTag()) : '—'}
+              – {votingEndsAt ? new Date(votingEndsAt).toLocaleString(currentIntlTag()) : '—'}
             </dd>
           </div>
           <div class="wiz-sum-row"><dt>{$t('elections.calendarEntry')}</dt><dd>{createCalendarEvents ? $t('common.yes') : $t('common.no')}</dd></div>

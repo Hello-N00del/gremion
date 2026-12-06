@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -16,7 +17,7 @@
 
   function formatDateTime(iso: string | null): string {
     if (!iso) return '–'
-    return new Date(iso).toLocaleString('de-DE', {
+    return new Date(iso).toLocaleString(currentIntlTag(), {
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     })

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -243,7 +244,7 @@
   // Two-person publish: the record of who submitted and who approved, shown from submission on.
   const approval = $derived(data.approval)
   const stamp = (at: string | null | undefined) =>
-    at ? new Date(at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+    at ? new Date(at).toLocaleString(currentIntlTag(), { dateStyle: 'medium', timeStyle: 'short' }) : ''
   const waitingForSecondPerson = $derived(data.protocol.status === 'submitted' && !approval.canApprove)
 
 
@@ -402,7 +403,7 @@
     <div>
       <div class="font-semibold">{data.protocol.title}</div>
       <div class="text-sm text-ink-muted">
-        {new Date(data.protocol.meeting_date).toLocaleDateString('de-DE')}
+        {new Date(data.protocol.meeting_date).toLocaleDateString(currentIntlTag())}
         {#if data.protocol.location} · {data.protocol.location}{/if}
       </div>
     </div>

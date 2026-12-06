@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import Pill from '$lib/components/pills/Pill.svelte'
@@ -29,7 +30,7 @@
     <Pill tone="warn">{$t('protocols.submitted')}</Pill>
   </div>
   <p class="text-sm text-ink-muted">
-    {$t('protocols.meeting', { v: new Date(protocol.meeting_date).toLocaleDateString('de-DE') })}
+    {$t('protocols.meeting', { v: new Date(protocol.meeting_date).toLocaleDateString(currentIntlTag()) })}
   </p>
   <div class="flex gap-2">
     <Button variant="outline" size="sm" href="/members/committees/{protocol.committee_id}/protokolle/{protocol.id}">

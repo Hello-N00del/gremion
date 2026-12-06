@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
 
@@ -93,7 +94,7 @@
             <div class="pr-main">
               <div class="pr-title">{item.text}</div>
               <div class="pr-sub">
-                {new Date(item.meeting_date).toLocaleDateString('de-DE')}{#if item.assignee_name} · {item.assignee_name}{/if}
+                {new Date(item.meeting_date).toLocaleDateString(currentIntlTag())}{#if item.assignee_name} · {item.assignee_name}{/if}
               </div>
             </div>
             <button class="btn btn-sm" disabled={busyId === item.id} onclick={() => promote(item.id)}>

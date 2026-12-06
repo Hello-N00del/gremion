@@ -1,6 +1,6 @@
 <script lang="ts">
   import { lang, t } from '$lib/i18n'
-  import { fmtCountdown, fmtMeetingPill, isMeetingToday } from './format'
+  import { fmtCountdown, fmtMeetingPill } from './format'
   import type { Upcoming } from './types'
 
   // Featured: next meeting (real calendar event, or empty state).
@@ -13,7 +13,7 @@
       <div class="eyebrow">{$t('dashboard.nextMeeting')}</div>
       <h2 class="display feat-title">{nextMeeting.title}</h2>
       <div class="feat-detail">
-        <span lang={isMeetingToday(nextMeeting.startIso) ? $lang : 'de'}>{fmtMeetingPill(nextMeeting.startIso, $t)}</span>{nextMeeting.where ? ` · ${nextMeeting.where}` : ''}
+        <span lang={$lang}>{fmtMeetingPill(nextMeeting.startIso, $t)}</span>{nextMeeting.where ? ` · ${nextMeeting.where}` : ''}
       </div>
     </div>
     <div class="feat-count">

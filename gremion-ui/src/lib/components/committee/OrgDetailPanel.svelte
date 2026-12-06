@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import type { TreeNodeDTO } from '../../../routes/committees/+page.server'
   import { termFor } from '$lib/terms'
@@ -7,7 +8,7 @@
     isAdmin?: boolean
     terms?: Record<string, string> | null
   } = $props()
-  const eur0 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+  const eur0 = new Intl.NumberFormat(currentIntlTag(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
   // #289: full beratend/beschließend label for the authority badge.
   const authorityLabel = (a: TreeNodeDTO['authority']) => (a === 'deciding' ? $t('committee.decisionMaking') : $t('committee.advisory'))
   // D6 (design v11): the caucus panel is GATED on the tenant term-map —

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import { Input } from '$lib/components/ui/input'
   import { Button } from '$lib/components/ui/button'
@@ -41,7 +42,7 @@
 
   const dateOnly = (v: string | null | undefined) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '')
   const showDate = (v: string) =>
-    new Date(`${v}T00:00:00Z`).toLocaleDateString('de-DE', { timeZone: 'UTC' })
+    new Date(`${v}T00:00:00Z`).toLocaleDateString(currentIntlTag(), { timeZone: 'UTC' })
 
   // svelte-ignore state_referenced_locally
   let editing = $state(startEditing)

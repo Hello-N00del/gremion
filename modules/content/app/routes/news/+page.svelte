@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -15,7 +16,7 @@
   const drafts = $derived(data.posts.length - published)
 
   function fmtDate(d: Date | string | null): string {
-    return d ? new Date(d).toLocaleDateString('de-DE') : '—'
+    return d ? new Date(d).toLocaleDateString(currentIntlTag()) : '—'
   }
 
   function openCreate() {

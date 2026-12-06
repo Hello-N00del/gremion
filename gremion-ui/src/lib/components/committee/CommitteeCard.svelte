@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { lang, t } from '$lib/i18n'
 
@@ -34,7 +35,7 @@
         : $t('committee.kind.generic')
   )
 
-  const eur0 = new Intl.NumberFormat('de-DE', {
+  const eur0 = new Intl.NumberFormat(currentIntlTag(), {
     style: 'currency',
     currency: 'EUR',
     maximumFractionDigits: 0,

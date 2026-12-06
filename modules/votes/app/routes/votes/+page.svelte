@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { env } from '$env/dynamic/public'
@@ -152,7 +153,7 @@
 
   function fmt(d: string) {
     if (!d) return '—'
-    return new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
+    return new Date(d).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: '2-digit' })
   }
 
   function lifecycleLabel(lc: VoteItem['lifecycle']) {

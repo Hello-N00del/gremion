@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -34,7 +35,7 @@
           <div>
             <div class="font-medium">{protocol.title}</div>
             <div class="text-ink-muted text-sm">
-              {new Date(protocol.meeting_date).toLocaleDateString('de-DE')}
+              {new Date(protocol.meeting_date).toLocaleDateString(currentIntlTag())}
               {#if protocol.location} · {protocol.location}{/if}
             </div>
           </div>

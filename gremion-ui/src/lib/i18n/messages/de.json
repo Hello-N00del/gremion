@@ -2115,5 +2115,6 @@
   "smtpTest.storedPasswordUnreadable": "Das hinterlegte Passwort für den Mailserver konnte nicht gelesen werden. Bitte die Hinterlegung prüfen.",
   "smtpTest.mailSubject": "Gremion SMTP-Test",
   "smtpTest.mailBody": "Diese E-Mail bestätigt, dass die SMTP-Konfiguration erfolgreich ist.",
-  "module.switchOffGuardFailed": "Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen."
+  "module.switchOffGuardFailed": "Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen.",
+  "settings.hostEmergencyAccess": "Server-Notzugang"
 }

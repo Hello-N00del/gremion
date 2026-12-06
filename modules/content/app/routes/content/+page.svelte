@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   // Content Engine authoring list. PLAIN, functional placeholder — the designer
   // polishes the visual layer later (this ships against the contract, not the
@@ -9,7 +10,7 @@
   let { data }: { data: PageData } = $props()
 
   function fmtDate(d: string | null): string {
-    return d ? new Date(d).toLocaleDateString('de-DE') : '—'
+    return d ? new Date(d).toLocaleDateString(currentIntlTag()) : '—'
   }
 
   const CHANNEL_LABELS: Record<string, string> = {

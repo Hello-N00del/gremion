@@ -215,6 +215,19 @@ describe('the proof itself', () => {
   })
 })
 
+// A date, time or amount formatted with a literal 'de-DE' prints German weekday and month names (and a German
+// decimal comma) to an English person: the Intl tag is the person's (currentIntlTag() in $lib/i18n/format).
+describe('no product source formats with a literal German Intl tag', () => {
+  /** Documents and mail written in German on purpose. */
+  const GERMAN_ON_PURPOSE = new Set(['gremion-ui/src/lib/server/module-karenz/mail.ts'])
+  it('every use of the German tag is on the list of German documents', () => {
+    const offenders = sources()
+      .filter(({ key, path }) => !GERMAN_ON_PURPOSE.has(key) && /['"]de-DE['"]/.test(readFileSync(path, 'utf8')))
+      .map(({ key }) => key)
+    expect(offenders).toEqual([])
+  })
+})
+
 describe('hard-coded German in code only shrinks (ratchet)', () => {
   const found = scan()
   const base = baseline as Record<string, number>

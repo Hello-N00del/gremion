@@ -1,12 +1,13 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
 
-  const fmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Europe/Berlin' })
-  const ORIGIN: Record<string, string> = { panel: $t('settings.operatorInterface'), host: 'Server-Notzugang' }
+  const fmt = new Intl.DateTimeFormat(currentIntlTag(), { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Europe/Berlin' })
+  const ORIGIN: Record<string, string> = { panel: $t('settings.operatorInterface'), host: $t('settings.hostEmergencyAccess') }
 </script>
 
 <PageTitle title={$t('settings.operatorAccessLog')} />

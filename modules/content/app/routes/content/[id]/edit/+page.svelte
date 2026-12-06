@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   // Content Engine editor — PLAIN, functional placeholder (the designer polishes
   // later). Title + RichTextComposer (debounced autosave via the PATCH route),
@@ -461,7 +462,7 @@
       </div>
     </div>
     {#if channelState[ch].status === 'scheduled' && channelState[ch].scheduled_at}
-      <p class="muted">{$t('content.scheduled', { v: new Date(channelState[ch].scheduled_at!).toLocaleString('de-DE') })}</p>
+      <p class="muted">{$t('content.scheduled', { v: new Date(channelState[ch].scheduled_at!).toLocaleString(currentIntlTag()) })}</p>
     {/if}
     {#if publishError[ch]}
       <p class="warn err-warn">{publishError[ch]}</p>

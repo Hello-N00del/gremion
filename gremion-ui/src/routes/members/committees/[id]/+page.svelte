@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { invalidateAll, goto } from '$app/navigation'
@@ -528,7 +529,7 @@
             <!-- Until -->
             <td class="px-4 py-3 text-ink-muted hidden sm:table-cell">
               {#if row.endDate}
-                {new Date(row.endDate).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                {new Date(row.endDate).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })}
               {:else}
                 <span class="text-ink-muted/50">—</span>
               {/if}
@@ -605,7 +606,7 @@
       {#each data.history as entry (entry.id)}
         <div class="p-3 border border-border rounded-md text-xs flex gap-4">
           <span class="text-ink-muted shrink-0">
-            {new Date(entry.created_at).toLocaleDateString('de-DE')}
+            {new Date(entry.created_at).toLocaleDateString(currentIntlTag())}
           </span>
           <span>{entry.user_keycloak_id}</span>
           {#if entry.ended_reason}

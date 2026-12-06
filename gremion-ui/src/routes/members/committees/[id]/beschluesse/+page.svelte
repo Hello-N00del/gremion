@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
@@ -49,7 +50,7 @@
               </td>
               <td class="px-3 py-2 max-w-sm truncate">{entry.text}</td>
               <td class="px-3 py-2 whitespace-nowrap">
-                {entry.meeting_date ? new Date(entry.meeting_date).toLocaleDateString('de-DE') : '—'}
+                {entry.meeting_date ? new Date(entry.meeting_date).toLocaleDateString(currentIntlTag()) : '—'}
               </td>
               <td class="px-3 py-2">
                 {#if entry.untallied}

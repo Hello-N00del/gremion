@@ -2115,5 +2115,6 @@
   "smtpTest.storedPasswordUnreadable": "The stored password for the mail server could not be read. Please check the stored login.",
   "smtpTest.mailSubject": "Gremion SMTP test",
   "smtpTest.mailBody": "This e-mail confirms that the SMTP configuration works.",
-  "module.switchOffGuardFailed": "The check before switching off could not be run. The module was not switched off; please try again later."
+  "module.switchOffGuardFailed": "The check before switching off could not be run. The module was not switched off; please try again later.",
+  "settings.hostEmergencyAccess": "Server emergency access"
 }

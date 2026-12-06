@@ -5,18 +5,19 @@
 // resolved translate function as a parameter instead — callers pass `$t`
 // from their own component. No formatting logic changed.
 import type { MyApproval } from './types'
+import { currentIntlTag } from '$lib/i18n/format'
 
-export const eur0 = new Intl.NumberFormat('de-DE', {
-  style: 'currency',
-  currency: 'EUR',
-  maximumFractionDigits: 0,
-})
+// A function of the language of the request, not a constant built when the module loads.
+export const eur0 = {
+  format: (value: number): string =>
+    new Intl.NumberFormat(currentIntlTag(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value),
+}
 
 // Compact "Wo Tag.Monat" agenda date for an event start (e.g. "Mo 06.05").
 export function fmtEventWhen(iso: string): string {
   const d = new Date(iso)
-  const wd = d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')
-  const dm = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+  const wd = d.toLocaleDateString(currentIntlTag(), { weekday: 'short' }).replace('.', '')
+  const dm = d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit' })
   return `${wd} ${dm}`
 }
 
@@ -31,12 +32,11 @@ export function isMeetingToday(iso: string): boolean {
   )
 }
 
-// Only "Heute" comes from the catalogue; the weekday and date of any other day are German
-// literals, so a caller marks the pill with the person's language only when this is true.
+// "Heute" comes from the catalogue; the weekday, date and time are written in the language of the request.
 export function fmtMeetingPill(iso: string, translate: (key: string) => string): string {
   const d = new Date(iso)
   const sameDay = isMeetingToday(iso)
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(currentIntlTag(), { hour: '2-digit', minute: '2-digit' })
   return sameDay ? `${translate('dashboard.countdown.today')} ${time}` : `${fmtEventWhen(iso)} · ${time}`
 }
 
