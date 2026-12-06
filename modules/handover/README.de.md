@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=db9c335683ec728f2a823f511b6c3e7209681110064ccd61cbf9029637f2a99d -->
+<!-- i18n-sync: source=README.md sha256=721d46f2faab292184f8bb4578b0ab3b229a62f73be1d8bcacee1f84ef3a3222 -->
 [English](./README.md) | **Deutsch**
 
 # handover
@@ -39,25 +39,28 @@ als App-Rolle `m_handover_app` des Moduls.
 
 ## Datenbank
 
-`001_init.sql` legt 13 Tabellen an: `handover_track`, `handover_track_binding`,
+`001_init.sql` legt die zehn operativen Tabellen an: `handover_track`, `handover_track_binding`,
 `handover_track_module`, `handover_section`, `handover_event`, `handover_event_signatory`,
-`handover_event_gap`, `handover_event_step`, `handover_event_question`,
-`handover_event_contribution`, `handover_snapshot`, `handover_snapshot_value` und
-`handover_snapshot_redaction`. Kennungen aus dem Kernel (Nutzer, Rollen, Organisationseinheiten)
+`handover_event_gap`, `handover_event_step`, `handover_event_question` und
+`handover_event_contribution`. Kennungen aus dem Kernel (Nutzer, Rollen, Organisationseinheiten)
 stehen als einfaches `uuid` oder `text` ohne Fremdschlüssel, weil diese Datenbankgrenzen
 überschreiten würden. Eine Person hat je Strang höchstens ein offenes Ereignis (partieller
 Unique-Index).
 
-`002_snapshot_immutability.sql` versiegelt die drei Schnappschuss-Tabellen. Ein Trigger verweigert
-jedes UPDATE und DELETE, sofern die verbundene Rolle nicht Eigentümerin der Tabelle ist (die Rolle,
-die die Migrationen ausgeführt hat), und verweigert ein DELETE auf `handover_snapshot` für alle. Drei
+`002_snapshot_immutability.sql` legt die drei Schnappschuss-Tabellen `handover_snapshot`,
+`handover_snapshot_value` und `handover_snapshot_redaction` an und versiegelt sie in derselben Datei,
+sodass keine von ihnen je unversiegelt existiert. Ein Trigger verweigert jedes UPDATE und DELETE,
+sofern die verbundene Rolle nicht Eigentümerin der Tabelle ist (die Rolle, die die Migrationen
+ausgeführt hat), und verweigert ein DELETE auf `handover_snapshot` für alle. Drei
 `SECURITY DEFINER`-Funktionen sind der einzige Weg, eine versiegelte Zeile zu ändern, jede tut genau
 eine Sache: `handover_finalize_snapshot` setzt den Audit-Anker einmalig, `handover_redact_value`
 entfernt Wert und Salt eines Feldes und protokolliert die Schwärzung,
 `handover_pseudonymise_redaction_actor` ersetzt eine Nutzerkennung im Schwärzungsprotokoll. Keine
 Sitzungsvariable und keine Einstellung schaltet den Schutz ab. Der Schutz ist der Trigger und nicht
 die Rechte, weil der Lebenszyklus der App-Rolle nach jedem Migrationslauf UPDATE und DELETE auf allen
-Tabellen wieder gewährt.
+Tabellen wieder gewährt. Die Datei gewährt die drei Funktionen an `m_handover_app`; diese Rolle muss
+also existieren, wenn sie läuft: Der Lebenszyklus legt sie zuvor an, und eine auf anderem Weg
+migrierte Datenbank muss sie vorher anlegen (sonst schlägt die Migration laut fehl).
 
 Ein Schema-Gate prüft die angewendeten Dateien gegen `migrations/manifest.json`, bevor die Datenbank
 eines Kunden benutzt wird; der Leaf antwortet mit `404 tenant_not_provisioned` für einen Kunden ohne

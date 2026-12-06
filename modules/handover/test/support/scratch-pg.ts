@@ -16,7 +16,7 @@
 // in exactly that state.
 import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
-import { runMigrations } from '@gremion/tenant-store'
+import { runMigrations, tenantModuleDbName } from '@gremion/tenant-store'
 import { ensureModuleRoles } from '@gremion/tenant-store/lifecycle'
 import { assertScratchTenantDb, assertSafeTestEnv, requireEphemeralTestPgUrl, TEST_DB_PREFIX } from './pg-test-guard.ts'
 
@@ -37,7 +37,14 @@ export function scratchServerUrl(): string {
   return url
 }
 
+/**
+ * The platform database the lifecycle insists on (migratePlatform refuses any other name). It only ever exists on the
+ * throwaway scratch server this guard admits, and only the lifecycle suite creates it.
+ */
+export const PLATFORM_DB = 'gremion_platform'
+
 function assertScratchName(db: string): void {
+  if (db === PLATFORM_DB) return
   if (db.startsWith(TEST_DB_PREFIX) && /^[a-z0-9_]{1,63}$/.test(db)) return
   assertScratchTenantDb(db)
 }
@@ -53,6 +60,22 @@ export function scratchDbUrl(db: string, user?: string): string {
     u.password = ''
   }
   return u.toString()
+}
+
+/** The scratch server's url (maintenance database) as a LOGIN role, e.g. the module's app role. */
+export function scratchServerUrlAs(user: string, password: string): string {
+  if (!/^[a-z][a-z0-9_]{0,62}$/.test(user)) throw new Error(`[scratch-pg] refusing user ${JSON.stringify(user)}`)
+  const u = new URL(scratchServerUrl())
+  u.username = user
+  u.password = encodeURIComponent(password)
+  return u.toString()
+}
+
+/** t_<hex32>__handover of a fixture tenant (refuses any other tenant). */
+export function tenantHandoverDb(tenantId: string): string {
+  const name = tenantModuleDbName(tenantId, 'handover')
+  assertScratchTenantDb(name)
+  return name
 }
 
 /** The server superuser on the maintenance database. */

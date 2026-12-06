@@ -36,21 +36,25 @@ creates or migrates, and connects as the module's app role `m_handover_app`.
 
 ## Database
 
-`001_init.sql` creates 13 tables: `handover_track`, `handover_track_binding`, `handover_track_module`,
-`handover_section`, `handover_event`, `handover_event_signatory`, `handover_event_gap`,
-`handover_event_step`, `handover_event_question`, `handover_event_contribution`, `handover_snapshot`,
-`handover_snapshot_value` and `handover_snapshot_redaction`. Identifiers that come from the kernel
-(users, roles, organisational units) are stored as plain `uuid` or `text`, without foreign keys, because
-they would cross databases. A person has at most one open event per track (a partial unique index).
+`001_init.sql` creates the ten operational tables: `handover_track`, `handover_track_binding`,
+`handover_track_module`, `handover_section`, `handover_event`, `handover_event_signatory`,
+`handover_event_gap`, `handover_event_step`, `handover_event_question` and
+`handover_event_contribution`. Identifiers that come from the kernel (users, roles, organisational
+units) are stored as plain `uuid` or `text`, without foreign keys, because they would cross databases.
+A person has at most one open event per track (a partial unique index).
 
-`002_snapshot_immutability.sql` seals the three snapshot tables. A trigger refuses every UPDATE and
-DELETE unless the connected role owns the table (the role that ran the migrations), and refuses a
-DELETE on `handover_snapshot` for everyone. Three `SECURITY DEFINER` functions are the only way to
-change a sealed row, each doing one thing: `handover_finalize_snapshot` sets the audit anchor once,
-`handover_redact_value` removes one field's value and salt and records the redaction, and
-`handover_pseudonymise_redaction_actor` replaces a user id in the redaction log. No session variable
-or setting turns the guard off. The guard is the trigger and not the privileges, because the
-lifecycle grants the app role UPDATE and DELETE on all tables again after every migration run.
+`002_snapshot_immutability.sql` creates the three snapshot tables, `handover_snapshot`,
+`handover_snapshot_value` and `handover_snapshot_redaction`, and seals them in the same file, so none
+of them ever exists unsealed. A trigger refuses every UPDATE and DELETE unless the connected role owns
+the table (the role that ran the migrations), and refuses a DELETE on `handover_snapshot` for everyone.
+Three `SECURITY DEFINER` functions are the only way to change a sealed row, each doing one thing:
+`handover_finalize_snapshot` sets the audit anchor once, `handover_redact_value` removes one field's
+value and salt and records the redaction, and `handover_pseudonymise_redaction_actor` replaces a user
+id in the redaction log. No session variable or setting turns the guard off. The guard is the trigger
+and not the privileges, because the lifecycle grants the app role UPDATE and DELETE on all tables again
+after every migration run. The file grants the three functions to `m_handover_app`, so that role has to
+exist when it runs: the lifecycle creates it first, and a database migrated by other means must create
+it before (the migration fails loudly otherwise).
 
 A schema gate checks the applied files against `migrations/manifest.json` before a customer's database
 is used; the leaf answers `404 tenant_not_provisioned` for a customer that has no such database and
