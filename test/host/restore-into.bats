@@ -104,6 +104,9 @@ mkdir -p "$s/volumes" "$target/opt/gremion/etc/env"
 for n in '"$names"'; do
   case "$n" in
     *:tables) printf "CREATE TABLE public.t (a integer);\n" | gzip >"$s/${n%:tables}.sql.gz" ;;
+    *:empty) : >"$s/${n%:empty}.sql.gz" ;;
+    *__postgres) : >"$s/$n.sql.gz" ;;
+    *__*) printf "CREATE TABLE public.t (a integer);\n" | gzip >"$s/$n.sql.gz" ;;
     *) : >"$s/$n.sql.gz" ;;
   esac
 done
@@ -604,6 +607,20 @@ esac'
     [[ "$output" == *"BLOCKED:"* ]]
     [[ "$output" == *"maintenance database"* ]]
     [[ "$output" == *"analytics__postgres.sql.gz"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# A module database dump that holds no table could only fail the helper's own
+# post-condition, AFTER earlier databases were replaced. It is refused up front.
+@test "gremion-restore-into exits 3 for a module dump that holds no table and restores nothing" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__metrics:empty
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: dump analytics__metrics.sql.gz holds no CREATE TABLE"* ]]
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
     [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
 }
