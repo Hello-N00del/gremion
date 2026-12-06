@@ -11,6 +11,7 @@ import { STREAMS } from '@gremion/ports/broker'
 
 const h = vi.hoisted(() => ({
   hooks: [] as Array<() => unknown>,
+  providers: new Map<string, unknown>(),
   natsUrl: undefined as string | undefined,
   superviseWorker: vi.fn(),
   markWorkerOff: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('$lib/server/modules/runtime-registry', () => ({
   registerServerInitHook: vi.fn((fn: () => unknown) => {
     h.hooks.push(fn)
   }),
+  registerDataProvider: (key: string, provider: unknown) => h.providers.set(key, provider),
 }))
 vi.mock('$lib/server/env/platform-env', () => ({ platformEnv: vi.fn(() => h.natsUrl) }))
 vi.mock('$lib/server/events/consumer-state', () => ({
@@ -59,6 +61,14 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+describe('handover section provider', () => {
+  it('registers the minutes contribution to a handover under its key, and no other data provider', async () => {
+    const { minutesHandoverSection } = await import('./handover-section')
+    expect([...h.providers.keys()]).toEqual(['minutes:handover-section'])
+    expect(h.providers.get('minutes:handover-section')).toBe(minutesHandoverSection)
+  })
 })
 
 describe('org-unit relay boot hook', () => {

@@ -10,7 +10,8 @@
 // Env-gated on NATS_URL (a deployment-global, read through platformEnv): absent ->
 // relay stays OFF (the choke-point enqueue is likewise a no-op, so the outbox never
 // fills). Non-fatal: a relay that won't start must not block the whole app.
-import { registerServerInitHook } from '$lib/server/modules/runtime-registry'
+import { registerServerInitHook, registerDataProvider } from '$lib/server/modules/runtime-registry'
+import { minutesHandoverSection } from './handover-section'
 import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
 import { platformEnv } from '$lib/server/env/platform-env'
 import { STREAMS } from '@gremion/ports/broker'
@@ -21,6 +22,10 @@ import { ORG_UNIT_RELAY_INTERVAL_MS } from './org-unit-event-outbox'
 import { superviseWorker, markWorkerOff } from '$lib/server/events/consumer-state'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { drainRoleBackfill, ROLE_BACKFILL_INTERVAL_MS } from './vorstand-backfill'
+
+// The handover's minutes sections (open action items, resolutions of the term). The minutes are kernel code,
+// so unlike a module's provider this one is always present; it answers only with what the actor may read there.
+registerDataProvider('minutes:handover-section', minutesHandoverSection)
 
 /** The id the relay reports under in worker states. */
 export const ORG_UNIT_RELAY_WORKER = 'org-unit-relay'
