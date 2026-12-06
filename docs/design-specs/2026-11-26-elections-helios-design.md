@@ -40,8 +40,7 @@ Anti-goals
 
 ## 3. Constraints and facts (read 2026-11-26)
 
-- Full history: `.claude/pilot-2026-11-14/HELIOS-history-2026-11-26.md` (operator workspace;
-  summarised here). Failure classes, most frequent first: image/build/deploy drift; sign-in handoff
+- Full history: kept in the operator's private notes, summarised here. Failure classes, most frequent first: image/build/deploy drift; sign-in handoff
   (realm, paths, return URL, cookies, issuer); the app's Helios client contract (HTML forms, not an
   API); service-account provisioning after a reseed; backup/restore/erasure; async work and e-mail;
   embedding headers; deselection and multi-customer config; ballot/tally/trustee (least exercised).

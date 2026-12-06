@@ -6,6 +6,7 @@
 **Amended:** 2026-12-03 (second pass): operator decisions recorded (section 7); after reading
 BSI TR-02102-1 2026-01 itself, the classical half is brainpoolP256r1 and the combiner is CatKDF
 (BSI Table 2.1), replacing X25519 / X-Wing
+**Confirmed:** 2026-12-06: the operator confirmed brainpoolP256r1 after a second, independent reading of the TR
 **Scope:** modules/vault (rewrite of the data and key model), gremion-ui pages, the host
 
 ## 1. Intent and why
