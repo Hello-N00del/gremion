@@ -195,6 +195,46 @@ export interface DashBudgetSummary {
   spentCents: number
 }
 
+/** The most items one handover section answer carries; the rest is counted in `totalCount`. */
+export const HANDOVER_SECTION_ITEM_CAP = 200
+
+/** The question a handover asks a contributing module: what is open for these org units. */
+export interface HandoverSectionRequest {
+  /** The org units the handover track is bound to. The provider answers for these and no others. */
+  orgUnitIds: string[]
+  /** The point in time the answer is for, an ISO date or date-time. */
+  at: string
+  /** The user the answer is fetched for; a provider that holds content with its own visibility decides with it. */
+  actorUserId: string
+  /** The actor's realm roles, when the caller knows them. Absent = none (a provider then never widens access). */
+  actorRoles?: readonly string[]
+  /** First day (YYYY-MM-DD) of the term the handover closes. Absent = twelve months before `at`. */
+  termFrom?: string
+}
+
+/** One line of a handover section. */
+export interface HandoverSectionItem {
+  id: string
+  title: string
+  detail: string | null
+  /** YYYY-MM-DD or null. */
+  dueDate: string | null
+  /** A user id, never a display name. */
+  assignee: string | null
+}
+
+/** One section a module contributes to a handover. */
+export interface HandoverSectionResult {
+  moduleId: 'board' | 'minutes' | 'calendar' | 'files'
+  sectionType: string
+  /** At most HANDOVER_SECTION_ITEM_CAP items, first by due date (none last), then by title. */
+  items: HandoverSectionItem[]
+  /** How many items there really are. */
+  totalCount: number
+  truncated: boolean
+  link: string | null
+}
+
 /** What the board module's org-unit cleanup did (see 'board:delete-org-unit-boards'). */
 export type BoardOrgUnitCleanup =
   | { readonly status: 'not-due' }
@@ -265,6 +305,15 @@ export interface DataProviderContract {
    *  shell never waits on it; any failure is a rejection or a stale number, never an exception the shell sees.
    *  Absent provider (votes module off) = 0. */
   'votes:running-polls-count': () => Promise<number>
+  /** Handover: what the module contributes to a handover for some org units. Every handover provider answers
+   *  with an ARRAY of sections (one element for board, calendar and files, two for minutes, which has two section
+   *  types), always one element per section type the module declares, with no items when nothing is open. A
+   *  rejection means the module could not answer; the caller records the section as unavailable. Absent provider
+   *  (module off) = the module contributes nothing. */
+  'board:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
+  'calendar:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
+  'files:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
+  'minutes:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
   /** Messages: Matrix unread total for the shell bell/sidebar badge (layout loadUnread). */
   'messages:unread-count': (accessToken: string | null) => Promise<number>
   /** Messages: rooms with unread>0 (name + count + last activity) for the D11
