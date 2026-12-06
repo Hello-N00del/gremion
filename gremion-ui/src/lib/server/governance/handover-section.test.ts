@@ -1,8 +1,9 @@
 // @vitest-environment node
 // 'minutes:handover-section': the open action items of the units' protocols and the resolutions passed in the
-// term. The SQL answers per unit with the unit's visibility and the protocol's status; WHO MAY SEE a row is decided
-// in code with the one rule of governance/visibility.ts, so a non-public protocol never reaches someone who could
-// not open it in the minutes. The unit filter itself is proven on a real database in handover-section.integration.test.ts.
+// term. WHO MAY READ a unit is decided in code with the one rule of governance/visibility.ts, per requested unit:
+// an actor who may not see a requested unit in full gets a rejection, never an empty or a thinned answer, so a
+// non-public protocol never reaches someone who could not open it in the minutes and a denial is never read as
+// "nothing open". The unit filter itself is proven on a real database in handover-section.integration.test.ts.
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -10,6 +11,8 @@ const h = vi.hoisted(() => ({
   resolutionRows: [] as unknown[],
   calls: [] as { text: string; values: unknown[] }[],
   dbError: null as Error | null,
+  /** The visibility of the units the stand-in database knows; a unit that is not listed does not exist. */
+  units: {} as Record<string, 'all_members' | 'committee_only'>,
   getOrgUnitIdsForUser: vi.fn(),
   isMemberOf: vi.fn(),
 }))
@@ -18,6 +21,10 @@ vi.mock('../db', () => ({
     const text = strings.join('?')
     h.calls.push({ text, values })
     if (h.dbError) throw h.dbError
+    if (text.includes('FROM org_units')) {
+      const asked = values[0] as string[]
+      return Object.entries(h.units).filter(([id]) => asked.includes(id)).map(([id, visibility]) => ({ id, visibility }))
+    }
     return text.includes('protocol_action_items') ? h.actionRows : h.resolutionRows
   },
 }))
@@ -32,12 +39,11 @@ const REQ = { orgUnitIds: [UNIT_A], at: '2026-12-06', actorUserId: 'user-alice' 
 
 interface Row {
   id: string; text: string; assignee: string | null; dueDate: string | null; committeeId: string
-  status: 'draft' | 'submitted' | 'published'; visibility: 'all_members' | 'committee_only'
   protocolTitle: string; meetingDate: string
 }
 const row = (id: string, over: Partial<Row> = {}): Row => ({
-  id, text: `Text ${id}`, assignee: null, dueDate: null, committeeId: UNIT_A, status: 'published',
-  visibility: 'all_members', protocolTitle: 'Sitzung 12', meetingDate: '2026-05-12', ...over,
+  id, text: `Text ${id}`, assignee: null, dueDate: null, committeeId: UNIT_A,
+  protocolTitle: 'Sitzung 12', meetingDate: '2026-05-12', ...over,
 })
 
 const section = async (req: HandoverSectionRequest = REQ) => {
@@ -51,6 +57,7 @@ describe('minutesHandoverSection', () => {
     h.resolutionRows = []
     h.calls = []
     h.dbError = null
+    h.units = { [UNIT_A]: 'all_members', [UNIT_B]: 'all_members' }
     h.getOrgUnitIdsForUser.mockReset().mockResolvedValue([UNIT_A])
     h.isMemberOf.mockReset().mockResolvedValue(true)
   })
@@ -81,8 +88,10 @@ describe('minutesHandoverSection', () => {
   })
 
   it('asks the database for the units, for not-completed items, for passed resolutions, and for the term as a window', async () => {
+    h.getOrgUnitIdsForUser.mockResolvedValue([UNIT_A, UNIT_B])
     await section({ ...REQ, orgUnitIds: [UNIT_A, UNIT_A, 'not-a-uuid', UNIT_B] })
-    const [actions, resolutions] = h.calls
+    const actions = h.calls.find((c) => c.text.includes('protocol_action_items'))
+    const resolutions = h.calls.find((c) => c.text.includes('protocol_resolutions'))
     expect(actions!.text).toMatch(/completed\s*=\s*false/)
     expect(actions!.values).toContainEqual([UNIT_A, UNIT_B])
     expect(resolutions!.text).toMatch(/result\s*=\s*'passed'/)
@@ -97,12 +106,12 @@ describe('minutesHandoverSection', () => {
     const upper = UNIT_A.toUpperCase()
     const { open } = await section({ ...REQ, orgUnitIds: [upper] })
     expect(open.items.map((i) => i.id)).toEqual(['ai1'])
-    expect(h.calls[0]!.values).toContainEqual([UNIT_A])
+    expect(h.calls.find((c) => c.text.includes('protocol_action_items'))!.values).toContainEqual([UNIT_A])
   })
 
   it('takes the term start from the request when it has one', async () => {
     await section({ ...REQ, termFrom: '2026-03-01' })
-    expect(h.calls[1]!.values).toContain('2026-03-01')
+    expect(h.calls.find((c) => c.text.includes('protocol_resolutions'))!.values).toContain('2026-03-01')
     await expect(minutesHandoverSection({ ...REQ, termFrom: 'spring' })).rejects.toThrow(/termFrom/)
   })
 
@@ -121,60 +130,64 @@ describe('minutesHandoverSection', () => {
     expect(resolutions.truncated).toBe(true)
   })
 
-  describe('visibility: nothing leaves that the actor could not open in the minutes', () => {
-    const closedDraft = (id: string) => row(id, { visibility: 'committee_only', status: 'draft' })
+  describe('visibility: an actor who may not read a requested unit gets a rejection, not an empty answer', () => {
+    const closed = () => { h.units[UNIT_A] = 'committee_only' }
+    const denied = /may not read the minutes of unit/
 
-    it('a member of the unit sees everything of it, drafts of a committee-only unit included', async () => {
-      h.actionRows = [closedDraft('ai1')]
-      h.resolutionRows = [closedDraft('r1')]
+    it('a member of the unit sees everything of it, a committee-only unit included', async () => {
+      closed()
+      h.actionRows = [row('ai1')]
+      h.resolutionRows = [row('r1')]
       const { open, resolutions } = await section()
       expect([open.items.length, resolutions.items.length]).toEqual([1, 1])
     })
 
-    it('someone who is not a member sees nothing of a committee-only unit, published or not', async () => {
+    it('rejects for someone who is not a member of a committee-only unit that holds open items', async () => {
+      closed()
       h.getOrgUnitIdsForUser.mockResolvedValue([UNIT_B])
-      h.actionRows = [closedDraft('ai1'), row('ai2', { visibility: 'committee_only', status: 'published' })]
-      h.resolutionRows = [closedDraft('r1'), row('r2', { visibility: 'committee_only', status: 'published' })]
-      const { open, resolutions } = await section({ ...REQ, actorRoles: ['member'] })
-      expect([open.items, resolutions.items]).toEqual([[], []])
-      expect([open.totalCount, resolutions.totalCount]).toEqual([0, 0])
+      h.actionRows = [row('ai1')]
+      h.resolutionRows = [row('r1')]
+      await expect(section({ ...REQ, actorRoles: ['member'] })).rejects.toThrow(denied)
+      // the same rejection with nothing in it: the call does not say whether hidden rows exist
+      h.actionRows = []
+      h.resolutionRows = []
+      await expect(section({ ...REQ, actorRoles: ['member'] })).rejects.toThrow(denied)
     })
 
-    it('a guest who is not a member sees only the published protocols of an all-members unit', async () => {
+    it('rejects for a guest who is not a member, even of an all-members unit', async () => {
       h.getOrgUnitIdsForUser.mockResolvedValue([])
-      h.actionRows = [row('draft', { status: 'draft' }), row('submitted', { status: 'submitted' }), row('pub', { status: 'published' })]
-      h.resolutionRows = [row('rdraft', { status: 'draft' }), row('rpub', { status: 'published' })]
-      const { open, resolutions } = await section({ ...REQ, actorRoles: ['guest'] })
-      expect(open.items.map((i) => i.id)).toEqual(['pub'])
-      expect(resolutions.items.map((i) => i.id)).toEqual(['rpub'])
+      h.actionRows = [row('ai1')]
+      await expect(section({ ...REQ, actorRoles: ['guest'] })).rejects.toThrow(denied)
     })
 
     it('a member who is not in the unit sees an all-members unit in full, as the minutes show it to them', async () => {
       h.getOrgUnitIdsForUser.mockResolvedValue([])
-      h.actionRows = [row('draft', { status: 'draft' }), row('pub', { status: 'published' })]
+      h.actionRows = [row('a'), row('b')]
       const { open } = await section({ ...REQ, actorRoles: ['member'] })
-      expect(open.items.map((i) => i.id).toSorted()).toEqual(['draft', 'pub'])
+      expect(open.items.map((i) => i.id).toSorted()).toEqual(['a', 'b'])
     })
 
-    it('knowing no roles never widens access: an actor without roles is treated as a stranger', async () => {
+    it('knowing no roles never widens access: an actor without roles who is no member is refused', async () => {
       h.getOrgUnitIdsForUser.mockResolvedValue([])
-      h.actionRows = [closedDraft('ai1'), row('ai2', { status: 'draft' })]
-      const { open } = await section()
-      expect(open.items).toEqual([])
+      h.actionRows = [row('ai1')]
+      await expect(section()).rejects.toThrow(denied)
     })
 
-    it('a council admin sees everything of the units without being a member', async () => {
+    it('a council admin sees everything of the units without being a member, and no membership is read', async () => {
+      closed()
       h.getOrgUnitIdsForUser.mockResolvedValue([])
-      h.actionRows = [closedDraft('ai1')]
-      h.resolutionRows = [closedDraft('r1')]
+      h.actionRows = [row('ai1')]
+      h.resolutionRows = [row('r1')]
       const { open, resolutions } = await section({ ...REQ, actorRoles: ['council-admin'] })
       expect([open.items.length, resolutions.items.length]).toEqual([1, 1])
+      expect(h.getOrgUnitIdsForUser).not.toHaveBeenCalled()
     })
 
-    it('decides per unit: a member of A sees A, not the closed unit B', async () => {
-      h.actionRows = [closedDraft('a1'), row('b1', { committeeId: UNIT_B, visibility: 'committee_only', status: 'draft' })]
-      const { open } = await section({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })
-      expect(open.items.map((i) => i.id)).toEqual(['a1'])
+    it('decides per unit: a member of A who asks for A and the closed unit B is refused as a whole, and asks nothing', async () => {
+      h.units[UNIT_B] = 'committee_only'
+      h.actionRows = [row('a1'), row('b1', { committeeId: UNIT_B })]
+      await expect(section({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })).rejects.toThrow(UNIT_B)
+      expect(h.calls.some((c) => c.text.includes('protocol_action_items'))).toBe(false)
     })
 
     it('drops a row of a unit that was not asked for, even if the database hands one over', async () => {
@@ -186,9 +199,15 @@ describe('minutesHandoverSection', () => {
       expect(resolutions.items).toEqual([])
     })
 
+    it('a requested unit that does not exist holds nothing and is not a denial', async () => {
+      h.units = {}
+      const { open, resolutions } = await section()
+      expect([open.totalCount, resolutions.totalCount]).toEqual([0, 0])
+    })
+
     it('rejects when the membership cannot be read: never an answer built from a guess', async () => {
       h.getOrgUnitIdsForUser.mockRejectedValue(new Error('database down'))
-      h.actionRows = [closedDraft('ai1')]
+      h.actionRows = [row('ai1')]
       await expect(section()).rejects.toHaveProperty('message', 'database down')
     })
   })

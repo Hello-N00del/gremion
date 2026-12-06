@@ -4,9 +4,11 @@
 // column; which columns are finished is decided by name, exactly as the board page does it (BoardColumn.svelte,
 // tasks/+page.svelte). Archived boards are left out, as the board page leaves them out.
 //
-// The answer is for the units in the request that the actor may see, and no others: the backend is asked for
-// those units, and a board of any other unit that is handed over anyway is dropped. A failing backend rejects; the caller records the
-// section as unavailable and never reads a failure as "no open cards".
+// The answer is for the units in the request, and the actor must be allowed to see every one of them: a unit
+// outside the actor's scope rejects the whole call, because the result has no way to say "withheld" and a zero
+// count would read as "nothing is open". A board of a unit that was not asked for, handed over by the backend
+// anyway, is dropped. A failing backend rejects; the caller records the section as unavailable and never reads
+// a failure as "no open cards".
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
 import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getBoardBackend } from './backend'
@@ -20,12 +22,14 @@ export async function boardHandoverSection(req: HandoverSectionRequest): Promise
   const requested = [...new Set(req.orgUnitIds)]
   if (requested.length === 0) return [emptyHandoverSection('board', 'open_cards')]
 
-  // Only the units the actor may see on the board page: a card promoted from a non-public protocol must not
-  // reach someone who could not read it in the minutes. No roles in the request = none, which only narrows.
-  // A failing lookup rejects: an actor that could not be checked gets no answer, not an empty one.
+  // The units the actor may see on the board page: a card promoted from a non-public protocol must not reach
+  // someone who could not read it in the minutes. No roles in the request = none, which only narrows. An actor
+  // who may not see a requested unit, or could not be checked, gets no answer at all, never an empty one.
   const inScope = new Set(await resolveBoardOrgUnitScope({ userId: req.actorUserId, roles: req.actorRoles ?? [] }))
-  const unitIds = requested.filter((id) => inScope.has(id))
-  if (unitIds.length === 0) return [emptyHandoverSection('board', 'open_cards')]
+  for (const unitId of requested) {
+    if (!inScope.has(unitId)) throw new Error('board handover section: the actor may not read the boards of unit ' + unitId)
+  }
+  const unitIds = requested
 
   const backend = getBoardBackend()
   const wanted = new Set(unitIds)

@@ -4,20 +4,21 @@
 // and the resolutions passed in the term ('resolutions_in_term', listed as context: no "carried out" status
 // exists and none is introduced).
 //
-// The SQL answers per unit, with the unit's visibility and the protocol's status next to each row, and asks
-// for the requested units only. WHO MAY SEE a row is then decided in code with the one rule of
-// governance/visibility.ts (R29-F104-KTWIN, D-3), for the actor the answer is fetched for: a member of the
-// unit sees everything of it, an admin sees everything, anyone else only the published protocols of an
-// all-members unit. A draft or a committee-only protocol therefore never reaches someone who could not open
-// it in the minutes. The actor's roles are optional in the request; absent means none, which can only narrow
-// the answer, never widen it. A failure (the database, the membership lookup) rejects: the caller records the
-// section as unavailable and never reads it as "nothing open".
+// WHO MAY READ is decided per requested unit, before any item is read, with the one rule of
+// governance/visibility.ts (R29-F104-KTWIN, D-3), for the actor the answer is fetched for: a member of the unit
+// or an admin sees all of it, a member of the realm sees an all-members unit, anyone else sees nothing of it for
+// the purpose of a handover (a guest's published-only view would be a thinned answer). The result has no way to
+// say "withheld", and a zero count would read as "nothing is open": so an actor who may not see a requested
+// unit in full gets a rejection for the whole call, which the caller records as unavailable. The rejection does
+// not depend on whether the unit holds anything, so it does not reveal whether hidden items exist. The actor's
+// roles are optional in the request; absent means none, which can only narrow the answer, never widen it. A
+// failure (the database, the membership lookup) rejects the same way.
 import { Role } from '$lib/auth/types'
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
 import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getDb } from '../db'
 import { getOrgUnitIdsForUser } from './org-units-db'
-import { canSeeProtocol, seesAllGovernance, type OrgUnitVisibility, type GovernanceStatus } from './visibility'
+import { canSeeOrgUnit, seesAllGovernance, type OrgUnitVisibility } from './visibility'
 
 /** How many months before the handover's date the term starts when the request does not say. */
 const DEFAULT_TERM_MONTHS = 12
@@ -34,8 +35,6 @@ interface MinutesRow {
   assignee: string | null
   dueDate: string | null
   committeeId: string
-  status: GovernanceStatus
-  visibility: OrgUnitVisibility
   protocolTitle: string
   meetingDate: string
 }
@@ -71,6 +70,7 @@ export async function minutesHandoverSection(req: HandoverSectionRequest): Promi
   }
   const termFrom = req.termFrom ?? monthsBefore(at, DEFAULT_TERM_MONTHS).toISOString().slice(0, 10)
 
+  await assertMayReadUnits(req, unitIds)
   const sql = getDb()
   const actionRows = await sql<MinutesRow[]>`
     SELECT ai.id::text                             AS "id",
@@ -78,13 +78,10 @@ export async function minutesHandoverSection(req: HandoverSectionRequest): Promi
            ai.assignee_keycloak_id                 AS "assignee",
            to_char(ai.due_date, 'YYYY-MM-DD')      AS "dueDate",
            p.committee_id::text                    AS "committeeId",
-           p.status                                AS "status",
-           ou.visibility                           AS "visibility",
            p.title                                 AS "protocolTitle",
            to_char(p.meeting_date, 'YYYY-MM-DD')   AS "meetingDate"
     FROM protocol_action_items ai
     JOIN protocols p  ON p.id = ai.protocol_id
-    JOIN org_units ou ON ou.id = p.committee_id
     WHERE ai.completed = false
       AND p.committee_id = ANY(${unitIds}::uuid[])`
   const resolutionRows = await sql<MinutesRow[]>`
@@ -93,19 +90,16 @@ export async function minutesHandoverSection(req: HandoverSectionRequest): Promi
            NULL::text                              AS "assignee",
            NULL::text                              AS "dueDate",
            p.committee_id::text                    AS "committeeId",
-           p.status                                AS "status",
-           ou.visibility                           AS "visibility",
            p.title                                 AS "protocolTitle",
            to_char(p.meeting_date, 'YYYY-MM-DD')   AS "meetingDate"
     FROM protocol_resolutions r
     JOIN protocols p  ON p.id = r.protocol_id
-    JOIN org_units ou ON ou.id = p.committee_id
     WHERE r.result = 'passed'
       AND p.meeting_date >= ${termFrom}::date
       AND p.meeting_date <= ${atDay}::date
       AND p.committee_id = ANY(${unitIds}::uuid[])`
 
-  const visible = await visibleTo(req, [...actionRows, ...resolutionRows], new Set(unitIds))
+  const asked = new Set(unitIds)
   const toItem = (row: MinutesRow): HandoverSectionItem => ({
     id: row.id,
     title: clip(row.text),
@@ -114,8 +108,8 @@ export async function minutesHandoverSection(req: HandoverSectionRequest): Promi
     assignee: row.assignee,
   })
   return both(
-    actionRows.filter((r) => visible.has(r)).map(toItem),
-    resolutionRows.filter((r) => visible.has(r)).map(toItem),
+    actionRows.filter((r) => asked.has(r.committeeId)).map(toItem),
+    resolutionRows.filter((r) => asked.has(r.committeeId)).map(toItem),
   )
 }
 
@@ -126,14 +120,16 @@ function both(actionItems: HandoverSectionItem[], resolutionItems: HandoverSecti
   ]
 }
 
-/** The rows the actor may see: the visibility rule of the minutes, applied to the actor of the request. */
-async function visibleTo(req: HandoverSectionRequest, rows: readonly MinutesRow[], requestedUnits: ReadonlySet<string>): Promise<ReadonlySet<MinutesRow>> {
+/** Rejects unless the actor may see every requested unit in full: the visibility rule of the minutes, per unit. A unit
+ *  that does not exist holds no protocols and is not a denial. */
+async function assertMayReadUnits(req: HandoverSectionRequest, unitIds: string[]): Promise<void> {
   const viewer = {
     id: req.actorUserId,
     roles: (req.actorRoles ?? []).filter((r): r is Role => KNOWN_ROLES.has(r)),
   }
-  const inRequest = rows.filter((r) => requestedUnits.has(r.committeeId))
-  if (inRequest.length === 0) return new Set()
+  const units = await getDb()<{ id: string; visibility: OrgUnitVisibility }[]>`
+    SELECT id::text AS "id", visibility AS "visibility" FROM org_units WHERE id = ANY(${unitIds}::uuid[])`
   const memberOf: ReadonlySet<string> = seesAllGovernance(viewer) ? new Set() : new Set(await getOrgUnitIdsForUser(viewer.id))
-  return new Set(inRequest.filter((r) => canSeeProtocol(viewer, r, r.status, memberOf.has(r.committeeId))))
+  const denied = units.find((u) => !canSeeOrgUnit(viewer, u, memberOf.has(u.id)))
+  if (denied) throw new Error(`minutes handover section: the actor may not read the minutes of unit ${denied.id}`)
 }

@@ -76,21 +76,29 @@ describe('minutesHandoverSection on Postgres', () => {
     expect(narrowed!.items.map((i) => i.title)).toEqual(['am Ende'])
   })
 
-  it('shows a committee-only draft to a member of the unit and to an admin, and to nobody else', async () => {
+  it('shows a committee-only draft to a member of the unit and to an admin, and refuses everybody else', async () => {
     const closed = await unit('Geschlossen', 'committee_only')
     await actionItem(await protocol(closed, 'Entwurf', '2026-11-01', 'draft'), 'intern offen')
     await getDb()`INSERT INTO org_unit_members (org_unit_id, user_keycloak_id, membership_type) VALUES (${closed}, 'insider-0', 'elected')`
     expect((await titles([closed], 'insider-0')).open).toEqual(['intern offen'])
     expect((await titles([closed], 'admin-0', ['council-admin'])).open).toEqual(['intern offen'])
-    expect((await titles([closed], 'stranger-0')).open).toEqual([])
-    expect((await titles([closed], 'stranger-0', [])).open).toEqual([])
+    await expect(titles([closed], 'stranger-0')).rejects.toThrow(/may not read the minutes/)
+    await expect(titles([closed], 'stranger-0', [])).rejects.toThrow(/may not read the minutes/)
   })
 
-  it('hides a draft of an all-members unit from a guest and shows its published protocol', async () => {
+  it('refuses a stranger of a closed unit the same way whether or not the unit holds anything', async () => {
+    const closed = await unit('Geschlossen', 'committee_only')
+    await expect(titles([closed], 'stranger-0')).rejects.toThrow(/may not read the minutes/)
+    await actionItem(await protocol(closed, 'Entwurf', '2026-11-01', 'draft'), 'intern offen')
+    await expect(titles([closed], 'stranger-0')).rejects.toThrow(/may not read the minutes/)
+  })
+
+  it('refuses a guest, who would see only a thinned answer, and shows an all-members unit in full to a member', async () => {
     const a = await unit('Gremium A')
     await actionItem(await protocol(a, 'Entwurf', '2026-11-01', 'draft'), 'aus dem Entwurf')
     await actionItem(await protocol(a, 'Veroeffentlicht', '2026-11-02'), 'aus dem Protokoll')
-    expect((await titles([a], 'guest-0', ['guest'])).open).toEqual(['aus dem Protokoll'])
+    await expect(titles([a], 'guest-0', ['guest'])).rejects.toThrow(/may not read the minutes/)
+    expect((await titles([a])).open).toEqual(['aus dem Entwurf', 'aus dem Protokoll'])
   })
 
   it('reports the due date, assignee id and the real count', async () => {

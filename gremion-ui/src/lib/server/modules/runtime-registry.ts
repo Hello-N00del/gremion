@@ -206,7 +206,7 @@ export interface HandoverSectionRequest {
   at: string
   /** The user the answer is fetched for; a provider that holds content with its own visibility decides with it. */
   actorUserId: string
-  /** The actor's realm roles, when the caller knows them. Absent = none (a provider then never widens access). */
+  /** The actor's realm roles; the caller passes them, because an admin who is no unit member is refused without them. Absent = none (a provider then never widens access). */
   actorRoles?: readonly string[]
   /** First day (YYYY-MM-DD) of the term the handover closes. Absent = twelve months before `at`. */
   termFrom?: string
@@ -308,8 +308,9 @@ export interface DataProviderContract {
   /** Handover: what the module contributes to a handover for some org units. Every handover provider answers
    *  with an ARRAY of sections (one element for board, calendar and files, two for minutes, which has two section
    *  types), always one element per section type the module declares, with no items when nothing is open. A
-   *  rejection means the module could not answer; the caller records the section as unavailable. Absent provider
-   *  (module off) = the module contributes nothing. */
+   *  rejection means the module could not answer, which includes an actor who may not read a requested org unit (the
+   *  result has no way to say "withheld", so a denial is never an empty answer); the caller records the section as
+   *  unavailable. Absent provider (module off) = the module contributes nothing. */
   'board:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
   'calendar:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>
   'files:handover-section': (req: HandoverSectionRequest) => Promise<HandoverSectionResult[]>

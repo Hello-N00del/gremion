@@ -153,22 +153,28 @@ describe('boardHandoverSection', () => {
   })
 
   describe('visibility: the actor gets only the units the board page would show them', () => {
-    it('asks only for the units both requested and in the actor scope', async () => {
+    it('rejects when one of the requested units is outside the actor scope: a denial is never a count of zero', async () => {
       fixture()
       h.resolveScope.mockResolvedValue([UNIT_B])
-      const [section] = await boardHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })
-      expect(h.resolveScope).toHaveBeenCalledWith({ userId: 'user-alice', roles: [] })
-      expect(h.listBoardsForOrgUnits).toHaveBeenCalledWith([UNIT_B])
-      expect(section!.items.map((i) => i.id)).toEqual(['c4'])
-    })
-
-    it('answers empty without touching the backend when the actor belongs to none of the units', async () => {
-      fixture()
-      h.resolveScope.mockResolvedValue([UNIT_B])
-      const [section] = await boardHandoverSection(REQ)
-      expect(section).toMatchObject({ moduleId: 'board', sectionType: 'open_cards', items: [], totalCount: 0 })
+      await expect(boardHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })).rejects.toThrow(UNIT_A)
       expect(h.getBoardBackend).not.toHaveBeenCalled()
       expect(h.listBoardsForOrgUnits).not.toHaveBeenCalled()
+    })
+
+    it('rejects when the actor belongs to none of the units, though the units hold open cards', async () => {
+      fixture()
+      h.resolveScope.mockResolvedValue([UNIT_B])
+      await expect(boardHandoverSection(REQ)).rejects.toThrow(/may not read the boards of unit/)
+      expect(h.getBoardBackend).not.toHaveBeenCalled()
+      expect(h.listBoardsForOrgUnits).not.toHaveBeenCalled()
+    })
+
+    it('asks for all requested units when the actor may see all of them', async () => {
+      fixture()
+      const [section] = await boardHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })
+      expect(h.resolveScope).toHaveBeenCalledWith({ userId: 'user-alice', roles: [] })
+      expect(h.listBoardsForOrgUnits).toHaveBeenCalledWith([UNIT_A, UNIT_B])
+      expect(section!.items.map((i) => i.id).toSorted()).toEqual(['c1', 'c3', 'c4'])
     })
 
     it('hands the actor roles to the scope, so an it-admin sees all, and none when the request has none', async () => {
