@@ -1,4 +1,4 @@
-// How a message sender is shown. Pure and import-free: the messages page uses it in the browser,
+// How a message sender is shown. Pure (the only import is the catalogue's fallback name): the messages page uses it in the browser,
 // the sender-name resolver on the server.
 //
 // A sender is a Matrix id. Synapse takes the localpart from the Keycloak username, and the
@@ -6,7 +6,9 @@
 // id such as @max.mustermann_40example.org:matrix.example.org carries an address. The label shown
 // to other people is therefore a name, never the id and never an address.
 
-const UNKNOWN = 'Unbekannt'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+const unknownName = (): string => m['status.unknown']()
 
 /** The part of a Matrix id between the leading @ and the first colon. */
 export function localpartOf(userId: string): string {
@@ -49,7 +51,7 @@ export function fallbackSenderName(userId: string, slug?: string | null): string
   const decoded = decodeUsername(stripTenantPrefix(localpartOf(userId ?? ''), slug))
   const beforeAt = decoded.split('@')[0] ?? ''
   const words = beforeAt.split(/[._\-\s]+/).filter(Boolean).map(titleCase)
-  return words.length > 0 ? words.join(' ') : UNKNOWN
+  return words.length > 0 ? words.join(' ') : unknownName()
 }
 
 /** True when a candidate display name is usable as shown: not empty, not a Matrix id, not an address. */

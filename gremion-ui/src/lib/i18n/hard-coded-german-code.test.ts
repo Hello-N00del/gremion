@@ -190,6 +190,15 @@ describe('the proof itself', () => {
     expect(tsGermanLiterals("const a = 'text-ink-muted'; const b = 'GET'; const c = '/api/files'; const d = 'Save the file'")).toEqual([])
   })
 
+  // The words a count noun, a fallback name, a view switch or a button label is made of (review round 2).
+  it('finds a count noun, a fallback name, a day word and a button label', () => {
+    expect(tsGermanLiterals("const l = (n: number) => `${n} ${n === 1 ? 'Stimme' : 'Stimmen'}`")).toEqual(['Stimme', 'Stimmen'])
+    expect(tsGermanLiterals("const name = user?.name ?? 'Unbekannt'")).toEqual(['Unbekannt'])
+    expect(tsGermanLiterals("const label = key === todayKey ? `Heute · ${date}` : date")).toEqual(['Heute ·'])
+    expect(tsGermanLiterals("makeBtn('✕ Beenden', '#ef4444')")).toEqual(['✕ Beenden'])
+    expect(tsGermanLiterals("const views = [{ key: 'month', label: 'Monat' }, { key: 'week', label: 'Woche' }]")).toEqual(['Monat', 'Woche'])
+  })
+
   it('finds German in a component script, not in markup (that is the page-tree ratchet)', () => {
     expect(svelteScriptGermanLiterals(`<script lang="ts">let e = 'Verbindungsfehler.'</script><p>Hallo</p>`)).toEqual(['Verbindungsfehler.'])
     expect(svelteScriptGermanLiterals(`<script lang="ts">const STEPS = ['Grunddaten', $t('a.b')]; if (x === 'Alle') {}</script>`)).toEqual([])

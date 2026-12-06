@@ -83,7 +83,7 @@ export const POST: RequestHandler = async (event) => {
     token = await lk.mintToken({
       roomName,
       identity,
-      displayName: user.name ?? 'Unbekannt',
+      displayName: user.name ?? m['status.unknown'](),
       canPublish,
     })
   } catch (err) {

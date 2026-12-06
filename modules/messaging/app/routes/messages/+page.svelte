@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { onMount, onDestroy } from 'svelte'
@@ -32,7 +33,13 @@
   const CLOCK_TICK_MS = 60_000
   let clock = $state(Date.now())
   let clockTimer: ReturnType<typeof setInterval> | null = null
-  let dayGroups = $derived(groupByDay(activeRoom?.messages ?? [], clock))
+  let dayGroups = $derived(
+    groupByDay(activeRoom?.messages ?? [], clock, undefined, {
+      today: $t('messaging.dayToday'),
+      yesterday: $t('messaging.dayYesterday'),
+      intlTag: currentIntlTag()
+    })
+  )
 
   let user = $derived($page.data.session?.user as SessionUser | undefined)
   let brand = $derived(resolveBrand($page.data.brand))

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { groupByDay } from './day-groups'
 
 const BERLIN = 'Europe/Berlin'
+const DE = { today: 'Heute', yesterday: 'Gestern' }
+const EN = { today: 'Today', yesterday: 'Yesterday', intlTag: 'en-GB' }
 
 interface Msg {
   id: string
@@ -13,7 +15,7 @@ const at = (id: string, iso: string): Msg => ({ id, ts: Date.parse(iso) })
 
 /** Groups as "label: ids", the shape a reader sees. */
 function shape(messages: Msg[], nowIso: string, timeZone: string = BERLIN): string[] {
-  return groupByDay(messages, new Date(nowIso), timeZone).map(
+  return groupByDay(messages, new Date(nowIso), timeZone, DE).map(
     (g) => `${g.label ?? '(kein Tag)'}: ${g.messages.map((m) => m.id).join(',')}`,
   )
 }
@@ -90,7 +92,7 @@ describe('groupByDay', () => {
 
   it('gives leading messages without a timestamp a group that has no separator', () => {
     const messages: Msg[] = [{ id: 'x', ts: 0 }, at('a', '2026-11-12T07:00:00Z')]
-    const groups = groupByDay(messages, new Date('2026-11-12T08:00:00Z'), BERLIN)
+    const groups = groupByDay(messages, new Date('2026-11-12T08:00:00Z'), BERLIN, DE)
     expect(groups.map((g) => [g.day, g.label])).toEqual([
       [null, null],
       ['2026-11-12', 'Heute · 12.11.2026'],
@@ -111,7 +113,15 @@ describe('groupByDay', () => {
     ])
   })
 
+  // fu22-english-complete: the separator speaks the person's language, words and date order.
+  it('English words and the English date order; no German word', () => {
+    const messages = [at('a', '2026-11-10T22:30:00Z'), at('b', '2026-11-11T09:00:00Z'), at('c', '2026-11-12T07:00:00Z')]
+    const labels = groupByDay(messages, new Date('2026-11-12T08:00:00Z'), BERLIN, EN).map((g) => g.label)
+    expect(labels).toEqual(['10/11/2026', 'Yesterday · 11/11/2026', 'Today · 12/11/2026'])
+    expect(labels.join(' ')).not.toMatch(/Heute|Gestern/)
+  })
+
   it('returns no group for an empty conversation', () => {
-    expect(groupByDay([], new Date('2026-11-12T08:00:00Z'), BERLIN)).toEqual([])
+    expect(groupByDay([], new Date('2026-11-12T08:00:00Z'), BERLIN, DE)).toEqual([])
   })
 })

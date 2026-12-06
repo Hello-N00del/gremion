@@ -21,7 +21,15 @@ const CONTENT_WORDS = [
   'ungueltig', 'erledigt', 'entwurf', 'eingereicht', 'veröffentlicht', 'veroeffentlicht', 'bearbeiten', 'vorschau',
   'suchen', 'senden', 'zuweisen', 'verwalten', 'beendet', 'laufend', 'geplant', 'frist', 'untergruppe', 'untergruppen',
   'raum', 'räume', 'gruppe', 'gruppen', 'rolle', 'rollen', 'zugriff', 'passwort', 'wiederherstellen', 'archivieren',
-  'umbenennen', 'zeitüberschreitung', 'berechtigung', 'karte', 'karten', 'fehlt', 'erstelle', 'speichere', 'lade'
+  'umbenennen', 'zeitüberschreitung', 'berechtigung', 'karte', 'karten', 'fehlt', 'erstelle', 'speichere', 'lade',
+  // fu22 review round 2: single words the first list missed (a label, a count noun, a fallback name, a view switch)
+  'stimme', 'stimmen', 'unbekannt', 'monat', 'woche', 'wochen', 'zugewiesen', 'beratend', 'beschlussfähig', 'kalender',
+  'inhalte', 'verwaltung', 'beenden', 'abmelden', 'anmelden', 'übersicht', 'suche', 'benachrichtigungen', 'videoanruf',
+  'vollbild', 'seitenleiste', 'heute', 'morgen', 'gestern', 'gast', 'gäste', 'weiter', 'zurück', 'bestätigen',
+  'ablehnen', 'annehmen', 'zustimmen', 'enthaltung', 'enthaltungen', 'anwesend', 'abwesend', 'entschuldigt', 'vorsitz',
+  'schriftführung', 'referat', 'referate', 'fraktion', 'amt', 'ämter', 'anhang', 'anhänge', 'ordnerinhalt', 'kommentar',
+  'kommentare', 'einladen', 'einladung', 'teilnehmer', 'teilnehmende', 'ort', 'beginn', 'ende', 'dauer', 'ganztägig',
+  'wöchentlich', 'täglich', 'monatlich', 'jährlich', 'nie', 'beschreibung', 'titel', 'betreff', 'absender', 'empfänger'
 ]
 const FUNCTION_RE = new RegExp(`(^|[^\\p{L}])(${FUNCTION_WORDS.join('|')})(?![\\p{L}])`, 'iu')
 const CONTENT_RE = new RegExp(`(^|[^\\p{L}])(${CONTENT_WORDS.join('|')})(?![\\p{L}])`, 'iu')

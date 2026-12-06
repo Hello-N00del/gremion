@@ -34,11 +34,11 @@
     calendarDate.set(new Date())
   }
 
-  const VIEWS: Array<{ key: 'month' | 'week' | 'agenda'; label: string }> = [
-    { key: 'month', label: 'Monat' },
-    { key: 'week', label: 'Woche' },
-    { key: 'agenda', label: 'Agenda' }
-  ]
+  const VIEWS: Array<{ key: 'month' | 'week' | 'agenda'; label: string }> = $derived([
+    { key: 'month', label: $t('calendar.viewMonth') },
+    { key: 'week', label: $t('calendar.viewWeek') },
+    { key: 'agenda', label: $t('calendar.viewAgenda') }
+  ])
 </script>
 
 <div class="flex items-center gap-2 flex-wrap">

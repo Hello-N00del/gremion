@@ -17,6 +17,14 @@ export interface DayGroup<T> {
   messages: T[]
 }
 
+/** The words of the separators, and the Intl tag the day is written in (the person's locale; unset = dd.mm.yyyy). */
+export interface DayWords {
+  today: string
+  yesterday: string
+  intlTag?: string
+}
+
+
 interface CivilDay {
   year: number
   month: number
@@ -67,7 +75,8 @@ function dayBefore(d: CivilDay): CivilDay {
 export function groupByDay<T extends { ts?: number | null }>(
   messages: readonly T[],
   now: number | Date = Date.now(),
-  timeZone?: string,
+  timeZone: string | undefined,
+  words: DayWords,
 ): DayGroup<T>[] {
   const civilDay = civilDayReader(timeZone)
   const today = civilDay(typeof now === 'number' ? now : now.getTime())
@@ -82,9 +91,13 @@ export function groupByDay<T extends { ts?: number | null }>(
     if (current === null || (key !== null && key !== current.day)) {
       let label: string | null = null
       if (day && key !== null) {
-        const date = dateOf(day)
-        if (key === todayKey) label = `Heute · ${date}`
-        else if (key === yesterdayKey) label = `Gestern · ${date}`
+        const date = words.intlTag
+          ? new Intl.DateTimeFormat(words.intlTag, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' }).format(
+              Date.UTC(day.year, day.month - 1, day.day),
+            )
+          : dateOf(day)
+        if (key === todayKey) label = `${words.today} · ${date}`
+        else if (key === yesterdayKey) label = `${words.yesterday} · ${date}`
         else label = date
       }
       current = { day: key, label, messages: [] }

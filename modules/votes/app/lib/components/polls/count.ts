@@ -1,5 +1,5 @@
-// German count label for a poll option: the singular for exactly 1 ("1 Stimme"), the plural for 0
-// and for several. The poll page has no $t catalogue of its own and other plural helpers live in
-// modules that can be switched off, so the one noun it needs is here.
+// Count label for a poll option: the singular for exactly 1 ("1 Stimme", "1 vote"), the plural for 0
+// and for several. The words come from the message catalogue, so they follow the person's language.
+import { m } from '$lib/i18n/paraglide/messages.js'
 
-export const voteCount = (n: number): string => `${n} ${n === 1 ? 'Stimme' : 'Stimmen'}`
+export const voteCount = (n: number): string => (n === 1 ? m['polls.voteCountOne']({ n }) : m['polls.voteCountMany']({ n }))

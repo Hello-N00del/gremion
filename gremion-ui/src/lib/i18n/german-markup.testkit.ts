@@ -64,7 +64,7 @@ function staticAttribute(node: AstNode, name: string): string | null {
 /**
  * The text a JavaScript expression can put on the page: its string literals and template-literal text, found
  * through the value positions only (conditional branches, `||`/`&&`/`??` operands, `+` concatenation, template
- * parts). Call arguments ($t('a.b'), a function name), comparison operands (x === 'deciding') and member keys
+ * parts). Call arguments (a catalogue call, a function name), comparison operands (x === 'deciding') and member keys
  * are not text on the page and are not entered.
  */
 export function expressionTexts(node: unknown, out: string[]): string[] {

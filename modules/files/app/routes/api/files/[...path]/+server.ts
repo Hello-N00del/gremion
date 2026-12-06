@@ -1,15 +1,16 @@
 import { error, isHttpError, json } from '@sveltejs/kit'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { NAME_TAKEN, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
 import {
-  UNIT_FOLDER_FIXED, UNIT_FOLDER_KEPT, byMountPoint, createFolderLookup, isUnitFolderRoot, plainTopLevelNames, resolveAddress, toAddressEntry,
+  unitFolderFixed, unitFolderKept, byMountPoint, createFolderLookup, isUnitFolderRoot, plainTopLevelNames, resolveAddress, toAddressEntry,
 } from '$lib/server/files/unit-folders'
 import type { FolderLookup, UnitFolder } from '$lib/server/files/unit-folders'
 
@@ -219,7 +220,7 @@ export const GET: RequestHandler = async (event) => {
     // what that means (typed, no raw status), decided by what Nextcloud shows this member of the unit's top level.
     if (unit && (failure.status === 404 || failure.status === 403) && (await lacksFolderAccess(backend, ncUsername(user), unit, ncPath))) {
       // a unit that is visible to its own committee only is not confirmed to anybody else: the answer stays the plain 404
-      if (!(await mayLearnOfUnit(user, unit.unitId))) throw error(404, 'Nicht gefunden.')
+      if (!(await mayLearnOfUnit(user, unit.unitId))) throw error(404, m['files.upstreamNotFound']())
       return json({ success: false, error: 'no_folder_access', reason: 'no_folder_access' }, { status: 403 })
     }
     throw error(failure.status, failure.message)
@@ -264,7 +265,7 @@ export const DELETE: RequestHandler = async (event) => {
   try {
     if (await isUnitFolderRoot(paramPath, lookup)) {
       // the folder of a unit goes away with the unit, never from the file browser
-      throw error(403, UNIT_FOLDER_KEPT)
+      throw error(403, unitFolderKept())
     }
     await backend.delete(webdavPath, uname)
     return json({ success: true })
@@ -301,7 +302,7 @@ export const PATCH: RequestHandler = async (event) => {
     if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath, lookup))) {
       // the folder of a unit is named by the unit and follows its name: renaming or moving it here would
       // cut it loose from the unit
-      throw error(403, UNIT_FOLDER_FIXED)
+      throw error(403, unitFolderFixed())
     }
     if (action === 'move' || action === 'rename') {
       // G-021: route the rename destination through buildWebdavPath so the
@@ -322,7 +323,7 @@ export const PATCH: RequestHandler = async (event) => {
     // The copy, move and rename never overwrite (Overwrite: F): Nextcloud answers 412 when the destination exists.
     if (upstreamStatus(err) === 412) {
       describeUpstreamFailure(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
-      throw error(409, NAME_TAKEN)
+      throw error(409, nameTaken())
     }
     throwBadGateway(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
   }

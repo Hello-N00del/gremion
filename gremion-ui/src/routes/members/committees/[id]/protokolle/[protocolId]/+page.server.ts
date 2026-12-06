@@ -11,7 +11,7 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 type AttendanceStatus = 'present' | 'absent' | 'excused'
 
 /** What a member sees for a person whose name cannot be read: never the raw Keycloak id. */
-const UNKNOWN_NAME = 'Unbekannt'
+const unknownName = (): string => m['status.unknown']()
 type NameLookup = 'roster' | 'submitter' | 'approver'
 
 interface RosterAttendance {
@@ -57,14 +57,14 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
 
   // Names are resolved live from Keycloak — never cached in the DB (GDPR §7).
   // One resolver serves the roster and the submitter / approver record: a name, or
-  // 'Unbekannt' when it cannot be read (never the raw id). A failed lookup is logged
+  // the catalogue's unknown-name when it cannot be read (never the raw id). A failed lookup is logged
   // once per person with its kind and status, never a message body or a token.
   const kc = getKeycloakAdminClient(locals.tenant)
   const nameMap: Record<string, string> = {}
   const unresolved = new Set<string>()
   const resolveName = async (id: string, lookup: NameLookup): Promise<string> => {
     if (nameMap[id]) return nameMap[id]
-    if (unresolved.has(id)) return UNKNOWN_NAME
+    if (unresolved.has(id)) return unknownName()
     try {
       const u = await kc.getUser(id)
       const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username
@@ -75,7 +75,7 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
       unresolved.add(id)
       const kind = e instanceof KcAdminError ? `status ${e.status}` : e instanceof Error ? e.name : 'unknown'
       console.warn(`[protocol-page] name lookup failed (${lookup}) for user ${id}: ${kind}`)
-      return UNKNOWN_NAME
+      return unknownName()
     }
   }
   await Promise.allSettled(members.map((m) => resolveName(m.user_keycloak_id, 'roster')))
@@ -83,7 +83,7 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
   const toEntry = (m: (typeof members)[number]): RosterAttendance => ({
     user_id: m.user_keycloak_id,
     status: recorded.get(m.user_keycloak_id) ?? 'absent',
-    displayName: nameMap[m.user_keycloak_id] ?? UNKNOWN_NAME,
+    displayName: nameMap[m.user_keycloak_id] ?? unknownName(),
   })
 
   const votingAttendance = members.filter((m) => m.voting).map(toEntry)
