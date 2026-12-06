@@ -599,7 +599,7 @@ credential files the tenant-create one-shot reads from it (`module_pg_admin_hand
 
 | Variable | `.env.example` | Notes |
 |----------|----------------|-------|
-| `HANDOVER_PG_USER` / `HANDOVER_PG_PASSWORD` | `handover` / (empty) | Superuser of the handover module's database server |
+| `HANDOVER_PG_USER` / `HANDOVER_PG_PASSWORD` | `handover` / (empty) | Superuser of the handover module's database server. A new install generates the password; an installed host's `state.env` is not re-rendered, so the upgrade runbook (step 2) appends both keys once, and `gremion-validate-env` and `gremion-tenant init` fail until they are there |
 
 ---
 
