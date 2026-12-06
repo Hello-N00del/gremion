@@ -47,6 +47,7 @@ vi.mock('$lib/server/content/publish-errors', () => {
   return { ChannelNotPublishableError, TenantIdentityMismatchError }
 })
 
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import { POST } from './+server'
 import { ChannelNotPublishableError, TenantIdentityMismatchError } from '$lib/server/content/publish-errors'
 
@@ -173,10 +174,16 @@ describe('POST /api/content/posts/[id]/publish/[channel]', () => {
   it('502s a tenant identity mismatch with the catalogue message, not the log text of the error and not the 409 channel message', async () => {
     mockPublish.mockRejectedValue(new TenantIdentityMismatchError('tenant identity mismatch: log text'))
     await expect(
-      POST(makeEvent({ user: { roles: ['member'], groups: ['publishers'], id: 'u1' } })),
+      inLocale('de', () => POST(makeEvent({ user: { roles: ['member'], groups: ['publishers'], id: 'u1' } }))),
     ).rejects.toMatchObject({
       status: 502,
       body: { message: 'Die Mandantenzuordnung des Inhaltsdienstes stimmt nicht überein. Bitte vom Betrieb prüfen lassen.' },
+    })
+    await expect(
+      inLocale('en', () => POST(makeEvent({ user: { roles: ['member'], groups: ['publishers'], id: 'u1' } }))),
+    ).rejects.toMatchObject({
+      status: 502,
+      body: { message: 'The tenant assignment of the content service does not match. Please have operations check it.' },
     })
   })
 

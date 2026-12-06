@@ -16,6 +16,7 @@ const clientFor = vi.fn((tenant: { id: string }) => {
 })
 vi.mock('$lib/server/keycloak-admin', () => ({ getKeycloakAdminClient: (t: { id: string }) => clientFor(t) }))
 
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import { GET } from './+server'
 
 const user = (id: string, username: string, extra: Partial<KcUser> = {}): KcUser => ({
@@ -176,6 +177,13 @@ describe('GET /api/users: bounds', () => {
       expect(res.status, query).toBe(400)
     }
     expect(realms['tenant-a'].listUsers).not.toHaveBeenCalled()
+  })
+
+  it('the refusal of an export names the problem in the language of the request', async () => {
+    const de = await inLocale('de', async () => (await GET(event({ query: '?export=csv' }))).json())
+    const en = await inLocale('en', async () => (await GET(event({ query: '?export=csv' }))).json())
+    expect(de).toMatchObject({ success: false, error: 'Unbekannter Export' })
+    expect(en).toMatchObject({ success: false, error: 'Unknown export' })
   })
 })
 

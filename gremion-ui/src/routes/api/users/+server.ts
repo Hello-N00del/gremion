@@ -48,7 +48,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
 
   if (url.searchParams.has('export')) {
-    return json({ success: false, error: 'Unbekannter Export' }, { status: 400 })
+    return json({ success: false, error: m['api.unknownExport']() }, { status: 400 })
   }
 
   const search = (url.searchParams.get('search') ?? '').trim()

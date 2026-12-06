@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // #167: deep-link alias map. Canonical section keys are idempotent; legacy
 // sub-route path names (general/services/email/legal/compliance/retention/
@@ -33,6 +34,6 @@ export const load: PageServerLoad = async ({ params, parent }) => {
   // Inherit config/isITAdmin/loeschkonzept/user from the settings layout load.
   await parent()
   const key = ALIASES[params.section]
-  if (!key) throw error(404, 'Unbekannter Einstellungsbereich')
+  if (!key) throw error(404, m['settings.unknownSection']())
   return { activeSection: key }
 }

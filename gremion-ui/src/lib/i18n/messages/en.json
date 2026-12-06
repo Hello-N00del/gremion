@@ -2126,5 +2126,11 @@
   "content.sourceManual": "manual",
   "server.smtpLoginRefusedDetail": "SMTP login refused",
   "server.smtpLoginRefusedWarning": "The mail server refused the login. Sending was stopped after the first attempt, because every further attempt would repeat the same login and the mail server may lock the mailbox after several failed attempts. Please have the stored SMTP credentials checked, then publish again.",
-  "server.tenantIdentityMismatch": "The tenant assignment of the content service does not match. Please have operations check it."
+  "server.tenantIdentityMismatch": "The tenant assignment of the content service does not match. Please have operations check it.",
+  "api.unknownDecisionRule": "Unknown voting rule (allowed: {allowed})",
+  "api.acclamationNeedsDeclaredResult": "Acclamation requires declared_result ('passed' | 'rejected')",
+  "api.supportThresholdNeedsFraction": "requiredMajority 'support_threshold' requires decision_rule_params.fraction in (0, 1]",
+  "api.unknownExport": "Unknown export",
+  "settings.unknownSection": "Unknown settings section",
+  "settings.modules.warn.allModuleData": "{module} data"
 }

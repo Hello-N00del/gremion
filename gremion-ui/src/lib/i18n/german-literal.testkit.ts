@@ -9,6 +9,8 @@
 // word, a status word from LOWERCASE_STATUS_WORDS (a stored code such as 'aktiv' is not text). Identifiers,
 // paths, CSS classes, SQL and English text do not match.
 import { GERMAN_ONLY_WORDS } from './german-words.testkit'
+import de from './messages/de.json'
+import en from './messages/en.json'
 
 const FUNCTION_WORDS = [
   'und', 'oder', 'nicht', 'keine', 'keinen', 'kein', 'noch', 'für', 'wird', 'werden', 'wurde', 'wurden', 'diese', 'dieser',
@@ -44,6 +46,21 @@ const LOWERCASE_STATUS_WORDS = [
   'erledigt', 'entwurf', 'eingereicht', 'geplant', 'laufend', 'beendet', 'unbekannt', 'heute', 'morgen', 'gestern', 'beratend',
   'zugewiesen', 'unbeantwortet', 'ungelesen', 'gelesen'
 ]
+// The catalogue itself is the word list: a word of five letters or more that the German catalogue uses and the English
+// catalogue never does is German (a hand-kept list always misses one: 'Unbekannte', 'erfordert', 'Abstimmungsregel').
+// Words English text and code share ('detail', 'status', 'dashboard') are in both catalogues and so never listed;
+// the few that only the German one happens to hold are named in SHARED_WITH_CODE.
+const SHARED_WITH_CODE = new Set(['detail', 'details', 'archiv', 'finanzen', 'systemstatus', 'listen', 'liste', 'daten', 'seite', 'export', 'import', 'online', 'offline', 'server', 'status', 'login', 'logout', 'portal', 'profil', 'modul', 'module', 'chat', 'video', 'audio', 'foto', 'fotos', 'medien', 'mail', 'email', 'team', 'dashboard', 'format', 'formular', 'start', 'zeit', 'normal', 'aktion', 'aktionen', 'person', 'personen', 'name', 'namen', 'text', 'texte', 'tabelle', 'kontakt', 'optional', 'automatisch', 'manuell', 'ordner'])
+const wordsOf = (values: Record<string, string>): string[] =>
+  Object.values(values).flatMap((v) => v.replace(/\{[^}]*\}/g, ' ').match(/\p{L}+/gu) ?? [])
+const ENGLISH_WORDS = new Set(wordsOf(en as Record<string, string>).map((w) => w.toLowerCase()))
+export const GERMAN_CATALOGUE_WORDS: ReadonlySet<string> = new Set(
+  wordsOf(de as Record<string, string>)
+    .map((w) => w.toLowerCase())
+    .filter((w) => w.length >= 5 && !ENGLISH_WORDS.has(w) && !SHARED_WITH_CODE.has(w))
+)
+const TOKEN_RE = /\p{L}+/gu
+const hasCatalogueGermanWord = (s: string): boolean => (s.match(TOKEN_RE) ?? []).some((w) => GERMAN_CATALOGUE_WORDS.has(w.toLowerCase()))
 const FUNCTION_RE = new RegExp(`(^|[^\\p{L}])(${FUNCTION_WORDS.join('|')})(?![\\p{L}])`, 'iu')
 const CONTENT_RE = new RegExp(`(^|[^\\p{L}])(${CONTENT_WORDS.join('|')})(?![\\p{L}])`, 'iu')
 const STATUS_RE = new RegExp(`^(${LOWERCASE_STATUS_WORDS.join('|')})$`)
@@ -62,6 +79,7 @@ export function isGermanLiteral(text: string): boolean {
   // ('anwesend'): it counts only when it is on the status list. (This test used to return before any list was read.)
   if (/^[a-z][a-z0-9]*$/.test(s)) return STATUS_RE.test(s)
   if (/^[a-z][a-z0-9_.:/-]*$/.test(s)) return false
-  if (/\s/.test(s)) return FUNCTION_RE.test(s) || CONTENT_RE.test(s)
-  return CONTENT_RE.test(s) || COMPOUND_RE.test(s)
+  if (/\s/.test(s)) return FUNCTION_RE.test(s) || CONTENT_RE.test(s) || hasCatalogueGermanWord(s)
+  // A lone capitalised word ('Unbekannter', 'Tresor') is text; a lone word with a dash, dot or slash is an id or a path.
+  return CONTENT_RE.test(s) || COMPOUND_RE.test(s) || (/^[A-ZÄÖÜ][\p{L}]+[.!…:]?$/u.test(s) && hasCatalogueGermanWord(s))
 }

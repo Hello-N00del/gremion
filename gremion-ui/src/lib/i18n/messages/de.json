@@ -2126,5 +2126,11 @@
   "content.sourceManual": "manuell",
   "server.smtpLoginRefusedDetail": "SMTP-Anmeldung abgelehnt",
   "server.smtpLoginRefusedWarning": "Der Mailserver hat die Anmeldung abgelehnt. Der Versand wurde nach dem ersten Versuch abgebrochen, weil jeder weitere Versuch dieselbe Anmeldung wiederholt und der Mailserver das Postfach nach mehreren Fehlversuchen sperren kann. Bitte die hinterlegten SMTP-Zugangsdaten prüfen lassen und danach erneut veröffentlichen.",
-  "server.tenantIdentityMismatch": "Die Mandantenzuordnung des Inhaltsdienstes stimmt nicht überein. Bitte vom Betrieb prüfen lassen."
+  "server.tenantIdentityMismatch": "Die Mandantenzuordnung des Inhaltsdienstes stimmt nicht überein. Bitte vom Betrieb prüfen lassen.",
+  "api.unknownDecisionRule": "Unbekannte Abstimmungsregel (erlaubt: {allowed})",
+  "api.acclamationNeedsDeclaredResult": "Akklamation erfordert declared_result ('passed' | 'rejected')",
+  "api.supportThresholdNeedsFraction": "requiredMajority 'support_threshold' erfordert decision_rule_params.fraction in (0, 1]",
+  "api.unknownExport": "Unbekannter Export",
+  "settings.unknownSection": "Unbekannter Einstellungsbereich",
+  "settings.modules.warn.allModuleData": "{module}-Daten"
 }

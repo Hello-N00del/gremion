@@ -3,7 +3,9 @@
 // and of every .ts file (view-model tables, load functions, API routes, error classes, services).
 //
 // A literal counts when isGermanLiteral() reads it as German (german-literal.testkit.ts): a German letter, a German
-// function or content word in a sentence, a German-only word. Comparison operands (x === 'Erledigt'), switch cases,
+// function or content word in a sentence, a German-only word, or a word the German catalogue uses and the English
+// one never does (the catalogue is the word list, so a message nobody listed is still found).
+// What it cannot see: a lone lowercase code ('aktiv', 'leer') and a German sentence made only of words English also has. Comparison operands (x === 'Erledigt'), switch cases,
 // object keys, import paths, type literals and the arguments of console/logger calls are not text a person reads
 // and are not counted. The count per file may only SHRINK (hard-coded-german-code.baseline.json): a new German
 // literal in code fails the guard, and so does a baseline entry higher than what the file now holds, so the file is
@@ -216,9 +218,18 @@ describe('the proof itself', () => {
     expect(tsGermanLiterals("const a = 'open'; const b = 'text-ink-muted'; const c = 'draft'; const d = 'manual'; const e = 'a_b'")).toEqual([])
   })
 
+  // fu22 review round 4: a message whose words are on no hand-kept list is still German when the German catalogue uses the
+  // words and the English one never does. Words English text and code share stay out.
+  it('finds a message by the words of the German catalogue, keeps English and identifiers out', () => {
+    expect(tsGermanLiterals("throw error(400, 'Unbekannter Export')")).toEqual(['Unbekannter Export'])
+    expect(tsGermanLiterals('throw error(400, `Unbekannte Abstimmungsregel (erlaubt: ${ids})`)')).toEqual(['Unbekannte Abstimmungsregel (erlaubt:'])
+    expect(tsGermanLiterals("const m = 'Akklamation erfordert declared_result'")).toEqual(['Akklamation erfordert declared_result'])
+    expect(tsGermanLiterals("const a = 'Unknown export'; const b = 'Module data'; const c = 'detail-panel'; const d = 'Detail'")).toEqual([])
+  })
+
   it('finds German in a component script, not in markup (that is the page-tree ratchet)', () => {
     expect(svelteScriptGermanLiterals(`<script lang="ts">let e = 'Verbindungsfehler.'</script><p>Hallo</p>`)).toEqual(['Verbindungsfehler.'])
-    expect(svelteScriptGermanLiterals(`<script lang="ts">const STEPS = ['Grunddaten', $t('a.b')]; if (x === 'Alle') {}</script>`)).toEqual([])
+    expect(svelteScriptGermanLiterals(`<script lang="ts">const STEPS = ['Grunddaten', $t('a.b')]; if (x === 'Alle') {}</script>`)).toEqual(['Grunddaten'])
     expect(svelteScriptGermanLiterals(`<script lang="ts">const t = a ? 'Nichts zu ändern' : ''</script>`)).toEqual(['Nichts zu ändern'])
   })
 })

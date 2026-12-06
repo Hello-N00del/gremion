@@ -80,6 +80,7 @@ const { mockSql, mockGetDb } = vi.hoisted(() => {
 })
 vi.mock('$lib/server/db', () => ({ getDb: mockGetDb }))
 
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import { POST } from './+server'
 import { PATCH, DELETE } from './[resId]/+server'
 
@@ -883,5 +884,29 @@ describe('PATCH /api/protocols/[id]/resolutions/[resId] — votes must fit the a
     mockSql.mockResolvedValue([{ ...storedTallyRow, votes_yes: 0, votes_no: 0, votes_abstain: 0 }])
     const res = await PATCH(makePatchEvent({ text: 'Neuer Text' }))
     expect(res.status).toBe(200)
+  })
+})
+
+// fu22-english-complete: the three refusals of the create route read in the language of the request.
+describe('POST /api/protocols/[id]/resolutions: refusals in the language of the request', () => {
+  const CASES: Array<[string, Record<string, unknown>, { de: string; en: string }]> = [
+    ['unknown rule', { text: 'X', requiredMajority: 'nope' }, { de: 'Unbekannte Abstimmungsregel (erlaubt: ', en: 'Unknown voting rule (allowed: ' }],
+    ['support_threshold without a fraction', { text: 'X', requiredMajority: 'support_threshold', votesYes: 3, votesNo: 0, votesAbstain: 0 }, { de: "erfordert decision_rule_params.fraction in (0, 1]", en: 'requires decision_rule_params.fraction in (0, 1]' }],
+    ['acclamation without a declared result', { text: 'X', adoption_mode: 'acclamation' }, { de: 'Akklamation erfordert declared_result', en: 'Acclamation requires declared_result' }],
+  ]
+  async function refusal(locale: 'de' | 'en', body: Record<string, unknown>): Promise<string> {
+    try {
+      await inLocale(locale, () => POST(makePostEvent(body)))
+    } catch (err) {
+      return (err as { body?: { message?: string } }).body?.message ?? ''
+    }
+    return ''
+  }
+  it.each(CASES)('%s', async (_name, body, want) => {
+    expect(await refusal('de', body)).toContain(want.de)
+    const en = await refusal('en', body)
+    expect(en).toContain(want.en)
+    expect(en).not.toMatch(/Abstimmungsregel|Akklamation|erfordert|erlaubt/)
+    expect(mockAddResolution).not.toHaveBeenCalled()
   })
 })

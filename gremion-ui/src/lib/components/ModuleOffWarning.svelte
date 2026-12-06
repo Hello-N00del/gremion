@@ -70,8 +70,8 @@
       <ul class="list-disc space-y-0.5 pl-5 text-sm">
         {#each preview.deletes as item (item.key)}
           <li>
-            <!-- The item names and units come from the server in German; only the all-data sentence is catalogue text. -->
-            <span lang="de">{item.label}</span>:
+            <!-- The item names and units come from the server in German; the all-data item and its sentence are catalogue text. -->
+            <span lang={item.key === 'all' ? undefined : 'de'}>{item.label}</span>:
             {#if item.count === null}{$t('settings.modules.warn.allData')}{:else}<span lang="de">{`${item.count} ${item.unit}`.trim()}</span>{/if}
           </li>
         {/each}

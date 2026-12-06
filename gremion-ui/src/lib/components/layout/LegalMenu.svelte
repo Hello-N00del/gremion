@@ -40,11 +40,11 @@
     if (open && wrap && !(e.relatedTarget instanceof Node && wrap.contains(e.relatedTarget))) open = false
   }
 
-  const LINKS = [
-    { href: LEGAL_HREFS.impressum, label: 'Impressum' },
-    { href: LEGAL_HREFS.datenschutz, label: 'Datenschutz' },
-    { href: LEGAL_HREFS.barrierefreiheit, label: 'Barrierefreiheit' }
-  ]
+  const LINKS = $derived([
+    { href: LEGAL_HREFS.impressum, label: labels['auth.login.legal.impressum'] },
+    { href: LEGAL_HREFS.datenschutz, label: labels['auth.login.legal.datenschutz'] },
+    { href: LEGAL_HREFS.barrierefreiheit, label: labels['auth.login.legal.barrierefreiheit'] }
+  ])
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (Escape/focus-out close the rail disclosure; the wrapper is not a control) -->
@@ -61,10 +61,10 @@
   >
     <Icon name="scale" size={18} />
   </button>
-  <!-- The legal pages are written in German only (content-locale.ts), whatever the chrome around them speaks (WCAG 3.1.2): each such link is marked. The source offer is chrome and speaks the person's locale (nav.sourceCode). -->
+  <!-- The names are chrome and speak the person's locale; the legal pages they open are written in German only (content-locale.ts), which the link says with hreflang, as the sign-in footer does. -->
   <ul class="legal-list sb-legal" class:open id="{idPrefix}-legal">
     {#each LINKS as l (l.href)}
-      <li lang="de"><a href={l.href} onclick={(e) => onnavigate?.(l.href, e)}>{l.label}</a></li>
+      <li><a href={l.href} hreflang="de" onclick={(e) => onnavigate?.(l.href, e)}>{l.label}</a></li>
     {/each}
     <li class="sb-source">
       <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{labels['nav.sourceCode']}</a>

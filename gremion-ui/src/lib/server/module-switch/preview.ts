@@ -10,7 +10,9 @@
 // A module without a provider, a provider that throws and a provider that returns nothing all degrade
 // to ONE item with an unknown count, which the UI renders as "alle Daten dieses Moduls": a count is
 // never invented. A participant whose describe throws is logged and contributes nothing.
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { TOGGLEABLE_PAIRS } from '$lib/modules/catalogue-map'
+import { moduleLabel } from '$lib/modules/module-text'
 import type { DeletionItem, DeletionPreviewProvider, ModuleDeletionPreview, RetainedItem } from '$lib/modules/switch-preview'
 import { karenzParticipantsFor } from '$lib/server/module-karenz/participants'
 import { extractorsFor } from '$lib/server/module-karenz/retained/extractors'
@@ -68,13 +70,15 @@ export async function previewSwitchOff(tenant: TenantContext, catalogueId: strin
     }
   }
 
+  // The module's name in the language of the request, as the settings list shows it and the person types it back.
+  const shown = moduleLabel(pair.manifestId, pair.label)
   const now = (deps.now ?? (() => new Date()))()
   const finalDeletionAt = new Date(now.getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
   return {
     moduleId: catalogueId,
-    moduleLabel: pair.label,
-    confirmPhrase: pair.label,
-    deletes: deletes.length > 0 ? deletes : [{ key: 'all', label: `${pair.label}-Daten`, count: null, unit: '' }],
+    moduleLabel: shown,
+    confirmPhrase: shown,
+    deletes: deletes.length > 0 ? deletes : [{ key: 'all', label: m['settings.modules.warn.allModuleData']({ module: shown }), count: null, unit: '' }],
     retained,
     graceDays: GRACE_DAYS,
     finalDeletionAt,

@@ -247,7 +247,9 @@ describe('the proof itself', () => {
     expect(probe(`<p>{n.authority === 'deciding' ? $t('a.b') : $t('c.d')}</p>`)).toEqual([])
     expect(probe(`<p class={active ? 'text-ink' : 'text-muted'}>{row['title']}</p>`)).toEqual([])
     expect(probe(`<p>{x ? '✓' : '–'}</p>`)).toEqual([])
-    expect(probe(`<p>{fmt('Datum', x)}</p>`)).toEqual([])
+    expect(probe(`<p>{fmt('long', x)}</p>`)).toEqual([])
+    // the words of a helper call that the German catalogue uses and the English never does ARE text
+    expect(probe(`<p>{fmt('Datum', x)}</p>`)).toEqual(['Datum'])
   })
 })
 

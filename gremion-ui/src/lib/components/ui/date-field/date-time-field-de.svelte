@@ -32,7 +32,7 @@
     class: className = ''
   }: Props = $props()
 
-  const pattern = $derived(dateOnly ? 'TT.MM.JJJJ' : 'TT.MM.JJJJ HH:MM')
+  const pattern = $derived(dateOnly ? $t('board.ddMmYyyy') : $t('calendar.ddMmYyyyHh'))
   const show = (v: string): string => (dateOnly ? formatDateDe(v) : formatLocalInputDe(v))
   const read = (t: string): string | null => (dateOnly ? parseDateDe(t) : parseDateTimeDe(t))
 

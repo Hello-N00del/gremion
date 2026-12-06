@@ -75,7 +75,7 @@ export async function POST(event: RequestEvent) {
   // never an engine UnknownDecisionRuleError or a CHECK violation surfacing as 500.
   const requestedRule: unknown = body.requiredMajority ?? DEFAULT_MAJORITY
   if (!isCoreDecisionRuleId(requestedRule)) {
-    throw error(400, `Unbekannte Abstimmungsregel (erlaubt: ${CORE_DECISION_RULE_IDS.join(', ')})`)
+    throw error(400, m['api.unknownDecisionRule']({ allowed: CORE_DECISION_RULE_IDS.join(', ') }))
   }
   const requiredMajority: RequiredMajority = requestedRule
   const decisionRuleParams: { fraction?: number } | null =
@@ -89,14 +89,14 @@ export async function POST(event: RequestEvent) {
   if (adoptionMode === 'tally' && requiredMajority === 'support_threshold') {
     const fraction = decisionRuleParams?.fraction
     if (typeof fraction !== 'number' || Number.isNaN(fraction) || fraction <= 0 || fraction > 1) {
-      throw error(400, "requiredMajority 'support_threshold' erfordert decision_rule_params.fraction in (0, 1]")
+      throw error(400, m['api.supportThresholdNeedsFraction']())
     }
   }
 
   if (adoptionMode === 'acclamation') {
     const declaredResult = body.declared_result ?? body.declaredResult
     if (declaredResult !== 'passed' && declaredResult !== 'rejected') {
-      throw error(400, "Akklamation erfordert declared_result ('passed' | 'rejected')")
+      throw error(400, m['api.acclamationNeedsDeclaredResult']())
     }
     // Informational tally: all three counts or none — mirrors the DB
     // votes_mode CHECK, so a partial count can never reach the INSERT.
