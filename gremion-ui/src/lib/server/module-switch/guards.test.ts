@@ -5,7 +5,7 @@
 // first non-null reason wins, and a guard that throws blocks (fail closed).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TenantContext } from '$lib/server/tenant/context'
-import { _clearSwitchOffGuardsForTests, GUARD_FAILED_REASON, registerSwitchOffGuard, switchOffBlockedReason } from './guards'
+import { _clearSwitchOffGuardsForTests, guardFailedReason, registerSwitchOffGuard, switchOffBlockedReason } from './guards'
 
 const tenant = { id: '11111111-1111-4111-8111-111111111111', slug: 'rat-a' } as unknown as TenantContext
 
@@ -73,11 +73,11 @@ describe('switchOffBlockedReason', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     registerSwitchOffGuard('elections', (async () => undefined) as never)
     const forgot = await switchOffBlockedReason(tenant, 'elections')
-    expect(forgot).toBe(GUARD_FAILED_REASON)
+    expect(forgot).toBe(guardFailedReason())
     expect(err).toHaveBeenCalledTimes(1)
     _clearSwitchOffGuardsForTests()
     registerSwitchOffGuard('elections', (async () => '') as never)
-    expect(await switchOffBlockedReason(tenant, 'elections')).toBe(GUARD_FAILED_REASON)
+    expect(await switchOffBlockedReason(tenant, 'elections')).toBe(guardFailedReason())
   })
 
   it('a guard registered after a throwing one is still asked only when the earlier ones passed', async () => {

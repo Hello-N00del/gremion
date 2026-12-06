@@ -2100,5 +2100,20 @@
   "board.cardCountMany": "{n} Karten",
   "board.stackCountOne": "{n} Stack",
   "board.stackCountMany": "{n} Stacks",
-  "board.assignedToYouCount": "{n} dir zugewiesen"
+  "board.assignedToYouCount": "{n} dir zugewiesen",
+  "smtpTest.unknownError": "Unbekannter Fehler",
+  "smtpTest.authRejected": "Die Anmeldung am Mailserver wurde abgelehnt. Benutzer oder Passwort stimmen nicht.",
+  "smtpTest.connectionClosed": "Der Mailserver hat die Verbindung unerwartet geschlossen. Häufigste Ursache: Er verlangt eine Anmeldung (SMTP-AUTH), und Benutzer oder Passwort fehlen oder sind falsch.",
+  "smtpTest.noCredentialsSent": "Für diesen Test wurden keine Zugangsdaten gesendet.",
+  "smtpTest.storedLoginNotUsed": "Die hinterlegte Anmeldung gilt nur für den vom Betreiber festgelegten Mailserver und wurde für diesen Host nicht verwendet.",
+  "smtpTest.noAccountEmail": "Dem angemeldeten Konto ist keine E-Mail-Adresse zugeordnet.",
+  "smtpTest.passwordWithoutUser": "Zum eingegebenen Passwort fehlt der Benutzer.",
+  "smtpTest.portNotAllowed": "SMTP-Port ist nicht zugelassen (erlaubt: 25, 465, 587, 2525)",
+  "smtpTest.hostUnresolved": "SMTP-Host konnte nicht aufgelöst werden",
+  "smtpTest.hostNotAllowed": "SMTP-Host ist keine erlaubte externe Adresse",
+  "smtpTest.storedLoginIncomplete": "Die hinterlegte Anmeldung für den Mailserver ist unvollständig (Benutzer fehlt). Bitte die Hinterlegung prüfen.",
+  "smtpTest.storedPasswordUnreadable": "Das hinterlegte Passwort für den Mailserver konnte nicht gelesen werden. Bitte die Hinterlegung prüfen.",
+  "smtpTest.mailSubject": "Gremion SMTP-Test",
+  "smtpTest.mailBody": "Diese E-Mail bestätigt, dass die SMTP-Konfiguration erfolgreich ist.",
+  "module.switchOffGuardFailed": "Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen."
 }

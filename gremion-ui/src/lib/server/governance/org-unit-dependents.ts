@@ -136,7 +136,7 @@ function count(n: number, one: () => string, many: () => string): string {
   return `${n} ${n === 1 ? one() : many()}`
 }
 
-/** The German 409 text naming what still hangs on the unit, or null when nothing does. */
+/** The 409 text, in the language of the request, naming what still hangs on the unit, or null when nothing does. */
 export function describeOrgUnitDependents(d: OrgUnitDependents): string | null {
   const parts: string[] = []
   if (d.members > 0) parts.push(count(d.members, m['server.depMemberOne'], m['server.depMemberMany']))

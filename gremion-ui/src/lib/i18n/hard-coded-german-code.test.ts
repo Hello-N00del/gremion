@@ -7,9 +7,18 @@
 // object keys, import paths, type literals and the arguments of console/logger calls are not text a person reads
 // and are not counted. The count per file may only SHRINK (hard-coded-german-code.baseline.json): a new German
 // literal in code fails the guard, and so does a baseline entry higher than what the file now holds, so the file is
-// the honest list of what is left. What is left is listed in the unit's report: server text that reaches no person
-// (seed data, provisioning, log-only), documents that are German by design (legal texts, print views) and the
-// disabled vault module.
+// the honest list of what is left. What is left, by kind (the unit's report names the files):
+//   - German source data that is translated where it is shown: the navigation tree and manifests (nav-localize), the
+//     breadcrumb folder names (crumbs.<segment> in the catalogue), the tenant vocabulary of the organisation schema;
+//   - seed and demo data, and the default names of rows a person creates (stack names, room names, generated titles);
+//   - text that reaches a log or an operator and no council member: error classes the routes translate themselves,
+//     the SMTP target hints (they name environment variables), the elections clients (the module is held off),
+//     the erasure and promote API validation texts (no page calls them);
+//   - text stored by a background pass with no request language, shown with a lang mark: the module-switch outcomes;
+//   - the German half of a table that holds both languages (the waiting page);
+//   - content addressed to recipients in the organisation's language: the newsletter footer, the Instagram caption;
+//   - the module availability notices, a byte-identical copy shared with the operator panel (German-only);
+//   - documents that are German by design (legal texts, print views) and the disabled vault module.
 //
 // GREMION_WRITE_I18N_BASELINE=1 rewrites the baseline from the scan (review the diff).
 import { describe, it, expect } from 'vitest'
