@@ -172,7 +172,7 @@ describe('the owner: retention may purge values, but a snapshot row itself is ne
 
   it('a snapshot blocks the delete of its event (RESTRICT), so the working rows cannot take the record with them', async () => {
     const { eventId } = await seedSnapshot()
-    expect(await failure(() => app`DELETE FROM handover_event WHERE id = ${eventId}`)).toMatch(/violates foreign key constraint/)
+    expect(await failure(() => app`DELETE FROM handover_event WHERE id = ${eventId}`)).toMatch(/violates RESTRICT setting of foreign key constraint/)
   })
 })
 
@@ -237,7 +237,7 @@ describe('handover_redact_value', () => {
     expect(await failure(() => app`SELECT handover_redact_value(${snapshotId}::uuid, '/nope', 'r', ${USER_A})`)).toMatch(/snapshot_value_not_found/)
     expect(await failure(() => app`SELECT handover_redact_value('00000000-0000-4000-8000-000000000000'::uuid, '/notes', 'r', ${USER_A})`)).toMatch(/snapshot_value_not_found/)
     expect(await failure(() => app`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', '', ${USER_A})`)).toMatch(/redaction_reason_required/)
-    expect(await failure(() => app`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', 'r', '')`)).toMatch(/redaction_reason_required/)
+    expect(await failure(() => app`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', 'r', '')`)).toMatch(/redaction_actor_required/)
     const [n] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_redaction WHERE snapshot_id = ${snapshotId}`
     expect(n!.n).toBe(0)
     const [v] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_value WHERE snapshot_id = ${snapshotId} AND value IS NOT NULL`

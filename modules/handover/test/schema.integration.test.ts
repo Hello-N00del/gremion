@@ -169,7 +169,7 @@ describe('handover_event', () => {
     expect(e).toEqual({ state: 'PREPARING', incoming_user_id: null })
     expect((await rejected(() => sql`INSERT INTO handover_event (track_id) VALUES (${track})`)).code).toBe('23502')
     expect((await rejected(() => sql`INSERT INTO handover_event (track_id, outgoing_user_id, state) VALUES (${track}, ${USER_B}, 'DONE')`)).code).toBe('23514')
-    for (const state of ['READY', 'SIGNING', 'SIGNED']) await sql`INSERT INTO handover_event (track_id, outgoing_user_id, state) VALUES (${track}, ${`u-${state}`}, ${state})`
+    for (const state of ['READY', 'HANDOFF', 'SIGNED']) await sql`INSERT INTO handover_event (track_id, outgoing_user_id, state) VALUES (${track}, ${`u-${state}`}, ${state})`
   })
 
   it('a second open event for the same (track_id, outgoing_user_id) is 23505; a SIGNED one does not count; another track or person is fine', async () => {
