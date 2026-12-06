@@ -658,12 +658,12 @@ _cd_ad_scope_render() {
         CD_AD_SC_FP[$name]="$(printf '%s' "$line" | sha256sum | cut -c1-64)"
     done < <(printf '%s' "$cfg" | jq -S -c --argjson dig "$digs" --argjson ids "$ids" '
         def cdig($k): ($dig[$k] // "none");
-        def refname: if type == "string" then . else (.source // "") end;
-        . as $c
+        def refname: (if type == "string" then (.) else (.source // "") end);
+        (.) as $c
         | .services | to_entries[] | .key as $n
         | (.value
            | del(.build, .image)
-           | .volumes = ((.volumes // []) | map(if type == "object" and .type == "bind" then . + {content: cdig(.source)} else . end))
+           | .volumes = ((.volumes // []) | map(if type == "object" and .type == "bind" then (. + {content: cdig(.source)}) else (.) end))
            | .secret_files = ([(.secrets // [])[] | refname] | map({key: ., value: cdig($c.secrets[.].file // "")}) | from_entries)
            | .config_files = ([(.configs // [])[] | refname] | map({key: ., value: cdig($c.configs[.].file // "")}) | from_entries)
            | .image_id = ($ids[$n] // "")) as $v
