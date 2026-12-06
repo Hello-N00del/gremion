@@ -2116,5 +2116,15 @@
   "smtpTest.mailSubject": "Gremion SMTP-Test",
   "smtpTest.mailBody": "Diese E-Mail bestätigt, dass die SMTP-Konfiguration erfolgreich ist.",
   "module.switchOffGuardFailed": "Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen.",
-  "settings.hostEmergencyAccess": "Server-Notzugang"
+  "settings.hostEmergencyAccess": "Server-Notzugang",
+  "protocols.statusPresent": "anwesend",
+  "protocols.statusAbsent": "abwesend",
+  "protocols.statusExcused": "entschuldigt",
+  "minutes.challengeOpen": "offen",
+  "minutes.challengeUpheld": "stattgegeben",
+  "minutes.challengeDismissed": "abgewiesen",
+  "content.sourceManual": "manuell",
+  "server.smtpLoginRefusedDetail": "SMTP-Anmeldung abgelehnt",
+  "server.smtpLoginRefusedWarning": "Der Mailserver hat die Anmeldung abgelehnt. Der Versand wurde nach dem ersten Versuch abgebrochen, weil jeder weitere Versuch dieselbe Anmeldung wiederholt und der Mailserver das Postfach nach mehreren Fehlversuchen sperren kann. Bitte die hinterlegten SMTP-Zugangsdaten prüfen lassen und danach erneut veröffentlichen.",
+  "server.tenantIdentityMismatch": "Die Mandantenzuordnung des Inhaltsdienstes stimmt nicht überein. Bitte vom Betrieb prüfen lassen."
 }

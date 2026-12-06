@@ -39,12 +39,12 @@
     absent: 'danger',
     excused: 'neutral',
   }
-  // German status words for the accessible name (screen readers and the
-  // browser's accessibility tree read this, not the glyph).
+  // Status words for the accessible name (screen readers and the
+  // browser's accessibility tree read this, not the glyph), in the person's language.
   const STATUS_LABEL: Record<AttendanceEntry['status'], string> = {
-    present: 'anwesend',
-    absent: 'abwesend',
-    excused: 'entschuldigt',
+    present: $t('protocols.statusPresent'),
+    absent: $t('protocols.statusAbsent'),
+    excused: $t('protocols.statusExcused'),
   }
 
   const SAVE_ERROR = $t('protocols.attendanceCouldNotBe')

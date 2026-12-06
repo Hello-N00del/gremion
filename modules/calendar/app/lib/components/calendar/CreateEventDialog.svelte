@@ -566,7 +566,7 @@
               <DateTimeFieldDe
                 id="ce-until"
                 label={$t('calendar.repetitionEnds')}
-                inputLabel="Wiederholung endet am"
+                inputLabel={$t('calendar.repetitionEnds')}
                 dateOnly
                 bind:value={recurrenceUntil}
                 class="ce-until"

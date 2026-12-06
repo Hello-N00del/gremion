@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countLabel, formatLocalInputDe, parseDateTimeDe } from './format-de'
+import { sourceLabel, formatLocalInputDe, parseDateTimeDe } from './format-de'
 
 describe('formatLocalInputDe', () => {
   it('writes the ISO local value in German order', () => {
@@ -36,12 +36,10 @@ describe('parseDateTimeDe', () => {
   })
 })
 
-describe('countLabel', () => {
-  it('uses the singular for exactly 1', () => {
-    expect(countLabel(1, 'Mitglied', 'Mitglieder')).toBe('1 Mitglied')
-  })
-  it('uses the plural for 0 and for 2 or more', () => {
-    expect(countLabel(0, 'Mitglied', 'Mitglieder')).toBe('0 Mitglieder')
-    expect(countLabel(2, 'Mitglied', 'Mitglieder')).toBe('2 Mitglieder')
+describe('sourceLabel', () => {
+  it('names an import CSV and every other source with the callers word for typed in', () => {
+    expect(sourceLabel('csv', 'manual')).toBe('CSV')
+    expect(sourceLabel('manual', 'manual')).toBe('manual')
+    expect(sourceLabel('manual', 'manuell')).toBe('manuell')
   })
 })

@@ -28,6 +28,7 @@ import { getContentBackend } from '$lib/server/content/backend'
 import { requireContentId } from '$lib/server/content/ids'
 import { ChannelNotPublishableError, TenantIdentityMismatchError } from '$lib/server/content/publish-errors'
 import type { ChannelId } from '$lib/server/content/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const CHANNELS: readonly ChannelId[] = ['email', 'portal', 'instagram']
 
@@ -57,7 +58,7 @@ export const POST: RequestHandler = async (event) => {
   try {
     result = await backend.publish(postId, channel)
   } catch (err) {
-    if (err instanceof TenantIdentityMismatchError) throw error(502, err.message)
+    if (err instanceof TenantIdentityMismatchError) throw error(502, m['server.tenantIdentityMismatch']())
     if (err instanceof ChannelNotPublishableError) throw error(409, err.message)
     throw err
   }

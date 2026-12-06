@@ -80,6 +80,21 @@ describe('the proof itself', () => {
   })
 })
 
+// fu22 review round 3: the call arguments and the prop names the first version of the scan did not enter.
+describe('the proof itself: helper arguments and more props', () => {
+  it('finds a German string handed to a helper inside the markup, not a catalogue call or an English argument', () => {
+    expect(markupGermanLiterals(`<p>{countLabel(n, 'Mitglied', 'Mitglieder')}</p>`)).toEqual(['Mitglied', 'Mitglieder'])
+    expect(markupGermanLiterals(`<p>{countLabel(n, a ? 'Stimme' : 'Stimmen')}</p>`)).toEqual(['Stimme', 'Stimmen'])
+    expect(markupGermanLiterals(`<p>{$t('a.b', { n })}</p>`)).toEqual([])
+    expect(markupGermanLiterals(`<p>{formatDate(d, 'long')}</p>`)).toEqual([])
+    expect(markupGermanLiterals(`<p>{sourceLabel(row, $t('x.manual'))}</p>`)).toEqual([])
+  })
+  it('finds a German inputLabel prop', () => {
+    expect(markupGermanLiterals(`<DateField inputLabel="Wiederholung endet am" />`)).toEqual(['Wiederholung endet am'])
+    expect(markupGermanLiterals(`<DateField inputLabel={$t('calendar.repeatEnds')} />`)).toEqual([])
+  })
+})
+
 describe('hard-coded German in the markup of every component only shrinks (ratchet)', () => {
   const found = scan()
   const base = baseline as Record<string, number>

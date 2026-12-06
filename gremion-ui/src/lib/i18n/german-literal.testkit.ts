@@ -29,10 +29,23 @@ const CONTENT_WORDS = [
   'ablehnen', 'annehmen', 'zustimmen', 'enthaltung', 'enthaltungen', 'anwesend', 'abwesend', 'entschuldigt', 'vorsitz',
   'schriftführung', 'referat', 'referate', 'fraktion', 'amt', 'ämter', 'anhang', 'anhänge', 'ordnerinhalt', 'kommentar',
   'kommentare', 'einladen', 'einladung', 'teilnehmer', 'teilnehmende', 'ort', 'beginn', 'ende', 'dauer', 'ganztägig',
-  'wöchentlich', 'täglich', 'monatlich', 'jährlich', 'nie', 'beschreibung', 'titel', 'betreff', 'absender', 'empfänger'
+  'wöchentlich', 'täglich', 'monatlich', 'jährlich', 'nie', 'beschreibung', 'titel', 'betreff', 'absender', 'empfänger',
+  // fu22 review round 3: the status words a view-model table maps a stored value to
+  'manuell', 'offen', 'stattgegeben', 'abgewiesen', 'automatisch', 'abgeschlossen', 'geschlossen', 'ausstehend', 'genehmigt',
+  'abgelehnt', 'angenommen', 'verworfen', 'öffentlich', 'oeffentlich', 'eingeladen', 'zugesagt', 'abgesagt', 'vorläufig'
+]
+// Status words a view-model table maps a stored value to. A lone lowercase literal is an identifier or a stored code
+// far more often than text ('aktiv', 'vorstand', 'gremien', 'fehler' are state codes and slugs), so it counts only when
+// it is one of THESE.
+const LOWERCASE_STATUS_WORDS = [
+  'anwesend', 'abwesend', 'entschuldigt', 'manuell', 'offen', 'stattgegeben', 'abgewiesen', 'automatisch', 'abgeschlossen',
+  'geschlossen', 'ausstehend', 'genehmigt', 'abgelehnt', 'angenommen', 'verworfen', 'eingeladen', 'zugesagt', 'abgesagt',
+  'erledigt', 'entwurf', 'eingereicht', 'geplant', 'laufend', 'beendet', 'unbekannt', 'heute', 'morgen', 'gestern', 'beratend',
+  'zugewiesen', 'unbeantwortet', 'ungelesen', 'gelesen'
 ]
 const FUNCTION_RE = new RegExp(`(^|[^\\p{L}])(${FUNCTION_WORDS.join('|')})(?![\\p{L}])`, 'iu')
 const CONTENT_RE = new RegExp(`(^|[^\\p{L}])(${CONTENT_WORDS.join('|')})(?![\\p{L}])`, 'iu')
+const STATUS_RE = new RegExp(`^(${LOWERCASE_STATUS_WORDS.join('|')})$`)
 const GERMAN_LETTER = /[äöüßÄÖÜ]/
 // A German compound noun or participle with no space: Verbindungsfehler, Zugriffsprotokoll, geloescht.
 const COMPOUND_RE = /^[A-ZÄÖÜ][a-zäöüß]{4,}(fehler|protokoll|protokolle|ung|ungen|keit|schaft)[.!…:]?$/
@@ -41,9 +54,13 @@ const COMPOUND_RE = /^[A-ZÄÖÜ][a-zäöüß]{4,}(fehler|protokoll|protokolle|u
 export function isGermanLiteral(text: string): boolean {
   const s = text.trim()
   if (!/\p{L}{3,}/u.test(s)) return false
-  // Not text a person reads: a path, a URL, an identifier, a CSS class list, a regular expression.
-  if (/^(\/|\.|#|https?:|[a-z][a-z0-9_.:/-]*$)/.test(s) && !GERMAN_LETTER.test(s)) return false
   if (GERMAN_LETTER.test(s)) return true
+  // Not text a person reads: a path, a URL, a CSS class list, a dotted or snake_case identifier.
+  if (/^(\/|\.|#|https?:)/.test(s)) return false
+  // A lone lowercase word is an identifier ('draft', 'open', 'aktiv') or a status word a table maps a value to
+  // ('anwesend'): it counts only when it is on the status list. (This test used to return before any list was read.)
+  if (/^[a-z][a-z0-9]*$/.test(s)) return STATUS_RE.test(s)
+  if (/^[a-z][a-z0-9_.:/-]*$/.test(s)) return false
   if (/\s/.test(s)) return FUNCTION_RE.test(s) || CONTENT_RE.test(s)
   return CONTENT_RE.test(s) || COMPOUND_RE.test(s)
 }

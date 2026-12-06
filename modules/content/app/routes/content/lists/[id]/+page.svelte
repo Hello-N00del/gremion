@@ -4,7 +4,7 @@
   // (email + optional name) and remove. CSV import is L2-stretch; out of scope.
   import { invalidateAll } from '$app/navigation'
   import PageTitle from '$lib/components/PageTitle.svelte'
-  import { countLabel, sourceLabel } from '$lib/components/news/format-de'
+  import { sourceLabel } from '$lib/components/news/format-de'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
@@ -59,7 +59,7 @@
   <button type="submit">{$t('elections.add')}</button>
 </form>
 
-<h2 class="h2">{countLabel(data.members.length, 'Mitglied', 'Mitglieder')}</h2>
+<h2 class="h2">{data.members.length === 1 ? $t('news.memberCountOne', { count: 1 }) : $t('news.memberCountMany', { count: data.members.length })}</h2>
 
 {#if data.members.length === 0}
   <p class="muted">{$t('members.empty.members')}</p>
@@ -70,7 +70,7 @@
         <div>
           <span class="email">{m.email}</span>
           {#if m.name}<span class="mname">{m.name}</span>{/if}
-          <span class="src">({sourceLabel(m.source)})</span>
+          <span class="src">({sourceLabel(m.source, $t('content.sourceManual'))})</span>
         </div>
         <button class="del" onclick={() => removeMember(m.id)}>{$t('members.action.remove')}</button>
       </div>

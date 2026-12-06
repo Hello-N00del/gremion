@@ -121,9 +121,9 @@
   }
 
   const CHALLENGE_STATUS_LABELS: Record<string, string> = {
-    open: 'offen',
-    upheld: 'stattgegeben',
-    dismissed: 'abgewiesen',
+    open: $t('minutes.challengeOpen'),
+    upheld: $t('minutes.challengeUpheld'),
+    dismissed: $t('minutes.challengeDismissed'),
     withdrawn: $t('minutes.withdrawn'),
   }
 

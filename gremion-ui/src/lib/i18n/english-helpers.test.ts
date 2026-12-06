@@ -12,6 +12,7 @@ import { voteCount } from '$lib/components/polls/count'
 import { fallbackSenderName } from '$lib/components/messaging/sender-label'
 import { describeUpstreamFailure, nameTaken } from '$lib/server/files/upstream-failure'
 import { unitFolderFixed, unitFolderKept } from '$lib/server/files/unit-folders'
+import { loginRefusedDetail, loginRefusedWarning } from '$lib/server/content/channels/smtp-outcome'
 import { containsGerman } from './german-words.testkit'
 
 const localeOf = new WeakMap<Request, Locale>()
@@ -61,5 +62,15 @@ describe('what the files API tells a person', () => {
     for (const text of en) expect(containsGerman(text), text).toBe(false)
     const de = await inLocale('de', () => [describeUpstreamFailure(upstream(404), 't').message, describeUpstreamFailure(new Error('network'), 't').message])
     expect(de).toEqual(['Nicht gefunden.', 'Der Dokumentenspeicher ist gerade nicht erreichbar.'])
+  })
+})
+
+describe('the words a person reads when a newsletter send is stopped by a refused SMTP login', () => {
+  it('de and en, and the English text holds no German', async () => {
+    expect(await inLocale('de', () => loginRefusedDetail())).toBe('SMTP-Anmeldung abgelehnt')
+    expect(await inLocale('de', () => loginRefusedWarning())).toContain('Der Mailserver hat die Anmeldung abgelehnt')
+    const en = await inLocale('en', () => [loginRefusedDetail(), loginRefusedWarning()])
+    expect(en[0]).toBe('SMTP login refused')
+    for (const text of en) expect(containsGerman(text), text).toBe(false)
   })
 })

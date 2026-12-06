@@ -1302,7 +1302,7 @@
   "settings.pPrivacyPolicyAccording": "<p>Privacy policy according to GDPR Art. 13...</p>",
   "settings.openLegalNoticeNew": "Open legal notice in a new tab",
   "settings.legalNoticeHtml": "Legal notice HTML",
-  "settings.pInformationAccordingGerman": "<p>Information according to the German Digital Services Act (DDG) §5...</p>",
+  "settings.pInformationAccordingGerman": "<p>Information pursuant to Section 5 TMG...</p>",
   "settings.accessibilityStatement": "Accessibility statement",
   "settings.openAccessibilityStatementNew": "Open accessibility statement in a new tab",
   "settings.accessibilityStatementHtml": "Accessibility statement HTML",
@@ -2116,5 +2116,15 @@
   "smtpTest.mailSubject": "Gremion SMTP test",
   "smtpTest.mailBody": "This e-mail confirms that the SMTP configuration works.",
   "module.switchOffGuardFailed": "The check before switching off could not be run. The module was not switched off; please try again later.",
-  "settings.hostEmergencyAccess": "Server emergency access"
+  "settings.hostEmergencyAccess": "Server emergency access",
+  "protocols.statusPresent": "present",
+  "protocols.statusAbsent": "absent",
+  "protocols.statusExcused": "excused",
+  "minutes.challengeOpen": "open",
+  "minutes.challengeUpheld": "upheld",
+  "minutes.challengeDismissed": "dismissed",
+  "content.sourceManual": "manual",
+  "server.smtpLoginRefusedDetail": "SMTP login refused",
+  "server.smtpLoginRefusedWarning": "The mail server refused the login. Sending was stopped after the first attempt, because every further attempt would repeat the same login and the mail server may lock the mailbox after several failed attempts. Please have the stored SMTP credentials checked, then publish again.",
+  "server.tenantIdentityMismatch": "The tenant assignment of the content service does not match. Please have operations check it."
 }

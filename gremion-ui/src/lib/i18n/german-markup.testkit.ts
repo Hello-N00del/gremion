@@ -2,6 +2,7 @@
 // the hard-coded, human-readable text of a component's markup. Moved out of content-locale.test.ts; USER_FACING gained the
 // camelCase props a component takes (ariaLabel, ...) because a prop is read by a person just like an attribute.
 // A part marked lang="de" is German on purpose (WCAG 3.1.2); a product name from NOT_TRANSLATED is the same in every language.
+import { isGermanLiteral } from './german-literal.testkit'
 type AstNode = { type?: string; [key: string]: unknown }
 /** Attributes and component props whose literal value is read or shown to a person. */
 export const USER_FACING = new Set([
@@ -22,6 +23,7 @@ export const USER_FACING = new Set([
   // the props a component takes for the same purposes
   'ariaLabel',
   'ariaDescription',
+  'inputLabel',
   'tooltip',
   'caption',
   'legend',
@@ -64,7 +66,7 @@ function staticAttribute(node: AstNode, name: string): string | null {
 /**
  * The text a JavaScript expression can put on the page: its string literals and template-literal text, found
  * through the value positions only (conditional branches, `||`/`&&`/`??` operands, `+` concatenation, template
- * parts). Call arguments (a catalogue call, a function name), comparison operands (x === 'deciding') and member keys
+ * parts); the German arguments of a helper call. A catalogue call, a function name, comparison operands (x === 'deciding') and member keys
  * are not text on the page and are not entered.
  */
 export function expressionTexts(node: unknown, out: string[]): string[] {
@@ -95,6 +97,17 @@ export function expressionTexts(node: unknown, out: string[]): string[] {
         expressionTexts(n.right, out)
       }
       break
+    case 'CallExpression': {
+      // A helper in the markup that takes the words as arguments: {countLabel(n, 'Mitglied', 'Mitglieder')}. A catalogue
+      // call ($t(...)) is the way out and is not entered. An argument that is plain English or an identifier ('long') is not
+      // text either, so only an argument that reads as German counts (a literal in the markup itself counts whatever it is).
+      const callee = n.callee as AstNode
+      if (callee.type === 'Identifier' && (callee.name === '$t' || callee.name === 't')) break
+      const inArgs: string[] = []
+      for (const arg of n.arguments as unknown[]) expressionTexts(arg, inArgs)
+      for (const text of inArgs) if (isGermanLiteral(text)) out.push(text)
+      break
+    }
     case 'ChainExpression':
     case 'TSAsExpression':
     case 'TSNonNullExpression':

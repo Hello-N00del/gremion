@@ -6,8 +6,8 @@
 
   let { data }: { data: PageData } = $props()
 
-  // German label for how a member was added: typed in or imported.
-  const sourceLabel = (source: string): string => (source === 'csv' ? 'CSV' : 'manuell')
+  // How a member was added: typed in or imported.
+  const sourceLabel = (source: string): string => (source === 'csv' ? 'CSV' : $t('content.sourceManual'))
 
   let csvFile = $state<File | null>(null)
   let manualEmail = $state('')

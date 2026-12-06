@@ -208,6 +208,14 @@ describe('the proof itself', () => {
     expect(tsGermanLiterals("const views = [{ key: 'month', label: 'Monat' }, { key: 'week', label: 'Woche' }]")).toEqual(['Monat', 'Woche'])
   })
 
+  // fu22 review round 3: a lone lowercase word is German when it is a status word, not only when it is an identifier-shaped one.
+  it('finds a lone lowercase status word, keeps identifiers and English words out', () => {
+    expect(tsGermanLiterals("const L = { present: 'anwesend', absent: 'abwesend', excused: 'entschuldigt' }")).toEqual(['anwesend', 'abwesend', 'entschuldigt'])
+    expect(tsGermanLiterals("const L = { open: 'offen', upheld: 'stattgegeben', dismissed: 'abgewiesen' }")).toEqual(['offen', 'stattgegeben', 'abgewiesen'])
+    expect(tsGermanLiterals("const sourceLabel = (s: string) => (s === 'manual' ? 'manuell' : s)")).toEqual(['manuell'])
+    expect(tsGermanLiterals("const a = 'open'; const b = 'text-ink-muted'; const c = 'draft'; const d = 'manual'; const e = 'a_b'")).toEqual([])
+  })
+
   it('finds German in a component script, not in markup (that is the page-tree ratchet)', () => {
     expect(svelteScriptGermanLiterals(`<script lang="ts">let e = 'Verbindungsfehler.'</script><p>Hallo</p>`)).toEqual(['Verbindungsfehler.'])
     expect(svelteScriptGermanLiterals(`<script lang="ts">const STEPS = ['Grunddaten', $t('a.b')]; if (x === 'Alle') {}</script>`)).toEqual([])

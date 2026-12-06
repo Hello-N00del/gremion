@@ -197,7 +197,7 @@ describe('ServiceContentClient', () => {
     const err = await c.publish('post-7', 'email').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(TenantIdentityMismatchError)
     expect(err).not.toBeInstanceOf(ChannelNotPublishableError)
-    expect((err as Error).message).toMatch(/Mandantenzuordnung/)
+    expect((err as Error).message).toMatch(/tenant identity mismatch/)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
