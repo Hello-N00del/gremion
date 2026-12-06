@@ -5,7 +5,8 @@
 // <script> of every component and every .ts file, where the messages of a load function, an API
 // route, a view-model table or an error class live. It is a heuristic and says so: a literal counts
 // when it carries a German letter (ä ö ü ß), or, for a literal of several words, a German function
-// or content word, or, for a single capitalised word, a word from the German-only list. Identifiers,
+// or content word, or, for a single capitalised word, a word from the German-only list, or, for a single lowercase
+// word, a status word from LOWERCASE_STATUS_WORDS (a stored code such as 'aktiv' is not text). Identifiers,
 // paths, CSS classes, SQL and English text do not match.
 import { GERMAN_ONLY_WORDS } from './german-words.testkit'
 
