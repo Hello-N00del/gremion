@@ -1139,6 +1139,27 @@ cd_block_open_list | cut -d" " -f1' "$C2" "$D1" "$C3"
     [ "$(printf '%s' "$output" | jq -r '.poll | has("recheck_in_min")')" = false ]
 }
 
+@test "status: the last state apply says which services were recreated, and whether it ended" {
+    cd_seed_state ".live = ${CD_LIVE_JSON}"
+    run cd_prog status
+    [[ "$output" == *"state apply (last): none yet"* ]]
+    run cd_prog status --json
+    [ "$(printf '%s' "$output" | jq -c .state_apply)" = "null" ]
+    h="${GREMION_ROOT}/data/cd/history.jsonl"
+    printf '%s\n' '{"at":"2026-12-04T10:00:00Z","event":"state_scope","sha12":"bbbbbbbbbbbb","scope":"scoped","recreated":"keycloak","reason":"changed","because":"keycloak:config"}' \
+        '{"at":"2026-12-04T10:05:00Z","event":"state_applied","sha12":"bbbbbbbbbbbb","scope":"scoped","recreated":"keycloak","reason":"changed"}' >> "$h"
+    run cd_prog status
+    [[ "$output" == *"state apply (last): bbbbbbbbbbbb at 2026-12-04T10:00:00Z, scoped, recreated: keycloak"* ]]
+    run cd_prog status --json
+    [ "$(printf '%s' "$output" | jq -c '.state_apply')" = '{"at":"2026-12-04T10:00:00Z","sha12":"bbbbbbbbbbbb","scope":"scoped","recreated":["keycloak"],"reason":"changed","completed":true}' ]
+    # a whole-project apply names its reason; an apply that began and did not end says so
+    printf '%s\n' '{"at":"2026-12-05T10:00:00Z","event":"state_scope","sha12":"cccccccccccc","scope":"full","recreated":"all","reason":"networks_volumes_changed","because":"none"}' >> "$h"
+    run cd_prog status
+    [[ "$output" == *"state apply (last): cccccccccccc at 2026-12-05T10:00:00Z, whole project (networks_volumes_changed), NOT finished"* ]]
+    run cd_prog status --json
+    [ "$(printf '%s' "$output" | jq -c '[.state_apply.scope, .state_apply.recreated, .state_apply.completed]')" = '["full",["all"],false]' ]
+}
+
 @test "status: with the kill switch file it says automation is OFF" {
     cd_seed_state
     run cd_prog status

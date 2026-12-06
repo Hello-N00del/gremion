@@ -756,7 +756,9 @@ _cd_ad_scope_record() {
 #   4. the state image build, the render
 #   5. `gremion-tenant init` only when the class has platform_migration, with
 #      GREMION_HOST_LOCK_HELD=1 (the child would exit 3 on the lock this process holds)
-#   6. `compose up -d --pull never` for the state project, healthy, and the edge answering
+#   6. `compose up -d --pull never` for the services whose content changed only (the scope
+#      above; the whole project when no safe comparison exists, the reason in the history),
+#      then the whole project healthy, and the edge answering; the record of what runs
 # The state tier is NOT rolled back automatically (the previous tag is kept for a hand
 # restore). data/cd/state-apply-pending is written with the retag and removed only when the
 # apply reached its end: while it exists state.env names a tag that may never have run, and

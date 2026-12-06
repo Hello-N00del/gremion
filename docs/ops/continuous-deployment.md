@@ -94,7 +94,7 @@ release is in, and whether it started, finished or failed, is in `status`.
 | `fetch` | fetches the commit into the mirror by a named ref and checks out a clean tree under `releases/<sha12>` |
 | `classify` | compares the live tree with the new tree and the host manifest, and decides the class of the release and its holds |
 | `host_apply` | copies the installed host programs to `data/cd/host-backup/`, then installs the new ones through the root unit (see [Applying host programs](#applying-host-programs-and-the-state-tier-in-a-window)) |
-| `state_apply` | applies the state tier: dump set, retag of `state.env`, build, render, the platform step when the release has one, `up`, healthy, edge answering |
+| `state_apply` | applies the state tier: dump set, retag of `state.env`, build, render, the platform step when the release has one, `up` of only the services whose content changed (see [Applying host programs](#applying-host-programs-and-the-state-tier-in-a-window)), healthy, edge answering |
 | `retag` | sets `IMAGE_TAG` of the target colour's env file to `pilot-<sha12>` and records the old value so a teardown can put it back |
 | `render` | renders the target colour's env and config from the new tree |
 | `build` | builds the images, with a timeout and retries; a failure is classified as the host's (retry, no block) or the commit's (block) |
@@ -939,10 +939,30 @@ the platform database chain. The operator applies it in a window, with `gremion-
 
 The state-tier part (`state_apply`) takes the state dump set under `state-<tag>` first, records the
 previous state tag, retags `state.env`, pulls and builds, renders, runs the platform step when the
-release carries a platform migration, brings the project up and waits for it to be healthy and the
-edge to answer. It is not rolled back automatically: the previous tag is kept for a hand restore.
-Read the platform migration case in [Hand procedures](#hand-procedures) before you apply a release
+release carries a platform migration, brings the services that changed up and waits for the project to
+be healthy and the edge to answer. It is not rolled back automatically: the previous tag is kept for
+a hand restore. Read the platform migration case in [Hand procedures](#hand-procedures) before you apply a release
 that carries one.
+
+**Which services are recreated.** Compose cannot tell, because every mount of the state project is a
+path inside the release tree and so reads as changed with every release; a plain `up` would restart the
+shared edge and the database servers for the change of one theme. The apply compares content instead.
+Per service it takes the rendered configuration (the tree path and the release tag left out), the ID of
+the image the reference resolves to, and the content of every file or directory the service mounts from
+the tree. It recreates a service when no container of it runs, when `data/cd/state-scope.json` (written
+at the end of every successful state apply: container ID and fingerprint per service, hashes only, no
+value of the render) does not name the container that runs, when the fingerprint differs, or when the
+running image is not the one the render names. Everything else keeps running, the edge included, and a
+release that changed nothing of the state project recreates nothing and makes no `up` call; the
+healthy and edge checks run in every case. The whole project comes up, as before, when no safe
+comparison exists: no record yet (the first state apply after this program is installed, and the one
+that installs it, which runs the old code), a changed network or volume definition, or a render, an
+image lookup or an inspect that does not answer. A recreated service does not restart the services that
+depend on it; they reconnect on their own, and the healthy check judges the result. The history keeps a
+`state_scope` event before the `up` (scope, services, reason, per-service cause) and the same fields on
+`state_applied`; `gremion-cd status` prints the last one as `state apply (last)` and says `NOT
+finished` when the apply began and did not end. A service that stays keeps mounting the release tree it
+was started from, and the prune keeps a tree that a running container mounts from.
 
 ## Hand procedures
 
