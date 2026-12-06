@@ -15,6 +15,7 @@
     "module-calendar": "module-upgrade",
     "module-content": "module-upgrade",
     "module-finance": "module-upgrade",
+    "module-handover": "module-upgrade",
     "module-publishing": "module-upgrade",
     "module-vault": "module-upgrade",
     "kernel-api": "tenant-store",

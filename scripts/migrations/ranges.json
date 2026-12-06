@@ -133,6 +133,20 @@
       "legacy": []
     },
     {
+      "id": "module-handover",
+      "database": "module:handover",
+      "dirs": [
+        "modules/handover/migrations"
+      ],
+      "manifestDirs": [
+        "modules/handover/migrations"
+      ],
+      "padWidth": 3,
+      "highWater": 2,
+      "legacyFloor": 0,
+      "legacy": []
+    },
+    {
       "id": "module-publishing",
       "database": "module:publishing",
       "dirs": [
