@@ -3,7 +3,8 @@
 -- modules/handover/migrations/002_snapshot_immutability.sql
 --
 -- The sealed snapshot: three tables created and sealed in this one file, so that none of them is ever
--- visible unsealed. A signed snapshot never changes, except through three functions that each do ONE thing:
+-- visible unsealed. A signed snapshot never changes, and nothing is added to it afterwards, except
+-- through three functions that each do ONE thing:
 --   handover_finalize_snapshot                  sets the audit anchor once (null -> value)
 --   handover_redact_value                       nulls one field's value and salt, records the redaction
 --   handover_pseudonymise_redaction_actor       replaces a user id in the redaction log (person erasure)
@@ -30,11 +31,20 @@
 -- owner to keep UPDATE on these tables, and a REVOKE cannot tell an owner running a definer function
 -- from an owner at a prompt. The triggers are the guard instead.
 --
+-- Inserts are guarded too, for every role but the owner: a snapshot row is inserted without its audit
+-- anchor (only handover_finalize_snapshot sets it), no value row is added to a snapshot that is already
+-- finalized, and a redaction row exists only through handover_redact_value. Without these a sealed
+-- record could be extended or its audit trail forged by plain INSERTs, which the UPDATE and DELETE
+-- triggers do not see. (A restore loads the data before pg_restore creates the triggers, so it is not
+-- in the way.)
+--
 -- The functions pin search_path (pg_temp last) and name every object schema-qualified, and EXECUTE is
 -- revoked from PUBLIC. The role m_handover_app must exist when this file runs: the lifecycle creates
 -- both module roles before it migrates (ensureModuleRoles, step 5 of enableModule), and a database
--- migrated without it (a bare test database) has to create the role first; the GRANT fails loudly
--- otherwise, never silently skips.
+-- migrated without it (a bare test database) has to create the role first. The GRANT and REVOKE at the
+-- end are deliberately unconditional: a missing role fails the whole file loudly and rolls it back, never
+-- a silent skip that would leave the functions callable by nobody. (A conditional grant would need a DO
+-- block, which the expand-contract lint refuses and does not let a waiver cover.)
 --
 -- The foreign keys are RESTRICT, never CASCADE: deleting a track or an event cannot take a sealed
 -- record with it.
@@ -104,6 +114,43 @@ CREATE TRIGGER handover_snapshot_value_guard BEFORE UPDATE OR DELETE ON public.h
 
 CREATE TRIGGER handover_snapshot_redaction_guard BEFORE UPDATE OR DELETE ON public.handover_snapshot_redaction
   FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_guard();
+
+-- The insert side of the seal. Same owner test as above: the owner (and with it the three functions) is
+-- let through, every other role is held to the rules in the header.
+CREATE FUNCTION public.handover_snapshot_insert_guard() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+DECLARE
+  sealed timestamptz;
+BEGIN
+  IF pg_catalog.pg_get_userbyid((SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID)) IS NOT DISTINCT FROM current_user THEN
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'handover_snapshot' THEN
+    IF NEW.audit_log_id IS NOT NULL OR NEW.audit_row_hash IS NOT NULL OR NEW.finalized_at IS NOT NULL THEN
+      RAISE EXCEPTION 'handover_snapshot_immutable' USING DETAIL = 'a snapshot is inserted without its audit anchor';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'handover_snapshot_value' THEN
+    SELECT s.finalized_at INTO sealed FROM public.handover_snapshot s WHERE s.id = NEW.snapshot_id;
+    IF sealed IS NOT NULL THEN
+      RAISE EXCEPTION 'handover_snapshot_immutable' USING DETAIL = 'a finalized snapshot takes no further values';
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'handover_snapshot_immutable' USING DETAIL = 'a redaction is recorded by handover_redact_value only';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+
+CREATE TRIGGER handover_snapshot_insert_guard BEFORE INSERT ON public.handover_snapshot
+  FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_insert_guard();
+
+CREATE TRIGGER handover_snapshot_value_insert_guard BEFORE INSERT ON public.handover_snapshot_value
+  FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_insert_guard();
+
+CREATE TRIGGER handover_snapshot_redaction_insert_guard BEFORE INSERT ON public.handover_snapshot_redaction
+  FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_insert_guard();
 
 -- The one allowed change to handover_snapshot: the audit anchor, from null to a value, once. The same
 -- values again are a no-op (a retry after a crash between the audit write and this call); other values

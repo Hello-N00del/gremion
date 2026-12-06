@@ -604,12 +604,14 @@ services:
       MODULE_PG_ADMIN_CALENDAR_FILE: /run/secrets/tenant-create/module_pg_admin_calendar
       MODULE_PG_ADMIN_CONTENT_FILE: /run/secrets/tenant-create/module_pg_admin_content
       MODULE_PG_ADMIN_FINANCE_FILE: /run/secrets/tenant-create/module_pg_admin_finance
+      MODULE_PG_ADMIN_HANDOVER_FILE: /run/secrets/tenant-create/module_pg_admin_handover
       MODULE_PG_ADMIN_NEWSLETTER_FILE: /run/secrets/tenant-create/module_pg_admin_newsletter
       MODULE_PG_ADMIN_VAULT_FILE: /run/secrets/tenant-create/module_pg_admin_vault
       MODULE_APP_PASSWORD_BOARD_FILE: /run/secrets/tenant-create/module_app_password_board
       MODULE_APP_PASSWORD_CALENDAR_FILE: /run/secrets/tenant-create/module_app_password_calendar
       MODULE_APP_PASSWORD_CONTENT_FILE: /run/secrets/tenant-create/module_app_password_content
       MODULE_APP_PASSWORD_FINANCE_FILE: /run/secrets/tenant-create/module_app_password_finance
+      MODULE_APP_PASSWORD_HANDOVER_FILE: /run/secrets/tenant-create/module_app_password_handover
       MODULE_APP_PASSWORD_NEWSLETTER_FILE: /run/secrets/tenant-create/module_app_password_newsletter
       MODULE_APP_PASSWORD_VAULT_FILE: /run/secrets/tenant-create/module_app_password_vault
       # TASK-084-a: the governance server's admin login (a file in the same read-only mount), and the

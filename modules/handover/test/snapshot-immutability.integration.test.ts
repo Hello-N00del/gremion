@@ -158,6 +158,44 @@ describe('the app role cannot change a sealed row (the owner check is the guard)
   })
 })
 
+describe('the seal also refuses additions (insert guards, same owner check)', () => {
+  it('a value row is accepted until the snapshot is finalized (the freeze order), and refused after', async () => {
+    const { snapshotId } = await seedSnapshot()
+    await app`INSERT INTO handover_snapshot_value (snapshot_id, path, value, salt) VALUES (${snapshotId}, '/late-but-fine', 'v', 's')`
+    await app`SELECT handover_finalize_snapshot(${snapshotId}::uuid, 7, 'abc')`
+    expect(await failure(() => app`INSERT INTO handover_snapshot_value (snapshot_id, path, value, salt) VALUES (${snapshotId}, '/forged', 'v', 's')`)).toMatch(/handover_snapshot_immutable/)
+    const [n] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_value WHERE snapshot_id = ${snapshotId}`
+    expect(n!.n).toBe(3)
+  })
+
+  it('a snapshot row cannot be inserted with its audit anchor already set; the anchor comes from handover_finalize_snapshot only', async () => {
+    const [t] = await app<{ id: string }[]>`INSERT INTO handover_track (key, name) VALUES ('anchor-forged', 'x') RETURNING id`
+    const [e] = await app<{ id: string }[]>`INSERT INTO handover_event (track_id, outgoing_user_id) VALUES (${t!.id}, ${USER_A}) RETURNING id`
+    expect(
+      await failure(() => app`INSERT INTO handover_snapshot (event_id, payload, content_hash, audit_log_id, audit_row_hash, finalized_at) VALUES (${e!.id}, ${app.json({ v: 1 })}, 'h', 1, 'forged', now())`),
+    ).toMatch(/handover_snapshot_immutable/)
+    const [n] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot WHERE event_id = ${e!.id}`
+    expect(n!.n).toBe(0)
+  })
+
+  it('a redaction row cannot be inserted directly, by any actor name; handover_redact_value is the only way in', async () => {
+    const { snapshotId } = await seedSnapshot()
+    expect(await failure(() => app`INSERT INTO handover_snapshot_redaction (snapshot_id, path, reason, actor) VALUES (${snapshotId}, '/notes', 'forged', ${USER_A})`)).toMatch(/handover_snapshot_immutable/)
+    const [n] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_redaction WHERE snapshot_id = ${snapshotId}`
+    expect(n!.n).toBe(0)
+    await app`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', 'Auskunft verlangt', ${USER_A})`
+    const [m] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_redaction WHERE snapshot_id = ${snapshotId}`
+    expect(m!.n).toBe(1)
+  })
+
+  it('the owner is not held by the insert rules (a restore or a retention tool runs as the owner)', async () => {
+    const { snapshotId } = await seedSnapshot()
+    await app`SELECT handover_finalize_snapshot(${snapshotId}::uuid, 9, 'def')`
+    const added = await owner`INSERT INTO handover_snapshot_value (snapshot_id, path, value, salt) VALUES (${snapshotId}, '/owner-added', 'v', 's')`
+    expect(added.count).toBe(1)
+  })
+})
+
 describe('the owner: retention may purge values, but a snapshot row itself is never deleted', () => {
   it('the owner can DELETE value and redaction rows', async () => {
     const { snapshotId } = await seedSnapshot()

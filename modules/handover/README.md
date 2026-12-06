@@ -50,7 +50,9 @@ the table (the role that ran the migrations), and refuses a DELETE on `handover_
 Three `SECURITY DEFINER` functions are the only way to change a sealed row, each doing one thing:
 `handover_finalize_snapshot` sets the audit anchor once, `handover_redact_value` removes one field's
 value and salt and records the redaction, and `handover_pseudonymise_redaction_actor` replaces a user
-id in the redaction log. No session variable or setting turns the guard off. The guard is the trigger
+id in the redaction log. Inserts are guarded the same way: a snapshot row is inserted without its audit
+anchor, a finalized snapshot takes no further values, and a redaction row exists only through
+`handover_redact_value`. No session variable or setting turns the guard off. The guard is the trigger
 and not the privileges, because the lifecycle grants the app role UPDATE and DELETE on all tables again
 after every migration run. The file grants the three functions to `m_handover_app`, so that role has to
 exist when it runs: the lifecycle creates it first, and a database migrated by other means must create

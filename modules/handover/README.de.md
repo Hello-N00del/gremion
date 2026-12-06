@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=721d46f2faab292184f8bb4578b0ab3b229a62f73be1d8bcacee1f84ef3a3222 -->
+<!-- i18n-sync: source=README.md sha256=6fb159a7d8845e4e9f93b3eeff09ff7b97fab0b4a18e67778d364b5ca49e12e3 -->
 [English](./README.md) | **Deutsch**
 
 # handover
@@ -55,7 +55,10 @@ ausgeführt hat), und verweigert ein DELETE auf `handover_snapshot` für alle. D
 `SECURITY DEFINER`-Funktionen sind der einzige Weg, eine versiegelte Zeile zu ändern, jede tut genau
 eine Sache: `handover_finalize_snapshot` setzt den Audit-Anker einmalig, `handover_redact_value`
 entfernt Wert und Salt eines Feldes und protokolliert die Schwärzung,
-`handover_pseudonymise_redaction_actor` ersetzt eine Nutzerkennung im Schwärzungsprotokoll. Keine
+`handover_pseudonymise_redaction_actor` ersetzt eine Nutzerkennung im Schwärzungsprotokoll. Auch
+Einfügungen sind so geschützt: Eine Schnappschuss-Zeile wird ohne Audit-Anker eingefügt, ein
+abgeschlossener Schnappschuss nimmt keine weiteren Werte auf, und eine Schwärzungs-Zeile entsteht nur
+durch `handover_redact_value`. Keine
 Sitzungsvariable und keine Einstellung schaltet den Schutz ab. Der Schutz ist der Trigger und nicht
 die Rechte, weil der Lebenszyklus der App-Rolle nach jedem Migrationslauf UPDATE und DELETE auf allen
 Tabellen wieder gewährt. Die Datei gewährt die drei Funktionen an `m_handover_app`; diese Rolle muss
