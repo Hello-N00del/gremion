@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   /** Everything of interest, in order: `CREATE DATABASE <name>`, `INSERT CATALOG <slug>`. */
   log: [] as string[],
   ended: 0,
+  /** Every end() call: the database of the pool and the argument (a bare end() has none). */
+  endArgs: [] as { db: string; opts: unknown }[],
 }))
 
 vi.mock('postgres', () => {
@@ -68,8 +70,9 @@ vi.mock('postgres', () => {
       return guarded(text, vals)
     }) as unknown as Record<string, unknown> & ((...a: unknown[]) => Promise<unknown[]>)
     sql.unsafe = (text: string, params?: unknown[]) => guarded(text, params ?? [])
-    sql.end = () => {
+    sql.end = (opts?: unknown) => {
       h.ended++
+      h.endArgs.push({ db: dbOf(url), opts })
       return Promise.resolve()
     }
     sql.begin = async (fn: (tx: unknown) => Promise<unknown>) => fn(sql)
@@ -111,6 +114,7 @@ beforeEach(async () => {
   h.catalog.length = 0
   h.log.length = 0
   h.ended = 0
+  h.endArgs.length = 0
   // the control database exists: these tests are about the customer's own database
   h.databases.add(CONTROL_DB)
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -198,6 +202,42 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     const sql = await storeForExisting(T, OPTS)
     expect(await storeForExisting(T, OPTS)).toBe(sql)
     expect(_poolRegistryForTests.get(T.id)).toBe(sql)
+  })
+})
+
+describe('a warm pool whose probe fails while the database exists', () => {
+  it('the error is rethrown and the pool is kept', async () => {
+    h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+    h.databases.add(TENANT_DB)
+    const sql = await storeForExisting(T, OPTS)
+    // the pool's own probe fails (a dropped connection), yet the server still holds the database
+    const failing = Object.assign(
+      async (strings: TemplateStringsArray | string) => {
+        if (String(strings).includes('SELECT 1')) {
+          throw Object.assign(new Error('connection dropped'), { code: 'ECONNRESET' })
+        }
+        return []
+      },
+      { end: sql.end },
+    )
+    _poolRegistryForTests.set(T.id, failing as never, T.slug)
+    await expect(storeForExisting(T, OPTS)).rejects.toMatchObject({ code: 'ECONNRESET' })
+    expect(_poolRegistryForTests.get(T.id)).toBe(failing)
+    expect(creations()).toEqual([])
+  })
+})
+
+describe('a pool that failed its migrations', () => {
+  it('is ended with a timeout, so a dead socket cannot hold the open', async () => {
+    h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+    h.databases.add(TENANT_DB)
+    // an empty manifest names no migration file: the open fails before any SQL, on the pool it just made
+    await expect(storeForExisting(T, { ...OPTS, _overrideManifest: {} })).rejects.toThrow(/manifest/)
+    // the pool of the customer database itself (not the admin or control connections)
+    const ends = h.endArgs.filter((e) => e.db === TENANT_DB)
+    expect(ends.length).toBeGreaterThan(0)
+    expect(ends.every((e) => typeof (e.opts as { timeout?: unknown } | undefined)?.timeout === 'number')).toBe(true)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
   })
 })
 

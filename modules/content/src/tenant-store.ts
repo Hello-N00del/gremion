@@ -1313,7 +1313,8 @@ async function openAndMigrate(
       migrateWithRetry(() => runMigrations(sql, options._overrideManifest)),
     )
   } catch (err) {
-    await sql.end().catch(() => {})
+    // bounded: a pool whose socket is already dead must not hold the open (and its flight) for ever
+    await sql.end({ timeout: 5 }).catch(() => {})
     throw err
   }
 

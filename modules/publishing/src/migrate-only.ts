@@ -18,8 +18,9 @@
 //     never creates (the request path's storeFor() would claim the row and create the database), so a
 //     customer that is deleted while the run is on it is skipped, not brought back. The open lock
 //     connection is no protection against that: a delete may drop the database WITH FORCE, which ends
-//     every connection to it. A customer that is gone by the time the store is opened (no row, no
-//     database), or whose migration fails because its database went away, is counted `skipped`;
+//     every connection to it. A customer that is gone by the time its store is opened (no row, no
+//     database, or a row removed with the database still there), or whose migration raises an error
+//     once its database is gone, is counted `skipped`;
 //   - it starts no HTTP server, no scheduler, no NATS client and no outbox relay (index.ts branches
 //     before any of those is built) and it takes no slug argument.
 //
@@ -340,8 +341,8 @@ async function migrateCustomer(
           await sleep(run.retryDelayMs)
           continue
         }
-        // A failure whose cause is that the database went away under the run (a delete that drops it
-        // WITH FORCE ends the connections mid-file) is a skip, not a defect of the commit.
+        // An error raised once the database went away under the run (a delete that drops it WITH FORCE
+        // ends the connections mid-file) is a skip, not a defect of the commit.
         if (await databaseGone(admin, dbName)) return { kind: 'skipped' }
         return { kind: 'failed', failure: describeFailure(cls, err) }
       }

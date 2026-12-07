@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   /** Everything of interest, in order: `CREATE DATABASE <name>`, `INSERT CATALOG <slug>`. */
   log: [] as string[],
   ended: 0,
+  /** Every end() call: the database of the pool and the argument (a bare end() has none). */
+  endArgs: [] as { db: string; opts: unknown }[],
   /** Awaited once by the next catalog lookup (a test parks a cold attach there). */
   holdBinding: null as (() => Promise<void>) | null,
   /** Run once by the next advisory-lock query (the migrate-only lock connection), to interleave a delete. */
@@ -85,8 +87,9 @@ vi.mock('postgres', () => {
       return guarded(text, vals)
     }) as unknown as Record<string, unknown> & ((...a: unknown[]) => Promise<unknown[]>)
     sql.unsafe = (text: string, params?: unknown[]) => guarded(text, params ?? [])
-    sql.end = () => {
+    sql.end = (opts?: unknown) => {
       h.ended++
+      h.endArgs.push({ db: dbOf(url), opts })
       return Promise.resolve()
     }
     sql.begin = async (fn: (tx: unknown) => Promise<unknown>) => fn(sql)
@@ -131,6 +134,7 @@ beforeEach(async () => {
   h.catalog.length = 0
   h.log.length = 0
   h.ended = 0
+  h.endArgs.length = 0
   h.holdBinding = null
   h.onLock = null
   // the control database exists: these tests are about the customer's own database
@@ -360,6 +364,21 @@ describe('a tick and a request meeting a cold registry share one pool', () => {
     expect(creations()).toEqual([`INSERT CATALOG ${T.slug}`, `CREATE DATABASE ${TENANT_DB}`])
   })
 
+  it('a request that meets a tick whose attach succeeds shares its pool and creates nothing', async () => {
+    row()
+    h.databases.add(TENANT_DB)
+    let release = (): void => {}
+    h.holdBinding = () => new Promise<void>((resolve) => (release = resolve))
+    const tick = storeForExisting(T, OPTS)
+    await vi.waitFor(() => expect(h.holdBinding).toBeNull()) // the attach is parked in its catalog lookup
+    const request = storeFor(T, OPTS)
+    release()
+    const [viaTick, viaRequest] = await Promise.all([tick, request])
+    expect(viaRequest).toBe(viaTick)
+    expect(_poolRegistryForTests.get(T.id)).toBe(viaTick)
+    expect(creations()).toEqual([])
+  })
+
   it('a request that waits on a tick which refuses (no row yet) goes on to its own first contact', async () => {
     let release = (): void => {}
     h.holdBinding = () => new Promise<void>((resolve) => (release = resolve))
@@ -431,6 +450,20 @@ describe('a warm pool whose probe fails while the database exists', () => {
   })
 })
 
+describe('a pool that failed its migrations', () => {
+  it('is ended with a timeout, so a dead socket cannot hold the open flight', async () => {
+    h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+    h.databases.add(TENANT_DB)
+    // an empty manifest names no migration file: the open fails before any SQL, on the pool it just made
+    await expect(storeForExisting(T, { ...OPTS, _overrideManifest: {} })).rejects.toThrow(/manifest/)
+    // the pool of the customer database itself (not the admin or control connections)
+    const ends = h.endArgs.filter((e) => e.db === TENANT_DB)
+    expect(ends.length).toBeGreaterThan(0)
+    expect(ends.every((e) => typeof (e.opts as { timeout?: unknown } | undefined)?.timeout === 'number')).toBe(true)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+  })
+})
+
 describe('the CD migrate-only entry over the existing-only accessor', () => {
   const MO = { ...OPTS, retryDelayMs: 0 }
   const run = () => runMigrateOnly({ openStore: storeForExisting }, MO)
@@ -459,6 +492,19 @@ describe('the CD migrate-only entry over the existing-only accessor', () => {
     expect(creations()).toEqual([])
     expect(h.catalog).toEqual([])
     expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('a catalog row removed after the lock connect (database still there, the real delete order) is skipped', async () => {
+    h.onLock = () => {
+      h.catalog.length = 0
+    }
+    const result = await run()
+    expect(result.code).toBe(0)
+    expect(result.counts).toEqual(COUNTS(0, 1, 0))
+    expect(result.diagnostics).toEqual([])
+    expect(creations()).toEqual([])
+    expect(h.catalog).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(true)
   })
 
   it('a database dropped after the lock connect (row still there) is skipped, nothing re-created', async () => {
