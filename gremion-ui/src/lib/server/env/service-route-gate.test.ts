@@ -89,23 +89,18 @@ function importsOf(src: string): string[] {
 }
 
 /**
- * How far from a direct reader a lib file still counts as reaching a shared service: the client files that read
- * an endpoint, the wrappers that import them, and the facades the routes call (`getMessagesBackend`,
- * `createNextcloudClient`, ...). A longer chain runs through hub files that import everything.
+ * Files that define the seam or list endpoint names without reading an endpoint: the serviceEnv seam, the frozen
+ * list of service-endpoint names, and the list of per-tenant names that platformEnv refuses. They are keyed by a
+ * path suffix and are not direct readers, so the files that import them for a name are not counted either.
  */
-const IMPORT_HOPS = 2
-
-/**
- * Lib files the walk does not pass through, keyed by a path suffix, with the reason. A hub that imports a client
- * only to drop its cached per-tenant instance makes no request to a shared service.
- */
-const NOT_TRAVERSED: Readonly<Record<string, string>> = Object.freeze({
-  'lib/server/tenant/registry.ts':
-    'imports the per-tenant client evict functions to drop cached clients when a tenant is suspended or removed; it makes no request to a shared service',
-})
+const NAME_LISTS: readonly string[] = Object.freeze([
+  'lib/server/env/service-env.ts',
+  'lib/server/env/service-endpoint-names.js',
+  'lib/server/env/per-tenant-env-names.js',
+])
 
 interface Scan {
-  /** Non-test lib and route-helper files that read an endpoint or are within IMPORT_HOPS of one that does. */
+  /** Non-test lib and route-helper files that read an endpoint, or import a file that reaches one (the fixed point). */
   reaching: Set<string>
   /** The lib and route-helper files that read an endpoint themselves. */
   direct: string[]
@@ -125,7 +120,7 @@ function resolveImport(spec: string, importer: string, libDirs: string[], known:
 
 const posix = (p: string): string => p.split(path.sep).join('/')
 
-function scanRoot(root: string, honourNotTraversed = true): Scan {
+function scanRoot(root: string): Scan {
   const { libDirs, routeDirs } = sourceRoots(root)
   const isSource = (f: string): boolean => SOURCE_FILE.test(f) && !TEST_FILE.test(f)
   const routeFiles = routeDirs.flatMap((d) => walkOrEmpty(d).map((file) => ({ routesDir: d, file }))).filter((r) => isSource(r.file))
@@ -134,13 +129,19 @@ function scanRoot(root: string, honourNotTraversed = true): Scan {
   const known = new Set([...files, ...routeFiles.map((r) => r.file)])
   const sources = new Map([...known].map((f) => [f, stripComments(readFileSync(f, 'utf8'))]))
   const edges = (f: string): string[] => importsOf(sources.get(f)!).flatMap((s) => resolveImport(s, f, libDirs, known))
-  const skipped = (f: string): boolean => honourNotTraversed && Object.keys(NOT_TRAVERSED).some((suffix) => posix(f).endsWith(suffix))
+  const isNameList = (f: string): boolean => NAME_LISTS.some((suffix) => posix(f).endsWith(suffix))
 
-  const direct = files.filter((f) => DIRECT.test(sources.get(f)!))
+  const direct = files.filter((f) => !isNameList(f) && DIRECT.test(sources.get(f)!))
   const reaching = new Set(direct)
-  for (let hop = 0; hop < IMPORT_HOPS; hop++) {
-    const next = files.filter((f) => !reaching.has(f) && !skipped(f) && edges(f).some((d) => reaching.has(d)))
-    for (const f of next) reaching.add(f)
+  for (let changed = true; changed; ) {
+    changed = false
+    for (const f of files) {
+      if (reaching.has(f) || isNameList(f)) continue
+      if (edges(f).some((d) => reaching.has(d))) {
+        reaching.add(f)
+        changed = true
+      }
+    }
   }
 
   const routes = new Map<string, string[]>()
@@ -243,23 +244,20 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
     }
   })
 
-  it('every lib file that reads serviceEnv or a service endpoint name is found by the scan', () => {
-    const { reaching, direct } = scanOf(REPO_ROOT)
-    expect(direct.length).toBeGreaterThan(10)
-    for (const f of direct) expect(reaching.has(f), f).toBe(true)
-    // The clients of the shared services a route can import directly.
+  it('the scan finds the clients of the shared services as direct readers', () => {
+    const { direct } = scanOf(REPO_ROOT)
     for (const f of ['polls-client.ts', 'room-admin.ts', 'protocol-documents.ts', 'inprocess-client.ts', 'nextcloud-client.ts', 'helios-client.ts', 'livekit-client.ts']) {
       expect(direct.some((d) => path.basename(d) === f), f).toBe(true)
     }
   })
 
-  it('every entry of NOT_TRAVERSED names a file that would otherwise reach a service endpoint', () => {
-    const open = scanRoot(REPO_ROOT, false)
-    for (const [suffix, reason] of Object.entries(NOT_TRAVERSED)) {
-      expect(reason.length).toBeGreaterThan(20)
-      const hits = [...open.reaching].filter((f) => posix(f).endsWith(suffix))
-      expect(hits.length, `${suffix} no longer reaches a service endpoint: remove it from NOT_TRAVERSED`).toBeGreaterThan(0)
-      expect(scanOf(REPO_ROOT).reaching.has(hits[0])).toBe(false)
+  it('every name-list file exists and is not counted as a reader', () => {
+    const { direct } = scanOf(REPO_ROOT)
+    const { libDirs } = sourceRoots(REPO_ROOT)
+    const all = libDirs.flatMap(walkOrEmpty).map(posix)
+    for (const suffix of NAME_LISTS) {
+      expect(all.some((f) => f.endsWith(suffix)), `${suffix} no longer exists: remove it from NAME_LISTS`).toBe(true)
+      expect(direct.some((f) => posix(f).endsWith(suffix)), suffix).toBe(false)
     }
   })
 
