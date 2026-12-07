@@ -79,11 +79,14 @@ vi.mock('postgres', () => {
 })
 
 // Imported AFTER vi.mock so the stand-in driver is in place.
+const { runSchedulerTick, _resetSchedulerForTests } = await import('../src/scheduler.ts')
+const { runRelayTick } = await import('../src/relay-tick.ts')
 const {
   storeFor,
   storeForExisting,
   listTenants,
   _resetTenantStoreForTests,
+  _poolRegistryForTests,
   TenantNotProvisionedError,
   TenantDatabaseMissingError,
   TenantIdentityMismatchError,
@@ -163,10 +166,12 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     await storeForExisting(T, OPTS)
+    expect(_poolRegistryForTests.get(T.id)).toBeDefined()
     h.catalog.length = 0
-    const endedBefore = h.ended
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantNotProvisionedError)
-    expect(h.ended).toBeGreaterThan(endedBefore)
+    // evicted from the registry itself (an end() count would also see the existence probe's admin pool)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(_poolRegistryForTests.keys()).not.toContain(T.id)
     expect(creations()).toEqual([])
     // and it stays refused: nothing re-creates the row
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantNotProvisionedError)
@@ -177,10 +182,12 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     await storeForExisting(T, OPTS)
+    expect(_poolRegistryForTests.get(T.id)).toBeDefined()
     h.databases.delete(TENANT_DB)
-    const endedBefore = h.ended
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantDatabaseMissingError)
-    expect(h.ended).toBeGreaterThan(endedBefore)
+    // evicted from the registry itself (an end() count would also see the existence probe's admin pool)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(_poolRegistryForTests.keys()).not.toContain(T.id)
     // the next tick meets a cold registry and is refused the same way, still without creating
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantDatabaseMissingError)
     expect(creations()).toEqual([])
@@ -191,9 +198,8 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     const sql = await storeForExisting(T, OPTS)
-    const endedBefore = h.ended
     expect(await storeForExisting(T, OPTS)).toBe(sql)
-    expect(h.ended).toBe(endedBefore)
+    expect(_poolRegistryForTests.get(T.id)).toBe(sql)
   })
 })
 
@@ -247,5 +253,69 @@ describe('a pass over the leaf catalog', () => {
     expect(h.databases.has(TENANT_DB)).toBe(true)
     await pass(seen)
     expect(seen).toContain(T.slug)
+  })
+})
+
+describe('the real tick runners over the leaf catalog', () => {
+  const work = {
+    async resetStuck(tenant: { id: string; slug: string }) {
+      await storeForExisting(tenant, OPTS)
+    },
+    async dispatchDue(tenant: { id: string; slug: string }) {
+      await storeForExisting(tenant, OPTS)
+    },
+    async purgeTokens(tenant: { id: string; slug: string }) {
+      await storeForExisting(tenant, OPTS)
+    },
+  }
+
+  beforeEach(() => {
+    _resetSchedulerForTests()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+  })
+
+  it('runSchedulerTick over a removed customer and a dropped database creates nothing', async () => {
+    await storeFor(T, OPTS)
+    h.catalog.length = 0
+    h.databases.delete(TENANT_DB)
+    await _resetTenantStoreForTests()
+    h.log.length = 0
+    // a stale listing that still names the customer, then the live catalog (which lists nobody)
+    await runSchedulerTick({ listTenants: async () => [T], work }, { withPurge: true })
+    await runSchedulerTick({ listTenants: () => listTenants(OPTS), work }, { withPurge: true })
+    expect(creations()).toEqual([])
+    expect(h.catalog).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('runSchedulerTick over a catalog row whose database was dropped does not re-create it', async () => {
+    await storeFor(T, OPTS)
+    h.databases.delete(TENANT_DB)
+    await _resetTenantStoreForTests()
+    h.log.length = 0
+    await runSchedulerTick({ listTenants: () => listTenants(OPTS), work }, { withPurge: true })
+    expect(creations()).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('runRelayTick with the existing-only accessor creates nothing for either gap', async () => {
+    await storeFor(T, OPTS)
+    h.databases.delete(TENANT_DB)
+    await _resetTenantStoreForTests()
+    h.log.length = 0
+    let passes = 0
+    const deps = {
+      storeFn: (tenant: { id: string; slug: string }) => storeForExisting(tenant, OPTS),
+      pass: async () => {
+        passes++
+      },
+    }
+    await runRelayTick({ ...deps, listTenants: () => listTenants(OPTS) })
+    h.catalog.length = 0
+    await runRelayTick({ ...deps, listTenants: async () => [T] })
+    expect(passes).toBe(0)
+    expect(creations()).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
   })
 })

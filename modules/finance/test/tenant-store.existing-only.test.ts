@@ -84,6 +84,7 @@ const {
   storeForExisting,
   listTenants,
   _resetTenantStoreForTests,
+  _poolRegistryForTests,
   TenantNotProvisionedError,
   TenantDatabaseMissingError,
   TenantIdentityMismatchError,
@@ -163,10 +164,12 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     await storeForExisting(T, OPTS)
+    expect(_poolRegistryForTests.get(T.id)).toBeDefined()
     h.catalog.length = 0
-    const endedBefore = h.ended
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantNotProvisionedError)
-    expect(h.ended).toBeGreaterThan(endedBefore)
+    // evicted from the registry itself (an end() count would also see the existence probe's admin pool)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(_poolRegistryForTests.keys()).not.toContain(T.id)
     expect(creations()).toEqual([])
     // and it stays refused: nothing re-creates the row
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantNotProvisionedError)
@@ -177,10 +180,12 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     await storeForExisting(T, OPTS)
+    expect(_poolRegistryForTests.get(T.id)).toBeDefined()
     h.databases.delete(TENANT_DB)
-    const endedBefore = h.ended
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantDatabaseMissingError)
-    expect(h.ended).toBeGreaterThan(endedBefore)
+    // evicted from the registry itself (an end() count would also see the existence probe's admin pool)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(_poolRegistryForTests.keys()).not.toContain(T.id)
     // the next tick meets a cold registry and is refused the same way, still without creating
     await expect(storeForExisting(T, OPTS)).rejects.toBeInstanceOf(TenantDatabaseMissingError)
     expect(creations()).toEqual([])
@@ -191,9 +196,8 @@ describe('a pool outlives neither its catalog row nor its database', () => {
     h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
     h.databases.add(TENANT_DB)
     const sql = await storeForExisting(T, OPTS)
-    const endedBefore = h.ended
     expect(await storeForExisting(T, OPTS)).toBe(sql)
-    expect(h.ended).toBe(endedBefore)
+    expect(_poolRegistryForTests.get(T.id)).toBe(sql)
   })
 })
 
