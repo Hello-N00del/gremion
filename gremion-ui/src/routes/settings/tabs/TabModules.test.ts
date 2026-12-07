@@ -758,3 +758,34 @@ describe('TabModules.svelte: the second factor comes before the switch-off warni
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 })
+
+describe('TabModules.svelte: unavailable modules and their reasons', () => {
+  it('lists an unavailable module with its reason instead of one generic line only', async () => {
+    fetchDouble([
+      ok(
+        overview([item({ enabled: true })], {
+          unavailableModules: [
+            { moduleId: 'finance', label: 'Finanzen', code: 'no-app' },
+            { moduleId: 'vault', label: 'Vault', code: 'held-back-no-service' },
+          ],
+        }),
+      ),
+    ])
+    render(TabModules, { props: { pollMs: 10_000 } })
+    const list = await screen.findByTestId('modules-unavailable-list')
+    const finance = within(list).getByText('Finanzen').closest('li')!
+    expect(finance.textContent).toContain('noch keine Anwendung')
+    const vault = within(list).getByText('Vault').closest('li')!
+    expect(vault.textContent).toContain('zurück')
+    expect(vault.textContent).not.toBe(finance.textContent)
+    // no switch for them
+    expect(within(list).queryByRole('button')).toBeNull()
+  })
+
+  it('renders no list when nothing is unavailable', async () => {
+    fetchDouble([ok(overview([item({ enabled: true })]))])
+    render(TabModules, { props: { pollMs: 10_000 } })
+    expect(await screen.findByText('Abstimmungen')).toBeTruthy()
+    expect(screen.queryByTestId('modules-unavailable-list')).toBeNull()
+  })
+})

@@ -754,8 +754,24 @@ export const authGuard: Handle = async ({ event, resolve }) => {
   }
   const roles = user.roles?.length ? user.roles : [Role.Guest]
 
+  // A path that matches no route (event.route.id === null) is a 404 for a
+  // signed-in user, never an access decision: no page code runs for it, and the
+  // page-access map has no entry for a segment that is not a route, so the check
+  // below used to bounce the user to the sign-in page with the forbidden notice,
+  // which reads as being logged out. Only an UNMATCHED request skips the check; a
+  // matched route without an entry still fails closed. Anonymous callers never
+  // get here (no session redirects to sign-in / answers 401 above, identically
+  // for existing and non-existing paths), so no route is revealed to them.
+  const unmatched = event.route?.id === null
+  if (unmatched && path.startsWith('/api/')) {
+    return new Response(JSON.stringify({ error: 'Not Found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
   // API routes have their own auth — skip page-level access check
-  if (!path.startsWith('/api/')) {
+  if (!path.startsWith('/api/') && !unmatched) {
     // Check page-level access — redirect to login, not '/', to avoid redirect loops.
     // P2.2-auth A4 (D-CONST): consult the CURRENT tenant's page-access map.
     // The default tenant (no config.roles override) resolves to the SAME golden

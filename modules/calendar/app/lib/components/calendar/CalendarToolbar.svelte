@@ -51,7 +51,7 @@
   <div class="flex rounded-md border overflow-hidden">
     {#each VIEWS as v (v.key)}
       <button
-        class="px-3 py-1 text-sm {$calendarView === v.key ? 'bg-accent text-paper' : 'bg-paper hover:bg-surface-2'}"
+        class="px-3 py-1 text-sm max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)] {$calendarView === v.key ? 'bg-accent text-paper' : 'bg-paper hover:bg-surface-2'}"
         onclick={() => calendarView.set(v.key)}
       >
         {v.label}

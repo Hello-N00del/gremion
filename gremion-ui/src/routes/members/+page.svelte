@@ -211,6 +211,13 @@
     color: var(--accent-ink);
     border-color: transparent;
   }
+  /* Phones: a filter chip is a 44 px touch target (operator rule below 640 px). */
+  @media (max-width: 639.98px) {
+    .chip {
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+    }
+  }
 
   .member-list {
     list-style: none;

@@ -85,4 +85,11 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--r-sm);
   }
+  /* Phones (below 640 px): a 44 px touch target with 16 px text (operator rule). */
+  @media (max-width: 639.98px) {
+    .create-select {
+      min-height: var(--touch-target-min);
+      font-size: 16px;
+    }
+  }
 </style>

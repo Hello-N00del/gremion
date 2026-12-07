@@ -129,6 +129,12 @@
     transition: background var(--d-fast) var(--e-out);
     user-select: none;
   }
+  /* Phones (below 640 px): a navigation entry is a 44 px touch target (operator rule); 36 px stays from there up. */
+  @media (max-width: 639.98px) {
+    .sb-item {
+      min-height: var(--touch-target-min);
+    }
+  }
   .sb-item :global(svg) {
     flex-shrink: 0;
   }

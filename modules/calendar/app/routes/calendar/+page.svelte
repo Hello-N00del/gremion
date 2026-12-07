@@ -407,6 +407,15 @@
     border-left: 1px solid var(--border);
   }
 
+  /* Phones (below 640 px): a chip is a 44 x 44 touch target (operator rule); the compact desktop chip stays. */
+  @media (max-width: 639.98px) {
+    .com-chip {
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+      justify-content: center;
+    }
+  }
+
   .cal-loading {
     display: flex;
     align-items: center;

@@ -190,4 +190,14 @@
   .row-link:hover {
     text-decoration: underline;
   }
+  /* Phones: the row link is a 44 x 44 touch target (operator rule below 640 px). */
+  @media (max-width: 639.98px) {
+    .row-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+    }
+  }
 </style>

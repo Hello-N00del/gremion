@@ -49,8 +49,23 @@ export const MODULE_FACTS: Readonly<Record<string, ModuleFacts>> = Object.freeze
   votes: facts(true, true),
 })
 
+/**
+ * Why a module cannot run, as a stable code next to the German line, so a page that speaks another language (Settings >
+ * Module of the customer app) keeps its own text per code and never re-derives the cause.
+ *   no-app                 there is no application for the module yet (not released)
+ *   held-off               held off in the pilot, and the service is part of this install
+ *   held-off-no-service    held off in the pilot, and the service is not part of this install
+ *   held-back              refused by name in the pilot, and the service is part of this install
+ *   held-back-no-service   refused by name in the pilot, and the service is not part of this install
+ *   no-service             the install runs no service for it
+ *   secondary-host         the customer's host is a secondary one and the install does not allow the module there
+ */
+export const UNAVAILABLE_CODES = ['no-app', 'held-off', 'held-off-no-service', 'held-back', 'held-back-no-service', 'no-service', 'secondary-host'] as const
+export type UnavailableCode = (typeof UNAVAILABLE_CODES)[number]
+
 export interface Unavailability {
   label: string
+  code: UnavailableCode
   /** One German line in plain words. */
   reason: string
 }
@@ -63,16 +78,20 @@ export interface Unavailability {
 export function moduleUnavailability(id: string, secondaryHostModules?: readonly string[] | null): Unavailability | null {
   if (!Object.hasOwn(MODULE_FACTS, id)) return null
   const f = MODULE_FACTS[id]!
-  const reason = !f.appHalf
-    ? 'Es gibt noch keine Anwendung für dieses Modul.'
+  const found: { code: UnavailableCode; reason: string } | null = !f.appHalf
+    ? { code: 'no-app', reason: 'Es gibt noch keine Anwendung für dieses Modul.' }
     : f.heldOff
-      ? `Das Modul ist im Pilotbetrieb abgeschaltet${f.deployable ? '.' : '; der Dienst dafür gehört nicht zu dieser Installation.'}`
+      ? f.deployable
+        ? { code: 'held-off', reason: 'Das Modul ist im Pilotbetrieb abgeschaltet.' }
+        : { code: 'held-off-no-service', reason: 'Das Modul ist im Pilotbetrieb abgeschaltet; der Dienst dafür gehört nicht zu dieser Installation.' }
       : f.deniedByGate
-        ? `Das Modul bleibt im Pilotbetrieb abgeschaltet${f.deployable ? '.' : ' und hat auf dieser Installation noch keinen Dienst.'}`
+        ? f.deployable
+          ? { code: 'held-back', reason: 'Das Modul bleibt im Pilotbetrieb abgeschaltet.' }
+          : { code: 'held-back-no-service', reason: 'Das Modul bleibt im Pilotbetrieb abgeschaltet und hat auf dieser Installation noch keinen Dienst.' }
         : !f.deployable
-          ? 'Auf dieser Installation läuft dafür kein Dienst.'
+          ? { code: 'no-service', reason: 'Auf dieser Installation läuft dafür kein Dienst.' }
           : secondaryHostModules && !secondaryHostModules.includes(id)
-            ? 'Dieser Mandant läuft auf einem zusätzlichen Host; dort ist das Modul für diese Installation nicht freigegeben.'
+            ? { code: 'secondary-host', reason: 'Dieser Mandant läuft auf einem zusätzlichen Host; dort ist das Modul für diese Installation nicht freigegeben.' }
             : null
-  return reason === null ? null : { label: UNAVAILABLE_LABEL, reason }
+  return found === null ? null : { label: UNAVAILABLE_LABEL, ...found }
 }

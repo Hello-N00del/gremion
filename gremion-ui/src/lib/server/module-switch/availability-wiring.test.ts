@@ -16,7 +16,7 @@ vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 vi.mock('$env/dynamic/private', () => ({ env: {} }))
 vi.mock('$lib/modules/availability', () => ({
   UNAVAILABLE_LABEL: 'Auf dieser Installation nicht verfügbar',
-  moduleUnavailability: (id: string) => (h.unavailable.has(id) ? { label: 'Auf dieser Installation nicht verfügbar', reason: 'test' } : null),
+  moduleUnavailability: (id: string) => (h.unavailable.has(id) ? { label: 'Auf dieser Installation nicht verfügbar', code: 'no-service', reason: 'test' } : null),
 }))
 
 import { buildOperatorModules } from './operator-modules'

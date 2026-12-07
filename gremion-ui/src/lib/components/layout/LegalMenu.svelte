@@ -120,6 +120,14 @@
   .legal-list a:hover {
     color: var(--ink);
   }
+  /* Phones (below 640 px): the legal links are 44 x 44 touch targets (operator rule). */
+  @media (max-width: 639.98px) {
+    .legal-list a {
+      justify-content: center;
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+    }
+  }
   .sb-source {
     flex-basis: 100%;
     display: flex;

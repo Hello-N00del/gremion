@@ -8,6 +8,7 @@
   import ModuleOffWarning from '$lib/components/ModuleOffWarning.svelte'
   import ModuleSwitchNotice from '$lib/components/ModuleSwitchNotice.svelte'
   import OperatorModuleList from './OperatorModuleList.svelte'
+  import UnavailableModuleList from './UnavailableModuleList.svelte'
   import { lang, t } from '$lib/i18n'
   import { fillText } from '$lib/modules/fill-text'
   import type { KarenzView, ModuleDeletionPreview, ModuleOverview, ModuleOverviewItem } from '$lib/modules/switch-preview'
@@ -467,5 +468,8 @@
 
     <!-- what the customer has that the council cannot switch: state only, no control -->
     <OperatorModuleList modules={overview.operatorModules ?? []} />
+
+    <!-- what exists in the catalogue but cannot run for this customer, each with its reason: no control -->
+    <UnavailableModuleList modules={overview.unavailableModules ?? []} />
   {/if}
 </div>

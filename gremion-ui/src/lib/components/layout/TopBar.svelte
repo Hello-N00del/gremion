@@ -223,6 +223,16 @@
   .crumbs .root:hover {
     color: var(--ink);
   }
+  /* Phones (below 640 px): the link to the start page (the only crumb left on the overview) is a 44 x 44 touch
+     target (operator rule). The bar is 56 px high, so the taller link does not grow it. */
+  @media (max-width: 639.98px) {
+    .crumbs .root {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+    }
+  }
   .search {
     margin-left: auto;
     max-width: 260px;
