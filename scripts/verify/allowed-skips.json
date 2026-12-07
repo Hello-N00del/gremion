@@ -74,7 +74,7 @@
       "maxCount": 1
     },
     {
-      "suite": "unit:ui",
+      "suite": "unit",
       "file": "gremion-ui/src/lib/server/tenant/provisioner/leaf-shred.live.test.ts",
       "reason": "gated on LEAF_SHRED_TEST_PG_URL: the proof drops whole <module>_control databases, so it runs by hand on a throwaway Postgres only and never on the shared integration server, where other suites use those databases; leaf-shred.test.ts covers the same executor in this suite without a server.",
       "maxCount": 12
