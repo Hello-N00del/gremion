@@ -1970,6 +1970,8 @@
   "module.label.newsletter": "Newsletter",
   "module.label.vault": "Vault",
   "module.label.votes": "Votes",
+  "module.label.finance": "Finance",
+  "module.label.handover": "Handover",
   "module.note.core": "The basic surfaces of every instance. Cannot be switched off.",
   "module.note.governance": "Committees, members, minutes, resolutions and the public portal.",
   "module.note.board": "Task boards of the committees.",

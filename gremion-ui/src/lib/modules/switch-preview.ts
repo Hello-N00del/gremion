@@ -81,7 +81,7 @@ export interface OperatorModuleItem {
 export interface UnavailableModuleItem {
   /** Catalogue id. */
   moduleId: string
-  /** The product name of the catalogue row. */
+  /** The module's product name in the language of the request (the catalogue row only holds the module key). */
   label: string
   code: UnavailableCode
 }

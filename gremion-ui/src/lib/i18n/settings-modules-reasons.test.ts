@@ -32,4 +32,9 @@ describe('settings module texts', () => {
     for (const code of UNAVAILABLE_CODES) expect(cat[locale][`settings.modules.unavailable.reason.${code}`], `${locale} ${code}`).toMatch(/\S/)
     expect(cat[locale]['settings.modules.unavailable.title']).toMatch(/\S/)
   })
+
+  // The catalogue row's name is the raw module key; the page shows a product name from the catalogue instead.
+  test.each(['de', 'en'] as const)('%s: finance and handover have a module name of their own', (locale) => {
+    for (const id of ['finance', 'handover']) expect(cat[locale][`module.label.${id}`], `${locale} ${id}`).toMatch(/\S/)
+  })
 })

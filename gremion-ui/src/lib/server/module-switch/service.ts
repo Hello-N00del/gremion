@@ -372,7 +372,7 @@ function unavailableModulesOf(state: ReadonlyMap<string, StateRow>): Unavailable
   for (const [moduleId, row] of state) {
     if (row.has_row && row.state === 'enabled') continue
     const why = moduleUnavailability(moduleId)
-    if (why !== null) list.push({ moduleId, label: row.name, code: why.code })
+    if (why !== null) list.push({ moduleId, label: moduleLabel(moduleId, row.name), code: why.code })
   }
   return list.sort((a, b) => a.label.localeCompare(b.label, 'de') || a.moduleId.localeCompare(b.moduleId))
 }

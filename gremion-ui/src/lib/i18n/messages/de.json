@@ -1970,6 +1970,8 @@
   "module.label.newsletter": "Newsletter",
   "module.label.vault": "Tresor",
   "module.label.votes": "Abstimmungen",
+  "module.label.finance": "Finanzen",
+  "module.label.handover": "Übergabe",
   "module.note.core": "Die Grundflächen jeder Instanz. Nicht abwählbar.",
   "module.note.governance": "Gremien, Mitglieder, Protokolle, Beschlüsse und das öffentliche Portal.",
   "module.note.board": "Aufgabenboards der Gremien.",
