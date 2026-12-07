@@ -82,10 +82,9 @@ FORBIDDEN_FIXTURES=(vendor-contact compose-f compose-profile compose-p down-v
 # its reason is the only kind this file accepts (brief Q5: the owning task's own
 # gate goes RED, and the maintainer grants the line edit).
 PENDING_PATHS=(
-    'infra/host/bin/gremion-backup-verify|TASK-089'   # the stored-snapshot verifier (backup.md); scripts/backup/ itself landed with the per-module restore helper
     'services/kernel-api/export/|TASK-119'     # tenant export (restore.md)
 )
-PENDING_BINS=(gremion-backup-verify)     # TASK-089's stored-snapshot verifier, cited in backup.md
+PENDING_BINS=()
 PENDING_ARTEFACTS=()
 
 # ---------------------------------------------------------------------------

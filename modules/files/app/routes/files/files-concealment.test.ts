@@ -134,7 +134,7 @@ describe('a committee_only unit, met as somebody who is not in it', () => {
   it('answers the page exactly like an id that is not there: the 404 page', async () => {
     const hidden = await page(outsider, `${UNIT}/Protokolle`)
     const unknown = await page(outsider, `${UNKNOWN}/Protokolle`)
-    expect(hidden).toEqual({ status: 404, message: 'Diesen Ordner gibt es nicht (mehr).' })
+    expect(hidden).toEqual({ status: 404, message: 'folder_gone' })
     expect(hidden).toEqual(unknown)
     expect(await page(outsider, UNIT)).toEqual(unknown)
   })

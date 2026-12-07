@@ -101,7 +101,7 @@ this repository. Addresses and names on these pages are documentation values
 Each of these is named at the step that needs it:
 
 - TASK-043b: creating the pilot customer with a control-panel create request (TASK-043d, `packages/provisioning/`) and its first administrator's sign-in waits for the green customer proof (install.md step 17).
-- PENDING TASK-089 (`scripts/backup/`): the per-module restore path, so that `gremion-restore-into` can restore a module server's dump (backup.md, restore.md). Landed (TASK-089b): `gremion-backup-verify`, the on-demand check of what the restic snapshot really holds against the running system, and the drill procedure and record in [backup-drill.md](backup-drill.md). The drill itself runs on the host and is owed; no run is recorded, and its restore half stops at `BLOCKED:` until that per-module restore path exists (backup-drill.md names why).
+- PENDING TASK-089 (`scripts/backup/`): a restore path for the tenant databases on the kernel server. Landed (TASK-089a): the per-module restore, so that `gremion-restore-into` can restore a module server's dump (backup.md, restore.md). Landed (TASK-089b): `gremion-backup-verify`, the on-demand check of what the restic snapshot really holds against the running system, and the drill procedure and record in [backup-drill.md](backup-drill.md). The drill itself runs on the host and is owed; no run is recorded, and its restore half stops at `BLOCKED:` until the tenant databases on the kernel server have a restore path (backup-drill.md names why).
 - PENDING TASK-119 (`services/kernel-api/export/`): the tenant export, and its restore on a clean host by someone who is not the vendor (restore.md).
 
 Landed since the first version: TASK-029's per-chain migration register

@@ -34,11 +34,11 @@
     },
     {
       "path": "gremion-ui/scripts/tenant-provision.ts",
-      "calls": 9,
+      "calls": 8,
       "imports": 1,
       "adoptedBy": "TASK-077",
       "since": "2026-09-30",
-      "reason": "TASK-043 adopted @gremion/tenant-store/lifecycle: no database is created or dropped here any more (ensureKernelDatabase, enableModule, dropKernelDatabase do it, server-quoted). What remains are the ADMIN connections the lifecycle takes injected: gremion_platform as its owner, the kernel and module servers' POSTGRES_USER (ModuleServer.admin needs CREATEDB/CREATEROLE), the leaf newsletter shred, (r2) delete's read-only check of plt.module_database before it shreds anything, and (r4) init's per-database admin connection (openAdminOn) through which ensurePanelReader creates the control panel's SELECT-only reader role and grants it on the control and platform databases -- never a tenant database; the registry (TASK-077) takes them over"
+      "reason": "TASK-043 adopted @gremion/tenant-store/lifecycle: no database is created or dropped here any more (ensureKernelDatabase, enableModule, dropKernelDatabase do it, server-quoted). What remains are the ADMIN connections the lifecycle takes injected: gremion_platform as its owner, the kernel and module servers' POSTGRES_USER (ModuleServer.admin needs CREATEDB/CREATEROLE), (r2) delete's read-only check of plt.module_database before it shreds anything, and (r4) init's per-database admin connection (openAdminOn) through which ensurePanelReader creates the control panel's SELECT-only reader role and grants it on the control and platform databases -- never a tenant database; the registry (TASK-077) takes them over"
     },
     {
       "path": "gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts",
@@ -623,6 +623,22 @@
       "adoptedBy": "TASK-152",
       "since": "2026-11-26",
       "reason": "scratch-server proof of the calendar operator script that moves calendar_<slug> into the lifecycle database: builds the earlier layout (catalogue database, per-customer databases), provisions fixture lifecycle databases and reads them back, on the scratch superuser, plus one held session on a source database for the refusal test (3 calls: probe, admin, holder); the script itself reaches Postgres only through docker exec, and the leaf reads the moved rows through its store"
+    },
+    {
+      "path": "gremion-ui/src/lib/server/tenant/provisioner/leaf-shred.ts",
+      "calls": 1,
+      "imports": 1,
+      "adoptedBy": "TASK-077",
+      "since": "2026-12-07",
+      "reason": "customer delete for the leaf modules that keep one database per slug: the leaf server's admin connection on its maintenance or catalogue database, to remove the customer's catalogue row and drop its database; it never reads tenant data, and openTenantDb addresses (tenant, module) lifecycle databases only (moved here from tenant-provision.ts)"
+    },
+    {
+      "path": "gremion-ui/src/lib/server/tenant/provisioner/leaf-shred.live.test.ts",
+      "calls": 4,
+      "imports": 1,
+      "adoptedBy": "TASK-077",
+      "since": "2026-12-07",
+      "reason": "scratch-server proof, not a tenant connection: skipped unless LEAF_SHRED_TEST_PG_URL names a throwaway server; it creates and drops its own fixture databases to prove the leaf delete; stays allow-listed while the test exists"
     }
   ]
 }
