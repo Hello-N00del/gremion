@@ -776,7 +776,7 @@ describe('TabModules.svelte: unavailable modules and their reasons', () => {
     const finance = within(list).getByText('Finanzen').closest('li')!
     expect(finance.textContent).toContain('noch keine Anwendung')
     const vault = within(list).getByText('Vault').closest('li')!
-    expect(vault.textContent).toContain('abgeschaltet')
+    expect(vault.textContent).toContain('zurück')
     expect(vault.textContent).not.toBe(finance.textContent)
     // no switch for them
     expect(within(list).queryByRole('button')).toBeNull()

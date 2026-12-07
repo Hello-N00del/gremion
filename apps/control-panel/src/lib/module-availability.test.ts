@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { MODULE_FACTS, UNAVAILABLE_LABEL, moduleUnavailability } from './module-availability'
+import { MODULE_FACTS, UNAVAILABLE_CODES, UNAVAILABLE_LABEL, moduleUnavailability } from './module-availability'
 import { DENY_REASONS } from './server/requests'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
@@ -93,6 +93,17 @@ describe('moduleUnavailability', () => {
     it('an empty list allows nothing', () => {
       expect(moduleUnavailability('board', [])).not.toBeNull()
     })
+  })
+  it('every answer carries a reason code, and the helper produces every code it lists (the customer app keeps one text per code)', () => {
+    const seen = new Set<string>()
+    for (const id of Object.keys(MODULE_FACTS)) {
+      const u = moduleUnavailability(id, ['board'])
+      if (u) seen.add(u.code)
+    }
+    seen.add(moduleUnavailability('content', ['board'])!.code)
+    expect(UNAVAILABLE_CODES).toContain('secondary-host')
+    for (const c of seen) expect(UNAVAILABLE_CODES).toContain(c)
+    expect(['no-app', 'held-off-no-service', 'held-back-no-service', 'secondary-host'].every((c) => seen.has(c))).toBe(true)
   })
   it('reads only own keys (no prototype names)', () => {
     expect(moduleUnavailability('constructor')).toBeNull()

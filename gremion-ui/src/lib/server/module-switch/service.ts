@@ -31,7 +31,7 @@ import { evaluateStepUp } from '$lib/auth/step-up'
 import { confirmationMatches, manifestIdOf, SWITCHABLE_CATALOGUE_IDS, TOGGLEABLE_PAIRS } from '$lib/modules/catalogue-map'
 import { moduleUnavailability } from '$lib/modules/availability'
 import { isHeldOffModule } from '$lib/modules/held-off'
-import type { KarenzView, ModuleOverview, ModuleOverviewItem } from '$lib/modules/switch-preview'
+import type { KarenzView, ModuleOverview, ModuleOverviewItem, UnavailableModuleItem } from '$lib/modules/switch-preview'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { readConfig } from '$lib/server/config'
 import { listKarenz as realListKarenz, type KarenzRowView } from '$lib/server/module-karenz/platform'
@@ -362,6 +362,21 @@ async function loadKarenzViews(tenant: TenantContext, deps: OverviewDeps): Promi
   }
 }
 
+/**
+ * The catalogue modules that cannot run for this customer, with the helper's reason code (the control panel lists the same
+ * rows with the same reasons). The rows are the platform's toggleable modules, like the panel's "available" list, so a
+ * module that is hidden by design (not toggleable) never appears; one the customer has switched on does not either.
+ */
+function unavailableModulesOf(state: ReadonlyMap<string, StateRow>): UnavailableModuleItem[] {
+  const list: UnavailableModuleItem[] = []
+  for (const [moduleId, row] of state) {
+    if (row.has_row && row.state === 'enabled') continue
+    const why = moduleUnavailability(moduleId)
+    if (why !== null) list.push({ moduleId, label: row.name, code: why.code })
+  }
+  return list.sort((a, b) => a.label.localeCompare(b.label, 'de') || a.moduleId.localeCompare(b.moduleId))
+}
+
 export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDeps = {}): Promise<ModuleOverview> {
   const platform = getCouncilDb()
   if (deps.reconcile) {
@@ -408,5 +423,5 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
     }
   }).sort((a, b) => a.moduleId.localeCompare(b.moduleId))
 
-  return { modules: items, disableAvailable: COUNCIL_DISABLE_ALLOWED, problem: problems.length > 0 ? problems.join(' ') : null }
+  return { modules: items, unavailableModules: unavailableModulesOf(state), disableAvailable: COUNCIL_DISABLE_ALLOWED, problem: problems.length > 0 ? problems.join(' ') : null }
 }

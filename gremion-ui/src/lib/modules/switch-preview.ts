@@ -5,6 +5,7 @@
 // builds a ModuleDeletionPreview; ModuleOffWarning.svelte renders one. Since the 30-day Karenz (phase 2)
 // graceDays is 30; a null graceDays still renders a neutral "not available" notice instead of any
 // sentence that promises removal.
+import type { UnavailableCode } from '$lib/modules/availability'
 import type { KarenzState } from '$lib/server/module-karenz/platform'
 import type { TenantContext } from '$lib/server/tenant/context'
 
@@ -72,6 +73,20 @@ export interface OperatorModuleItem {
 }
 
 /**
+ * A module that exists in the catalogue but cannot be switched on for this customer, with the reason the control panel
+ * gives (lib/modules/availability.ts, one source). `code` is the helper's reason code; the page has its own text per code,
+ * in the language of the page. Never a module that is hidden by design: only catalogue modules the council would see
+ * if they could run.
+ */
+export interface UnavailableModuleItem {
+  /** Catalogue id. */
+  moduleId: string
+  /** The product name of the catalogue row. */
+  label: string
+  code: UnavailableCode
+}
+
+/**
  * A module in its 30-day Karenz, as the settings page shows it. Built on the server from the platform
  * row (the clock), the tenant step ledger and the sealed copies. It carries counts, step names and ids,
  * never a person: not the one who switched the module off, not a recipient of the mail.
@@ -104,6 +119,8 @@ export interface ModuleOverview {
   modules: ModuleOverviewItem[]
   /** Modules the customer has that the council cannot switch (operator-managed); absent reads as none. */
   operatorModules?: OperatorModuleItem[]
+  /** Catalogue modules that cannot run for this customer, each with its reason code; absent reads as none. */
+  unavailableModules?: UnavailableModuleItem[]
   disableAvailable: boolean
   problem: string | null
 }
