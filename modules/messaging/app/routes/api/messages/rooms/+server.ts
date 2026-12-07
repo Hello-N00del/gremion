@@ -10,12 +10,9 @@ import { createRoom, getRoomArchiveMarker } from '$lib/server/messages/admin/roo
 import { autoJoinOwnUnitRooms } from '$lib/server/messages/auto-join'
 import { mapRoomError } from './map-room-error'
 
-// The CURRENT tenant's homeserver base (registry services.matrixUrl for
-// non-default tenants, env fallback) — same resolution as livekit-jwt.ts
-// matrixUrl() / getMatrixClient(). The per-user matrixToken is valid ONLY on
-// the tenant's own Synapse; a serviceEnv-only base would transmit a
-// non-default tenant's token to the DEFAULT tenant's homeserver (design v11
-// review, same defect class as messages/register.server.ts unread-rooms).
+// The CURRENT tenant's homeserver base (its own registry services.matrixUrl, else the
+// shared MATRIX_URL) — same resolution as livekit-jwt.ts matrixUrl() / getMatrixClient().
+// The per-user matrixToken is sent only to the homeserver the tenant's configuration names.
 const matrixBase = matrixBaseUrl
 
 function requireAuth(event: RequestEvent): SessionUser {

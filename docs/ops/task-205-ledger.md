@@ -187,9 +187,10 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
   Isolation between tenants on the shared services rests on two things. First, the per-tenant module gate
   (`gremion-ui/src/lib/server/module-gate.ts`, wired in `hooks.server.ts`): a tenant with a module off gets the
   module-off answer for every route prefix of that module, and a secondary host starts with the default-off
-  module set. `gremion-ui/src/lib/server/env/service-route-gate.test.ts` scans the route modules that read a
-  shared-service endpoint and fails when one sits outside a gated module without an entry (and a reason) in
-  its allow-list. Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit
+  module set. `gremion-ui/src/lib/server/env/service-route-gate.test.ts` scans the route modules that reach a
+  shared-service endpoint, directly or through the lib clients they import, and fails when one sits outside a
+  gated module without an entry (and a reason) in its allow-list. A path on the session guard's public list
+  only meets the public module paths in the hook, and the scan applies the same split. Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit
   room namespace (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and the
   per-customer Matrix identity. Admin credentials are not copied per tenant.
 - **Not re-run in round 3 (no round-3 change touches them):** the integration suites (`auto-join.integration`,

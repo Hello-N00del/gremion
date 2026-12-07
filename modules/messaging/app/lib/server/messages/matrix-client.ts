@@ -372,8 +372,8 @@ class MatrixClient {
   // back to the room id). SECURITY (design v11 review): this goes through
   // this.baseUrl — the client is tenant-keyed, so the per-user token minted by
   // getMatrixToken (valid ONLY on this tenant's homeserver) is never transmitted
-  // to another tenant's Synapse. A hand-built serviceEnv('MATRIX_URL') URL
-  // would leak a non-default tenant's token to the DEFAULT tenant's homeserver.
+  // to another tenant's Synapse. A URL built from serviceEnv('MATRIX_URL')
+  // alone would ignore a tenant's own services.matrixUrl.
   async getRoomName(userToken: string, roomId: string): Promise<string | null> {
     try {
       const res = (await this.cs(
@@ -711,11 +711,9 @@ class MatrixClient {
   }
 }
 
-// P2.1b T7 — per-tenant keyed client registry (Map<tenantId, instance>).
-// The DEFAULT tenant builds from env byte-identically to the old process-wide
-// singleton; non-default tenants build from their registry `services`
-// (matrix_space url/adminTokenRef/adminBotUserId), falling back to env until
-// P2.1c provisioning writes real per-tenant endpoints. Fail-closed: callers
+// Per-tenant keyed client registry (Map<tenantId, instance>). Every tenant builds field by
+// field: its registry `services` value (matrix_space url/adminTokenRef/adminBotUserId)
+// first, then the deployment-wide shared value (serviceEnv for the URL and admin token). Fail-closed: callers
 // outside a runWithTenant scope throw (context.ts contract) — every route runs
 // inside tenantResolveHandle and every worker tick inside forEachActiveTenant.
 const _clientByTenant = new Map<string, MatrixClient>()

@@ -118,8 +118,8 @@ class SynapseAdminClient {
   // route's EXACT semantics — on a non-2xx it throws with the Synapse error body's
   // `error` (or `Synapse <status>`), which the route maps to a 502; a network error
   // propagates as-is. userId = @{localpart}:{serverName} (this.serverName is the
-  // per-tenant server name, byte-identical to the route's default-tenant
-  // serviceEnv('SYNAPSE_SERVER_NAME') resolution). Deliberately does NOT go
+  // tenant's server name: its own
+  // services.synapseServerName, else the shared SYNAPSE_SERVER_NAME). Deliberately does NOT go
   // through apiRequest() so the thrown message matches the pre-seam route verbatim.
   // DELETE /_synapse/admin/v2/users/{userId}/devices/{deviceId}
   async deleteDevice(localpart: string, deviceId: string): Promise<void> {
@@ -144,7 +144,7 @@ class SynapseAdminClient {
   // #370: all server room ids (GET /_synapse/admin/v1/rooms?limit=100). Folds the
   // matrix-token + messages/rooms routes' inline admin fetch behind the seam so
   // SYNAPSE_ADMIN_TOKEN (+ MATRIX_URL) stay in the backend — and it uses THIS
-  // tenant's baseUrl/adminToken rather than the routes' default-tenant env. Used
+  // tenant's baseUrl/adminToken (own value first, shared value second). Used
   // to auto-join a fresh user to every room on first login. Degrades to [] on any
   // failure (mirrors the routes' prior `if (!res.ok) return []`, extended to also
   // swallow transport errors so a Synapse hiccup can never 500 the room list).
@@ -345,11 +345,10 @@ class SynapseAdminClient {
   }
 }
 
-// P2.1b T7 — per-tenant keyed admin-client registry (Map<tenantId, instance>),
-// lazily instantiated on first access per tenant. The DEFAULT tenant builds
-// from env byte-identically to the old singleton; non-default tenants build
-// from their registry `services` (matrix_space url/adminTokenRef/serverName)
-// with env fallback until P2.1c provisioning. Fail-closed outside ALS.
+// Per-tenant keyed admin-client registry (Map<tenantId, instance>), lazily instantiated
+// on first access per tenant. Every tenant builds field by field: its registry `services`
+// value (matrix_space url/adminTokenRef/serverName) first, then the deployment-wide shared
+// value through serviceEnv (MATRIX_URL, SYNAPSE_ADMIN_TOKEN, SYNAPSE_SERVER_NAME). Fail-closed outside ALS.
 const _adminByTenant = new Map<string, SynapseAdminClient>()
 
 export function getSynapseAdmin(): SynapseAdminClient {
