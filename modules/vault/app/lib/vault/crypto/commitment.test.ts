@@ -41,7 +41,7 @@ describe('unit key commitment and continuity', () => {
     expect(words.length).toBe(12)
     expect(words).toEqual(bitsToWords(c, 132))
     expect(typeof fingerprintWords).toBe('function')
-    expect(() => unitCode(c.slice(0, 31))).toThrow()
+    expect(() => unitCode(c.slice(0, 31))).toThrow(Error)
   })
 })
 
@@ -83,7 +83,7 @@ describe('subkeys and the holder proof', () => {
     expect(h.length).toBe(32)
     expect(hex(h)).toBe(hex(await sha256(holderProof)))
     expect(hex(h)).not.toBe(hex(await holderProofHash((await subkeys(key2)).holderProof)))
-    await expect(holderProofHash(new Uint8Array(31))).rejects.toThrow()
+    await expect(holderProofHash(new Uint8Array(31))).rejects.toThrow(Error)
   })
 
   it('the subkeys are not derivable from a wrap, a roster entry or the commitment alone', async () => {

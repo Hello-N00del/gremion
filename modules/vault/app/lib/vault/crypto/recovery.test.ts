@@ -36,19 +36,19 @@ describe('24 words and the recovery key pair', () => {
     const words = entropyToWords(newEntropy(seededRng('recovery-2')))
     const swapped = words.slice()
     swapped[3] = swapped[3] === 'zoo' ? 'abandon' : 'zoo'
-    expect(() => wordsToEntropy(swapped)).toThrow() // checksum (or, for the last word, the checksum bits)
-    expect(() => wordsToEntropy([...words.slice(0, 23), 'notaword'])).toThrow()
-    expect(() => wordsToEntropy(words.slice(0, 23))).toThrow()
-    expect(() => wordsToEntropy([...words, 'abandon'])).toThrow()
+    expect(() => wordsToEntropy(swapped)).toThrow(Error) // checksum (or, for the last word, the checksum bits)
+    expect(() => wordsToEntropy([...words.slice(0, 23), 'notaword'])).toThrow(Error)
+    expect(() => wordsToEntropy(words.slice(0, 23))).toThrow(Error)
+    expect(() => wordsToEntropy([...words, 'abandon'])).toThrow(Error)
     const lastChanged = words.slice()
     lastChanged[23] = words[23] === 'abandon' ? 'ability' : 'abandon'
-    expect(() => wordsToEntropy(lastChanged)).toThrow()
-    expect(() => wordsToEntropy(words.map((w) => w.toUpperCase()))).toThrow()
+    expect(() => wordsToEntropy(lastChanged)).toThrow(Error)
+    expect(() => wordsToEntropy(words.map((w) => w.toUpperCase()))).toThrow(Error)
   })
 
   it('refuses entropy that is not 32 bytes', async () => {
-    expect(() => entropyToWords(new Uint8Array(16))).toThrow()
-    return expect(recoverySeed(new Uint8Array(16))).rejects.toThrow()
+    expect(() => entropyToWords(new Uint8Array(16))).toThrow(Error)
+    return expect(recoverySeed(new Uint8Array(16))).rejects.toThrow(Error)
   })
 
   it('newEntropy draws 32 bytes from the Rng', () => {
@@ -94,11 +94,11 @@ describe('recovery payload', () => {
       good.replace(code.join('-'), code.join(' ')),
       good.replace('abandon-', 'notaword-'),
     ]
-    for (const s of bad) expect(() => parseRecoveryPayload(s), JSON.stringify(s)).toThrow()
-    expect(() => recoveryPayload({ entropy: new Uint8Array(31), version: 1, code })).toThrow()
-    expect(() => recoveryPayload({ entropy, version: 0, code })).toThrow()
-    expect(() => recoveryPayload({ entropy, version: 1, code: code.slice(1) })).toThrow()
-    expect(() => recoveryPayload({ entropy, version: 1, code: [...code.slice(1), 'notaword'] })).toThrow()
+    for (const s of bad) expect(() => parseRecoveryPayload(s), JSON.stringify(s)).toThrow(Error)
+    expect(() => recoveryPayload({ entropy: new Uint8Array(31), version: 1, code })).toThrow(Error)
+    expect(() => recoveryPayload({ entropy, version: 0, code })).toThrow(Error)
+    expect(() => recoveryPayload({ entropy, version: 1, code: code.slice(1) })).toThrow(Error)
+    expect(() => recoveryPayload({ entropy, version: 1, code: [...code.slice(1), 'notaword'] })).toThrow(Error)
   })
 
   it('carries a real unit code of the council key', async () => {
@@ -120,6 +120,6 @@ describe('recovery public-key tag', () => {
     expect(await verifyRecoveryPkTag(council, other, tag)).toBe(false)
     expect(await verifyRecoveryPkTag(filled(32, 0x62), pk, tag)).toBe(false)
     expect(await verifyRecoveryPkTag(council, pk, tag.slice(1))).toBe(false)
-    await expect(recoveryPkTag(council, pk.slice(1))).rejects.toThrow()
+    await expect(recoveryPkTag(council, pk.slice(1))).rejects.toThrow(Error)
   })
 })

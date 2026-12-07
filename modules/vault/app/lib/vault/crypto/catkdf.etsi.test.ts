@@ -41,9 +41,9 @@ describe('CatKDF-HKDF-SHA-256 against the ETSI TS 103 744 reference code', () =>
 
   it('rejects inputs of the wrong size', async () => {
     const base = { ssEc: unhex(v.k1), ssMl: unhex(v.k2), ma, mb, info: new Uint8Array(1), salt, length: 16 }
-    await expect(catkdfHkdf256({ ...base, ssEc: new Uint8Array(31) })).rejects.toThrow()
-    await expect(catkdfHkdf256({ ...base, ssMl: new Uint8Array(33) })).rejects.toThrow()
-    await expect(catkdfHkdf256({ ...base, length: 0 })).rejects.toThrow()
+    await expect(catkdfHkdf256({ ...base, ssEc: new Uint8Array(31) })).rejects.toThrow(Error)
+    await expect(catkdfHkdf256({ ...base, ssMl: new Uint8Array(33) })).rejects.toThrow(Error)
+    await expect(catkdfHkdf256({ ...base, length: 0 })).rejects.toThrow(Error)
     expect(u32be(1)).toEqual(Uint8Array.of(0, 0, 0, 1))
   })
 })

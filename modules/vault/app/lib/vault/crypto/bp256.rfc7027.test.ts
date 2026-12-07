@@ -24,12 +24,12 @@ describe('RFC 7027 A.1', () => {
 
   it('refuses a compressed point, a wrong prefix, a short point and a secret out of range', () => {
     const q = unhex(QB)
-    expect(() => ecdhBp256(unhex(dA), q.slice(0, 33))).toThrow()
-    expect(() => ecdhBp256(unhex(dA), Uint8Array.from(q, (x, i) => (i === 0 ? 0x06 : x)))).toThrow()
-    expect(() => ecdhBp256(unhex(dA), q.slice(0, 64))).toThrow()
-    expect(() => ecdhBp256(new Uint8Array(32), q)).toThrow()
-    expect(() => ecdhBp256(new Uint8Array(32).fill(0xff), q)).toThrow()
-    expect(() => ecdhBp256(unhex(dA).slice(1), q)).toThrow()
+    expect(() => ecdhBp256(unhex(dA), q.slice(0, 33))).toThrow(Error)
+    expect(() => ecdhBp256(unhex(dA), Uint8Array.from(q, (x, i) => (i === 0 ? 0x06 : x)))).toThrow(Error)
+    expect(() => ecdhBp256(unhex(dA), q.slice(0, 64))).toThrow(Error)
+    expect(() => ecdhBp256(new Uint8Array(32), q)).toThrow(Error)
+    expect(() => ecdhBp256(new Uint8Array(32).fill(0xff), q)).toThrow(Error)
+    expect(() => ecdhBp256(unhex(dA).slice(1), q)).toThrow(Error)
   })
 
   it('refuses a point that is off the curve by one in y', () => {

@@ -10,9 +10,9 @@ describe('byte helpers', () => {
     expect(u32be(0)).toEqual(Uint8Array.of(0, 0, 0, 0))
     expect(u32be(0x01020304)).toEqual(Uint8Array.of(1, 2, 3, 4))
     expect(u32be(0xffffffff)).toEqual(Uint8Array.of(255, 255, 255, 255))
-    expect(() => u32be(-1)).toThrow()
-    expect(() => u32be(0x100000000)).toThrow()
-    expect(() => u32be(1.5)).toThrow()
+    expect(() => u32be(-1)).toThrow(Error)
+    expect(() => u32be(0x100000000)).toThrow(Error)
+    expect(() => u32be(1.5)).toThrow(Error)
     expect(len32(new Uint8Array(258))).toEqual(Uint8Array.of(0, 0, 1, 2))
     expect(lp(Uint8Array.of(9, 8))).toEqual(Uint8Array.of(0, 0, 0, 2, 9, 8))
     expect(concat(Uint8Array.of(1), new Uint8Array(0), Uint8Array.of(2, 3))).toEqual(Uint8Array.of(1, 2, 3))
@@ -22,18 +22,18 @@ describe('byte helpers', () => {
     expect(hex(uuidBytes('0190A5E0-0000-7000-8000-00000000000a'))).toBe('0190a5e0000070008000' + '00000000000a')
     expect(uuidBytes('0190a5e0-0000-7000-8000-00000000000a').length).toBe(16)
     for (const bad of ['', 'x', '0190a5e0000070008000" + "00000000000a', '0190a5e0-0000-7000-8000-00000000000', '0190a5e0-0000-7000-8000-00000000000g', '{0190a5e0-0000-7000-8000-00000000000a}']) {
-      expect(() => uuidBytes(bad), bad).toThrow()
+      expect(() => uuidBytes(bad), bad).toThrow(Error)
     }
   })
 
   it('hex and big integers round trip', () => {
     expect(toHex(fromHex('00ff10'))).toBe('00ff10')
-    expect(() => fromHex('abc')).toThrow()
-    expect(() => fromHex('zz')).toThrow()
+    expect(() => fromHex('abc')).toThrow(Error)
+    expect(() => fromHex('zz')).toThrow(Error)
     expect(bytesToBigInt(Uint8Array.of(1, 0))).toBe(256n)
     expect(bigIntToBytes(256n, 4)).toEqual(Uint8Array.of(0, 0, 1, 0))
-    expect(() => bigIntToBytes(256n, 1)).toThrow()
-    expect(() => bigIntToBytes(-1n, 4)).toThrow()
+    expect(() => bigIntToBytes(256n, 1)).toThrow(Error)
+    expect(() => bigIntToBytes(-1n, 4)).toThrow(Error)
   })
 
   it('frame and unframe: u8 algLen || alg || body, and a reader refuses another id', () => {

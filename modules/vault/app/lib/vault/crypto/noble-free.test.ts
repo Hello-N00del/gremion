@@ -39,7 +39,7 @@ function closure(entry: string): { files: string[]; externals: string[] } {
 
 describe('files the leaf may import carry no @noble dependency, directly or through relative imports', () => {
   for (const file of NOBLE_FREE) {
-    it(file, () => {
+    it(`${file}`, () => {
       const { externals } = closure(file)
       expect(externals.filter((s) => s.startsWith('@noble/'))).toEqual([])
     })

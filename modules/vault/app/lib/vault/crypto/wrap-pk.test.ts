@@ -46,24 +46,24 @@ describe('public-key wrap (bp256 + ML-KEM-768, CatKDF, AES-256-GCM)', () => {
 
   it('fails with only the brainpool secret right', async () => {
     const wrap = await wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: unitKey, ctx })
-    await expect(unwrapKeyWithSecret({ keyPair: { ...alice, mlSecret: bob.mlSecret }, wrap, ctx })).rejects.toThrow()
+    await expect(unwrapKeyWithSecret({ keyPair: { ...alice, mlSecret: bob.mlSecret }, wrap, ctx })).rejects.toThrow(Error)
   })
 
   it('fails with only the ML-KEM secret right', async () => {
     const wrap = await wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: unitKey, ctx })
-    await expect(unwrapKeyWithSecret({ keyPair: { ...alice, ecSecret: bob.ecSecret }, wrap, ctx })).rejects.toThrow()
+    await expect(unwrapKeyWithSecret({ keyPair: { ...alice, ecSecret: bob.ecSecret }, wrap, ctx })).rejects.toThrow(Error)
   })
 
   it('fails for another recipient', async () => {
     const wrap = await wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: unitKey, ctx })
-    await expect(unwrapKeyWithSecret({ keyPair: bob, wrap, ctx })).rejects.toThrow()
+    await expect(unwrapKeyWithSecret({ keyPair: bob, wrap, ctx })).rejects.toThrow(Error)
   })
 
   it('a wrap moved to another unit, version or recipient key id fails', async () => {
     const wrap = await wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: unitKey, ctx })
-    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, unitId: UNIT_B } })).rejects.toThrow()
-    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, version: 2 } })).rejects.toThrow()
-    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, recipientKeyId: await keyIdOf(bob.publicKey) } })).rejects.toThrow()
+    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, unitId: UNIT_B } })).rejects.toThrow(Error)
+    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, version: 2 } })).rejects.toThrow(Error)
+    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap, ctx: { ...ctx, recipientKeyId: await keyIdOf(bob.publicKey) } })).rejects.toThrow(Error)
   })
 
   it('a flipped byte in E or ct_ML fails', async () => {
@@ -72,14 +72,14 @@ describe('public-key wrap (bp256 + ML-KEM-768, CatKDF, AES-256-GCM)', () => {
     for (const at of [body + 1, body + 40, body + 65, body + 65 + 500, body + 65 + 1087, body + 65 + 1088 + 5, wrap.length - 1]) {
       const bad = wrap.slice()
       bad[at] = bad[at]! ^ 0x01
-      await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: bad, ctx }), `byte ${at}`).rejects.toThrow()
+      await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: bad, ctx }), `byte ${at}`).rejects.toThrow(Error)
     }
   })
 
   it('refuses a wrap of the wrong length', async () => {
     const wrap = await wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: unitKey, ctx })
-    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: wrap.slice(0, wrap.length - 1), ctx })).rejects.toThrow()
-    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: concat(wrap, Uint8Array.of(0)), ctx })).rejects.toThrow()
+    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: wrap.slice(0, wrap.length - 1), ctx })).rejects.toThrow(Error)
+    await expect(unwrapKeyWithSecret({ keyPair: alice, wrap: concat(wrap, Uint8Array.of(0)), ctx })).rejects.toThrow(Error)
   })
 
   it('an unknown algorithm id is refused (public-key, symmetric, entry, seed and key store readers)', async () => {
@@ -102,8 +102,8 @@ describe('public-key wrap (bp256 + ML-KEM-768, CatKDF, AES-256-GCM)', () => {
   })
 
   it('refuses to wrap to a public key or a key of the wrong size', async () => {
-    await expect(wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey.slice(1), key: unitKey, ctx })).rejects.toThrow()
-    await expect(wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: filled(31, 1), ctx })).rejects.toThrow()
+    await expect(wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey.slice(1), key: unitKey, ctx })).rejects.toThrow(Error)
+    await expect(wrapKeyToPublicKey({ recipientPublicKey: alice.publicKey, key: filled(31, 1), ctx })).rejects.toThrow(Error)
   })
 
   it('is deterministic for a seeded Rng and draws randomness in the documented order (ephemeral 48, message 32, iv 12)', async () => {

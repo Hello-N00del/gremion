@@ -38,8 +38,8 @@ describe('key pair from a seed', () => {
   })
 
   it('refuses a seed that is not 32 bytes', async () => {
-    await expect(deriveKeyPair(new Uint8Array(31))).rejects.toThrow()
-    await expect(deriveKeyPair(new Uint8Array(33))).rejects.toThrow()
+    await expect(deriveKeyPair(new Uint8Array(31))).rejects.toThrow(Error)
+    await expect(deriveKeyPair(new Uint8Array(33))).rejects.toThrow(Error)
   })
 
   it('the scalar map never gives zero or n, also for the extreme inputs', () => {
@@ -62,7 +62,7 @@ describe('key id and fingerprint', () => {
     expect((await keyIdOf(a.publicKey)).length).toBe(32)
     expect(hex(await keyIdOf(a.publicKey))).toBe(hex(await keyIdOf(a.publicKey)))
     expect(hex(await keyIdOf(a.publicKey))).not.toBe(hex(await keyIdOf(b.publicKey)))
-    await expect(keyIdOf(a.publicKey.slice(1))).rejects.toThrow()
+    await expect(keyIdOf(a.publicKey.slice(1))).rejects.toThrow(Error)
   })
 
   it('the fingerprint is 12 words of the first 132 bits of its own hash, not the key id hash', async () => {
@@ -76,7 +76,7 @@ describe('key id and fingerprint', () => {
   it('bitsToWords takes 11 bits per word and refuses other sizes', () => {
     expect(bitsToWords(new Uint8Array(17), 132)).toEqual(Array(12).fill('abandon'))
     expect(bitsToWords(Uint8Array.of(0xff, 0xe0), 11)).toEqual(['zoo'])
-    expect(() => bitsToWords(new Uint8Array(32), 100)).toThrow()
-    expect(() => bitsToWords(new Uint8Array(10), 132)).toThrow()
+    expect(() => bitsToWords(new Uint8Array(32), 100)).toThrow(Error)
+    expect(() => bitsToWords(new Uint8Array(10), 132)).toThrow(Error)
   })
 })

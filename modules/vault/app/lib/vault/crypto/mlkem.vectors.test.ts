@@ -47,62 +47,60 @@ describe('ML-KEM-768 vectors (Wycheproof testvectors_v1, noble 0.7.1)', () => {
   })
 
   it('decapsulation: valid cases give the stored shared secret, invalid cases are refused or do not match the seed key', () => {
-    const tests = all(decaps)
-    let valid = 0
-    let invalid = 0
-    const skipped: string[] = []
-    for (const t of tests) {
-      if (KNOWN_SKIPS[`decaps:${t.tcId}`]) {
-        skipped.push(`decaps:${t.tcId}`)
-        continue
-      }
-      let outcome: 'ok' | 'refused'
-      let key = ''
+    const decapsulated = (t: DecapsCase): string | null => {
       try {
         const { publicKey, secretKey } = ml_kem768.keygen(unhex(t.seed))
-        if (hex(publicKey) !== t.ek) throw new Error('stored encapsulation key is not the one of the seed')
-        key = hex(ml_kem768.decapsulate(unhex(t.c), secretKey))
-        outcome = 'ok'
+        if (hex(publicKey) !== t.ek) return null // the stored encapsulation key is not the one of the seed
+        return hex(ml_kem768.decapsulate(unhex(t.c), secretKey))
       } catch {
-        outcome = 'refused'
-      }
-      if (t.result === 'valid') {
-        expect(outcome, `tc ${t.tcId}`).toBe('ok')
-        expect(key, `tc ${t.tcId}`).toBe(t.K)
-        valid++
-      } else {
-        expect(outcome, `tc ${t.tcId} (${t.flags.join(',')})`).toBe('refused')
-        invalid++
+        return null
       }
     }
-    expect(valid + invalid + skipped.length).toBe(decaps.numberOfTests)
-    expect(valid).toBe(161)
-    expect(invalid).toBe(40)
+    const problems: string[] = []
+    const count = { valid: 0, invalid: 0, skipped: 0 }
+    for (const t of all(decaps)) {
+      if (KNOWN_SKIPS[`decaps:${t.tcId}`]) {
+        count.skipped++
+        continue
+      }
+      const key = decapsulated(t)
+      const good = t.result === 'valid' ? key === t.K : key === null
+      if (!good) problems.push(`tc ${t.tcId} (${t.flags.join(',')}, ${t.result})`)
+      if (t.result === 'valid') count.valid++
+      else count.invalid++
+    }
+    expect(problems).toEqual([])
+    expect(count.valid + count.invalid + count.skipped).toBe(decaps.numberOfTests)
+    expect(count.valid).toBe(161)
+    expect(count.invalid).toBe(40)
   })
 
   it('encapsulation with the fixed message gives the stored ciphertext and secret; invalid keys are refused', () => {
-    const tests = all(encaps)
-    let valid = 0
-    let invalid = 0
-    const skipped: string[] = []
-    for (const t of tests) {
-      if (KNOWN_SKIPS[`encaps:${t.tcId}`]) {
-        skipped.push(`encaps:${t.tcId}`)
-        continue
-      }
-      if (t.result === 'valid') {
+    const encapsulated = (t: EncapsCase): { c: string; K: string } | null => {
+      try {
         const { cipherText, sharedSecret } = ml_kem768.encapsulate(unhex(t.ek), unhex(t.m))
-        expect(hex(cipherText), `tc ${t.tcId} c`).toBe(t.c)
-        expect(hex(sharedSecret), `tc ${t.tcId} K`).toBe(t.K)
-        valid++
-      } else {
-        expect(() => ml_kem768.encapsulate(unhex(t.ek), unhex(t.m)), `tc ${t.tcId} (${t.flags.join(',')})`).toThrow()
-        invalid++
+        return { c: hex(cipherText), K: hex(sharedSecret) }
+      } catch {
+        return null
       }
     }
-    expect(valid + invalid + skipped.length).toBe(encaps.numberOfTests)
-    expect(valid).toBe(133)
-    expect(invalid).toBe(132)
+    const problems: string[] = []
+    const count = { valid: 0, invalid: 0, skipped: 0 }
+    for (const t of all(encaps)) {
+      if (KNOWN_SKIPS[`encaps:${t.tcId}`]) {
+        count.skipped++
+        continue
+      }
+      const got = encapsulated(t)
+      const good = t.result === 'valid' ? got !== null && got.c === t.c && got.K === t.K : got === null
+      if (!good) problems.push(`tc ${t.tcId} (${t.flags.join(',')}, ${t.result})`)
+      if (t.result === 'valid') count.valid++
+      else count.invalid++
+    }
+    expect(problems).toEqual([])
+    expect(count.valid + count.invalid + count.skipped).toBe(encaps.numberOfTests)
+    expect(count.valid).toBe(133)
+    expect(count.invalid).toBe(132)
   })
 
   it('records no skipped case', () => {

@@ -42,11 +42,11 @@ describe('entry parts', () => {
 
   it('swapping part, entry id, unit id, version or key fails', async () => {
     const blob = await encryptEntryPart({ ...base, plaintext: new Uint8Array([1, 2, 3]) })
-    await expect(decryptEntryPart({ ...base, part: 'overview', blob })).rejects.toThrow()
-    await expect(decryptEntryPart({ ...base, entryId: ENTRY_B, blob })).rejects.toThrow()
-    await expect(decryptEntryPart({ ...base, unitId: UNIT_B, blob })).rejects.toThrow()
-    await expect(decryptEntryPart({ ...base, version: 3, blob })).rejects.toThrow()
-    await expect(decryptEntryPart({ ...base, unitKey: filled(32, 0x34), blob })).rejects.toThrow()
+    await expect(decryptEntryPart({ ...base, part: 'overview', blob })).rejects.toThrow(Error)
+    await expect(decryptEntryPart({ ...base, entryId: ENTRY_B, blob })).rejects.toThrow(Error)
+    await expect(decryptEntryPart({ ...base, unitId: UNIT_B, blob })).rejects.toThrow(Error)
+    await expect(decryptEntryPart({ ...base, version: 3, blob })).rejects.toThrow(Error)
+    await expect(decryptEntryPart({ ...base, unitKey: filled(32, 0x34), blob })).rejects.toThrow(Error)
   })
 
   it('a flipped byte fails, a truncated blob fails', async () => {
@@ -54,13 +54,13 @@ describe('entry parts', () => {
     for (const at of [headerLength + 2, headerLength + 20, blob.length - 1]) {
       const bad = blob.slice()
       bad[at] = bad[at]! ^ 1
-      await expect(decryptEntryPart({ ...base, blob: bad }), `byte ${at}`).rejects.toThrow()
+      await expect(decryptEntryPart({ ...base, blob: bad }), `byte ${at}`).rejects.toThrow(Error)
     }
-    await expect(decryptEntryPart({ ...base, blob: blob.slice(0, blob.length - 1) })).rejects.toThrow()
+    await expect(decryptEntryPart({ ...base, blob: blob.slice(0, blob.length - 1) })).rejects.toThrow(Error)
   })
 
   it('refuses a part name outside overview and secret', async () => {
-    await expect(encryptEntryPart({ ...base, part: 'notes' as 'secret', plaintext: new Uint8Array(1) })).rejects.toThrow()
+    await expect(encryptEntryPart({ ...base, part: 'notes' as 'secret', plaintext: new Uint8Array(1) })).rejects.toThrow(Error)
   })
 
   it('is deterministic for a seeded Rng', async () => {

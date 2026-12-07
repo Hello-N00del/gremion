@@ -21,18 +21,18 @@ describe('symmetric wrap of a child key under its parent key', () => {
   it('a wrap moved to another child or parent id or version fails', async () => {
     const wrap = await wrapKeyUnderKey({ parentKey: parent, key: child, ctx })
     const moved: Partial<SymContext>[] = [{ childUnitId: UNIT_B }, { childVersion: 4 }, { parentUnitId: UNIT_A }, { parentVersion: 6 }]
-    for (const m of moved) await expect(unwrapKeyUnderKey({ parentKey: parent, wrap, ctx: { ...ctx, ...m } }), JSON.stringify(m)).rejects.toThrow()
+    for (const m of moved) await expect(unwrapKeyUnderKey({ parentKey: parent, wrap, ctx: { ...ctx, ...m } }), JSON.stringify(m)).rejects.toThrow(Error)
   })
 
   it('fails under another parent key and after a flipped byte, and refuses a wrong length', async () => {
     const wrap = await wrapKeyUnderKey({ parentKey: parent, key: child, ctx })
-    await expect(unwrapKeyUnderKey({ parentKey: filled(32, 0x12), wrap, ctx })).rejects.toThrow()
+    await expect(unwrapKeyUnderKey({ parentKey: filled(32, 0x12), wrap, ctx })).rejects.toThrow(Error)
     for (const at of [20, 30, 50, 75]) {
       const bad = wrap.slice()
       bad[at] = bad[at]! ^ 1
-      await expect(unwrapKeyUnderKey({ parentKey: parent, wrap: bad, ctx }), `byte ${at}`).rejects.toThrow()
+      await expect(unwrapKeyUnderKey({ parentKey: parent, wrap: bad, ctx }), `byte ${at}`).rejects.toThrow(Error)
     }
-    await expect(unwrapKeyUnderKey({ parentKey: parent, wrap: wrap.slice(0, 75), ctx })).rejects.toThrow()
+    await expect(unwrapKeyUnderKey({ parentKey: parent, wrap: wrap.slice(0, 75), ctx })).rejects.toThrow(Error)
   })
 
   it('does not use the parent key raw: the wrap does not open with the raw parent key as AES key', async () => {
@@ -40,8 +40,9 @@ describe('symmetric wrap of a child key under its parent key', () => {
     const wrap = await wrapKeyUnderKey({ parentKey: parent, key: child, ctx })
     const iv = wrap.slice(16, 28)
     const aad = symWrapContext(ctx)
-    const raw = await globalThis.crypto.subtle.importKey('raw', parent, 'AES-GCM', false, ['decrypt'])
-    await expect(globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad }, raw, wrap.slice(28))).rejects.toThrow()
+    const bs = (x: Uint8Array): BufferSource => x as unknown as BufferSource
+    const raw = await globalThis.crypto.subtle.importKey('raw', bs(parent), 'AES-GCM', false, ['decrypt'])
+    await expect(globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: bs(iv), additionalData: bs(aad) }, raw, bs(wrap.slice(28)))).rejects.toThrow(Error)
   })
 
   it('is deterministic for a seeded Rng', async () => {
@@ -51,6 +52,6 @@ describe('symmetric wrap of a child key under its parent key', () => {
   })
 
   it('refuses a child key of the wrong size', async () => {
-    await expect(wrapKeyUnderKey({ parentKey: parent, key: filled(31, 1), ctx })).rejects.toThrow()
+    await expect(wrapKeyUnderKey({ parentKey: parent, key: filled(31, 1), ctx })).rejects.toThrow(Error)
   })
 })
