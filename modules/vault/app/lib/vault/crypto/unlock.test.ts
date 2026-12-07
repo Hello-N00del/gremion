@@ -20,6 +20,12 @@ describe('unlock key and sealed seed', () => {
     await expect(unlockKeyFromPrf(new Uint8Array(4))).rejects.toThrow(Error)
   })
 
+  it('takes exactly the 32 bytes a WebAuthn PRF evaluation returns, nothing shorter or longer', async () => {
+    for (const n of [0, 16, 31, 33, 64]) {
+      await expect(unlockKeyFromPrf(new Uint8Array(n).fill(1)), `${n} bytes`).rejects.toThrow(Error)
+    }
+  })
+
   it('the sealed seed opens only for its user and credential, and is 1 + 17 + 12 + 48 bytes', async () => {
     const unlockKey = await unlockKeyFromPrf(filled(32, 1))
     const blob = await sealSeed({ unlockKey, seed, userId: USER_A, credentialId })

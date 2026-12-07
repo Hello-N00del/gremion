@@ -9,8 +9,11 @@ const NO_SALT = new Uint8Array(0)
 /** The PRF eval salt: the UTF-8 bytes of `gremion-vault/prf-salt/v1`. */
 export const PRF_SALT: Uint8Array = utf8(PRF_SALT_TEXT)
 
+/** A WebAuthn PRF evaluation returns exactly 32 bytes (an HMAC-SHA-256 output); any other length is a broken authenticator or port. */
+const PRF_OUTPUT_LENGTH = 32
+
 export async function unlockKeyFromPrf(prf: Uint8Array): Promise<Uint8Array> {
-  if (!(prf instanceof Uint8Array) || prf.length < 16) throw new VaultCryptoError('bad_length', 'PRF output is too short')
+  if (!(prf instanceof Uint8Array) || prf.length !== PRF_OUTPUT_LENGTH) throw new VaultCryptoError('bad_length', 'PRF output is not 32 bytes')
   return hkdf(prf, NO_SALT, INFO.unlockPrf, 32)
 }
 
