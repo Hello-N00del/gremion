@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
   /** Everything of interest, in order: `CREATE DATABASE <name>`, `INSERT CATALOG <slug>`. */
   log: [] as string[],
   ended: 0,
+  /** Awaited once by the next catalog lookup (a test parks a cold attach there). */
+  holdBinding: null as (() => Promise<void>) | null,
+  /** Run once by the next advisory-lock query (the migrate-only lock connection), to interleave a delete. */
+  onLock: null as (() => void) | null,
 }))
 
 vi.mock('postgres', () => {
@@ -28,7 +32,19 @@ vi.mock('postgres', () => {
       if (/SELECT count\(\*\) AS count FROM pg_database/i.test(text)) {
         return [{ count: h.databases.has(typeof params[0] === 'string' ? params[0] : '') ? '1' : '0' }]
       }
-      if (/pg_advisory_lock\(/i.test(text)) return []
+      if (/pg_advisory_lock\(/i.test(text)) {
+        const hook = h.onLock
+        h.onLock = null
+        hook?.()
+        return []
+      }
+      if (/AS present FROM pg_database WHERE datname/i.test(text)) {
+        return h.databases.has(typeof params[0] === 'string' ? params[0] : '') ? [{ present: 1 }] : []
+      }
+      if (/to_regclass\('tenant_catalog'\)/i.test(text)) return [{ present: true }]
+      if (/SELECT tenant_id::text AS id, slug FROM tenant_catalog ORDER BY/i.test(text)) {
+        return h.catalog.map(({ tenant_id, slug }) => ({ id: tenant_id, slug }))
+      }
       const create = /^\s*CREATE DATABASE "([^"]+)"/i.exec(text)
       if (create) {
         h.databases.add(create[1]!)
@@ -56,12 +72,13 @@ vi.mock('postgres', () => {
       }
       return []
     }
-    const guarded = (text: string, params: readonly unknown[]): Promise<unknown[]> => {
-      try {
-        return Promise.resolve(run(text, params))
-      } catch (err) {
-        return Promise.reject(err)
+    const guarded = async (text: string, params: readonly unknown[]): Promise<unknown[]> => {
+      if (h.holdBinding !== null && /FROM tenant_catalog WHERE tenant_id = \$1 OR slug = \$2/i.test(text)) {
+        const hold = h.holdBinding
+        h.holdBinding = null
+        await hold()
       }
+      return run(text, params)
     }
     const sql = ((strings: TemplateStringsArray | string, ...vals: unknown[]) => {
       const text = typeof strings === 'string' ? strings : strings.join(' ? ')
@@ -81,6 +98,7 @@ vi.mock('postgres', () => {
 // Imported AFTER vi.mock so the stand-in driver is in place.
 const { runSchedulerTick, _resetSchedulerForTests } = await import('../src/scheduler.ts')
 const { runRelayTick } = await import('../src/relay-tick.ts')
+const { runMigrateOnly } = await import('../src/migrate-only.ts')
 const {
   storeFor,
   storeForExisting,
@@ -113,6 +131,8 @@ beforeEach(async () => {
   h.catalog.length = 0
   h.log.length = 0
   h.ended = 0
+  h.holdBinding = null
+  h.onLock = null
   // the control database exists: these tests are about the customer's own database
   h.databases.add(CONTROL_DB)
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -320,5 +340,167 @@ describe('the real tick runners over the leaf catalog', () => {
     expect(passes).toBe(0)
     expect(creations()).toEqual([])
     expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+})
+
+describe('a tick and a request meeting a cold registry share one pool', () => {
+  const row = () => h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+
+  it('a tick (attach) and a request started together get the same pool', async () => {
+    row()
+    h.databases.add(TENANT_DB)
+    const [viaTick, viaRequest] = await Promise.all([storeForExisting(T, OPTS), storeFor(T, OPTS)])
+    expect(viaRequest).toBe(viaTick)
+    expect(_poolRegistryForTests.get(T.id)).toBe(viaTick)
+    expect(creations()).toEqual([])
+  })
+
+  it('a request and a tick started together get the same pool, the tick does not create', async () => {
+    const [viaRequest, viaTick] = await Promise.all([storeFor(T, OPTS), storeForExisting(T, OPTS)])
+    expect(viaTick).toBe(viaRequest)
+    expect(_poolRegistryForTests.get(T.id)).toBe(viaRequest)
+    // one database and one row, both made by the request
+    expect(creations()).toEqual([`INSERT CATALOG ${T.slug}`, `CREATE DATABASE ${TENANT_DB}`])
+  })
+
+  it('a request that waits on a tick which refuses (no row yet) goes on to its own first contact', async () => {
+    let release = (): void => {}
+    h.holdBinding = () => new Promise<void>((resolve) => (release = resolve))
+    const tick = storeForExisting(T, OPTS).then(
+      () => 'attached',
+      (err: unknown) => (err instanceof TenantNotProvisionedError ? 'refused' : 'other'),
+    )
+    await vi.waitFor(() => expect(h.holdBinding).toBeNull()) // the tick's flight is parked in its catalog lookup
+    const request = storeFor(T, OPTS)
+    release()
+    expect(await tick).toBe('refused')
+    const sql = await request
+    expect(_poolRegistryForTests.get(T.id)).toBe(sql)
+    expect(h.databases.has(TENANT_DB)).toBe(true)
+    expect(h.catalog.map((r) => r.slug)).toEqual([T.slug])
+  })
+
+  it('a request that waits on a tick which refuses (no database yet) creates the database itself', async () => {
+    row()
+    let release = (): void => {}
+    h.holdBinding = () => new Promise<void>((resolve) => (release = resolve))
+    const tick = storeForExisting(T, OPTS).then(
+      () => 'attached',
+      (err: unknown) => (err instanceof TenantDatabaseMissingError ? 'refused' : 'other'),
+    )
+    await vi.waitFor(() => expect(h.holdBinding).toBeNull())
+    const request = storeFor(T, OPTS)
+    release()
+    expect(await tick).toBe('refused')
+    const sql = await request
+    expect(_poolRegistryForTests.get(T.id)).toBe(sql)
+    expect(h.databases.has(TENANT_DB)).toBe(true)
+  })
+
+  it('two requests waiting on one refusing tick still make one pool', async () => {
+    let release = (): void => {}
+    h.holdBinding = () => new Promise<void>((resolve) => (release = resolve))
+    const tick = storeForExisting(T, OPTS).catch(() => 'refused')
+    await vi.waitFor(() => expect(h.holdBinding).toBeNull())
+    const requests = Promise.all([storeFor(T, OPTS), storeFor(T, OPTS)])
+    release()
+    await tick
+    const [a, b] = await requests
+    expect(b).toBe(a)
+    expect(_poolRegistryForTests.get(T.id)).toBe(a)
+    expect(creations()).toEqual([`INSERT CATALOG ${T.slug}`, `CREATE DATABASE ${TENANT_DB}`])
+  })
+})
+
+describe('a warm pool whose probe fails while the database exists', () => {
+  it('the error is rethrown and the pool is kept', async () => {
+    h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+    h.databases.add(TENANT_DB)
+    const sql = await storeForExisting(T, OPTS)
+    // the pool's own probe fails (a dropped connection), yet the server still holds the database
+    const failing = Object.assign(
+      async (strings: TemplateStringsArray | string) => {
+        if (String(strings).includes('SELECT 1')) {
+          throw Object.assign(new Error('connection dropped'), { code: 'ECONNRESET' })
+        }
+        return []
+      },
+      { end: sql.end },
+    )
+    _poolRegistryForTests.set(T.id, failing as never, T.slug)
+    await expect(storeForExisting(T, OPTS)).rejects.toMatchObject({ code: 'ECONNRESET' })
+    expect(_poolRegistryForTests.get(T.id)).toBe(failing)
+    expect(creations()).toEqual([])
+  })
+})
+
+describe('the CD migrate-only entry over the existing-only accessor', () => {
+  const MO = { ...OPTS, retryDelayMs: 0 }
+  const run = () => runMigrateOnly({ openStore: storeForExisting }, MO)
+  const COUNTS = (migrated: number, skipped: number, failed: number) => ({ v: 1, total: 1, migrated, skipped, failed })
+
+  beforeEach(() => {
+    h.catalog.push({ tenant_id: T.id, slug: T.slug, db_name: TENANT_DB })
+    h.databases.add(TENANT_DB)
+  })
+
+  it('a customer that exists is migrated', async () => {
+    const result = await run()
+    expect(result.code).toBe(0)
+    expect(result.counts).toEqual(COUNTS(1, 0, 0))
+  })
+
+  it('a customer deleted after the catalog read and the lock connect (row, then database) is skipped, nothing re-created', async () => {
+    h.onLock = () => {
+      h.catalog.length = 0
+      h.databases.delete(TENANT_DB)
+    }
+    const result = await run()
+    expect(result.code).toBe(0)
+    expect(result.counts).toEqual(COUNTS(0, 1, 0))
+    expect(result.diagnostics).toEqual([])
+    expect(creations()).toEqual([])
+    expect(h.catalog).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('a database dropped after the lock connect (row still there) is skipped, nothing re-created', async () => {
+    h.onLock = () => {
+      h.databases.delete(TENANT_DB)
+    }
+    const result = await run()
+    expect(result.code).toBe(0)
+    expect(result.counts).toEqual(COUNTS(0, 1, 0))
+    expect(creations()).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('a migration that fails because its database was dropped under it is skipped, not a defect', async () => {
+    const result = await runMigrateOnly(
+      { openStore: storeForExisting },
+      {
+        ...MO,
+        migrate: async () => {
+          h.databases.delete(TENANT_DB)
+          throw Object.assign(new Error('terminating connection due to administrator command'), { code: '57P01' })
+        },
+      },
+    )
+    expect(result.code).toBe(0)
+    expect(result.counts).toEqual(COUNTS(0, 1, 0))
+  })
+
+  it('a migration that fails while its database is still there stays a failed customer', async () => {
+    const result = await runMigrateOnly(
+      { openStore: storeForExisting },
+      {
+        ...MO,
+        migrate: async () => {
+          throw Object.assign(new Error('syntax error'), { code: '42601' })
+        },
+      },
+    )
+    expect(result.code).toBe(1)
+    expect(result.counts).toEqual(COUNTS(0, 0, 1))
   })
 })

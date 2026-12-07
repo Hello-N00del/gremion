@@ -35,4 +35,9 @@ describe('index.ts store wiring', () => {
     expect(source).toMatch(/instanceof TenantNotProvisionedError/)
     expect(source).toMatch(/instanceof TenantDatabaseMissingError/)
   })
+
+  it('the mirror resolver names the refusal class when it skips an event', () => {
+    // a skipped event is acked and gone: the log line is what tells a missing database from an unknown tenant
+    expect(source).toMatch(/instanceof TenantDatabaseMissingError\)\s*\{[^}]*console\.warn\([^)]*err\.code/)
+  })
 })

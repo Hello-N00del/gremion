@@ -847,10 +847,11 @@ function sha256hex(buf: Buffer): string {
 // seen must not both run CREATE DATABASE: the loser dies with 23505 on pg_database_datname_index
 // (or 42P04) and its caller used to get a 500. Three layers, each covering what the one before
 // cannot see:
-//   1. in this process, concurrent first requests for one customer share ONE flight (_firstContact);
+//   1. in this process, every cold open of one customer shares ONE flight (_openFlights): a first
+//      request, a second one, and a background attach (storeForExisting) alike;
 //   2. across processes, CREATE DATABASE runs under a session advisory lock held on the maintenance
 //      database, and the migrations run under one held on the customer database. The lock names
-//      differ from the one --migrate-only holds (migrate-only.ts), which calls storeFor() while it
+//      differ from the one --migrate-only holds (migrate-only.ts), which opens the store while it
 //      holds its own lock: sharing the name would deadlock the CD step against itself;
 //   3. a duplicate-database error that still arrives (a creator that takes no lock: an older
 //      colour) means the database exists, which is what the caller wanted: it is not a failure.
@@ -992,12 +993,29 @@ async function migrateWithRetry(run: () => Promise<void>): Promise<void> {
 }
 
 /**
- * First contacts in flight, keyed by everything that decides the outcome (customer id and slug, the
- * server, the prefix, a test manifest). Concurrent callers with the same key await the same promise,
+ * Cold opens in flight, keyed by everything that decides the outcome (customer id and slug, the
+ * server, the prefix, a test manifest). Concurrent callers with the same key share the one flight,
  * so the work and the pool it registers exist once; a caller with another slug for the same id gets
  * its own flight and meets the catalog binding (TenantIdentityMismatchError), not a borrowed pool.
+ *
+ * `creating` tells which door opened it: storeFor (a first contact: may claim the row and create the
+ * database) or storeForExisting (an attach: never does). Either kind is joined by every later caller;
+ * only a storeFor that finds an ATTACH in flight and sees it refuse goes on to open its own.
  */
-const _firstContact = new Map<string, Promise<Sql>>()
+interface OpenFlight {
+  creating: boolean
+  promise: Promise<Sql>
+}
+const _openFlights = new Map<string, OpenFlight>()
+
+/** Register `open` as the flight of `key`; it leaves the map when it settles. */
+function startFlight(key: string, creating: boolean, open: () => Promise<Sql>): Promise<Sql> {
+  const promise: Promise<Sql> = open().finally(() => {
+    if (_openFlights.get(key)?.promise === promise) _openFlights.delete(key)
+  })
+  _openFlights.set(key, { creating, promise })
+  return promise
+}
 
 function firstContactKey(tenant: TenantRef, pgUrl: string, dbPrefix: string, manifest?: Record<string, string>): string {
   return JSON.stringify([tenant.id, tenant.slug, pgUrl, dbPrefix, manifest ?? null])
@@ -1240,13 +1258,21 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
   // Concurrent first requests for one customer (and the other processes, below) must not each
   // create the database: one flight per (customer, server), everyone else awaits it.
   const key = firstContactKey(tenant, pgUrl, dbPrefix, options._overrideManifest)
-  const running = _firstContact.get(key)
-  if (running !== undefined) return running
-  const flight: Promise<Sql> = openFirstContact(tenant, pgUrl, dbPrefix, dbName, options).finally(() => {
-    if (_firstContact.get(key) === flight) _firstContact.delete(key)
-  })
-  _firstContact.set(key, flight)
-  return flight
+  for (;;) {
+    const running = _openFlights.get(key)
+    if (running === undefined) break
+    if (running.creating) return running.promise
+    // A background attach is opening this customer. It never creates, so wait for it: a pool it hands
+    // out is the one pool; a refusal (no row yet, no database yet) means this first contact goes on to
+    // create. Whatever else it failed with, this request meets on its own flight.
+    try {
+      return await running.promise
+    } catch {
+      const warm = warmEntry(tenant)
+      if (warm) return warm.sql
+    }
+  }
+  return startFlight(key, true, () => openFirstContact(tenant, pgUrl, dbPrefix, dbName, options))
 }
 
 /** The cold path of storeFor: bind the catalog, create the database, migrate, register the pool. */
@@ -1310,9 +1336,6 @@ async function databaseExists(adminUrl: string, dbName: string): Promise<boolean
   }
 }
 
-/** Cold attaches in flight (storeForExisting), keyed like the first contacts: one pool per customer. */
-const _attachFlights = new Map<string, Promise<Sql>>()
-
 /**
  * The store of a customer that already exists, for the code that walks the leaf's own catalog
  * (the scheduler, the relay tick, the healthz probe). Same pool, same identity binding as
@@ -1355,18 +1378,16 @@ export async function storeForExisting(tenant: TenantRef, options: StoreForOptio
     return existing.sql
   }
 
+  // One flight per customer, shared with storeFor: a first request that is already creating it is
+  // joined (this call creates nothing itself); otherwise this attach is the flight.
   const key = firstContactKey(tenant, pgUrl, dbPrefix, options._overrideManifest)
-  const running = _attachFlights.get(key)
-  if (running !== undefined) return running
-  const flight: Promise<Sql> = (async () => {
+  const running = _openFlights.get(key)
+  if (running !== undefined) return running.promise
+  return startFlight(key, false, async () => {
     if ((await assertCatalogBinding(ctrl, tenant)) !== 1) throw new TenantNotProvisionedError(tenant)
     if (!(await databaseExists(pgUrl, dbName))) throw new TenantDatabaseMissingError(tenant)
     return openAndMigrate(tenant, pgUrl, dbName, options)
-  })().finally(() => {
-    if (_attachFlights.get(key) === flight) _attachFlights.delete(key)
   })
-  _attachFlights.set(key, flight)
-  return flight
 }
 
 // ── public: list tenants from the control catalog ─────────────────────────────

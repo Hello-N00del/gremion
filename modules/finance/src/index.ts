@@ -102,7 +102,12 @@ async function resolveMirrorStore(tenantId: string): Promise<OrgUnitMirrorStore 
   try {
     return sqlOrgUnitMirrorStore(await storeForExisting(tenant))
   } catch (err) {
-    if (err instanceof TenantNotProvisionedError || err instanceof TenantDatabaseMissingError) return undefined
+    if (err instanceof TenantNotProvisionedError || err instanceof TenantDatabaseMissingError) {
+      // The event is acked and gone, so say which refusal it was: a row without a database also
+      // happens between the claim and the create of a customer's first request.
+      console.warn(`[finance] org-unit mirror: tenant ${tenantId} skipped (${err.code}), event acked`)
+      return undefined
+    }
     throw err
   }
 }
