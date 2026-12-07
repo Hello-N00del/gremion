@@ -8,7 +8,9 @@ import {
   registerProtocolDocumentPort,
   registerSetupHealthProbe,
   registerErasureHook,
+  registerDataProvider,
 } from '$lib/server/modules/runtime-registry'
+import { filesHandoverSection } from './handover-section'
 import { oidcProviderIdFor } from './oidc-provider'
 import { createNextcloudClient } from './nextcloud-client'
 import { createNextcloudSubsystem } from './provisioning/nextcloud-subsystem'
@@ -45,6 +47,10 @@ registerSetupHealthProbe({
 
 // TRD-196: the files module's data-subject erasure step (the Nextcloud account).
 registerErasureHook(filesErasureHook)
+
+// The handover's files section: the address of each unit's folder, no file content. Absent (files module off)
+// = the files module contributes nothing to a handover.
+registerDataProvider('files:handover-section', filesHandoverSection)
 
 // Module Karenz (phase 2, Task 16): a switch-off of the files module releases only the Gremion binding
 // of each org unit (never a folder or a file), and restores the same folders on a switch-on. The kernel's

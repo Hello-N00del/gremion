@@ -32,4 +32,12 @@ export const governanceManifest: ModuleManifest = {
     { segment: 'beschluesse', minRole: Role.Guest },
   ],
   routePrefixes: [],
+  // What a handover takes from the minutes ('minutes:handover-section'): open action items and the resolutions
+  // passed in the term. Declared here because the minutes are kernel code with no module.json.
+  handover: {
+    sectionTypes: ['open_action_items', 'resolutions_in_term'],
+    requiredSteps: [],
+    dataCategories: ['action item texts', 'assignee ids', 'resolution texts'],
+    retentionProfile: 'rp-gov-protocol-record',
+  },
 }

@@ -79,7 +79,7 @@ pilot install renders):
 
 | Profile | Services |
 |---------|----------|
-| `board`, `calendar`, `content`, `finance`, `newsletter`, `vault` | that module's own PostgreSQL server (`<id>-postgres`); `calendar`, `content` and `newsletter` also gate the leaf service in the app project |
+| `board`, `calendar`, `content`, `finance`, `handover`, `newsletter`, `vault` | that module's own PostgreSQL server (`<id>-postgres`); `calendar`, `content` and `newsletter` also gate the leaf service in the app project |
 | `messaging` | `messaging-postgres` and `matrix` (Synapse) |
 | `nextcloud` | `nextcloud-postgres`, `nextcloud-redis`, `nextcloud` |
 | `collabora` | `collabora` |

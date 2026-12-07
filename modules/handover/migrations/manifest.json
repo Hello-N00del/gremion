@@ -1,0 +1,4 @@
+{
+  "001_init.sql": "4c2d9cda260dd71a55b17cbbcd6a20496610b677a52cfbaf2515b273a483545c",
+  "002_snapshot_immutability.sql": "5e3c109d1e308ff2398b8a221a4ae93804a46b2af4f573a701ca8dc911bd0fca"
+}

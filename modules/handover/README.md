@@ -2,43 +2,82 @@
 
 # handover
 
-Placeholder for the handover module (handing an organisation's records to its successors).
-Status: **manifest only** ([docs/modules.md](../../docs/modules.md)). The directory holds
-`module.json` and `package.json` and nothing else: no routes, no migrations, no service, no
-tests.
+Handover of an organisation's records to its successors: tracks per office, a handover event with
+signatories, and a sealed snapshot of what was handed over. Status: **in development**
+([docs/modules.md](../../docs/modules.md)). This directory holds the leaf service's shell, its
+database and its platform declaration; the routes of the leaf and the app half (`app/`) are added by
+later work, and nothing here is wired onto a pilot install yet.
 
 | | |
 |---|---|
 | Directory / `module.json` id | `handover` |
-| Manifest id (`config.modules` key) | none in this tree |
-| Package | `handover-module` (no scripts, no dependencies) |
-| Leaf service | none |
+| Manifest id (`config.modules` key) | none in this tree yet |
+| Package | `handover-service` |
+| Leaf service | the shell only: it boots, guards and answers `/healthz`, and has no `/api/v1` route yet |
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/` | The leaf service: `app.ts` (the one construction path), `http/` (router, guard, server, one route file per area, all stubs for now), `store/` (the tenant database seam and one store file per area, stubs for now). |
+| `migrations/` | Leaf schema, the sealing migration and the generated `manifest.json`. |
+| `scripts/build-migration-manifest.mjs` | Writes `migrations/manifest.json` (SHA-256 per migration); runs as `prebuild`. |
+| `Dockerfile` | Image of the leaf; the build context is the repository root. It copies this module's `package.json`, `migrations`, `src` and `scripts` and nothing else. |
+| `test/` | Unit tests, integration tests against a throwaway PostgreSQL, a bundle smoke test. |
 
 ## What `module.json` declares
 
-Schema version 1, runtime version `0.1.0`, no database, no export, no timed jobs and no
-platform server (`database`, `export` and `platformServer` are `null`). The `package.json`
-description says the directory is a placeholder until an `app/` half is added.
+Schema version 1, runtime version `1.0.0`. The module has its own database on the PostgreSQL
+service `handover-postgres` (migrations in `migrations/`) and an export (`pg_dump`, retention profile
+`rp-hnd-record`, an RC-HND-* profile of the retention catalogue). No timed jobs, no platform server.
+One database per customer, `t_<hex32>__handover`: enabling the module creates it and applies
+`migrations/` through `runMigrations` from `@gremion/tenant-store`; the leaf only opens it, never
+creates or migrates, and connects as the module's app role `m_handover_app`.
 
-## Routes, migrations, configuration, external services
+## Database
 
-None. Any statement beyond the two files would not be derived from code.
+`001_init.sql` creates the ten operational tables: `handover_track`, `handover_track_binding`,
+`handover_track_module`, `handover_section`, `handover_event`, `handover_event_signatory`,
+`handover_event_gap`, `handover_event_step`, `handover_event_question` and
+`handover_event_contribution`. Identifiers that come from the kernel (users, roles, organisational
+units) are stored as plain `uuid` or `text`, without foreign keys, because they would cross databases.
+A person has at most one open event per track (a partial unique index).
 
-## Enabling and disabling
+`002_snapshot_immutability.sql` creates the three snapshot tables, `handover_snapshot`,
+`handover_snapshot_value` and `handover_snapshot_redaction`, and seals them in the same file, so none
+of them ever exists unsealed. A trigger refuses every UPDATE and DELETE unless the connected role owns
+the table (the role that ran the migrations), and refuses a DELETE on `handover_snapshot` for everyone.
+Three `SECURITY DEFINER` functions are the only way to change a sealed row, each doing one thing:
+`handover_finalize_snapshot` sets the audit anchor once, `handover_redact_value` removes one field's
+value and salt and records the redaction, and `handover_pseudonymise_redaction_actor` replaces a user
+id in the redaction log. Inserts are guarded the same way: a snapshot row is inserted without its audit
+anchor, a finalized snapshot takes no further values, and a redaction row exists only through
+`handover_redact_value`. No session variable or setting turns the guard off. The guard is the trigger
+and not the privileges, because the lifecycle grants the app role UPDATE and DELETE on all tables again
+after every migration run. The file grants the three functions to `m_handover_app`, so that role has to
+exist when it runs: the lifecycle creates it first, and a database migrated by other means must create
+it before (the migration fails loudly otherwise).
 
-- Build: not in `modules/disabled.json`, and there is no `app/` half to overlay, so the
-  module contributes nothing to a build.
-- Per customer: the pilot create request does not name it
-  ([pilot/module-defaults.md](../../docs/pilot/module-defaults.md)). What enabling it would do
-  is not defined by anything in this directory.
+A schema gate checks the applied files against `migrations/manifest.json` before a customer's database
+is used; the leaf answers `404 tenant_not_provisioned` for a customer that has no such database and
+`503 schema_not_current` while it is behind.
+
+## Configuration
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `INTERNAL_HANDOVER_SECRET` | leaf | Shared secret in the `x-internal-auth` header. Unset: the leaf boots and every guarded route answers 403. |
+| `GREMION_HANDOVER_PG_URL` | leaf | PostgreSQL server of the module, as the module's app role; the database name is replaced per tenant. Required, there is no default; the leaf refuses to start without it. |
+| `PORT` | leaf | Listen port, default 8080. |
+| `HANDOVER_PG_USER`, `HANDOVER_PG_PASSWORD` | compose | Superuser of the `handover-postgres` service (profile `handover`). The password has no default. |
 
 ## Tests
 
-None. The repository-wide module checks (`scripts/check-module-source-scan.mjs`,
-`scripts/check-pilot-module-defaults.mjs`, `scripts/check-module-docs.mjs`) read this
-directory's files.
+`pnpm --filter handover-service test` runs the unit tests. The integration tests need a throwaway
+PostgreSQL on a port other than 5432 and the variable `HANDOVER_TEST_PG_URL`; without it the run fails
+instead of skipping. `pnpm --filter handover-service test:bundle` builds the bundle and boots it.
 
-## Not established from the code
+## Not in this directory yet
 
-- The planned scope of the module. Other documents in the repository mention handover in a
-  list of modules; none of them is a specification, and none was relied on here.
+The leaf's routes, the app half (`app/`), the compose service of the leaf and the host wiring. Any
+statement about them would not be derived from code.

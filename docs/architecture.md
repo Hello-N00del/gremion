@@ -85,7 +85,7 @@ State project, started without a profile: `postgres`, `governance-postgres`,
 | Service (state project) | Role |
 |---|---|
 | `postgres` | The shared server: the `keycloak`, `gremion` and `control` (tenant registry) databases, the `gremion_platform` database (provisioning ledger plus the access-record and council-request functions), and each customer's kernel database `t_<hex32>__kernel` |
-| `<id>-postgres` | One PostgreSQL 18 server per module, started by that module's compose profile: `board`, `calendar`, `content`, `finance`, `newsletter`, `vault`, `messaging` |
+| `<id>-postgres` | One PostgreSQL 18 server per module, started by that module's compose profile: `board`, `calendar`, `content`, `finance`, `handover`, `newsletter`, `vault`, `messaging` |
 | `governance-postgres` | The governance service's server: one database per customer, `t_<hex32>__governance`. Not profile-gated |
 | `nats` | The JetStream broker. nkey authentication only, one account per tenant; see "Migrating the wire-subject root" below |
 | `keycloak` | OIDC/SSO identity provider; starts with `master` only and no realm of ours (B-01: the boot-time realm import is deleted), relative path `/auth` |

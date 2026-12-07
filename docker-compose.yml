@@ -245,6 +245,17 @@ services:
     volumes:
       - vault-pg-data:/var/lib/postgresql
 
+  handover-postgres:
+    <<: *module-postgres
+    profiles: [handover]
+    labels:
+      org.gremion.postgres: "module:handover"
+    environment:
+      POSTGRES_USER:     ${HANDOVER_PG_USER:-handover}
+      POSTGRES_PASSWORD: ${HANDOVER_PG_PASSWORD}
+    volumes:
+      - handover-pg-data:/var/lib/postgresql
+
   # The chat module's server (TASK-198, D14): Synapse's own PostgreSQL 18.
   # Unlike the six above it carries ONE initdb script, bound read-only:
   # modules/messaging/synapse/postgres-init/10-synapse-db.sh creates the
@@ -1130,6 +1141,7 @@ volumes:
   finance-pg-data:
   newsletter-pg-data:
   vault-pg-data:
+  handover-pg-data:
   messaging-pg-data:
   governance-pg-data:
   nextcloud-pg-data:

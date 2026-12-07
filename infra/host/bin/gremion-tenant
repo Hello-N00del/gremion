@@ -65,7 +65,7 @@ umask 077
 # shellcheck source=../lib/access-log.sh
 . "$SCRIPT_DIR/../lib/access-log.sh"
 
-MODULE_SERVERS="board calendar content finance newsletter vault"
+MODULE_SERVERS="board calendar content finance handover newsletter vault"
 KCADM_BIN="/opt/keycloak/bin/kcadm.sh"
 KC_SERVER="http://127.0.0.1:8080/auth"
 REQUEST_KINDS_RE='^(create|suspend|resume|reconcile|enable_module|disable_module|import_members|seed_vertical|record_dpia|import_isolation)$'

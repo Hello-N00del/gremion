@@ -42,7 +42,6 @@ const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-
 export const PROVISIONAL_RETENTION_PROFILES: Readonly<Record<string, string>> = Object.freeze({
   elections: 'rp-ele-module-data',
   files: 'rp-fil-module-data',
-  handover: 'rp-hnd-module-data',
   messaging: 'rp-msg-module-data',
   votes: 'rp-gov-module-data',
 })

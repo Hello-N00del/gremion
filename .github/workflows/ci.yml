@@ -1611,6 +1611,7 @@ jobs:
           - { name: content, dockerfile: modules/content/Dockerfile, context: . }
           - { name: files, dockerfile: modules/files/Dockerfile, context: . }
           - { name: finance, dockerfile: modules/finance/Dockerfile, context: . }
+          - { name: handover, dockerfile: modules/handover/Dockerfile, context: . }
           - { name: messaging, dockerfile: modules/messaging/Dockerfile, context: . }
           - { name: publishing, dockerfile: modules/publishing/Dockerfile, context: . }
           - { name: vault, dockerfile: modules/vault/Dockerfile, context: . }

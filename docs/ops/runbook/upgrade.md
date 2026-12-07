@@ -1,6 +1,6 @@
 # Upgrade: one release onto a running installation
 
-- Version: 9.2.0
+- Version: 9.3.0
 - Status: provisional (see Known gaps)
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-200 (upgrade), TRD-206 (the pre-migration dump, R18-4), TRD-189 (blue/green as the deploy path)
@@ -182,6 +182,25 @@ for c in blue green; do
 ' "$(tr -d '[:space:]' < "$pwf")" | sudo -u gremion tee -a "$f" >/dev/null
   stat -c '%U %a %n' "$f"                                           # still gremion 600
 done
+```
+
+   Once per host (the handover module's database server): the module declares its own server,
+   `handover-postgres`, and `state.env` is not re-rendered on an installed host, so an older one lacks
+   its two keys `HANDOVER_PG_USER` and `HANDOVER_PG_PASSWORD`. `gremion-validate-env` below fails closed
+   on both, plain `gremion-tenant init` stops on the empty password, and a customer create exits 2 on
+   the admin login file `etc/secrets/tenant-create/module_pg_admin_handover` even where the module is
+   never enabled. Do not re-render with `gremion-init-secrets --force` (it rotates every secret). Append
+   the two keys as `gremion`, once, then run `gremion-tenant init`: it derives that admin login file from
+   `state.env` and keeps every credential file it already wrote. The server itself starts with the
+   `handover` profile when the module is first enabled, not here. The password is generated inside the
+   command and never printed.
+
+```bash
+f=/opt/gremion/etc/env/state.env
+grep -q '^HANDOVER_PG_PASSWORD=.' "$f" || sudo -u gremion sh -c 'umask 077; printf "\nHANDOVER_PG_USER=handover\nHANDOVER_PG_PASSWORD=%s\n" "$(openssl rand -hex 16)" >> /opt/gremion/etc/env/state.env'
+grep -c '^HANDOVER_PG_PASSWORD=.' "$f"        # 1
+stat -c '%U %a %n' "$f"                       # still gremion 600
+gremion-tenant init                           # renders etc/secrets/tenant-create/module_pg_admin_handover
 ```
 
    Then validate:
@@ -602,6 +621,7 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 
 ## Changelog
 
+- 9.3.0 (2026-12-06): the handover module's database server. Step 2 gains a conditional, once-per-host block: a `state.env` rendered before the module lacks the two required keys `HANDOVER_PG_USER` and `HANDOVER_PG_PASSWORD`; they are appended by hand (no `--force` re-render) and `gremion-tenant init` renders the admin login file the customer create reads. A release that declares a new module database also changes the declared module chains, so the CD holds it (`release-now --with-state` refuses) and it goes on by hand, with this step. Minor: a conditional step part added that an install already carrying the keys skips.
 - 9.2.0 (2026-11-18): the board leaf. Step 2 gains a conditional, once-per-host block: an `app-<colour>.env` rendered before the `board-service` leaf lacks the two required keys `INTERNAL_BOARD_SECRET` and `BOARD_APP_PASSWORD`; they are added by hand (no `--force` re-render), the password from the module password file. Minor: a conditional step part added that an install already carrying the keys skips.
 - 9.1.1 (2026-11-14): step 8a ends with `gremion-tenant init --realm-only` (the plain `init` stops on the governance keys of a host that also needs step 9, so the step could not complete) and quotes the init refusal as it now reads. Patch: a command and a quotation corrected, no step added or removed.
 - 9.1.0 (2026-11-13): the operator control panel behind a client certificate. New step 8a, before the governance step whose `gremion-tenant init` would otherwise refuse it: an ops realm made by the previous template is brought up to the current one by hand with kcadm (no self-service password reset, the unused required actions off, `loa2` as the control-panel client's default and minimum ACR) and re-stamped, because `init` refuses a realm whose fingerprint is not the release's. Step 8a opens with a precondition (the realm's stored fingerprint must be the previous template's for this origin, else stop) and also sets the control-panel client's description; the init refusals tell an origin mismatch from a template mismatch. New optional key `CONTROL_PANEL_HOST` (state.env): the panel on a host outside the platform domain, empty or absent keeps `control.<PLATFORM_DOMAIN>`. Minor: a step added that an install whose ops realm is current skips, and a key every existing install can leave unset.

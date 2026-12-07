@@ -588,6 +588,21 @@ default), described with the other host keys below.
 
 ---
 
+## Handover module (handover profile)
+
+Read by `docker-compose.yml` only with the `handover` profile (`handover-postgres`): one database
+per customer, `t_<hex32>__handover`, created by the module lifecycle. The password ships empty in
+`.env.example` and `setup.sh` does not generate it; set it before enabling the profile. A host
+generates it (`infra/host/templates/env/state.env.tmpl`), and `gremion-tenant init` writes the two
+credential files the tenant-create one-shot reads from it (`module_pg_admin_handover`,
+`module_app_password_handover`).
+
+| Variable | `.env.example` | Notes |
+|----------|----------------|-------|
+| `HANDOVER_PG_USER` / `HANDOVER_PG_PASSWORD` | `handover` / (empty) | Superuser of the handover module's database server. A new install generates the password; an installed host's `state.env` is not re-rendered, so the upgrade runbook (step 2) appends both keys once, and `gremion-validate-env` and `gremion-tenant init` fail until they are there |
+
+---
+
 ## Pilot services (host install)
 
 A host install can run the file, office, chat, video and leaf services of the

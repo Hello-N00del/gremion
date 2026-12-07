@@ -416,6 +416,29 @@
       "testGlobs": ["modules/finance/test/**/*.integration.test.ts"]
     },
     {
+      "id": "kernel-module-handover-unit",
+      "repo": "kernel",
+      "category": "unit",
+      "cwd": "modules/handover",
+      "kind": "vitest",
+      "command": "pnpm run test",
+      "timeoutMs": 600000,
+      "requiresStack": false,
+      "testGlobs": ["modules/handover/test/**/*.test.ts"],
+      "excludeGlobs": ["modules/handover/test/**/*.integration.test.ts"]
+    },
+    {
+      "id": "kernel-module-handover-integration",
+      "repo": "kernel",
+      "category": "integration",
+      "cwd": "modules/handover",
+      "kind": "vitest",
+      "command": "pnpm run test:integration",
+      "timeoutMs": 600000,
+      "requiresStack": true,
+      "testGlobs": ["modules/handover/test/**/*.integration.test.ts"]
+    },
+    {
       "id": "kernel-module-messaging-unit",
       "repo": "kernel",
       "category": "unit",

@@ -95,6 +95,7 @@ COPY modules/vault/migrations ./modules/vault/migrations/
 COPY modules/elections/module.json ./modules/elections/
 COPY modules/files/module.json ./modules/files/
 COPY modules/handover/module.json ./modules/handover/
+COPY modules/handover/migrations ./modules/handover/migrations/
 COPY modules/messaging/module.json ./modules/messaging/
 COPY modules/votes/module.json ./modules/votes/
 # TASK-084-a: the governance chain tenant-create applies to each customer's governance database

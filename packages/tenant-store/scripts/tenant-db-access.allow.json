@@ -161,6 +161,14 @@
       "reason": "destructive scratch-server proof, not a tenant connection (R29-BOARD-STORE-K): the board suites' one direct-connection file CREATEs, migrates (with the tenant-store runner) and DROPs the fixture t_<hex32>__board databases and gremion_platform, and reads pg_database / pg_stat_activity as the scratch superuser; the leaf itself opens tenant databases only through openTenantDb (buildApp); stays allow-listed while the test exists (TASK-152 owns modules/board after R29-BOARD-STORE-K, PLAN amendment A-1)"
     },
     {
+      "path": "modules/handover/test/support/scratch-pg.ts",
+      "calls": 2,
+      "imports": 1,
+      "adoptedBy": "TASK-205",
+      "since": "2026-12-06",
+      "reason": "destructive scratch-server helper, not a tenant connection: the handover suites' one place that CREATEs and DROPs handover_test_* databases, creates the module's two roles and migrates with the tenant-store runner the way enableModule does (the leaf never creates a database); the lifecycle's grant order is modelled so the snapshot guard is proven in the state the lifecycle leaves"
+    },
+    {
       "path": "modules/calendar/scripts/backfill.ts",
       "calls": 1,
       "imports": 1,

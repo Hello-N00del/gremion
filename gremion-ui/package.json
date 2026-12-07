@@ -82,6 +82,7 @@
     "lru-cache": "^11.5.3",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.0.9",
+    "pdf-lib": "^1.17.1",
     "postgres": "^3.4.9",
     "satori": "^0.12.2",
     "svelte-dnd-action": "^0.9.69",

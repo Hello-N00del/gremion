@@ -156,12 +156,11 @@ describe('the platform on a fresh server', () => {
     expect(r.applied).toContain('0009_plt_provisioning_request.sql') // TASK-043d-1
     expect(r.catalogue.insertedModules).toEqual(ALL_MODULES)
     expect(r.catalogue.insertedVersions).toEqual(r.catalogue.insertedModules)
-    // R29-I24: the five database-less modules load under their provisional profiles; nothing is undecided
+    // R29-I24: the four database-less modules load under their provisional profiles; nothing is undecided
     expect(r.catalogue.undecided).toEqual([])
     expect(logs.filter((l) => l.includes('provisional retention profile')).sort()).toEqual([
       'catalogue: elections loaded with provisional retention profile rp-ele-module-data (R29-I24, pending the DPO)',
       'catalogue: files loaded with provisional retention profile rp-fil-module-data (R29-I24, pending the DPO)',
-      'catalogue: handover loaded with provisional retention profile rp-hnd-module-data (R29-I24, pending the DPO)',
       'catalogue: messaging loaded with provisional retention profile rp-msg-module-data (R29-I24, pending the DPO)',
       'catalogue: votes loaded with provisional retention profile rp-gov-module-data (R29-I24, pending the DPO)',
     ])

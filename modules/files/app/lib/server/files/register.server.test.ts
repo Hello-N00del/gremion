@@ -10,12 +10,14 @@ const h = vi.hoisted(() => ({
   factories: {} as Record<string, (kc: unknown) => unknown>,
   env: {} as Record<string, string | undefined>,
   namespaces: [] as { key: () => string }[],
+  providers: new Map<string, unknown>(),
 }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({
   registerErasureHook: (hook: { moduleId: string }) => h.erasure.push(hook),
   registerProvisioningSubsystem: (name: string, factory: (kc: unknown) => unknown) => { h.factories[name] = factory },
   registerProtocolDocumentPort: vi.fn(),
   registerSetupHealthProbe: vi.fn(),
+  registerDataProvider: (key: string, provider: unknown) => h.providers.set(key, provider),
 }))
 // the participant and the sink read the tenant database, the config and Keycloak only when they RUN
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: vi.fn(), listOrgUnits: vi.fn(), setSubsystemWanted: vi.fn() }))
@@ -40,6 +42,12 @@ describe('files register.server', () => {
   it('registers the files erasure hook', async () => {
     const { filesErasureHook } = await import('./erasure')
     expect(h.erasure).toEqual([filesErasureHook])
+  })
+
+  it('registers the files contribution to a handover, and no other data provider', async () => {
+    const { filesHandoverSection } = await import('./handover-section')
+    expect([...h.providers.keys()]).toEqual(['files:handover-section'])
+    expect(h.providers.get('files:handover-section')).toBe(filesHandoverSection)
   })
 
   it('registers the files Karenz participant under the catalogue id files', async () => {

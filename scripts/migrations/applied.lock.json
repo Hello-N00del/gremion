@@ -160,6 +160,14 @@
         "006_approval_single_open.sql": "ab5b02284c798317dce7bcd9d46bb31e46a0610c3a1685ae49a90641dd0ab380"
       }
     },
+    "module-handover": {
+      "legacyFloor": 0,
+      "legacy": [],
+      "files": {
+        "001_init.sql": "4c2d9cda260dd71a55b17cbbcd6a20496610b677a52cfbaf2515b273a483545c",
+        "002_snapshot_immutability.sql": "5e3c109d1e308ff2398b8a221a4ae93804a46b2af4f573a701ca8dc911bd0fca"
+      }
+    },
     "module-publishing": {
       "legacyFloor": 0,
       "legacy": [],

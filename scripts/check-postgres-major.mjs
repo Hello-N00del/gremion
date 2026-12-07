@@ -321,7 +321,7 @@ export function checkFiles(files) {
 // org.gremion.postgres=module:<id>; the kernel server is labelled `kernel`.
 // The label is how the RUNNING check (check-postgres-major-running.mjs) finds
 // containers, so an unlabelled Postgres is a server nobody verifies.
-export const MODULE_POSTGRES_IDS = ['board', 'calendar', 'content', 'finance', 'newsletter', 'vault', 'messaging']
+export const MODULE_POSTGRES_IDS = ['board', 'calendar', 'content', 'finance', 'handover', 'newsletter', 'vault', 'messaging']
 // TASK-084-a: dedicated SERVICE servers, labelled org.gremion.postgres=service:<id>. The governance server
 // is never profile-gated and is created with POSTGRES_DB postgres: the image makes no database of its own
 // beside the built-ins. The pilot's Nextcloud server exists only while its profile does and holds the one

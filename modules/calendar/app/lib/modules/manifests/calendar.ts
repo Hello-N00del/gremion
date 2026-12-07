@@ -26,4 +26,11 @@ export const calendarManifest: ModuleManifest = {
   status: { label: 'Kalender' },
   pages: [{ segment: 'calendar', minRole: Role.Guest }],
   routePrefixes: ['/calendar', '/api/calendar'],
+  // What a handover takes from the calendar: the units' events of the next six months ('calendar:handover-section').
+  handover: {
+    sectionTypes: ['upcoming_events'],
+    requiredSteps: [],
+    dataCategories: ['event titles', 'event locations'],
+    retentionProfile: 'rp-cal-module-data',
+  },
 }

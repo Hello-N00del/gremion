@@ -48,6 +48,7 @@ BOARD_PG_PASSWORD=unit-board-secret
 CALENDAR_PG_PASSWORD=unit-calendar-secret
 CONTENT_PG_PASSWORD=unit-content-secret
 FINANCE_PG_PASSWORD=unit-finance-secret
+HANDOVER_PG_PASSWORD=unit-handover-secret
 NEWSLETTER_PG_PASSWORD=unit-newsletter-secret
 VAULT_PG_PASSWORD=unit-vault-secret
 GOVERNANCE_PG_PASSWORD=unit-governance-secret
@@ -693,7 +694,7 @@ STUB
 # TASK-043b F5: init reads <ID>_PG_PASSWORD for every module server from
 # state.env. Proven against a state.env RENDERED from the shipped template by
 # gremion-init-secrets (the host's own path), never a hand-written fixture.
-@test "init passes its own credential check on a state.env rendered from the shipped template: all six <ID>_PG_PASSWORD keys exist (TASK-043b F5)" {
+@test "init passes its own credential check on a state.env rendered from the shipped template: all seven <ID>_PG_PASSWORD keys exist (TASK-043b F5)" {
     rm -f "${GREMION_ROOT}/etc/env/"*.env
     run "${HOST_SRC}/bin/gremion-init-secrets" --root "$GREMION_ROOT" --stack guardstack
     [ "$status" -eq 0 ] || { echo "render: status=$status $output"; return 1; }
@@ -702,9 +703,9 @@ STUB
     # init's own check first: it dies "<ID>_PG_PASSWORD is empty in state.env".
     run "$LAUNCHER" init
     [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
-    [[ "$output" == *"kernel, 6 module and governance server credential file(s)"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"kernel, 7 module and governance server credential file(s)"* ]] || { echo "$output"; return 1; }
     local id up
-    for id in board calendar content finance newsletter vault; do
+    for id in board calendar content finance handover newsletter vault; do
         up="$(printf '%s' "$id" | tr '[:lower:]' '[:upper:]')"
         grep -qE "^${up}_PG_PASSWORD=[A-Za-z0-9]{32}$" "${GREMION_ROOT}/etc/env/state.env" \
             || { echo "state.env carries no generated ${up}_PG_PASSWORD"; return 1; }
@@ -719,11 +720,11 @@ STUB
     [ -s "${GREMION_ROOT}/etc/secrets/tenant-create/governance_pg_admin" ] || { echo "no governance_pg_admin"; return 1; }
     # TASK-198: Synapse's own PostgreSQL server adds MESSAGING_PG_PASSWORD (generated, no tenant-create admin file).
     grep -qE '^MESSAGING_PG_PASSWORD=[A-Za-z0-9]{32}$' "${GREMION_ROOT}/etc/env/state.env" \n        || { echo "state.env carries no generated MESSAGING_PG_PASSWORD"; return 1; }
-    # Every <ID>_PG_PASSWORD DISTINCT: one server's credential never opens another (7 servers since TASK-198).
+    # Every <ID>_PG_PASSWORD DISTINCT: one server's credential never opens another (8 servers since the handover module).
     local keys distinct
     keys="$(grep -cE '^[A-Z]+_PG_PASSWORD=' "${GREMION_ROOT}/etc/env/state.env")"
     distinct="$(grep -E '^[A-Z]+_PG_PASSWORD=' "${GREMION_ROOT}/etc/env/state.env" | cut -d= -f2 | sort -u | wc -l)"
-    [ "$keys" -ge 8 ] && [ "$distinct" -eq "$keys" ] || { echo "keys=$keys distinct=$distinct"; return 1; }
+    [ "$keys" -ge 9 ] && [ "$distinct" -eq "$keys" ] || { echo "keys=$keys distinct=$distinct"; return 1; }
 }
 
 @test "init fails loudly when the ops client secret never arrives (review C, r2)" {
