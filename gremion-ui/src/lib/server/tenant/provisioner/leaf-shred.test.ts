@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { LEAF_SPECS, buildLeafPlans, leafExecutor, type LeafSpec, type LeafSqlConnection } from './leaf-shred'
+import { LEAF_SPECS, buildLeafPlans, leafExecutor, type LeafSqlConnection } from './leaf-shred'
 
 const ID = '0190c5e0-1a2b-7c3d-8e4f-0123456789ab'
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..')
@@ -41,8 +41,6 @@ function fakeConn(opts: { databases?: string[]; catalog?: boolean; failOn?: RegE
   }
   return { conn, sent, databases, closedCount: () => closed }
 }
-
-const spec = (module: string): LeafSpec => LEAF_SPECS.find((s) => s.module === module)!
 
 describe('LEAF_SPECS', () => {
   it('covers content, publishing and finance with the prefixes the leaves create their databases under', () => {
@@ -227,8 +225,3 @@ describe('buildLeafPlans', () => {
   })
 })
 
-describe('the content leaf spec', () => {
-  it('is the one a slug-named database is derived from', () => {
-    expect(spec('content').prefix + 'club').toBe('content_club')
-  })
-})
