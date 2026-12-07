@@ -1,5 +1,5 @@
 {
-  "gremion-ui/src/lib/components/layout/crumbs.ts": 51,
+  "gremion-ui/src/lib/components/layout/crumbs.ts": 50,
   "gremion-ui/src/lib/components/layout/nav-schema.ts": 14,
   "gremion-ui/src/lib/components/legal/LegalDoc.svelte": 3,
   "gremion-ui/src/lib/modules/availability.ts": 8,
@@ -59,12 +59,6 @@
   "modules/publishing/app/lib/modules/manifests/newsletter.ts": 1,
   "modules/publishing/app/lib/server/seed/seed-newsletter.ts": 2,
   "modules/vault/app/lib/modules/manifests/vault.ts": 3,
-  "modules/vault/app/lib/server/vault/backend/resolve.ts": 1,
-  "modules/vault/app/lib/server/vault/item-id.ts": 1,
-  "modules/vault/app/routes/api/vault/+server.ts": 1,
-  "modules/vault/app/routes/api/vault/[id]/+server.ts": 4,
-  "modules/vault/app/routes/api/vault/[id]/secret/+server.ts": 2,
-  "modules/vault/app/routes/vault/+page.svelte": 7,
   "modules/votes/app/lib/modules/manifests/votes.ts": 3,
   "modules/votes/app/lib/server/polls/karenz.ts": 4
 }
