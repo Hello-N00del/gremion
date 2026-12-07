@@ -33,6 +33,7 @@ function financeFlatGroupsForRole(roleName: string): readonly string[] {
 
 const h = vi.hoisted(() => ({
   getActiveAssignment: vi.fn(),
+  getRoleInUnit: vi.fn(),
   revokeMandate: vi.fn(),
   listActiveRoleNamesForUser: vi.fn(),
   listAllRoleNames: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('$lib/server/governance/governance-db', async (importOriginal) => {
   return {
     ...actual,
     getActiveAssignment: h.getActiveAssignment,
+    getRoleInUnit: h.getRoleInUnit,
     revokeMandate: h.revokeMandate,
     listActiveRoleNamesForUser: h.listActiveRoleNamesForUser,
     listAllRoleNames: h.listAllRoleNames,
@@ -116,6 +118,7 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/revoke — INV-3 r
     _resetRuntimeRegistryForTests()
     registerRoleGroupGrantResolver(financeFlatGroupsForRole)
 
+    h.getRoleInUnit.mockResolvedValue({ id: ACTIVE_ASSIGNMENT.role_id, org_unit_id: '00000000-0000-4000-8000-0000000000a1' })
     h.getActiveAssignment.mockResolvedValue(ACTIVE_ASSIGNMENT)
     h.revokeMandate.mockResolvedValue(undefined)
     h.listAllRoleNames.mockResolvedValue(ALL_ROLE_NAMES)
@@ -152,7 +155,7 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/revoke — INV-3 r
     // The recorded governance act ran with the acting admin + free-text reason.
     expect(h.revokeMandate).toHaveBeenCalledTimes(1)
     expect(h.revokeMandate).toHaveBeenCalledWith(
-      ACTIVE_ASSIGNMENT, 'Amtsmissbrauch — Beschluss 2026/42', 'admin',
+      ACTIVE_ASSIGNMENT, 'Amtsmissbrauch — Beschluss 2026/42', 'admin', '00000000-0000-4000-8000-0000000000a1',
     )
 
     // Delegation proof: the route called the shared reconcile module for the
