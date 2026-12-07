@@ -173,26 +173,41 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
 ## 6. For the security review (reviewer r2 LOW)
 
 - **Shared-service tier through `serviceEnv`, by design.** One Nextcloud, Synapse, Helios and LiveKit serve an
-  install, so every tenant resolves each shared-service name field by field: its own `ctx.services` value
-  first, then `serviceEnv(NAME)`. `gremion-ui/src/lib/server/env/service-endpoint-names.js` is the frozen list
-  of those 16 names. It holds the endpoints and the service credentials that belong to the shared services:
-  `HELIOS_SERVICE_PASSWORD`, `LIVEKIT_API_SECRET`, `NEXTCLOUD_ADMIN_PASSWORD`, `SYNAPSE_ADMIN_TOKEN` and the
-  token maps `NEXTCLOUD_USER_TOKENS` and `NEXTCLOUD_CALDAV_USER_TOKENS`. The kernel copy of
-  `modules/elections/app/lib/server/elections/helios-client.ts` honours `ctx.services` for every tenant (f2
-  had `ctx.slug === 'default' ? undefined : ctx.services`; the kernel has no `default` slug after TASK-042-b).
+  install. `gremion-ui/src/lib/server/env/service-endpoint-names.js` is the frozen list of the 16 names a module
+  reads through `serviceEnv`: the endpoints and the service credentials of those services. How a name is
+  resolved depends on whether the tenant record (`TenantServices` in `gremion-ui/src/lib/server/tenant/context.ts`)
+  has a field for it:
+  - **Tenant value first, then `serviceEnv(NAME)`, field by field:** `MATRIX_URL` (`matrixUrl`),
+    `SYNAPSE_SERVER_NAME` (`synapseServerName`), `SYNAPSE_ADMIN_TOKEN` (`synapseAdminTokenRef`, a secret
+    reference), `HELIOS_URL` (`heliosUrl`), `LIVEKIT_URL` (`livekitUrl`), `LIVEKIT_API_KEY` and
+    `LIVEKIT_API_SECRET` (`livekitApiKeyRef`, `livekitApiSecretRef`, secret references) and
+    `NEXTCLOUD_OIDC_PROVIDER_ID` (`ncProviderId`). A field that is absent means the shared value applies. The
+    exceptions are `modules/messaging/app/lib/server/messages/register.server.ts` and `admin/room-admin.ts`,
+    which read `SYNAPSE_SERVER_NAME` from `serviceEnv` only, on purpose.
+  - **Shared value only (the tenant record has no field):** `NEXTCLOUD_URL`, `NEXTCLOUD_ADMIN_USER`,
+    `NEXTCLOUD_ADMIN_PASSWORD`, `NEXTCLOUD_USER_TOKENS`, `NEXTCLOUD_CALDAV_USER_TOKENS`, `CALDAV_SHARED_USER`,
+    `HELIOS_SERVICE_EMAIL` and `HELIOS_SERVICE_PASSWORD`. Admin credentials are not copied per tenant.
+
   The routes that talk to Matrix or Helios resolve the endpoint the same way as their neighbours
   (`matrixBaseUrl()` and `matrixServerName()` in `modules/messaging/app/lib/server/messages/matrix-endpoint.ts`,
-  `heliosBase()` in the elections client), and the Synapse admin token is read through `serviceEnv` instead of
-  `$env/dynamic/private`.
+  `heliosBase()` in the elections client; the kernel copy of `helios-client.ts` honours `ctx.services` for every
+  tenant, the kernel has no `default` slug after TASK-042-b), and the Synapse admin token is read through
+  `serviceEnv` instead of `$env/dynamic/private`.
   Isolation between tenants on the shared services rests on two things. First, the per-tenant module gate
   (`gremion-ui/src/lib/server/module-gate.ts`, wired in `hooks.server.ts`): a tenant with a module off gets the
   module-off answer for every route prefix of that module, and a secondary host starts with the default-off
   module set. `gremion-ui/src/lib/server/env/service-route-gate.test.ts` scans the route modules that reach a
-  shared-service endpoint, directly or through the lib clients they import, and fails when one sits outside a
-  gated module without an entry (and a reason) in its allow-list. A path on the session guard's public list
-  only meets the public module paths in the hook, and the scan applies the same split. Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit
-  room namespace (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and the
-  per-customer Matrix identity. Admin credentials are not copied per tenant.
+  shared-service endpoint through static imports (the route module itself or the lib clients it imports,
+  followed to a fixed point) and fails when one sits outside a gated module without an entry (and a reason) in
+  its allow-list. A path on the session guard's public list only meets the public module paths in the hook, and
+  the scan applies the same split. Calls through the data-provider registry
+  (`getDataProvider('<module>:<name>')`) name no import and are outside that scan. The root layout and the
+  dashboard make such calls: the layout asks the messages and votes providers only while the module is not
+  switched off (`layout.server.test.ts` covers both), and the calendar providers read the tenant's own database.
+  Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit room namespace
+  (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and, when
+  `MATRIX_IDENTITY=namespaced`, the per-customer Matrix identity (`<slug>.` prefix on the chat user). The default
+  mode is `legacy`, where one customer owns the homeserver and no such prefix applies.
 - **Not re-run in round 3 (no round-3 change touches them):** the integration suites (`auto-join.integration`,
   `election-db`, messaging/elections). Round 1 covered them. The live e2e specs (`module-landing-routes.spec.ts`,
   `room-admin.spec.ts`) need the Keycloak scratch stack plus an image build, and those do not fit a 4-minute

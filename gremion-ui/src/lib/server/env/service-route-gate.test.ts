@@ -10,6 +10,13 @@
 // (PUBLIC_PATHS in hooks.server.ts) is only checked against the public module paths, every other path
 // against the module route prefixes. This guard reads that list from the hook's source and applies the
 // same split.
+//
+// What the scan sees is static imports (a relative or `$lib` specifier, a `.js` specifier read as its `.ts`
+// file, and a module file's relative import resolved where the module sits once it is overlaid onto the shell).
+// A call through the data-provider registry (getDataProvider('<module>:<name>')) names no import, so it is
+// outside this scan: the root layout and the dashboard ask providers, and the layout asks the messages and votes
+// providers only while the module is not switched off (layout.server.test.ts covers that); the calendar
+// providers read the tenant's own database.
 import { afterAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -36,8 +43,13 @@ const SOURCE_FILE = /\.(?:ts|js)$/
 const TEST_FILE = /\.(?:test|spec)\.(?:ts|js)$/
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\bexport\s+\*\s+from\s*)['"]([^'"]+)['"]/g
 
+// One left-to-right pass: a string or template literal is kept as written, a block or line comment is dropped,
+// whichever starts first wins. (Two separate passes let a glob such as /api/x/* inside a line comment open a
+// block comment, or a double slash inside a block comment cut its closing marker off.)
+const COMMENT_OR_STRING = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g
+
 function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+  return src.replace(COMMENT_OR_STRING, (m) => (m.startsWith('/*') || m.startsWith('//') ? ' ' : m))
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -108,14 +120,26 @@ interface Scan {
   routes: Map<string, string[]>
 }
 
-/** The source files a specifier can point at: `$lib/x` in every lib root, relative paths from the importer. */
+/** Where a module file sits once the module's app/ is overlaid onto gremion-ui/src (null for any other file). */
+function overlayMirror(importer: string): string | null {
+  const m = /^(.*)[\\/]modules[\\/][^\\/]+[\\/]app[\\/](.*)$/.exec(importer)
+  return m ? path.join(m[1], 'gremion-ui', 'src', m[2]) : null
+}
+
+/**
+ * The source files a specifier can point at: `$lib/x` in every lib root, relative paths from the importer (and,
+ * for a module file, from the place it occupies in the overlaid shell). A `.js` specifier names the `.ts` file.
+ */
 function resolveImport(spec: string, importer: string, libDirs: string[], known: Set<string>): string[] {
+  const importers = [importer, overlayMirror(importer)].filter((x): x is string => x !== null)
   const bases = spec.startsWith('$lib/')
     ? libDirs.map((d) => path.join(d, spec.slice('$lib/'.length)))
     : spec.startsWith('.')
-      ? [path.resolve(path.dirname(importer), spec)]
+      ? importers.map((i) => path.resolve(path.dirname(i), spec))
       : []
-  return bases.flatMap((b) => [b, `${b}.ts`, `${b}.js`, path.join(b, 'index.ts'), path.join(b, 'index.js')]).filter((c) => known.has(c))
+  return bases
+    .flatMap((b) => [b, `${b}.ts`, `${b}.js`, `${b.replace(/\.js$/, '')}.ts`, path.join(b, 'index.ts'), path.join(b, 'index.js')])
+    .filter((c) => known.has(c))
 }
 
 const posix = (p: string): string => p.split(path.sep).join('/')
@@ -321,6 +345,70 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
     const routes = serviceReachingRoutes(root)
     expect(ungatedRoutes(routes, [])).toEqual([])
     expect(ungatedRoutes(routes, ['/api/messages/rooms'])).toEqual(['/api/messages/rooms'])
+  })
+
+  it('a line comment that holds a glob does not hide the code after it', () => {
+    const root = fixtureRoot()
+    writeFixture(
+      root,
+      'modules/fake/app/routes/api/fake-glob/+server.ts',
+      [
+        '// served under /api/x/* only',
+        "import { serviceEnv } from '$lib/server/env/service-env'",
+        "export const GET = () => new Response(serviceEnv('NEXTCLOUD_URL') ?? '')",
+        '/** the end of a later doc comment */',
+        '',
+      ].join('\n'),
+    )
+    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-glob'])
+  })
+
+  it('a block comment that holds a double slash does not hide the code after it', () => {
+    const root = fixtureRoot()
+    writeFixture(
+      root,
+      'modules/fake/app/routes/api/fake-block/+server.ts',
+      [
+        "/* see // the old call */ import { serviceEnv } from '$lib/server/env/service-env'",
+        "export const GET = () => new Response(serviceEnv('NEXTCLOUD_URL') ?? '')",
+        '',
+      ].join('\n'),
+    )
+    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-block'])
+  })
+
+  it('an import written with a .js specifier is followed to the .ts file', () => {
+    const root = fixtureRoot()
+    writeFixture(
+      root,
+      'modules/fake/app/lib/server/fake/base.ts',
+      "import { serviceEnv } from '$lib/server/env/service-env'\nexport const base = () => serviceEnv('HELIOS_URL')\n",
+    )
+    writeFixture(root, 'modules/fake/app/lib/server/fake/facade.ts', "import { base } from './base.js'\nexport const facade = () => base()\n")
+    writeFixture(
+      root,
+      'modules/fake/app/routes/api/fake-js-specifier/+server.ts',
+      "import { facade } from '$lib/server/fake/facade'\nexport const GET = () => new Response(String(facade()))\n",
+    )
+    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-js-specifier'])
+  })
+
+  it('a relative import from a module into the shell is followed through the overlay layout', () => {
+    // A module file that imports '../shared.js' meets, once the module is overlaid onto the shell,
+    // gremion-ui/src/lib/server/shared.ts: the scan resolves it there when the module has no such file.
+    const root = fixtureRoot()
+    writeFixture(
+      root,
+      'gremion-ui/src/lib/server/shared.ts',
+      "import { serviceEnv } from '$lib/server/env/service-env'\nexport const shared = () => serviceEnv('NEXTCLOUD_URL')\n",
+    )
+    writeFixture(root, 'modules/fake/app/lib/server/fake/uses-shell.ts', "import { shared } from '../shared.js'\nexport const usesShell = () => shared()\n")
+    writeFixture(
+      root,
+      'modules/fake/app/routes/api/fake-overlay/+server.ts',
+      "import { usesShell } from '$lib/server/fake/uses-shell'\nexport const GET = () => new Response(String(usesShell()))\n",
+    )
+    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-overlay'])
   })
 
   it('a route that only mentions a service name in a comment is not a reader', () => {

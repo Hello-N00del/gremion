@@ -177,7 +177,8 @@ export const load: LayoutServerLoad = async (event) => {
   const [dbCounts, unread] = await Promise.all([
     // An absent key means on (same rule as the module gate); only an explicit false switches the poll count off.
     loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
-    loadUnread(accessToken),
+    // Same rule as the polls count above: the chat service is only asked while the messages module is not switched off.
+    modules.messages !== false ? loadUnread(accessToken) : Promise.resolve(0),
   ])
   const counts: Counts = { ...dbCounts, unread }
   return { session: { user, expires }, nav, counts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl }
