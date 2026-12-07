@@ -37,7 +37,7 @@ describe('matrixBaseUrl', () => {
   })
 
   it('fails closed outside a tenant scope', () => {
-    expect(() => matrixBaseUrl()).toThrow()
+    expect(() => matrixBaseUrl()).toThrow(/outside runWithTenant/)
   })
 })
 

@@ -1,4 +1,3 @@
-import { getTenant } from '$lib/server/tenant/context'
 import { getMatrixClient } from './matrix-client'
 import { matrixBaseUrl } from './matrix-endpoint'
 import { getSynapseAdmin } from './synapse-admin'
