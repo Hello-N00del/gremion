@@ -4,7 +4,7 @@
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-170 and TRD-174 in their pilot form (R15-1), TASK-089b; it joins [backup.md](backup.md) step 3 and [restore.md](restore.md) arm B into one dated record
 - First run: owed. The drill runs on the host, on the rebuilt installation before any council data exists, and **has not been run**: this page holds the procedure and an empty record template, never a dated record
-- Restore half: **BLOCKED today**, see [The restore half stops at BLOCKED today](#the-restore-half-stops-at-blocked-today). Steps 1 and 2 (verify) can run now; steps 3 and 4 record the stop until the tenant databases on the kernel server have a restore path (PENDING TASK-089)
+- Restore half: **BLOCKED today**, see [The restore half stops at BLOCKED today](#the-restore-half-stops-at-blocked-today). Steps 1 and 2 (verify) can run now; steps 3 and 4 record the stop until the tenant databases on the kernel server have a restore path (owed under TASK-089)
 
 backup.md step 3 used to be a look at `restic ls latest | grep sql.gz`, and
 `gremion-backup` checks coverage only inside its own run, from the staging tree
@@ -136,7 +136,7 @@ snapshot that holds a `postgres__<database>.sql.gz` of a tenant can be restored
 through arm B today**: arm B's proofs and the post-condition `.ok == true` of
 [restore.md](restore.md) are out of reach, and so is an RTO. Nothing is restored
 or dropped when it stops. The restore half becomes reachable when the release's
-restore path can address every database a snapshot holds (PENDING TASK-089,
+restore path can address every database a snapshot holds (owed under TASK-089,
 `scripts/backup/`); this page, its post-condition and its test change then.
 
 ## The drill record
@@ -169,7 +169,7 @@ Say so in the record. None of these is proven by a passing drill:
   because `scripts/restore.sh` has no arm for that dump, so the kernel's three and
   the module servers' databases are not restored either, and for all of them the
   drill proves the dump is stored and a complete gzip stream, not that it restores
-  (PENDING TASK-089, `scripts/backup/`);
+  (owed under TASK-089, `scripts/backup/`);
 - the contents of a dump beyond its gzip stream: a stream can decompress and
   still hold the wrong rows; arm B's proof row is the only content check;
 - the app tier's external volumes (for example the Traefik certificate volume
