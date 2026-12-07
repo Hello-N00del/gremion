@@ -727,7 +727,7 @@ export function getMatrixClient(): MatrixClient {
   const svc = ctx.services
   const client = new MatrixClient(
     svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008',
-    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (env.SYNAPSE_ADMIN_TOKEN ?? ''),
+    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (serviceEnv('SYNAPSE_ADMIN_TOKEN') ?? ''),
     svc?.synapseAdminBotUserId ?? env.SYNAPSE_ADMIN_BOT_USER_ID ?? ''
   )
   _clientByTenant.set(ctx.id, client)

@@ -6,7 +6,7 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from '@sveltejs/kit'
 import { env } from '$env/dynamic/private'
-import { serviceEnv } from '$lib/server/env/service-env'
+import { matrixBaseUrl } from '$lib/server/messages/matrix-endpoint'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { isChatRefusal } from '$lib/server/messages/chat-identity-guard'
 
@@ -28,7 +28,7 @@ export const GET: RequestHandler = async (event) => {
   const keycloakJwt = (session as unknown as { accessToken?: string })?.accessToken
   if (!keycloakJwt) return json({ error: 'Unauthenticated' }, { status: 401 })
 
-  const matrixInternalBase = (serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+  const matrixInternalBase = matrixBaseUrl()
   const matrixPublicBase = (env.MATRIX_PUBLIC_URL ?? 'http://localhost:8009').replace(/\/$/, '')
 
   try {

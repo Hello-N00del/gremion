@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from 'vitest'
+import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
+
+// The Matrix base URL a route talks to resolves like every other service endpoint: the tenant's own
+// services.matrixUrl first, then the deployment-wide serviceEnv value, then the in-network default. Routes
+// call this one helper instead of reading serviceEnv('MATRIX_URL') themselves.
+
+const svcEnv = vi.hoisted(() => ({ MATRIX_URL: 'http://matrix-shared:8008/' }) as Record<string, string | undefined>)
+vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: (name: string) => svcEnv[name] }))
+
+import { matrixBaseUrl } from './matrix-endpoint'
+
+const SHARED_CTX = { id: 'tid-alpha', slug: 'alpha' } as unknown as TenantContext
+const OWN_CTX = {
+  id: 'tid-beta',
+  slug: 'beta',
+  services: { matrixUrl: 'http://matrix-beta:8008//' },
+} as unknown as TenantContext
+
+describe('matrixBaseUrl', () => {
+  it('a tenant without services.matrixUrl uses the shared value, trailing slash removed', () => {
+    expect(runWithTenant(SHARED_CTX, () => matrixBaseUrl())).toBe('http://matrix-shared:8008')
+  })
+
+  it('a tenant with services.matrixUrl uses its own value before the shared one', () => {
+    expect(runWithTenant(OWN_CTX, () => matrixBaseUrl())).toBe('http://matrix-beta:8008/')
+  })
+
+  it('falls back to the in-network default when neither tier is set', () => {
+    const saved = svcEnv.MATRIX_URL
+    delete svcEnv.MATRIX_URL
+    try {
+      expect(runWithTenant(SHARED_CTX, () => matrixBaseUrl())).toBe('http://matrix:8008')
+    } finally {
+      svcEnv.MATRIX_URL = saved
+    }
+  })
+
+  it('fails closed outside a tenant scope', () => {
+    expect(() => matrixBaseUrl()).toThrow()
+  })
+})

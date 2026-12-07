@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { serviceEnv } from '$lib/server/env/service-env'
+import { matrixBaseUrl } from '$lib/server/messages/matrix-endpoint'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { autoJoinOwnUnitRooms } from '$lib/server/messages/auto-join'
 import { currentMatrixLocalpart } from '$lib/server/messages/matrix-namespace'
@@ -39,7 +40,7 @@ export const GET: RequestHandler = async ({ request, url, locals }) => {
 
     // Ask Synapse for the actual user ID — JWT exchange creates users with UUID localparts
     // (based on Keycloak sub), so we cannot derive the ID from preferredUsername.
-    const matrixBase = (serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+    const matrixBase = matrixBaseUrl()
     let matrixUserId: string
     let matrixDeviceId: string = ''
     // Only a Synapse-confirmed id may be force-joined (the admin join ignores

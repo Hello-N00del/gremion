@@ -3,8 +3,7 @@ import { z } from 'zod'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { isChatRefusal } from '$lib/server/messages/chat-identity-guard'
-import { getTenant } from '$lib/server/tenant/context'
-import { serviceEnv } from '$lib/server/env/service-env'
+import { matrixBaseUrl } from '$lib/server/messages/matrix-endpoint'
 import type { SessionUser } from '$lib/auth'
 import { hasRole, Role } from '$lib/auth'
 import { createRoom, getRoomArchiveMarker } from '$lib/server/messages/admin/room-admin'
@@ -17,11 +16,7 @@ import { mapRoomError } from './map-room-error'
 // the tenant's own Synapse; a serviceEnv-only base would transmit a
 // non-default tenant's token to the DEFAULT tenant's homeserver (design v11
 // review, same defect class as messages/register.server.ts unread-rooms).
-function matrixBase(): string {
-  const ctx = getTenant()
-  const svc = ctx.services
-  return (svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
-}
+const matrixBase = matrixBaseUrl
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined

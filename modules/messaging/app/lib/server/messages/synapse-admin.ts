@@ -1,4 +1,3 @@
-import { env } from '$env/dynamic/private'
 import { getTenant } from '$lib/server/tenant/context'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { resolveSecret } from '$lib/server/tenant/secrets'
@@ -360,7 +359,7 @@ export function getSynapseAdmin(): SynapseAdminClient {
   const svc = ctx.services
   const client = new SynapseAdminClient(
     svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008',
-    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (env.SYNAPSE_ADMIN_TOKEN ?? ''),
+    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (serviceEnv('SYNAPSE_ADMIN_TOKEN') ?? ''),
     svc?.synapseServerName ?? serviceEnv('SYNAPSE_SERVER_NAME') ?? 'localhost'
   )
   _adminByTenant.set(ctx.id, client)

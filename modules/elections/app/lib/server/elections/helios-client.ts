@@ -139,12 +139,12 @@ export function deriveLifecycle(e: HeliosElection): ElectionLifecycle {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-// P2.1b T7: the Helios base URL resolves per tenant. The DEFAULT tenant keeps the
-// HELIOS_URL env read byte-identically (services ignored); other tenants use their
-// registry services.heliosUrl with env fallback until P2.1c provisioning. T14 §7.7:
-// the default-tenant env read goes through the allowlisted serviceEnv seam.
+// The Helios base URL resolves field by field for every tenant: its own registry
+// services.heliosUrl first, then the deployment-wide HELIOS_URL through the allowlisted
+// serviceEnv seam (one Helios serves an install), then the in-network default. The routes and
+// pages that link to Helios use this same function.
 // Fail-closed: outside a runWithTenant scope this throws (context.ts contract).
-function heliosBase(): string {
+export function heliosBase(): string {
   const ctx = getTenant()
   const svc = ctx.services
   return (svc?.heliosUrl ?? serviceEnv('HELIOS_URL') ?? 'http://helios:8000').replace(/\/$/, '')

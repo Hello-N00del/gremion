@@ -1,6 +1,6 @@
-import { serviceEnv } from '$lib/server/env/service-env'
 import { getTenant } from '$lib/server/tenant/context'
 import { getMatrixClient } from './matrix-client'
+import { matrixBaseUrl } from './matrix-endpoint'
 import { getSynapseAdmin } from './synapse-admin'
 import { identitySlug } from './matrix-namespace'
 import { stripTenantPrefix } from '$lib/components/messaging/sender-label'
@@ -27,9 +27,7 @@ export interface SfuResponse {
 // tenant (default = env, byte-identical; others = registry services.matrixUrl
 // with env fallback until P2.1c provisioning).
 function matrixUrl(): string {
-  const ctx = getTenant()
-  const svc = ctx.services
-  return (svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+  return matrixBaseUrl()
 }
 
 /**
