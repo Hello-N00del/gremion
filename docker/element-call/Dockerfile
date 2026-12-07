@@ -12,4 +12,4 @@
 #
 # To re-pin after an intentional bump:
 #   docker buildx imagetools inspect ghcr.io/element-hq/element-call:<tag> --format '{{.Manifest.Digest}}'
-FROM ghcr.io/element-hq/element-call@sha256:c61fc9e4e04f75690c693d4556d01c09a2b9246f3fc8d35222d3aac36ba29906
+FROM ghcr.io/element-hq/element-call@sha256:c6d8ee6ea2a01665ff076aee3151c07c5d0bcc103efead3957718ce79226fe80
