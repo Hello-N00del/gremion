@@ -2,7 +2,7 @@
  * content leaf: background loops open only the stores of customers that already exist (PG-free).
  *
  * storeFor() is the request path: first contact of a new customer claims its catalog row and creates
- * its database. The org-unit mirror consumer and the healthz probe look customers up in the leaf's
+ * its database. The scheduler, the relay tick and the healthz probe look customers up in the leaf's
  * own catalog and use storeForExisting() instead, which attaches to what is there and never creates a catalog row or
  * a database. A customer whose row was removed, or whose database is gone, is therefore not served
  * (and not re-created) by a tick.
