@@ -10,7 +10,7 @@ import '../app.css'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/svelte'
 import { page as vpage } from 'vitest/browser'
-import { countTargets, undersizedTargets } from '$lib/test/touch-targets'
+import { countTargets, smallTextControls, undersizedTargets } from '$lib/test/touch-targets'
 
 const h = vi.hoisted(() => ({ data: {} as Record<string, unknown> }))
 vi.mock('$app/state', () => ({
@@ -131,6 +131,7 @@ describe('kernel pages below 640 px: every control is a 44 x 44 target', () => {
         expect(countTargets(host)).toBeGreaterThan(0)
         measured++
         expect(undersizedTargets(host)).toEqual([])
+        expect(smallTextControls(host)).toEqual([])
       })
     }
   }

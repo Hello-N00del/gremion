@@ -2,14 +2,15 @@ import '../../app.css'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/svelte'
 import { page as vpage } from 'vitest/browser'
-import { countTargets, undersizedTargets } from '$lib/test/touch-targets'
+import { countTargets, countTextControls, smallTextControls, undersizedTargets } from '$lib/test/touch-targets'
 
 /**
  * Touch targets on the task page at phone width (real Chromium).
  *
  * Operator rule: below 640 px every control has a hit area of at least 44 x 44 CSS px. The pilot test pass
  * found one to three controls on the main pages under 40 x 40 at 375 px. The board is mounted with several
- * boards, label chips and cards (the most controls it shows), and as the empty state that offers to create one.
+ * boards, label chips and cards (the most controls it shows), with a column's composer open, and as the empty
+ * state that offers to create one. Text controls (the committee select, the composer) are also 16 px or more.
  * At 1280 px the compact desktop controls stay as they were (positive control).
  */
 const h = vi.hoisted(() => ({ pageData: {} as Record<string, unknown> }))
@@ -104,9 +105,41 @@ describe('task page below 640 px: every control is a 44 x 44 target', () => {
         expect(countTargets(host)).toBeGreaterThan(0)
         measured++
         expect(undersizedTargets(host)).toEqual([])
+        expect(smallTextControls(host)).toEqual([])
       })
     }
+    test(`${width} px, board with the composer of a column open`, async () => {
+      await vpage.viewport(width, 800)
+      const host = mountPage(FULL)
+      await frame()
+      host.querySelector<HTMLButtonElement>('.deck-add')!.click()
+      await vi.waitFor(() => expect(host.querySelector('.deck-compose textarea')).not.toBeNull())
+      await frame()
+      expect(countTextControls(host), 'the composer textarea is measured').toBeGreaterThan(0)
+      measured++
+      expect(undersizedTargets(host)).toEqual([])
+      expect(smallTextControls(host)).toEqual([])
+    })
   }
+  test('375 px, empty state: the committee select is measured and is 16 px', async () => {
+    await vpage.viewport(375, 800)
+    const host = mountPage(EMPTY)
+    await frame()
+    expect(host.querySelector('.create-select'), 'the select is there').not.toBeNull()
+    expect(countTextControls(host)).toBeGreaterThan(0)
+    measured++
+    expect(smallTextControls(host)).toEqual([])
+  })
+})
+
+describe('task page from 640 px: the create select keeps its desktop height', () => {
+  test('700 px: 40 px, not the 44 px of a phone', async () => {
+    await vpage.viewport(700, 800)
+    const host = mountPage(EMPTY)
+    await frame()
+    measured++
+    expect(host.querySelector('.create-select')!.getBoundingClientRect().height).toBeLessThan(43)
+  })
 })
 
 describe('task page at 1280 px (positive control)', () => {

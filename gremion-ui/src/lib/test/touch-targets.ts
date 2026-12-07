@@ -92,6 +92,32 @@ export function undersizedTargets(root: ParentNode, options: TargetOptions = {})
   return out
 }
 
+/** Operator rule below 640 px: a text control is at least 16 px (a smaller one makes the phone browser zoom in on focus). */
+export const MIN_INPUT_FONT_PX = 16
+
+const NON_TEXT_INPUT = /^(checkbox|radio|range|file|button|submit|reset|image|color|hidden)$/
+
+function textControls(root: ParentNode): Element[] {
+  return [...root.querySelectorAll('input, select, textarea')].filter(
+    (el) => !(el instanceof HTMLInputElement && NON_TEXT_INPUT.test(el.type)) && isShown(el) && !isVisuallyHidden(el),
+  )
+}
+
+/** The visible text inputs, selects and textareas under `root` whose font is under `min` px, as readable strings. */
+export function smallTextControls(root: ParentNode, min = MIN_INPUT_FONT_PX): string[] {
+  const out: string[] = []
+  for (const el of textControls(root)) {
+    const px = parseFloat(getComputedStyle(el).fontSize)
+    if (px + 0.01 < min) out.push(`${describeTarget(el, el.getBoundingClientRect())} font ${px}px`)
+  }
+  return out
+}
+
+/** How many text controls were looked at, so a suite that found none cannot pass vacuously. */
+export function countTextControls(root: ParentNode): number {
+  return textControls(root).length
+}
+
 /** How many targets were looked at: a suite that measured nothing passes vacuously. */
 export function countTargets(root: ParentNode): number {
   let n = 0

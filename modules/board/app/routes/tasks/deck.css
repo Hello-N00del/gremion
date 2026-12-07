@@ -165,4 +165,6 @@
   .deck-seg button { min-height: var(--touch-target-min); min-width: var(--touch-target-min); }
   .deck-edit { width: var(--touch-target-min); height: var(--touch-target-min); margin: -10px; }
   .deck-add { min-height: var(--touch-target-min); }
+  /* the composer's field: 16 px text and a 44 px high box (two rows are taller still) */
+  .deck-compose textarea { font-size: 16px; min-height: var(--touch-target-min); }
 }
