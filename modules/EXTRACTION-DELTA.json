@@ -1587,7 +1587,7 @@
       "path": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "02335abdc60686a83de9170f01902803d64185c4"
+      "blob": "7f8631f40cdef613f910107423c1dcd5d8897d9c"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/matrix-client.ts",
