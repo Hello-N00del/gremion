@@ -27,8 +27,8 @@ function fakeConn(opts: { databases?: string[]; catalog?: boolean; failOn?: RegE
       if (opts.failOn?.test(sql)) throw new Error('boom: statement failed')
       if (/FROM pg_database/.test(sql)) return { rows: databases.has(String(params[0])) ? [{ one: 1 }] : [], count: 0 }
       if (/to_regclass/.test(sql)) return { rows: [{ t: opts.catalog === false ? null : 'tenant_catalog' }], count: 1 }
-      if (/^DELETE FROM tenant_catalog/.test(sql)) return { rows: [], count: 1 }
-      if (/^DROP DATABASE/.test(sql)) {
+      if (sql.startsWith('DELETE FROM tenant_catalog')) return { rows: [], count: 1 }
+      if (sql.startsWith('DROP DATABASE')) {
         const m = /DROP DATABASE IF EXISTS "(.*)" WITH/.exec(sql)
         if (m) databases.delete(m[1])
         return { rows: [], count: 0 }
@@ -65,7 +65,7 @@ describe.each(LEAF_SPECS)('leafExecutor — $module', (s) => {
   it('deletes the customer row from the leaf control database', async () => {
     const f = fakeConn({ databases: [control], catalog: true })
     await leafExecutor(s, f.conn).deleteCatalogRow(ID)
-    const del = f.sent.find((x) => /^DELETE FROM tenant_catalog/.test(x.sql))!
+    const del = f.sent.find((x) => x.sql.startsWith('DELETE FROM tenant_catalog'))!
     expect(del.database).toBe(control)
     expect(del.sql).toBe('DELETE FROM tenant_catalog WHERE tenant_id = $1::uuid')
     expect(del.params).toEqual([ID])
@@ -80,13 +80,13 @@ describe.each(LEAF_SPECS)('leafExecutor — $module', (s) => {
   it('treats a control database without the catalog table as zero rows', async () => {
     const f = fakeConn({ databases: [control], catalog: false })
     await expect(leafExecutor(s, f.conn).deleteCatalogRow(ID)).resolves.toBe(0)
-    expect(f.sent.some((x) => /^DELETE/.test(x.sql))).toBe(false)
+    expect(f.sent.some((x) => x.sql.startsWith('DELETE'))).toBe(false)
   })
 
   it('drops <prefix><slug> from the maintenance connection with its identifier quoted, hyphens included', async () => {
     const f = fakeConn({ databases: [`${s.prefix}my-club`] })
     await expect(leafExecutor(s, f.conn).dropDatabase('my-club')).resolves.toBe(true)
-    const drop = f.sent.find((x) => /^DROP DATABASE/.test(x.sql))!
+    const drop = f.sent.find((x) => x.sql.startsWith('DROP DATABASE'))!
     expect(drop.database).toBeNull()
     expect(drop.sql).toBe(`DROP DATABASE IF EXISTS "${s.prefix}my-club" WITH (FORCE)`)
     expect(f.databases.has(`${s.prefix}my-club`)).toBe(false)
@@ -121,7 +121,7 @@ describe.each(LEAF_SPECS)('leafExecutor — $module', (s) => {
 
   it('closes its connection once', async () => {
     const f = fakeConn()
-    await leafExecutor(s, f.conn).close()
+    await leafExecutor(s, f.conn).close?.()
     expect(f.closedCount()).toBe(1)
   })
 })
