@@ -44,7 +44,6 @@ export const CRUMB_LABELS: Readonly<Record<string, string>> = {
   content: 'Inhalte',
   newsletter: 'Newsletter',
   vault: 'Tresor',
-  'vault-extern': 'Passwort-Tresor',
   systemstatus: 'Systemstatus',
   'module-off': 'Modul nicht aktiv',
   // Finance sub-pages

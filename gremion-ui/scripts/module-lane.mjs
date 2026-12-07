@@ -14,6 +14,7 @@
  *   node scripts/module-lane.mjs                      # every disabled module that has an app/ half
  *   node scripts/module-lane.mjs --modules vault    # an explicit set
  *   node scripts/module-lane.mjs --list               # print the test files and exit (no run)
+ *   node scripts/module-lane.mjs --modules vault --check   # build the lane, svelte-check it, report the vault files' errors only
  *   node scripts/module-lane.mjs [--modules ...] -- <extra vitest args>   (e.g. --reporter=json --outputFile=...)
  *
  * It refuses an empty selection (no disabled module with a test) and exits with vitest's own code, so a lane
@@ -46,14 +47,7 @@ const COPY_FILES = ['package.json', 'svelte.config.js', 'vite.config.ts', 'tscon
  * never product code: the lane's tests mock these modules with a factory, but vite must still resolve the path.
  */
 export const LANE_STAND_INS = Object.freeze({
-  // vault's /vault page lists the handover tracks that reference an item; handover's half moves with TASK-205d.
-  'src/lib/server/handover/handover-vault-links.ts': [
-    '// lane stand-in (gremion-ui/scripts/module-lane.mjs): the handover half is not in the tree yet (TASK-205d)',
-    'export async function handoverTracksReferencingVaultItems(_ids: readonly string[]): Promise<Map<string, string[]>> {',
-    '  return new Map()',
-    '}',
-    '',
-  ].join('\n'),
+  // none: the vault page no longer imports anything from handover, so the one stand-in the lane carried is gone.
 })
 
 function walk(dir, out = []) {
@@ -168,6 +162,79 @@ export function runLane({ root = DEFAULT_ROOT, ids, files, extra = [], laneDir =
   }
 }
 
+/**
+ * Read the machine output of svelte-check (`<ts> ERROR "<file>" <line>:<col> "<message>"`, path and message
+ * JSON-quoted). Returns the ERROR diagnostics (file with forward slashes) and whether the run reached its
+ * COMPLETED line: a run that died half way has no such line and must not read as "no errors".
+ */
+export function parseSvelteCheckMachine(output) {
+  const errors = []
+  let completed = false
+  for (const line of String(output).split(/\r?\n/)) {
+    if (/^\d+ COMPLETED /.test(line)) completed = true
+    const m = /^\d+ ERROR ("(?:[^"\\]|\\.)*") (\d+):(\d+) ("(?:[^"\\]|\\.)*")\s*$/.exec(line)
+    if (!m) continue
+    let file
+    let message
+    try {
+      file = JSON.parse(m[1])
+      message = JSON.parse(m[4])
+    } catch {
+      file = m[1].slice(1, -1)
+      message = m[4].slice(1, -1)
+    }
+    errors.push({ file: file.split('\\').join('/'), line: Number(m[2]), column: Number(m[3]), message })
+  }
+  return { errors, completed }
+}
+
+/** The files `--check` keeps: those under a `vault` directory at any depth, and the `vault.*` files (the manifest and its test). */
+export function isCheckedFile(file) {
+  const parts = file.split('\\').join('/').split('/')
+  return parts.slice(0, -1).includes('vault') || (parts.at(-1) ?? '').startsWith('vault.')
+}
+
+/**
+ * `--check`: build the lane, compile the catalogue into it (pages import `$lib/i18n/paraglide/messages.js`),
+ * `svelte-kit sync`, run svelte-check over the whole lane and keep only the diagnostics of the vault files
+ * (isCheckedFile). The kernel shell has errors of its own in a scratch copy (tests that reach outside src/), so
+ * the rest of the report is not this lane's business. A step that fails to run, or a svelte-check that does not
+ * reach its end, fails the check; the lane is always removed. Returns 0 (no vault error) or 1.
+ */
+export function checkLane({ root = DEFAULT_ROOT, ids = ['vault'], laneDir = LANE_DIR, build = buildLane, spawn = spawnSync, log = console.info } = {}) {
+  try {
+    const r = build(root, ids, laneDir)
+    log(`[module-lane] --check ${ids.join(', ')}: ${r.files.length} files of ${r.modules.join(', ')} overlaid into ${relative(UI, laneDir)}`)
+    const step = (name, args) => {
+      const res = spawn(process.execPath, args, { cwd: laneDir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+      if (res.status !== 0) {
+        log(`[module-lane] --check: ${name} failed (status ${res.status ?? 'none'})\n${res.stderr || res.stdout || res.error?.message || ''}`)
+        return null
+      }
+      return res
+    }
+    if (!step('the catalogue compile', [join(laneDir, 'src', 'lib', 'i18n', 'compile.js')])) return 1
+    if (!step('svelte-kit sync', [join(UI, 'node_modules', '@sveltejs', 'kit', 'svelte-kit.js'), 'sync'])) return 1
+    // svelte-check exits 1 when the shell has errors of its own: its output, not its status, is read.
+    const res = spawn(process.execPath, [join(UI, 'node_modules', 'svelte-check', 'bin', 'svelte-check'), '--tsconfig', './tsconfig.json', '--output', 'machine'], {
+      cwd: laneDir,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+    })
+    const parsed = parseSvelteCheckMachine(res.stdout ?? '')
+    if (!parsed.completed) {
+      log(`[module-lane] --check: svelte-check did not reach its end (status ${res.status ?? 'none'})\n${res.stderr || res.error?.message || ''}`)
+      return 1
+    }
+    const mine = parsed.errors.filter((e) => isCheckedFile(e.file))
+    for (const e of mine) log(`${e.file}:${e.line}:${e.column} ${e.message.split('\n')[0]}`)
+    log(`[module-lane] --check: ${mine.length} error(s) in vault files (${parsed.errors.length} in the whole lane, not this lane's business)`)
+    return mine.length === 0 ? 0 : 1
+  } finally {
+    rmSync(laneDir, { recursive: true, force: true })
+  }
+}
+
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])
 if (isMain) {
   const argv = process.argv.slice(2)
@@ -176,9 +243,13 @@ if (isMain) {
   const extra = sep === -1 ? [] : argv.slice(sep + 1)
   let values
   try {
-    ;({ values } = parseArgs({ args: own, options: { modules: { type: 'string' }, list: { type: 'boolean' } }, strict: true, allowPositionals: false }))
+    ;({ values } = parseArgs({ args: own, options: { modules: { type: 'string' }, list: { type: 'boolean' }, check: { type: 'boolean' } }, strict: true, allowPositionals: false }))
   } catch (err) {
     console.error(`[module-lane] bad arguments - ${err.message}`)
+    process.exit(2)
+  }
+  if (values.check && (values.list || extra.length > 0)) {
+    console.error('[module-lane] bad arguments - --check is its own mode: not with --list or extra vitest arguments')
     process.exit(2)
   }
   const only = values.modules ? values.modules.split(',').map((s) => s.trim()).filter(Boolean) : undefined
@@ -195,5 +266,6 @@ if (isMain) {
   // Ctrl-C reaches vitest (same process group) and ends the spawnSync; a no-op handler keeps THIS process alive
   // long enough for runLane's finally to remove the lane instead of dying on the default SIGINT/SIGTERM action.
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {})
+  if (values.check) process.exit(checkLane({ root: DEFAULT_ROOT, ids }))
   process.exit(runLane({ root: DEFAULT_ROOT, ids, files, extra }))
 }

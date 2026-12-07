@@ -168,7 +168,6 @@ export const MODULE_APP_PREFIXES = Object.freeze({
   ],
   vault: [
     S + 'routes/vault/',
-    S + 'routes/vault-extern/',
     S + 'routes/api/vault/',
     S + 'lib/server/vault/',
     S + 'lib/vault/',

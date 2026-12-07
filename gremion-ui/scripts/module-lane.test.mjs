@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_ROOT } from './interim-module-overlay.mjs'
-import { LANE_DIR, LANE_STAND_INS, buildLane, laneModules, laneTestFiles, runLane, writeStandIns } from './module-lane.mjs'
+import { LANE_DIR, LANE_STAND_INS, buildLane, checkLane, isCheckedFile, laneModules, laneTestFiles, parseSvelteCheckMachine, runLane, writeStandIns } from './module-lane.mjs'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'module-lane.mjs')
 
@@ -169,4 +169,59 @@ test('no lane stand-in is stale: once a module half provides the file, the stand
     assert.deepEqual(owners, [], `${rel} now exists in modules/${owners.join(', modules/')}/app: delete its LANE_STAND_INS entry`)
     assert.equal(existsSync(join(DEFAULT_ROOT, 'gremion-ui', rel)), false, `${rel} is a shell file: delete its LANE_STAND_INS entry`)
   }
+})
+
+// V2 (vault module): the handover half is no longer imported by any vault page, so the lane carries no
+// handover stand-in for it. A stand-in that nothing imports would only hide a future missing file.
+test('the lane has no handover stand-in for vault', () => {
+  assert.equal(Object.hasOwn(LANE_STAND_INS, 'src/lib/server/handover/handover-vault-links.ts'), false)
+  assert.deepEqual(Object.keys(LANE_STAND_INS).filter((rel) => /vault/.test(rel)), [])
+})
+
+// V2: `--check` type-checks the vault files of the lane. The lane is a scratch copy of the shell plus every
+// overlaid module half, so a disabled module's files get a type check that the real tree never gives them.
+test('parseSvelteCheckMachine reads ERROR lines of the machine format and ignores warnings and the summary', () => {
+  const out = [
+    '1796626765270 START "C:/x/_module-lane"',
+    // the real machine format JSON-quotes the path (Windows: doubled backslashes) and the message
+    `1796626765270 ERROR ${JSON.stringify('src\\lib\\vault\\a.ts')} 3:7 ${JSON.stringify('Type string is not assignable to type number.\nhttps://svelte.dev/e/x')}`,
+    `1796626765271 WARNING ${JSON.stringify('src\\routes\\vault\\+page.svelte')} 1:1 "a warning"`,
+    '1796626765272 COMPLETED 10 FILES 1 ERRORS 1 WARNINGS 2 FILES_WITH_PROBLEMS',
+  ].join('\n')
+  const r = parseSvelteCheckMachine(out)
+  assert.equal(r.completed, true)
+  assert.deepEqual(r.errors.map((e) => e.file), ['src/lib/vault/a.ts'])
+  assert.equal(r.errors[0].line, 3)
+  assert.match(r.errors[0].message, /not assignable/)
+  assert.equal(parseSvelteCheckMachine('garbage').completed, false, 'no COMPLETED line: svelte-check did not run to the end')
+})
+
+test('isCheckedFile keeps the vault files only: a vault directory at any depth, or a vault.* file', () => {
+  for (const f of ['src/lib/vault/a.ts', 'src/lib/server/vault/b.ts', 'src/routes/vault/+page.svelte', 'src/routes/api/vault/x/+server.ts', 'src/lib/modules/manifests/vault.ts', 'src/lib/modules/manifests/vault.manifest.test.ts'])
+    assert.equal(isCheckedFile(f), true, f)
+  for (const f of ['src/lib/server/board/a.ts', 'src/lib/modules/manifests/vaultwarden.ts', 'src/routes/vaultwarden/+page.svelte', 'src/lib/server/finance/vaulted.ts'])
+    assert.equal(isCheckedFile(f), false, f)
+})
+
+test('`--check` builds the lane and runs svelte-check over it: a planted type error in src/lib/vault/ fails it, the clean lane passes', () => {
+  const lines = []
+  const log = (m) => lines.push(String(m))
+  const planted = (r, i, d) => {
+    const out = buildLane(r, i, d)
+    put(d, 'src/lib/vault/planted-type-error.ts', "export const planted: number = 'not a number'\n")
+    return out
+  }
+  const bad = checkLane({ root: DEFAULT_ROOT, ids: ['vault'], build: planted, log })
+  assert.equal(bad, 1, lines.join('\n'))
+  assert.match(lines.join('\n'), /planted-type-error\.ts/)
+  assert.equal(existsSync(LANE_DIR), false, 'the lane is gone after the check')
+  lines.length = 0
+  const clean = checkLane({ root: DEFAULT_ROOT, ids: ['vault'], log })
+  assert.equal(clean, 0, lines.join('\n'))
+  assert.equal(existsSync(LANE_DIR), false)
+})
+
+test('`--check` and `--list` are separate modes: asking for both is a bad argument (exit 2)', () => {
+  const r = spawnSync(process.execPath, [SCRIPT, '--check', '--list'], { encoding: 'utf8' })
+  assert.equal(r.status, 2)
 })

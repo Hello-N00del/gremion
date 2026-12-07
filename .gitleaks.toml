@@ -78,6 +78,12 @@ regexes = [
   # Synthetic HS512 JWT in the customer-provision panel-session fixture: its
   # signature segment base64-decodes to the literal text "signature-value-for-proof".
   '''^eyJhbGciOiJIUzUxMiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICI0ZjE2In0\.eyJleHAiOjE3OTA4MTE0NzMsImlhdCI6MTc5MDgxMTQ3M30\.c2lnbmF0dXJlLXZhbHVlLWZvci1wcm9vZg$''',
+  # Vault crypto test vectors: the ETSI CatKDF key material (published), the SHA-256 of a
+  # Wycheproof file and two values of the frozen format fixture (synthetic keys). Exact values.
+  '''^9BF8DCA3A55CF84FBE103FC3A121FAC0$''',
+  '''^fde5abe284396f4cb3c4610b90d680f0b57782e94c3365c97aee59e24881ebe4$''',
+  '''^1561657332353667636d2d6b657973746f72652f7631363c6445edb4ae2e138c75bbc8082fd4f6ef2c2261d2a8427a72b7e4b18e82fbec0b79435400fd$''',
+  '''^99a7db4eddad097ed8bafe520ba92f428ba18efd3ec75a4a25cd9606a9aeca1b$''',
   # Sentinel identifiers in the seed migrations. Three all-zero groups plus a
   # decimal tail is not a shape a generated UUID takes, so this matches the
   # fixtures and nothing else. Replaces the '''_seed\.sql$''' path exemption.

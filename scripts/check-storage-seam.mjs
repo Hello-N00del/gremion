@@ -97,6 +97,12 @@ export const ALLOWLIST = [
     residual: 'none at runtime; build tooling only',
   },
   {
+    path: 'modules/vault/app/lib/vault/crypto/test/support/record-frozen.ts',
+    sites: 2,
+    reason: 'test support: records the frozen crypto format fixture (synthetic keys) into the repository on request, never over an existing file — never tenant data',
+    residual: 'none at runtime; build tooling only',
+  },
+  {
     path: 'packages/fastify-service-template/src/scaffold.ts',
     sites: 3,
     reason:

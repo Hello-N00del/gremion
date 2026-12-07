@@ -35,6 +35,17 @@ describe('vault manifest — shape conforms (golden)', () => {
 		])
 	})
 
+	it('has no notTenantIsolated marker', () => {
+		// The field does not exist in ModuleManifest; once the module is overlaid an excess property breaks the typecheck.
+		expect('notTenantIsolated' in vaultManifest).toBe(false)
+	})
+
+	it('is off by default and labelled', () => {
+		// Without defaultEnabled: false the flip would turn the module on for every customer.
+		expect(vaultManifest.defaultEnabled).toBe(false)
+		expect(vaultManifest.status?.label).toBe('Tresor')
+	})
+
 	it('owns NO migrations and NO realm fragment (the data plane is the leaf)', () => {
 		expect(vaultManifest.migrations).toBeUndefined()
 		expect(vaultManifest.realm).toBeUndefined()
