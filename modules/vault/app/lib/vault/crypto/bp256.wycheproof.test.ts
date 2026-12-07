@@ -64,7 +64,8 @@ describe('Wycheproof ECDH brainpoolP256r1 (testvectors_v1)', () => {
         continue
       }
       reached++
-      expect(() => ecdhBp256(bigIntToBytes(BigInt('0x' + (t.private || '0')), 32), point), `tc ${t.tcId}`).toThrow()
+      // refused by our own check (code bad_point), not by whatever the arithmetic happens to do later
+      expect(() => ecdhBp256(bigIntToBytes(BigInt('0x' + (t.private || '0')), 32), point), `tc ${t.tcId}`).toThrow(expect.objectContaining({ code: 'bad_point' }))
     }
     expect(reached).toBeGreaterThanOrEqual(10)
   })

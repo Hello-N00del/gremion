@@ -35,6 +35,6 @@ describe('RFC 7027 A.1', () => {
   it('refuses a point that is off the curve by one in y', () => {
     const q = unhex(QB)
     q[64] = q[64]! ^ 1
-    expect(() => ecdhBp256(unhex(dA), q)).toThrow()
+    expect(() => ecdhBp256(unhex(dA), q)).toThrow(expect.objectContaining({ code: 'bad_point' }))
   })
 })

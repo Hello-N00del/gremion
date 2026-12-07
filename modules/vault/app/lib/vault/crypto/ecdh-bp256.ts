@@ -39,9 +39,14 @@ export function ecdhBp256(secret: Uint8Array, peerPoint: Uint8Array): Uint8Array
   }
   const d = bytesToBigInt(secret)
   if (d < 1n || d >= ORDER) throw new VaultCryptoError('bad_scalar', 'EC secret out of range')
-  // The curve's own validation: coordinates in range and the point on the curve. Cofactor 1, so no
-  // separate subgroup check is needed.
-  const point = Point.fromBytes(peerPoint)
+  // The curve's own validation, before any scalar multiplication: coordinates in range and the point on the
+  // curve. Cofactor 1, so no separate subgroup check is needed.
+  let point: ReturnType<typeof Point.fromBytes>
+  try {
+    point = Point.fromBytes(peerPoint)
+  } catch {
+    throw new VaultCryptoError('bad_point', 'peer point is not on brainpoolP256r1')
+  }
   if (point.is0()) throw new VaultCryptoError('bad_point', 'peer point is the point at infinity')
   const shared = point.multiply(d).toBytes(true) // 33 bytes: prefix, then x
   return shared.slice(1, 33)
