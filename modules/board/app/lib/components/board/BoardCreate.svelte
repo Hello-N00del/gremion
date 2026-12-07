@@ -75,7 +75,7 @@
   .create-select {
     font: inherit;
     font-size: 13px;
-    min-height: 40px;
+    min-height: var(--touch-target-min);
     flex: 1 1 160px;
     min-width: 0;
     max-width: 100%;

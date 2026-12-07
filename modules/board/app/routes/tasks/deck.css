@@ -156,3 +156,13 @@
   font-family: inherit; font-size: 13px; color: var(--ink); background: transparent;
 }
 .deck-compose-actions { display: flex; gap: 6px; margin-top: 6px; }
+
+/* Phones (below 640 px): every control is a 44 x 44 touch target (operator rule). The desktop look is untouched.
+ * The card's edit button keeps its 24 px icon box in the flow: the 44 px hit area comes from negative margins, and
+ * stays inside the card (the card pads its right and bottom edge by 10 px). */
+@media (max-width: 639.98px) {
+  .board-chip, .lf-chip { min-height: var(--touch-target-min); min-width: var(--touch-target-min); justify-content: center; }
+  .deck-seg button { min-height: var(--touch-target-min); min-width: var(--touch-target-min); }
+  .deck-edit { width: var(--touch-target-min); height: var(--touch-target-min); margin: -10px; }
+  .deck-add { min-height: var(--touch-target-min); }
+}
