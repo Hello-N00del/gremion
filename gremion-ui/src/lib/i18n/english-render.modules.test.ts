@@ -9,6 +9,8 @@
 // build (the unit project's resolution; the dialogs set a context the server render refuses there) with the document
 // declared in the language under test, which is where the browser reads the locale from (index.ts).
 import { describe, expect, test, vi } from 'vitest'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { cleanup, render } from '@testing-library/svelte'
 import { fragmentsOf } from './lang-marks.testkit'
 import { containsGermanOrStem } from './german-words.testkit'
@@ -67,10 +69,22 @@ const SURFACES: Array<[string, string, Record<string, unknown>]> = [
   ['votes (none, member)', 'votes', { data: { votes: [], pollErrors: null, heliosStatus: null, electionsEnabled: false, isManager: false, retainedRecords: [] } }],
   ['chat (room list)', 'messages', { selected: false }],
   ['chat (a room open)', 'messages', { selected: true }],
-  ['files', { data: { user, workspaces: [], initialWorkspace: '' } }]
+  ['files', 'files', { data: { user, workspaces: [], initialWorkspace: '' } }]
 ]
 
+const MODULE_OF: Record<string, string> = { votes: 'votes', calendar: 'calendar', tasks: 'board', files: 'files', messages: 'messaging' }
+
 describe('English requests render no German from the module pages (guard 3, render half)', () => {
+  // A page may be missing only when its module is: a typo in a route above must not turn a test into a silent pass.
+  test('every route above is a page of a module that is in this checkout, or its module is not', () => {
+    const repo = join(__dirname, '..', '..', '..', '..')
+    for (const route of new Set(SURFACES.map((s) => s[1]))) {
+      expect(MODULE_OF[route], `${route} names no module`).toBeDefined()
+      const present = existsSync(join(repo, 'modules', MODULE_OF[route]!, 'app'))
+      expect(loaderFor(route) !== undefined, `${route}: the page and the module disagree`).toBe(present)
+    }
+  })
+
   test.each(SURFACES)('%s', async (_name, route, props) => {
     const html = await shown(route, 'en', props)
     if (html === null) return
