@@ -369,7 +369,7 @@
       "path": "modules/messaging/app/lib/modules/manifests/messages.ts",
       "reason": "R33 F5 (operator ruling Q3): messages is deselectable at runtime - toggleable true with route prefixes, so the module-disable gate and the rail drop it when off",
       "owner": "R33-F5",
-      "blob": "37996302feca2e57a4278d45fe135370de0a22e0"
+      "blob": "51fada9d5ae94ed0c2f55f2fb4a906d9190fdf28"
     },
     {
       "path": "modules/messaging/src/livekit/livekit-client.ts",
@@ -1515,19 +1515,19 @@
       "path": "modules/messaging/app/routes/api/auth/matrix-token/+server.ts",
       "reason": "post-f2 StuRaOS f01e7d6d: fix(messages): matrix-token first-login auto-join only for a Synapse-confirmed Matrix id, never a guessed one ; TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "982a9db1b9059f72064056decf53a92a00a31f44"
+      "blob": "55b6c684dafb5d2f5eea80dcb60099bfa30db03b"
     },
     {
       "path": "modules/messaging/app/routes/api/auth/matrix-token/matrix-token-auto-join.test.ts",
       "reason": "post-f2 StuRaOS f01e7d6d: fix(messages): matrix-token first-login auto-join only for a Synapse-confirmed Matrix id, never a guessed one ",
       "owner": "TASK-205",
-      "blob": "0bc4a548a9a989967d122cb4e422c076b25c5391"
+      "blob": "8d7e5c32268f510edb5fb6674058522c34ee02a0"
     },
     {
       "path": "modules/messaging/app/routes/api/messages/rooms/+server.ts",
       "reason": "post-f2 StuRaOS a811a984: fix(messages): first-login Matrix auto-join only into the caller's own unit rooms, never for Guests (F1-FIX-04; TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "a1422f0b020e798e335d4338d33ff4b66356da78"
+      "blob": "6a1bfa5142c308860771149eec6ac72dc04c136a"
     },
     {
       "path": "modules/messaging/app/routes/api/messages/rooms/rooms-archived-flag.test.ts",
@@ -1557,7 +1557,7 @@
       "path": "modules/messaging/app/lib/server/messages/matrix-creds.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "db36521fdb59493d07306adf246d3ac32fc7715a"
+      "blob": "fd13c8dab9e6414324836cafe742b46e5633f5c5"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/register.server.ts",
@@ -1569,37 +1569,37 @@
       "path": "modules/messaging/app/routes/api/messages/rooms/[roomId]/typing/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "b0bb7370179d085ee7e2dbc6f97a95400df4092a"
+      "blob": "59234c7236004a34cf28dcfe1e945f6bb1bd7b7f"
     },
     {
       "path": "modules/messaging/app/routes/api/video/matrix-widget-action/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "7d3d288d6a0a8d8d59fec5514e2c1c8370a7a743"
+      "blob": "3d56c92f7af8110c868fe35754032fecfec212a8"
     },
     {
       "path": "modules/messaging/app/routes/api/video/openid-token/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "8ddb4e40246ce3581361fd252f5fa720d673e2be"
+      "blob": "ac6cffda45285dba03bf277b845bd010df80d1eb"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "361168a915f0703739577cb525c28613c015f0a0"
+      "blob": "02335abdc60686a83de9170f01902803d64185c4"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/matrix-client.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "8df7c3beb97ada298bcd27cd0b1b247f6e4ac5c8"
+      "blob": "cba635332530b8d0bbbf84cc251a8ae739f7a72b"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/synapse-admin.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "530845ca57cd669e41587a056b1ef34f67b8bdfd"
+      "blob": "c322a5ec501557ace25b22d75cfe82dfcd72b5d0"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/livekit-client.ts",
@@ -1671,7 +1671,7 @@
       "path": "modules/elections/app/lib/server/elections/helios-client.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042); post-f2 StuRaOS 10bae9e5 (R30-FOLLOWUPS-S item 8a): isHeliosUuid + encodeURIComponent through one heliosElectionPath helper, a non-UUID election id rejects before any fetch",
       "owner": "TASK-205",
-      "blob": "750259dbb166f0662f5c858c03e62903ff3ba028"
+      "blob": "860d6e943152c878433f27d0c213468fc41f97cf"
     },
     {
       "path": "modules/elections/app/lib/server/elections/helios-client.test.ts",
@@ -1689,7 +1689,7 @@
       "path": "modules/elections/app/routes/elections/manage/+page.server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "758b035b4072cac40253a2f9a1f6f47123c31582"
+      "blob": "e755b4875b9c947816046814249f002675be95ec"
     },
     {
       "path": "modules/elections/app/lib/modules/manifests/elections.ts",
