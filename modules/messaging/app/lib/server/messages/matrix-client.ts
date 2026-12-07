@@ -7,9 +7,10 @@ import { REFRESH_GRACE_MS } from '$lib/auth/refresh-grace'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { isShowableName } from '$lib/components/messaging/sender-label'
-import { CHAT_UNAVAILABLE, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
+import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Cache Matrix access tokens per Keycloak user sub.
 // Avoids a /login round-trip on every API request and prevents 429s.
@@ -195,7 +196,7 @@ class MatrixClient {
     const tenant = getTenant()
     const claimed = decodeJwtPayload(keycloakJwt)
     if (!assertIssMatch({ tokenIss: typeof claimed.iss === 'string' ? claimed.iss : undefined, tenantIssuer: tenant.issuer })) {
-      throw error(403, 'Die Anmeldung gehört nicht zu diesem Mandanten.')
+      throw error(403, m['server.signDoesNotBelong']())
     }
     // A session whose refresh failed for a transient reason keeps its expired access token for
     // REFRESH_GRACE_MS (auth.ts), and the legacy exchange serves a cached Matrix token in that window. This
@@ -211,13 +212,13 @@ class MatrixClient {
         // the server log.
         const reason = verified.detail ? `: ${verified.detail}` : ''
         console.error(`[chat-identity] chat refused: key set of tenant ${tenant.id} unavailable (${verified.code}${reason})`)
-        throw error(503, CHAT_UNAVAILABLE)
+        throw error(503, chatUnavailable())
       }
-      throw error(403, 'Die Anmeldung konnte nicht bestätigt werden.')
+      throw error(403, m['server.signCouldNotBe']())
     }
     const payload = verified.payload
     const username = typeof payload.preferred_username === 'string' ? payload.preferred_username : ''
-    if (username === '') throw error(403, 'Der Anmeldung fehlt der Benutzername für den Chat.')
+    if (username === '') throw error(403, m['server.signLacksUserName']())
     const localpart = matrixLocalpart(tenant.slug, username)
 
     await assertNamespacedChatReady(this.baseUrl)
@@ -232,7 +233,7 @@ class MatrixClient {
     const admin = getSynapseAdmin()
     const mint = (async () => {
       if ((await admin.ensureUser(localpart, displayName)) === 'deactivated') {
-        throw error(403, 'Dieses Chat-Konto ist deaktiviert.')
+        throw error(403, m['server.chatAccountDeactivated']())
       }
       const validUntilMs = Date.now() + MATRIX_TOKEN_TTL_MS
       const matrixToken = await admin.getUserLoginToken(localpart, { validUntilMs })
@@ -372,8 +373,8 @@ class MatrixClient {
   // back to the room id). SECURITY (design v11 review): this goes through
   // this.baseUrl — the client is tenant-keyed, so the per-user token minted by
   // getMatrixToken (valid ONLY on this tenant's homeserver) is never transmitted
-  // to another tenant's Synapse. A hand-built serviceEnv('MATRIX_URL') URL
-  // would leak a non-default tenant's token to the DEFAULT tenant's homeserver.
+  // to another tenant's Synapse. A URL built from serviceEnv('MATRIX_URL')
+  // alone would ignore a tenant's own services.matrixUrl.
   async getRoomName(userToken: string, roomId: string): Promise<string | null> {
     try {
       const res = (await this.cs(
@@ -711,11 +712,9 @@ class MatrixClient {
   }
 }
 
-// P2.1b T7 — per-tenant keyed client registry (Map<tenantId, instance>).
-// The DEFAULT tenant builds from env byte-identically to the old process-wide
-// singleton; non-default tenants build from their registry `services`
-// (matrix_space url/adminTokenRef/adminBotUserId), falling back to env until
-// P2.1c provisioning writes real per-tenant endpoints. Fail-closed: callers
+// Per-tenant keyed client registry (Map<tenantId, instance>). Every tenant builds field by
+// field: its registry `services` value (matrix_space url/adminTokenRef/adminBotUserId)
+// first, then the deployment-wide shared value (serviceEnv for the URL and admin token). Fail-closed: callers
 // outside a runWithTenant scope throw (context.ts contract) — every route runs
 // inside tenantResolveHandle and every worker tick inside forEachActiveTenant.
 const _clientByTenant = new Map<string, MatrixClient>()
@@ -727,7 +726,7 @@ export function getMatrixClient(): MatrixClient {
   const svc = ctx.services
   const client = new MatrixClient(
     svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008',
-    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (env.SYNAPSE_ADMIN_TOKEN ?? ''),
+    svc?.synapseAdminTokenRef ? resolveSecret(svc.synapseAdminTokenRef) : (serviceEnv('SYNAPSE_ADMIN_TOKEN') ?? ''),
     svc?.synapseAdminBotUserId ?? env.SYNAPSE_ADMIN_BOT_USER_ID ?? ''
   )
   _clientByTenant.set(ctx.id, client)

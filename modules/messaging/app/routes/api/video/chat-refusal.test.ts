@@ -14,6 +14,12 @@ vi.mock('$lib/server/messages/backend', () => ({
 vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: () => 'http://synapse.test:8008' }))
 vi.mock('$env/dynamic/private', () => ({ env: { MATRIX_PUBLIC_URL: 'http://synapse.test' } }))
 
+// The Matrix base resolves through the tenant context; these tests run one tenant without its own services.
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tid-test', slug: 'test' }),
+}))
+
 import { GET as openidGet } from './openid-token/+server'
 import { POST as widgetPost } from './matrix-widget-action/+server'
 

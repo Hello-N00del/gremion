@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
-export const RESOLUTION_TEXT_REQUIRED_MESSAGE = 'Der Beschlusstext darf nicht leer sein.'
+export const resolutionTextRequiredMessage = (): string => m['minutes.resolutionTextRequired']()
 
 /**
  * A decision is stored only with its text: an empty decision in the minutes is
@@ -10,7 +11,7 @@ export const RESOLUTION_TEXT_REQUIRED_MESSAGE = 'Der Beschlusstext darf nicht le
  */
 export function requireResolutionText(value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') {
-    throw error(400, RESOLUTION_TEXT_REQUIRED_MESSAGE)
+    throw error(400, resolutionTextRequiredMessage())
   }
   return value.trim()
 }

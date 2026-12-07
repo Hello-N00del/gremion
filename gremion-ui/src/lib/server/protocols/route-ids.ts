@@ -8,6 +8,7 @@
 import { error } from '@sveltejs/kit'
 import type { RequestEvent } from '@sveltejs/kit'
 import { isUuid } from '../../../params/uuid'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** Throws 400 unless every named route param is a canonical UUID. Call it after
  *  the auth checks (so an anonymous caller still gets 401/403) and before the
@@ -15,6 +16,6 @@ import { isUuid } from '../../../params/uuid'
 export function requireUuidParams(event: RequestEvent, ...names: string[]): void {
   const params = event.params as Record<string, string | undefined>
   for (const name of names) {
-    if (!isUuid(params[name])) throw error(400, 'Ungültige Kennung')
+    if (!isUuid(params[name])) throw error(400, m['server.invalidIdentifier']())
   }
 }

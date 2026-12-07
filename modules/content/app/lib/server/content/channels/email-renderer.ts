@@ -13,7 +13,7 @@ import { getTenant } from '$lib/server/tenant/context'
 import { getContentBackend } from '../backend'
 import { injectUnsubscribeFooter } from '../email-footer'
 import { resolvePostRecipients } from '../recipients'
-import { isLoginRefused, isOutcomeUnknown } from './smtp-outcome'
+import { isLoginRefused, isOutcomeUnknown, loginRefusedDetail, loginRefusedWarning } from './smtp-outcome'
 import type { Post, PostMedia, PostChannel } from '../types'
 import type { ChannelRenderer, EmailArtifact, EmailPreview, PublishResult, RenderedArtifact } from './types'
 
@@ -41,13 +41,6 @@ function unsubscribeOrigin(): string | null {
 	}
 }
 
-/** `detail` of a result where the mail server refused the login and the pass was stopped. */
-const LOGIN_REFUSED_DETAIL = 'SMTP-Anmeldung abgelehnt'
-/** Shown with it. Names no address and carries no server text: the answer to a refused login can quote the login. */
-const LOGIN_REFUSED_WARNING =
-	'Der Mailserver hat die Anmeldung abgelehnt. Der Versand wurde nach dem ersten Versuch abgebrochen, ' +
-	'weil jeder weitere Versuch dieselbe Anmeldung wiederholt und der Mailserver das Postfach nach mehreren ' +
-	'Fehlversuchen sperren kann. Bitte die hinterlegten SMTP-Zugangsdaten prüfen lassen und danach erneut veröffentlichen.'
 /** The ledger reason of the one recipient that was tried. */
 const LOGIN_REFUSED_LEDGER_REASON = 'SMTP login refused'
 
@@ -262,7 +255,7 @@ export const emailRenderer: ChannelRenderer<EmailPreview> = {
 					await backend.markDeliveryFailed(post.id, emailLower, LOGIN_REFUSED_LEDGER_REASON, claimToken ?? undefined)
 					failedCount += 1
 					loginRefused = true
-					warnings.push(LOGIN_REFUSED_WARNING)
+					warnings.push(loginRefusedWarning())
 					break
 				}
 				// Definitive per-recipient failure (SMTP rejection / never connected):
@@ -316,7 +309,7 @@ export const emailRenderer: ChannelRenderer<EmailPreview> = {
 				status: 'failed',
 				recipientCount: sentCount,
 				warnings,
-				detail: LOGIN_REFUSED_DETAIL,
+				detail: loginRefusedDetail(),
 			}
 		}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   // Unplaced guest (Task 3.3, screen 27): invited, not yet assigned to a
@@ -10,14 +11,12 @@
 
 <div class="card empty-state unplaced-card">
   <div class="glyph"><Icon name="users" size={22} /></div>
-  <div class="ttl">Eingeladen, noch nicht zugeordnet</div>
+  <div class="ttl">{$t('dashboard.invitedNotYetAssigned')}</div>
   <div class="sub">
-    Dein Zugang ist aktiv, aber du bist noch keinem {gremiumSingular} oder Referat zugeordnet.
-    Sobald ein:e {councilAdmin} dich einem {gremiumSingular} hinzufügt, erscheinen hier deine
-    Termine, Abstimmungen und Anträge.
+    {$t('dashboard.accessActiveButNot', { gremiumSingular, councilAdmin, gremiumSingular2: gremiumSingular })}
   </div>
   <div class="unplaced-actions">
-    <a class="btn btn-sm" href="/settings"><Icon name="settings" size={14} /> Profil &amp; Konto</a>
+    <a class="btn btn-sm" href="/settings"><Icon name="settings" size={14} /> {$t('dashboard.profileAccount')}</a>
   </div>
 </div>
 

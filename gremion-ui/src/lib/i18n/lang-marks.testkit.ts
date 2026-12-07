@@ -54,9 +54,14 @@ export function catalogueText(declaredHtml: string, localizedHtml: string): Frag
   return fragmentsOf(localizedHtml).filter((f) => !same.has(f.text))
 }
 
-/** The catalogue text of `localizedHtml` that is not under an element with lang `want`. */
+/**
+ * The catalogue text of `localizedHtml` that is not under an element with lang `want`.
+ * fu22-english-complete: the localized page is declared in the person's locale (`want`), so text with no
+ * mark of its own is in `want`; what this still catches is catalogue text under a mark of ANOTHER language.
+ */
 export function unmarkedCatalogueText(declaredHtml: string, localizedHtml: string, want: string): Fragment[] {
-  return catalogueText(declaredHtml, localizedHtml).filter((f) => f.lang !== want)
+  const same = new Set(fragmentsOf(declaredHtml).map((f) => f.text))
+  return fragmentsOf(localizedHtml, want).filter((f) => !same.has(f.text) && f.lang !== want)
 }
 
 /**

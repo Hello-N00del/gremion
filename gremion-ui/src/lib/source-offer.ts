@@ -13,8 +13,8 @@
 /** The upstream repository — the corresponding source of an unmodified deploy. */
 export const DEFAULT_SOURCE_URL = 'https://github.com/Hello-N00del/gremion'
 
-/** Link text. Names the licence so the offer is recognisable as the AGPL one. */
-export const SOURCE_OFFER_LABEL = 'Source code (AGPL-3.0)'
+// The link text is a catalogue message (nav.sourceCode, "Quellcode (AGPL-3.0)" / "Source code (AGPL-3.0)"):
+// it names the licence so the offer is recognisable as the AGPL one, in the language of the page.
 
 /**
  * The URL to offer. Blank, whitespace-only and unset all mean "not configured"

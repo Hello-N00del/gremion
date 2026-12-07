@@ -1,81 +1,83 @@
-// R26-TRAIN4-FIX (WCAG 2.2 SC 3.1.1, operator ruling 2026-09-27): `<html lang>`
-// names the language the page is written in. The language is decided per
-// page, not per shell, and fails safe: a route follows the person's locale
-// only when its page is PROVEN translated (below); every other route is
-// declared German, shell routes (/beschluesse, /protokolle, /systemstatus,
-// ...) included. (The catalogue strings render in the person's locale on every
-// route, locale-en; only the declaration follows this file.)
+// fu22-english-complete (operator decision 2026-12-03): `<html lang>` names the
+// language the page is rendered in, the person's locale, on every route and on
+// the +error page. Only a page whose content is a German-only document (the
+// legal texts, the compliance print views: GERMAN_ONLY_ROUTE_IDS) is declared
+// German. This reverses the R26-TRAIN4-FIX rule (2026-09-27), which declared a
+// route German until it was proven translated.
 //
-// "Proven translated" is checked mechanically over the real route tree
-// (every +page.svelte, its nested +layout.svelte files and every .svelte
-// component they import, recursively): the tree renders from the catalogue
-// AND carries no hard-coded text, neither a text node nor a user-facing
+// What stays mechanical is the proof of how much hard-coded text is left. The
+// scan below walks the real route tree (every +page.svelte, its nested
+// +layout.svelte files and every .svelte component they import, recursively)
+// and finds the literals a person would read: a text node or a user-facing
 // attribute (title, aria-label, placeholder, ...). A hard-coded string in this
-// codebase is German (UX-015 German-first), so one of them is enough to keep a
-// page German. A part explicitly marked lang="de" is German on purpose (WCAG
-// 3.1.2) and does not count.
-import { describe, it, expect, vi } from 'vitest'
+// codebase is German (UX-015 German-first). The count per route may only
+// SHRINK (hard-coded-german.baseline.json): a new literal in a page fails the
+// guard, and so does a baseline entry that is higher than what the page now
+// holds, so the list is the honest residual list of the unit. A part marked
+// lang="de" is German on purpose (WCAG 3.1.2) and does not count, nor does a
+// product name from NOT_TRANSLATED.
+import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { parse } from 'svelte/compiler'
-import { KERNEL_BARE_PREFIXES, isShellPath } from '$lib/components/layout/shell-route'
-import type { ModuleLayoutSlot } from '$lib/modules/layout-slot'
+import { KERNEL_BARE_PREFIXES } from '$lib/components/layout/shell-route'
+import baseline from './hard-coded-german.baseline.json'
 import {
-  TRANSLATED_ROUTE_IDS,
+  GERMAN_ONLY_ROUTE_IDS,
   UI_LOCALE_ATTRIBUTE,
   contentLocaleFor,
   htmlLangAttributes,
-  isTranslatedRoute,
+  isGermanOnlyRoute,
   syncDocumentLang,
   uiLocaleOf
 } from './content-locale'
-
-// Loading the module slots pulls in the call picture-in-picture, which reads public env at module load.
-vi.mock('$lib/components/VideoCallPip.svelte', () => ({ default: function VideoCallPipStub() {} }))
 
 const ROUTES = join(__dirname, '..', '..', 'routes')
 const SRC = join(ROUTES, '..')
 
 describe('contentLocaleFor (route id)', () => {
   it.each([
-    // Shell routes whose pages are hard-coded German (the round-3 verifier's list).
-    ['/beschluesse', 'de'],
-    ['/protokolle', 'de'],
-    ['/systemstatus', 'de'],
-    ['/committees', 'de'],
-    ['/portal', 'de'],
-    ['/members/committees/[id]/beschluesse', 'de'],
-    ['/members/committees/[id]/protokolle', 'de'],
-    ['/members/committees/[id]/protokolle/[protocolId]', 'de'],
-    ['/members/committees/[id]/protokolle/new', 'de'],
-    ['/settings/compliance/print', 'de'],
-    // Shell routes that render some catalogue strings but still carry
-    // hard-coded German (headings, <title>, tab bodies): German until TASK-161.
-    ['/', 'de'],
-    ['/settings', 'de'],
-    ['/settings/[section]', 'de'],
-    ['/members', 'de'],
-    ['/members/committees/new', 'de'],
-    ['/members/committees/[id]', 'de'],
-    // Routes outside the shell with German-only pages.
+    // The shell routes that used to be declared German: the person's locale now.
+    ['/', 'en'],
+    ['/beschluesse', 'en'],
+    ['/protokolle', 'en'],
+    ['/systemstatus', 'en'],
+    ['/committees', 'en'],
+    ['/portal', 'en'],
+    ['/members', 'en'],
+    ['/members/committees/new', 'en'],
+    ['/members/committees/[id]', 'en'],
+    ['/members/committees/[id]/beschluesse', 'en'],
+    ['/members/committees/[id]/protokolle', 'en'],
+    ['/members/committees/[id]/protokolle/[protocolId]', 'en'],
+    ['/settings', 'en'],
+    ['/settings/[section]', 'en'],
+    ['/auth/login', 'en'],
+    ['/auth/step-up', 'en'],
+    ['/auth/logout', 'en'],
+    // A route nobody has classified yet follows the person.
+    ['/some/new/route', 'en'],
+    // No matching route: the +error page.
+    [null, 'en'],
+    [undefined, 'en'],
+    // German-only documents.
     ['/legal/impressum', 'de'],
-    ['/setup', 'de'],
-    ['/auth/step-up', 'de'],
-    ['/auth/logout', 'de'],
-    // A route nobody has classified yet is German (fail safe).
-    ['/some/new/route', 'de'],
-    // No matching route: +error, inside the shell for a signed-in person, and
-    // the shell is not translated yet.
-    [null, 'de'],
-    [undefined, 'de'],
-    // Proven translated, outside the shell: follows the person.
-    ['/auth/login', 'en']
+    ['/legal/datenschutz', 'de'],
+    ['/legal/barrierefreiheit', 'de'],
+    ['/settings/compliance/print', 'de'],
+    ['/settings/compliance/verzeichnis-print', 'de']
   ] as const)('%s -> %s for an English person', (routeId, expected) => {
     expect(contentLocaleFor(routeId, 'en')).toBe(expected)
   })
 
   it('a German person gets German everywhere', () => {
     for (const id of ['/', '/auth/login', '/beschluesse', '/legal/impressum', null]) expect(contentLocaleFor(id, 'de')).toBe('de')
+  })
+
+  it('isGermanOnlyRoute is false for the error page and for an unknown route', () => {
+    expect(isGermanOnlyRoute(null)).toBe(false)
+    expect(isGermanOnlyRoute(undefined)).toBe(false)
+    expect(isGermanOnlyRoute('/some/new/route')).toBe(false)
   })
 })
 
@@ -122,23 +124,25 @@ describe('uiLocaleOf', () => {
 })
 
 describe('syncDocumentLang (client-side navigation, root +layout.svelte)', () => {
-  it('translated page -> German shell page: lang becomes de and the person locale is kept aside', () => {
+  it('shell page -> shell page for an English person: nothing is written (lang stays en)', () => {
     const root = fakeRoot('en')
     syncDocumentLang(root, '/beschluesse')
-    expect(root.lang).toBe('de')
-    expect(root.getAttribute(UI_LOCALE_ATTRIBUTE)).toBe('en')
+    syncDocumentLang(root, '/settings/[section]')
+    syncDocumentLang(root, null)
+    expect(root.lang).toBe('en')
+    expect(root.writes).toEqual([])
   })
 
-  it('translated page -> legal page: lang becomes de and the person locale is kept aside', () => {
+  it('English page -> legal page: lang becomes de and the person locale is kept aside', () => {
     const root = fakeRoot('en')
     syncDocumentLang(root, '/legal/impressum')
     expect(root.lang).toBe('de')
     expect(root.getAttribute(UI_LOCALE_ATTRIBUTE)).toBe('en')
   })
 
-  it('German page (served lang="de" data-ui-locale="en") -> translated page: lang returns to en', () => {
+  it('legal page (served lang="de" data-ui-locale="en") -> shell page: lang returns to en', () => {
     const root = fakeRoot('de', { [UI_LOCALE_ATTRIBUTE]: 'en' })
-    syncDocumentLang(root, '/auth/login')
+    syncDocumentLang(root, '/protokolle')
     expect(root.lang).toBe('en')
     expect(root.getAttribute(UI_LOCALE_ATTRIBUTE)).toBeNull()
   })
@@ -146,6 +150,7 @@ describe('syncDocumentLang (client-side navigation, root +layout.svelte)', () =>
   it('a navigation that keeps the language writes nothing (no lang mutation)', () => {
     for (const [lang, id] of [
       ['en', '/auth/login'],
+      ['en', '/'],
       ['de', '/'],
       ['de', '/legal/datenschutz'],
       ['de', '/beschluesse']
@@ -154,9 +159,9 @@ describe('syncDocumentLang (client-side navigation, root +layout.svelte)', () =>
       syncDocumentLang(root, id)
       expect(root.writes).toEqual([])
     }
-    const onGerman = fakeRoot('de', { [UI_LOCALE_ATTRIBUTE]: 'en' })
-    syncDocumentLang(onGerman, '/protokolle')
-    expect(onGerman.writes).toEqual([])
+    const onLegal = fakeRoot('de', { [UI_LOCALE_ATTRIBUTE]: 'en' })
+    syncDocumentLang(onLegal, '/legal/impressum')
+    expect(onLegal.writes).toEqual([])
   })
 })
 
@@ -181,60 +186,7 @@ function svelteImports(file: string): string[] {
     .filter((p): p is string => p !== null && existsSync(p))
 }
 
-/** Attributes and component props whose literal value is read or shown to a person. */
-const USER_FACING = new Set([
-  'title',
-  'label',
-  'placeholder',
-  'alt',
-  'aria-label',
-  'aria-description',
-  'aria-roledescription',
-  'aria-valuetext',
-  'heading',
-  'subtitle',
-  'description',
-  'eyebrow',
-  'hint',
-  'text'
-])
-
-type AstNode = { type?: string; [key: string]: unknown }
-
-/** Keys of the modern Svelte AST under which markup continues. */
-const MARKUP_KEYS = ['fragment', 'nodes', 'attributes', 'consequent', 'alternate', 'body', 'fallback', 'pending', 'then', 'catch']
-
-function staticAttribute(node: AstNode, name: string): string | null {
-  const attr = (node.attributes as AstNode[] | undefined)?.find((a) => a.type === 'Attribute' && a.name === name)
-  const value = attr?.value
-  return Array.isArray(value) && value.length === 1 && (value[0] as AstNode).type === 'Text'
-    ? String((value[0] as AstNode).data)
-    : null
-}
-
-/** Hard-coded, human-readable text in a component's markup (script, style and parts marked lang="de" excluded). */
-function literalTexts(node: unknown, out: string[]): string[] {
-  if (Array.isArray(node)) {
-    for (const n of node) literalTexts(n, out)
-    return out
-  }
-  if (!node || typeof node !== 'object') return out
-  const n = node as AstNode
-  if (n.type === 'Text') {
-    const text = String(n.data).trim()
-    if (/\p{L}{2,}/u.test(text)) out.push(text)
-    return out
-  }
-  if (n.type === 'Attribute') {
-    if (USER_FACING.has(String(n.name)) && Array.isArray(n.value)) literalTexts(n.value, out)
-    return out
-  }
-  if ((n.type === 'RegularElement' || n.type === 'SvelteElement') && (n.name === 'script' || n.name === 'style')) return out
-  // A part marked German on purpose (WCAG 3.1.2), e.g. the root layout's skip link.
-  if (n.type === 'RegularElement' && staticAttribute(n, 'lang') === 'de') return out
-  for (const key of MARKUP_KEYS) literalTexts(n[key], out)
-  return out
-}
+import { NOT_TRANSLATED, literalTexts } from './german-markup.testkit'
 
 interface Evidence {
   catalogue: boolean
@@ -258,8 +210,6 @@ function evidenceFor(files: string[]): Evidence {
   return evidence
 }
 
-const proven = (e: Evidence) => e.catalogue && e.literals.length === 0
-
 /** A page's own +page.svelte plus every nested +layout.svelte above it (the root layout is the shell, not the page). */
 function pageTree(pageFile: string): string[] {
   const files = [pageFile]
@@ -281,67 +231,73 @@ describe('the proof itself', () => {
     expect(probe('<p class="text-sm text-ink">{$t("a.b")} · {n}</p>')).toEqual([])
     expect(probe('<a lang="de" href="#main">Zum Inhalt springen</a>')).toEqual([])
   })
+
+  // Literals inside expressions are text on the page too: a ternary branch, a fallback, a template literal.
+  it("finds text inside expressions: a ternary title, a template aria-label, a fallback, a text-position ternary", () => {
+    expect(probe(`<span title={a ? $t('x.y') : 'Beratend'}>x</span>`)).toEqual(['Beratend'])
+    expect(probe('<button aria-label={`Verwalten — ${node.label}`}>x</button>')).toEqual(['Verwalten —'])
+    expect(probe(`<p>{c ? 'Keine Optionen' : ''}</p>`)).toEqual(['Keine Optionen'])
+    expect(probe(`<p>{name || 'Unbekannt'}</p>`)).toEqual(['Unbekannt'])
+    expect(probe(`<Foo title={'Erledigt: ' + item.text} />`)).toEqual(['Erledigt:'])
+    expect(probe(`<Foo placeholder={a ? 'Suche' : $t('b.c')} />`)).toEqual(['Suche'])
+  })
+
+  it('does not count what is not text: catalogue calls, comparisons, member keys, classes, short codes', () => {
+    expect(probe(`<span title={$t('committee.decisionMaking')}>{$t('a.b')}</span>`)).toEqual([])
+    expect(probe(`<p>{n.authority === 'deciding' ? $t('a.b') : $t('c.d')}</p>`)).toEqual([])
+    expect(probe(`<p class={active ? 'text-ink' : 'text-muted'}>{row['title']}</p>`)).toEqual([])
+    expect(probe(`<p>{x ? '✓' : '–'}</p>`)).toEqual([])
+    expect(probe(`<p>{fmt('long', x)}</p>`)).toEqual([])
+    // the words of a helper call that the German catalogue uses and the English never does ARE text
+    expect(probe(`<p>{fmt('Datum', x)}</p>`)).toEqual(['Datum'])
+  })
 })
 
-// This pins the DECLARED language (`<html lang>`): a page is declared English only when the scan proves its
-// text comes from the catalogue. It does not claim that nothing German renders under an English person's
-// locale; catalogue strings inside a page declared German render in the person's locale (locale-en unit).
-describe('a page is declared English only when its text is proven to come from the catalogue (guard)', () => {
-  // Every +page.svelte under routes/, shell routes included: the round-3 scan
-  // looked only at the routes outside the shell and so missed /beschluesse.
+// The ratchet. For every page: the hard-coded literals its tree still holds may
+// not exceed the baseline (which may only fall), and a baseline entry that is
+// higher than the page now holds fails too, so the file is always the true list.
+describe('hard-coded German in the page trees only shrinks (ratchet)', () => {
   const pages = filesUnder(ROUTES)
     .filter((f) => f.endsWith(`${sep}+page.svelte`))
     .map((file) => {
       const dir = relative(ROUTES, dirname(file)).split(sep).filter(Boolean).join('/')
       return { file, id: '/' + dir }
     })
+  const base = baseline as Record<string, number>
 
   it('finds the pages', () => {
     expect(pages.length).toBeGreaterThanOrEqual(20)
     expect(pages.map((p) => p.id)).toContain('/beschluesse')
   })
 
-  // The root layout wraps every page in AppShell (a signed-in person) except the pages isShellPath() names:
-  // the kernel's bare prefixes (shell-route.ts) and the bare routes a module's layout slot asks for (the
-  // files module's full-viewport document editor). The chrome is part of the document, so a page inside
-  // the shell is translated only when the shell is too. The rule is read from the same sources the layout
-  // reads, not copied here.
-  const moduleBareRoutes = Object.values(
-    import.meta.glob<{ default: ModuleLayoutSlot }>('$lib/modules/slots/*.slot.ts', { eager: true })
-  ).flatMap((m) => m.default.bareRoutes ?? [])
-  const insideShell = (pathname: string) => isShellPath(pathname, moduleBareRoutes)
-  const shell = evidenceFor([join(SRC, 'lib', 'components', 'layout', 'AppShell.svelte')])
-  const shellWhy = `shell hard-coded text: ${JSON.stringify(shell.literals.slice(0, 5))}`
-
-  it.each(pages)('$id', ({ file, id }) => {
-    const e = evidenceFor(pageTree(file))
-    const translated = proven(e) && (!insideShell(id) || proven(shell))
-    const why = `${id}: catalogue=${e.catalogue}, hard-coded text: ${JSON.stringify(e.literals.slice(0, 5))}; ${shellWhy}`
-    expect(isTranslatedRoute(id), why).toBe(translated)
-    expect(contentLocaleFor(id, 'en'), why).toBe(translated ? 'en' : 'de')
+  // A German-only document (GERMAN_ONLY_ROUTE_IDS) is German by design and not counted.
+  it.each(pages.filter((p) => !isGermanOnlyRoute(p.id)))('$id', ({ file, id }) => {
+    const found = evidenceFor(pageTree(file)).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2)))
+    const allowed = base[id] ?? 0
+    expect(found.length, `${id}: more hard-coded text than the baseline allows ${allowed}: ${JSON.stringify(found.slice(0, 8))}`).toBeLessThanOrEqual(allowed)
+    expect(found.length, `${id}: the baseline says ${allowed}, the page now holds ${found.length}: lower hard-coded-german.baseline.json`).toBe(allowed)
   })
 
-  it('no route matched (null): +error follows the person only while it and the shell around it are proven translated', () => {
-    const e = evidenceFor([join(ROUTES, '+error.svelte')])
-    expect(isTranslatedRoute(null), `${JSON.stringify(e.literals)}; ${shellWhy}`).toBe(proven(e) && proven(shell))
+  it('the +error page (no route matched) is held to the same ratchet', () => {
+    const found = evidenceFor([join(ROUTES, '+error.svelte')]).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2)))
+    expect(found.length, JSON.stringify(found)).toBe(base['(error)'] ?? 0)
   })
 
-  it('the shell rule above is the one the root layout applies', () => {
+  it('every baseline entry names a real page', () => {
+    const ids = new Set(pages.map((p) => p.id))
+    for (const id of Object.keys(base)) expect(id === '(error)' || ids.has(id), id).toBe(true)
+  })
+
+  it('every German-only route id names a real page (no stale entries)', () => {
+    const ids = new Set(pages.map((p) => p.id))
+    for (const id of GERMAN_ONLY_ROUTE_IDS) expect(ids.has(id), id).toBe(true)
+  })
+
+  it('the bare-route rule the root layout applies is unchanged (the legal pages stay outside the shell)', () => {
     expect([...KERNEL_BARE_PREFIXES]).toEqual(['/auth', '/legal', '/setup'])
     const src = readFileSync(join(ROUTES, '+layout.svelte'), 'utf8')
-    // The layout decides through isShellPath, fed with the bare routes of every module slot.
     expect(src).toMatch(/from '\$lib\/components\/layout\/shell-route'/)
-    expect(src).toMatch(/const bareRoutes = moduleSlots\.flatMap\(\(s\) => s\.bareRoutes \?\? \[\]\)/)
     expect(src).toMatch(/isShellPath\(\$page\.url\.pathname, bareRoutes\)/)
-    // The editor really is outside the shell: that is what makes its page tree independent of the shell's translation.
-    expect(moduleBareRoutes).toContain('/files/edit')
-    expect(insideShell('/files/edit/[...path]')).toBe(false)
-    expect(insideShell('/files')).toBe(true)
-  })
-
-  it('every listed route id names a real page (no stale entries)', () => {
-    const ids = new Set(pages.map((p) => p.id))
-    for (const id of TRANSLATED_ROUTE_IDS) expect(ids.has(id), id).toBe(true)
   })
 
   const layout = readFileSync(join(ROUTES, '+layout.svelte'), 'utf8')
@@ -351,12 +307,35 @@ describe('a page is declared English only when its text is proven to come from t
     expect(layout).toMatch(/afterNavigate\(\(\{ to \}\) => \{\s*if \(to\) syncDocumentLang\(document\.documentElement, to\.route\.id\)/)
   })
 
-  // locale-en: the declared language and the rendered language are separate. The
-  // chrome speaks the person's locale on every page; the page's declared language
-  // goes along so the shell can mark chrome that differs (WCAG 3.1.2).
+  // The chrome speaks the person's locale on every page; the page's declared language goes along so the shell
+  // can mark chrome that differs (WCAG 3.1.2), which only happens on a German-only document.
   it("the root layout renders the shell chrome in the person's locale and hands it the page's declared language", () => {
     expect(layout).toMatch(/<AppShell[^>]*\blocale=\{uiLocale\}/)
     expect(layout).toMatch(/<AppShell[^>]*\{pageLocale\}/)
     expect(layout).toMatch(/let pageLocale = \$derived\(contentLocaleFor\(\$page\.route\.id, uiLocale\)\)/)
+  })
+
+  // GREMION_WRITE_I18N_BASELINE=1 rewrites the baseline from the scan (run it after lowering the text, review the diff).
+  it('writes the baseline on request', async () => {
+    expect(typeof baseline, 'the baseline is a plain object').toBe('object')
+    if (process.env.GREMION_WRITE_I18N_BASELINE !== '1') return
+    const out: Record<string, number> = {}
+    const detail: Record<string, string[]> = {}
+    for (const { file, id } of pages.filter((p) => !isGermanOnlyRoute(p.id))) {
+      const found = evidenceFor(pageTree(file)).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2)))
+      if (found.length > 0) {
+        out[id] = found.length
+        detail[id] = found
+      }
+    }
+    // GREMION_I18N_RESIDUE_FILE=<path> also writes WHICH literals are left, page by page.
+    if (process.env.GREMION_I18N_RESIDUE_FILE) {
+      const { writeFileSync: write } = await import('node:fs')
+      write(process.env.GREMION_I18N_RESIDUE_FILE, JSON.stringify(detail, null, 2) + '\n')
+    }
+    const n = evidenceFor([join(ROUTES, '+error.svelte')]).literals.filter((l) => !NOT_TRANSLATED.has(l.slice(l.indexOf(': ') + 2))).length
+    if (n > 0) out['(error)'] = n
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(join(__dirname, 'hard-coded-german.baseline.json'), JSON.stringify(out, null, 2) + '\n')
   })
 })

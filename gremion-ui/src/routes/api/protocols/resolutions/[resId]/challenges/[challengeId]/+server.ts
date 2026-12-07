@@ -13,12 +13,13 @@ import {
   ChallengeNotOpenError,
   type ChallengeDisposition,
 } from '$lib/server/governance/resolution-challenges-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Sibling convention: api/protocols/[id]/resolutions/[resId]/+server.ts:10-15.
 function requireAdmin(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
   if (!user) throw error(401, 'Unauthenticated')
-  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins')
+  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
   return user
 }
 
@@ -29,18 +30,18 @@ export async function PATCH(event: RequestEvent) {
 
   const status = body?.status as ChallengeDisposition
   if (status !== 'upheld' && status !== 'dismissed') {
-    throw error(400, "Ungültige Entscheidung (erlaubt: 'upheld' | 'dismissed')")
+    throw error(400, m['api.invalidDecisionAllowedUpheld']())
   }
   const decisionNoteRaw = body?.decision_note ?? body?.decisionNote ?? null
   if (decisionNoteRaw !== null && typeof decisionNoteRaw !== 'string') {
-    throw error(400, 'decision_note muss ein Text sein')
+    throw error(400, m['api.decisionNoteMustBe']())
   }
   // Empty string ≙ no note; mirror the DB bound (055: 1–4000 chars or NULL).
   const decisionNote = decisionNoteRaw === null || decisionNoteRaw.trim().length === 0
     ? null
     : decisionNoteRaw.trim()
   if (decisionNote !== null && decisionNote.length > 4000) {
-    throw error(400, 'decision_note zu lang (max. 4000 Zeichen)')
+    throw error(400, m['api.decisionNoteTooLong']())
   }
 
   try {
@@ -54,7 +55,7 @@ export async function PATCH(event: RequestEvent) {
     return json({ challenge })
   } catch (err) {
     if (err instanceof ChallengeNotOpenError) {
-      throw error(404, 'Einspruch nicht gefunden oder bereits entschieden')
+      throw error(404, m['api.objectionNotFoundAlready']())
     }
     throw err
   }

@@ -18,6 +18,7 @@ import { getTenantOrNull } from '$lib/server/tenant/context'
 import { getOrgUnit, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { getResource } from '$lib/server/governance/provisioning/ledger'
 import { stripMountSuffix, mountKeyOf, isOtherCustomersMount, isUnitSegment } from '$lib/files/mount-label'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { describeUpstreamFailure } from './upstream-failure'
 import { createNextcloudClient } from './nextcloud-client'
 import { currentTenantKey, unitFragment } from './namespace'
@@ -235,14 +236,14 @@ export function encodeAddress(path: string): string {
 }
 
 /** What a member is told when they rename or move the top level of a unit's folder. */
-export const UNIT_FOLDER_FIXED = 'Der Ordner eines Gremiums lässt sich hier nicht umbenennen oder verschieben. Er folgt dem Namen des Gremiums.'
+export const unitFolderFixed = (): string => m['files.unitFolderFixed']()
 
 /** What a member is told when they delete the top level of a unit's folder: it goes only with the unit. */
-export const UNIT_FOLDER_KEPT = 'Der Ordner eines Gremiums lässt sich hier nicht löschen. Er verschwindet nur mit dem Gremium.'
+export const unitFolderKept = (): string => m['files.unitFolderKept']()
 
 /**
  * resolveUrlPath for a request handler: a lookup that cannot be answered ends the request as the other upstream
- * failures do (a plain German sentence, the detail in the server log), never with the raw error.
+ * failures do (a plain sentence in the language of the request, the detail in the server log), never with the raw error.
  */
 export async function resolveAddress(
   urlPath: string, tag: string, context: Record<string, unknown> = {}, lookup: FolderLookup = createFolderLookup(),

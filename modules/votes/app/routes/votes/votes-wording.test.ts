@@ -1,12 +1,13 @@
 // German interface wording of the votes page: the quick vote is an "Umfrage", never the English "Poll".
 // Source guard on the page markup (the rendered page needs the whole shell), as for the page head.
 import { readFileSync } from 'node:fs'
+import { inlineGerman } from '$lib/i18n/inline-german.testkit'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test, expect } from 'vitest'
 
 describe('/votes page wording', () => {
-  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '+page.svelte'), 'utf8')
+  const source = inlineGerman(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '+page.svelte'), 'utf8'))
   // The visible text of the markup: the script block, the style block and HTML comments are no screen text.
   const markup = source
     .replace(/<script[\s\S]*?<\/script>/g, '')

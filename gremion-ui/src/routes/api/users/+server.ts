@@ -4,6 +4,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch, searchWords, SEARCH_MAX_WORDS } from '$lib/server/members/search-words'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Member search for the committee add-member panel (routes/members/committees/[id]/+page.svelte).
 //
@@ -42,22 +43,22 @@ function boundedInt(raw: string | null, fallback: number, min: number, max: numb
 export const GET: RequestHandler = async ({ url, locals }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user) return json({ success: false, error: 'Nicht angemeldet' }, { status: 401 })
+  if (!user) return json({ success: false, error: m['api.notSigned']() }, { status: 401 })
   if (!hasRole(user.roles, Role.CouncilAdmin)) return json({ success: false, error: 'Forbidden' }, { status: 403 })
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
 
   if (url.searchParams.has('export')) {
-    return json({ success: false, error: 'Unbekannter Export' }, { status: 400 })
+    return json({ success: false, error: m['api.unknownExport']() }, { status: 400 })
   }
 
   const search = (url.searchParams.get('search') ?? '').trim()
   if (search.length > SEARCH_MAX_LENGTH) {
-    return json({ success: false, error: 'Suchbegriff zu lang' }, { status: 400 })
+    return json({ success: false, error: m['api.searchTermTooLong']() }, { status: 400 })
   }
   const words = searchWords(search)
   if (words.length === 0) return json({ success: true, data: [] })
   if (words.length > SEARCH_MAX_WORDS) {
-    return json({ success: false, error: 'Zu viele Suchbegriffe' }, { status: 400 })
+    return json({ success: false, error: m['api.tooManySearchTerms']() }, { status: 400 })
   }
 
   const max = boundedInt(url.searchParams.get('max'), MAX_DEFAULT, 1, MAX_CEILING)
@@ -73,6 +74,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   } catch (err) {
     // The upstream text can echo the search term (an address); log the error class only.
     console.error('[api/users] member search failed:', err instanceof Error ? err.name : 'error')
-    return json({ success: false, error: 'Mitgliedersuche fehlgeschlagen' }, { status: 502 })
+    return json({ success: false, error: m['api.memberSearchFailed']() }, { status: 502 })
   }
 }

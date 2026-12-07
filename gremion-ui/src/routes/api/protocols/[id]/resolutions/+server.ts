@@ -15,15 +15,16 @@ import {
   isCoreDecisionRuleId,
   isDecisionRuleInputError,
 } from '$lib/server/governance/decision-rule'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAdmin(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
   if (!user) throw error(401, 'Unauthenticated')
-  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins')
+  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
   return user
 }
 
-const NOT_EDITABLE_MESSAGE = 'Nicht bearbeitbar'
+const notEditableMessage = (): string => m['api.resolutionNotEditable']()
 
 /**
  * The early check below is a read; a publish can commit between it and the
@@ -37,7 +38,7 @@ async function addToEditableProtocol(
   try {
     return await addResolution(...args)
   } catch (err) {
-    if (err instanceof ProtocolNotEditableError) throw error(403, NOT_EDITABLE_MESSAGE)
+    if (err instanceof ProtocolNotEditableError) throw error(403, notEditableMessage())
     throw err
   }
 }
@@ -46,7 +47,7 @@ export async function POST(event: RequestEvent) {
   requireAdmin(event)
   requireUuidParams(event, 'id')
   const protocol = await getProtocol(event.params.id!)
-  if (!protocol || protocol.status === 'published') throw error(403, NOT_EDITABLE_MESSAGE)
+  if (!protocol || protocol.status === 'published') throw error(403, notEditableMessage())
   const body = await event.request.json()
   // A decision is stored only with its text (editor: entry form, not an empty row).
   const text = requireResolutionText(body.text)
@@ -56,7 +57,7 @@ export async function POST(event: RequestEvent) {
   // (chair-declared result, no count).
   const adoptionMode: AdoptionMode = body.adoption_mode ?? body.adoptionMode ?? 'tally'
   if (adoptionMode !== 'tally' && adoptionMode !== 'acclamation') {
-    throw error(400, "Ungültiger adoption_mode (erlaubt: 'tally' | 'acclamation')")
+    throw error(400, m['api.invalidAdoptionModeAllowed']())
   }
 
   // INV-5: the binding result is NEVER accepted free-hand via `result` — in
@@ -64,7 +65,7 @@ export async function POST(event: RequestEvent) {
   // the chair's declaration travels in `declared_result`. The client `result`
   // field is consulted ONLY for 'withdrawn' (an author act, not a decision).
   if (body.result === 'passed' || body.result === 'rejected') {
-    throw error(400, 'result wird serverseitig bestimmt (für Akklamation declared_result verwenden)')
+    throw error(400, m['api.resultDeterminedByServer']())
   }
 
   // Widened to the persisted 5-rule vocabulary; the value flows unchanged to both
@@ -74,7 +75,7 @@ export async function POST(event: RequestEvent) {
   // never an engine UnknownDecisionRuleError or a CHECK violation surfacing as 500.
   const requestedRule: unknown = body.requiredMajority ?? DEFAULT_MAJORITY
   if (!isCoreDecisionRuleId(requestedRule)) {
-    throw error(400, `Unbekannte Abstimmungsregel (erlaubt: ${CORE_DECISION_RULE_IDS.join(', ')})`)
+    throw error(400, m['api.unknownDecisionRule']({ allowed: CORE_DECISION_RULE_IDS.join(', ') }))
   }
   const requiredMajority: RequiredMajority = requestedRule
   const decisionRuleParams: { fraction?: number } | null =
@@ -88,21 +89,21 @@ export async function POST(event: RequestEvent) {
   if (adoptionMode === 'tally' && requiredMajority === 'support_threshold') {
     const fraction = decisionRuleParams?.fraction
     if (typeof fraction !== 'number' || Number.isNaN(fraction) || fraction <= 0 || fraction > 1) {
-      throw error(400, "requiredMajority 'support_threshold' erfordert decision_rule_params.fraction in (0, 1]")
+      throw error(400, m['api.supportThresholdNeedsFraction']())
     }
   }
 
   if (adoptionMode === 'acclamation') {
     const declaredResult = body.declared_result ?? body.declaredResult
     if (declaredResult !== 'passed' && declaredResult !== 'rejected') {
-      throw error(400, "Akklamation erfordert declared_result ('passed' | 'rejected')")
+      throw error(400, m['api.acclamationNeedsDeclaredResult']())
     }
     // Informational tally: all three counts or none — mirrors the DB
     // votes_mode CHECK, so a partial count can never reach the INSERT.
     const providedVotes = [body.votesYes, body.votesNo, body.votesAbstain]
       .filter((v) => v !== undefined && v !== null).length
     if (providedVotes !== 0 && providedVotes !== 3) {
-      throw error(400, 'Informative Stimmzahlen entweder vollständig (Ja/Nein/Enthaltung) oder gar nicht angeben')
+      throw error(400, m['api.informativeVoteCountsEither']())
     }
     // An informational count is a JSON number, like a tally: the integer column never
     // sees a client string.
@@ -160,7 +161,7 @@ export async function POST(event: RequestEvent) {
     withdrawn: body.result === 'withdrawn',
     enforceQuorum: false,
   }).catch((err: unknown) => {
-    if (isDecisionRuleInputError(err)) throw error(400, `Ungültige Abstimmungsdaten: ${err.message}`)
+    if (isDecisionRuleInputError(err)) throw error(400, m['api.invalidVotingData']({ message: err.message }))
     throw err
   })
 

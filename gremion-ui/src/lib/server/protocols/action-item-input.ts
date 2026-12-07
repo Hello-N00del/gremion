@@ -1,11 +1,12 @@
 // What a minutes task may be stored with. The page enforces the same rules, but
 // the routes answer for a request that did not come from the page.
 import { error } from '@sveltejs/kit'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** The trimmed title; 400 when it is missing or blank. */
 export function requireTaskText(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : ''
-  if (!text) throw error(400, 'Bitte einen Titel für die Aufgabe eingeben.')
+  if (!text) throw error(400, m['protocols.pleaseEnterTitleTask']())
   return text
 }
 
@@ -16,10 +17,10 @@ export function requireTaskText(value: unknown): string {
 export function optionalDueDate(value: unknown): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null || value === '') return null
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw error(400, 'Ungültiges Fälligkeitsdatum.')
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw error(400, m['server.invalidDueDate']())
   const parsed = new Date(`${value}T00:00:00Z`)
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
-    throw error(400, 'Ungültiges Fälligkeitsdatum.')
+    throw error(400, m['server.invalidDueDate']())
   }
   return value
 }
@@ -31,6 +32,6 @@ export function optionalDueDate(value: unknown): string | null | undefined {
 export function optionalAssignee(value: unknown): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null || value === '') return null
-  if (typeof value !== 'string') throw error(400, 'Ungültige Zuständigkeit.')
+  if (typeof value !== 'string') throw error(400, m['server.invalidResponsibility']())
   return value
 }

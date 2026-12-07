@@ -30,9 +30,11 @@ export class ChannelNotPublishableError extends Error {
  */
 export const TENANT_IDENTITY_MISMATCH_CODE = 'tenant_identity_mismatch'
 
-/** Operator-facing text; names no tenant. */
-export const TENANT_IDENTITY_MISMATCH_MESSAGE =
-  'Die Mandantenzuordnung des Inhaltsdienstes stimmt nicht überein. Bitte vom Betrieb prüfen lassen.'
+/**
+ * Log text; names no tenant. What a person is told is the catalogue message `server.tenantIdentityMismatch`, which the
+ * publish route puts in its answer in the language of the request (this file stays free of runtime dependencies).
+ */
+export const TENANT_IDENTITY_MISMATCH_MESSAGE = 'tenant identity mismatch: the content service refused the tenant id/slug pair'
 
 /**
  * Thrown by the service client when the leaf refuses the call for a tenant identity

@@ -19,6 +19,9 @@ vi.mock('$lib/server/config', () => ({ writeConfig: h.writeConfig, parseConfig: 
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: h.writeAuditEntry }))
 vi.mock('$lib/server/tenant/context', () => ({ getTenant: () => ({ id: 'tenant-1' }) }))
 import { _clearPlatformHeldForTests, rememberPlatformHeld } from '$lib/server/module-switch/platform-held'
+import { paraglideMiddleware } from '$lib/i18n/paraglide/server.js'
+import { defineCustomServerStrategy } from '$lib/i18n/paraglide/runtime.js'
+import { GREMION_STRATEGY, type Locale } from '$lib/i18n/locale'
 
 const DEFAULTS = {
   org: { name: 'Default Org', domain: 'example.org', logo_path: null, portal_sections: { news: true } },
@@ -44,6 +47,43 @@ beforeEach(() => {
   h.parseConfig.mockReset().mockReturnValue(DEFAULTS)
   h.readConfig.mockReset().mockReturnValue({ modules: { somemodule: true } })
   h.writeAuditEntry.mockReset().mockResolvedValue(undefined)
+})
+
+// fu22-english-complete: the confirmation word is a catalogue message (ZURUECKSETZEN in German, RESET in English).
+// The server accepts the word of the request's language and the German one, and nothing else.
+const localeOf = new WeakMap<Request, Locale>()
+defineCustomServerStrategy(GREMION_STRATEGY, { getLocale: (request) => (request ? localeOf.get(request) : undefined) })
+async function postAs(locale: Locale, body: unknown): Promise<Response> {
+  const probe = new Request('http://localhost/')
+  localeOf.set(probe, locale)
+  return paraglideMiddleware(probe, () => post(body))
+}
+
+describe('POST /api/settings/reset: the confirmation word follows the language', () => {
+  it('an English request accepts RESET, and the German word still', async () => {
+    expect((await postAs('en', { confirm: 'RESET' })).status).toBe(200)
+    expect((await postAs('en', { confirm: 'ZURÜCKSETZEN' })).status).toBe(200)
+    expect(h.writeConfig).toHaveBeenCalledTimes(2)
+  })
+
+  it('a German request refuses the English word and names the German one', async () => {
+    const res = await postAs('de', { confirm: 'RESET' })
+    expect(res.status).toBe(422)
+    expect((await res.json()).error).toBe('Bitte "ZURÜCKSETZEN" eingeben.')
+    expect(h.writeConfig).not.toHaveBeenCalled()
+  })
+
+  it('an English request that is refused is told in English which word to type', async () => {
+    const res = await postAs('en', { confirm: 'reset' })
+    expect(res.status).toBe(422)
+    expect((await res.json()).error).toBe('Please type “RESET”.')
+  })
+
+  it('only a string is a confirmation: an array that holds the word is refused', async () => {
+    expect((await postAs('en', { confirm: ['RESET'] })).status).toBe(422)
+    expect((await postAs('de', { confirm: ['ZURÜCKSETZEN'] })).status).toBe(422)
+    expect(h.writeConfig).not.toHaveBeenCalled()
+  })
 })
 
 describe('POST /api/settings/reset', () => {

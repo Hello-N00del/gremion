@@ -406,12 +406,23 @@ recoverable backup:
    (the governance server's admin URL, direct, not the pooler) and
    `GOVERNANCE_SECRETS_DIR` besides the kernel variables, and refuses before
    shredding anything when either is missing.
-4. **Module leaf-shred (optional)** — if a feature module registered a leaf store,
-   the delete drops the tenant's leaf data through that module-supplied
-   dependency. A module that registered such a hook propagates real failures
-   (aborting the delete before the tombstone is written, leaving the row at
-   `deleting` for a retry); a module that did not contributes nothing and the
-   delete proceeds.
+4. **Module leaf-shred** — the content, publishing (newsletter) and finance modules
+   each run their own Postgres server and keep, per customer, one database
+   `content_<slug>`, `newsletter_<slug>` or `finance_<slug>` plus one row in the
+   `tenant_catalog` table of the server's `<prefix>control` database. For every
+   such module that is part of the install, the delete removes the catalog row
+   first (so no background loop reopens the database), then runs
+   `DROP DATABASE ... WITH (FORCE)` on the slug database; the slug is validated
+   before any name is built. The `tenant-create` one-shot logs in with the
+   admin URL named by `MODULE_PG_ADMIN_CONTENT_FILE`,
+   `MODULE_PG_ADMIN_NEWSLETTER_FILE` and `MODULE_PG_ADMIN_FINANCE_FILE` (direct
+   to the server, not the pooler); no further variable is needed. A module that is
+   not part of the install (disabled in the release catalogue) is skipped and named
+   in the result. A module that is part of the install but has no usable admin
+   credential refuses the delete before the first change, naming the module and
+   the variable; a failed drop aborts the delete before the tombstone, leaving the
+   row at `deleting` for a retry. A missing catalog row, control database or slug
+   database is zero rows, so a re-run completes what a partial run left.
 5. **Delete the realm** — `DELETE /admin/realms/<realm>` (a 404 is tolerated —
    idempotent).
 6. **Tombstone** — `status='deleted'` + evict the runtime. The slug is now a
@@ -446,6 +457,11 @@ satellite, and purge their media.
 These leave no copy encrypted under the shredded key, so they are a separate
 data-erasure-completion step the crypto-shred does not cover. Track them off the
 failed ledger rows until done.
+
+The `delete` command prints one `NOT REMOVED` line per such residual after the
+`DELETED` line (the shared Nextcloud and Synapse, and any leaf module that is not part
+of the install), so the list of what is still owed is part of the output of every
+delete.
 
 ### A customer on the shared Nextcloud and Synapse: manual teardown
 

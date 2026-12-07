@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // A date field that always reads and writes German order ("TT.MM.JJJJ", or
   // "TT.MM.JJJJ HH:MM" with a time). The browser's own date input follows the
   // browser language, so the value is typed as text; the Kalender button opens
@@ -31,7 +32,7 @@
     class: className = ''
   }: Props = $props()
 
-  const pattern = $derived(dateOnly ? 'TT.MM.JJJJ' : 'TT.MM.JJJJ HH:MM')
+  const pattern = $derived(dateOnly ? $t('board.ddMmYyyy') : $t('calendar.ddMmYyyyHh'))
   const show = (v: string): string => (dateOnly ? formatDateDe(v) : formatLocalInputDe(v))
   const read = (t: string): string | null => (dateOnly ? parseDateDe(t) : parseDateTimeDe(t))
 
@@ -111,9 +112,9 @@
       type="button"
       class={cn(control, 'shrink-0 cursor-pointer')}
       onclick={openPicker}
-      aria-label="{label} im Kalender wählen"
+      aria-label={$t('board.chooseCalendar', { label })}
     >
-      Kalender
+      {$t('nav.calendar')}
     </button>
     <input
       bind:this={picker}
@@ -128,7 +129,7 @@
   </div>
   {#if invalid}
     <p class="mt-1 text-xs text-rust" id="{id}-hint" role="status">
-      Bitte im Format {pattern} eingeben.
+      {$t('ui.pleaseEnterItFormat', { pattern })}
     </p>
   {/if}
 </div>

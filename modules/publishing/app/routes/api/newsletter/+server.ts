@@ -8,6 +8,7 @@ import { serviceEnv } from '$lib/server/env/service-env'
 import { mkcolIfMissing, newsletterDraftRoot, newsletterTenantFolder } from '$lib/server/newsletter/draft-path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const createSchema = z.object({
   title: z.string().min(1).max(200),
@@ -54,7 +55,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     tenantFolder = newsletterTenantFolder(adminUser, locals.tenant.id)
   } catch (err) {
     console.error('[api/newsletter] refusing to create a draft:', err)
-    return json({ success: false, error: 'Newsletter konnte nicht angelegt werden.' }, { status: 500 })
+    return json({ success: false, error: m['api.newsletterCouldNotBe']() }, { status: 500 })
   }
   const odtPath = `${tenantFolder}/${randomUUID()}.odt`
   const odtBuffer = await createEmptyOdt()
@@ -70,7 +71,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   } catch (uploadErr) {
     console.error('[api/newsletter] Nextcloud ODT upload failed:', uploadErr)
     return json(
-      { success: false, error: 'Newsletter-Dokument konnte nicht in Nextcloud angelegt werden.' },
+      { success: false, error: m['api.newsletterDocumentCouldNot']() },
       { status: 502 }
     )
   }
@@ -98,7 +99,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     console.error('[api/newsletter] create failed, removing orphaned ODT:', err)
     await nc.delete(odtPath, adminUser).catch((delErr) =>
       console.error('[api/newsletter] orphaned ODT cleanup failed:', delErr))
-    return json({ success: false, error: 'Newsletter konnte nicht angelegt werden.' }, { status: 500 })
+    return json({ success: false, error: m['api.newsletterCouldNotBe']() }, { status: 500 })
   }
 
   return json({ success: true, data: newsletter }, { status: 201 })

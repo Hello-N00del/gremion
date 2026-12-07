@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // A date field that always reads and writes German order ("TT.MM.JJJJ"). The browser's own date
   // input follows the browser language, so the date is typed as text; the Kalender button opens
   // the native picker as a convenience. The bound value is the ISO day ("YYYY-MM-DD"), or '' while
@@ -72,18 +73,18 @@
       type="text"
       inputmode="numeric"
       autocomplete="off"
-      placeholder="TT.MM.JJJJ"
+      placeholder={$t('board.ddMmYyyy')}
       aria-invalid={invalid ? 'true' : undefined}
       aria-describedby={invalid ? `${id}-hint` : undefined}
       bind:value={text}
       oninput={typed}
       onblur={tidy}
     />
-    <button type="button" class="cal" onclick={openPicker} aria-label="{label} im Kalender wählen">Kalender</button>
+    <button type="button" class="cal" onclick={openPicker} aria-label={$t('board.chooseCalendar', { label })}>{$t('nav.calendar')}</button>
     <input bind:this={picker} class="native" type="date" tabindex="-1" aria-hidden="true" onchange={picked} />
   </div>
   {#if invalid}
-    <p class="hint" id="{id}-hint">Bitte im Format TT.MM.JJJJ eingeben.</p>
+    <p class="hint" id="{id}-hint">{$t('board.pleaseEnterItFormat')}</p>
   {/if}
 </div>
 

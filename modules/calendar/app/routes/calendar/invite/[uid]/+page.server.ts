@@ -8,6 +8,7 @@ import type { PageServerLoad } from './$types'
 import type { SessionUser } from '$lib/auth'
 import { resolveCalendarBackendForPage } from '$lib/server/calendar/backend/resolve'
 import { buildIcs } from '$lib/server/calendar/caldav-client'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export const load: PageServerLoad = async ({ params, locals }) => {
   const session = await locals.auth()
@@ -16,7 +17,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const backend = resolveCalendarBackendForPage()
   const ev = await backend.getEvent(params.uid)
-  if (!ev) throw error(404, 'Termin nicht gefunden')
+  if (!ev) throw error(404, m['calendar.eventNotFound']())
 
   const icsData = buildIcs({
     uid: ev.caldavUid ?? ev.id,

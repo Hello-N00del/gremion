@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { getDb } from '../db'
 import { createOrgUnit } from './org-units-db'
 import {
-  createRole, listRoles, createAssignment, getActiveAssignment,
+  createRole, getRoleInUnit, listRoles, createAssignment, getActiveAssignment,
   archiveAssignment, listActiveRoleNamesForUser, listAllRoleNames,
 } from './governance-db'
 
@@ -37,6 +37,23 @@ describe('governance-db', () => {
       expect(role.is_elected).toBe(true)
       expect(role.grace_period_days).toBe(30)
       expect(typeof role.id).toBe('string')
+    })
+  })
+
+  describe('getRoleInUnit', () => {
+    it('returns the role for its own org unit and null for any other org unit or an unknown role', async () => {
+      const mk = (name: string) => createOrgUnit({
+        name, description: null, parentId: null, kind: 'committee',
+        visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false
+      })
+      const board = await mk('Vorstand')
+      const other = await mk('Referat')
+      const role = await createRole({
+        orgUnitId: board.id, name: 'Kassenwart', electionMethod: 'manual', isElected: false, gracePeriodDays: 14
+      })
+      expect((await getRoleInUnit(board.id, role.id))?.id).toBe(role.id)
+      expect(await getRoleInUnit(other.id, role.id)).toBeNull()
+      expect(await getRoleInUnit(board.id, '00000000-0000-4000-8000-0000000000b9')).toBeNull()
     })
   })
 

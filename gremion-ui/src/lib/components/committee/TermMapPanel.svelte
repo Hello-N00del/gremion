@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // #289: "Begriffe dieser Instanz" — surfaces the active tenant's term-map
   // (per-tenant display-label overrides keyed by stable internal IDs, see
   // $lib/terms). Display-only. Renders nothing for a tenant with no overrides
@@ -9,7 +10,7 @@
 
 {#if entries.length}
   <aside class="term-map">
-    <h3 class="tm-head">Begriffe dieser Instanz</h3>
+    <h3 class="tm-head">{$t('committee.termsInstance')}</h3>
     <dl class="tm-list">
       {#each entries as [key, label] (key)}
         <div class="tm-row">

@@ -9,7 +9,8 @@
 // The §8.7 contract (design §3-step-9): `delete` destroys the per-tenant backup
 // key FIRST — that instantly crypto-shreds EVERY backup the tenant ever wrote (the
 // key is the §7.9 exactly-one canonical location) — THEN drops the data-plane DB +
-// role, THEN deletes the realm, THEN marks NC/Matrix for MANUAL teardown (silo
+// role, THEN each deployed leaf module's catalog row and slug database, THEN deletes
+// the realm, THEN marks NC/Matrix for MANUAL teardown (silo
 // satellites this operator script cannot reach), and FINALLY tombstones the row
 // `status='deleted'`. Identifier reuse is forbidden on delete (§7.8,
 // subdomain-takeover defence): the tombstone is terminal — a re-provision of a
@@ -65,15 +66,34 @@ export interface DeleteRegistry {
   evictTenantRuntime(tenantId: string): void
 }
 
-/** T21 (§8.7) — the leaf newsletter-PG shred surface called during tenant delete.
- *  Drops the per-tenant newsletter DB and removes the catalog row from the leaf
- *  control DB. Both operations are idempotent (IF EXISTS / no-op on missing row),
- *  so a re-run after a partial delete is safe. */
+/** The per-customer data of one leaf module (content, publishing, finance) on its own Postgres server: the
+ *  slug database <prefix><slug> and the customer's row in the leaf control database's tenant_catalog.
+ *  Both operations are idempotent, so a re-run after a partial delete is safe. */
 export interface LeafShredExecutor {
-  /** Idempotent: DROP DATABASE newsletter_<slug> IF EXISTS on the leaf PG. */
-  dropNewsletterDb(slug: string): Promise<void>
-  /** Idempotent: DELETE FROM tenant_catalog WHERE tenant_id = <tenantId>. */
-  deleteCatalogRow(tenantId: string): Promise<void>
+  /** Idempotent: remove the customer's catalog row (a missing row, control database or table is zero rows). */
+  deleteCatalogRow(tenantId: string): Promise<number | void>
+  /** Idempotent: drop the slug database; true when it existed. */
+  dropDatabase(slug: string): Promise<boolean>
+  /** Release the connection this executor holds. */
+  close?(): Promise<void>
+}
+
+/** What delete knows about one leaf module on this install, decided before anything is changed.
+ *  ready: the module is deployed and its server has a usable admin credential (open() connects lazily);
+ *  not-deployed: the module is not part of this install, named in the result;
+ *  no-credential: the module is deployed but its server cannot be reached with a credential: delete refuses. */
+export type LeafShredPlan =
+  | { module: string; state: 'ready'; open(): LeafShredExecutor }
+  | { module: string; state: 'not-deployed'; detail: string }
+  | { module: string; state: 'no-credential'; detail: string }
+
+/** One line of the delete result: what happened to one module's per-customer data.
+ *  dropped: removed by this delete; not-deployed: the module is not on this install, nothing was looked for;
+ *  manual: a service this script cannot reach, torn down by hand (see the runbook). */
+export interface LeafOutcome {
+  module: string
+  kind: 'dropped' | 'not-deployed' | 'manual'
+  detail: string
 }
 
 export interface DeleteDeps {
@@ -89,14 +109,11 @@ export interface DeleteDeps {
    *  tenantSecretsDir); the customer's file is shredded with the other secrets. Required, like the
    *  database drop: delete never reports DELETED while a governance credential file may survive. */
   governanceSecretsDir: string
-  /** T21 (§8.7) — optional: if the newsletter leaf PG is provisioned, shred its
-   *  per-tenant DB + catalog row. A missing dep (leaf === undefined/null) means the
-   *  leaf is not configured; the delete succeeds without it (no error).
-   *  When `leaf` IS set, shred errors PROPAGATE — `DROP DATABASE IF EXISTS` and a
-   *  catalog DELETE that affects 0 rows are already benign (no throw), so a real
-   *  throw means a genuine failure that must ABORT the delete before the tombstone
-   *  is written, leaving the tenant in 'deleting' and the delete retryable. */
-  leaf?: LeafShredExecutor
+  /** One plan per leaf module the install may run. Required, like the database drops: a delete that
+   *  cannot say what happens to a leaf must not compile. A leaf whose plan is `no-credential` refuses the
+   *  delete before anything is changed; a real failure of a `ready` leaf aborts the delete before the
+   *  tombstone, leaving the tenant in 'deleting' and the delete retryable. */
+  leaves: readonly LeafShredPlan[]
 }
 
 export interface DeleteResult {
@@ -106,6 +123,14 @@ export interface DeleteResult {
   shredded: boolean
   /** The host secret paths that were shredded (empty on the no-op path). */
   shreddedPaths: readonly string[]
+  /** Per module: what was dropped, what is not deployed here, what stays a manual teardown
+   *  (empty on the no-op path). */
+  outcomes: readonly LeafOutcome[]
+}
+
+/** The lines a delete report must carry for everything it did not remove itself. */
+export function formatDeleteResiduals(outcomes: readonly LeafOutcome[]): string[] {
+  return outcomes.filter((o) => o.kind !== 'dropped').map((o) => `${o.module}: ${o.kind === 'manual' ? 'manual teardown' : 'not deployed'} (${o.detail})`)
 }
 
 /**
@@ -173,12 +198,18 @@ export async function deleteTenant(slugInput: string, deps: DeleteDeps): Promise
   // (0b) §7.8 tombstone is terminal — a re-run on an already-deleted tenant is a
   // no-op (the destructive work is done; the slug stays reserved forever).
   if (tenant.status === 'deleted') {
-    return { slug, shredded: false, shreddedPaths: [] }
+    return { slug, shredded: false, shreddedPaths: [], outcomes: [] }
   }
 
   // (0c) the governance credential file is shredded with the rest: an empty directory would skip it
   // silently and leave a live credential behind, so it is refused before the first change.
   if (!deps.governanceSecretsDir.trim()) throw new Error('deleteTenant: governanceSecretsDir is empty (the per-customer governance credential would not be shredded)')
+
+  // (0d) a leaf module that is deployed here but cannot be reached with a credential would keep its customer
+  // database, so the delete is refused, naming the module, before the first change.
+  for (const leaf of deps.leaves) {
+    if (leaf.state === 'no-credential') throw new Error(`deleteTenant: the ${leaf.module} server is deployed but has no usable admin credential (${leaf.detail}); nothing was changed`)
+  }
 
   const tenantId = tenant.id
 
@@ -202,17 +233,29 @@ export async function deleteTenant(slugInput: string, deps: DeleteDeps): Promise
   // A throw aborts the delete before the tombstone, like the leaf shred below.
   await deps.db.dropGovernanceDatabase(tenantId)
 
-  // (3b) T21 §8.7 — leaf shred: drop the newsletter_<slug> DB on the leaf PG +
-  // delete the tenant_catalog row. A missing `deps.leaf` means the leaf is not
-  // configured — skip cleanly, no error. When `deps.leaf` IS set, do NOT swallow
-  // errors: `DROP DATABASE IF EXISTS` + a catalog DELETE on a missing row are
-  // already no-ops, so a real throw signals a genuine failure (transient PG
-  // connection, permission, etc.) that MUST abort the delete before the tombstone
-  // is written. The tenant remains in 'deleting', and a re-run re-attempts the
-  // leaf shred (deleteTenant is idempotent up to the tombstone).
-  if (deps.leaf) {
-    await deps.leaf.dropNewsletterDb(slug)
-    await deps.leaf.deleteCatalogRow(tenantId)
+  // (3b) leaf shred, per deployed leaf module: the customer's catalog row first, then its slug database.
+  // The row goes first because the leaf's background loops walk the catalog and open a database for every
+  // row they find; with the row gone nothing recreates the database that is about to be dropped. A missing
+  // row or database is a no-op, so a real throw is a genuine failure (connection, permission) and aborts
+  // the delete before the tombstone, naming the module. The tenant stays in 'deleting' and a re-run repeats
+  // the step.
+  const outcomes: LeafOutcome[] = []
+  for (const leaf of deps.leaves) {
+    if (leaf.state === 'not-deployed') {
+      outcomes.push({ module: leaf.module, kind: 'not-deployed', detail: leaf.detail })
+      continue
+    }
+    if (leaf.state !== 'ready') continue
+    const executor = leaf.open()
+    try {
+      await executor.deleteCatalogRow(tenantId)
+      const existed = await executor.dropDatabase(slug)
+      outcomes.push({ module: leaf.module, kind: 'dropped', detail: existed ? 'database dropped' : 'no database was present' })
+    } catch (err) {
+      throw new Error(`deleteTenant: the ${leaf.module} leaf could not be shredded (${err instanceof Error ? err.message : 'unknown error'}); the tenant stays in 'deleting', re-run delete ${slug} after fixing it`, { cause: err })
+    } finally {
+      await executor.close?.().catch(() => undefined)
+    }
   }
 
   // (4) delete the realm (idempotent: 404 tolerated).
@@ -222,6 +265,10 @@ export async function deleteTenant(slugInput: string, deps: DeleteDeps): Promise
   // for MANUAL teardown in the ledger (the runbook documents the residual).
   await deps.registry.markTenantResourceFailed(tenantId, 'nextcloud', 'crypto-shred delete: manual teardown required')
   await deps.registry.markTenantResourceFailed(tenantId, 'matrix', 'crypto-shred delete: manual teardown required')
+  outcomes.push(
+    { module: 'nextcloud', kind: 'manual', detail: "the install's shared Nextcloud: files, polls, CalDAV collection" },
+    { module: 'matrix', kind: 'manual', detail: "the install's shared Synapse: the customer's chat spaces" },
+  )
 
   // (6) TOMBSTONE — status='deleted' (terminal; the slug stays reserved, §7.8) and
   // evict the runtime (updateTenantStatus also evicts, but evict again so a CLI
@@ -229,5 +276,5 @@ export async function deleteTenant(slugInput: string, deps: DeleteDeps): Promise
   await deps.registry.updateTenantStatus(tenantId, 'deleted')
   deps.registry.evictTenantRuntime(tenantId)
 
-  return { slug, shredded: true, shreddedPaths }
+  return { slug, shredded: true, shreddedPaths, outcomes }
 }

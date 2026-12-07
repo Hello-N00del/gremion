@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   // Aggregate Protokolle (meeting minutes) surface. v4 nav links here from the
   // Gremien section. Aggregates every committee's protocols (0007_protocols);
@@ -19,34 +20,33 @@
   }
 </script>
 
-<PageTitle title="Protokolle" />
+<PageTitle title={$t('palette.section.minutes')} />
 
 <div class="page">
   <header class="page-head">
-    <div class="eyebrow">Protokolle · Sitzungsdokumentation</div>
-    <h1 class="display">Protokolle</h1>
-    <p class="page-sub">Sitzungsprotokolle aller Gremien — im Entwurf, eingereicht oder final.</p>
+    <div class="eyebrow">{$t('minutes.minutesMeetingDocumentation')}</div>
+    <h1 class="display">{$t('palette.section.minutes')}</h1>
+    <p class="page-sub">{$t('minutes.meetingMinutesAllCommittees')}</p>
   </header>
 
   {#if protocols.length === 0}
     <div class="empty-state">
       <div class="glyph"><Icon name="file-text" size={22} /></div>
-      <div class="ttl">Noch keine Protokolle</div>
+      <div class="ttl">{$t('minutes.noMinutesYet')}</div>
       <div class="sub">
-        Sobald Gremien ihre Sitzungen protokollieren, erscheinen die Niederschriften hier
-        gebündelt. Einzelprotokolle findest du vorerst im jeweiligen Gremium unter
-        <a href="/committees">Gremien &amp; Referate</a>.
+        {$t('minutes.asSoonAsCommittees')}
+        <a href="/committees">{$t('nav.item.committees')}</a>.
       </div>
     </div>
   {:else}
     <div class="card tbl">
       <div class="tbl-row tbl-head">
-        <div>Datum</div>
-        <div>Sitzung</div>
-        <div>Gremium</div>
-        <div>Beschlüsse &amp; Aufgaben</div>
-        <div>Anwesend</div>
-        <div>Status</div>
+        <div>{$t('members.date')}</div>
+        <div>{$t('minutes.meeting')}</div>
+        <div>{$t('committee.kind.generic')}</div>
+        <div>{$t('minutes.resolutionsTasks')}</div>
+        <div>{$t('minutes.present')}</div>
+        <div>{$t('minutes.status2')}</div>
       </div>
       {#each protocols as p (p.id)}
         {@const hue = deriveHue(p.committeeId)}
@@ -63,7 +63,7 @@
                names that for a screen reader instead of a bare number. -->
           <div class="mono">
             <span aria-hidden="true">{p.tops}</span>
-            <span class="sr-only">{p.tops === 1 ? '1 Beschluss oder Aufgabe' : `${p.tops} Beschlüsse und Aufgaben`}</span>
+            <span class="sr-only">{p.tops === 1 ? $t('minutes.1ResolutionTask') : $t('minutes.resolutionsTasks2', { tops: p.tops })}</span>
           </div>
           <div class="mono td-muted">{p.attended}/{p.total}</div>
           <div class="status-cell">

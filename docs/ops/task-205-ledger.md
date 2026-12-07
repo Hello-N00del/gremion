@@ -16,7 +16,7 @@ Each edit is needed for the unit's acceptance. None changes behaviour outside wh
 | `gremion-ui/src/lib/auth/index.ts` | Brief grant: carve-keep file | Q6/Q8 MODULE hunk: `canReadFinance` / `canWriteFinance`. |
 | `gremion-ui/src/routes/+layout.svelte` | AppShell is TASK-208's | UX-071a.6 slot seam: the root layout globs `lib/modules/slots/*.slot.ts` and hands `topbarModules` to AppShell (f7409277). TopBar.svelte is untouched. |
 | `gremion-ui/src/lib/modules/layout-slot.ts` | new shell file | Same seam: the `ModuleLayoutSlot` type (chips / liveCall / bell / overlay). Replaced by TASK-125 composition. |
-| `gremion-ui/src/lib/server/env/service-env.ts` (+ test), `service-endpoint-names.js` | new shell files | Q5: the service-endpoint fallback the module halves read while TASK-042 refuses those names in `platformEnv`. Restricted to an explicit frozen list of 15 names (round 2). |
+| `gremion-ui/src/lib/server/env/service-env.ts` (+ test), `service-endpoint-names.js` | new shell files | Q5: the service-endpoint fallback the module halves read while TASK-042 refuses those names in `platformEnv`. Restricted to an explicit frozen list of 16 names (15 in round 2, `SYNAPSE_ADMIN_TOKEN` added later). |
 | `gremion-ui/scripts/check-tenant-env-guard.mjs` (+ `tests/unit/check-tenant-env-guard.test.ts`, `scripts/__fixtures__/env-guard/service-env-calls.ts`) | not owned | Round 2: the guard reads `serviceEnv('X')` call sites (non-endpoint literal or computed name fails `--enforce`) and names `lib/server/env/service-env.ts` in its default allowlist. |
 | `.oxlintrc.json`, `docs/lint.md` | not owned | Frozen-copy lint overrides for the byte-equal module halves; the ratchet stays at its baseline of 70 (e7d7589c, 845dac1b). |
 | `scripts/ci-local/suites.json` | Do-NOT-touch (TASK-012) | Round 2, reviewer HIGH: after main 9d8537a1 (TASK-012-fu2) the tree-claim tripwire was RED on 103 unclaimed TASK-205 test files. Claim-only edit; the maintainer grants it or carries it in the merge commit. |
@@ -172,19 +172,54 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
 
 ## 6. For the security review (reviewer r2 LOW)
 
-- **Shared-backend credential fallback through `serviceEnv`.** `gremion-ui/src/lib/server/env/service-endpoint-names.js`
-  is a frozen list of 15 names. It still includes credentials, read process-wide: `HELIOS_SERVICE_PASSWORD`,
-  `LIVEKIT_API_SECRET`, `NEXTCLOUD_ADMIN_PASSWORD`, and the token maps `NEXTCLOUD_USER_TOKENS` and
-  `NEXTCLOUD_CALDAV_USER_TOKENS`. The kernel copy of
-  `modules/elections/app/lib/server/elections/helios-client.ts` honours `ctx.services` for every tenant (f2
-  had `ctx.slug === 'default' ? undefined : ctx.services`; the kernel has no `default` slug after TASK-042-b,
-  delta entry reason "no default-tenant branch"). So a pooled tenant **without** a per-tenant `services`
-  block falls back to the deployment's shared backend and its shared credentials. That is f2's
-  default-tenant semantics extended to every tenant. It is not exploited today (one tenant per test env), but
-  it is a deployment-wide fallback. Proposed follow-up: once TASK-125 lands, require an explicit per-tenant
-  `services` block for pooled tenants and refuse the env fallback for them. The comment above `heliosBase()`
-  still describes the f2 default-tenant branch. It is left byte-equal to the blob-pinned delta entry, and
-  this note supersedes it.
+- **Shared-service tier through `serviceEnv`, by design.** One Nextcloud, Synapse, Helios and LiveKit serve an
+  install. `gremion-ui/src/lib/server/env/service-endpoint-names.js` is the frozen list of the 16 names a module
+  reads through `serviceEnv`: the endpoints and the service credentials of those services. How a name is
+  resolved depends on whether the tenant record (`TenantServices` in `gremion-ui/src/lib/server/tenant/context.ts`)
+  has a field for it:
+  - **Tenant value first, then `serviceEnv(NAME)`, field by field:** `MATRIX_URL` (`matrixUrl`),
+    `SYNAPSE_SERVER_NAME` (`synapseServerName`), `SYNAPSE_ADMIN_TOKEN` (`synapseAdminTokenRef`, a secret
+    reference), `HELIOS_URL` (`heliosUrl`), `LIVEKIT_URL` (`livekitUrl`), `LIVEKIT_API_KEY` and
+    `LIVEKIT_API_SECRET` (`livekitApiKeyRef`, `livekitApiSecretRef`, secret references) and
+    `NEXTCLOUD_OIDC_PROVIDER_ID` (`ncProviderId`). A field that is absent means the shared value applies. The
+    exceptions are `modules/messaging/app/lib/server/messages/register.server.ts` and `admin/room-admin.ts`,
+    which read `SYNAPSE_SERVER_NAME` from `serviceEnv` only: both use the same shared value, so the room alias
+    built at creation is found again when the room is archived.
+  - **Shared value only (the tenant record has no field):** `NEXTCLOUD_URL`, `NEXTCLOUD_ADMIN_USER`,
+    `NEXTCLOUD_ADMIN_PASSWORD`, `NEXTCLOUD_USER_TOKENS`, `NEXTCLOUD_CALDAV_USER_TOKENS`, `CALDAV_SHARED_USER`,
+    `HELIOS_SERVICE_EMAIL` and `HELIOS_SERVICE_PASSWORD`. Admin credentials are not copied per tenant.
+
+  The routes that talk to Matrix or Helios resolve the endpoint the same way as their neighbours
+  (`matrixBaseUrl()` and `matrixServerName()` in `modules/messaging/app/lib/server/messages/matrix-endpoint.ts`,
+  `heliosBase()` in the elections client; the kernel copy of `helios-client.ts` honours `ctx.services` for every
+  tenant, the kernel has no `default` slug after TASK-042-b), and the Synapse admin token is read through
+  `serviceEnv` instead of `$env/dynamic/private`.
+  Isolation between tenants on the shared services rests on two things. First, the per-tenant module gate
+  (`gremion-ui/src/lib/server/module-gate.ts`, wired in `hooks.server.ts`): a tenant with a module off gets the
+  module-off answer for every route prefix of that module, and a secondary host starts with the default-off
+  module set. `gremion-ui/src/lib/server/env/service-route-gate.test.ts` scans the route modules that reach a
+  shared-service endpoint through static imports (the route module itself or the lib clients it imports,
+  followed to a fixed point) and fails when one sits outside a gated module without an entry (and a reason) in
+  its allow-list. A path on the session guard's public list only meets the public module paths in the hook, and
+  the scan applies the same split. Calls through the data-provider registry
+  (`getDataProvider('<module>:<name>')`) name no import and are outside that scan. The root layout and the
+  dashboard make such calls: the layout asks the messages and votes providers only while the module is not
+  switched off (`layout.server.test.ts` covers both), and the calendar providers read the tenant's own database.
+  Other paths into Nextcloud, Synapse or Helios that go through `runtime-registry` without an import are outside the
+  scan as well: the protocol document port, the setup health probes (`/api/health`, `/systemstatus`), the
+  provisioning subsystems, the erasure hooks and the Karenz participants. The document port, `/api/health` and
+  provisioning check the module switch, and the system status page hands the switches to its probe helper, which
+  reports a switched-off service as off. The erasure hooks differ: the always-on route `/api/settings/erasure`
+  (`getErasureHook` in `gremion-ui/src/lib/server/erasure/service.ts`) runs the files, votes and messaging hooks,
+  which call Nextcloud or Synapse, and it also covers a switched-off module that still has a live Karenz row
+  (`enabledModuleIds` there), by design: the person's data stays in the external store while the module is off. The
+  Karenz participants (elections, files, messaging, votes) sit in their own registry
+  (`gremion-ui/src/lib/server/module-karenz/participants.ts`) and are driven by the Karenz engine, which acts on
+  the modules that were switched off.
+  Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit room namespace
+  (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and, when
+  `MATRIX_IDENTITY=namespaced`, the per-customer Matrix identity (`<slug>.` prefix on the chat user). The default
+  mode is `legacy`, where one customer owns the homeserver and no such prefix applies.
 - **Not re-run in round 3 (no round-3 change touches them):** the integration suites (`auto-join.integration`,
   `election-db`, messaging/elections). Round 1 covered them. The live e2e specs (`module-landing-routes.spec.ts`,
   `room-admin.spec.ts`) need the Keycloak scratch stack plus an image build, and those do not fit a 4-minute

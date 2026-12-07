@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _clearKarenzParticipantsForTests, registerKarenzParticipant, type KarenzParticipant } from '$lib/server/module-karenz/participants'
 import { _clearRetentionRegistriesForTests, registerRetentionExtractor } from '$lib/server/module-karenz/retained/extractors'
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { retainedLabel } from './karenz-view'
 import { _clearDeletionPreviewProvidersForTests, previewSwitchOff, registerDeletionPreviewProvider } from './preview'
@@ -31,6 +32,16 @@ beforeEach(() => {
   _clearRetentionRegistriesForTests()
 })
 afterEach(() => vi.restoreAllMocks())
+
+describe('previewSwitchOff: the language of the request', () => {
+  it('names the module and the unknown-count line in English, with no German left', async () => {
+    const p = await inLocale('en', () => previewSwitchOff(tenant, 'votes', { now: NOW }))
+    expect(p.moduleLabel).not.toBe('Abstimmungen')
+    expect(p.confirmPhrase).toBe(p.moduleLabel)
+    expect(p.deletes).toEqual([{ key: 'all', label: `${p.moduleLabel} data`, count: null, unit: '' }])
+    expect(p.deletes[0]!.label).not.toMatch(/Daten|Abstimmungen/)
+  })
+})
 
 describe('previewSwitchOff: the real 30-day semantics', () => {
   it('returns graceDays 30, a finalDeletionAt 30 days ahead, recoverable true and one unknown-count item for a module without a provider', async () => {
@@ -93,8 +104,9 @@ describe('previewSwitchOff: what is kept', () => {
     const p = await previewSwitchOff(tenant, 'votes', { now: NOW })
     expect(p.deletes).toEqual([{ key: 'participant:0', label: 'Umfragen im Entwurf', count: 4, unit: '' }])
     expect(p.retained).toEqual([
-      { key: 'participant:0', label: 'Beschluesse mit Terminbezug: 2', basis: 'Protokollfrist' },
-      { key: 'participant:1', label: 'Dateien bleiben in Nextcloud: 9', basis: '' },
+      // a participant describes itself in German: the page marks the line so
+      { key: 'participant:0', label: 'Beschluesse mit Terminbezug: 2', basis: 'Protokollfrist', lang: 'de' },
+      { key: 'participant:1', label: 'Dateien bleiben in Nextcloud: 9', basis: '', lang: 'de' },
     ])
   })
 

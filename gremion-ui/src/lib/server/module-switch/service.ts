@@ -42,6 +42,11 @@ import { switchOffBlockedReason } from './guards'
 import { buildKarenzView, type KarenzViewDeps } from './karenz-view'
 import { insertSwitch, listSwitches, type SwitchRow } from './store'
 import { MODULE_SWITCH_REQUIRED_LOA, moduleSwitchStepUpFreshnessSeconds } from './step-up'
+import { m } from '$lib/i18n/paraglide/messages.js'
+import { moduleLabel } from '$lib/modules/module-text'
+
+/** The module's name in the language of the request (the manifest's German status.label is the fallback). */
+const shownLabel = (pair: { manifestId: string; label: string }): string => moduleLabel(pair.manifestId, pair.label)
 
 export interface SwitchInput {
   moduleId: string
@@ -150,58 +155,58 @@ function validDpia(d: unknown): d is { requiresDpia: boolean; documentRef: strin
 }
 
 function mapPlatformError(err: unknown): SwitchResult {
-  if (err instanceof CouncilNotConfigured) return fail(503, 'NOT_CONFIGURED', 'Modulschalter nicht konfiguriert.')
+  if (err instanceof CouncilNotConfigured) return fail(503, 'NOT_CONFIGURED', m['server.moduleSwitchNotConfigured']())
   const code = (err as { code?: unknown } | null)?.code
-  if (code === '55006') return fail(409, 'IN_FLIGHT', 'Für diesen Mandanten läuft bereits eine Anfrage. Bitte warten, bis sie abgeschlossen ist.')
-  if (code === '28000') return fail(401, 'STEP_UP_REQUIRED', 'Bitte erneut anmelden und die Zwei-Faktor-Prüfung wiederholen.')
+  if (code === '55006') return fail(409, 'IN_FLIGHT', m['server.requestAlreadyRunningTenant']())
+  if (code === '28000') return fail(401, 'STEP_UP_REQUIRED', m['server.pleaseSignAgainRepeat']())
   if (code === '22023') {
     // The UI-side checks mirror the platform's, so this means the two have drifted: log the reason (never shown).
     console.warn('[module-switch] platform rejected the input:', err instanceof Error ? err.message : err)
-    return fail(422, 'INVALID', 'Die Anfrage wurde von der Plattform als ungültig abgelehnt.')
+    return fail(422, 'INVALID', m['server.requestWasRejectedBy']())
   }
   // The detail (hosts, SQL text) goes to the log, never to the browser.
   console.error('[module-switch] platform submit failed:', code ?? '', err instanceof Error ? err.message : err)
-  return fail(503, 'PLATFORM_ERROR', 'Die Anfrage konnte nicht an die Plattform übergeben werden. Bitte später erneut versuchen.')
+  return fail(503, 'PLATFORM_ERROR', m['server.requestCouldNotBe']())
 }
 
 export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput, deps: SwitchDeps = {}): Promise<SwitchResult> {
   const { tenant, user } = ctx
-  if (!mayManageModules(user)) return fail(403, 'FORBIDDEN', 'Nur Administratorinnen und Administratoren dürfen Module schalten.')
+  if (!mayManageModules(user)) return fail(403, 'FORBIDDEN', m['server.onlyAdministratorsMaySwitch']())
 
   const decision = evaluateStepUp({ loa: user.loa, authTime: user.authTime }, MODULE_SWITCH_REQUIRED_LOA, {
     nowMs: (deps.nowMs ?? Date.now)(),
     freshnessSeconds: moduleSwitchStepUpFreshnessSeconds(),
   })
-  if (!decision.ok) return fail(401, 'STEP_UP_REQUIRED', 'Bitte die Zwei-Faktor-Prüfung wiederholen.')
+  if (!decision.ok) return fail(401, 'STEP_UP_REQUIRED', m['server.pleaseRepeatTwoFactor']())
 
   const raw = input as Partial<SwitchInput> | null
   if (typeof raw !== 'object' || raw === null || typeof raw.moduleId !== 'string' || raw.moduleId === '' || raw.moduleId.length > 64) {
-    return fail(400, 'BAD_INPUT', 'moduleId fehlt oder ist ungültig.')
+    return fail(400, 'BAD_INPUT', m['server.moduleidMissingInvalid']())
   }
-  if (raw.action !== 'enable' && raw.action !== 'disable') return fail(400, 'BAD_INPUT', 'action muss enable oder disable sein.')
-  if (raw.confirm !== undefined && typeof raw.confirm !== 'string') return fail(400, 'BAD_INPUT', 'confirm muss ein Text sein.')
+  if (raw.action !== 'enable' && raw.action !== 'disable') return fail(400, 'BAD_INPUT', m['server.actionMustBeEnable']())
+  if (raw.confirm !== undefined && typeof raw.confirm !== 'string') return fail(400, 'BAD_INPUT', m['server.confirmMustBeText']())
   const { moduleId, action, confirm, dpia } = raw as SwitchInput
 
   // The switch-off can be turned off again (injected, or the constant): nothing is queued, the platform is not asked.
   if (action === 'disable' && !(deps.disableAllowed ?? COUNCIL_DISABLE_ALLOWED)) {
-    return fail(422, 'DISABLE_NOT_YET', 'Das Ausschalten von Modulen ist noch nicht freigegeben. Es folgt mit der 30-Tage-Frist.')
+    return fail(422, 'DISABLE_NOT_YET', m['server.switchingModulesOffNot']())
   }
-  if (Object.hasOwn(MODULE_DENY, moduleId)) return fail(422, 'MODULE_DENIED', `Das Modul ${moduleId} kann nicht eingeschaltet werden: ${MODULE_DENY[moduleId]}.`)
+  if (Object.hasOwn(MODULE_DENY, moduleId)) return fail(422, 'MODULE_DENIED', m['server.moduleCannotBeSwitched2']({ moduleId, v: MODULE_DENY[moduleId] }))
   // A held-off module (elections) is pinned false in config.modules, so an enable would pass the platform and then
   // never take effect. Refused here, before anything is queued; a disable is a no-op the checks below already answer.
   if (action === 'enable' && isHeldOffModule(moduleId)) {
-    return fail(422, 'MODULE_HELD_OFF', `Das Modul ${moduleId} ist für diese Installation nicht freigegeben und kann nicht eingeschaltet werden.`)
+    return fail(422, 'MODULE_HELD_OFF', m['server.moduleNotReleasedInstallation']({ moduleId }))
   }
   if ((deps.disabledIds ?? []).includes(moduleId)) {
-    return fail(422, 'MODULE_NOT_SHIPPED', `Das Modul ${moduleId} ist in dieser Installation nicht enthalten (modules/disabled.json).`)
+    return fail(422, 'MODULE_NOT_SHIPPED', m['server.moduleNotIncludedInstallation2']({ moduleId }))
   }
   if (!SWITCHABLE_CATALOGUE_IDS.has(moduleId)) {
-    return fail(422, 'MODULE_NOT_SWITCHABLE', `Das Modul ${moduleId} kann nicht von der Gremiumsverwaltung geschaltet werden.`)
+    return fail(422, 'MODULE_NOT_SWITCHABLE', m['server.moduleCannotBeSwitched']({ moduleId }))
   }
   const manifestId = manifestIdOf(moduleId)
   const pair = TOGGLEABLE_PAIRS.find((p) => p.catalogueId === moduleId)
   if (manifestId === null || !pair) {
-    return fail(422, 'MODULE_NOT_SHIPPED', `Das Modul ${moduleId} ist in dieser Installation nicht enthalten.`)
+    return fail(422, 'MODULE_NOT_SHIPPED', m['server.moduleNotIncludedInstallation']({ moduleId }))
   }
 
   // The sign-in time the platform records must be the ID token's OWN (auth_time, else iat): the executor compares
@@ -211,7 +216,7 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
   const signedIn = idTokenSignInTime(ctx.idToken)
   const ageSeconds = signedIn === null ? null : Math.floor((deps.nowMs ?? Date.now)() / 1000) - signedIn.seconds
   if (signedIn === null || ageSeconds === null || ageSeconds > EVIDENCE_WINDOW_SECONDS || ageSeconds < -EVIDENCE_SKEW_SECONDS) {
-    return fail(401, 'STEP_UP_REQUIRED', 'Bitte erneut anmelden und die Zwei-Faktor-Prüfung wiederholen.')
+    return fail(401, 'STEP_UP_REQUIRED', m['server.pleaseSignAgainRepeat']())
   }
 
   let platform: Platform
@@ -223,7 +228,7 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
     return mapPlatformError(err)
   }
   const stateRow = state.get(moduleId)
-  if (!stateRow) return fail(422, 'MODULE_NOT_SHIPPED', `Das Modul ${moduleId} ist im Modulkatalog der Plattform nicht vorhanden.`)
+  if (!stateRow) return fail(422, 'MODULE_NOT_SHIPPED', m['server.moduleDoesNotExist']({ moduleId }))
 
   // The module's live Karenz row, if any. Unreadable is not "none": a switch that cannot see whether the
   // day-30 job is deleting must not be queued (fail closed).
@@ -234,22 +239,23 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
     return mapPlatformError(err)
   }
   if (action === 'enable' && karenz?.state === 'finalizing') {
-    return fail(409, 'KARENZ_FINALIZING', `Die endgültige Löschung von ${pair.label} läuft gerade. Das Modul kann erst danach neu eingeschaltet werden.`)
+    return fail(409, 'KARENZ_FINALIZING', m['server.finalDeletionRunningRight']({ label: shownLabel(pair) }))
   }
 
   // No-op: the platform state AND config.modules must both already say so. When they disagree the request is
   // queued and the reconciler writes the platform truth where a platform row exists.
   const platformOn = stateRow.state === 'enabled'
   const cfgOn = configOn(readConfig(tenant).modules, manifestId)
-  if (action === 'enable' && platformOn && cfgOn) return fail(409, 'NOOP', `${pair.label} ist bereits eingeschaltet.`)
-  if (action === 'disable' && !platformOn && !cfgOn) return fail(409, 'NOOP', `${pair.label} ist bereits ausgeschaltet.`)
+  if (action === 'enable' && platformOn && cfgOn) return fail(409, 'NOOP', m['server.alreadySwitched']({ label: shownLabel(pair) }))
+  if (action === 'disable' && !platformOn && !cfgOn) return fail(409, 'NOOP', m['server.alreadySwitchedOff']({ label: shownLabel(pair) }))
 
   if (action === 'disable' && karenz?.state === 'restoring') {
-    return fail(409, 'RESTORE_PENDING', `${pair.label} wird gerade wiederhergestellt. Bitte warten, bis das abgeschlossen ist, bevor es erneut ausgeschaltet wird.`)
+    return fail(409, 'RESTORE_PENDING', m['server.beingRestoredRightNow']({ label: shownLabel(pair) }))
   }
 
-  if (action === 'disable' && !confirmationMatches(confirm, pair.label)) {
-    return fail(422, 'CONFIRM_MISMATCH', `Zur Bestätigung den Namen des Moduls genau so eingeben: ${pair.label}`)
+  // The person types the name they see (the one in their language); the German name of the manifest stays accepted.
+  if (action === 'disable' && !confirmationMatches(confirm, pair.label) && !confirmationMatches(confirm, shownLabel(pair))) {
+    return fail(422, 'CONFIRM_MISMATCH', m['server.confirmEnterNameModule']({ label: shownLabel(pair) }))
   }
 
   // The module may object to being switched off right now (an election that cannot be paused). A guard that
@@ -263,7 +269,7 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
   if (action === 'enable') {
     if (dpia !== undefined && dpia !== null) {
       if (!validDpia(dpia)) {
-        return fail(422, 'DPIA_INVALID', 'Die DSFA-Entscheidung braucht eine Ja/Nein-Angabe und einen Dokumentverweis (höchstens 500 Zeichen, keine Steuerzeichen, kein Bindestrich am Anfang).')
+        return fail(422, 'DPIA_INVALID', m['server.dpiaDecisionNeedsYes']())
       }
       args = {
         ...args,
@@ -271,7 +277,7 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
       }
     } else if (!stateRow.dpia_recorded && karenz?.state !== 'open') {
       // (an open Karenz is the restore of a module that was switched on before: its decision is on record)
-      return fail(422, 'DPIA_REQUIRED', 'Für dieses Modul liegt noch keine DSFA-Entscheidung vor. Bitte die Entscheidung mit Dokumentverweis angeben.')
+      return fail(422, 'DPIA_REQUIRED', m['server.thereNoDpiaDecision']())
     }
   }
 
@@ -318,7 +324,7 @@ const PENDING_STATES = new Set<SwitchRow['state']>(['queued', 'succeeded', 'appl
 function lastFailureOf(rows: readonly SwitchRow[]): string | null {
   const newest = rows[0]
   if (!newest) return null
-  if (FAILED_STATES.has(newest.state)) return newest.outcome ?? 'Die Anfrage wurde nicht ausgeführt.'
+  if (FAILED_STATES.has(newest.state)) return newest.outcome ?? m['settings.modules.notice.failedNoReason']()
   // The platform step succeeded but config.json could not be written: still applying, with the error visible.
   if (PENDING_STATES.has(newest.state) && newest.configError) return newest.configError
   return null
@@ -374,10 +380,10 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
     switches = await listSwitches(tenant.db, 100)
   } catch (err) {
     console.error('[module-switch] switch history unreadable:', err instanceof Error ? err.message : err)
-    problems.push('Der Verlauf der Modulanfragen konnte nicht geladen werden.')
+    problems.push(m['server.historyModuleRequestsCould']())
   }
   const karenzViews = await loadKarenzViews(tenant, deps)
-  if (karenzViews === null) problems.push('Der Stand der 30-Tage-Frist konnte nicht geladen werden.')
+  if (karenzViews === null) problems.push(m['server.state30DayPeriod']())
 
   // A module that cannot run on this install (the same helper as the control panel: held off, no app, no service) is
   // invisible here: a row with an enable button that can never take effect is a lie.
@@ -391,7 +397,7 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
     const enabled = managed && pendingRows.length === 0 ? row!.state === 'enabled' : configOn(modules, pair.manifestId)
     return {
       moduleId: pair.catalogueId,
-      label: pair.label,
+      label: shownLabel(pair),
       enabled,
       managed,
       dpiaRecorded: row?.dpia_recorded === true,

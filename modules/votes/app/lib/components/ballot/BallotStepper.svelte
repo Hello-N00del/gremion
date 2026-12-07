@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { onDestroy, onMount } from 'svelte'
   import { env } from '$env/dynamic/public'
   import { createHeliosVoterSession } from '$lib/client/helios-voter-session.svelte'
@@ -31,7 +32,7 @@
     } catch (err) {
       // Without this the rejection is uncaught, cryptoReady stays false forever and
       // the submit button is silently disabled with no explanation.
-      cryptoError = err instanceof Error ? err.message : 'Unbekannter Fehler'
+      cryptoError = err instanceof Error ? err.message : $t('ballot.unknownError')
     }
   })
   onDestroy(() => { session.destroy() })
@@ -73,7 +74,7 @@
       auditUrl = result.auditUrl
       step = DONE_STEP
     } catch (err) {
-      castError = err instanceof Error ? err.message : 'Unbekannter Fehler'
+      castError = err instanceof Error ? err.message : $t('ballot.unknownError')
     } finally { submitting = false }
   }
 
@@ -83,17 +84,17 @@
 <SessionGate state={session.state} {oidcLoginUrl}>
   {#if cryptoError}
     <div role="alert" class="mb-4 rounded-lg border border-border bg-surface-2/30 p-4 space-y-2">
-      <p class="text-sm text-rust">Die Verschlüsselung konnte nicht geladen werden — in dieser Ansicht kann derzeit keine Stimme abgegeben werden.</p>
+      <p class="text-sm text-rust">{$t('ballot.encryptionCouldNotBe')}</p>
       <p class="text-xs text-ink-muted">{cryptoError}</p>
-      <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{electionUuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">Direkt in Helios abstimmen ↗</a>
+      <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{electionUuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">{$t('ballot.voteDirectlyHelios')}</a>
     </div>
   {/if}
   {#if step < REVIEW_STEP}
     {@const q = questions[step]}
     {#if q.answer_type === 'stv'}
       <div class="rounded-lg border border-border bg-surface-2/30 p-6 space-y-3">
-        <p class="text-sm text-ink-muted">Diese Wahlmethode (STV) wird in der nativen Ansicht noch nicht unterstützt.</p>
-        <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{electionUuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">Direkt in Helios abstimmen ↗</a>
+        <p class="text-sm text-ink-muted">{$t('ballot.votingMethodStvNot')}</p>
+        <a href="{heliosBase}/booth/vote.html?election_url=/helios/elections/{electionUuid}" target="_blank" rel="noopener noreferrer" class="text-sm text-accent hover:underline">{$t('ballot.voteDirectlyHelios')}</a>
       </div>
     {:else}
       <div class="space-y-6">
@@ -105,12 +106,12 @@
         />
         <div class="flex justify-between">
           {#if step > 0}
-            <Button variant="outline" onclick={() => { step -= 1 }}>← Zurück</Button>
+            <Button variant="outline" onclick={() => { step -= 1 }}>{$t('ballot.back')}</Button>
           {:else}
             <div></div>
           {/if}
           <Button onclick={() => { step += 1 }} disabled={!canAdvance(step)}>
-            {step < REVIEW_STEP - 1 ? 'Weiter →' : 'Überprüfen →'}
+            {step < REVIEW_STEP - 1 ? $t('ballot.next') : $t('ballot.review')}
           </Button>
         </div>
       </div>

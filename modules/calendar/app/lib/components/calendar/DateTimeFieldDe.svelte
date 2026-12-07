@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // A date (and time) field that always reads and writes German order
   // ("TT.MM.JJJJ HH:MM", or "TT.MM.JJJJ" for an all-day event). The browser's
   // own date input follows the browser language (it showed 11/11/2026), so the
@@ -86,7 +87,7 @@
       type="text"
       inputmode="numeric"
       autocomplete="off"
-      placeholder={dateOnly ? 'TT.MM.JJJJ' : 'TT.MM.JJJJ HH:MM'}
+      placeholder={dateOnly ? $t('calendar.datePlaceholder') : $t('calendar.dateTimePlaceholder')}
       aria-label={inputLabel}
       aria-invalid={invalid || error ? 'true' : undefined}
       aria-describedby={invalid ? `${id}-hint` : error ? `${id}-error` : undefined}
@@ -98,8 +99,8 @@
       type="button"
       class="cal"
       onclick={openPicker}
-      aria-label="{label} im Kalender wählen"
-      title="Kalender"
+      aria-label={$t('board.chooseCalendar', { label })}
+      title={$t('nav.calendar')}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -117,7 +118,7 @@
   </div>
   {#if invalid}
     <p class="hint" id="{id}-hint" role="status">
-      Bitte im Format {dateOnly ? 'TT.MM.JJJJ' : 'TT.MM.JJJJ HH:MM'} eingeben.
+      {$t('calendar.pleaseEnterItFormat', { format: dateOnly ? $t('board.ddMmYyyy') : $t('calendar.ddMmYyyyHh') })}
     </p>
   {:else if error}
     <p class="hint" id="{id}-error" role="alert">{error}</p>

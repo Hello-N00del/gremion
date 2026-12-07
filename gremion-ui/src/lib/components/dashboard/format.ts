@@ -5,18 +5,19 @@
 // resolved translate function as a parameter instead — callers pass `$t`
 // from their own component. No formatting logic changed.
 import type { MyApproval } from './types'
+import { currentIntlTag } from '$lib/i18n/format'
 
-export const eur0 = new Intl.NumberFormat('de-DE', {
-  style: 'currency',
-  currency: 'EUR',
-  maximumFractionDigits: 0,
-})
+// A function of the language of the request, not a constant built when the module loads.
+export const eur0 = {
+  format: (value: number): string =>
+    new Intl.NumberFormat(currentIntlTag(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value),
+}
 
 // Compact "Wo Tag.Monat" agenda date for an event start (e.g. "Mo 06.05").
 export function fmtEventWhen(iso: string): string {
   const d = new Date(iso)
-  const wd = d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')
-  const dm = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+  const wd = d.toLocaleDateString(currentIntlTag(), { weekday: 'short' }).replace('.', '')
+  const dm = d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit' })
   return `${wd} ${dm}`
 }
 
@@ -31,12 +32,11 @@ export function isMeetingToday(iso: string): boolean {
   )
 }
 
-// Only "Heute" comes from the catalogue; the weekday and date of any other day are German
-// literals, so a caller marks the pill with the person's language only when this is true.
+// "Heute" comes from the catalogue; the weekday, date and time are written in the language of the request.
 export function fmtMeetingPill(iso: string, translate: (key: string) => string): string {
   const d = new Date(iso)
   const sameDay = isMeetingToday(iso)
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(currentIntlTag(), { hour: '2-digit', minute: '2-digit' })
   return sameDay ? `${translate('dashboard.countdown.today')} ${time}` : `${fmtEventWhen(iso)} · ${time}`
 }
 
@@ -59,29 +59,23 @@ export function greeting(translate: (key: string) => string): string {
   return translate('dashboard.evening')
 }
 
-export const TYPE_LABEL: Record<MyApproval['type'], string> = {
-  expense: 'Ausgabe',
-  project: 'Projekt',
-  budget: 'Haushalt',
+// The label of an approval's type, in the caller's language (pass the `$t` of the component).
+export function typeLabel(type: MyApproval['type'], translate: (key: string) => string): string {
+  return translate(`dashboard.approval.type.${type}`)
 }
 
 export function approvalAmount(cents: number | null): string | null {
   return cents == null ? null : eur0.format(cents / 100)
 }
 
-export function relativeTime(iso: string | null): string {
+export function relativeTime(iso: string | null, translate: (key: string, params?: Record<string, number>) => string): string {
   if (!iso) return ''
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
-  if (min < 1) return 'gerade eben'
-  if (min < 60) return `vor ${min} Min`
+  if (min < 1) return translate('dashboard.relative.justNow')
+  if (min < 60) return translate('dashboard.relative.minutes', { count: min })
   const hrs = Math.round(min / 60)
-  if (hrs < 24) return `vor ${hrs} Std`
+  if (hrs < 24) return translate('dashboard.relative.hours', { count: hrs })
   const days = Math.round(hrs / 24)
-  return days === 1 ? 'gestern' : `vor ${days} Tagen`
+  return days === 1 ? translate('dashboard.relative.yesterday') : translate('dashboard.relative.days', { count: days })
 }
 
-// German noun/verb agreement for a count: the singular form for exactly 1, the plural form for 0
-// and for several ("1 Termin", "2 Termine", "0 Termine").
-export function pluralDe(n: number, singular: string, plural: string): string {
-  return n === 1 ? singular : plural
-}

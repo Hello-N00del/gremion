@@ -8,6 +8,7 @@
 // One pure function, used by the publish route (the server decides) and by the
 // page load (the button only reflects the same answer), so the two cannot drift.
 // No server imports: the page and the tests share it.
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export type ApprovalRefusal = 'submitter' | 'author' | 'not-eligible'
 
@@ -15,13 +16,17 @@ export type ApprovalVerdict =
   | { ok: true }
   | { ok: false; reason: ApprovalRefusal; message: string }
 
+// Getters, not ready strings: each answer is read in the locale of the request that is being answered.
 export const APPROVAL_MESSAGES: Record<ApprovalRefusal, string> = {
-  submitter:
-    'Wer das Protokoll eingereicht hat, kann es nicht selbst freigeben. Eine zweite Person muss es freigeben und veröffentlichen.',
-  author:
-    'Wer das Protokoll angelegt hat, kann es nicht selbst freigeben. Eine zweite Person muss es freigeben und veröffentlichen.',
-  'not-eligible':
-    'Nur Admins und stimmberechtigte Mitglieder des Gremiums können ein Protokoll freigeben und veröffentlichen.',
+  get submitter(): string {
+    return m['minutes.approveSubmitter']()
+  },
+  get author(): string {
+    return m['minutes.approveAuthor']()
+  },
+  get 'not-eligible'(): string {
+    return m['minutes.approveNotEligible']()
+  },
 }
 
 export interface ApprovalSubject {

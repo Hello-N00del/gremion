@@ -13,6 +13,7 @@
 
 import { error } from '@sveltejs/kit'
 import { getContentBackend, type ContentBackendPort } from './index'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** Body returned by the API 503 — mirrors the existing contentGuard 503. */
 const UNAVAILABLE_BODY = 'Content backend unavailable'
@@ -49,6 +50,6 @@ export function resolveContentBackendForPage(): ContentBackendPort {
     return getContentBackend()
   } catch (err) {
     console.error('[content-backend] resolution failed → 503:', err)
-    error(503, 'Inhaltsengine momentan nicht verfügbar')
+    error(503, m['server.contentEngineCurrentlyNot']())
   }
 }

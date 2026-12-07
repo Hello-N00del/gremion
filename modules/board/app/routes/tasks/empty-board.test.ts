@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
+import { inlineGerman } from '$lib/i18n/inline-german.testkit'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The "+ Karte" control lives in BoardColumn. If an empty board replaces the columns with a
 // message, the first card can never be created.
-const src = readFileSync(resolve(__dirname, '+page.svelte'), 'utf8').replace(/\r\n/g, '\n')
+const src = inlineGerman(readFileSync(resolve(__dirname, '+page.svelte'), 'utf8').replace(/\r\n/g, '\n'))
 
 describe('an empty board', () => {
   it('still renders its columns, so the first card can be added', () => {

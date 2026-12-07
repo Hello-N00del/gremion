@@ -108,16 +108,20 @@ export function createI18nHandle(customerIdOf: (locals: LocalsLike) => string | 
 
     // Two decisions, kept apart (WCAG 3.1.1 vs. the person's choice):
     //  - the DECLARED language (`<html lang>`) is the language the page is
-    //    written in. SvelteKit has matched the route before handle runs; a route
-    //    whose page is not proven translated (content-locale.ts, fail-safe
-    //    German) is declared German for everyone, and app.html carries the
-    //    person's locale aside in data-ui-locale for the client.
+    //    written in. SvelteKit has matched the route before handle runs; every
+    //    route (the +error page included) is declared in the person's locale,
+    //    except a German-only document (the legal texts, the compliance print
+    //    views: content-locale.ts GERMAN_ONLY_ROUTE_IDS), which is declared
+    //    German for everyone; app.html then carries the person's locale aside
+    //    in data-ui-locale for the client.
     //  - the RENDERED catalogue strings (the shell navigation, every `$t`/message
-    //    call on the page) are in the person's locale. A string that has an
-    //    English message renders in English on every route, a page that is still
-    //    partly hard-coded German included. Before, Paraglide ran in the
-    //    declared language, so an English person who had switched the language
-    //    kept reading German chrome on every route but the login page.
+    //    call on the page) are in the person's locale on every route, a German-only
+    //    document included. The German that is still hard-coded in the code is
+    //    counted by the two ratchets in src/lib/i18n (content-locale.test.ts for
+    //    the markup, hard-coded-german-code.test.ts for the code).
+    //    Before, Paraglide ran in the declared language, so an English person who
+    //    had switched the language kept reading German chrome on every route but
+    //    the login page.
     // `locals.locale` stays the person's locale (the settings switch reads it).
     const routeId = (event as { route?: { id: string | null } }).route?.id ?? null
     const contentLocale = contentLocaleFor(routeId, locale)

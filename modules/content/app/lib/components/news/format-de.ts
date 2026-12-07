@@ -31,12 +31,7 @@ export function parseDateTimeDe(text: string): string | null {
   return `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}`
 }
 
-/** "1 Mitglied" / "2 Mitglieder": the singular for exactly 1. */
-export function countLabel(n: number, singular: string, plural: string): string {
-  return `${n} ${n === 1 ? singular : plural}`
-}
-
-/** German label for how a list member was added: "manuell" (typed in) or "CSV" (imported). */
-export function sourceLabel(source: string): string {
-  return source === 'csv' ? 'CSV' : 'manuell'
+/** Label for how a list member was added: `manual` (the caller's word for "typed in") or "CSV" (imported). */
+export function sourceLabel(source: string, manual: string): string {
+  return source === 'csv' ? 'CSV' : manual
 }

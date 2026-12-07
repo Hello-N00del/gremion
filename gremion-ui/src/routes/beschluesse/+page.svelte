@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   // Aggregate Beschlüsse (resolution book) surface. v4 nav links here from the
   // Gremien section. Beschlüsse are passed resolutions from published protocols
@@ -7,7 +8,7 @@
   //
   // T6 (#320 contestability): every member sees the 'Anfechten' affordance
   // (POST /api/protocols/resolutions/[resId]/challenges) and the
-  // 'Einspruch offen' badge; the disposition controls (stattgeben/abweisen +
+  // $t('minutes.objectionOpen') badge; the disposition controls (stattgeben/abweisen +
   // Anmerkung, PATCH …/challenges/[challengeId]) render ONLY for CouncilAdmin
   // (data.isAdmin, gated server-side in +page.server.ts).
   import type { PageData } from './$types'
@@ -76,14 +77,14 @@
       })
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { message?: string } | null
-        formError = body?.message ?? 'Einspruch konnte nicht eingereicht werden.'
+        formError = body?.message ?? $t('minutes.objectionCouldNotBe')
         return
       }
       grounds = ''
       expandedId = null
       await invalidateAll()
     } catch {
-      formError = 'Einspruch konnte nicht eingereicht werden.'
+      formError = $t('minutes.objectionCouldNotBe')
     } finally {
       submitting = false
     }
@@ -108,22 +109,22 @@
       )
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { message?: string } | null
-        dispositionError = body?.message ?? 'Entscheidung konnte nicht gespeichert werden.'
+        dispositionError = body?.message ?? $t('minutes.decisionCouldNotBe')
         return
       }
       await invalidateAll()
     } catch {
-      dispositionError = 'Entscheidung konnte nicht gespeichert werden.'
+      dispositionError = $t('minutes.decisionCouldNotBe')
     } finally {
       decidingId = null
     }
   }
 
   const CHALLENGE_STATUS_LABELS: Record<string, string> = {
-    open: 'offen',
-    upheld: 'stattgegeben',
-    dismissed: 'abgewiesen',
-    withdrawn: 'zurückgezogen',
+    open: $t('minutes.challengeOpen'),
+    upheld: $t('minutes.challengeUpheld'),
+    dismissed: $t('minutes.challengeDismissed'),
+    withdrawn: $t('minutes.withdrawn'),
   }
 
   function fmtDate(iso: string): string {
@@ -148,14 +149,14 @@
   }
 </script>
 
-<PageTitle title="Beschlüsse" />
+<PageTitle title={$t('minutes.resolutions')} />
 
 <div class="page">
   <header class="page-head">
-    <div class="eyebrow">Beschlussbuch</div>
-    <h1 class="display">Beschlüsse</h1>
+    <div class="eyebrow">{$t('minutes.resolutionBook')}</div>
+    <h1 class="display">{$t('minutes.resolutions')}</h1>
     <p class="page-sub">
-      Verbindliche Beschlüsse aller Gremien — volltextsuchbar, mit Verweis aufs zugehörige Protokoll.
+      {$t('minutes.bindingResolutionsAllCommittees')}
     </p>
   </header>
 
@@ -164,27 +165,26 @@
          the first-class empty state below would claim there are no Beschlüsse. -->
     <div class="empty-state" role="alert">
       <div class="glyph"><Icon name="clock" size={22} /></div>
-      <div class="ttl">Beschlüsse konnten nicht geladen werden</div>
-      <div class="sub">Bitte lade die Seite später erneut.</div>
+      <div class="ttl">{$t('minutes.resolutionsCouldNotBe')}</div>
+      <div class="sub">{$t('minutes.pleaseReloadPageLater')}</div>
     </div>
   {:else if beschluesse.length === 0}
     <div class="empty-state">
       <div class="glyph"><Icon name="check" size={22} /></div>
-      <div class="ttl">Noch keine Beschlüsse</div>
+      <div class="ttl">{$t('minutes.noResolutionsYet')}</div>
       <div class="sub">
-        Angenommene Anträge und gefasste Beschlüsse werden hier als durchsuchbares
-        Beschlussbuch geführt.{#if votesHref}
-          Laufende Abstimmungen siehst du unter <a href={votesHref}>Abstimmungen</a>.{/if}
+        {$t('minutes.adoptedMotionsResolutionsKept')}{#if votesHref}
+          {$t('minutes.canFindRunningVotes')} <a href={votesHref}>{$t('nav.item.votes')}</a>.{/if}
       </div>
     </div>
   {:else}
     <div class="card tbl">
       <div class="tbl-row tbl-head">
-        <div>Beschluss-Nr.</div>
-        <div>Gegenstand</div>
-        <div>Gremium · Datum</div>
-        <div>Mehrheit</div>
-        <div>Einspruch</div>
+        <div>{$t('minutes.resolutionNo')}</div>
+        <div>{$t('minutes.subject')}</div>
+        <div>{$t('minutes.committeeDate')}</div>
+        <div>{$t('minutes.majority')}</div>
+        <div>{$t('minutes.objection')}</div>
       </div>
       {#each beschluesse as b (b.id)}
         {@const hue = deriveHue(b.committeeId)}
@@ -204,9 +204,9 @@
             {#if b.adoptionMode === 'acclamation'}
               <!-- Acclamation Beschluss: outcome declared by the chair, no tally
                    to show — never 'einstimmig', never a ja:nein:enthaltung line. -->
-              <span class="pill">per Akklamation</span>
+              <span class="pill">{$t('minutes.byAcclamation')}</span>
             {:else if unanimous(b)}
-              <span class="pill pill-success">einstimmig</span>
+              <span class="pill pill-success">{$t('minutes.unanimous')}</span>
             {:else}
               <span class="mono td-muted">{b.votesYes}:{b.votesNo}:{b.votesAbstain}</span>
             {/if}
@@ -218,8 +218,8 @@
               <span class="pill pill-warn">
                 <Icon name="clock" size={11} />
                 {b.openChallengeCount === 1
-                  ? 'Einspruch offen'
-                  : `${b.openChallengeCount} Einsprüche offen`}
+                  ? $t('minutes.objectionOpen')
+                  : $t('minutes.objectionsOpen', { count: b.openChallengeCount })}
               </span>
             {/if}
             <button
@@ -228,7 +228,7 @@
               aria-expanded={expandedId === b.id}
               onclick={() => togglePanel(b.id)}
             >
-              Anfechten
+              {$t('minutes.challenge')}
             </button>
           </div>
         </div>
@@ -236,25 +236,24 @@
           <div class="tbl-detail">
             <!-- Member affordance: every authenticated member may file. -->
             <div class="challenge-form">
-              <div class="detail-ttl">Beschluss anfechten</div>
+              <div class="detail-ttl">{$t('minutes.challengeResolution')}</div>
               <p class="detail-sub">
-                Der Einspruch wird im Beschlussregister vermerkt und vom zuständigen
-                Gremium entschieden. Bitte begründe deinen Einspruch.
+                {$t('minutes.objectionRecordedResolutionRegister')}
               </p>
               <textarea
                 class="grounds-input mono"
                 rows="4"
                 maxlength={CHALLENGE_GROUNDS_MAX}
-                placeholder="Begründung des Einspruchs …"
-                aria-label="Begründung"
+                placeholder={$t('minutes.reasonsObjection')}
+                aria-label={$t('minutes.reasons')}
                 bind:value={grounds}
                 disabled={submitting}
               ></textarea>
               <div class="form-foot">
-                <span class="mono td-muted">Pflichtfeld · höchstens {CHALLENGE_GROUNDS_MAX} Zeichen</span>
+                <span class="mono td-muted">{$t('minutes.requiredAtMostCharacters', { v: CHALLENGE_GROUNDS_MAX })}</span>
                 <div class="form-actions">
                   <button type="button" class="btn btn-sm" onclick={() => togglePanel(b.id)}>
-                    Abbrechen
+                    {$t('members.new.cancel')}
                   </button>
                   <button
                     type="button"
@@ -262,7 +261,7 @@
                     disabled={submitting}
                     onclick={() => submitChallenge(b.id)}
                   >
-                    {submitting ? 'Wird eingereicht …' : 'Einspruch einreichen'}
+                    {submitting ? $t('minutes.submitting') : $t('minutes.submitObjection')}
                   </button>
                 </div>
               </div>
@@ -277,21 +276,21 @@
                    only loaded for admins in +page.server.ts. -->
               {@const rowChallenges = challengesByResolution.get(b.id) ?? []}
               <div class="disposition">
-                <div class="detail-ttl">Einsprüche entscheiden</div>
+                <div class="detail-ttl">{$t('minutes.decideObjections')}</div>
                 {#if data.challengesUnavailable}
-                  <p class="form-error" role="alert">Einsprüche konnten nicht geladen werden.</p>
+                  <p class="form-error" role="alert">{$t('minutes.objectionsCouldNotBe')}</p>
                 {:else if rowChallenges.length === 0}
-                  <p class="detail-sub">Keine Einsprüche zu diesem Beschluss.</p>
+                  <p class="detail-sub">{$t('minutes.noObjectionsResolution')}</p>
                 {:else}
                   {#each rowChallenges as c (c.id)}
                     <div class="challenge-item">
                       <div class="challenge-meta mono td-muted">
                         <span>{c.raisedBy}</span>
                         <span>·</span>
-                        <span>Status: {CHALLENGE_STATUS_LABELS[c.status] ?? c.status}</span>
+                        <span>{$t('minutes.status', { status: CHALLENGE_STATUS_LABELS[c.status] ?? c.status })}</span>
                         {#if c.resolvedBy}
                           <span>·</span>
-                          <span>entschieden von {c.resolvedBy}</span>
+                          <span>{$t('minutes.decidedBy', { resolvedBy: c.resolvedBy })}</span>
                         {/if}
                       </div>
                       <div class="challenge-grounds">{c.grounds}</div>
@@ -300,8 +299,8 @@
                           <input
                             type="text"
                             class="note-input mono"
-                            placeholder="Anmerkung zur Entscheidung (optional)"
-                            aria-label="Anmerkung zur Entscheidung"
+                            placeholder={$t('minutes.noteDecisionOptional')}
+                            aria-label={$t('minutes.noteDecision')}
                             bind:value={dispositionNotes[c.id]}
                             disabled={decidingId === c.id}
                           />
@@ -311,7 +310,7 @@
                             disabled={decidingId === c.id}
                             onclick={() => decideChallenge(b.id, c.id, 'upheld')}
                           >
-                            Stattgeben
+                            {$t('minutes.uphold')}
                           </button>
                           <button
                             type="button"
@@ -319,7 +318,7 @@
                             disabled={decidingId === c.id}
                             onclick={() => decideChallenge(b.id, c.id, 'dismissed')}
                           >
-                            Abweisen
+                            {$t('minutes.reject')}
                           </button>
                         </div>
                       {/if}
@@ -336,7 +335,7 @@
       {/each}
     </div>
 
-    <p class="tbl-foot mono">{beschluesse.length} Beschlüsse · Format ja:nein:enthaltung</p>
+    <p class="tbl-foot mono">{$t('minutes.resolutionsFormatYesNo', { length: beschluesse.length })}</p>
   {/if}
 </div>
 

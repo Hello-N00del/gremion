@@ -3,6 +3,7 @@ import type { PageServerLoad } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { listOrgUnits, type OrgUnit } from '$lib/server/governance/org-units-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface WizardCommittee {
   id: string
@@ -16,7 +17,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     error(403, 'Forbidden')
   }
   if (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin)) {
-    error(403, 'Nur Council-Admins und IT-Admins dürfen Wahlen anlegen.')
+    error(403, m['elections.onlyCouncilAdminsIt']())
   }
 
   let orgUnits: readonly OrgUnit[] = []

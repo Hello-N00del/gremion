@@ -15,6 +15,7 @@ recorded as one.
 | [upgrade.md](upgrade.md) | one release onto a running installation through `gremion-deploy` | 9.2.0 (provisional) | the first pilot release after the re-initialisation |
 | [backup.md](backup.md) | the pilot posture: installed, verified once, then disabled (R15-1) | 1.1.0 | TASK-089 |
 | [restore.md](restore.md) | three arms: the provider host-backup drill, the platform restore into a non-production stack, the reboot measurement | 2.0.0 | TASK-089 (arms A, B), TASK-123 (arm C) |
+| [backup-drill.md](backup-drill.md) | the drill: `gremion-backup-verify` reads the stored snapshot back, restore arm B restores it, one dated record; owed on the host | 1.0.0 | TASK-089 |
 | [run-record.md](run-record.md) | the record every run of a procedure leaves | — | — |
 
 `test/host/runbook.bats` keeps these pages honest: every `gremion-*` program they
@@ -100,7 +101,7 @@ this repository. Addresses and names on these pages are documentation values
 Each of these is named at the step that needs it:
 
 - TASK-043b: creating the pilot customer with a control-panel create request (TASK-043d, `packages/provisioning/`) and its first administrator's sign-in waits for the green customer proof (install.md step 17).
-- PENDING TASK-089 (`scripts/backup/`): the per-module backup verification that replaces today's enumeration (backup.md).
+- Owed under TASK-089 (`scripts/backup/`): a restore path for the tenant databases on the kernel server. Landed (TASK-089a): the per-module restore, so that `gremion-restore-into` can restore a module server's dump (backup.md, restore.md). Landed (TASK-089b): `gremion-backup-verify`, the on-demand check of what the restic snapshot really holds against the running system, and the drill procedure and record in [backup-drill.md](backup-drill.md). The drill itself runs on the host and is owed; no run is recorded, and its restore half stops at `BLOCKED:` until the tenant databases on the kernel server have a restore path (backup-drill.md names why).
 - PENDING TASK-119 (`services/kernel-api/export/`): the tenant export, and its restore on a clean host by someone who is not the vendor (restore.md).
 
 Landed since the first version: TASK-029's per-chain migration register

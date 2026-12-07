@@ -4,10 +4,20 @@
 // `en` formats as en-GB (day-month-year, as UX-017's example); `<html lang>`
 // stays the bare BCP 47 `en` (TRD-324). Dates are pinned to Europe/Berlin so a
 // server in UTC and a browser in Berlin print the same calendar day.
-import type { Locale } from './locale'
+import { getLocale } from './paraglide/runtime.js'
+import { asSupportedLocale, type Locale } from './locale'
 
 const INTL_TAG: Record<Locale, string> = { de: 'de-DE', en: 'en-GB' }
 const TIME_ZONE = 'Europe/Berlin'
+
+/**
+ * The Intl tag of the locale the page is rendered in, for a date or number formatted where no locale
+ * argument is at hand (a component, a view-model helper). A `de-DE` literal there prints German month
+ * and weekday names to an English person.
+ */
+export function currentIntlTag(): string {
+  return INTL_TAG[asSupportedLocale(getLocale()) ?? 'de']
+}
 
 export function formatDate(value: Date | string | number, locale: Locale): string {
   const date = value instanceof Date ? value : new Date(value)

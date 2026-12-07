@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { readErasureReports } from '$lib/server/erasure/service'
 import { adminOrNull, forbidden, isKeycloakId } from '$lib/server/erasure/route-guards'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // R33f LOW: look the reports of ONE person up by a POST body. The subject id of a person
 // being erased must not sit in a URL (proxy and access logs keep query strings). IT-admin
@@ -16,6 +17,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const raw = typeof body === 'object' && body !== null ? (body as { subjectId?: unknown }).subjectId : undefined
   const subjectId = typeof raw === 'string' ? raw.trim() : ''
-  if (!isKeycloakId(subjectId)) return json({ success: false, error: 'subjectId fehlt oder ist ungültig.' }, { status: 422 })
+  if (!isKeycloakId(subjectId)) return json({ success: false, error: m['api.subjectidMissingInvalid']() }, { status: 422 })
   return json({ success: true, data: await readErasureReports({ subjectId }) })
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import Icon from '$lib/components/ui/Icon.svelte'
@@ -14,7 +16,7 @@
   const drafts = $derived(data.posts.length - published)
 
   function fmtDate(d: Date | string | null): string {
-    return d ? new Date(d).toLocaleDateString('de-DE') : '—'
+    return d ? new Date(d).toLocaleDateString(currentIntlTag()) : '—'
   }
 
   function openCreate() {
@@ -36,29 +38,29 @@
         window.location.href = `/news/${post.id}/edit`
       } else {
         dialogOpen = false
-        error = 'Beitrag konnte nicht erstellt werden.'
+        error = $t('content.postCouldNotBe')
       }
     } catch {
       dialogOpen = false
-      error = 'Verbindungsfehler. Bitte erneut versuchen.'
+      error = $t('members.connectionErrorPleaseTry')
     } finally {
       creating = false
     }
   }
 </script>
 
-<PageTitle title="Veröffentlichungen" />
+<PageTitle title={$t('content.publications')} />
 
 <div class="page-head">
   <div>
-    <div class="eyebrow">News-Redaktion · stura-public</div>
-    <h1 class="page-title">Veröffentlichungen</h1>
+    <div class="eyebrow">{$t('content.newsDeskSturaPublic')}</div>
+    <h1 class="page-title">{$t('content.publications')}</h1>
     <div class="page-sub">
-      {published} veröffentlicht · {drafts} {drafts === 1 ? 'Entwurf' : 'Entwürfe'} · Wird im öffentlichen Portal angezeigt.
+      {drafts === 1 ? $t('content.publishedDraftShownPublic', { published, drafts }) : $t('content.publishedDraftsShownPublic', { published, drafts })}
     </div>
   </div>
   <button type="button" class="btn btn-primary btn-sm" onclick={openCreate}>
-    <Icon name="plus" size={13} /> Beitrag
+    <Icon name="plus" size={13} /> {$t('content.post')}
   </button>
 </div>
 
@@ -76,17 +78,17 @@
 {#if data.posts.length === 0}
   <div class="empty-state">
     <div class="glyph"><Icon name="newspaper" size={22} /></div>
-    <div class="ttl">Keine Veröffentlichungen</div>
-    <div class="sub">Lege einen Beitrag an — er erscheint nach Freigabe im öffentlichen Portal.</div>
+    <div class="ttl">{$t('content.noPublications')}</div>
+    <div class="sub">{$t('content.createPostAfterApproval')}</div>
   </div>
 {:else}
   <div class="card tbl">
     <div class="tbl-row tbl-head">
-      <div>Titel</div>
-      <div>Autor·in · Gremium</div>
-      <div>Veröffentlicht</div>
-      <div>Status</div>
-      <div class="ta-right">Aufrufe</div>
+      <div>{$t('members.title2')}</div>
+      <div>{$t('content.authorCommittee')}</div>
+      <div>{$t('members.published')}</div>
+      <div>{$t('minutes.status2')}</div>
+      <div class="ta-right">{$t('content.views')}</div>
     </div>
     {#each data.posts as post (post.id)}
       <a class="tbl-row tbl-link" href="/news/{post.id}/edit">
@@ -98,9 +100,9 @@
         <div class="mono td-muted">{fmtDate(post.published_at)}</div>
         <div>
           {#if post.published_at}
-            <span class="pill pill-success"><Icon name="check" size={11} /> Live</span>
+            <span class="pill pill-success"><Icon name="check" size={11} /> {$t('content.live')}</span>
           {:else}
-            <span class="pill pill-warn"><Icon name="alert-triangle" size={11} /> Entwurf</span>
+            <span class="pill pill-warn"><Icon name="alert-triangle" size={11} /> {$t('elections.draft')}</span>
           {/if}
         </div>
         <div class="mono td-views ta-right">—</div>

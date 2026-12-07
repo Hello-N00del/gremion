@@ -12,7 +12,7 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import {
-  getActiveAssignment, revokeMandate, UnarchivableAssignmentError
+  getActiveAssignment, getRoleInUnit, revokeMandate, UnarchivableAssignmentError
 } from '$lib/server/governance/governance-db'
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
@@ -40,13 +40,18 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     )
   }
 
+  // The role must belong to the committee in the path, whatever its assignments.
+  if (!(await getRoleInUnit(params.id, params.roleId))) {
+    return json({ success: false, error: 'Not found' }, { status: 404 })
+  }
+
   const assignment = await getActiveAssignment(params.roleId)
   if (!assignment) {
     return json({ success: false, error: 'No active assignment for this role' }, { status: 404 })
   }
 
   try {
-    await revokeMandate(assignment, parsed.data.reason, user.id)
+    await revokeMandate(assignment, parsed.data.reason, user.id, params.id)
   } catch (err) {
     // An assignment with NULL start/end dates cannot be archived (migration
     // 010 vs history NOT NULL) — a data-shape conflict, not a server fault.

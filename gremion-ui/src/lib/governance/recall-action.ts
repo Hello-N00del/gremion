@@ -14,7 +14,9 @@
  * into a path must never depend on that value's shape.
  */
 
-export const RECALL_REASON_REQUIRED = 'Bitte einen Grund für die Abberufung angeben.'
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+export const recallReasonRequired = (): string => m['minutes.recallReasonRequired']()
 
 export interface RevokeRequest {
   readonly url: string
@@ -24,7 +26,7 @@ export interface RevokeRequest {
 
 export function buildRevokeRequest(committeeId: string, roleId: string, reason: string): RevokeRequest {
   const trimmed = reason.trim()
-  if (!trimmed) throw new Error(RECALL_REASON_REQUIRED)
+  if (!trimmed) throw new Error(recallReasonRequired())
   return {
     url: `/api/governance/committees/${encodeURIComponent(committeeId)}/roles/${encodeURIComponent(roleId)}/revoke`,
     method: 'POST',

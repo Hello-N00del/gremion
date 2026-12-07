@@ -21,6 +21,7 @@ import { requireContentId } from '$lib/server/content/ids'
 import { resolveContentBackendOr503 } from '$lib/server/content/backend/resolve'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { listOrgUnitGroupIds, onlyOrgUnitGroups } from '$lib/server/content/recipient-groups'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const MAX_RECIPIENT_ENTRIES = 200
 
@@ -85,7 +86,7 @@ export const PUT: RequestHandler = async (event) => {
   if (!Array.isArray(recipients)) throw error(400, 'recipients must be an array')
   if (recipients.length > MAX_RECIPIENT_ENTRIES) {
     // The editor shows this text to the author.
-    throw error(400, `Empfänger: höchstens ${MAX_RECIPIENT_ENTRIES} Einträge`)
+    throw error(400, m['api.recipientsAtMostEntries']({ v: MAX_RECIPIENT_ENTRIES }))
   }
 
   // Validate each entry targets EXACTLY one of a list OR a group (mirror the DB
@@ -116,7 +117,7 @@ export const PUT: RequestHandler = async (event) => {
     }
     if (unreadable) {
       // The editor shows this text to the author.
-      throw error(503, 'Die Gruppen der Gremien können gerade nicht geprüft werden. Bitte später erneut versuchen.')
+      throw error(503, m['api.committeeGroupsCannotBe']())
     }
   }
 
@@ -131,7 +132,7 @@ export const PUT: RequestHandler = async (event) => {
     const refused = foreign.find((id) => !stored.has(id))
     if (refused !== undefined) {
       // The editor shows this text to the author.
-      throw error(400, `Diese Gruppe gehört zu keinem Gremium und kann nicht angeschrieben werden: ${refused}`)
+      throw error(400, m['api.groupDoesNotBelong']({ refused }))
     }
   }
   const removed = new Set(foreign)
@@ -158,7 +159,7 @@ export const PUT: RequestHandler = async (event) => {
       } catch (err) {
         const e = err as { status?: unknown; name?: unknown }
         if (e?.status === 404 || e?.name === 'KcInvalidIdError') {
-          throw error(400, `Gruppe nicht gefunden: ${id}`)
+          throw error(400, m['api.groupNotFound2']({ id }))
         }
         console.error('[content:recipients] KC group check failed, remaining ids accepted unchecked', errName(err))
         break

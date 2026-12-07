@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { onMount } from 'svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { MQ_DRAWER } from '$lib/components/layout/nav-constants'
@@ -44,22 +45,22 @@
 
 {#if narrow && units.length > 1}
   <div class="create-row">
-    <select class="create-select" aria-label="Gremium für das neue Board" disabled={busy} bind:value={picked}>
-      <option value="">Gremium wählen …</option>
+    <select class="create-select" aria-label={$t('board.committeeNewBoard')} disabled={busy} bind:value={picked}>
+      <option value="">{$t('board.selectCommittee')}</option>
       {#each units as u (u.id)}
         <option value={u.id}>{u.name}</option>
       {/each}
     </select>
     <button type="button" class="btn btn-sm" disabled={busy || !picked} onclick={create}>
       <Icon name="plus" size={13} />
-      Board anlegen
+      {$t('board.createBoard')}
     </button>
   </div>
 {:else}
   {#each units as u (u.id)}
     <button class={primary ? 'btn btn-primary' : 'btn btn-sm'} disabled={busy} onclick={() => oncreate(u.id)}>
       {#if !primary}<Icon name="plus" size={13} />{/if}
-      Board für {u.name} anlegen
+      {$t('board.createBoard2', { name: u.name })}
     </button>
   {/each}
 {/if}

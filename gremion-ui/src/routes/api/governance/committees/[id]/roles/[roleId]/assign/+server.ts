@@ -4,7 +4,7 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import {
-  createAssignment, getActiveAssignment, archiveAssignment, scheduleNotifications
+  createAssignment, getActiveAssignment, getRoleInUnit, archiveAssignment, scheduleNotifications
 } from '$lib/server/governance/governance-db'
 import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
@@ -33,6 +33,12 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       { success: false, error: parsed.error.issues.map((i) => i.message).join(', ') },
       { status: 400 }
     )
+  }
+
+  // The role must belong to the committee in the path: that is the committee
+  // whose members are notified below.
+  if (!(await getRoleInUnit(params.id, params.roleId))) {
+    return json({ success: false, error: 'Not found' }, { status: 404 })
   }
 
   const existing = await getActiveAssignment(params.roleId)

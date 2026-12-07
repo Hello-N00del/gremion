@@ -32,6 +32,7 @@ function financeFlatGroupsForRole(roleName: string): readonly string[] {
 const h = vi.hoisted(() => ({
   createAssignment: vi.fn(),
   getActiveAssignment: vi.fn(),
+  getRoleInUnit: vi.fn(),
   archiveAssignment: vi.fn(),
   scheduleNotifications: vi.fn(),
   listActiveRoleNamesForUser: vi.fn(),
@@ -47,6 +48,7 @@ const h = vi.hoisted(() => ({
 vi.mock('$lib/server/governance/governance-db', () => ({
   createAssignment: h.createAssignment,
   getActiveAssignment: h.getActiveAssignment,
+  getRoleInUnit: h.getRoleInUnit,
   archiveAssignment: h.archiveAssignment,
   scheduleNotifications: h.scheduleNotifications,
   listActiveRoleNamesForUser: h.listActiveRoleNamesForUser,
@@ -106,6 +108,7 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/assign — flat-gr
     h.scheduleNotifications.mockResolvedValue(undefined)
     h.listOrgUnitMembers.mockResolvedValue([])
     h.listAllRoleNames.mockResolvedValue(ALL_ROLE_NAMES)
+    h.getRoleInUnit.mockResolvedValue({ id: '00000000-0000-4000-8000-0000000000b1', org_unit_id: '00000000-0000-4000-8000-0000000000a1' })
     h.getActiveAssignment.mockResolvedValue(null)
     h.archiveAssignment.mockResolvedValue(undefined)
 

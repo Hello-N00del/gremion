@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageTitle from '$lib/components/PageTitle.svelte'
+  import { t } from '$lib/i18n'
   import type { PageData } from './$types'
   import { page } from '$app/stores'
   import { goto } from '$app/navigation'
@@ -20,13 +21,13 @@
       user.roles.includes(Role.CouncilAdmin) ||
       user.roles.includes(Role.ITAdmin)
     if (!hasAccess) {
-      toast.error('Kein Zugriff auf diesen Gruppenordner')
+      toast.error($t('files.groupNoAccess'))
       goto('/files')
     }
   })
 </script>
 
-<PageTitle title={`${groupName} – Dateien`} />
+<PageTitle title={$t('files.groupFiles', { name: groupName })} />
 
 <div class="space-y-4">
   <h1 class="text-2xl font-bold">{groupName}</h1>

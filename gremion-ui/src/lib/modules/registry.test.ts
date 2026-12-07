@@ -134,6 +134,8 @@ describe('registry — moduleRoutePrefixes (golden vs hooks.server.ts)', () => {
       { prefix: '/messages', moduleId: 'messages' },
       { prefix: '/api/messages', moduleId: 'messages' },
       { prefix: '/api/video', moduleId: 'messages' },
+      { prefix: '/api/auth/matrix-token', moduleId: 'messages' },
+      { prefix: '/api/auth/matrix-device', moduleId: 'messages' },
       { prefix: '/tasks', moduleId: 'board' },
       { prefix: '/api/board', moduleId: 'board' },
     ])

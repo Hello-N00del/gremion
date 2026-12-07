@@ -11,6 +11,7 @@
 // connection or a timeout is a FAILED outcome, never a finished one.
 import net from 'node:net'
 import { existsSync } from 'node:fs'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** A backup (dumps + restic + off-site mirror) may legitimately run for hours. */
 export const DEFAULT_BACKUP_TIMEOUT_MS = 6 * 60 * 60 * 1000
@@ -71,13 +72,14 @@ export interface TriggerAvailability {
   reason?: string
 }
 
-export const BACKUPS_NOT_MANAGED_REASON =
-  'Auf dieser Installation werden Backups nicht aus der App gesteuert. ' +
-  'Der Betreiber führt sie außerhalb der App aus.'
+export function backupsNotManagedReason(): string {
+  return m['backup.notManaged']()
+}
 
 /** Says nothing about where the daemon is looked for: that is an internal detail. */
-export const HOSTD_UNREACHABLE_REASON =
-  'Der Host-Dienst (hostd) ist nicht erreichbar. Aus der App kann derzeit kein Backup ausgelöst werden.'
+export function hostdUnreachableReason(): string {
+  return m['backup.hostdUnreachable']()
+}
 
 /**
  * Cheap, side-effect-free check used by GET (the real proof is the connect in POST).
@@ -86,9 +88,9 @@ export const HOSTD_UNREACHABLE_REASON =
  * is reported by the POST that tries it.
  */
 export function hostdAvailability(path: string | null): TriggerAvailability {
-  if (path === null) return { available: false, state: 'not_configured', reason: BACKUPS_NOT_MANAGED_REASON }
+  if (path === null) return { available: false, state: 'not_configured', reason: backupsNotManagedReason() }
   if (existsSync(path)) return { available: true, state: 'available' }
-  return { available: false, state: 'unreachable', reason: HOSTD_UNREACHABLE_REASON }
+  return { available: false, state: 'unreachable', reason: hostdUnreachableReason() }
 }
 
 export function connectHostd(path: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<net.Socket> {
@@ -96,7 +98,7 @@ export function connectHostd(path: string, timeoutMs = CONNECT_TIMEOUT_MS): Prom
     const sock = net.createConnection(path)
     const timer = setTimeout(() => {
       sock.destroy()
-      reject(new HostdUnreachableError('Der Host-Dienst (hostd) antwortet nicht (Verbindungs-Timeout).'))
+      reject(new HostdUnreachableError(m['backup.hostdTimeout']()))
     }, timeoutMs)
     sock.once('connect', () => {
       clearTimeout(timer)
@@ -105,7 +107,7 @@ export function connectHostd(path: string, timeoutMs = CONNECT_TIMEOUT_MS): Prom
     })
     sock.once('error', (err: NodeJS.ErrnoException) => {
       clearTimeout(timer)
-      reject(new HostdUnreachableError(`Der Host-Dienst (hostd) ist nicht erreichbar (${err.code ?? 'Verbindungsfehler'}).`))
+      reject(new HostdUnreachableError(m['backup.hostdError']({ code: err.code ?? m['backup.hostdErrorNoCode']() })))
     })
   })
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // A date and time field that always reads and writes German order
   // ("TT.MM.JJJJ HH:MM"). The browser's own date-time input follows the browser
   // language (it showed dd/mm/yyyy), so the value is typed as text here; the
@@ -6,7 +7,7 @@
   // the German text; the caller turns it into ISO with parseDateTimeDe.
   import { formatLocalInputDe, parseDateTimeDe } from '$lib/components/news/format-de'
 
-  let { value = $bindable(''), label = 'Geplante Zeit' }: { value?: string; label?: string } = $props()
+  let { value = $bindable(''), label = $t('content.scheduledTime') }: { value?: string; label?: string } = $props()
 
   let picker = $state<HTMLInputElement>()
 
@@ -30,11 +31,11 @@
     type="text"
     inputmode="numeric"
     autocomplete="off"
-    placeholder="TT.MM.JJJJ HH:MM"
+    placeholder={$t('calendar.ddMmYyyyHh')}
     aria-label={label}
     bind:value
   />
-  <button type="button" class="cal" onclick={openPicker}>Kalender</button>
+  <button type="button" class="cal" onclick={openPicker}>{$t('nav.calendar')}</button>
   <input
     bind:this={picker}
     class="native"

@@ -7,6 +7,7 @@ import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { requireCommitteeId } from '$lib/server/governance/route-ids'
 import { viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { isUntalliedResolution, type ResolutionVoteFields } from '$lib/governance/resolution-vote-state'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -25,7 +26,7 @@ export async function GET(event: RequestEvent) {
   const committeeId = event.params.id!
   const unit = await getOrgUnit(committeeId)
   if (!unit || !(await viewerCanSeeProtocol(user, committeeId, unit, 'published'))) {
-    throw error(404, 'Gremium nicht gefunden')
+    throw error(404, m['api.committeeNotFound']())
   }
   const settings = await getBeschlussregisterSettings(committeeId)
 

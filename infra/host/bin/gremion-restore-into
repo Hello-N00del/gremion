@@ -4,7 +4,10 @@
 # and prove it by content (§J).
 #
 # It restores databases and data volumes (a snapshot carrying object-storage
-# buckets/ is refused, TRD-066/354); it NEVER restores
+# buckets/ is refused, TRD-066/354). A database of the kernel's own Postgres goes
+# through the release tree's scripts/restore.sh; a <service>__<database> dump of
+# a module or service Postgres server goes through scripts/backup/
+# restore-module-db.sh of the same tree. It NEVER restores
 # /opt/gremion/etc — that path is in the backup set for disaster recovery of the
 # same host only, and a digest taken before the restore is re-read after it.
 # Then it neuters the instance and asserts, from the running system, one file
@@ -41,6 +44,15 @@ FILE_PROOFS=0; ROW_PROOFS=0; ACME_OK=false
 # The compose service the release tree's restore.sh restores INTO, read out of
 # the script itself; empty when it cannot be read unambiguously.
 RESTORE_PG_SERVICE=""
+# The per-module restore helper of the release tree, and whether it is there.
+MODULE_HELPER_REL="scripts/backup/restore-module-db.sh"
+HELPER_PRESENT=false
+# The identifier patterns of the helper (scripts/backup/restore-module-db.sh),
+# repeated here so the pre-flight refuses, before the first drop, a name the
+# helper would refuse after the dumps sorted before it were replaced. The two
+# lines must stay identical to the helper's (restore-into.bats compares them).
+SERVICE_RE='^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$'
+DATABASE_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$'
 
 usage() {
     cat >&2 <<'EOF'
@@ -317,6 +329,16 @@ build_shadow_root() {
         die "restore.sh not found in the release tree: ${RELEASE_DIR}/scripts/restore.sh" 2
     cp "${RELEASE_DIR}/scripts/restore.sh" "${SHADOW_ROOT}/scripts/restore.sh"
     chmod 700 "${SHADOW_ROOT}/scripts/restore.sh"
+    # The per-module helper is optional HERE: a kernel-zone-only snapshot needs
+    # none, and an older release tree has none. Whether a snapshot NEEDS it is
+    # decided in the pre-flight of restore_databases, before anything is dropped.
+    HELPER_PRESENT=false
+    if [[ -f "${RELEASE_DIR}/${MODULE_HELPER_REL}" ]]; then
+        mkdir -p "${SHADOW_ROOT}/scripts/backup"
+        cp "${RELEASE_DIR}/${MODULE_HELPER_REL}" "${SHADOW_ROOT}/${MODULE_HELPER_REL}"
+        chmod 700 "${SHADOW_ROOT}/${MODULE_HELPER_REL}"
+        HELPER_PRESENT=true
+    fi
     compose_raw="$(env_value "$STATE_ENV" COMPOSE_FILE)"
     [[ -n "$compose_raw" ]] || die "COMPOSE_FILE is empty in ${STATE_ENV}" 2
     # `|| true`: grep -v exits 1 when it selects nothing, which is a legitimate
@@ -359,8 +381,9 @@ restore_sh_pg_service() {   # <script>
 # Two failure directions, both deliberately safe: a script naming a service
 # other than the expected one is believed (it is the authority); a name that
 # cannot be read at all leaves RESTORE_PG_SERVICE empty, and every
-# <service>__<database> dump is then BLOCKED rather than restored into a server
-# it may not belong to.
+# <service>__<database> dump is then BLOCKED: nothing says whether it belongs to
+# the kernel zone (restore.sh's, with its arms) or to a module server (the
+# helper's), and a kernel database must not go around restore.sh.
 resolve_restore_pg_service() {   # <script>
     local found n
     # Assigned first, checked after: a `die` inside $( ) runs in a subshell and
@@ -401,8 +424,91 @@ resolve_dump() {   # <staged basename without .sql.gz>; sets DUMP_SVC and DUMP_D
     fi
 }
 
+# What a staged dump holds, read offline: `tables` (at least one CREATE TABLE),
+# `empty` (no table and no other object or row: the header of a pg_dump of a
+# database with nothing in it) or `objects` (no table, but views, functions,
+# types, sequences, rows ...). The caller has already refused a file that is not
+# valid gzip, so a decompression failure cannot read as `empty` here. `grep -c`
+# reads to the end (a `grep -q` would close the pipe early and, under pipefail,
+# turn the passing path into a 141).
+dump_content() {   # <dump.sql.gz>
+    local t o
+    t="$(gzip -dc "$1" | grep -cE '^CREATE (UNLOGGED )?TABLE ' || true)"
+    if [[ "${t:-0}" -gt 0 ]]; then printf 'tables\n'; return 0; fi
+    o="$(gzip -dc "$1" | grep -E '^(CREATE |COPY |INSERT INTO |SELECT pg_catalog\.setval)' | grep -cvE '^CREATE EXTENSION ' || true)"
+    if [[ "${o:-0}" -gt 0 ]]; then printf 'objects\n'; else printf 'empty\n'; fi
+}
+
+# The compose project the target's Postgres servers run in: the project name
+# the rendered state.env carries, `<stack>-state` (the name gremion-backup
+# lists its servers under) when it carries none.
+target_state_project() {
+    local p
+    p="$(env_value "$STATE_ENV" COMPOSE_PROJECT_NAME)"
+    printf '%s\n' "${p:-${STACK}-state}"
+}
+
+# The compose services of the running PostgreSQL servers of one compose project,
+# one per line: every server carries the org.gremion.postgres label, and a
+# container of any other project on the same engine does not match the filter.
+# `docker ps` lists running containers only, which is the set that can hold data.
+running_postgres_services() {   # <compose project>
+    docker ps --filter "label=org.gremion.postgres" \
+        --filter "label=com.docker.compose.project=$1" \
+        --format '{{.Label "com.docker.compose.service"}}'
+}
+
+# Pre-flight of the dumps that go through the per-module helper. Prints a
+# BLOCKED message (and returns 1) when the release tree has no helper, when the
+# engine cannot say which servers run, or when a needed service is not a running
+# PostgreSQL server of the target project; prints nothing and returns 0 otherwise.
+# Called before the first drop: restore.sh and the helper both DESTROY their
+# target, and a snapshot that cannot be restored in full must leave it untouched.
+preflight_module_servers() {   # <service>...
+    local project running svc absent=""
+    if [[ "$HELPER_PRESENT" != true ]]; then
+        printf '%s\n' "BLOCKED: the snapshot carries dumps of module or service Postgres servers ($*) and the release tree has no ${MODULE_HELPER_REL} (${RELEASE_DIR}); nothing restored"
+        return 1
+    fi
+    project="$(target_state_project)"
+    if ! running="$(running_postgres_services "$project")"; then
+        printf '%s\n' "BLOCKED: cannot list the running PostgreSQL servers of ${project} (label org.gremion.postgres); nothing restored"
+        return 1
+    fi
+    running="${running//$'\r'/}"
+    for svc in "$@"; do
+        [[ $'\n'"$running"$'\n' == *$'\n'"$svc"$'\n'* ]] || absent="${absent:+${absent}, }'${svc}'"
+    done
+    if [[ -n "$absent" ]]; then
+        printf '%s\n' "BLOCKED: compose service ${absent} is not a running PostgreSQL server (label org.gremion.postgres) of the target project ${project}; nothing restored"
+        return 1
+    fi
+    return 0
+}
+
+# The helper's own check (--check: names, dump and the roles the dump names,
+# against the live server; confirms nothing, changes nothing) for every dump that
+# goes through it, read from the arrays of restore_databases (dumps, services,
+# targets, via_helper). A role a tenant database needs exists only on a stack that
+# carries that tenant, and the helper would otherwise find that out database by
+# database, after the databases sorted before it were replaced. Prints the first
+# BLOCKED message and returns 1; prints nothing and returns 0 when all pass.
+preflight_helper_checks() {
+    local i out
+    for i in "${!dumps[@]}"; do
+        [[ "${via_helper[$i]}" == true ]] || continue
+        if ! out="$( cd "$SHADOW_ROOT" && "./${MODULE_HELPER_REL}" --check "${services[$i]}" "${targets[$i]}" "${dumps[$i]}" </dev/null 2>&1 )"; then
+            out="${out//$'\r'/}"
+            printf '%s\n' "BLOCKED: the per-module restore refused dump $(basename "${dumps[$i]}") before anything was dropped: ${out##*$'\n'} - nothing restored"
+            return 1
+        fi
+    done
+    return 0
+}
+
 restore_databases() {
-    local f name i blocked="" dumps=() targets=() DUMP_SVC="" DUMP_DB=""
+    local f name i blocked="" dumps=() targets=() services=() via_helper=()
+    local helper_svcs=() s seen content DUMP_SVC="" DUMP_DB=""
     while IFS= read -r f; do dumps+=("$f"); done \
         < <(find "$DUMP_DIR" -maxdepth 1 -type f -name '*.sql.gz' | sort)
     [[ ${#dumps[@]} -gt 0 ]] || die "snapshot ${SNAPSHOT} carries no *.sql.gz dump in ${DUMP_DIR}" 1
@@ -411,26 +517,95 @@ restore_databases() {
 
     # PRE-FLIGHT. Every staged name is resolved to its (service, database) pair
     # and announced, and every pair is checked, BEFORE the first database is
-    # dropped: restore.sh DESTROYS its target, so a snapshot that cannot be
-    # restored in full must leave the target untouched, not half-restored. The
-    # loop never breaks early — the resolution of every dump is part of the
-    # evidence that two same-named databases stayed distinct.
+    # dropped: restore.sh and the helper DESTROY their target, so a snapshot that
+    # cannot be restored in full must leave the target untouched, not
+    # half-restored. The loop never breaks early — the resolution of every dump
+    # is part of the evidence that two same-named databases stayed distinct.
+    #
+    # A <service>__<database> dump whose service is not the one restore.sh
+    # restores into is the helper's (a module or service server); every other
+    # dump is restore.sh's, under the arms it has.
     for f in "${dumps[@]}"; do
         name="$(basename "$f" .sql.gz)"
         resolve_dump "$name"
         info "dump ${name}.sql.gz -> service ${DUMP_SVC} database ${DUMP_DB}"
-        targets+=("$DUMP_DB")
-        if [[ "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ]]; then
-            [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh cannot target '${DUMP_DB}' (dump ${name}.sql.gz, compose service '${DUMP_SVC}'): the release tree's restore.sh restores into compose service '${RESTORE_PG_SERVICE:-<unread>}' only (spec B: restore.sh gains a service selector for a second Postgres server)"
-        elif ! restore_sh_supports "${SHADOW_ROOT}/scripts/restore.sh" "$DUMP_DB"; then
-            [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh cannot target '${DUMP_DB}' (dump ${name}.sql.gz): its case arms are [$(restore_sh_arm_list "${SHADOW_ROOT}/scripts/restore.sh" | tr '\n' ' ')] (spec B: restore.sh gains arms for per-tenant databases, buckets and volumes)"
+        targets+=("$DUMP_DB"); services+=("$DUMP_SVC")
+        # A file that is not gzip is refused whatever its name: nothing below
+        # can tell an empty database from a corrupt dump of a full one, and a
+        # corrupt dump must never read as nothing to restore.
+        if ! gzip -t "$f" 2>/dev/null; then
+            via_helper+=(skip)
+            [[ -n "$blocked" ]] || blocked="BLOCKED: staged dump ${name}.sql.gz is not a valid gzip file (corrupt or truncated) - nothing restored"
+            continue
+        fi
+        content=""
+        if [[ "$DUMP_DB" == postgres || ( "$name" == *__* && -n "${RESTORE_PG_SERVICE:-}" && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ) ]]; then
+            content="$(dump_content "$f")"
+        fi
+        if [[ "$DUMP_DB" == postgres ]]; then
+            # The maintenance database every server has; gremion-backup stages
+            # it like any other. Every restore session connects through it, so
+            # it cannot be dropped, and a fresh server already has it empty. The
+            # module servers keep their data in per-tenant databases, not here.
+            via_helper+=(skip)
+            if [[ "$content" != empty ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz holds content in the maintenance database 'postgres' of service '${DUMP_SVC}'; it cannot be dropped and recreated by a restore, so its content cannot be put back - nothing restored"
+            else
+                info "SKIP dump ${name}.sql.gz: the maintenance database 'postgres' of service ${DUMP_SVC} holds no tables, nothing to restore"
+            fi
+        elif [[ "$name" == *__* && -z "${RESTORE_PG_SERVICE:-}" ]]; then
+            via_helper+=(skip)
+            [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh names no readable compose service in ${RELEASE_DIR}/scripts/restore.sh, so dump ${name}.sql.gz (compose service '${DUMP_SVC}') cannot be assigned to restore.sh or to the per-module helper - nothing restored"
+        elif [[ "$name" == *__* && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ]]; then
+            if ! [[ "$DUMP_SVC" =~ $SERVICE_RE && "$DUMP_SVC" != *__* && "$DUMP_DB" =~ $DATABASE_RE ]] \
+                || [[ "$DUMP_DB" == template0 || "$DUMP_DB" == template1 ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz names a service or database outside the identifier pattern the per-module restore accepts (letters, digits, '_', '.', '-'; a template database is never restored) - nothing restored"
+            fi
+            if [[ "$content" == empty ]]; then
+                # The postgres image creates a database named after POSTGRES_USER
+                # when POSTGRES_DB is unset (board, calendar, messaging ...
+                # servers), and gremion-backup stages it with the rest. It holds
+                # nothing: announced, skipped, not counted, its server not needed.
+                via_helper+=(skip)
+                info "SKIP dump ${name}.sql.gz: database ${DUMP_DB} of service ${DUMP_SVC} holds no tables and no data (an empty database the server image created), nothing to restore"
+                continue
+            fi
+            via_helper+=(true)
+            # The helper proves its result by a table count above zero, so a
+            # dump with objects but no CREATE TABLE could only fail after
+            # earlier databases were replaced: refused here instead.
+            if [[ "$content" != tables ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz holds no CREATE TABLE statement but other objects or rows; the per-module restore proves its result by a table count above zero - nothing restored"
+            fi
+            seen=false
+            for s in ${helper_svcs[@]+"${helper_svcs[@]}"}; do
+                [[ "$s" != "$DUMP_SVC" ]] || seen=true
+            done
+            [[ "$seen" == true ]] || helper_svcs+=("$DUMP_SVC")
+        else
+            via_helper+=(false)
+            if ! restore_sh_supports "${SHADOW_ROOT}/scripts/restore.sh" "$DUMP_DB"; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh cannot target '${DUMP_DB}' (dump ${name}.sql.gz): its case arms are [$(restore_sh_arm_list "${SHADOW_ROOT}/scripts/restore.sh" | tr '\n' ' ')] (spec B: restore.sh gains arms for per-tenant databases, buckets and volumes)"
+            fi
         fi
     done
+    if [[ -z "$blocked" && ${#helper_svcs[@]} -gt 0 ]]; then
+        blocked="$(preflight_module_servers "${helper_svcs[@]}")" || true
+    fi
+    if [[ -z "$blocked" && ${#helper_svcs[@]} -gt 0 ]]; then
+        blocked="$(preflight_helper_checks)" || true
+    fi
     [[ -z "$blocked" ]] || die "$blocked" 3
 
     for i in "${!dumps[@]}"; do
-        info "restoring database ${targets[$i]} into ${STACK}-state"
-        printf 'yes\n' | ( cd "$SHADOW_ROOT" && ./scripts/restore.sh "${targets[$i]}" "${dumps[$i]}" )
+        [[ "${via_helper[$i]}" != skip ]] || continue
+        if [[ "${via_helper[$i]}" == true ]]; then
+            info "restoring database ${targets[$i]} on service ${services[$i]} of ${STACK}-state (per-module helper)"
+            printf 'yes\n' | ( cd "$SHADOW_ROOT" && "./${MODULE_HELPER_REL}" "${services[$i]}" "${targets[$i]}" "${dumps[$i]}" )
+        else
+            info "restoring database ${targets[$i]} into ${STACK}-state"
+            printf 'yes\n' | ( cd "$SHADOW_ROOT" && ./scripts/restore.sh "${targets[$i]}" "${dumps[$i]}" )
+        fi
         DB_COUNT=$((DB_COUNT + 1))
     done
     ok "databases restored: ${DB_COUNT}"
@@ -535,7 +710,7 @@ run_neuter() {
 
 main() {
     parse_args "$@"
-    need_cmd docker restic sha256sum mktemp find awk sed grep sort tr xargs basename
+    need_cmd docker restic sha256sum mktemp find awk sed grep sort tr xargs basename gzip
     START_TS="$(date +%s)"
     trap on_exit EXIT
     assert_not_public

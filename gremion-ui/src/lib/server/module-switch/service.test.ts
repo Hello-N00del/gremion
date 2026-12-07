@@ -28,7 +28,8 @@ vi.mock('$env/dynamic/private', () => ({ env: {} }))
 
 import { CouncilNotConfigured } from './council-db'
 import { _clearSwitchOffGuardsForTests, registerSwitchOffGuard } from './guards'
-import { calendarLeafSwitchOffGuard, LEAF_BACKED_SWITCH_OFF_REASON } from './leaf-guards'
+import { calendarLeafSwitchOffGuard, leafBackedSwitchOffReason } from './leaf-guards'
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import type { KarenzViewDeps } from './karenz-view'
 import { MODULE_DENY, loadModuleOverview, submitModuleSwitch } from './service'
 
@@ -306,10 +307,18 @@ describe('the switch-off guard (Task 8 registry, Task 14 elections guard)', () =
     registerSwitchOffGuard('calendar', calendarLeafSwitchOffGuard({ CALENDAR_BACKEND: 'service' }))
     const r = await submitModuleSwitch(ctx(), { moduleId: 'calendar', action: 'disable', confirm: 'Kalender' }, deps())
     expect(r).toMatchObject({ ok: false, status: 409, code: 'SWITCH_OFF_BLOCKED' })
-    expect((r as { message: string }).message).toBe(LEAF_BACKED_SWITCH_OFF_REASON)
+    expect((r as { message: string }).message).toBe(leafBackedSwitchOffReason())
+    expect((r as { message: string }).message).toMatch(/^Der Kalender läuft/)
     expect(submits()).toHaveLength(0)
     expect(h.insertSwitch).not.toHaveBeenCalled()
     expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('the calendar guard answers an English admin in English, with no German word', async () => {
+    registerSwitchOffGuard('calendar', calendarLeafSwitchOffGuard({ CALENDAR_BACKEND: 'service' }))
+    const r = await inLocale('en', () => submitModuleSwitch(ctx(), { moduleId: 'calendar', action: 'disable', confirm: 'Calendar' }, deps()))
+    expect(r).toMatchObject({ ok: false, status: 409, code: 'SWITCH_OFF_BLOCKED' })
+    expect((r as { message: string }).message).toMatch(/^In this installation the calendar runs as a separate service/)
   })
 
   it('the calendar guard lets an in-process calendar through', async () => {

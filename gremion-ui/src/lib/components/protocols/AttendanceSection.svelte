@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import AttendanceChips from './AttendanceChips.svelte'
 
   interface AttendanceEntry {
@@ -57,14 +58,14 @@
 
 <section id="anwesenheit" class="space-y-2">
   <div class="flex flex-wrap items-center gap-2">
-    <h3 class="font-medium">Anwesenheit</h3>
+    <h3 class="font-medium">{$t('protocols.attendance')}</h3>
     <!-- (2) quorum pill — strict majority of eligible voting members present. -->
     <span
       class="rounded-full px-2 py-0.5 text-xs font-medium {quorate
         ? 'bg-green-100 text-green-800'
         : 'bg-red-100 text-red-800'}"
     >
-      {quorate ? `Beschlussfähig ${present}/${eligible}` : 'Nicht beschlussfähig'}
+      {quorate ? $t('protocols.quorate', { present, eligible }) : $t('protocols.notQuorate')}
     </span>
   </div>
   {#if lockedReason}
@@ -72,7 +73,7 @@
   {/if}
   <AttendanceChips bind:entries={voting} {isAdmin} {protocolId} {lockedReason} />
   {#if advisory.length > 0}
-    <div class="text-xs text-ink-muted pt-1">beratend (nicht stimmberechtigt)</div>
+    <div class="text-xs text-ink-muted pt-1">{$t('protocols.advisoryNoVotingRight')}</div>
     <AttendanceChips bind:entries={advisory} {isAdmin} {protocolId} {lockedReason} />
   {/if}
 </section>

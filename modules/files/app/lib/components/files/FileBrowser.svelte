@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import { Alert } from '$lib/components/ui/alert'
   import { Button } from '$lib/components/ui/button'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
@@ -171,7 +172,7 @@
   function formatDate(raw: string): string {
     if (!raw) return '—'
     try {
-      return new Intl.DateTimeFormat('de-DE', {
+      return new Intl.DateTimeFormat(currentIntlTag(), {
         dateStyle: 'short',
         timeStyle: 'short'
       }).format(new Date(raw))

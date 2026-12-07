@@ -9,6 +9,7 @@ import { isAllowedSmtpPort, resolveSmtpTarget } from '$lib/server/mail/smtp-targ
 import { councilSwitchEnablesIn } from '$lib/server/module-switch/direct-writes'
 import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platform-held'
 import { isTermMonths } from '$lib/semester'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // G-098: `.strict()` rejects unknown top-level keys (e.g. typos). Per-field
 // constraints below remain tighter than the baseline `configUpdateSchema`
@@ -35,7 +36,7 @@ const settingsPatchSchema = z.strictObject({
     .strictObject({
       term_months: z
         .strictObject({ winter: z.number(), summer: z.number() })
-        .refine((m) => isTermMonths(m), { message: 'Winter- und Sommersemester müssen in zwei verschiedenen Monaten (1 bis 12) beginnen.' })
+        .refine((m) => isTermMonths(m), { error: () => m['api.termMonthsDistinct']() })
         .optional(),
     })
     .optional(),
@@ -106,7 +107,7 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
   const body = await request.json()
   if (body !== null && typeof body === 'object' && 'retention' in body) {
     return json(
-      { success: false, error: 'Die Löschfristen für Protokolle sind fest vorgegeben und können nicht geändert werden.' },
+      { success: false, error: m['api.retentionPeriodsMinutesFixed']() },
       { status: 400 },
     )
   }
@@ -131,7 +132,7 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
       {
         success: false,
         code: 'USE_MODULE_SWITCH',
-        error: `Ein ausgeschaltetes Modul (${switchOnly.join(', ')}) kann nur über die Modulverwaltung oder durch die Plattform wieder eingeschaltet werden.`,
+        error: m['api.moduleHasBeenSwitched']({ v: switchOnly.join(', ') }),
       },
       { status: 409 },
     )
@@ -142,7 +143,7 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
     const merged = { ...(config.smtp as { host?: string; port?: number } | undefined), ...smtp }
     if (merged.port !== undefined && !isAllowedSmtpPort(merged.port, env.SMTP_TEST_ALLOW_PRIVATE === '1')) {
       return json(
-        { success: false, error: 'SMTP-Port ist nicht zugelassen (erlaubt: 25, 465, 587, 2525)' },
+        { success: false, error: m['api.smtpPortNotAllowed']() },
         { status: 400 },
       )
     }
@@ -154,8 +155,8 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
             success: false,
             error:
               target.reason === 'dns'
-                ? 'SMTP-Host konnte nicht aufgelöst werden'
-                : 'SMTP-Host ist keine erlaubte externe Adresse',
+                ? m['api.smtpHostCouldNot']()
+                : m['api.smtpHostNotAllowed'](),
           },
           { status: 400 },
         )

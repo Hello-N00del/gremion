@@ -44,12 +44,15 @@ vi.mock('$lib/server/audit-db', async (importOriginal) => {
 
 const ACTOR = actor('council-admin-1')
 const HOLDER = 'holder-kc-1'
+// The org unit of the most recently seeded assignment (named in the audit act).
+let seededUnitId = ''
 
 async function seedAssignment(): Promise<RoleAssignment> {
   const unit = await createOrgUnit({
     name: 'Vorstand', description: null, parentId: null, kind: 'committee',
     visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false,
   })
+  seededUnitId = unit.id
   const role = await createRole({
     orgUnitId: unit.id, name: 'Finanzvorstand',
     electionMethod: 'manual', isElected: false, gracePeriodDays: 0,
@@ -81,7 +84,7 @@ describe('#320 INV-3 revokeMandate (integration)', () => {
     const assignment = await seedAssignment()
     const sql = getDb()
 
-    await revokeMandate(assignment, 'Abwahl per Beschluss 2026/42', ACTOR)
+    await revokeMandate(assignment, 'Abwahl per Beschluss 2026/42', ACTOR, seededUnitId)
 
     // (1) the live role_assignments row is gone.
     expect(await getActiveAssignment(assignment.role_id)).toBeNull()
@@ -108,6 +111,7 @@ describe('#320 INV-3 revokeMandate (integration)', () => {
       assignmentId: assignment.id,
       reason: 'Abwahl per Beschluss 2026/42',
       revokedBy: ACTOR,
+      orgUnitId: seededUnitId,
     })
     // The hash chain (INV-1) is intact after the recall act.
     expect(await verifyAuditChain()).toEqual({ ok: true })
@@ -119,7 +123,7 @@ describe('#320 INV-3 revokeMandate (integration)', () => {
     inject.failAfterAudit = true
 
     await expect(
-      revokeMandate(assignment, 'Abwahl per Beschluss 2026/43', ACTOR),
+      revokeMandate(assignment, 'Abwahl per Beschluss 2026/43', ACTOR, seededUnitId),
     ).rejects.toThrow('injected failure after history INSERT')
 
     // The history INSERT, the role_assignments DELETE and the audit INSERT all
@@ -142,8 +146,8 @@ describe('#320 INV-3 revokeMandate (integration)', () => {
     const assignment = (await getActiveAssignment(seeded.role_id))!
     expect(assignment.start_date).toBeNull()
 
-    await expect(revokeMandate(assignment, 'x', ACTOR)).rejects.toThrow(UnarchivableAssignmentError)
-    await expect(revokeMandate(assignment, 'x', ACTOR)).rejects.toThrow(
+    await expect(revokeMandate(assignment, 'x', ACTOR, seededUnitId)).rejects.toThrow(UnarchivableAssignmentError)
+    await expect(revokeMandate(assignment, 'x', ACTOR, seededUnitId)).rejects.toThrow(
       /start_date or end_date is null/,
     )
 

@@ -34,7 +34,11 @@ describe('D6 — member-count interpunct keeps its spaces', () => {
   const src = readFileSync(join(__dirname, 'OrgDetailPanel.svelte'), 'utf8')
 
   test('both counts live inside ONE block branch ("10 · 32 inkl. Untereinheiten")', () => {
-    expect(src).toContain('{node.memberCount} · {node.rollupCount} inkl. Untereinheiten')
+    // fu22-english-complete: the sentence is ONE catalogue message with both counts as placeholders, so the
+    // spaces around the interpunct cannot be trimmed and the word order can differ per language.
+    expect(src).toContain("$t('committee.inclSubUnits', { memberCount: node.memberCount, rollupCount: node.rollupCount })")
+    const de = JSON.parse(readFileSync(join(__dirname, '..', '..', 'i18n', 'messages', 'de.json'), 'utf8')) as Record<string, string>
+    expect(de['committee.inclSubUnits']).toBe('{memberCount} · {rollupCount} inkl. Untereinheiten')
     // the old shape put the counts on opposite sides of the {#if} boundary,
     // which let Svelte trim the leading space → "10· 32"
     expect(src).not.toContain('{node.memberCount}{#if')

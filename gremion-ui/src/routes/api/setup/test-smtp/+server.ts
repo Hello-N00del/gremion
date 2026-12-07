@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { env } from '$env/dynamic/private'
 import { z } from 'zod'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import nodemailer from 'nodemailer'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
@@ -79,21 +80,18 @@ function failure(error: string) {
   return json({ success: false, data: { success: false, error } })
 }
 
-/** German, user-facing text for a failed send; the password is scrubbed from any raw text. */
+/** User-facing text for a failed send, in the language of the request; the password is scrubbed from any raw text. */
 function describeSendFailure(err: unknown, secrets: string[], usedLogin: boolean, withheld: boolean): string {
   const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined
-  const raw = err instanceof Error ? err.message : 'Unbekannter Fehler'
+  const raw = err instanceof Error ? err.message : m['smtpTest.unknownError']()
   if (code === 'EAUTH') {
-    return 'Die Anmeldung am Mailserver wurde abgelehnt. Benutzer oder Passwort stimmen nicht.'
+    return m['smtpTest.authRejected']()
   }
   if (CLOSED_CONNECTION.test(raw)) {
     return (
-      'Der Mailserver hat die Verbindung unerwartet geschlossen. Häufigste Ursache: Er verlangt eine ' +
-      'Anmeldung (SMTP-AUTH), und Benutzer oder Passwort fehlen oder sind falsch.' +
-      (usedLogin ? '' : ' Für diesen Test wurden keine Zugangsdaten gesendet.') +
-      (withheld
-        ? ' Die hinterlegte Anmeldung gilt nur für den vom Betreiber festgelegten Mailserver und wurde für diesen Host nicht verwendet.'
-        : '')
+      m['smtpTest.connectionClosed']() +
+      (usedLogin ? '' : ' ' + m['smtpTest.noCredentialsSent']()) +
+      (withheld ? ' ' + m['smtpTest.storedLoginNotUsed']() : '')
     )
   }
   let text = raw
@@ -132,7 +130,7 @@ export const POST: RequestHandler = async (event) => {
   const recipient = sessionUser.email
   if (!recipient || !z.string().email().safeParse(recipient).success) {
     return json(
-      { success: false, error: 'Dem angemeldeten Konto ist keine E-Mail-Adresse zugeordnet.' },
+      { success: false, error: m['smtpTest.noAccountEmail']() },
       { status: 400 },
     )
   }
@@ -152,7 +150,7 @@ export const POST: RequestHandler = async (event) => {
   // vouch for a credential that was never tried.
   if (!user && password) {
     return json(
-      { success: false, error: 'Zum eingegebenen Passwort fehlt der Benutzer.' },
+      { success: false, error: m['smtpTest.passwordWithoutUser']() },
       { status: 400 },
     )
   }
@@ -160,7 +158,7 @@ export const POST: RequestHandler = async (event) => {
   // TASK-042 R28: SMTP ports only, decided before any DNS lookup or socket.
   if (!isAllowedSmtpPort(port, env.SMTP_TEST_ALLOW_PRIVATE === '1')) {
     return json(
-      { success: false, error: 'SMTP-Port ist nicht zugelassen (erlaubt: 25, 465, 587, 2525)' },
+      { success: false, error: m['smtpTest.portNotAllowed']() },
       { status: 400 },
     )
   }
@@ -174,8 +172,8 @@ export const POST: RequestHandler = async (event) => {
       {
         success: false,
         error: dns
-          ? 'SMTP-Host konnte nicht aufgelöst werden'
-          : 'SMTP-Host ist keine erlaubte externe Adresse',
+          ? m['smtpTest.hostUnresolved']()
+          : m['smtpTest.hostNotAllowed'](),
         hint: dns ? DNS_FAILURE_HINT : REFUSAL_HINT,
       },
       { status: 400 },
@@ -202,8 +200,8 @@ export const POST: RequestHandler = async (event) => {
       console.warn(`[test-smtp] stored relay login unusable (${err.reason}${err.code ? `:${err.code}` : ''})`)
       return failure(
         err.reason === 'incomplete'
-          ? 'Die hinterlegte Anmeldung für den Mailserver ist unvollständig (Benutzer fehlt). Bitte die Hinterlegung prüfen.'
-          : 'Das hinterlegte Passwort für den Mailserver konnte nicht gelesen werden. Bitte die Hinterlegung prüfen.',
+          ? m['smtpTest.storedLoginIncomplete']()
+          : m['smtpTest.storedPasswordUnreadable'](),
       )
     }
   }
@@ -228,8 +226,8 @@ export const POST: RequestHandler = async (event) => {
     await transporter.sendMail({
       from: from_address,
       to: recipient,
-      subject: 'Gremion SMTP-Test',
-      text: 'Diese E-Mail bestätigt, dass die SMTP-Konfiguration erfolgreich ist.',
+      subject: m['smtpTest.mailSubject'](),
+      text: m['smtpTest.mailBody'](),
     })
     return json({ success: true, data: { success: true } })
   } catch (err) {

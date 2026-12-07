@@ -7,6 +7,7 @@ import { untalliedResolutionsMessage } from '$lib/governance/resolution-vote-sta
 import { firstMisfittingResolution } from '$lib/governance/resolution-plausibility'
 import { getQuorumContext } from '$lib/server/governance/quorum'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -17,12 +18,12 @@ function requireAuth(event: RequestEvent): SessionUser {
 export async function POST(event: RequestEvent) {
   try {
     const user = requireAuth(event)
-    if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins können einreichen')
+    if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanSubmit']())
     requireUuidParams(event, 'id')
 
     const protocol = await getProtocol(event.params.id!)
-    if (!protocol) throw error(404, 'Protokoll nicht gefunden')
-    if (protocol.status !== 'draft') throw error(400, 'Nur Entwürfe können eingereicht werden')
+    if (!protocol) throw error(404, m['api.minutesNotFound']())
+    if (protocol.status !== 'draft') throw error(400, m['api.onlyDraftsCanBe']())
 
     // Every counted resolution needs its vote BEFORE the protocol leaves draft:
     // the page edits resolutions in draft only, and publish (= adoption) refuses a
@@ -44,8 +45,9 @@ export async function POST(event: RequestEvent) {
       if (misfit) {
         throw error(
           422,
-          `Beschluss ${misfit.resolution.sequence_nr}: ${misfit.refusal.message} ` +
-            'Vor dem Einreichen die Anwesenheit korrigieren oder den Beschluss zurückziehen.',
+          m['api.resolution']({ sequence_nr: misfit.resolution.sequence_nr, message: misfit.refusal.message }) +
+            ' ' +
+            m['api.beforeSubmittingCorrectAttendance'](),
         )
       }
     }

@@ -14,6 +14,7 @@ import type { KarenzRowView } from '$lib/server/module-karenz/platform'
 import type { KarenzItemRow, NoticeKind, StepRow } from '$lib/server/module-karenz/store'
 import { listItems, listSteps, noticeCounts } from '$lib/server/module-karenz/store'
 import type { TenantContext } from '$lib/server/tenant/context'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /**
  * The Karenz length in days. A mirror of KARENZ_DAYS in @gremion/tenant-store/lifecycle, which this
@@ -59,30 +60,31 @@ function defaults(): KarenzViewDeps {
 }
 
 /** What each retention class is called for a council, and on which period it is kept. Anything else is named by its class id. */
-const CLASSES: Readonly<Record<string, { label: string; basis: string }>> = Object.freeze({
-  'RC-GOV-RES': { label: 'Beschlüsse und Abstimmungsergebnisse (schreibgeschützte Kopie)', basis: 'Protokollfrist' },
-  'RC-ELE': { label: 'Wahlergebnisse (schreibgeschützte Kopie)', basis: 'Protokollfrist' },
-  'RC-HND-TRACK': { label: 'Übergabeunterlagen (schreibgeschützte Kopie)', basis: '2 Jahre nach Ende der Amtszeit' },
+// Functions, read in the language of the request that asks, not fixed when the module loads.
+const CLASSES: Readonly<Record<string, { label: () => string; basis: () => string }>> = Object.freeze({
+  'RC-GOV-RES': { label: () => m['karenz.classResolutions'](), basis: () => m['karenz.basisMinutes']() },
+  'RC-ELE': { label: () => m['karenz.classElections'](), basis: () => m['karenz.basisMinutes']() },
+  'RC-HND-TRACK': { label: () => m['karenz.classHandover'](), basis: () => m['karenz.basisHandover']() },
 })
 
 export function retainedLabel(retentionClass: string): string {
-  return CLASSES[retentionClass]?.label ?? `Aufbewahrte Unterlagen (${retentionClass})`
+  return CLASSES[retentionClass]?.label() ?? m['karenz.retainedFallback']({ cls: retentionClass })
 }
 
 export function retainedBasis(retentionClass: string): string {
-  return CLASSES[retentionClass]?.basis ?? retentionClass
+  return CLASSES[retentionClass]?.basis() ?? retentionClass
 }
 
 const READ_FAILED = {
-  steps: 'Der Stand der Abwicklung konnte nicht gelesen werden.',
-  items: 'Der Stand der gesperrten Einträge konnte nicht gelesen werden.',
-  retained: 'Die aufbewahrten Unterlagen konnten nicht aufgelistet werden.',
-} as const
+  get steps() { return m['karenz.readFailedSteps']() },
+  get items() { return m['karenz.readFailedItems']() },
+  get retained() { return m['karenz.readFailedRetained']() },
+}
 
 /** The steps that put a sealed copy where people read it: one `publish:<sink>:<record>` per copy and sink, and the list of them. */
 const isPublishStep = (step: string): boolean => step.startsWith('publish:')
 
-const PUBLISH_FAILED = 'Die schreibgeschützte Kopie konnte noch nicht im Dokumentenordner abgelegt werden. Der Vorgang wird automatisch wiederholt; die Kopie bleibt bis dahin hier zum Herunterladen.'
+const publishFailed = (): string => m['karenz.publishFailed']()
 
 function logRead(tenant: TenantContext, what: string, err: unknown): void {
   console.error(`[module-switch] ${tenant.slug}: the Karenz view could not read ${what}:`, err instanceof Error ? err.message : err)
@@ -109,16 +111,16 @@ export async function buildKarenzView(tenant: TenantContext, row: KarenzRowView,
     if (isPublishStep(s.step)) {
       // Said once, in plain words (the problems are de-duplicated below). A restoring row never publishes again,
       // so the failure of the off period would only linger there: the pass retries it on open and finalizing rows.
-      if (row.state !== 'restoring') problems.push(PUBLISH_FAILED)
+      if (row.state !== 'restoring') problems.push(publishFailed())
       continue
     }
-    problems.push(`Schritt ${s.step} fehlgeschlagen: ${s.lastError ?? 'ohne Angabe'}`)
+    problems.push(m['karenz.stepFailed']({ step: s.step, error: s.lastError ?? m['karenz.noDetail']() }))
   }
 
   try {
     for (const i of await d.listItems(tenant.db, row.karenzId)) {
-      if (i.state === 'lock_failed') problems.push(`${i.kind} ${i.externalId}: Sperre abgelehnt`)
-      else if (i.state === 'unlock_failed') problems.push(`${i.kind} ${i.externalId}: Freigabe abgelehnt`)
+      if (i.state === 'lock_failed') problems.push(m['karenz.lockRefused']({ kind: i.kind, id: i.externalId }))
+      else if (i.state === 'unlock_failed') problems.push(m['karenz.unlockRefused']({ kind: i.kind, id: i.externalId }))
     }
   } catch (err) {
     logRead(tenant, 'the item list', err)

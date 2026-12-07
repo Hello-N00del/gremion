@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { lang, t } from '$lib/i18n'
 
@@ -34,7 +35,7 @@
         : $t('committee.kind.generic')
   )
 
-  const eur0 = new Intl.NumberFormat('de-DE', {
+  const eur0 = new Intl.NumberFormat(currentIntlTag(), {
     style: 'currency',
     currency: 'EUR',
     maximumFractionDigits: 0,
@@ -74,7 +75,7 @@
        section bound to this OU's finance unit (Task 3.5). Hidden when 0/absent. -->
   {#if card.budget && card.budget > 0}
     <div class="committee-budget">
-      <div class="eyebrow committee-budget-label">Haushaltsansatz · Ausgaben</div>
+      <div class="eyebrow committee-budget-label">{$t('committee.budgetAllocationExpenses')}</div>
       <div class="mono committee-budget-val">{eur0.format(card.budget / 100)}</div>
     </div>
   {/if}
@@ -98,10 +99,10 @@
   {#if card.wantsRoom || card.wantsFiles}
     <div class="committee-actions">
       {#if card.wantsRoom}
-        <span class="pill committee-affordance"><Icon name="chat" size={12} /> Raum</span>
+        <span class="pill committee-affordance"><Icon name="chat" size={12} /> {$t('committee.room')}</span>
       {/if}
       {#if card.wantsFiles}
-        <span class="pill committee-affordance"><Icon name="folder" size={12} /> Dateien</span>
+        <span class="pill committee-affordance"><Icon name="folder" size={12} /> {$t('nav.files')}</span>
       {/if}
     </div>
   {/if}
@@ -109,10 +110,10 @@
   {#if !readonly}
     <div class="committee-actions committee-links">
       <a href="/members/committees/{card.id}/protokolle" class="btn btn-sm btn-ghost committee-action">
-        <Icon name="folder" size={13} /> Protokolle
+        <Icon name="folder" size={13} /> {$t('palette.section.minutes')}
       </a>
       <a href="/members/committees/{card.id}/beschluesse" class="btn btn-sm btn-ghost committee-action">
-        <Icon name="check" size={13} /> Beschlüsse
+        <Icon name="check" size={13} /> {$t('minutes.resolutions')}
       </a>
     </div>
   {/if}

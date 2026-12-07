@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { invalidateAll, goto } from '$app/navigation'
@@ -56,7 +57,7 @@
     try {
       const res = await fetch(`/api/users?search=${encodeURIComponent(term)}&slim=true&max=${MEMBER_SEARCH_MAX}`, { signal: controller.signal })
       if (mine !== memberSearchSeq) return
-      if (!res.ok) { memberAddError = `Suche fehlgeschlagen (${res.status})`; return }
+      if (!res.ok) { memberAddError = $t('members.searchFailed2', { status: res.status }); return }
       const body = await res.json()
       // A newer search started while the answer was on its way, or the term was edited: it is not an
       // answer to what the field shows.
@@ -76,7 +77,7 @@
       // A search that a newer one replaced is no failure. Anything else (network down, an answer that
       // is not JSON) is shown, without echoing the term, and logged.
       if (mine !== memberSearchSeq) return
-      memberAddError = 'Suche fehlgeschlagen'
+      memberAddError = $t('members.searchFailed')
       console.warn('[committee-members] member search failed:', err instanceof Error ? err.message : 'unknown error')
     } finally {
       if (mine === memberSearchSeq) {
@@ -95,14 +96,14 @@
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
-      memberAddError = body?.error ?? `Fehler ${res.status}`
+      memberAddError = body?.error ?? $t('settings.errorWithStatus', { status: res.status })
       return
     }
     // F1-FIX-10-K / K2#7: a 207 means the member row exists but provisioning
     // failed in some service; show that instead of a silent success.
     const result = await res.json().catch(() => ({}))
     if (result?.success === false) {
-      memberAddError = result.error ?? 'Bereitstellung nicht vollständig.'
+      memberAddError = result.error ?? $t('members.provisioningIncomplete')
     }
     // The member row exists (201, or 207 with a provisioning problem): list it now.
     const added = memberResults.find((u) => u.id === userKeycloakId)
@@ -160,14 +161,14 @@
       const body = await res.json().catch(() => ({}))
       if (res.ok) {
         // K2#7: 207 + success:false = removed, but provisioning failed somewhere.
-        if (body?.success === false) removeError = body.error ?? 'Bereitstellung nicht vollständig.'
+        if (body?.success === false) removeError = body.error ?? $t('members.provisioningIncomplete')
         members = members.filter((m) => m.user_keycloak_id !== memberId)
         await invalidateAll()
       } else {
-        removeError = body?.error ?? `Mitglied konnte nicht entfernt werden (${res.status})`
+        removeError = body?.error ?? $t('members.memberCouldNotBe', { status: res.status })
       }
     } catch {
-      removeError = 'Verbindungsfehler. Bitte erneut versuchen.'
+      removeError = $t('members.connectionErrorPleaseTry')
     } finally {
       removingId = null
     }
@@ -203,15 +204,15 @@
         recallTarget = null
         if (body?.groupsReconciled === false) {
           // The recall is recorded; only the module-group cleanup failed.
-          alert('Abberufung gespeichert, aber die Gruppenrechte des Mitglieds konnten nicht angepasst werden. Bitte die Gruppen in Keycloak prüfen.')
+          alert($t('members.removalSavedButMember'))
         }
         await invalidateAll()
       } else {
         const body = await res.json().catch(() => ({}))
-        recallError = body?.error ?? `Abberufung fehlgeschlagen (${res.status})`
+        recallError = body?.error ?? $t('members.removalFromOfficeFailed', { status: res.status })
       }
     } catch {
-      recallError = 'Verbindungsfehler. Bitte erneut versuchen.'
+      recallError = $t('members.connectionErrorPleaseTry')
     } finally {
       recalling = false
     }
@@ -260,7 +261,7 @@
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body?.data) {
-        assignError = body?.error ?? `Zuweisung fehlgeschlagen (${res.status})`
+        assignError = body?.error ?? $t('members.assignmentFailed', { status: res.status })
         return
       }
       const holder = members.find((m) => m.user_keycloak_id === userId)
@@ -271,11 +272,11 @@
       )
       assignTarget = null
       assignNotice = body.groupsReconciled === false
-        ? 'Amt zugewiesen, aber die Gruppenrechte konnten nicht angepasst werden. Bitte die Gruppen in Keycloak prüfen.'
+        ? $t('members.officeAssignedButGroup')
         : ''
       await invalidateAll()
     } catch {
-      assignError = 'Verbindungsfehler. Bitte erneut versuchen.'
+      assignError = $t('members.connectionErrorPleaseTry')
     } finally {
       assigning = false
     }
@@ -289,7 +290,7 @@
       const res = await fetch(`/api/governance/committees/${data.committee.id}`, { method: 'DELETE' })
       if (res.status === 207) {
         const body = await res.json().catch(() => ({}))
-        deleteError = body?.error ?? `Teilfehler beim Löschen (207)`
+        deleteError = body?.error ?? $t('members.partialFailureDuringDeletion')
         return
       }
       if (res.ok) {
@@ -297,9 +298,9 @@
         return
       }
       const body = await res.json().catch(() => ({}))
-      deleteError = body?.error ?? `Löschen fehlgeschlagen (${res.status})`
+      deleteError = body?.error ?? $t('members.deletionFailed', { status: res.status })
     } catch {
-      deleteError = 'Verbindungsfehler. Bitte erneut versuchen.'
+      deleteError = $t('members.connectionErrorPleaseTry')
     } finally {
       deleting = false
     }
@@ -345,10 +346,10 @@
   // Why there is no "Amt zuweisen" on the page: no office exists, or every office is taken.
   const officeAssignHint = $derived.by(() => {
     if (roles.length === 0) {
-      return `Für „${data.committee.name}“ (${kindLabel}) sind keine Ämter angelegt, deshalb gibt es kein „Amt zuweisen“. Ämter lassen sich auf dieser Seite nicht anlegen.`
+      return $t('members.noOfficesDefinedSo', { name: data.committee.name, kindLabel })
     }
     if (roles.every((r) => r.currentAssignment)) {
-      return 'Alle Ämter sind besetzt. Ein Amt wird mit „Abberufen“ frei und lässt sich danach neu zuweisen.'
+      return $t('members.allOfficesFilledOffice')
     }
     return ''
   })
@@ -372,9 +373,9 @@
           onclick={() => (deleteDialogOpen = true)}
           disabled={deleting}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
-          title={`${kindLabel} löschen (nur möglich, wenn nichts mehr daran hängt: Mitglieder, Untergruppen, Wahlen, Protokolle, Beschlüsse, Fraktionen, laufende Ämter, Boards, Termine, Finanzdaten)`}
+          title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
         >
-          {deleting ? 'Löscht…' : `${kindLabel} löschen`}
+          {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
         </button>
       </div>
     {/if}
@@ -382,7 +383,7 @@
 
   {#if data.isAdmin && data.resources.length > 0}
     <div class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
-      <span class="text-xs font-semibold uppercase text-ink-muted">Provisionierung</span>
+      <span class="text-xs font-semibold uppercase text-ink-muted">{$t('members.provisioning')}</span>
       {#each data.resources as r (r.subsystem)}
         <span class="rounded px-2 py-0.5 text-xs font-medium
           {r.status === 'ok' ? 'bg-green-500/15 text-green-600'
@@ -395,7 +396,7 @@
       {#if hasFailed}
         <button type="button" onclick={retryProvision} disabled={retrying} lang={retrying ? 'de' : $lang}
           class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50">
-          {retrying ? 'Läuft…' : $t('governance.provision.retry')}
+          {retrying ? $t('members.running') : $t('governance.provision.retry')}
         </button>
       {/if}
     </div>
@@ -414,13 +415,13 @@
   <!-- ── Roster header + add-member toggle ─────────────────────────────────── -->
   {#if data.isAdmin}
     <div class="mb-3 flex items-center justify-between gap-3">
-      <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Mitglieder & Ämter</h2>
+      <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">{$t('members.membersOffices')}</h2>
       <button
         type="button"
         onclick={() => { showAddMember = !showAddMember; if (!showAddMember) { memberSearch = ''; memberResults = []; clearMemberSearchReport() } }}
         class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
       >
-        {showAddMember ? '× Schließen' : '+ Mitglied hinzufügen'}
+        {showAddMember ? $t('members.close') : $t('members.addMember')}
       </button>
     </div>
 
@@ -430,7 +431,7 @@
           <input
             type="text"
             bind:value={memberSearch}
-            placeholder="Name oder E-Mail suchen…"
+            placeholder={$t('members.searchNameEmail')}
             class="flex-1 rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
             oninput={clearMemberSearchReport}
             onkeydown={(e) => e.key === 'Enter' && searchUsers()}
@@ -446,7 +447,7 @@
             disabled={memberSearchLoading}
             class="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
           >
-            {memberSearchLoading ? '…' : 'Suchen'}
+            {memberSearchLoading ? '…' : $t('members.search')}
           </button>
         </div>
 
@@ -467,20 +468,20 @@
                   onclick={() => addMemberById(r.id)}
                   class="rounded-md border border-accent/40 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/10"
                 >
-                  + Hinzufügen
+                  {$t('members.add')}
                 </button>
               </li>
             {/each}
           </ul>
         {:else if memberSearchOutcome === 'empty'}
-          <p class="text-xs text-ink-muted" role="status">Bitte einen Namen oder eine E-Mail-Adresse eingeben.</p>
+          <p class="text-xs text-ink-muted" role="status">{$t('members.pleaseEnterNameEmail')}</p>
         {:else if memberSearchOutcome === 'all-members'}
-          <p class="text-xs text-ink-muted" role="status">Alle Treffer sind bereits Mitglied dieses Gremiums.</p>
+          <p class="text-xs text-ink-muted" role="status">{$t('members.allMatchesAlreadyMembers')}</p>
         {:else if memberSearchOutcome === 'none'}
-          <p class="text-xs text-ink-muted" role="status">Keine passenden Nutzer gefunden.</p>
+          <p class="text-xs text-ink-muted" role="status">{$t('members.noMatchingUsersFound')}</p>
         {/if}
         {#if memberSearchCapped}
-          <p class="text-xs text-ink-muted" role="status">Es gibt möglicherweise weitere Treffer. Bitte die Suche eingrenzen.</p>
+          <p class="text-xs text-ink-muted" role="status">{$t('members.thereMayBeMore')}</p>
         {/if}
       </div>
     {/if}
@@ -528,7 +529,7 @@
             <!-- Until -->
             <td class="px-4 py-3 text-ink-muted hidden sm:table-cell">
               {#if row.endDate}
-                {new Date(row.endDate).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                {new Date(row.endDate).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })}
               {:else}
                 <span class="text-ink-muted/50">—</span>
               {/if}
@@ -541,15 +542,15 @@
                   <button
                     class="text-xs text-accent hover:underline disabled:opacity-50"
                     disabled={members.length === 0}
-                    title={members.length === 0 ? 'Zuerst ein Mitglied hinzufügen' : ''}
+                    title={members.length === 0 ? $t('members.addMemberFirst') : ''}
                     onclick={() => openAssign(row.roleId!, row.role!)}
-                  >Amt zuweisen</button>
+                  >{$t('members.assignOffice')}</button>
                 {:else if !row.vacant && row.memberId}
                   {#if row.roleId}
                     <button
                       class="mr-3 text-xs text-rust hover:underline"
                       onclick={() => openRecall(row.roleId!, row.role!, row.displayName ?? '')}
-                    >Abberufen</button>
+                    >{$t('members.removeFromOffice')}</button>
                   {/if}
                   <button
                     class="text-xs text-rust hover:underline disabled:opacity-50"
@@ -588,13 +589,13 @@
       href="/members/committees/{data.committee.id}/protokolle"
       class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
     >
-      📋 Protokolle
+      {$t('members.minutes2')}
     </a>
     <a
       href="/members/committees/{data.committee.id}/beschluesse"
       class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
     >
-      📜 Beschlüsse
+      {$t('members.resolutions')}
     </a>
   </div>
 
@@ -605,7 +606,7 @@
       {#each data.history as entry (entry.id)}
         <div class="p-3 border border-border rounded-md text-xs flex gap-4">
           <span class="text-ink-muted shrink-0">
-            {new Date(entry.created_at).toLocaleDateString('de-DE')}
+            {new Date(entry.created_at).toLocaleDateString(currentIntlTag())}
           </span>
           <span>{entry.user_keycloak_id}</span>
           {#if entry.ended_reason}
@@ -619,12 +620,11 @@
   <!-- ── Remove-member confirmation ───────────────────────────────────────── -->
   <Dialog open={removeTarget !== null} onClose={() => (removeTarget = null)}>
     <DialogHeader>
-      <DialogTitle class="text-rust">Mitglied entfernen?</DialogTitle>
+      <DialogTitle class="text-rust">{$t('members.removeMember')}</DialogTitle>
     </DialogHeader>
     {#if removeTarget}
       <p class="mt-2 text-sm text-ink-muted">
-        <strong>{removeTarget.name}</strong> wird aus „{data.committee.name}“ entfernt und verliert damit den Chatraum
-        und den Ordner dieser Einheit.
+        <strong>{removeTarget.name}</strong> {$t('members.removedFromTherebyLoses', { name: data.committee.name })}
       </p>
       <div class="mt-4 flex justify-end gap-2">
         <button
@@ -632,7 +632,7 @@
           onclick={() => (removeTarget = null)}
           class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
         >
-          Abbrechen
+          {$t('members.new.cancel')}
         </button>
         <button
           type="button"
@@ -643,7 +643,7 @@
           }}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
         >
-          Entfernen
+          {$t('members.action.remove')}
         </button>
       </div>
     {/if}
@@ -652,11 +652,10 @@
   <!-- ── Delete-unit confirmation ─────────────────────────────────────────── -->
   <Dialog open={deleteDialogOpen} onClose={() => (deleteDialogOpen = false)}>
     <DialogHeader>
-      <DialogTitle class="text-rust">{kindLabel} löschen?</DialogTitle>
+      <DialogTitle class="text-rust">{$t('members.delete', { kindLabel })}</DialogTitle>
     </DialogHeader>
     <p class="mt-2 text-sm text-ink-muted">
-      {kindLabel} „{data.committee.name}“ wird gelöscht. Die Gruppe der Mitglieder, der gemeinsame Ordner und der
-      Chatraum werden, soweit vorhanden, mit entfernt. Das lässt sich nicht rückgängig machen.
+      {$t('members.willBeDeletedMember', { kindLabel, name: data.committee.name })}
     </p>
     <div class="mt-4 flex justify-end gap-2">
       <button
@@ -664,14 +663,14 @@
         onclick={() => (deleteDialogOpen = false)}
         class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
       >
-        Abbrechen
+        {$t('members.new.cancel')}
       </button>
       <button
         type="button"
         onclick={deleteCommittee}
         class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
       >
-        Endgültig löschen
+        {$t('protocols.deletePermanently')}
       </button>
     </div>
   </Dialog>
@@ -679,19 +678,19 @@
   <!-- ── Recall confirmation dialog (required reason) ─────────────────────── -->
   <Dialog open={recallTarget !== null} onClose={() => { if (!recalling) recallTarget = null }}>
     <DialogHeader>
-      <DialogTitle class="text-rust">Amtsträger abberufen?</DialogTitle>
+      <DialogTitle class="text-rust">{$t('members.removeOfficeHolder')}</DialogTitle>
     </DialogHeader>
     {#if recallTarget}
       <p class="mt-2 text-sm text-ink-muted">
-        Soll <strong>{recallTarget.holderName}</strong> wirklich aus dem Amt „{recallTarget.roleName}“ abberufen werden?
+        {$t('members.should')} <strong>{recallTarget.holderName}</strong> {$t('members.reallyBeRemovedFrom', { roleName: recallTarget.roleName })}
       </p>
       <div class="mt-3 space-y-1">
-        <label for="recall-reason" class="text-sm font-medium">Grund (erforderlich)</label>
+        <label for="recall-reason" class="text-sm font-medium">{$t('members.reasonRequired')}</label>
         <textarea
           id="recall-reason"
           bind:value={recallReason}
           rows="3"
-          placeholder="Grund der Abberufung…"
+          placeholder={$t('members.reasonRemoval')}
           class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
         ></textarea>
       </div>
@@ -705,7 +704,7 @@
           disabled={recalling}
           class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
         >
-          Abbrechen
+          {$t('members.new.cancel')}
         </button>
         <button
           type="button"
@@ -713,7 +712,7 @@
           disabled={recalling || !recallReason.trim()}
           class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
         >
-          {recalling ? 'Wird abberufen…' : 'Abberufen'}
+          {recalling ? $t('members.removingFromOffice') : $t('members.removeFromOffice')}
         </button>
       </div>
     {/if}
@@ -722,15 +721,15 @@
   <!-- ── Assign dialog (member + term) ───────────────────────────────────── -->
   <Dialog open={assignTarget !== null} onClose={() => { if (!assigning) assignTarget = null }}>
     <DialogHeader>
-      <DialogTitle>Amt zuweisen</DialogTitle>
+      <DialogTitle>{$t('members.assignOffice')}</DialogTitle>
     </DialogHeader>
     {#if assignTarget}
-      <p class="mt-2 text-sm text-ink-muted">Wer soll das Amt „{assignTarget.roleName}“ übernehmen?</p>
+      <p class="mt-2 text-sm text-ink-muted">{$t('members.whoShouldTakeOver', { roleName: assignTarget.roleName })}</p>
       <div class="mt-3 space-y-3">
         <div class="space-y-1">
-          <label for="assign-member" class="text-sm font-medium">Mitglied</label>
+          <label for="assign-member" class="text-sm font-medium">{$t('error.role.member')}</label>
           <select id="assign-member" bind:value={assignUserId} class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm">
-            <option value="">Mitglied wählen…</option>
+            <option value="">{$t('members.selectMember')}</option>
             {#each members as m (m.user_keycloak_id)}
               <option value={m.user_keycloak_id}>{m.displayName}</option>
             {/each}
@@ -738,12 +737,12 @@
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="space-y-1">
-            <label for="assign-start" class="text-sm font-medium">Amtszeit von</label>
-            <DateTimeFieldDe id="assign-start" label="Beginn der Amtszeit" dateOnly bind:value={assignStart} />
+            <label for="assign-start" class="text-sm font-medium">{$t('members.termFrom')}</label>
+            <DateTimeFieldDe id="assign-start" label={$t('members.startTerm')} dateOnly bind:value={assignStart} />
           </div>
           <div class="space-y-1">
-            <label for="assign-end" class="text-sm font-medium">Amtszeit bis</label>
-            <DateTimeFieldDe id="assign-end" label="Ende der Amtszeit" dateOnly bind:value={assignEnd} />
+            <label for="assign-end" class="text-sm font-medium">{$t('members.termUntil')}</label>
+            <DateTimeFieldDe id="assign-end" label={$t('members.endTerm')} dateOnly bind:value={assignEnd} />
           </div>
         </div>
       </div>
@@ -757,7 +756,7 @@
           disabled={assigning}
           class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
         >
-          Abbrechen
+          {$t('members.new.cancel')}
         </button>
         <button
           type="button"
@@ -765,7 +764,7 @@
           disabled={assigning || !assignUserId || !assignTermValid}
           class="rounded-md border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 disabled:opacity-50"
         >
-          {assigning ? 'Wird zugewiesen…' : 'Zuweisen'}
+          {assigning ? $t('members.assigning') : $t('members.assign')}
         </button>
       </div>
     {/if}

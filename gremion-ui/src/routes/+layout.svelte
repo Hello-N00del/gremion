@@ -28,7 +28,7 @@
   import { afterNavigate, onNavigate } from '$app/navigation'
   import { onMount } from 'svelte'
   import { initTheme } from '$lib/stores/theme'
-  import { lang } from '$lib/i18n'
+  import { lang, t } from '$lib/i18n'
   import { contentLocaleFor, syncDocumentLang, uiLocaleOf } from '$lib/i18n/content-locale'
 
   // Apply persisted appearance/accessibility prefs (theme, colorblind,
@@ -105,14 +105,14 @@
 <!-- #287: the skip-link is a focusable accent affordance. bg-primary/
      text-primary-foreground were dangling shadcn aliases (undefined @theme vars →
      transparent); mapped to the prototype accent tokens. -->
-<!-- R26-TRAIN4-FIX r3: German text, so marked German on an English page too (WCAG 3.1.2). -->
+<!-- Catalogue text in the person's language, marked with it: on a German-only page it still reads in theirs (WCAG 3.1.2). -->
 <a
-  lang="de"
+  lang={$lang}
   href="#main-content"
   class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50
          focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-paper"
 >
-  Zum Inhalt springen
+  {$t('a11y.skip')}
 </a>
 
 {#snippet chips()}

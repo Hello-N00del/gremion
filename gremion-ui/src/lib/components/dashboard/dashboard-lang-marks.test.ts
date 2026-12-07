@@ -51,11 +51,13 @@ describe('dashboard language marks', () => {
     }
   }
 
-  it('en: the German weekday and date of a later meeting are marked German, not English', () => {
+  it('en: the weekday and date of a later meeting are written in English and marked English', () => {
     const en = fragmentsOf(html('en', 'featured', inThreeDays()))
     const pill = en.find((f) => f.text.includes(' · ') && /\d{2}:\d{2}/.test(f.text) && f.where === '<span>')
     expect(pill, 'the pill is rendered').toBeDefined()
-    expect(pill!.lang).toBe('de')
+    expect(pill!.lang).toBe('en')
+    expect(pill!.text).not.toMatch(/\b(Mo|Di|Mi|Do|Fr|Sa|So)\b/)
+    expect(pill!.text).toMatch(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/)
   })
 
   it('en: "Heute" of a meeting today is marked English', () => {

@@ -3,7 +3,7 @@
 // (shared with the entry form); this is only its answer as an HTTP refusal.
 import { error } from '@sveltejs/kit'
 import {
-  INVALID_COUNT_MESSAGE,
+  invalidCountMessage,
   checkResolutionAgainstAttendance,
   isWholeNumberCountInput,
   type AttendanceBasis,
@@ -30,5 +30,5 @@ export function assertResolutionFitsMeeting(
  * from 0 (a numeric string is refused, as on the tally path). Absent counts pass.
  */
 export function requireWholeNumberCounts(...counts: unknown[]): void {
-  if (!counts.every(isWholeNumberCountInput)) throw error(400, INVALID_COUNT_MESSAGE)
+  if (!counts.every(isWholeNumberCountInput)) throw error(400, invalidCountMessage())
 }

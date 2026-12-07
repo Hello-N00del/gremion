@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Role } from '$lib/auth'
@@ -23,14 +24,14 @@
   let activeWorkspace = $state(data.initialWorkspace ?? '')
 </script>
 
-<PageTitle title="Sitzungsunterlagen" />
+<PageTitle title={$t('files.meetingDocuments')} />
 
 <div class="files-page">
   <div class="page-head">
     <div>
-      <div class="eyebrow">Dokumente · Nextcloud</div>
+      <div class="eyebrow">{$t('files.documentsNextcloud')}</div>
       <!-- Page title is "Sitzungsunterlagen" (v4); the sidebar nav stays "Dateien". -->
-      <h1 class="page-title">Sitzungsunterlagen</h1>
+      <h1 class="page-title">{$t('files.meetingDocuments')}</h1>
     </div>
   </div>
 
@@ -40,10 +41,9 @@
   <div class="handoff-card">
     <div class="handoff-icon"><Icon name="edit" size={26} /></div>
     <div>
-      <div class="handoff-title">Bearbeitung in Collabora Online</div>
+      <div class="handoff-title">{$t('files.editingCollaboraOnline')}</div>
       <div class="handoff-sub">
-        .odt · .docx · .xlsx · .ods · .odp werden direkt in Nextcloud geöffnet. Mehrere Mitglieder
-        können gleichzeitig schreiben; Änderungen werden versioniert.
+        {$t('files.odtDocxXlsxOds')}
       </div>
     </div>
   </div>

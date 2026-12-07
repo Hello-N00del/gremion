@@ -84,7 +84,7 @@
   let instanceMeta = $derived(INSTANCE_STATE_META[instanceState] ?? INSTANCE_STATE_META.ready)
   let showInstanceBadge = $derived(!instanceReady(instanceState))
 
-  // The section names: German folder names, the page's overrides, and never a
+  // The section names: the folder names in the bar's language (crumbs.<segment>), the page's overrides, and never a
   // raw id (see ./crumbs.ts).
   let crumbs = $derived(
     crumbsFor({
@@ -93,6 +93,7 @@
       params: page.params,
       overrides,
       terms,
+      translate: $t,
     })
   )
 </script>
@@ -101,13 +102,13 @@
   {@render leading?.()}
 
   <!-- Breadcrumbs (mono / uppercase, per chrome.jsx .crumbs) -->
-  <!-- The nav's own label is chrome (the bar's language); the section names are German folder names and
-       the brand, so they are marked German where the bar's language differs from the page's. -->
+  <!-- The nav's own label and the section names are chrome (the bar's language, crumbs.<segment>); the brand is a
+       product name, marked German where the bar's language differs from the page's. -->
   <nav class="crumbs" {lang} aria-label={$t('topbar.breadcrumb')}>
     <a href="/" class="root" class:last={crumbs.length === 0} lang={lang ? 'de' : undefined}>{brand.product}</a>
     {#each crumbs as crumb, i (i)}
       <span class="sep" aria-hidden="true">/</span>
-      <span class:last={i === crumbs.length - 1} lang={lang ? 'de' : undefined}>{crumb}</span>
+      <span class:last={i === crumbs.length - 1}>{crumb}</span>
     {/each}
   </nav>
 
@@ -141,7 +142,7 @@
       title={$t('topbar.instance.title')}
     >
       <Icon name={instanceMeta.icon} size={11} aria-hidden="true" />
-      <span class="inst-txt" lang="de">INSTANZ · {instanceMeta.label}</span>
+      <span class="inst-txt">{$t('topbar.instanceState', { label: instanceMeta.label })}</span>
     </a>
   {/if}
 

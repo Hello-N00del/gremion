@@ -11,6 +11,7 @@
 // message body was handed over also says 'CONN'. smtp-transport and smtp-pool never
 // rewrite it. The classifier therefore treats a transport error as UNKNOWN unless
 // it carries a signature that PROVES nothing was handed over.
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** nodemailer transport-level error codes (connection drop, timeout, socket error). */
 const TRANSPORT_ERROR_CODES = new Set(['ETIMEDOUT', 'ECONNECTION', 'ESOCKET'])
@@ -62,4 +63,14 @@ export function isOutcomeUnknown(err: unknown): boolean {
  */
 export function isLoginRefused(err: unknown): boolean {
 	return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'EAUTH'
+}
+
+/** `detail` of a publish result where the mail server refused the login and the pass was stopped, in the language of the request. */
+export function loginRefusedDetail(): string {
+	return m['server.smtpLoginRefusedDetail']()
+}
+
+/** Shown with it. Names no address and carries no server text: the answer to a refused login can quote the login. */
+export function loginRefusedWarning(): string {
+	return m['server.smtpLoginRefusedWarning']()
 }

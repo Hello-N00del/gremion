@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   // Content Engine authoring list. PLAIN, functional placeholder — the designer
   // polishes the visual layer later (this ships against the contract, not the
   // final look). Lists posts with title, last-updated, and channel chips.
@@ -8,7 +10,7 @@
   let { data }: { data: PageData } = $props()
 
   function fmtDate(d: string | null): string {
-    return d ? new Date(d).toLocaleDateString('de-DE') : '—'
+    return d ? new Date(d).toLocaleDateString(currentIntlTag()) : '—'
   }
 
   const CHANNEL_LABELS: Record<string, string> = {
@@ -18,34 +20,34 @@
   }
 </script>
 
-<PageTitle title="Inhalte" />
+<PageTitle title={$t('nav.item.content')} />
 
 <div class="head">
   <div>
-    <h1>Inhalte</h1>
-    <p class="sub">Einmal verfassen — als E-Mail, Portal-Beitrag und Instagram-Carousel ausspielen.</p>
+    <h1>{$t('nav.item.content')}</h1>
+    <p class="sub">{$t('content.writeOncePublishAs')}</p>
   </div>
   <div class="head-actions">
-    <a class="btn-ghost" href="/content/lists">Verteilerlisten</a>
-    <a class="btn" href="/content/new">Neuer Inhalt</a>
+    <a class="btn-ghost" href="/content/lists">{$t('content.distributionLists')}</a>
+    <a class="btn" href="/content/new">{$t('content.newContent')}</a>
   </div>
 </div>
 
 {#if data.posts.length === 0}
   <div class="empty">
-    <p>Noch keine Inhalte.</p>
-    <a class="btn" href="/content/new">Ersten Inhalt anlegen</a>
+    <p>{$t('content.noContentYet')}</p>
+    <a class="btn" href="/content/new">{$t('content.createFirstContent')}</a>
   </div>
 {:else}
   <div class="tbl">
     <div class="row head-row">
-      <div>Titel</div>
-      <div>Aktualisiert</div>
-      <div>Kanäle</div>
+      <div>{$t('members.title2')}</div>
+      <div>{$t('content.updated')}</div>
+      <div>{$t('content.channels')}</div>
     </div>
     {#each data.posts as post (post.id)}
       <a class="row link" href="/content/{post.id}/edit">
-        <div class="title">{post.title || '(ohne Titel)'}</div>
+        <div class="title">{post.title || $t('content.untitled')}</div>
         <div class="muted">{fmtDate(post.updated_at)}</div>
         <div class="chips">
           {#if post.enabledChannels.length === 0}

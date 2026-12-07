@@ -6,8 +6,18 @@ import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platf
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
-const CONFIRM_PHRASE = 'ZURÜCKSETZEN'
+// The word that confirms a reset is a catalogue message: the person types the word of the page's language.
+// The word of the request's language and the German one are accepted (a client that sends no locale types the German one).
+function confirmWords(): string[] {
+  return [...new Set([m['settings.resetConfirmWord']({}, { locale: 'de' }), m['settings.resetConfirmWord']()])]
+}
+
+/** Only a string is a confirmation (an array or object that would print as the word is not one). */
+function isConfirmation(value: unknown): boolean {
+  return typeof value === 'string' && confirmWords().includes(value)
+}
 
 // F1-FIX-10-K / K2#9: server-side "Konfiguration zurücksetzen". It rebuilds the
 // organisation, SMTP, module and backup-retention sections from the real defaults
@@ -30,8 +40,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   } catch {
     /* handled below as a missing confirmation */
   }
-  if (typeof body !== 'object' || body === null || (body as { confirm?: unknown }).confirm !== CONFIRM_PHRASE) {
-    return json({ success: false, error: `Bitte "${CONFIRM_PHRASE}" eingeben.` }, { status: 422 })
+  if (typeof body !== 'object' || body === null || !isConfirmation((body as { confirm?: unknown }).confirm)) {
+    return json({ success: false, error: m['settings.pleaseType']({ word: m['settings.resetConfirmWord']() }) }, { status: 422 })
   }
 
   try {
@@ -56,6 +66,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ success: true, data: updated, heldBack })
   } catch (err) {
     console.error('[settings/reset] failed:', err instanceof Error ? err.message : err)
-    return json({ success: false, error: 'Zurücksetzen fehlgeschlagen.' }, { status: 500 })
+    return json({ success: false, error: m['api.resetFailed']() }, { status: 500 })
   }
 }

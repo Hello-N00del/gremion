@@ -4,6 +4,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { upsertBeschlussregisterSettings } from '$lib/server/protocols/protocol-db'
 import { requireCommitteeId } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -13,7 +14,7 @@ function requireAuth(event: RequestEvent): SessionUser {
 
 export async function PATCH(event: RequestEvent) {
   const user = requireAuth(event)
-  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Nur Admins können Einstellungen ändern')
+  if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanChange']())
   requireCommitteeId(event.params.id)
   const body = await event.request.json()
   const settings = await upsertBeschlussregisterSettings(event.params.id!, {

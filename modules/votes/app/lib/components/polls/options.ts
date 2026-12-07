@@ -2,6 +2,7 @@
 // and the create action (for a request that skipped the form's check) read it through here, so they agree on what
 // counts as the same option: the trimmed line, compared exactly. A repeated line is refused with a message, so a
 // person is never left to find it silently gone.
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface ParsedPollOptions {
   /** Non-empty trimmed lines, in order, repeats removed (what the poll will hold). */
@@ -31,7 +32,5 @@ export function parsePollOptions(raw: string | null | undefined): ParsedPollOpti
 export function duplicateOptionMessage(duplicates: readonly string[]): string | null {
   if (duplicates.length === 0) return null
   const names = duplicates.map((d) => `„${d}“`).join(', ')
-  return duplicates.length === 1
-    ? `Die Option ${names} steht mehrfach in der Liste. Jede Option darf nur einmal vorkommen.`
-    : `Die Optionen ${names} stehen mehrfach in der Liste. Jede Option darf nur einmal vorkommen.`
+  return duplicates.length === 1 ? m['votes.optionRepeatedOne']({ names }) : m['votes.optionRepeatedMany']({ names })
 }

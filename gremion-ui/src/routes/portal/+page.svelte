@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import type { PageData } from './$types'
@@ -19,22 +20,22 @@
   // from a real signal. The stored config key and its API stay untouched.
 </script>
 
-<PageTitle title="Portal-Verwaltung" />
+<PageTitle title={$t('nav.item.portal')} />
 
 <div class="page-head">
   <div>
-    <div class="eyebrow">Portal · Verwaltung</div>
-    <h1 class="page-title">Öffentliches Portal</h1>
+    <div class="eyebrow">{$t('portal.portalAdministration')}</div>
+    <h1 class="page-title">{$t('dashboard.publicPortal')}</h1>
     {#if domain}
       <div class="page-sub">
-        Was Studierende ohne Login auf <span class="mono">{domain}</span> sehen.
+        {$t('portal.whatStudentsSeeWithout')} <span class="mono">{domain}</span> {$t('portal.text')}
       </div>
     {/if}
   </div>
   {#if domain}
     <div class="head-actions">
       <a href="https://{domain}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">
-        <Icon name="external-link" size={14} /> Vorschau
+        <Icon name="external-link" size={14} /> {$t('settings.appearance.preview')}
       </a>
     </div>
   {/if}
@@ -42,26 +43,24 @@
 
 {#if domain}
   <div class="card card-pad domain-card">
-    <div class="eyebrow">Domain</div>
-    <div class="mono domain-val">https://{domain}</div>
+    <div class="eyebrow">{$t('portal.domain')}</div>
+    <div class="mono domain-val">{$t('portal.https', { domain })}</div>
   </div>
 {:else}
   <div class="card card-pad domain-card" role="note" data-testid="portal-not-set-up">
-    <div class="eyebrow">Domain</div>
-    <h3 class="not-set-up-title">Noch kein öffentliches Portal eingerichtet</h3>
+    <div class="eyebrow">{$t('portal.domain')}</div>
+    <h3 class="not-set-up-title">{$t('portal.noPublicPortalSet')}</h3>
     <p class="not-set-up-text">
-      Es ist kein öffentliches Portal eingerichtet: Für diese Instanz ist keine Portal-Adresse
-      hinterlegt. Die Adresse trägst du unter
-      <a href="/settings/dienste">Einstellungen &rsaquo; Dienste &amp; Portal</a> ein.
+      {$t('portal.noPublicPortalSet2')}
+      <a href="/settings/dienste">{$t('portal.settingsServicesPortal')}</a> {$t('portal.text2')}
     </p>
   </div>
 {/if}
 
 <div class="card card-pad not-wired" role="note" data-testid="portal-not-wired">
-  <h3>Bereiche und Veröffentlichung noch nicht steuerbar</h3>
+  <h3>{$t('portal.areasPublicationCannotBe')}</h3>
   <p>
-    Welche Bereiche das öffentliche Portal zeigt, lässt sich hier noch nicht einstellen: das Portal
-    wertet solche Einstellungen derzeit nicht aus. Deshalb gibt es hier keine Schalter.
+    {$t('portal.whichAreasPublicPortal')}
   </p>
 </div>
 

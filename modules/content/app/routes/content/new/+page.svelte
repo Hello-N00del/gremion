@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // PLAIN create form — title only; the editor handles everything else.
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { enhance } from '$app/forms'
@@ -8,11 +9,11 @@
   let submitting = $state(false)
 </script>
 
-<PageTitle title="Neuer Inhalt" />
+<PageTitle title={$t('content.newContent')} />
 
 <div class="wrap">
-  <a class="back" href="/content">← Inhalte</a>
-  <h1>Neuer Inhalt</h1>
+  <a class="back" href="/content">{$t('content.content')}</a>
+  <h1>{$t('content.newContent')}</h1>
 
   <form
     method="POST"
@@ -25,12 +26,12 @@
       }
     }}
   >
-    <label for="title">Titel</label>
+    <label for="title">{$t('members.title2')}</label>
     <input
       id="title"
       name="title"
       type="text"
-      placeholder="Titel des Inhalts"
+      placeholder={$t('content.titleContent')}
       value={form?.title ?? ''}
       required
     />
@@ -38,7 +39,7 @@
       <p class="err" role="alert">{form.error}</p>
     {/if}
     <button class="btn" type="submit" disabled={submitting}>
-      {submitting ? 'Wird angelegt…' : 'Anlegen & bearbeiten'}
+      {submitting ? $t('news.create.creating') : $t('content.createEdit')}
     </button>
   </form>
 </div>

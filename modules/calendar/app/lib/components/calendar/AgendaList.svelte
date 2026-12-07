@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   import { calendarEvents, type CalendarViewEvent } from '$lib/stores/calendar'
 
   interface Props {
@@ -19,15 +21,15 @@
   }
 
   function formatTime(d: Date, allDay: boolean): string {
-    if (allDay) return 'Ganztägig'
-    return new Intl.DateTimeFormat('de-DE', {
+    if (allDay) return $t('calendar.allDay')
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       timeStyle: 'short',
       timeZone: 'Europe/Berlin',
     }).format(d)
   }
 
   function formatDateHeading(d: Date): string {
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(currentIntlTag(), {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -59,7 +61,7 @@
                 {formatTime(ev.dtstart, ev.allDay)}
                 {#if ev.eventTypeName} · {ev.eventTypeName}{/if}
                 {#if ev.readOnly}
-                  · <span class="italic">nur lesbar</span>
+                  · <span class="italic">{$t('calendar.readOnly')}</span>
                 {/if}
               </div>
             </div>
@@ -68,6 +70,6 @@
       </div>
     </div>
   {:else}
-    <p class="text-sm text-ink-muted">Keine Termine in diesem Zeitraum.</p>
+    <p class="text-sm text-ink-muted">{$t('calendar.noMeetingsPeriod')}</p>
   {/each}
 </div>

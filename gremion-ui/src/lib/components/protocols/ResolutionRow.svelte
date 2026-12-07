@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { Input } from '$lib/components/ui/input'
   import { Button } from '$lib/components/ui/button'
   import { computeResult, type MajorityRule } from '$lib/governance/compute-result'
@@ -107,9 +108,9 @@
   }
 
   const RESULT_LABEL: Record<string, string> = {
-    passed: '✓ Angenommen',
-    rejected: '✗ Abgelehnt',
-    withdrawn: '— Zurückgezogen',
+    passed: $t('members.adopted'),
+    rejected: $t('members.rejected'),
+    withdrawn: $t('protocols.withdrawn'),
   }
   const RESULT_CLASS: Record<string, string> = {
     passed: 'text-green-700',
@@ -117,11 +118,11 @@
     withdrawn: 'text-ink-muted',
   }
   const RULE_LABEL: Record<MajorityRule, string> = {
-    simple: 'Einfache Mehrheit',
-    two_thirds: 'Zwei-Drittel-Mehrheit',
-    absolute: 'Absolute Mehrheit',
-    consent: 'Konsens',
-    support_threshold: 'Unterstützungsquorum',
+    simple: $t('protocols.simpleMajority'),
+    two_thirds: $t('protocols.twoThirdsMajority'),
+    absolute: $t('protocols.absoluteMajority'),
+    consent: $t('protocols.consensus'),
+    support_threshold: $t('protocols.supportThreshold'),
   }
 
   // Rule labels are keyed by the full five-rule vocabulary; the row type keeps
@@ -138,7 +139,7 @@
   // empty tally is ADOPTED (silence adopts), not a missing vote.
   const hasNoVote = $derived(isUntalliedResolution(resolution))
   // In the editor a cleared field (null or '') is a missing count, which the
-  // "Stimmen unvollständig" line below explains; only explicit zeros mean "not
+  // $t('protocols.votesIncomplete') line below explains; only explicit zeros mean "not
   // voted yet".
   const isBlank = (v: unknown) => v === null || v === undefined || v === ''
   const draftHasNoVote = $derived(
@@ -170,47 +171,47 @@
   // fraction lacks its rule parameter; otherwise a tally is missing.
   const missingCause = $derived(
     ruleOf(draft) === 'support_threshold' && typeof draft.decision_rule_params?.fraction !== 'number'
-      ? 'Regel unvollständig'
-      : 'Stimmen unvollständig',
+      ? $t('protocols.ruleIncomplete')
+      : $t('protocols.votesIncomplete'),
   )
 </script>
 
 {#if editing && isAdmin}
   <div class="rounded-md border p-3 space-y-2">
-    <Input bind:value={draft.text} placeholder="Beschlusstext" aria-label="Beschlusstext" aria-invalid={textMissing || undefined} />
+    <Input bind:value={draft.text} placeholder={$t('protocols.resolutionText')} aria-label={$t('protocols.resolutionText')} aria-invalid={textMissing || undefined} />
     {#if textMissing || countsMissing || misfit || error}
       <p role="alert" class="text-sm text-red-700">{textMissing
-        ? 'Bitte den Beschlusstext eingeben.'
+        ? $t('protocols.pleaseEnterResolutionText')
         : countsMissing
-          ? 'Bitte alle drei Stimmzahlen angeben (0, wenn niemand so gestimmt hat).'
+          ? $t('protocols.pleaseEnterAllThree')
           : (misfit ?? error)}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2">
       <!-- Visible labels (finding 7): the tally fields were announced only by
            their placeholders, which vanish once a number is typed. -->
       <div class="flex flex-col gap-0.5">
-        <label for="{uid}-yes" class="text-xs text-ink-muted">Ja</label>
+        <label for="{uid}-yes" class="text-xs text-ink-muted">{$t('protocols.yes')}</label>
         <Input id="{uid}-yes" type="number" min="0" bind:value={draft.votes_yes} class="w-16" />
       </div>
       <div class="flex flex-col gap-0.5">
-        <label for="{uid}-no" class="text-xs text-ink-muted">Nein</label>
+        <label for="{uid}-no" class="text-xs text-ink-muted">{$t('protocols.no')}</label>
         <Input id="{uid}-no" type="number" min="0" bind:value={draft.votes_no} class="w-16" />
       </div>
       <div class="flex flex-col gap-0.5">
-        <label for="{uid}-abstain" class="text-xs text-ink-muted">Enthaltung</label>
+        <label for="{uid}-abstain" class="text-xs text-ink-muted">{$t('protocols.abstention')}</label>
         <Input id="{uid}-abstain" type="number" min="0" bind:value={draft.votes_abstain} class="w-24" />
       </div>
       {#if resolution.id}
         <!-- INV-5: the decision rule is FIXED at creation; an existing resolution
              shows it locked, never as an editable selector. -->
         <span class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-ink-muted">
-          🔒 {RULE_LABEL[ruleOf(draft)]} · Bei Erstellung festgelegt
+          {$t('protocols.setAtCreation', { v: RULE_LABEL[ruleOf(draft)] })}
         </span>
       {:else}
-        <select bind:value={draft.required_majority} class="rounded-md border px-2 py-1 text-sm" aria-label="Erforderliche Mehrheit">
-          <option value="simple">Einfache Mehrheit</option>
-          <option value="two_thirds">Zwei-Drittel-Mehrheit</option>
-          <option value="absolute">Absolute Mehrheit</option>
+        <select bind:value={draft.required_majority} class="rounded-md border px-2 py-1 text-sm" aria-label={$t('protocols.requiredMajority')}>
+          <option value="simple">{$t('protocols.simpleMajority')}</option>
+          <option value="two_thirds">{$t('protocols.twoThirdsMajority')}</option>
+          <option value="absolute">{$t('protocols.absoluteMajority')}</option>
         </select>
       {/if}
     </div>
@@ -222,31 +223,31 @@
     {:else if draftHasNoVote}
       <!-- Nothing counted yet: a computed "Abgelehnt" for 0/0/0 would read as a
            decision that was never taken (finding 7). -->
-      <div class="text-sm text-ink-muted">Ergebnis: noch keine Abstimmung</div>
+      <div class="text-sm text-ink-muted">{$t('protocols.resultNoVoteYet')}</div>
     {:else if previewResult && isAcclamation && previewResult !== 'withdrawn'}
       <div class="text-sm {RESULT_CLASS[previewResult]}">
-        Ergebnis: {RESULT_LABEL[previewResult]} <span class="text-xs text-ink-muted">(per Akklamation festgestellt)</span>
+        {$t('protocols.result', { v: RESULT_LABEL[previewResult] })} <span class="text-xs text-ink-muted">{$t('protocols.declaredByAcclamation')}</span>
       </div>
     {:else if previewResult}
       <div class="text-sm {RESULT_CLASS[previewResult]}">
-        Ergebnis: {RESULT_LABEL[previewResult]} <span class="text-xs text-ink-muted">(berechnet)</span>
+        {$t('protocols.result', { v: RESULT_LABEL[previewResult] })} <span class="text-xs text-ink-muted">{$t('protocols.calculated')}</span>
       </div>
     {:else}
       <!-- computeResult is null when a tally or the rule's parameter is missing:
            no verdict is shown rather than a guessed one, and the cause is named;
            the server computes the authoritative result. -->
-      <div class="text-sm text-ink-muted">Ergebnis: nicht berechenbar ({missingCause})</div>
+      <div class="text-sm text-ink-muted">{$t('protocols.resultCannotBeCalculated', { missingCause })}</div>
     {/if}
     <div class="flex gap-2">
-      <Button size="sm" onclick={save} disabled={saving}>Speichern</Button>
-      <Button size="sm" variant="ghost" onclick={cancel} disabled={saving}>Abbrechen</Button>
+      <Button size="sm" onclick={save} disabled={saving}>{$t('settings.general.save')}</Button>
+      <Button size="sm" variant="ghost" onclick={cancel} disabled={saving}>{$t('members.new.cancel')}</Button>
       {#if resolution.id && draft.result !== 'withdrawn'}
         <Button
           size="sm"
           variant="ghost"
           class="text-red-700"
           onclick={() => { draft.result = 'withdrawn'; onSave(draft); editing = false }}
-        >Zurückziehen</Button>
+        >{$t('protocols.withdraw')}</Button>
       {/if}
     </div>
   </div>
@@ -258,16 +259,16 @@
       {/if}
       <span>{resolution.text}</span>
       {#if hasNoVote}
-        <div class="text-sm text-ink-muted">noch keine Abstimmung</div>
+        <div class="text-sm text-ink-muted">{$t('protocols.noVoteYet')}</div>
       {:else}
       <div class="text-sm {RESULT_CLASS[resolution.result]}">
         {RESULT_LABEL[resolution.result]}
         {#if isAcclamation}
           <!-- Acclamation: the chair declared the outcome; there is no tally to
                show and the stored rule is inert (mirror of /beschluesse). -->
-          <span class="text-xs text-ink-muted">· per Akklamation</span>
+          <span class="text-xs text-ink-muted">{$t('protocols.byAcclamation')}</span>
         {:else}
-          · {resolution.votes_yes} Ja / {resolution.votes_no} Nein / {resolution.votes_abstain} {resolution.votes_abstain === 1 ? 'Enthaltung' : 'Enthaltungen'}
+          {resolution.votes_abstain === 1 ? $t('protocols.yesNoAbstention', { yes: resolution.votes_yes, no: resolution.votes_no, abstain: resolution.votes_abstain }) : $t('protocols.yesNoAbstentions', { yes: resolution.votes_yes, no: resolution.votes_no, abstain: resolution.votes_abstain })}
           <span class="text-xs text-ink-muted">· {RULE_LABEL[ruleOf(resolution)]}</span>
         {/if}
       </div>
@@ -276,23 +277,23 @@
     {#if isAdmin}
       {#if confirmingDelete}
         <div class="ml-2 shrink-0 space-y-2 text-right">
-          <p class="text-sm text-ink-muted">Der Beschluss wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+          <p class="text-sm text-ink-muted">{$t('protocols.resolutionWillBeDeleted')}</p>
           <div class="flex justify-end gap-1">
             <Button
               size="sm"
               variant="destructive"
               onclick={() => { confirmingDelete = false; if (resolution.id) onDelete(resolution.id) }}
-            >Endgültig löschen</Button>
-            <Button size="sm" variant="outline" onclick={() => (confirmingDelete = false)}>Nicht löschen</Button>
+            >{$t('protocols.deletePermanently')}</Button>
+            <Button size="sm" variant="outline" onclick={() => (confirmingDelete = false)}>{$t('protocols.doNotDelete')}</Button>
           </div>
         </div>
       {:else}
         <div class="flex gap-1 ml-2 shrink-0">
-          <Button size="sm" variant="ghost" onclick={() => editing = true}>Bearbeiten</Button>
+          <Button size="sm" variant="ghost" onclick={() => editing = true}>{$t('protocols.edit')}</Button>
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`Beschluss löschen: ${resolution.text}`}
+            aria-label={$t('protocols.deleteResolution', { text: resolution.text })}
             onclick={() => (confirmingDelete = true)}
           >✕</Button>
         </div>

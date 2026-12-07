@@ -316,7 +316,7 @@
           maxlength={SEARCH_MAX_LENGTH}
           spellcheck="false"
         />
-        <kbd class="cp-esc">ESC</kbd>
+        <kbd class="cp-esc">{$t('common.esc')}</kbd>
       </div>
 
       <div class="cp-results" id={listboxId} role="listbox" aria-label={$t('palette.results')}>
@@ -405,7 +405,7 @@
       <div class="cp-foot">
         <span><kbd>↑</kbd><kbd>↓</kbd> {$t('palette.hint.navigate')}</span>
         <span><kbd>↵</kbd> {$t('palette.hint.open')}</span>
-        <span><kbd>ESC</kbd> {$t('palette.hint.close')}</span>
+        <span><kbd>{$t('common.esc')}</kbd> {$t('palette.hint.close')}</span>
       </div>
     </div>
   </div>

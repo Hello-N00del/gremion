@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   interface Answer {
     index: number
     text: string
@@ -32,14 +33,14 @@
 
 <div class="space-y-6">
   <div>
-    <p class="text-xs text-ink-muted mb-1">Frage {questionIndex + 1} von {questionTotal}</p>
+    <p class="text-xs text-ink-muted mb-1">{$t('ballot.question', { v: questionIndex + 1, questionTotal })}</p>
     <div class="h-1 rounded-full bg-surface-2 overflow-hidden">
       <div class="h-full bg-accent transition-[width] duration-300" style="width: {((questionIndex + 1) / questionTotal) * 100}%"></div>
     </div>
   </div>
   <h2 class="text-lg font-semibold">{questionText}</h2>
   {#if !isRadio}
-    <p class="text-xs text-ink-muted">Wähle {min === max ? `genau ${min}` : `${min}–${max}`} Option{max !== 1 ? 'en' : ''}.</p>
+    <p class="text-xs text-ink-muted">{min === max ? (max === 1 ? $t('ballot.chooseExactly1Option') : $t('ballot.chooseExactlyOptions', { count: min })) : $t('ballot.chooseOptions', { min, max })}</p>
   {/if}
   <ul class="space-y-2" role="list">
     {#each answers as a (a.index)}

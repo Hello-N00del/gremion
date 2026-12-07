@@ -32,6 +32,12 @@ vi.mock('$lib/server/messages/matrix-client', () => ({
   })),
 }))
 
+// The Matrix base resolves through the tenant context; these tests run one tenant without its own services.
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tid-test', slug: 'test' }),
+}))
+
 const makeLocals = (role: string) => ({
   auth: async () => ({
     user: {

@@ -27,6 +27,7 @@ vi.mock('$lib/server/files/unit-folders', async (importOriginal) => ({
 }))
 
 import { load } from './[...path]/+page.server'
+import { FOLDER_GONE } from '$lib/files/folder-gone'
 
 const UID = '3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90'
 const UNIT = '0192f0c4-1111-7000-8000-000000000001'
@@ -67,11 +68,11 @@ beforeEach(() => {
 })
 
 describe('the folder page asks whether the path is there', () => {
-  it('a path that does not exist answers 404 with the German sentence', async () => {
+  it('a path that does not exist answers 404 with the folder-gone marker (the page words it in the language of the person)', async () => {
     h.propfind.mockRejectedValue(upstream(404))
     const err = await failure(run('Gibt/es/nicht'))
     expect(err.status).toBe(404)
-    expect(err.body?.message).toBe('Diesen Ordner gibt es nicht (mehr).')
+    expect(err.body?.message).toBe(FOLDER_GONE)
   })
 
   it('an upstream 403 is "no access", not "gone": the page loads and the browser says so (only a 404 is the 404 page)', async () => {

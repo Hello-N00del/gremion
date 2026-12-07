@@ -72,6 +72,23 @@ export async function listAllRoleNames(): Promise<readonly string[]> {
   return rows.map((r) => r.name)
 }
 
+/**
+ * The role `roleId` when it belongs to the org unit `orgUnitId`, else null. A
+ * route that acts on a role under /committees/[id]/roles/[roleId] asks this
+ * first, so a role id of another committee is "not found" instead of being
+ * acted on through the wrong committee's path.
+ */
+export async function getRoleInUnit(
+  orgUnitId: string,
+  roleId: string
+): Promise<CommitteeRole | null> {
+  const sql = getDb()
+  const rows = await sql<CommitteeRole[]>`
+    SELECT * FROM committee_roles WHERE id = ${roleId} AND org_unit_id = ${orgUnitId}
+  `
+  return rows[0] ?? null
+}
+
 export async function createRole(data: {
   orgUnitId: string
   name: string
@@ -190,7 +207,8 @@ export async function archiveAssignment(
  *   1. archives the live assignment with ended_reason 'recalled'
  *      (history INSERT + role_assignments DELETE via archiveAssignment's tx path),
  *   2. appends the tamper-evident 'mandate.revoked' audit act whose payload
- *      carries the assignment id, the free-text reason, and the acting revoker.
+ *      carries the assignment id, the free-text reason, the acting revoker and
+ *      the org unit whose role was recalled.
  * A failure anywhere rolls back ALL writes — a recall either fully happened
  * (with its record) or did not happen at all.
  *
@@ -202,7 +220,8 @@ export async function archiveAssignment(
 export async function revokeMandate(
   assignment: RoleAssignment,
   reason: string,
-  revokedBy: string
+  revokedBy: string,
+  orgUnitId: string
 ): Promise<void> {
   await getDb().begin(async (tx) => {
     await archiveAssignment(assignment, 'recalled', tx)
@@ -211,7 +230,7 @@ export async function revokeMandate(
         userId: revokedBy,
         field: 'mandate.revoked',
         oldValue: null,
-        newValue: JSON.stringify({ assignmentId: assignment.id, reason, revokedBy }),
+        newValue: JSON.stringify({ assignmentId: assignment.id, reason, revokedBy, orgUnitId }),
       },
       tx
     )

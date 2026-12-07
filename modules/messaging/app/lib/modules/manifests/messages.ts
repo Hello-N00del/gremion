@@ -12,7 +12,8 @@ import type { ModuleManifest } from '../types'
 //
 // toggleable:true (R33 F5, operator ruling Q3 2026-10-21): messages is deselectable at RUNTIME per tenant AND
 // at creation. With messages OFF /messages answers the styled "Modul nicht aktiv" surface, /api/messages and
-// /api/video the bare 403, and both rail entries (Chat, Raeume) are dropped. Users keep their accounts.
+// /api/video, /api/auth/matrix-token and /api/auth/matrix-device the bare 403, and both rail entries (Chat,
+// Raeume) are dropped. Users keep their accounts.
 // The MESSAGES_BACKEND inprocess->service cutover is an independent env flag, orthogonal to this.
 export const messagesManifest: ModuleManifest = {
   id: 'messages',
@@ -21,7 +22,7 @@ export const messagesManifest: ModuleManifest = {
   order: 90,
   toggleable: true,
   pages: [{ segment: 'messages', minRole: Role.Member }],
-  routePrefixes: ['/messages', '/api/messages', '/api/video'],
+  routePrefixes: ['/messages', '/api/messages', '/api/video', '/api/auth/matrix-token', '/api/auth/matrix-device'],
   // TASK-009 lane B (row 17, FLOW-MSG-001 "Verwaltung -> Räume"): the admin
   // room-overview rail entry. CouncilAdmin-gated (ITAdmin inherits via the
   // role hierarchy, lib/auth/index.ts) — /messages/manage itself re-checks

@@ -364,7 +364,7 @@
         <li class="space-y-3 rounded-lg border border-border p-4" data-module={m.moduleId}>
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="space-y-1">
-              <h3 class="text-sm font-semibold" lang="de">{m.label}</h3>
+              <h3 class="text-sm font-semibold">{m.label}</h3>
               <p class="text-xs text-ink-muted">
                 <span>{m.enabled ? $t('settings.modules.state.on') : $t('settings.modules.state.off')}</span>
                 ·

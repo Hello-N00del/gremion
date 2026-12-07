@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
   import type { FileWorkspace } from '../../../routes/files/+page.server'
 
@@ -16,7 +17,7 @@
 </script>
 
 <aside class="ws-sidebar">
-  <div class="eyebrow ws-label">Bereiche</div>
+  <div class="eyebrow ws-label">{$t('files.areas')}</div>
   <button
     type="button"
     class="tree-row"
@@ -24,7 +25,7 @@
     onclick={() => onSelect('')}
   >
     <Icon name="folder" size={15} />
-    <span>Alle Dateien</span>
+    <span>{$t('files.allFiles')}</span>
   </button>
   {#each workspaces as ws (ws.id)}
     <button

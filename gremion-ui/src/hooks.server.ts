@@ -544,7 +544,7 @@ export const authGuard: Handle = async ({ event, resolve }) => {
     if (_bootError && !_bootErrorRetryable) {
       return new Response('Service Unavailable: boot failed', { status: 503 })
     }
-    return waitingResponse('booting')
+    return waitingResponse('booting', event.request)
   }
 
   // TASK-023: an unresolved exempt request is not session-authenticated either —

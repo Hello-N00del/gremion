@@ -1,6 +1,5 @@
-import { serviceEnv } from '$lib/server/env/service-env'
-import { getTenant } from '$lib/server/tenant/context'
 import { getMatrixClient } from './matrix-client'
+import { matrixBaseUrl } from './matrix-endpoint'
 import { getSynapseAdmin } from './synapse-admin'
 import { identitySlug } from './matrix-namespace'
 import { stripTenantPrefix } from '$lib/components/messaging/sender-label'
@@ -23,13 +22,10 @@ export interface SfuResponse {
   jwt: string
 }
 
-// P2.1b T7: the homeserver the OpenID token is validated against resolves per
-// tenant (default = env, byte-identical; others = registry services.matrixUrl
-// with env fallback until P2.1c provisioning).
+// The homeserver the OpenID token is validated against: the tenant's own
+// registry services.matrixUrl first, then the deployment-wide MATRIX_URL.
 function matrixUrl(): string {
-  const ctx = getTenant()
-  const svc = ctx.services
-  return (svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+  return matrixBaseUrl()
 }
 
 /**
@@ -51,7 +47,7 @@ export async function validateOpenIDToken(token: string): Promise<string> {
  * Derives a LiveKit room name from a Matrix room identifier.
  * Handles room IDs (!abc:server), aliases (#name:server), and bare names.
  * P2.1b T7 (D-LIVEKIT): every branch carries the current tenant's namespace
- * prefix — '' for the default tenant (byte-identical), `t.<slug>.` otherwise.
+ * prefix `t.<slug>.`.
  * A bare name already carrying the OWN tenant's prefix is not double-prefixed.
  */
 export function livekitRoomName(matrixRoom: string): string {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   import { calendarEvents, calendarDate, type CalendarViewEvent } from '$lib/stores/calendar'
   import { deriveHue } from '$lib/governance/committee-color'
 
@@ -49,7 +51,7 @@
 
   // The button shows only the day number; its name is the whole date ("Dienstag, 15. Dezember 2026").
   // The cells are local calendar days, so the name is formatted in local time too.
-  const dayNameFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' })
+  const dayNameFormat = new Intl.DateTimeFormat(currentIntlTag(), { dateStyle: 'full' })
   function dayName(d: Date): string {
     return dayNameFormat.format(d)
   }
@@ -104,7 +106,7 @@
           </button>
         {/each}
         {#if overflow}
-          <div class="cal-more">+{others.length - 3} weitere</div>
+          <div class="cal-more">{$t('calendar.more', { v: others.length - 3 })}</div>
         {/if}
       </div>
     </div>

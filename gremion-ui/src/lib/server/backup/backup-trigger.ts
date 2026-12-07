@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type net from 'node:net'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import {
   connectHostd,
   hostdAvailability,
@@ -19,6 +20,17 @@ import {
 
 export type BackupRunState = 'started' | 'finished' | 'failed'
 
+/** Why a run failed, kept as a code so a later reader is told in their own language (the stored text is the writer's). */
+export type BackupErrorCode = 'timedOut' | 'noExitLine' | 'failedExit' | 'stampNotSaved' | 'interrupted'
+
+const ERROR_TEXT: Record<BackupErrorCode, (exitCode: number | null | undefined) => string> = {
+  timedOut: () => m['backup.runTimedOut'](),
+  noExitLine: () => m['backup.noExitLine'](),
+  failedExit: (code) => m['backup.failedExit']({ code: code ?? '' }),
+  stampNotSaved: () => m['backup.stampNotSaved'](),
+  interrupted: () => m['backup.interrupted'](),
+}
+
 export interface BackupRunRecord {
   id: string
   state: BackupRunState
@@ -26,7 +38,9 @@ export interface BackupRunRecord {
   startedAt: string
   finishedAt?: string
   exitCode?: number | null
+  /** The failure in the language of the request that wrote it; a reader gets errorCode re-read in theirs (getBackupStatus). */
   error?: string
+  errorCode?: BackupErrorCode
 }
 
 export class BackupTriggerError extends Error {
@@ -101,20 +115,20 @@ function prune(dir: string): void {
 export function decideOutcome(
   outcome: HostdOutcome,
   nowIso: string,
-): { state: 'finished' | 'failed'; exitCode: number | null; finishedAt: string; error?: string } {
+): { state: 'finished' | 'failed'; exitCode: number | null; finishedAt: string; error?: string; errorCode?: BackupErrorCode } {
   const finishedAt = outcome.result?.finishedAt ?? nowIso
   if (outcome.timedOut) {
-    return { state: 'failed', exitCode: null, finishedAt, error: 'Zeitüberschreitung: hostd hat den Lauf nicht abgeschlossen.' }
+    return { state: 'failed', exitCode: null, finishedAt, error: ERROR_TEXT.timedOut(null), errorCode: 'timedOut' }
   }
   if (outcome.exitCode === null) {
-    return { state: 'failed', exitCode: null, finishedAt, error: 'Die Verbindung zu hostd wurde ohne Ergebnis (EXIT-Zeile) beendet.' }
+    return { state: 'failed', exitCode: null, finishedAt, error: ERROR_TEXT.noExitLine(null), errorCode: 'noExitLine' }
   }
   if (outcome.result && (outcome.result.state === 'failed' || outcome.result.exitCode !== 0)) {
     const code = outcome.result.exitCode !== 0 ? outcome.result.exitCode : outcome.exitCode || 1
-    return { state: 'failed', exitCode: code, finishedAt, error: `Backup fehlgeschlagen (Exit ${code}).` }
+    return { state: 'failed', exitCode: code, finishedAt, error: ERROR_TEXT.failedExit(code), errorCode: 'failedExit' }
   }
   if (outcome.exitCode !== 0) {
-    return { state: 'failed', exitCode: outcome.exitCode, finishedAt, error: `Backup fehlgeschlagen (Exit ${outcome.exitCode}).` }
+    return { state: 'failed', exitCode: outcome.exitCode, finishedAt, error: ERROR_TEXT.failedExit(outcome.exitCode), errorCode: 'failedExit' }
   }
   return { state: 'finished', exitCode: 0, finishedAt }
 }
@@ -131,27 +145,27 @@ export function triggerAvailability(deps: Pick<BackupDeps, 'socketPath'>): Trigg
 export async function startBackup(deps: BackupDeps, opts: { requestedBy: string | null }): Promise<BackupRunRecord> {
   const now = deps.now ?? (() => new Date())
   if (active.has(deps.runsDir)) {
-    throw new BackupTriggerError('busy', 'Es läuft bereits ein Backup.')
+    throw new BackupTriggerError('busy', m['backup.alreadyRunning']())
   }
   const availability = triggerAvailability(deps)
   const socketPath = deps.socketPath
   if (!availability.available || socketPath === null) {
     throw new BackupTriggerError(
       availability.state === 'not_configured' ? 'not_configured' : 'unavailable',
-      availability.reason ?? 'Der Host-Dienst (hostd) ist nicht erreichbar.',
+      availability.reason ?? m['backup.hostdUnreachableShort'](),
     )
   }
   let sock: net.Socket
   try {
     sock = await (deps.connect ?? connectHostd)(socketPath)
   } catch (err) {
-    const msg = err instanceof HostdUnreachableError ? err.message : 'Der Host-Dienst (hostd) ist nicht erreichbar.'
+    const msg = err instanceof HostdUnreachableError ? err.message : m['backup.hostdUnreachableShort']()
     throw new BackupTriggerError('unavailable', msg)
   }
   // Re-check after the await: two requests can both pass the first check.
   if (active.has(deps.runsDir)) {
     sock.destroy()
-    throw new BackupTriggerError('busy', 'Es läuft bereits ein Backup.')
+    throw new BackupTriggerError('busy', m['backup.alreadyRunning']())
   }
 
   const rec: BackupRunRecord = {
@@ -165,7 +179,7 @@ export async function startBackup(deps: BackupDeps, opts: { requestedBy: string 
   } catch (err) {
     sock.destroy()
     console.error('[backup] cannot record run state:', err instanceof Error ? err.message : err)
-    throw new BackupTriggerError('unavailable', 'Der Backup-Status kann nicht gespeichert werden; es wurde kein Backup gestartet.')
+    throw new BackupTriggerError('unavailable', m['backup.statusNotSaved']())
   }
   active.set(deps.runsDir, rec.id)
 
@@ -174,12 +188,14 @@ export async function startBackup(deps: BackupDeps, opts: { requestedBy: string 
       const decided = decideOutcome(outcome, now().toISOString())
       const done: BackupRunRecord = { ...rec, state: decided.state, finishedAt: decided.finishedAt, exitCode: decided.exitCode }
       if (decided.error) done.error = decided.error
+      if (decided.errorCode) done.errorCode = decided.errorCode
       if (decided.state === 'finished') {
         try {
           deps.stampLastBackup(decided.finishedAt)
         } catch (err) {
           console.error('[backup] last_backup_at could not be saved:', err instanceof Error ? err.message : err)
-          done.error = 'Backup abgeschlossen, aber "letztes Backup" konnte nicht gespeichert werden.'
+          done.error = ERROR_TEXT.stampNotSaved(null)
+          done.errorCode = 'stampNotSaved'
         }
       }
       writeRun(deps.runsDir, done)
@@ -199,6 +215,13 @@ export async function startBackup(deps: BackupDeps, opts: { requestedBy: string 
   return rec
 }
 
+/** A stored run with the failure text of the reader's language (a record without a code keeps the text it was written with). */
+function inReadersLanguage(rec: BackupRunRecord): BackupRunRecord {
+  const code = rec.errorCode
+  if (!code || !(code in ERROR_TEXT)) return rec
+  return { ...rec, error: ERROR_TEXT[code](rec.exitCode) }
+}
+
 export interface BackupStatus {
   run: BackupRunRecord | null
   runs: BackupRunRecord[]
@@ -214,16 +237,17 @@ export function getBackupStatus(deps: Pick<BackupDeps, 'runsDir'> & { now?: () =
         state: 'failed',
         finishedAt: now().toISOString(),
         exitCode: null,
-        error: 'Unterbrochen: der Server wurde während des Laufs neu gestartet; das Ergebnis des Host-Backups ist unbekannt.',
+        error: ERROR_TEXT.interrupted(null),
+        errorCode: 'interrupted',
       }
       try {
         writeRun(deps.runsDir, interrupted)
       } catch {
         /* report it anyway */
       }
-      return interrupted
+      return inReadersLanguage(interrupted)
     }
-    return rec
+    return inReadersLanguage(rec)
   })
   return { run: runs.length ? runs[runs.length - 1]! : null, runs: runs.slice(-10) }
 }

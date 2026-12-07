@@ -941,7 +941,7 @@ post_alert() {   # $1 = exit code being reported
     # two literals, so neither can break the hand-built JSON; a host name that
     # is not plainly alphanumeric is reported as "unknown" rather than risking
     # a body the alert channel cannot parse.
-    body="$(jq -n --argjson ok "$OK" --arg lbl "$LABEL" --arg class "$CLASS" \
+    body="$(jq -nc --argjson ok "$OK" --arg lbl "$LABEL" --arg class "$CLASS" \
                   --argjson exit "$1" --arg host "$host" \
             '{event:"backup", ok:$ok, label:$lbl, class:$class, exit:$exit, host:$host}')" \
       || {
@@ -949,14 +949,146 @@ post_alert() {   # $1 = exit code being reported
         body="$(printf '{"event":"backup","ok":%s,"label":"%s","class":"%s","exit":%s,"host":"%s"}' \
                   "$OK" "$LABEL" "$CLASS" "$1" "$host")"
     }
-    if printf '%s' "$body" | curl -fsS --max-time 15 -X POST \
-         -H 'Content-Type: application/json' --data-binary @- \
-         "$ALERT_WEBHOOK_URL" >/dev/null 2>&1; then
-        ok "alert delivered (ok=${OK})"
-        return 0
+    # TASK-089c: every CONFIGURED sink gets the report. A sink that is empty, a
+    # CHANGE_ME_ sentinel or on the .invalid TLD is "not configured" (said, not a
+    # failed delivery); the run is alerted when at least one configured sink
+    # accepted it. Nothing is configured, or every configured sink refused:
+    # return 1, so the caller fails the run closed.
+    local configured=0 delivered=0 failed=""
+    if alert_value_is_placeholder "${ALERT_WEBHOOK_URL:-}"; then
+        ok "alert webhook not configured (ALERT_WEBHOOK_URL is empty or a placeholder)"
+    else
+        configured=$((configured + 1))
+        if printf '%s' "$body" | curl -fsS --max-time 15 -X POST \
+             -H 'Content-Type: application/json' --data-binary @- \
+             "$ALERT_WEBHOOK_URL" >/dev/null 2>&1; then
+            ok "alert delivered by webhook (ok=${OK})"
+            delivered=$((delivered + 1))
+        else
+            failed="ALERT_WEBHOOK_URL"
+        fi
     fi
-    bad "BACKUP-ALERT: delivery failed to ALERT_WEBHOOK_URL"
-    return 1
+    if alert_value_is_placeholder "${ALERT_EMAIL_TO:-}"; then
+        ok "alert mail not configured (ALERT_EMAIL_TO is empty or a placeholder)"
+    else
+        configured=$((configured + 1))
+        if send_alert_mail "$1" "$body"; then
+            ok "alert delivered by mail (ok=${OK})"
+            delivered=$((delivered + 1))
+        else
+            failed="${failed:+${failed}, }ALERT_EMAIL_TO"
+        fi
+    fi
+    if [ "$configured" -eq 0 ]; then
+        bad "BACKUP-ALERT: no alert sink is configured: set ALERT_WEBHOOK_URL or ALERT_EMAIL_TO to a real target (empty, CHANGE_ME_ and .invalid values do not count)"
+        return 1
+    fi
+    if [ -n "$failed" ]; then
+        if [ "$delivered" -gt 0 ]; then
+            bad "BACKUP-ALERT: delivery failed to ${failed} (the run was alerted through the other sink)"
+            return 0
+        fi
+        bad "BACKUP-ALERT: delivery failed to ${failed}"
+        return 1
+    fi
+    return 0
+}
+
+# alert_value_is_placeholder VALUE -- 0 when an alert sink value is NOT a target:
+# empty (after trimming), a CHANGE_ME_ sentinel, or a host under the .invalid TLD
+# (RFC 6761). Only the HOST is judged: scheme, userinfo, port, path, query and
+# fragment are cut away first, so a real URL that merely mentions ".invalid" in
+# its path is still a target. The same cut serves a mail address (user@host).
+alert_value_is_placeholder() {
+    local v="$1" h
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
+    case "$v" in ''|CHANGE_ME_*) return 0 ;; esac
+    h="${v#*://}"
+    h="${h%%[/?#]*}"
+    h="${h##*@}"
+    h="${h%%:*}"
+    h="${h,,}"
+    h="${h%.}"
+    [[ "$h" == invalid || "$h" == *.invalid ]]
+}
+
+# send_alert_mail EXIT BODY -- one mail to ALERT_EMAIL_TO through the host's mail
+# transport, the path gremion-cd uses: `gremion-mail relay-curl-config` prints a
+# curl config (it holds the relay password) that is piped to `curl -K -`. The
+# password stays in a shell variable and on curl's stdin: never an argument, a
+# file or the output. 0 only when curl was accepted by the relay. Runs from the
+# EXIT trap, so it never dies and never exits: every failure says why, by name,
+# and returns 1.
+ALERT_RCPT_RE='^[A-Za-z0-9._%+-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
+send_alert_mail() {
+    local code="$1" json="$2" to="$ALERT_EMAIL_TO" mailbin transport msg cfg from
+    local subject intro now rc=0
+    to="${to#"${to%%[![:space:]]*}"}"
+    to="${to%"${to##*[![:space:]]}"}"
+    if [[ ! "$to" =~ $ALERT_RCPT_RE ]]; then
+        bad "BACKUP-ALERT: mail: ALERT_EMAIL_TO is not one plain address"
+        return 1
+    fi
+    mailbin="${SCRIPT_DIR}/gremion-mail"
+    if [ ! -x "$mailbin" ]; then
+        bad "BACKUP-ALERT: mail: ${mailbin} is not executable"
+        return 1
+    fi
+    transport="$("$mailbin" transport </dev/null 2>/dev/null)" || transport=""
+    if [ "$transport" != relay ]; then
+        bad "BACKUP-ALERT: mail: the mail transport is '${transport:-unreadable}'; alert mail is sent through the relay transport only"
+        return 1
+    fi
+    msg="$(umask 077; mktemp "$(gremion_root)/runtime/.alert-mail.XXXXXX" 2>/dev/null)" || msg=""
+    if [ -z "$msg" ]; then
+        bad "BACKUP-ALERT: mail: cannot create a message file in $(gremion_root)/runtime"
+        return 1
+    fi
+    # The config names the envelope sender, and the From header must agree with
+    # it for the relay to accept the message, so the message is written after.
+    if ! cfg="$("$mailbin" relay-curl-config --to "$to" --message "$msg" </dev/null 2>/dev/null)" || [ -z "$cfg" ]; then
+        rm -f "$msg"
+        bad "BACKUP-ALERT: mail: the relay configuration could not be read (gremion-mail relay-curl-config)"
+        return 1
+    fi
+    from="$(printf '%s\n' "$cfg" | sed -n 's/^mail-from = "\(.*\)"$/\1/p' | head -n 1)"
+    if [[ ! "$from" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]]; then
+        cfg=""
+        rm -f "$msg"
+        bad "BACKUP-ALERT: mail: the relay configuration names no usable sender"
+        return 1
+    fi
+    if [ "$code" -eq 0 ]; then
+        subject="Backup ok: ${LABEL} (Exit ${code})"
+        intro="Dein Backup-Lauf ist erfolgreich beendet."
+    else
+        subject="Backup fehlgeschlagen: ${LABEL} (Exit ${code})"
+        intro="Dein Backup-Lauf ist fehlgeschlagen. Schau im Protokoll des Hosts nach, was passiert ist."
+    fi
+    # LC_ALL=C below: %a and %b follow the system locale, and the Date header
+    # of a mail is English by RFC 5322 whatever the host speaks.
+    now="$(date -u +%s)"
+    if ! {
+        printf 'From: %s\nTo: %s\nSubject: %s\nDate: %s\nMessage-ID: <%s.backup.%s%s@gremion-backup.invalid>\n' \
+            "$from" "$to" "$subject" "$(LC_ALL=C date -u -d "@${now}" '+%a, %d %b %Y %H:%M:%S +0000')" \
+            "$now" "$RANDOM" "$RANDOM"
+        printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n'
+        printf '%s\n\nDie Fakten dieses Laufs:\n%s\n' "$intro" "$json"
+    } | awk '{ printf "%s\r\n", $0 }' >"$msg"; then
+        cfg=""
+        rm -f "$msg"
+        bad "BACKUP-ALERT: mail: cannot write the message file"
+        return 1
+    fi
+    printf '%s\n' "$cfg" | curl --silent --show-error --connect-timeout 10 --max-time 60 -K - >/dev/null 2>&1 || rc=$?
+    cfg=""
+    rm -f "$msg"
+    if [ "$rc" -ne 0 ]; then
+        bad "BACKUP-ALERT: mail: the relay did not accept the message (curl exit ${rc})"
+        return 1
+    fi
+    return 0
 }
 
 on_exit() {

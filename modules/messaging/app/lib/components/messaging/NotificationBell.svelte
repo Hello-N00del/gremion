@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   // The notification bell of the TopBar's `bell` slot part (TASK-205b; UX-071a.6). TopBar owns the wrapper
   // (data-topbar-slot="bell"): below 768 px it makes this button at least the shell control size (44 CSS px)
   // and keeps it. This component owns the button, its accessible name, the unread dot and the popover.
@@ -49,8 +50,8 @@
     bind:this={bellBtn}
     aria-haspopup="dialog"
     aria-expanded={open}
-    aria-label={hasUnread ? 'Benachrichtigungen, Ungelesenes vorhanden' : 'Benachrichtigungen'}
-    title="Benachrichtigungen"
+    aria-label={hasUnread ? $t('messaging.notificationsUnreadItemsPresent') : $t('topbar.notifications')}
+    title={$t('topbar.notifications')}
     onclick={toggle}
   >
     <Icon name="bell" size={16} />
@@ -59,21 +60,21 @@
   {#if open}
     <!-- Scrim: click-out closes (the same overlay idiom as the command palette). -->
     <div class="ntf-scrim" role="presentation" onclick={() => close()}></div>
-    <div class="ntf-pop card" role="dialog" aria-label="Benachrichtigungen" tabindex="-1" bind:this={pop}>
-      <div class="ntf-head"><strong>Benachrichtigungen</strong></div>
+    <div class="ntf-pop card" role="dialog" aria-label={$t('topbar.notifications')} tabindex="-1" bind:this={pop}>
+      <div class="ntf-head"><strong>{$t('topbar.notifications')}</strong></div>
       {#if hasUnread}
         <a class="ntf-row unread" href="/messages" onclick={() => close()}>
           <span class="ntf-ico"><Icon name="chat" size={14} /></span>
           <span class="ntf-txt">
-            <b>{unread === 1 ? '1 ungelesene Nachricht' : `${unread} ungelesene Nachrichten`}</b>
-            <span>Matrix · Chat</span>
+            <b>{unread === 1 ? $t('messaging.1UnreadMessage') : $t('messaging.unreadMessages', { unread })}</b>
+            <span>{$t('nav.item.chat')}</span>
           </span>
           <span class="ntf-dot" aria-hidden="true"></span>
         </a>
       {:else}
-        <div class="ntf-empty">Keine Benachrichtigungen.</div>
+        <div class="ntf-empty">{$t('messaging.noNotifications')}</div>
       {/if}
-      <div class="ntf-foot">Gelesen wird im Raum selbst; hier wird nichts als gelesen markiert.</div>
+      <div class="ntf-foot">{$t('messaging.messagesMarkedAsRead')}</div>
     </div>
   {/if}
 </div>

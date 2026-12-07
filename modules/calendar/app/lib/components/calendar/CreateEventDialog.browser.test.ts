@@ -32,6 +32,7 @@ function jsonResponse(data: unknown): Response {
 }
 
 beforeEach(() => {
+  document.documentElement.lang = 'de'
   posted = null
   vi.stubGlobal(
     'fetch',

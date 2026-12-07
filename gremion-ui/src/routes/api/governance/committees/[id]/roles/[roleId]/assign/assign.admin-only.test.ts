@@ -6,6 +6,7 @@ import { Role } from '$lib/auth'
 const h = vi.hoisted(() => ({
   createAssignment: vi.fn(),
   getActiveAssignment: vi.fn(),
+  getRoleInUnit: vi.fn(),
   archiveAssignment: vi.fn(),
   scheduleNotifications: vi.fn(),
   listOrgUnitMembers: vi.fn(),
@@ -16,6 +17,7 @@ const h = vi.hoisted(() => ({
 vi.mock('$lib/server/governance/governance-db', () => ({
   createAssignment: h.createAssignment,
   getActiveAssignment: h.getActiveAssignment,
+  getRoleInUnit: h.getRoleInUnit,
   archiveAssignment: h.archiveAssignment,
   scheduleNotifications: h.scheduleNotifications,
 }))
@@ -42,6 +44,7 @@ function event(roles: string[] | null) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.getRoleInUnit.mockResolvedValue({ id: '00000000-0000-4000-8000-0000000000b1', org_unit_id: '00000000-0000-4000-8000-0000000000a1' })
   h.getActiveAssignment.mockResolvedValue(null)
   h.listOrgUnitMembers.mockResolvedValue([])
   h.kc.mockReturnValue({ listGroups: async () => [] })

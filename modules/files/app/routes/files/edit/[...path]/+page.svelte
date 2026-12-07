@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { goto } from '$app/navigation'
@@ -91,7 +92,7 @@
         if (msg.MessageId === 'App_Close_Requested') {
           closeOnce()
         } else if (msg.MessageId === 'Action_Save_Resp' && msg.Values?.success === false) {
-          saveError = msg.Values.result ?? 'Speichern fehlgeschlagen — bitte erneut versuchen.'
+          saveError = msg.Values.result ?? $t('files.saveFailedRetry')
         }
       } catch { /* not JSON */ }
     }
@@ -154,7 +155,7 @@
   <header data-testid="editor-bar" class="flex items-center gap-3 px-3 border-b bg-paper shrink-0" style="min-height: 44px;">
     <span class="text-sm font-medium truncate flex-1 min-w-0">{displayName}</span>
     <Button variant="outline" size="sm" onclick={requestClose} class="shrink-0" style="min-height: 44px; min-width: 44px;">
-      Schließen
+      {$t('palette.hint.close')}
     </Button>
   </header>
 
@@ -163,7 +164,7 @@
       <div class="flex items-center justify-between gap-3">
         <span>{saveError}</span>
         <Button variant="link" size="sm" onclick={() => saveError = null} class="h-auto p-0">
-          Hinweis ausblenden
+          {$t('files.hideNotice')}
         </Button>
       </div>
     </Alert>
@@ -172,9 +173,9 @@
   {#if showExpiryWarning}
     <Alert class="rounded-none border-x-0 shrink-0">
       <div class="flex items-center justify-between gap-3">
-        <span>Sitzung läuft bald ab — bitte speichern und Seite neu laden.</span>
+        <span>{$t('files.sessionWillExpireSoon')}</span>
         <Button variant="link" size="sm" onclick={reload} class="h-auto p-0">
-          Neu laden
+          {$t('files.reload')}
         </Button>
       </div>
     </Alert>
@@ -183,9 +184,9 @@
   {#if iframeError}
     <div id="main-content" class="flex flex-col items-center justify-center flex-1 gap-4 p-8">
       <Alert variant="destructive" class="max-w-md">
-        Editor konnte nicht geladen werden — bitte versuche es später erneut.
+        {$t('files.editorCouldNotBe')}
       </Alert>
-      <Button onclick={reload}>Neu laden</Button>
+      <Button onclick={reload}>{$t('files.reload')}</Button>
     </div>
   {:else}
     <iframe

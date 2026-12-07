@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { TYPE_LABEL, approvalAmount, relativeTime } from './format'
+  import { t } from '$lib/i18n'
+  import { typeLabel, approvalAmount, relativeTime } from './format'
   import type { MyApproval } from './types'
 
   // `href` comes from moduleHref('finance', '/approvals'): the card renders only
@@ -13,20 +14,20 @@
 
 <div class="card">
   <div class="section-head card-head">
-    <h3>Auf deine Freigabe</h3>
-    <span class="pill pill-warn">{myApprovalsCount} offen</span>
+    <h3>{$t('dashboard.awaitingApproval')}</h3>
+    <span class="pill pill-warn">{$t('dashboard.open2', { myApprovalsCount })}</span>
   </div>
   <div class="card-body">
     {#if myApprovals.length === 0}
       <div class="empty-row">
-        Keine offenen Freigaben. <span class="ok">Alle aktuellen Anträge sind bearbeitet ✓</span>
+        {$t('dashboard.noOpenApprovals')} <span class="ok">{$t('dashboard.allCurrentRequestsHandled')}</span>
       </div>
     {:else}
       {#each myApprovals as a (a.type + a.approvable_id)}
         <a class="row row-stack row-link" {href}>
           <div class="appr-top">
             <div class="appr-id">
-              <span class="pill pill-tiny">{TYPE_LABEL[a.type]}</span>
+              <span class="pill pill-tiny">{typeLabel(a.type, $t)}</span>
               <div class="primary appr-label">#{a.approvable_id}</div>
             </div>
             {#if approvalAmount(a.amount_cents)}
@@ -48,7 +49,7 @@
                 <span class="signer-arrow" aria-hidden="true">→</span>
               {/if}
             {/each}
-            <span class="mono appr-time">{relativeTime(a.created_at)}</span>
+            <span class="mono appr-time">{relativeTime(a.created_at, $t)}</span>
           </div>
         </a>
       {/each}

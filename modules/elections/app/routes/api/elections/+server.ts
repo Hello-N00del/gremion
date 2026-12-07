@@ -16,6 +16,7 @@ import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import type { ApiResponse } from '$lib/api-response'
 import { parseJsonBody } from '$lib/server/parse-json-body'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export interface ElectionListItem {
   uuid: string
@@ -106,7 +107,7 @@ interface CreateWizardBody {
 function heliosErrorResponse(err: unknown): Response {
   if (err instanceof HeliosServiceAuthError) {
     return json(
-      { success: false, error: 'Helios-Dienstkonto ist nicht konfiguriert. Bitte Administrator kontaktieren.' } satisfies ApiResponse<never>,
+      { success: false, error: m['api.heliosServiceAccountNot']() } satisfies ApiResponse<never>,
       { status: 503 },
     )
   }
@@ -115,12 +116,12 @@ function heliosErrorResponse(err: unknown): Response {
   }
   if (err instanceof HeliosUnavailableError || isHeliosUnavailable(err)) {
     return json(
-      { success: false, error: 'Helios nicht erreichbar. Bitte erneut versuchen.' } satisfies ApiResponse<never>,
+      { success: false, error: m['api.heliosNotReachablePlease']() } satisfies ApiResponse<never>,
       { status: 502 },
     )
   }
   return json(
-    { success: false, error: 'Wahl konnte nicht angelegt werden. Bitte erneut versuchen.' } satisfies ApiResponse<never>,
+    { success: false, error: m['api.electionCouldNotBe']() } satisfies ApiResponse<never>,
     { status: 502 },
   )
 }
@@ -141,7 +142,7 @@ export const POST: RequestHandler = async ({ request, locals, fetch }) => {
   // is dereferenced below. The cast is retained for the remaining fields so the
   // success-path behaviour is unchanged.
   if (raw === null || typeof raw !== 'object' || !Array.isArray((raw as { questions?: unknown }).questions)) {
-    return json({ success: false, error: 'Ungültige Anfrage' } satisfies ApiResponse<never>, { status: 400 })
+    return json({ success: false, error: m['api.invalidRequest']() } satisfies ApiResponse<never>, { status: 400 })
   }
   const body = raw as CreateWizardBody
 

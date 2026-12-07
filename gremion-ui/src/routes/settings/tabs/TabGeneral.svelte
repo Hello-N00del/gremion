@@ -3,6 +3,7 @@
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { lang, t } from '$lib/i18n'
+  import { currentIntlTag } from '$lib/i18n/format'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   export let org: { name: string; domain: string; logo_path: string | null }
@@ -15,7 +16,8 @@
   /** The months the winter and the summer semester start (config brand.term_months); null: not set, the portal shows the static label. */
   export let termMonths: { winter: number; summer: number } | null = null
 
-  const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+  // The month names in the language of the page (Intl, so no list of words to keep in step).
+  const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(currentIntlTag(), { month: 'long' }))
 
   const initialName = org.name || fallbackName
   let name = initialName
@@ -37,7 +39,7 @@
     const sendName = org.name !== '' || nameEdited
     // both months or neither; two different ones (the server holds the same rule)
     if ((winter === '') !== (summer === '') || (winter !== '' && winter === summer)) {
-      error = 'Semesterbeginn: Winter- und Sommersemester beginnen in zwei verschiedenen Monaten.'
+      error = $t('settings.semesterStartWinterSummer')
       return
     }
     saving = true
@@ -86,19 +88,19 @@
 
       <!-- The sidebar's semester label ("WiSe 26/27", "SoSe 27") is computed from these two months and today's date. -->
       <div class="space-y-1.5">
-        <Label for="g-term-winter">Wintersemester beginnt im</Label>
+        <Label for="g-term-winter">{$t('settings.winterSemesterStarts')}</Label>
         <select id="g-term-winter" bind:value={winter} class="h-10 w-full rounded-md border border-border bg-paper px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent">
-          {#if !termMonths}<option value="">nicht festgelegt</option>{/if}
+          {#if !termMonths}<option value="">{$t('settings.notSet')}</option>{/if}
           {#each MONTHS as month, i (month)}<option value={String(i + 1)}>{month}</option>{/each}
         </select>
       </div>
       <div class="space-y-1.5">
-        <Label for="g-term-summer">Sommersemester beginnt im</Label>
+        <Label for="g-term-summer">{$t('settings.summerSemesterStarts')}</Label>
         <select id="g-term-summer" bind:value={summer} aria-describedby="g-term-hint" class="h-10 w-full rounded-md border border-border bg-paper px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent">
-          {#if !termMonths}<option value="">nicht festgelegt</option>{/if}
+          {#if !termMonths}<option value="">{$t('settings.notSet')}</option>{/if}
           {#each MONTHS as month, i (month)}<option value={String(i + 1)}>{month}</option>{/each}
         </select>
-        <p id="g-term-hint" class="text-xs text-ink-muted">Daraus berechnet das Portal die Semesterangabe neben dem Kurznamen in der Seitenleiste.</p>
+        <p id="g-term-hint" class="text-xs text-ink-muted">{$t('settings.portalUsesCalculateSemester')}</p>
       </div>
 
       {#if error}
@@ -122,8 +124,8 @@
     <p class="flex items-start gap-2 rounded-lg bg-accent/5 px-3 py-2.5 text-xs text-ink-muted">
       <Icon name="info" size={15} class="mt-px shrink-0 text-accent" />
       <span>
-        Die <strong class="font-semibold text-ink">öffentliche Domain</strong> wird unter
-        <strong class="font-semibold text-ink">Dienste &amp; Portal</strong> verwaltet — nicht hier.
+        {$t('settings.the')} <strong class="font-semibold text-ink">{$t('settings.publicDomain')}</strong> {$t('settings.managedUnder')}
+        <strong class="font-semibold text-ink">{$t('settings.section.dienste')}</strong> {$t('settings.notHere')}
       </span>
     </p>
   </section>

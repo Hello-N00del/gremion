@@ -18,6 +18,7 @@
 //     is checked like any decision.
 
 import { isUntalliedResolution, type ResolutionVoteFields } from './resolution-vote-state'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** The attendance basis: the numbers the quorum pill on the protocol page shows. */
 export interface AttendanceBasis {
@@ -38,7 +39,7 @@ export interface ResolutionRefusal {
 
 const count = (v: number | string | null | undefined): number => Number(v ?? 0) || 0
 
-export const INVALID_COUNT_MESSAGE = 'Jede Stimmzahl muss eine ganze Zahl von 0 an sein.'
+export const invalidCountMessage = (): string => m['minutes.invalidCount']()
 
 /**
  * True for a count the form or an API client sent: null/undefined (no count) or a whole
@@ -63,18 +64,14 @@ export const isWholeNumberCountInput = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0)
 
 export function notQuorateMessage(attendance: AttendanceBasis): string {
-  return (
-    `Nicht beschlussfähig: ${attendance.presentVotingCount} von ${attendance.eligibleVotingCount} ` +
-    'stimmberechtigten Mitgliedern anwesend. Ein Beschluss wird erst gespeichert, wenn das Gremium ' +
-    'beschlussfähig ist — bitte zuerst die Anwesenheit erfassen.'
-  )
+  return m['common.notQuorateVotingMembers']({
+    present: attendance.presentVotingCount,
+    eligible: attendance.eligibleVotingCount
+  })
 }
 
 export function votesExceedAttendanceMessage(total: number, present: number): string {
-  return (
-    `Die Stimmen (${total}) übersteigen die Zahl der anwesenden stimmberechtigten Mitglieder (${present}). ` +
-    'Bitte Stimmzahlen und Anwesenheit prüfen.'
-  )
+  return m['common.votesExceedNumberVoting']({ total, present })
 }
 
 /** The refusal of a decision that does not fit the meeting, or null when it fits. */
@@ -85,7 +82,7 @@ export function checkResolutionAgainstAttendance(
   if (row.result === 'withdrawn') return null
 
   if (![row.votes_yes, row.votes_no, row.votes_abstain].every(isValidCount)) {
-    return { code: 'invalid_count', message: INVALID_COUNT_MESSAGE }
+    return { code: 'invalid_count', message: invalidCountMessage() }
   }
 
   const total = count(row.votes_yes) + count(row.votes_no) + count(row.votes_abstain)

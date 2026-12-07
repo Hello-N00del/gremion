@@ -369,7 +369,7 @@
       "path": "modules/messaging/app/lib/modules/manifests/messages.ts",
       "reason": "R33 F5 (operator ruling Q3): messages is deselectable at runtime - toggleable true with route prefixes, so the module-disable gate and the rail drop it when off",
       "owner": "R33-F5",
-      "blob": "37996302feca2e57a4278d45fe135370de0a22e0"
+      "blob": "51fada9d5ae94ed0c2f55f2fb4a906d9190fdf28"
     },
     {
       "path": "modules/messaging/src/livekit/livekit-client.ts",
@@ -1515,19 +1515,19 @@
       "path": "modules/messaging/app/routes/api/auth/matrix-token/+server.ts",
       "reason": "post-f2 StuRaOS f01e7d6d: fix(messages): matrix-token first-login auto-join only for a Synapse-confirmed Matrix id, never a guessed one ; TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "982a9db1b9059f72064056decf53a92a00a31f44"
+      "blob": "55b6c684dafb5d2f5eea80dcb60099bfa30db03b"
     },
     {
       "path": "modules/messaging/app/routes/api/auth/matrix-token/matrix-token-auto-join.test.ts",
       "reason": "post-f2 StuRaOS f01e7d6d: fix(messages): matrix-token first-login auto-join only for a Synapse-confirmed Matrix id, never a guessed one ",
       "owner": "TASK-205",
-      "blob": "0bc4a548a9a989967d122cb4e422c076b25c5391"
+      "blob": "8d7e5c32268f510edb5fb6674058522c34ee02a0"
     },
     {
       "path": "modules/messaging/app/routes/api/messages/rooms/+server.ts",
       "reason": "post-f2 StuRaOS a811a984: fix(messages): first-login Matrix auto-join only into the caller's own unit rooms, never for Guests (F1-FIX-04; TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "a1422f0b020e798e335d4338d33ff4b66356da78"
+      "blob": "48a0201f7443ad58b4528f29de41db54c5cb5a03"
     },
     {
       "path": "modules/messaging/app/routes/api/messages/rooms/rooms-archived-flag.test.ts",
@@ -1557,7 +1557,7 @@
       "path": "modules/messaging/app/lib/server/messages/matrix-creds.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "db36521fdb59493d07306adf246d3ac32fc7715a"
+      "blob": "fd13c8dab9e6414324836cafe742b46e5633f5c5"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/register.server.ts",
@@ -1569,37 +1569,61 @@
       "path": "modules/messaging/app/routes/api/messages/rooms/[roomId]/typing/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "b0bb7370179d085ee7e2dbc6f97a95400df4092a"
+      "blob": "59234c7236004a34cf28dcfe1e945f6bb1bd7b7f"
     },
     {
       "path": "modules/messaging/app/routes/api/video/matrix-widget-action/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "7d3d288d6a0a8d8d59fec5514e2c1c8370a7a743"
+      "blob": "3d56c92f7af8110c868fe35754032fecfec212a8"
     },
     {
       "path": "modules/messaging/app/routes/api/video/openid-token/+server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "8ddb4e40246ce3581361fd252f5fa720d673e2be"
+      "blob": "ac6cffda45285dba03bf277b845bd010df80d1eb"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "361168a915f0703739577cb525c28613c015f0a0"
+      "blob": "e5c5d7a75b6d188082dd501cbc0dce87c1b6e117"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/shared-admin-token.test.ts",
+      "reason": "new: the Synapse admin clients authenticate with the value the serviceEnv seam serves",
+      "owner": "TASK-205",
+      "blob": "44f8f49270ca1f7e29d6e6d081fad60a320157fa"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-call-sites.test.ts",
+      "reason": "new: the Matrix routes and matrix-creds send requests to the tenant homeserver when it names one and to the shared one otherwise",
+      "owner": "TASK-205",
+      "blob": "7772b0b8fc0b53b6456c64c4ef5dad8726abc444"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-endpoint.test.ts",
+      "reason": "new: pins the tenant-first resolution of the homeserver URL and server name",
+      "owner": "TASK-205",
+      "blob": "fe203e273bc091a909b823d96a84aff91e03dd2c"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-endpoint.ts",
+      "reason": "new: matrixBaseUrl and matrixServerName, the one tenant-first resolution of the homeserver URL and server name that the Matrix routes share",
+      "owner": "TASK-205",
+      "blob": "74e95a4375774465671676964bae306679ab6bd8"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/matrix-client.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "8df7c3beb97ada298bcd27cd0b1b247f6e4ac5c8"
+      "blob": "958e3c1060962780791952fe9178555965462b8b"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/synapse-admin.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "530845ca57cd669e41587a056b1ef34f67b8bdfd"
+      "blob": "e7043086ed2270b65dfe9c1a60aad8dca46c4ade"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/livekit-client.ts",
@@ -1671,7 +1695,7 @@
       "path": "modules/elections/app/lib/server/elections/helios-client.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042); post-f2 StuRaOS 10bae9e5 (R30-FOLLOWUPS-S item 8a): isHeliosUuid + encodeURIComponent through one heliosElectionPath helper, a non-UUID election id rejects before any fetch",
       "owner": "TASK-205",
-      "blob": "750259dbb166f0662f5c858c03e62903ff3ba028"
+      "blob": "860d6e943152c878433f27d0c213468fc41f97cf"
     },
     {
       "path": "modules/elections/app/lib/server/elections/helios-client.test.ts",
@@ -1689,7 +1713,7 @@
       "path": "modules/elections/app/routes/elections/manage/+page.server.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv (the deleted default-tenant env reader)",
       "owner": "TASK-205",
-      "blob": "758b035b4072cac40253a2f9a1f6f47123c31582"
+      "blob": "e755b4875b9c947816046814249f002675be95ec"
     },
     {
       "path": "modules/elections/app/lib/modules/manifests/elections.ts",
@@ -2590,6 +2614,30 @@
       "reason": "fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-152",
       "blob": "e7bc96ef52130a806de97267d9547cbe3cfbdb69"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-creds.refusal.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "b64ef54ce2f23d1852679a535b926b2a43f935f3"
+    },
+    {
+      "path": "modules/messaging/app/routes/api/video/chat-refusal.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "efc81308503395446fc3ce3557e9aed547e0271f"
+    },
+    {
+      "path": "modules/messaging/app/routes/api/video/token/token.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "4f64e6fb44b033c6981e45b0a09092e18feae339"
+    },
+    {
+      "path": "modules/elections/app/routes/elections/manage/helios-admin-url.test.ts",
+      "reason": "new: the Helios admin link resolves through heliosBase like the client",
+      "owner": "TASK-205",
+      "blob": "062f2a84fa1b64ac7bb0f96b98f816ec39a3418c"
     }
   ]
 }

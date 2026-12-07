@@ -11,6 +11,12 @@ const h = vi.hoisted(() => ({ getMatrixToken: vi.fn() }))
 vi.mock('$lib/server/messages/matrix-client', () => ({ getMatrixClient: () => ({ getMatrixToken: h.getMatrixToken }) }))
 vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: () => 'http://synapse.test:8008' }))
 
+// The Matrix base resolves through the tenant context; these tests run one tenant without its own services.
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tid-test', slug: 'test' }),
+}))
+
 import { resolveMatrixCreds } from './matrix-creds'
 
 function refusal(status: number, message: string): unknown {

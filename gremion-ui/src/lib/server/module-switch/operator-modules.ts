@@ -24,18 +24,20 @@ import type { OperatorModuleItem } from '$lib/modules/switch-preview'
 import { readConfig } from '$lib/server/config'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { getCouncilDb } from './council-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /**
  * The names the page shows, by manifest id, matching the navigation. Not in the manifests' status.label on
  * purpose: that label also feeds the Systemstatus catalogue, the processing record and the Karenz notices.
  * A manifest without an entry falls back to its status.label and then to its id, never to an invented name.
  */
-const LABELS: Readonly<Record<string, string>> = Object.freeze({
-  board: 'Aufgaben',
-  content: 'Inhalte',
-  files: 'Dokumente',
-  messages: 'Chat',
-  newsletter: 'Newsletter',
+// Functions, read in the language of the request, not fixed when the module loads.
+const LABELS: Readonly<Record<string, () => string>> = Object.freeze({
+  board: () => m['module.label.board'](),
+  content: () => m['module.label.content'](),
+  files: () => m['nav.item.documents'](),
+  messages: () => m['module.label.chat'](),
+  newsletter: () => m['module.label.newsletter'](),
 })
 
 /** What the page needs of a platform row: the state and whether the platform manages the module at all. */
@@ -60,7 +62,7 @@ export function buildOperatorModules(
     const row = state.get(catalogueId)
     const platformOn = row?.has_row !== true || row.state === 'enabled'
     if (!platformOn || modules?.[manifestId] === false) continue
-    items.push({ moduleId: catalogueId, label: LABELS[manifestId] ?? manifest.status?.label ?? manifestId })
+    items.push({ moduleId: catalogueId, label: LABELS[manifestId]?.() ?? manifest.status?.label ?? manifestId })
   }
   return items.sort((a, b) => a.label.localeCompare(b.label, 'de'))
 }

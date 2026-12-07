@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { serviceEnv } from '$lib/server/env/service-env'
+import { matrixBaseUrl, matrixServerName } from '$lib/server/messages/matrix-endpoint'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { autoJoinOwnUnitRooms } from '$lib/server/messages/auto-join'
 import { currentMatrixLocalpart } from '$lib/server/messages/matrix-namespace'
@@ -39,7 +39,7 @@ export const GET: RequestHandler = async ({ request, url, locals }) => {
 
     // Ask Synapse for the actual user ID — JWT exchange creates users with UUID localparts
     // (based on Keycloak sub), so we cannot derive the ID from preferredUsername.
-    const matrixBase = (serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+    const matrixBase = matrixBaseUrl()
     let matrixUserId: string
     let matrixDeviceId: string = ''
     // Only a Synapse-confirmed id may be force-joined (the admin join ignores
@@ -55,8 +55,7 @@ export const GET: RequestHandler = async ({ request, url, locals }) => {
       whoamiConfirmed = whoAmI.ok && matrixUserId !== ''
     } catch {
       // Fall back to username-based ID if whoAmI fails (non-fatal)
-      const matrixServerName = serviceEnv('SYNAPSE_SERVER_NAME') ?? 'localhost'
-      matrixUserId = `@${currentMatrixLocalpart(user.preferredUsername ?? user.id)}:${matrixServerName}`
+      matrixUserId = `@${currentMatrixLocalpart(user.preferredUsername ?? user.id)}:${matrixServerName()}`
     }
 
     // First-login backfill (fire-and-forget, never fails the token exchange).

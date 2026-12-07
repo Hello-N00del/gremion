@@ -39,6 +39,12 @@ vi.stubGlobal('fetch', vi.fn(async () =>
   new Response(JSON.stringify({ user_id: '@caller:matrix.test', device_id: 'DEV' }), { status: 200 }),
 ))
 
+// The Matrix base resolves through the tenant context; these tests run one tenant without its own services.
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tid-test', slug: 'test' }),
+}))
+
 import { GET } from './+server'
 
 const ALL_ROOMS = ['!closed:matrix.test', '!open:matrix.test', '!mine:matrix.test']

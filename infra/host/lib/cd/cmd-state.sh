@@ -101,7 +101,13 @@ cd_cmd_status() {
         live_j="$(printf '%s' "$doc" | jq -c '.live | if . == null then null else {sha12, tag, colour, since, proof: (.proof // false)} end')"
         prev_j="$(printf '%s' "$doc" | jq -c '.previous | if . == null then null else {sha12, tag, colour, startable} end')"
         rel_j="$(printf '%s' "$doc" | jq -c '.release | if . == null then null else {id, sha12, colour, stage, stage_status, attempt: (.attempt // 1), committed: (.committed_at != null)} end')"
-        poll_j="$(printf '%s' "$doc" | jq -c '.poll')"
+        # a red verdict of the tip is asked again CD_RED_RECHECK_MIN minutes after asked_at (github.sh):
+        # recheck_in_min says how long is left, so a cached red is told from a fresh one
+        poll_j="$(printf '%s' "$doc" | jq -c --argjson now "$now" --argjson iv "$(( $(cd_cfg CD_RED_RECHECK_MIN) * 60 ))" '
+            .poll as $p | $p + (if $p.verdict == "red" and $p.tip12 != "" then
+                (($p.asked_at // "" | try fromdateiso8601 catch 0) + $iv - $now) as $left
+                | {recheck_in_min: (if $left <= 0 then 0 elif $left > $iv then ($iv / 60 | ceil) else (($left + 59) / 60 | floor) end)}
+              else {} end)')"
         mods_j="$(printf '%s' "$doc" | jq -c '.live.modules // null')"
         leaves_j="$(printf '%s' "$doc" | jq -c '.live.leaves // null')"
         rec_j="$(printf '%s' "$doc" | jq -c '.live.reconcile // null')"
@@ -179,6 +185,24 @@ cd_cmd_status() {
         [[ "$hostlock_min" =~ ^[0-9]+$ ]] || hostlock_min=null
     fi
 
+    # the last state apply: what it recreated (the state_scope event is written before the up, so
+    # an apply that did not end still shows it; state_applied after it marks the end)
+    local sa_j=null
+    if [[ -s "$CD_HIST_FILE" ]]; then
+        sa_j="$(jq -cs '
+            ([.[] | select(.event == "state_scope")] | last) as $s
+            | ([.[] | select(.event == "state_applied")] | last) as $a
+            | if $s != null then
+                {at: $s.at, sha12: ($s.sha12 | tostring), scope: ($s.scope // "unknown" | tostring),
+                 recreated: (($s.recreated // "none") | tostring | if . == "none" then [] else split(",") end),
+                 reason: (($s.reason // "none") | tostring),
+                 completed: ($a != null and (($a.sha12 | tostring) == ($s.sha12 | tostring)) and $a.at >= $s.at)}
+              elif $a != null then
+                {at: $a.at, sha12: ($a.sha12 | tostring), scope: ($a.scope // "unknown" | tostring), recreated: [], reason: "not_recorded", completed: true}
+              else null end' "$CD_HIST_FILE" 2>/dev/null)" || sa_j=null
+        [[ -n "$sa_j" ]] || sa_j=null
+    fi
+
     # next timer elapse (best effort)
     local next_timer=""
     if command -v systemctl >/dev/null 2>&1; then
@@ -216,7 +240,7 @@ cd_cmd_status() {
             --argjson release "$rel_j" --argjson serving "$serving_j" --argjson watch_minutes_left "$watch_left" \
             --argjson poll "$poll_j" --argjson blocks_open "$blocks_n" --arg blocks_rules "$blocks_rules" \
             --argjson reconcile "$rec_j" --argjson modules "$mods_j" --argjson leaves "$leaves_j" \
-            --argjson hostlock_minutes "$hostlock_min" \
+            --argjson hostlock_minutes "$hostlock_min" --argjson state_apply "$sa_j" \
             --argjson dump_sets "$dumps_j" --arg dumps_state "$dumps_state" --arg drift "$drift" \
             --arg mail_ok "$mail_ok" --argjson outbox_age_min "$outbox_age" --argjson alert "$alert" \
             --arg lock_span "$span" --arg next_timer "$next_timer" \
@@ -227,7 +251,7 @@ cd_cmd_status() {
              watch_minutes_left: $watch_minutes_left, poll: $poll,
              blocks_open: $blocks_open, blocks_rules: ($blocks_rules | if . == "" then [] else split(",") end),
              reconcile: $reconcile, modules: $modules, leaves: $leaves,
-             host_lock_last_minutes: $hostlock_minutes,
+             host_lock_last_minutes: $hostlock_minutes, state_apply: $state_apply,
              dump_sets: $dump_sets, dump_sets_known: ($dumps_state == "ok"), host_drift: $drift,
              mail: {transport_ok: (if $mail_ok == "true" then true elif $mail_ok == "false" then false else null end), outbox_age_min: $outbox_age_min},
              alert: $alert, lock_span: $lock_span, next_timer: (if $next_timer == "" then null else $next_timer end),
@@ -261,7 +285,7 @@ cd_cmd_status() {
         if [[ "$watch_left" != null ]]; then
             printf 'watch: %s minutes left\n' "$watch_left"
         fi
-        printf 'poll: %s\n' "$(printf '%s' "$poll_j" | jq -r 'if .last_at == "" then "never" else "last " + .last_at + (if .last_ok then " ok" else " FAILED" end) + ", candidate " + (if .tip12 == "" then "none" else .tip12 end) + " verdict " + .verdict + ", " + (.api_calls_hour | tostring) + " api calls this hour" end')"
+        printf 'poll: %s\n' "$(printf '%s' "$poll_j" | jq -r 'if .last_at == "" then "never" else "last " + .last_at + (if .last_ok then " ok" else " FAILED" end) + ", candidate " + (if .tip12 == "" then "none" else .tip12 end) + " verdict " + .verdict + (if .recheck_in_min == null then "" elif .recheck_in_min == 0 then ", recheck due on the next tick" else ", recheck in " + (.recheck_in_min | tostring) + " min" end) + ", " + (.api_calls_hour | tostring) + " api calls this hour" end')"
     fi
     if (( blocks_n > 0 )); then
         printf 'blocks: %s open (%s)\n' "$blocks_n" "$blocks_rules"
@@ -278,6 +302,14 @@ cd_cmd_status() {
     else
         printf 'host lock: the last release held it %s minutes\n' "$hostlock_min"
     fi
+    printf 'state apply (last): %s\n' "$(printf '%s' "$sa_j" | jq -r '
+        if . == null then "none yet"
+        else .sha12 + " at " + .at + ", "
+            + (if .scope == "full" then "whole project (" + .reason + ")"
+               elif .scope == "scoped" then "scoped, recreated: " + (if (.recreated | length) == 0 then "none" else (.recreated | join(",")) end)
+               else "scope not recorded" end)
+            + (if .completed then "" else ", NOT finished" end)
+        end')"
     if [[ "$dumps_state" != ok ]]; then
         printf 'dump sets live: unknown\n'
     elif ((${#dumps[@]} > 0)); then

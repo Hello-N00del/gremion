@@ -5,6 +5,7 @@ import { Role, hasRole } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { resolveBoardOrgUnitScope } from '$lib/server/board/scope'
 import { mapBoardUnavailable, resolveBoardBackendOr503 } from '$lib/server/board/backend/resolve'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // GET /api/board — boards the current user may see (org-unit scoped).
 export const GET: RequestHandler = mapBoardUnavailable(async ({ locals }) => {
@@ -42,15 +43,15 @@ export const POST: RequestHandler = mapBoardUnavailable(async ({ request, locals
   if (resolved instanceof Response) return resolved
   const backend = resolved
   const parsed = createSchema.safeParse(await request.json().catch(() => null))
-  if (!parsed.success) throw error(400, 'orgUnitId muss eine gültige ID sein')
+  if (!parsed.success) throw error(400, m['api.orgunitidMustBeValid']())
   const { orgUnitId } = parsed.data
   const ouIds = await resolveBoardOrgUnitScope({ userId: user.id, roles: user.roles })
-  if (!ouIds.includes(orgUnitId)) throw error(403, 'Kein Zugriff')
+  if (!ouIds.includes(orgUnitId)) throw error(403, m['auth.login.forbidden.title']())
   const existing = (await backend.listBoardsForOrgUnits([orgUnitId])).find(
     (b) => b.org_unit_id === orgUnitId && !b.archived,
   )
   if (existing) {
-    return json({ message: 'Für dieses Gremium gibt es bereits ein Board', data: { id: existing.id } }, { status: 409 })
+    return json({ message: m['api.boardAlreadyExistsCommittee'](), data: { id: existing.id } }, { status: 409 })
   }
   const created = await backend.createBoard({ orgUnitId, name: DEFAULT_BOARD_NAME, stacks: DEFAULT_STACKS })
   return json({ data: { id: created.board.id } }, { status: 201 })

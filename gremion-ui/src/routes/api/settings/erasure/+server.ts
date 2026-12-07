@@ -6,6 +6,7 @@ import { ErasureSubjectUnknownError } from '$lib/server/erasure/subject'
 import { adminOrNull, forbidden, isKeycloakId } from '$lib/server/erasure/route-guards'
 import { evaluateStepUp } from '$lib/auth/step-up'
 import { ERASURE_REQUIRED_LOA, erasureStepUpFreshnessSeconds } from '$lib/server/erasure/step-up'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const CONFIRM_PHRASE = 'LÖSCHEN'
 // TRD-196 / PRD-OPS-005: start a data-subject erasure and list the per-module
@@ -39,7 +40,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const subjectId = typeof rawSubject === 'string' ? rawSubject.trim() : ''
   if (!isKeycloakId(subjectId)) {
-    return json({ success: false, error: 'subjectId fehlt oder ist ungültig.' }, { status: 422 })
+    return json({ success: false, error: m['api.subjectidMissingInvalid']() }, { status: 422 })
   }
 
   try {
@@ -58,10 +59,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ success: true, data: report })
   } catch (err) {
     if (err instanceof ErasureSubjectUnknownError) {
-      return json({ success: false, error: 'Person ist in diesem Mandanten unbekannt.' }, { status: 404 })
+      return json({ success: false, error: m['api.personUnknownTenant']() }, { status: 404 })
     }
     console.error('[settings/erasure] failed:', err instanceof Error ? err.message : err)
-    return json({ success: false, error: 'Löschung fehlgeschlagen.' }, { status: 500 })
+    return json({ success: false, error: m['api.deletionFailed']() }, { status: 500 })
   }
 }
 

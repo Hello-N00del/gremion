@@ -27,13 +27,19 @@ const ALLOWED_KEYS = new Set<string>([
   'elections.notice.followUpSie',
   // "Sie sind schreibgeschuetzt": Sie = the retained copies.
   'settings.modules.karenz.retained.intro',
+  // "Sie ist durch ElGamal-Verschluesselung gesichert": Sie = the vote (moved from BallotConfirmation.svelte
+  // into the catalogue by fu22-english-complete).
+  'ballot.voteHasBeenEncrypted',
+  // "Sie wird von keinem Zeitgeber gelöscht": Sie = the audit table (the sentence of retention-tiers.ts, which has
+  // the same allow-list entry below; the settings tab reads it from the catalogue).
+  'settings.retention.auditRecord',
+  'settings.retention.caveat.security_logs_days',
 ])
 
 // Source lines (file suffix + a distinctive substring) where "Sie" is a pronoun for
 // a thing, or that are the formal variant kept for the later option.
 const ALLOWED_SOURCE: ReadonlyArray<{ file: string; includes: string }> = [
   { file: 'modules/elections/src/notice/notice.ts', includes: 'Schalten Sie es nur ein' },
-  { file: 'modules/votes/app/lib/components/ballot/BallotConfirmation.svelte', includes: 'Sie ist durch ElGamal' },
   { file: 'gremion-ui/src/lib/retention-tiers.ts', includes: 'Sie wird von keinem Zeitgeber' },
   // Generated Loeschkonzept document: a compliance document, owned by the operator
   // like the legal texts.

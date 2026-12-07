@@ -132,7 +132,13 @@ cd_teardown() {
     teardown_host_root
 }
 
-cd_fake_now() { printf '%s\n' "$1" > "$GREMION_CD_NOW_FILE"; }
+# One step, never truncate-then-write: cd_now reads an empty clock file as "no fake clock" and
+# answers with the real time, so a background process polling while a test moves the clock would
+# jump by decades of seconds (a parked kill switch then sends a second mail).
+cd_fake_now() {
+    local tmp="${GREMION_CD_NOW_FILE}.$$.tmp"
+    printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$GREMION_CD_NOW_FILE"
+}
 cd_clock() { cat "$GREMION_CD_NOW_FILE"; }
 cd_advance() { cd_fake_now "$(( $(cd_clock) + $1 ))"; }
 

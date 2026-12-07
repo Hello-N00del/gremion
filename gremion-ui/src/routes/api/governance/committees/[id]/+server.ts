@@ -10,7 +10,7 @@ import {
 } from '$lib/server/governance/org-units-db'
 import {
   getOrgUnitDependents, describeOrgUnitDependents, describeCheckUnavailable, askModulesAboutOrgUnit,
-  isForeignKeyViolation, OrgUnitCheckUnavailable, ORG_UNIT_STILL_REFERENCED,
+  isForeignKeyViolation, OrgUnitCheckUnavailable, orgUnitStillReferenced,
   type ModuleRefCounts
 } from '$lib/server/governance/org-unit-dependents'
 import { getDb } from '$lib/server/db'
@@ -19,6 +19,7 @@ import { listRoles } from '$lib/server/governance/governance-db'
 import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const updateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -117,14 +118,14 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
         await deleteOrgUnit(tx, params.id) // CASCADE clears the unit's own rows (org-unit-dependents.ts)
       } catch (err) {
         if (!isForeignKeyViolation(err)) throw err
-        throw new RollbackWith(json({ success: false, error: ORG_UNIT_STILL_REFERENCED }, { status: 409 }))
+        throw new RollbackWith(json({ success: false, error: orgUnitStillReferenced() }, { status: 409 }))
       }
 
       const report = await deprovisionOrgUnit(params.id)
       if (report.subsystems.some((s) => s.status === 'failed')) {
         // Keep the unit so the teardown can be retried: the rollback puts the row back.
         throw new RollbackWith(
-          json({ success: false, error: 'Abbau einzelner Dienste fehlgeschlagen.', data: { report } }, { status: 207 })
+          json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 })
         )
       }
     })

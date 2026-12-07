@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
   import { env } from '$env/dynamic/public'
@@ -67,17 +68,17 @@
   })
 
   const TABS: { key: FilterTab; label: string }[] = [
-    { key: 'open',    label: 'Laufend'  },
-    { key: 'planned', label: 'Geplant'  },
-    { key: 'closed',  label: 'Beendet'  },
-    { key: 'all',     label: 'Alle'     },
+    { key: 'open',    label: $t('votes.tabOpen')  },
+    { key: 'planned', label: $t('votes.tabPlanned')  },
+    { key: 'closed',  label: $t('votes.ended')  },
+    { key: 'all',     label: $t('votes.tabAll')     },
   ]
 
   // What an empty filter says, so a list with no rows next to nothing never reads as "no polls at all".
   const EMPTY_FILTER: Record<Exclude<FilterTab, 'all'>, string> = {
-    open: 'Keine laufenden Abstimmungen.',
-    planned: 'Keine geplanten Abstimmungen.',
-    closed: 'Keine beendeten Abstimmungen.',
+    open: $t('dashboard.noVotesProgress'),
+    planned: $t('votes.noScheduledVotes'),
+    closed: $t('votes.noEndedVotes'),
   }
 
   function selectFilter(key: FilterTab) {
@@ -115,7 +116,7 @@
         pollOptionsCache = { ...pollOptionsCache, [id]: body.options }
       })
       .catch(() => {
-        optionsError = { ...optionsError, [id]: 'Die Antwortoptionen konnten nicht geladen werden.' }
+        optionsError = { ...optionsError, [id]: $t('votes.answerOptionsCouldNot') }
       })
       .finally(() => {
         optionsLoading = { ...optionsLoading, [id]: false }
@@ -152,11 +153,11 @@
 
   function fmt(d: string) {
     if (!d) return '—'
-    return new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
+    return new Date(d).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: '2-digit' })
   }
 
   function lifecycleLabel(lc: VoteItem['lifecycle']) {
-    return lc === 'open' ? 'Laufend' : lc === 'planned' ? 'Geplant' : 'Beendet'
+    return lc === 'open' ? $t('votes.tabOpen') : lc === 'planned' ? $t('votes.tabPlanned') : $t('votes.ended')
   }
 
   function turnoutPct(v: VoteItem): number {
@@ -192,20 +193,20 @@
   })
 </script>
 
-<PageTitle title="Abstimmungen" />
+<PageTitle title={$t('nav.item.votes')} />
 
 <div class="votes-page">
   <!-- Page head -->
   <div class="page-head">
     <div>
-      <div class="eyebrow">{data.electionsEnabled ? 'Abstimmungen & Wahlen' : 'Abstimmungen'}</div>
-      <h1 class="page-title">{data.electionsEnabled ? 'Wahl- und Meinungsbilder' : 'Meinungsbilder'}</h1>
+      <div class="eyebrow">{data.electionsEnabled ? $t('nav.item.votesElections') : $t('nav.item.votes')}</div>
+      <h1 class="page-title">{data.electionsEnabled ? $t('votes.electionsOpinionPolls') : $t('votes.opinionPolls')}</h1>
       <div class="page-sub">
         {#if data.electionsEnabled}
-          Zwei Stimmen-Arten: <b>Helios</b> für anonyme, verifizierbare Wahlen ·
-          <b>Nextcloud Polls</b> für schnelle Meinungsbilder.
+          {$t('votes.twoKindsVotes')} <b>Helios</b> {$t('votes.anonymousVerifiableElections')}
+          <b>Nextcloud Polls</b> {$t('votes.quickOpinionPolls')}
         {:else}
-          <b>Nextcloud Polls</b> für schnelle Meinungsbilder.
+          <b>Nextcloud Polls</b> {$t('votes.quickOpinionPolls')}
         {/if}
       </div>
     </div>
@@ -222,7 +223,7 @@
       {/if}
       {#if canStartVote}
         <button type="button" class="btn btn-sm btn-primary" onclick={startVote}>
-          <Icon name="plus" size={14} /> Neue Abstimmung
+          <Icon name="plus" size={14} /> {$t('votes.newVote')}
         </button>
       {/if}
     </div>
@@ -248,13 +249,13 @@
       {#if data.electionsEnabled}
         <span class="legend-item"><span class="kind-dot helios" aria-hidden="true"></span> Helios</span>
       {/if}
-      <span class="legend-item"><span class="kind-dot poll" aria-hidden="true"></span> Umfrage</span>
+      <span class="legend-item"><span class="kind-dot poll" aria-hidden="true"></span> {$t('votes.poll')}</span>
     </div>
   </div>
 
   {#if data.pollErrors}
     <div class="poll-error-banner">
-      Umfragen konnten nicht geladen werden: {data.pollErrors}
+      {$t('votes.pollsCouldNotBe', { pollErrors: data.pollErrors })}
     </div>
   {/if}
 
@@ -276,7 +277,7 @@
             {#if vote.kind === 'helios'}
               <span class="kind-badge helios"><Icon name="shield" size={11} /> HELIOS · E2E</span>
             {:else}
-              <span class="kind-badge poll"><Icon name="poll" size={11} /> UMFRAGE</span>
+              <span class="kind-badge poll"><Icon name="poll" size={11} /> {$t('votes.poll2')}</span>
             {/if}
             <span
               class="pill"
@@ -291,21 +292,21 @@
           {/if}
           <div class="vote-card-meta">
             <div class="vote-meta-col">
-              <div class="vote-meta-label">{vote.lifecycle === 'closed' ? 'Beendet am' : 'Frist'}</div>
+              <div class="vote-meta-label">{vote.lifecycle === 'closed' ? $t('votes.endedOn') : $t('votes.deadline')}</div>
               <div class="vote-meta-val mono">{fmt(vote.closes)}</div>
             </div>
             <div class="vote-meta-col">
-              <div class="vote-meta-label">Beteiligung</div>
+              <div class="vote-meta-label">{$t('votes.participation')}</div>
               <div class="vote-meta-val mono">
                 {vote.castVotes}{#if vote.voterCount > 0}<span class="dim">/{vote.voterCount}</span><span class="pct-tag">{tp}%</span>{/if}
               </div>
             </div>
           </div>
           {#if vote.voterCount > 0}
-            <div class="turnout-track" title="Beteiligung {tp}%">
+            <div class="turnout-track" title={$t('votes.participation2', { tp })}>
               <div class="turnout-fill" style="width: {tp}%;"></div>
               {#if ql !== null}
-                <div class="turnout-quorum" style="left: {ql}%;" title="Quorum"></div>
+                <div class="turnout-quorum" style="left: {ql}%;" title={$t('votes.quorum')}></div>
               {/if}
             </div>
           {/if}
@@ -316,12 +317,12 @@
           <div class="empty-card">
             <Icon name="vote" size={26} />
             <span>{EMPTY_FILTER[activeFilter]}</span>
-            <button type="button" class="btn btn-sm" onclick={() => selectFilter('all')}>Alle anzeigen</button>
+            <button type="button" class="btn btn-sm" onclick={() => selectFilter('all')}>{$t('votes.showAll')}</button>
           </div>
         {:else if degradedItems.length === 0}
           <div class="empty-card">
             <Icon name="vote" size={26} />
-            <span>Keine Abstimmungen</span>
+            <span>{$t('votes.noVotes')}</span>
           </div>
         {/if}
       {/each}
@@ -331,34 +332,32 @@
              Bewusst nicht ausgeblendet: muted dargestellt, damit die Wahl
              sichtbar bleibt. -->
         <div class="degraded-divider">
-          <Icon name="external-link" size={11} /> Extern · Helios derzeit nicht erreichbar
+          <Icon name="external-link" size={11} /> {$t('votes.externalHeliosCurrentlyUnreachable')}
         </div>
         {#each degradedItems as vote (vote.id)}
           <div class="vote-card degraded" aria-disabled="true">
             <div class="vote-card-top">
               <span class="kind-badge helios muted"><Icon name="shield" size={11} /> HELIOS</span>
-              <span class="pill pill-muted">Extern</span>
+              <span class="pill pill-muted">{$t('votes.external')}</span>
             </div>
             <div class="vote-card-title">
-              {vote.committeeName ? `Wahl · ${vote.committeeName}` : 'Wahl angelegt'}
+              {vote.committeeName ? $t('votes.election', { committeeName: vote.committeeName }) : $t('votes.electionCreated')}
             </div>
             <div class="vote-card-sub">{vote.stateLabel}</div>
             <div class="vote-card-meta">
               <div class="vote-meta-col">
-                <div class="vote-meta-label">Angelegt</div>
+                <div class="vote-meta-label">{$t('votes.created')}</div>
                 <div class="vote-meta-val mono">{fmt(vote.createdAt)}</div>
               </div>
               <!-- A1: the Helios election id keeps two tracked elections of the
                    same committee tellable apart while both are unreachable. -->
               <div class="vote-meta-col vote-meta-trunc">
-                <div class="vote-meta-label">Helios-ID</div>
+                <div class="vote-meta-label">{$t('votes.heliosId')}</div>
                 <div class="vote-meta-val mono" title={vote.heliosUuid}>{vote.heliosUuid}</div>
               </div>
             </div>
             <div class="degraded-note">
-              Der Wahlschein liegt auf der externen Helios-Instanz und ist
-              gerade nicht abrufbar. Die Wahl bleibt angelegt; Details werden
-              angezeigt, sobald Helios wieder erreichbar ist.
+              {$t('votes.ballotExternalHeliosInstance')}
             </div>
           </div>
         {/each}
@@ -374,12 +373,12 @@
             {#if s.kind === 'helios'}
               <span class="kind-badge helios lg"><Icon name="shield" size={13} /> HELIOS · E2E</span>
             {:else}
-              <span class="kind-badge poll lg"><Icon name="poll" size={13} /> UMFRAGE</span>
+              <span class="kind-badge poll lg"><Icon name="poll" size={13} /> {$t('votes.poll2')}</span>
             {/if}
             <h2 class="display detail-title">{s.title}</h2>
             <div class="detail-meta mono">
               {#if s.closes}<span><Icon name="clock" size={12} /> {fmt(s.closes)}</span>{/if}
-              {#if s.quorum > 0}<span>Quorum {s.quorum} Stimmberechtigte</span>{/if}
+              {#if s.quorum > 0}<span>{$t('votes.quorumEligibleVoters', { quorum: s.quorum })}</span>{/if}
             </div>
           </div>
           <span
@@ -400,22 +399,22 @@
             <div class="helios-strip-col">
               <Icon name="key" size={14} />
               <div>
-                <div class="helios-strip-label">Verschlüsselung</div>
+                <div class="helios-strip-label">{$t('votes.encryption')}</div>
                 <div class="helios-strip-val mono">ElGamal · 4096 bit</div>
               </div>
             </div>
             <div class="helios-strip-col">
               <Icon name="shield" size={14} />
               <div>
-                <div class="helios-strip-label">Anonym</div>
-                <div class="helios-strip-val mono">RE-MIX · ZK-Proof</div>
+                <div class="helios-strip-label">{$t('polls.anonymous')}</div>
+                <div class="helios-strip-val mono">{$t('votes.reMixZkProof')}</div>
               </div>
             </div>
             <div class="helios-strip-col">
               <Icon name="check" size={14} />
               <div>
-                <div class="helios-strip-label">Verifizierbar</div>
-                <div class="helios-strip-val mono">öffentliches Audit</div>
+                <div class="helios-strip-label">{$t('votes.verifiable')}</div>
+                <div class="helios-strip-val mono">{$t('votes.publicAudit')}</div>
               </div>
             </div>
           </div>
@@ -424,11 +423,10 @@
             <!-- Encrypted ballot handoff -->
             <div class="ballot-handoff">
               <div class="ballot-handoff-head">
-                <Icon name="lock" size={14} /> Verschlüsselter Wahlschein
+                <Icon name="lock" size={14} /> {$t('votes.encryptedBallot')}
               </div>
               <p class="ballot-handoff-body">
-                Dein Stimmzettel wird im Browser verschlüsselt, <b>bevor</b> er an den Server gesendet
-                wird. {brand.product} sieht deine Stimme nicht.
+                {$t('votes.ballotEncryptedBrowser')} <b>{$t('votes.before')}</b> {$t('votes.itSentServerCannot', { product: brand.product })}
               </p>
               <div class="ballot-url mono">
                 <Icon name="external-link" size={12} />
@@ -436,8 +434,8 @@
                 <button
                   type="button"
                   class="ballot-copy"
-                  title="URL kopieren"
-                  aria-label="Wahlschein-URL kopieren"
+                  title={$t('votes.copyUrl')}
+                  aria-label={$t('votes.copyBallotUrl')}
                   onclick={() => copyBallotUrl(ballotUrl(s))}
                 >
                   <Icon name={copied ? 'check' : 'copy'} size={12} />
@@ -446,26 +444,26 @@
             </div>
 
             <a class="btn btn-primary detail-cta" href="/elections/{s.id.replace('helios:', '')}">
-              <Icon name="shield" size={14} /> Verschlüsselten Stimmzettel öffnen
+              <Icon name="shield" size={14} /> {$t('votes.openEncryptedBallot')}
             </a>
           {/if}
         {/if}
 
         {#if s.kind === 'poll'}
           <div class="poll-section">
-            <div class="eyebrow">Antwortoptionen</div>
+            <div class="eyebrow">{$t('votes.answerOptions')}</div>
 
             {#if optionsError[s.id]}
               <div class="poll-note error" role="alert" data-testid="poll-options-error">
                 {optionsError[s.id]}
                 <button type="button" class="btn" data-testid="poll-options-retry" onclick={() => retryOptions(s.id)}>
-                  Erneut versuchen
+                  {$t('error.action.retry')}
                 </button>
               </div>
             {:else if !s.options}
               <!-- Not here yet: the first paint (server HTML) never has them, the fetch starts in the browser.
                    "Keine Optionen" is only true once an answer came back empty. -->
-              <div class="poll-note mono">Optionen werden geladen…</div>
+              <div class="poll-note mono">{$t('votes.loadingOptions')}</div>
             {:else if s.options.length > 0}
               {@const tv = totalVotes}
               <div class="poll-options">
@@ -484,23 +482,23 @@
                 {/each}
               </div>
             {:else}
-              <div class="poll-note mono">Keine Optionen vorhanden.</div>
+              <div class="poll-note mono">{$t('votes.noOptionsAvailable')}</div>
             {/if}
 
             <a class="btn detail-cta" href="/polls/{s.id.replace('poll:', '')}">
-              <Icon name="arrow-right" size={14} /> Zur Umfrage
+              <Icon name="arrow-right" size={14} /> {$t('votes.goPoll')}
             </a>
           </div>
         {/if}
 
         <div class="detail-foot mono">
-          {#if s.opens}<span>Öffnet {fmt(s.opens)}</span>{/if}
-          {#if s.closes}<span>{s.lifecycle === 'closed' ? 'Beendet' : 'Schließt'} {fmt(s.closes)}</span>{/if}
+          {#if s.opens}<span>{$t('votes.opens', { v: fmt(s.opens) })}</span>{/if}
+          {#if s.closes}<span>{s.lifecycle === 'closed' ? $t('votes.ended') : $t('votes.closes')} {fmt(s.closes)}</span>{/if}
         </div>
       {:else}
         <div class="empty-card">
           <Icon name="vote" size={26} />
-          <span>Keine Abstimmung ausgewählt</span>
+          <span>{$t('votes.noVoteSelected')}</span>
         </div>
       {/if}
     </div>
@@ -516,7 +514,7 @@
     class="dialog-backdrop"
     role="dialog"
     aria-modal="true"
-    aria-label="Neue Abstimmung erstellen"
+    aria-label={$t('votes.createNewVote')}
     tabindex="-1"
     onclick={(e) => { if (e.target === e.currentTarget) showNewDialog = false }}
     onkeydown={(e) => { if (e.key === 'Escape') showNewDialog = false }}
@@ -524,10 +522,10 @@
     <div class="dialog">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">Neue Abstimmung</div>
-          <h3 class="dialog-title">Welche Art?</h3>
+          <div class="eyebrow">{$t('votes.newVote')}</div>
+          <h3 class="dialog-title">{$t('votes.whichKind')}</h3>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showNewDialog = false)} aria-label="Schließen">
+        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showNewDialog = false)} aria-label={$t('palette.hint.close')}>
           <Icon name="x" size={14} />
         </button>
       </div>
@@ -536,8 +534,8 @@
           <a href="/elections/new" class="dialog-choice">
             <div class="dialog-choice-icon helios"><Icon name="shield" size={18} /></div>
             <div class="dialog-choice-text">
-              <div class="dialog-choice-title">Helios-Wahl</div>
-              <div class="dialog-choice-sub">End-to-end verschlüsselt · anonym · öffentlich verifizierbar. Für Vorstandswahlen, Urabstimmungen, Satzung.</div>
+              <div class="dialog-choice-title">{$t('votes.heliosElection')}</div>
+              <div class="dialog-choice-sub">{$t('votes.endEndEncryptedAnonymous')}</div>
             </div>
             <Icon name="arrow-right" size={14} />
           </a>
@@ -552,8 +550,8 @@
           >
             <div class="dialog-choice-icon poll"><Icon name="poll" size={18} /></div>
             <div class="dialog-choice-text">
-              <div class="dialog-choice-title">Nextcloud-Umfrage</div>
-              <div class="dialog-choice-sub">Schnelles Meinungsbild mit Textoptionen, wahlweise anonym. Das Ergebnis ist sofort sichtbar.</div>
+              <div class="dialog-choice-title">{$t('votes.nextcloudPoll')}</div>
+              <div class="dialog-choice-sub">{$t('votes.quickOpinionPollText')}</div>
             </div>
             <Icon name="arrow-right" size={14} />
           </button>
@@ -561,7 +559,7 @@
       </div>
       <div class="dialog-foot mono">
         <Icon name="info" size={12} />
-        <span>Wahlen und Umfragen legt die Verwaltung des Gremiums an (Council- und IT-Admins).</span>
+        <span>{$t('votes.electionsPollsCreatedBy')}</span>
       </div>
     </div>
   </div>

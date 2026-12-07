@@ -1,5 +1,5 @@
 // The German date field: the text is German order, the bound value stays ISO.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import Harness from './fixtures/DateFieldFixture.svelte'
@@ -150,5 +150,23 @@ describe('DateTimeFieldDe, a day with a time', () => {
     await fireEvent.input(text(), { target: { value: '24.12.2031' } })
     expect(bound()).toBe('')
     expect(screen.getByRole('status').textContent?.trim()).toBe('Bitte im Format TT.MM.JJJJ HH:MM eingeben.')
+  })
+})
+
+// fu22: the pattern the field asks for follows the language of the page; the order stays day-month-year.
+describe('DateTimeFieldDe in English', () => {
+  afterEach(() => {
+    document.documentElement.lang = ''
+  })
+
+  it('names the pattern in English letters, with and without a time', async () => {
+    document.documentElement.lang = 'en'
+    const { unmount } = render(Harness, { props: { initial: '2026-11-05', dateOnly: true } })
+    expect(text().placeholder).toBe('DD.MM.YYYY')
+    await fireEvent.input(text(), { target: { value: '11/05/2026' } })
+    expect(screen.getByRole('status').textContent?.trim()).toBe('Please enter it in the format DD.MM.YYYY.')
+    unmount()
+    render(Harness, { props: { initial: '', dateOnly: false } })
+    expect(text().placeholder).toBe('DD.MM.YYYY HH:MM')
   })
 })

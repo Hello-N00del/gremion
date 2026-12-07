@@ -79,6 +79,7 @@ cd_die() {
 declare -gA CD_DEFAULTS=(
     [CD_ALLOW_NO_MAIL]=0 [CD_ALLOW_ANY_MERGE_METHOD]=0 [CD_ALIVE_HOUR]=8
     [CD_API_BUDGET_PER_HOUR]=30 [CD_MAX_BATCH]=50 [CD_WALKBACK]=10 [CD_PENDING_MAX_MIN]=90
+    [CD_RED_RECHECK_MIN]=15
     [CD_QUIET_WINDOWS]="01:45-03:15" [CD_LOCK_SPAN_MIN]=60 [CD_LOCK_SPAN_MAX_MIN]=180
     [CD_BACKUP_MAX_MIN]=90 [CD_PURGE_MAX_MIN]=5 [CD_MIN_FREE_GB]=15 [CD_BUILD_CACHE_KEEP_GB]=12
     [CD_BUILD_TIMEOUT_MIN]=60 [CD_BUILD_RETRIES]=2 [CD_DUMP_POLICY]=always
@@ -97,7 +98,7 @@ declare -gA CD_KIND=(
     [CD_PING_URL]=url [CD_POLICY_ACK]=free [CD_GITHUB_TOKEN_FILE]=path [CD_PROOF_REPO]=proofrepo
     [CD_ALLOW_NO_MAIL]=bool [CD_ALLOW_ANY_MERGE_METHOD]=bool [CD_ALIVE_HOUR]=hour
     [CD_API_BUDGET_PER_HOUR]=int:1 [CD_MAX_BATCH]=int:1 [CD_WALKBACK]=int:1
-    [CD_PENDING_MAX_MIN]=int:1 [CD_QUIET_WINDOWS]=windows [CD_LOCK_SPAN_MIN]=int:1
+    [CD_PENDING_MAX_MIN]=int:1 [CD_RED_RECHECK_MIN]=int:1 [CD_QUIET_WINDOWS]=windows [CD_LOCK_SPAN_MIN]=int:1
     [CD_LOCK_SPAN_MAX_MIN]=int:1 [CD_BACKUP_MAX_MIN]=int:1 [CD_PURGE_MAX_MIN]=int:1
     [CD_MIN_FREE_GB]=int:0 [CD_BUILD_CACHE_KEEP_GB]=int:0 [CD_BUILD_TIMEOUT_MIN]=int:1
     [CD_BUILD_RETRIES]=int:0 [CD_DUMP_POLICY]=enum:always [CD_MODULE_UPGRADE_TIMEOUT_S]=int:1
@@ -503,13 +504,14 @@ def release_v: if . == null then []
                    + check("release.failure.at"; (.at | isstr); "not a string") else [] end) end) else [] end)
        else [] end)
   end;
-def poll_v: shape("poll"; ["last_at","last_ok","tip12","verdict","api_calls_hour"]; ["last_at","last_ok","tip12","verdict","api_calls_hour"])
+def poll_v: shape("poll"; ["last_at","last_ok","tip12","verdict","api_calls_hour","asked_at"]; ["last_at","last_ok","tip12","verdict","api_calls_hour"])
     + (if type == "object" then
         check("poll.last_at"; (.last_at | isstr); "not a string")
         + check("poll.last_ok"; (.last_ok | isbool); "not a boolean")
         + check("poll.tip12"; ((.tip12 | isstr) and (.tip12 | test("^([0-9a-f]{12})?$"))); "not a short sha")
         + check("poll.verdict"; (.verdict | IN("green","red","pending","none","unknown")); "not an allowed verdict")
         + check("poll.api_calls_hour"; (.api_calls_hour | isint); "not a count")
+        + (if has("asked_at") then check("poll.asked_at"; (.asked_at | isstr); "not a string") else [] end)
        else [] end);
 def notified_v: if type != "object" then ["notified: not an object"]
   else [ to_entries[] | select(.value | isstr | not) | "notified: a value is not a string" ] | unique end;

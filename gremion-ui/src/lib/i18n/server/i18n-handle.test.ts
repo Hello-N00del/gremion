@@ -19,7 +19,7 @@ import { sequence } from '@sveltejs/kit/hooks'
 import { with_request_store } from '@sveltejs/kit/internal/server'
 import { m } from '../paraglide/messages.js'
 
-const messages: Record<string, () => string> = m
+const messages = m as unknown as Record<string, () => string>
 import { createI18nHandle, LANG_PLACEHOLDER, LOCALE_COOKIE, resolveRequestLocale } from './i18n-handle'
 import { configureLocalePreference, resetLocalePreferenceForTest } from './locale-preference-port'
 import { configurePersonIdMapperForTest, resetPersonIdMapperForTest } from './person-id'
@@ -134,26 +134,30 @@ describe('createI18nHandle (TDD 2: the raw SSR response carries the resolved lan
     expect(await response.text()).toBe('Files')
   })
 
-  // R26-TRAIN4-FIX (WCAG 3.1.1): a page is declared in the language it is
-  // written in, decided by its route (SvelteKit sets event.route before handle
-  // runs). Shell routes with German-only pages are German too (round 4).
+  // fu22-english-complete (operator decision 2026-12-03): <html lang> is the
+  // language the page is RENDERED in, the person's locale, on every page. Only
+  // pages whose content is a German-only document (legal texts, the
+  // compliance print views) are declared German (WCAG 3.1.1) and
+  // carry the person's locale aside in data-ui-locale. This reverses the
+  // R26-TRAIN4-FIX fail-safe, which declared every page German until proven
+  // translated: an English person got <html lang="de"> on almost every page.
   it.each([
     ['/legal/impressum', '/legal/impressum', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/setup', '/setup', 'en-US', '<html lang="de" data-ui-locale="en">'],
+    ['/legal/datenschutz', '/legal/datenschutz', 'en-US', '<html lang="de" data-ui-locale="en">'],
     ['/legal/impressum', '/legal/impressum', 'de-DE', '<html lang="de">'],
-    ['/beschluesse', '/beschluesse', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/systemstatus', '/systemstatus', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/members/committees/c1/protokolle', '/members/committees/[id]/protokolle', 'en-US', '<html lang="de" data-ui-locale="en">'],
     ['/settings/compliance/print', '/settings/compliance/print', 'en-US', '<html lang="de" data-ui-locale="en">'],
     ['/auth/login', '/auth/login', 'en-US', '<html lang="en">'],
-    // Round 5 (fail safe): pages that use some catalogue strings but still
-    // carry hard-coded German are German too, until they are proven translated.
-    ['/settings/darstellung', '/settings/[section]', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/members/committees/c1', '/members/committees/[id]', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/', '/', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    ['/a/route/added/later', '/a/route/added/later', 'en-US', '<html lang="de" data-ui-locale="en">'],
-    // No route matched: +error, inside the not-yet-translated shell when signed in.
-    ['/legal/no-such-page', null, 'en-US', '<html lang="de" data-ui-locale="en">']
+    ['/beschluesse', '/beschluesse', 'en-US', '<html lang="en">'],
+    ['/protokolle', '/protokolle', 'en-US', '<html lang="en">'],
+    ['/systemstatus', '/systemstatus', 'en-US', '<html lang="en">'],
+    ['/members/committees/c1/protokolle', '/members/committees/[id]/protokolle', 'en-US', '<html lang="en">'],
+    ['/settings/darstellung', '/settings/[section]', 'en-US', '<html lang="en">'],
+    ['/members/committees/c1', '/members/committees/[id]', 'en-US', '<html lang="en">'],
+    ['/', '/', 'en-US', '<html lang="en">'],
+    ['/a/route/added/later', '/a/route/added/later', 'en-US', '<html lang="en">'],
+    // No route matched: the +error page, rendered in the person's locale too.
+    ['/legal/no-such-page', null, 'en-US', '<html lang="en">'],
+    ['/', '/', 'de-DE', '<html lang="de">']
   ])('%s (route %s) with Accept-Language %j -> %s', async (path, routeId, header, expected) => {
     const event = { ...fakeEvent({ acceptLanguage: header }), url: new URL(path, 'https://pilot.test'), route: { id: routeId } }
     const response = await createI18nHandle(customerIdOf)({ event, resolve: renderAppHtml } as never)
@@ -162,6 +166,16 @@ describe('createI18nHandle (TDD 2: the raw SSR response carries the resolved lan
     expect(body).not.toContain(LANG_PLACEHOLDER)
     // locals.locale stays the person's locale (the settings switch reads it).
     expect((event.locals as { locale?: string }).locale).toBe(header === 'en-US' ? 'en' : 'de')
+  })
+
+  // The English ACCOUNT setting (the gremion.locale cookie mirror), not only
+  // Accept-Language, must reach <html lang>: the live finding was an English
+  // account on a page that still said lang="de".
+  it('an English locale cookie on a shell page: <html lang="en">, no data-ui-locale', async () => {
+    const event = { ...fakeEvent({ cookie: 'en', acceptLanguage: 'de-DE' }), url: new URL('/protokolle', 'https://pilot.test'), route: { id: '/protokolle' } }
+    const body = await (await createI18nHandle(customerIdOf)({ event, resolve: renderAppHtml } as never)).text()
+    expect(body).toContain('<html lang="en">')
+    expect(body).not.toContain('data-ui-locale')
   })
 
   // Locale-en unit: the document's declared language (above) and the language
@@ -181,15 +195,15 @@ describe('createI18nHandle (TDD 2: the raw SSR response carries the resolved lan
     expect(await response.text()).toBe(expected)
   })
 
-  it('a German person gets German catalogue strings on a German-declared page', async () => {
+  it('a German person gets German catalogue strings', async () => {
     const event = { ...fakeEvent({ acceptLanguage: 'de-DE' }), url: new URL('/settings', 'https://pilot.test'), route: { id: '/settings' } }
     const resolve = async () => new Response(messages['nav.files']!())
     const response = await createI18nHandle(customerIdOf)({ event, resolve } as never)
     expect(await response.text()).toBe('Dateien')
   })
 
-  it('an English person on a German-declared page: strings in English, <html> still lang="de" data-ui-locale="en"', async () => {
-    const event = { ...fakeEvent({ acceptLanguage: 'en-US' }), url: new URL('/settings', 'https://pilot.test'), route: { id: '/settings' } }
+  it('an English person on a German-only document: strings in English, <html> still lang="de" data-ui-locale="en"', async () => {
+    const event = { ...fakeEvent({ acceptLanguage: 'en-US' }), url: new URL('/legal/impressum', 'https://pilot.test'), route: { id: '/legal/impressum' } }
     const resolve = async (e: unknown, opts?: Parameters<typeof renderAppHtml>[1]) => {
       const html = (await renderAppHtml(e, opts).then((r) => r.text())) + messages['nav.files']!()
       return new Response(html)

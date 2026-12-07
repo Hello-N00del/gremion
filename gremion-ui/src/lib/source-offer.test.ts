@@ -6,7 +6,11 @@
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/svelte'
 import Sidebar from './components/layout/Sidebar.svelte'
-import { resolveSourceUrl, DEFAULT_SOURCE_URL, SOURCE_OFFER_LABEL } from './source-offer'
+import { resolveSourceUrl, DEFAULT_SOURCE_URL } from './source-offer'
+import de from '$lib/i18n/messages/de.json'
+import en from '$lib/i18n/messages/en.json'
+
+const SOURCE_OFFER_LABEL = (de as Record<string, string>)['nav.sourceCode']!
 
 describe('resolveSourceUrl', () => {
   it('falls back to upstream when unset', () => {
@@ -31,7 +35,8 @@ describe('resolveSourceUrl', () => {
   })
 
   it('names the licence in the label so the offer is recognisable', () => {
-    expect(SOURCE_OFFER_LABEL).toContain('AGPL')
+    expect(SOURCE_OFFER_LABEL).toBe('Quellcode (AGPL-3.0)')
+    expect((en as Record<string, string>)['nav.sourceCode']).toBe('Source code (AGPL-3.0)')
   })
 })
 

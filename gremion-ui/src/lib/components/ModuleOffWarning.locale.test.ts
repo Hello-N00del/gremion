@@ -14,7 +14,7 @@ const preview: ModuleDeletionPreview = {
     { key: 'open', label: 'Offene Abstimmungen', count: 3, unit: 'Abstimmungen' },
     { key: 'archive', label: 'Archiv', count: null, unit: '' }
   ],
-  retained: [{ key: 'seal', label: 'Versiegelte Kopie', basis: 'Aufbewahrungspflicht' }],
+  retained: [{ key: 'seal', label: 'Versiegelte Kopie', basis: 'Aufbewahrungspflicht', lang: 'de' as const }],
   graceDays: 30,
   finalDeletionAt: '2026-12-01',
   recoverable: true

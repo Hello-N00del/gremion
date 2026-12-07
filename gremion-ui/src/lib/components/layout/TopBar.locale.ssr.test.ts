@@ -45,10 +45,13 @@ async function topbar(locale: Locale, lang?: string): Promise<string> {
 }
 
 describe('top bar language marks', () => {
-  test('en: the instance badge is marked English for its title and German for its text', async () => {
+  // fu22-english-complete: the badge text is a catalogue message (topbar.instanceState, the state labels
+  // instance.<state>.label) too, so it reads English inside the link marked English; nothing in it is German.
+  test('en: the instance badge is English for its title and for its text, and carries no German mark', async () => {
     const html = await topbar('en', 'en')
     expect(html).toMatch(/<a href="\/systemstatus"[^>]*\blang="en"[^>]*title="Provisioning &amp; convergence/)
-    expect(html).toMatch(/<span class="inst-txt[^"]*" lang="de">INSTANZ · /)
+    expect(html).toMatch(/<span class="inst-txt[^"]*">INSTANCE · Limited<\/span>/)
+    expect(html).not.toMatch(/INSTANZ/)
   })
 
   test('en: the search button, theme toggle and logout carry lang="en"', async () => {
@@ -56,12 +59,14 @@ describe('top bar language marks', () => {
     expect(html.match(/lang="en"/g)?.length ?? 0).toBeGreaterThanOrEqual(4)
   })
 
-  test('en: the breadcrumb label is marked English, the German section names and the brand German', async () => {
+  test('en: the breadcrumb label is marked English, the section names follow the bar (English), the brand stays German', async () => {
     const fragments = fragmentsOf(await topbar('en', 'en'))
     const label = fragments.find((f) => f.where.endsWith('[aria-label]') && f.where.startsWith('<nav.crumbs'))
     expect(label, 'the breadcrumb nav label is rendered').toBeDefined()
     expect(label!.lang).toBe('en')
-    expect(fragments.find((f) => f.text === 'Einstellungen')?.lang).toBe('de')
+    // fu22-english-complete: the route folder names come from the catalogue (crumbs.<segment>) in the bar's language.
+    expect(fragments.find((f) => f.text === 'Settings'), 'the section name is English').toBeDefined()
+    expect(fragments.find((f) => f.text === 'Einstellungen'), 'no German section name').toBeUndefined()
     expect(fragments.find((f) => f.where === '<a.root>')?.lang).toBe('de')
   })
 

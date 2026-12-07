@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
   import DateFieldDe from './DateFieldDe.svelte'
   import type { CardView, MemberOption, StackOption } from './types'
@@ -73,10 +74,10 @@
       }
       error =
         res.status === 403
-          ? 'Die Karte kann nicht gelöscht werden. Bitte lade die Seite neu.'
-          : 'Die Karte konnte nicht gelöscht werden. Bitte versuche es noch einmal.'
+          ? $t('board.cardCannotBeDeleted')
+          : $t('board.cardCouldNotBe6')
     } catch {
-      error = 'Die Karte konnte nicht gelöscht werden. Bitte prüfe die Verbindung und versuche es noch einmal.'
+      error = $t('board.cardCouldNotBe5')
     } finally {
       busy = false
       confirmingDelete = false
@@ -87,11 +88,11 @@
     error = null
     const cleanTitle = title.trim()
     if (!cleanTitle) {
-      error = 'Der Titel darf nicht leer sein.'
+      error = $t('board.titleMustNotBe')
       return
     }
     if (dueInvalid) {
-      error = 'Das Fälligkeitsdatum ist kein gültiges Datum. Bitte gib es im Format TT.MM.JJJJ ein oder leere das Feld.'
+      error = $t('board.dueDateNotValid')
       return
     }
     const body: Record<string, string | null> = { cardId: card.id }
@@ -118,8 +119,8 @@
           error =
             (await errorOf(res)) ??
             (res.status === 403 || res.status === 404
-              ? 'Die Karte kann nicht mehr bearbeitet werden. Bitte lade die Seite neu.'
-              : 'Die Karte konnte nicht gespeichert werden. Bitte versuche es noch einmal.')
+              ? $t('board.cardCanNoLonger')
+              : $t('board.cardCouldNotBe4'))
           return
         }
         // What was saved is the new baseline: a retry of a failed move must not send it again.
@@ -135,14 +136,14 @@
         })
         if (!res.ok) {
           error = dirty
-            ? 'Die Änderungen sind gespeichert, aber die Karte konnte nicht verschoben werden. Bitte versuche es noch einmal.'
-            : 'Die Karte konnte nicht verschoben werden. Bitte versuche es noch einmal.'
+            ? $t('board.changesSavedButCard')
+            : $t('board.cardCouldNotBe3')
           return
         }
       }
       onsaved()
     } catch {
-      error = 'Die Karte konnte nicht gespeichert werden. Bitte prüfe die Verbindung und versuche es noch einmal.'
+      error = $t('board.cardCouldNotBe2')
     } finally {
       busy = false
     }
@@ -190,10 +191,10 @@
   >
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">Aufgabe</div>
-        <h3 id="card-editor-title">Karte bearbeiten</h3>
+        <div class="eyebrow">{$t('protocols.task')}</div>
+        <h3 id="card-editor-title">{$t('board.editCard2')}</h3>
       </div>
-      <button type="button" class="dlg-close" onclick={close} aria-label="Schließen"><Icon name="x" size={16} /></button>
+      <button type="button" class="dlg-close" onclick={close} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
     </div>
 
     <form
@@ -204,20 +205,20 @@
       }}
     >
       <label class="field">
-        <span class="lbl">Titel</span>
+        <span class="lbl">{$t('members.title2')}</span>
         <input type="text" maxlength="200" bind:value={title} use:focusFirst />
       </label>
       <label class="field">
-        <span class="lbl">Beschreibung</span>
+        <span class="lbl">{$t('members.new.description')}</span>
         <textarea rows="4" maxlength="2000" bind:value={description}></textarea>
       </label>
       <div class="row">
         <label class="field">
-          <span class="lbl">Zuständig</span>
+          <span class="lbl">{$t('protocols.responsible')}</span>
           <select bind:value={assignee}>
-            <option value="">Niemand</option>
+            <option value="">{$t('protocols.nobody')}</option>
             {#if leftCommittee}
-              <option value={KEEP}>{card.assignee_name} (nicht mehr im Gremium)</option>
+              <option value={KEEP}>{$t('board.noLongerCommittee', { assignee_name: card.assignee_name ?? '' })}</option>
             {/if}
             {#each members as m (m.id)}
               <option value={m.id}>{m.name}</option>
@@ -226,13 +227,13 @@
         </label>
         <!-- Not a wrapping label: the date field holds a text input, a button and the native picker. -->
         <div class="field">
-          <label class="lbl" for="card-editor-due">Fällig am</label>
-          <DateFieldDe id="card-editor-due" label="Fälligkeit" bind:value={dueDate} bind:invalid={dueInvalid} />
+          <label class="lbl" for="card-editor-due">{$t('board.due')}</label>
+          <DateFieldDe id="card-editor-due" label={$t('board.dueDate')} bind:value={dueDate} bind:invalid={dueInvalid} />
         </div>
       </div>
       {#if stacks.length > 1}
         <label class="field">
-          <span class="lbl">Verschieben nach</span>
+          <span class="lbl">{$t('board.move')}</span>
           <select bind:value={stackId}>
             {#each stacks as s (s.id)}
               <option value={s.id}>{s.name}</option>
@@ -242,19 +243,19 @@
       {/if}
       <div class="danger">
         {#if confirmingDelete}
-          <p class="danger-note">Die Karte wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+          <p class="danger-note">{$t('board.cardWillBeDeleted')}</p>
           <div class="actions">
-            <button type="button" class="btn btn-sm btn-danger" disabled={busy} onclick={remove}>Endgültig löschen</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => (confirmingDelete = false)}>Nicht löschen</button>
+            <button type="button" class="btn btn-sm btn-danger" disabled={busy} onclick={remove}>{$t('protocols.deletePermanently')}</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => (confirmingDelete = false)}>{$t('protocols.doNotDelete')}</button>
           </div>
         {:else}
-          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (confirmingDelete = true)}>Karte löschen</button>
+          <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => (confirmingDelete = true)}>{$t('board.deleteCard')}</button>
         {/if}
       </div>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
       <div class="actions">
-        <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Speichern …' : 'Speichern'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={close}>Abbrechen</button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>{busy ? $t('protocols.saving') : $t('board.save')}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={close}>{$t('members.new.cancel')}</button>
       </div>
     </form>
   </div>

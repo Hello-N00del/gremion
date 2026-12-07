@@ -23,6 +23,7 @@
 import type { Sql } from '@gremion/db'
 import { getDb } from '$lib/server/db'
 import { currentTenantId } from '$lib/server/tenant/context'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export type BoardLocation = 'kernel' | 'moving' | 'module'
 
@@ -48,7 +49,7 @@ export class BoardUnavailableError extends Error {
 /** A write arrived while a move is copying the board. Nothing was written. */
 export class BoardMovingError extends BoardUnavailableError {
   constructor() {
-    super('Das Board wird gerade verschoben.', 5)
+    super(m['server.boardBeingMovedRight'](), 5)
     this.name = 'BoardMovingError'
   }
 }
@@ -57,7 +58,7 @@ export class BoardMovingError extends BoardUnavailableError {
  *  is not one of the three). */
 export class BoardLocationUnreadableError extends BoardUnavailableError {
   constructor(cause?: unknown) {
-    super('Das Board ist momentan nicht verfügbar.', 30, { cause })
+    super(m['server.boardCurrentlyNotAvailable'](), 30, { cause })
     this.name = 'BoardLocationUnreadableError'
   }
 }

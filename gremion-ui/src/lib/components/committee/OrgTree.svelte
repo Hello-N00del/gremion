@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import type { TreeNodeDTO } from '../../../routes/committees/+page.server'
   import OrgTree from './OrgTree.svelte'
   let { nodes, selectedId, onselect, depth = 0 }:
@@ -12,14 +13,14 @@
     <li>
       <div class="node-row" class:selected={n.id === selectedId} style="--c-hue: {n.hue};">
         {#if n.children.length}
-          <button class="twisty" aria-label="Aufklappen" onclick={() => (open[n.id] = !isOpen(n.id))}>{isOpen(n.id) ? '▾' : '▸'}</button>
+          <button class="twisty" aria-label={$t('committee.expand')} onclick={() => (open[n.id] = !isOpen(n.id))}>{isOpen(n.id) ? '▾' : '▸'}</button>
         {:else}
           <span class="twisty-spacer"></span>
         {/if}
         <button class="node-main" onclick={() => onselect(n)}>
           <span class="node-mono">{n.abbr}</span>
           <span class="node-label">{n.label}</span>
-          <span class="authority-dot" class:advisory={n.authority === 'advisory'} class:deciding={n.authority === 'deciding'} title={n.authority === 'deciding' ? 'Beschließend' : 'Beratend'} aria-hidden="true"></span>
+          <span class="authority-dot" class:advisory={n.authority === 'advisory'} class:deciding={n.authority === 'deciding'} title={n.authority === 'deciding' ? $t('committee.decisionMaking') : $t('committee.advisory')} aria-hidden="true"></span>
           <span class="node-kind mono">{n.kind_friendly}</span>
           <span class="node-count mono">{n.memberCount}</span>
         </button>

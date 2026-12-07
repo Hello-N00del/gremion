@@ -9,6 +9,7 @@ import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 import { writeAuditEntry } from '$lib/server/audit-db'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export const load: PageServerLoad = async ({ locals }) => {
   const session = await locals.auth()
@@ -46,16 +47,16 @@ export const actions: Actions = {
     const wantsMatrixRoom = data.get('wantsMatrixRoom') === 'on'
     const wantsNextcloudFolder = data.get('wantsNextcloudFolder') === 'on'
 
-    if (!name) return fail(400, { error: 'Name ist erforderlich.' })
+    if (!name) return fail(400, { error: m['members.new.required']() })
     // P2.2 (#202): the kind is validated against the TENANT catalog, not a
     // hardcoded council/committee/group triple.
     const schema = await loadOrgSchema()
     const kindDef = kind ? schema.kinds[kind] : undefined
     if (!kind || kindDef === undefined) {
-      return fail(400, { error: 'Ungültige Art.' })
+      return fail(400, { error: m['members.invalidKind']() })
     }
     if (kindLabelRaw.length > MAX_KIND_LABEL) {
-      return fail(400, { error: `Die Bezeichnung darf höchstens ${MAX_KIND_LABEL} Zeichen lang sein.` })
+      return fail(400, { error: m['members.labelMayBeAt']({ v: MAX_KIND_LABEL }) })
     }
     // The display label only stands in for the kind's label: when it says the same, nothing is stored.
     const kindLabel = kindLabelRaw === '' || kindLabelRaw === kindDef.label ? null : kindLabelRaw
@@ -64,7 +65,7 @@ export const actions: Actions = {
     let parentKind: string | null = null
     if (parentId) {
       const parent = await getOrgUnit(parentId)
-      if (!parent) return fail(400, { error: 'Übergeordnete Einheit nicht gefunden.' })
+      if (!parent) return fail(400, { error: m['api.parentUnitNotFound']() })
       parentKind = parent.kind
     }
     // Shared org-schema placement rule — the SAME validator as the blueprint
@@ -93,7 +94,7 @@ export const actions: Actions = {
       // before wiping the DB row. Best-effort: if deprovision itself fails, still clean up the row.
       try { await deprovisionOrgUnit(unit.id) } catch { /* best-effort teardown */ }
       await deleteOrgUnit(unit.id) // nothing usable was provisioned; remove the empty row
-      return fail(502, { error: `Provisionierung fehlgeschlagen: ${kcErr ?? 'Keycloak'}` })
+      return fail(502, { error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) })
     }
     throw redirect(303, `/members/committees/${unit.id}`)
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   let { domain }: { domain: string } = $props()
@@ -7,20 +8,19 @@
 <!-- External services -->
 <div class="services">
   <div class="section-head">
-    <h3>Externe Dienste</h3>
-    <span class="eyebrow">SSO über Keycloak</span>
+    <h3>{$t('dashboard.externalServices')}</h3>
+    <span class="eyebrow">{$t('dashboard.ssoViaKeycloak')}</span>
   </div>
   <div class="services-grid">
     <div class="handoff-card">
       <div class="handoff-icon handoff-icon-accent"><Icon name="globe" size={26} /></div>
       <div>
-        <div class="handoff-title">Öffentliches Portal</div>
+        <div class="handoff-title">{$t('dashboard.publicPortal')}</div>
         <div class="handoff-sub">
-          {domain} — Außenkommunikation, Sprechzeiten, Antrag-Formular. Konfiguration über
-          die Portal-Verwaltung.
+          {$t('dashboard.outwardCommunicationOfficeHours', { domain })}
         </div>
       </div>
-      <a class="btn" href="/portal">Portal ansehen <Icon name="external-link" size={14} /></a>
+      <a class="btn" href="/portal">{$t('dashboard.viewPortal')} <Icon name="external-link" size={14} /></a>
     </div>
   </div>
 </div>

@@ -531,6 +531,238 @@ _cd_ad_log() {
     printf '%s\n' "$f"
 }
 
+# ------------------------------------------------------------------------------
+# THE SCOPE OF A STATE APPLY: what is recreated
+# ------------------------------------------------------------------------------
+# Compose cannot say which services of the state project changed: every bind mount of the
+# project is `./path` of the release tree, so the absolute path in each service's rendered
+# configuration (and with it compose's own hash) is another one with EVERY release. A plain
+# `up -d` therefore recreates every service with a mount, the shared edge and the database
+# servers among them, for a change of one theme. The scope here compares the CONTENT instead:
+#   - the rendered configuration of a service with the tree path replaced by a marker, the
+#     image reference replaced by the image ID it resolves to, and the content of every file
+#     or directory it mounts from the tree (and of single files it mounts from elsewhere);
+#   - the image ID the running container really runs.
+# What runs is known from data/cd/state-scope.json, written at the end of every successful
+# state apply: per service the container ID, the fingerprint and the image ID of that moment,
+# and one fingerprint of the project's network and volume definitions. An entry counts only
+# while the container it names is still the one that runs. The record holds hashes, never a
+# value of the render (the render carries secrets).
+# A service is recreated when: no container of it runs, the record does not name the running
+# container, its fingerprint differs, or the running image is not the one the render names.
+# The whole project comes up (today's behaviour) when no safe comparison exists: no usable
+# record, a changed network or volume definition, a render, an image lookup or an inspect that
+# does not answer. The history line names which one. An empty answer is never read as "nothing
+# changed". The services that stay keep running from the release tree they were started from;
+# the prune keeps a tree that a running container mounts from.
+# The state of one call: CD_AD_SC_LIST (the services the project runs), CD_AD_SC_FP and
+# CD_AD_SC_IMG (per service), CD_AD_SC_TOP, and the decision CD_AD_SC_MODE (scoped|full),
+# CD_AD_SC_WHY (the reason of a full one), CD_AD_SC_CHANGED and CD_AD_SC_BECAUSE.
+
+# _cd_ad_scope_file -- the record's path.
+_cd_ad_scope_file() { printf '%s\n' "${CD_DATA}/state-scope.json"; }
+
+# _cd_ad_digest_path PATH -- the content id of a file or a directory (names and contents of its
+# files and links), printed. "absent" for a path that is not there. 1 when it cannot be read or
+# a directory holds more than 2000 entries.
+_cd_ad_digest_path() {
+    local p="$1" n out
+    if [[ -f "$p" ]]; then
+        out="$(sha256sum -- "$p" 2>/dev/null </dev/null)" || return 1
+        out="${out:0:64}"
+        [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+        printf '%s\n' "$out"
+        return 0
+    fi
+    if [[ -d "$p" ]]; then
+        # the count only caps the size (the walk below is what fails on an unreadable part); head ends
+        # the pipe early on purpose, so a pipefail of the caller must not turn that into a failure here
+        n="$(set +o pipefail; cd -- "$p" 2>/dev/null && find . \( -type f -o -type l \) -print 2>/dev/null | head -n 2001 | wc -l)" || return 1
+        [[ "$n" =~ ^[0-9]+$ ]] && ((n <= 2000)) || return 1
+        # every step must succeed: a file or directory that cannot be read ends the walk with 1 and
+        # prints nothing, never the id of the part that could be read
+        # (the redirections sit inside the substitution: on the assignment they would swallow its status)
+        out="$(
+            exec </dev/null 2>/dev/null
+            set -o pipefail
+            cd -- "$p" || exit 1
+            find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+                if [[ -L "$f" ]]; then
+                    t="$(readlink -- "$f")" || exit 1
+                    printf 'l %s %s\n' "$f" "$t"
+                else
+                    h="$(sha256sum -- "$f")" || exit 1
+                    printf 'f %s %s\n' "$f" "${h:0:64}"
+                fi
+            done | sha256sum | cut -c1-64
+        )" || return 1
+        [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
+        printf '%s\n' "$out"
+        return 0
+    fi
+    printf 'absent\n'
+}
+
+# _cd_ad_scope_render TREE -- the fingerprints of the project as TREE renders it. 0, or 1 with
+# CD_AD_SC_WHY set (render_failed, image_unresolved, digest_failed).
+_cd_ad_scope_render() {
+    local tree="$1" listing cfg svc ref id src real dg name line srcout ids='{}' digs='{}'
+    local -a srcs=()
+    local -A inlist=()
+    CD_AD_SC_LIST=()
+    CD_AD_SC_TOP=''
+    declare -gA CD_AD_SC_FP=() CD_AD_SC_IMG=()
+    CD_AD_SC_FP=()
+    CD_AD_SC_IMG=()
+    CD_AD_SC_WHY=render_failed
+    listing="$(CD_DC_TIMEOUT=120 cd_dc "$tree" state config --services 2>/dev/null </dev/null)" || return 1
+    mapfile -t CD_AD_SC_LIST < <(printf '%s\n' "$listing" | sed -e '/^[[:space:]]*$/d')
+    ((${#CD_AD_SC_LIST[@]} > 0)) || return 1
+    for svc in "${CD_AD_SC_LIST[@]}"; do
+        [[ "$svc" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || return 1
+        inlist[$svc]=1
+    done
+    cfg="$(CD_DC_TIMEOUT=120 cd_dc "$tree" state config --format json 2>/dev/null </dev/null)" || return 1
+    [[ -n "$cfg" ]] || return 1
+    # the path of this release is not part of what a service is
+    cfg="${cfg//"$tree"/@TREE@}"
+    printf '%s' "$cfg" | jq -e 'type == "object" and (.services | type == "object")' >/dev/null 2>&1 || return 1
+    for svc in "${CD_AD_SC_LIST[@]}"; do
+        printf '%s' "$cfg" | jq -e --arg s "$svc" '.services[$s] | type == "object"' >/dev/null 2>&1 || return 1
+    done
+
+    # the image each service resolves to, as an ID
+    while IFS=$'\t' read -r svc ref; do
+        [[ -n "${inlist[$svc]:-}" ]] || continue
+        if [[ -z "$ref" ]] || ! id="$(cd_image_id "$ref" 2>/dev/null </dev/null)"; then
+            CD_AD_SC_WHY=image_unresolved
+            return 1
+        fi
+        CD_AD_SC_IMG[$svc]="$id"
+        ids="$(jq -cn --argjson o "$ids" --arg k "$svc" --arg v "$id" '$o + {($k): $v}')" || return 1
+    done < <(printf '%s' "$cfg" | jq -r '.name as $n | .services | to_entries[] | [.key, (.value.image // ($n + "-" + .key))] | @tsv')
+
+    # the content of the files and directories a service mounts from the tree, and of single
+    # files it mounts from elsewhere; any other source counts by its path only
+    # (read into a variable first: a failing jq inside a process substitution would pass for "no
+    # mounts", and every service would then carry the same empty content)
+    srcout="$(printf '%s' "$cfg" | jq -r '
+        ([.services[]?.volumes[]? | select(type == "object" and .type == "bind") | .source]
+         + [.secrets[]?.file?] + [.configs[]?.file?])
+        | map(select(type == "string")) | unique | .[]' 2>/dev/null)" || return 1
+    mapfile -t srcs < <(printf '%s\n' "$srcout" | sed -e '/^[[:space:]]*$/d')
+    for src in "${srcs[@]}"; do
+        real="${src//@TREE@/$tree}"
+        if [[ "$src" == "@TREE@"* || -f "$real" ]]; then
+            if ! dg="$(_cd_ad_digest_path "$real")"; then
+                CD_AD_SC_WHY=digest_failed
+                return 1
+            fi
+        else
+            dg=path
+        fi
+        digs="$(jq -cn --argjson o "$digs" --arg k "$src" --arg v "$dg" '$o + {($k): $v}')" || return 1
+    done
+
+    CD_AD_SC_TOP="$(printf '%s' "$cfg" | jq -S -c '{networks: (.networks // {}), volumes: (.volumes // {})}' | sha256sum | cut -c1-64)"
+    [[ "$CD_AD_SC_TOP" =~ ^[0-9a-f]{64}$ ]] || return 1
+    while IFS= read -r line; do
+        [[ "$line" == '{"n":"'* ]] || return 1
+        name="${line#'{"n":"'}"
+        name="${name%%\"*}"
+        [[ -n "${inlist[$name]:-}" ]] || continue
+        CD_AD_SC_FP[$name]="$(printf '%s' "$line" | sha256sum | cut -c1-64)"
+    done < <(printf '%s' "$cfg" | jq -S -c --argjson dig "$digs" --argjson ids "$ids" '
+        def cdig($k): ($dig[$k] // "none");
+        def refname: (if type == "string" then (.) else (.source // "") end);
+        (.) as $c
+        | .services | to_entries[] | .key as $n
+        | (.value
+           | del(.build, .image)
+           | .volumes = ((.volumes // []) | map(if type == "object" and .type == "bind" then (. + {content: cdig(.source)}) else (.) end))
+           | .secret_files = ([(.secrets // [])[] | refname] | map({key: ., value: cdig($c.secrets[.].file // "")}) | from_entries)
+           | .config_files = ([(.configs // [])[] | refname] | map({key: ., value: cdig($c.configs[.].file // "")}) | from_entries)
+           | .image_id = ($ids[$n] // "")) as $v
+        | {n: $n, v: $v}')
+    for svc in "${CD_AD_SC_LIST[@]}"; do
+        [[ -n "${CD_AD_SC_FP[$svc]:-}" && -n "${CD_AD_SC_IMG[$svc]:-}" ]] || return 1
+    done
+    CD_AD_SC_WHY=''
+    return 0
+}
+
+# _cd_ad_scope_decide -- compare the render (_cd_ad_scope_render) with what runs. Always 0:
+# the answer is CD_AD_SC_MODE (scoped or full), CD_AD_SC_WHY (full only), CD_AD_SC_CHANGED and
+# CD_AD_SC_BECAUSE ("service:why" per changed service).
+_cd_ad_scope_decide() {
+    local f rec svc cid rcid rfp run_img why
+    CD_AD_SC_MODE=full
+    CD_AD_SC_CHANGED=()
+    CD_AD_SC_BECAUSE=()
+    f="$(_cd_ad_scope_file)"
+    if [[ ! -f "$f" || -L "$f" ]] || ! rec="$(cat -- "$f" 2>/dev/null </dev/null)" \
+        || ! printf '%s' "$rec" | jq -e 'type == "object" and .v == 1 and (.top | type == "string") and (.services | type == "object")' >/dev/null 2>&1; then
+        CD_AD_SC_WHY=no_record
+        return 0
+    fi
+    if [[ "$(printf '%s' "$rec" | jq -r '.top')" != "$CD_AD_SC_TOP" ]]; then
+        CD_AD_SC_WHY=networks_volumes_changed
+        return 0
+    fi
+    for svc in "${CD_AD_SC_LIST[@]}"; do
+        if ! cid="$(cd_svc_cid state "$svc" 2>/dev/null)"; then
+            CD_AD_SC_WHY=docker_unreadable
+            return 0
+        fi
+        why=''
+        if [[ -z "$cid" ]]; then
+            why=absent
+        else
+            rcid="$(printf '%s' "$rec" | jq -r --arg s "$svc" '.services[$s].cid // ""')"
+            rfp="$(printf '%s' "$rec" | jq -r --arg s "$svc" '.services[$s].fp // ""')"
+            if [[ "$cid" != "$rcid" ]]; then
+                why=unrecorded
+            elif [[ "$rfp" != "${CD_AD_SC_FP[$svc]}" ]]; then
+                why=config
+            else
+                if ! run_img="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null </dev/null)" || [[ ! "$run_img" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                    CD_AD_SC_WHY=inspect_failed
+                    return 0
+                fi
+                [[ "$run_img" == "${CD_AD_SC_IMG[$svc]}" ]] || why=image
+            fi
+        fi
+        if [[ -n "$why" ]]; then
+            CD_AD_SC_CHANGED+=("$svc")
+            CD_AD_SC_BECAUSE+=("${svc}:${why}")
+        fi
+    done
+    CD_AD_SC_MODE=scoped
+    CD_AD_SC_WHY=''
+    return 0
+}
+
+# _cd_ad_scope_record SHA12 -- the record of what runs now (call after a successful apply).
+# Only a service with a running container is entered. On any failure the old record is removed:
+# a record that does not describe what runs would be worse than none.
+_cd_ad_scope_record() {
+    local sha12="$1" f svc cid obj='{}'
+    f="$(_cd_ad_scope_file)"
+    for svc in "${CD_AD_SC_LIST[@]}"; do
+        cid="$(cd_svc_cid state "$svc" 2>/dev/null)" || cid=''
+        [[ -n "$cid" ]] || continue
+        obj="$(jq -cn --argjson o "$obj" --arg s "$svc" --arg c "$cid" --arg f "${CD_AD_SC_FP[$svc]}" --arg i "${CD_AD_SC_IMG[$svc]}" \
+            '$o + {($s): {cid: $c, fp: $f, image: $i}}')" || { rm -f -- "$f"; return 1; }
+    done
+    if ! jq -cn --arg sha "$sha12" --arg top "$CD_AD_SC_TOP" --argjson s "$obj" '{v: 1, sha12: $sha, top: $top, services: $s}' \
+        | cd_atomic_write "$f" 600; then
+        rm -f -- "$f"
+        _cd_ad_err "apply-state: the record of what runs could not be written; the next state apply brings the whole project up"
+        return 1
+    fi
+    return 0
+}
+
 # cd_adopt_apply_state TREE -- the state-tier effects of `release-now <sha12> --with-state`:
 #   1. refuse a tree whose class holds unsupported_chain, contract_migration,
 #      waived_migration or classify_failed (ANY entry of `holds`, not only the first)
@@ -540,7 +772,9 @@ _cd_ad_log() {
 #   4. the state image build, the render
 #   5. `gremion-tenant init` only when the class has platform_migration, with
 #      GREMION_HOST_LOCK_HELD=1 (the child would exit 3 on the lock this process holds)
-#   6. `compose up -d --pull never` for the state project, healthy, and the edge answering
+#   6. `compose up -d --pull never` for the services whose content changed only (the scope
+#      above; the whole project when no safe comparison exists, the reason in the history),
+#      then the whole project healthy, and the edge answering; the record of what runs
 # The state tier is NOT rolled back automatically (the previous tag is kept for a hand
 # restore). data/cd/state-apply-pending is written with the retag and removed only when the
 # apply reached its end: while it exists state.env names a tag that may never have run, and
@@ -550,7 +784,7 @@ _cd_ad_log() {
 # 2 a refusal or precondition (nothing changed); 4 an infrastructure failure.
 cd_adopt_apply_state() {
     local tree="${1:-}" sha12 tag live_tree live_colour cls kinds envf prev rc=0 log initlog retry=0
-    local step callstart kind livetag active pendingf pending=0
+    local step callstart kind livetag active pendingf pending=0 scope_mode scope_why scope_recreated scope_because
     CD_ADOPT_STATE_APPLIED=0
     CD_ADOPT_PREVIOUS_STATE_TAG=''
     [[ -n "$tree" ]] || { _cd_ad_err "apply-state: usage: cd_adopt_apply_state TREE"; return 2; }
@@ -697,9 +931,42 @@ cd_adopt_apply_state() {
         rm -f -- "$initlog"
     fi
 
-    # 6. up, healthy, the edge
+    # 6. what to bring up, up, healthy, the edge. Only the services whose content changed are
+    # recreated (the scope above); when no safe comparison exists the whole project comes up, as
+    # it always did, and the history line says why. What is about to be touched is written
+    # BEFORE the up, so a failed apply still shows it. An empty change set makes NO up call: an
+    # `up` without service names is the whole project.
+    scope_mode=full
+    scope_why=''
+    scope_recreated=all
+    scope_because=''
+    if _cd_ad_scope_render "$tree"; then
+        _cd_ad_scope_decide
+        scope_mode="$CD_AD_SC_MODE"
+        scope_why="$CD_AD_SC_WHY"
+    else
+        scope_why="${CD_AD_SC_WHY:-render_failed}"
+        CD_AD_SC_TOP=''
+    fi
+    if [[ "$scope_mode" == scoped ]]; then
+        scope_recreated=none
+        if ((${#CD_AD_SC_CHANGED[@]} > 0)); then
+            scope_recreated="$(IFS=,; printf '%s' "${CD_AD_SC_CHANGED[*]}")"
+            scope_because="$(IFS=,; printf '%s' "${CD_AD_SC_BECAUSE[*]}")"
+        fi
+        scope_why=changed
+    fi
+    cd_hist state_scope sha12="$sha12" scope="$scope_mode" recreated="$scope_recreated" reason="${scope_why:-none}" because="${scope_because:-none}" || true
     rc=0
-    cd_dc "$tree" state up -d --pull never </dev/null >/dev/null 2>&1 || rc=$?
+    if [[ "$scope_mode" == full ]]; then
+        cd_info "state scope: the whole state project comes up (${scope_why})"
+        cd_dc "$tree" state up -d --pull never </dev/null >/dev/null 2>&1 || rc=$?
+    elif ((${#CD_AD_SC_CHANGED[@]} > 0)); then
+        cd_info "state scope: recreating ${scope_recreated}; every other service of the state project keeps running"
+        cd_dc "$tree" state up -d --pull never --force-recreate --no-deps "${CD_AD_SC_CHANGED[@]}" </dev/null >/dev/null 2>&1 || rc=$?
+    else
+        cd_info "state scope: no service of the state project changed; none is recreated"
+    fi
     if ((rc != 0)); then
         _cd_ad_err "apply-state: compose up of the state project failed (exit ${rc})"
         ((rc == 124 || rc == 137)) && return 4
@@ -717,7 +984,10 @@ cd_adopt_apply_state() {
     fi
     CD_ADOPT_STATE_APPLIED=1
     rm -f -- "$pendingf" 2>/dev/null || _cd_ad_err "apply-state: the open-apply marker could not be removed; remove state-apply-pending by hand"
-    cd_hist state_applied sha12="$sha12" || true
+    if [[ -n "${CD_AD_SC_TOP:-}" ]]; then
+        _cd_ad_scope_record "$sha12" || true
+    fi
+    cd_hist state_applied sha12="$sha12" scope="$scope_mode" recreated="$scope_recreated" reason="${scope_why:-none}" || true
     cd_info "state tier applied for ${tag}; it is NOT rolled back automatically (the previous state tag is kept in data/cd/previous-state-tag)"
     return 0
 }

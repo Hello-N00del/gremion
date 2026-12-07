@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Alert } from '$lib/components/ui/alert'
@@ -57,9 +58,9 @@
 
       if (!res.ok) {
         const body = await res.json()
-        pollError = body.error ?? 'Fehler beim Erstellen.'
+        pollError = body.error ?? $t('elections.errorWhileCreating')
       } else {
-        pollSuccess = 'Umfrage wurde erstellt.'
+        pollSuccess = $t('elections.pollWasCreated')
         pollDialogOpen = false
         pollTitle = ''
         pollDescription = ''
@@ -68,7 +69,7 @@
         pollExpireDays = 0
       }
     } catch {
-      pollError = 'Verbindungsfehler.'
+      pollError = $t('settings.connectionError')
     } finally {
       pollSubmitting = false
     }
@@ -93,7 +94,7 @@
   async function addTrackedUuid() {
     const trimmed = newUuid.trim()
     if (!trimmed || trackedUuids.includes(trimmed)) {
-      uuidError = trimmed ? 'UUID bereits vorhanden.' : 'Bitte UUID eingeben.'
+      uuidError = trimmed ? $t('elections.uuidAlreadyExists') : $t('elections.pleaseEnterUuid')
       return
     }
     uuidError = ''
@@ -108,10 +109,10 @@
         trackedUuids = [...trackedUuids, trimmed]
         newUuid = ''
       } else {
-        uuidError = 'Fehler beim Speichern.'
+        uuidError = $t('elections.errorWhileSaving')
       }
     } catch {
-      uuidError = 'Verbindungsfehler.'
+      uuidError = $t('settings.connectionError')
     } finally {
       uuidSaving = false
     }
@@ -135,14 +136,14 @@
   }
 </script>
 
-<PageTitle title="Wahlen verwalten" />
+<PageTitle title={$t('elections.manageElections')} />
 
 <div class="mx-auto max-w-3xl space-y-8 p-6">
   <div class="flex items-center gap-3">
-    <a href="/elections" class="text-sm text-ink-muted hover:underline">← Abstimmungen</a>
+    <a href="/elections" class="text-sm text-ink-muted hover:underline">{$t('votes.votes')}</a>
   </div>
 
-  <h1 class="text-2xl font-bold">Wahlen & Abstimmungen verwalten</h1>
+  <h1 class="text-2xl font-bold">{$t('elections.manageElectionsVotes')}</h1>
 
   {#if pollSuccess}
     <Alert>{pollSuccess}</Alert>
@@ -151,11 +152,11 @@
   <!-- Quick Poll section -->
   <div class="rounded-lg border bg-surface">
     <div class="px-6 pt-6 pb-0">
-      <span class="text-lg font-semibold">Schnellumfrage erstellen</span>
-      <p class="text-sm text-ink-muted mt-1">Erstellt eine Nextcloud-Umfrage, an der alle Mitglieder teilnehmen können.</p>
+      <span class="text-lg font-semibold">{$t('votes.poll.create')}</span>
+      <p class="text-sm text-ink-muted mt-1">{$t('elections.createsNextcloudPollAll')}</p>
     </div>
     <div class="p-6">
-      <Button onclick={() => { pollDialogOpen = true }}>Neue Umfrage erstellen</Button>
+      <Button onclick={() => { pollDialogOpen = true }}>{$t('polls.createNewPoll')}</Button>
     </div>
   </div>
 
@@ -163,49 +164,49 @@
     <!-- svelte-ignore a11y-no-static-element-interactions -->
     <div onkeydown={(e: KeyboardEvent) => { if (e.key !== 'Escape') e.stopPropagation() }}>
       <DialogHeader>
-        <DialogTitle>Neue Umfrage</DialogTitle>
+        <DialogTitle>{$t('elections.newPoll')}</DialogTitle>
       </DialogHeader>
       <form class="space-y-4 mt-4" onsubmit={(e) => { e.preventDefault(); createPoll() }}>
         <div class="space-y-1">
-          <Label for="poll-title">Titel *</Label>
+          <Label for="poll-title">{$t('elections.title')}</Label>
           <Input id="poll-title" bind:value={pollTitle} required maxlength={200} />
         </div>
         <div class="space-y-1">
-          <Label for="poll-desc">Beschreibung</Label>
+          <Label for="poll-desc">{$t('members.new.description')}</Label>
           <Input id="poll-desc" bind:value={pollDescription} maxlength={1000} />
         </div>
         <div class="space-y-2">
-          <Label>Optionen *</Label>
+          <Label>{$t('elections.options')}</Label>
           {#each pollOptions as option, i}
             <div class="flex gap-2">
               <Input
                 value={option}
                 oninput={(e: Event) => updateOption(i, (e.target as HTMLInputElement).value)}
-                placeholder="Option {i + 1}"
+                placeholder={$t('elections.option', { v: i + 1 })}
                 required
               />
               <Button type="button" variant="ghost" size="sm"
                 onclick={() => removeOption(i)}
                 disabled={pollOptions.length <= 2}
-                aria-label="Option entfernen"
+                aria-label={$t('elections.removeOption')}
               >✕</Button>
             </div>
           {/each}
-          <Button type="button" variant="outline" size="sm" onclick={addOption}>+ Option hinzufügen</Button>
+          <Button type="button" variant="outline" size="sm" onclick={addOption}>{$t('elections.addOption')}</Button>
         </div>
         <div class="flex items-center gap-2">
           <input type="checkbox" id="poll-anon" bind:checked={pollAnonymous} class="h-4 w-4" />
-          <Label for="poll-anon">Anonyme Abstimmung</Label>
+          <Label for="poll-anon">{$t('elections.anonymousVote')}</Label>
         </div>
         <div class="space-y-1">
-          <Label for="poll-expire">Läuft ab in (Tagen, 0 = kein Ablauf)</Label>
+          <Label for="poll-expire">{$t('elections.expiresDays0No')}</Label>
           <Input id="poll-expire" type="number" min={0} max={365} bind:value={pollExpireDays} />
         </div>
         {#if pollError}
           <p class="text-sm text-rust">{pollError}</p>
         {/if}
         <Button type="submit" disabled={pollSubmitting} class="w-full">
-          {pollSubmitting ? 'Erstelle…' : 'Umfrage erstellen'}
+          {pollSubmitting ? $t('elections.creating') : $t('elections.createPoll')}
         </Button>
       </form>
     </div>
@@ -214,22 +215,22 @@
   <!-- Secret election section -->
   <div class="rounded-lg border bg-surface">
     <div class="px-6 pt-6 pb-0">
-      <span class="text-lg font-semibold">Geheime Wahl (Helios)</span>
+      <span class="text-lg font-semibold">{$t('elections.secretElectionHelios')}</span>
       <p class="text-sm text-ink-muted mt-1">
-        Geheime Wahlen werden in Helios Voting erstellt und verwaltet. {brand.product} verlinkt Mitglieder zur Helios-Wahlseite.
+        {$t('elections.secretElectionsCreatedManaged', { product: brand.product })}
       </p>
     </div>
     <div class="p-6 space-y-4">
       <div class="flex flex-wrap gap-3">
         <Button href={data.heliosAdminUrl} target="_blank" rel="noopener noreferrer" variant="outline">
-          Wahl in Helios erstellen →
+          {$t('elections.createElectionHelios')}
         </Button>
         <Button variant="outline" onclick={downloadVoterEmails}>
-          Wähler-E-Mails exportieren (.csv)
+          {$t('elections.exportVoterEmailsCsv')}
         </Button>
       </div>
       <p class="text-xs text-ink-muted">
-        Die CSV-Datei enthält alle aktiven Mitglieds-E-Mail-Adressen und kann direkt in Helios als Wählerliste importiert werden.
+        {$t('elections.csvFileContainsAll')}
       </p>
     </div>
   </div>
@@ -237,9 +238,9 @@
   <!-- Tracked election UUIDs -->
   <div class="rounded-lg border bg-surface">
     <div class="px-6 pt-6 pb-0">
-      <span class="text-lg font-semibold">Verfolgte Wahlen (UUID-Liste)</span>
+      <span class="text-lg font-semibold">{$t('elections.trackedElectionsUuidList')}</span>
       <p class="text-sm text-ink-muted mt-1">
-        Füge Helios-Wahl-UUIDs hinzu, damit sie auf der Abstimmungsseite angezeigt werden.
+        {$t('elections.addHeliosElectionUuids')}
       </p>
     </div>
     <div class="p-6 space-y-4">
@@ -254,23 +255,23 @@
                 size="sm"
                 disabled={uuidSaving}
                 onclick={() => removeTrackedUuid(uuid)}
-                aria-label="UUID entfernen"
-              >Entfernen</Button>
+                aria-label={$t('elections.removeUuid')}
+              >{$t('members.action.remove')}</Button>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="text-sm text-ink-muted">Keine Wahlen verfolgt.</p>
+        <p class="text-sm text-ink-muted">{$t('elections.noElectionsTracked')}</p>
       {/if}
 
       <div class="flex gap-2">
         <Input
           bind:value={newUuid}
-          placeholder="Helios UUID (z.B. abc-123-...)"
-          aria-label="Helios Wahl-UUID"
+          placeholder={$t('elections.heliosUuidEG')}
+          aria-label={$t('elections.heliosElectionUuid')}
           onkeydown={(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); addTrackedUuid() } }}
         />
-        <Button type="button" onclick={addTrackedUuid} disabled={uuidSaving}>Hinzufügen</Button>
+        <Button type="button" onclick={addTrackedUuid} disabled={uuidSaving}>{$t('elections.add')}</Button>
       </div>
       {#if uuidError}
         <p class="text-sm text-rust">{uuidError}</p>

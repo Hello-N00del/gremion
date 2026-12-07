@@ -332,7 +332,7 @@ test('every flag the document shows is a flag of the verb or program that takes 
   // flags of tools that are not this repository's: allowed only in a command span that names the tool
   const thirdParty = [
     { word: 'systemctl', flags: ['--now', '--wait', '--no-block'] },
-    { word: 'docker compose', flags: ['--env-file', '--rm', '--no-deps'] },
+    { word: 'docker compose', flags: ['--env-file', '--rm', '--no-deps', '--force-recreate'] },
   ]
   let checked = 0
   for (const span of codeSpans(docText())) {

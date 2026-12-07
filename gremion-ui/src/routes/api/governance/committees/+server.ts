@@ -9,6 +9,7 @@ import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 import { parseJsonBody } from '$lib/server/parse-json-body'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const createSchema = z.object({
   name: z.string().min(1).max(200),
@@ -55,7 +56,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (parsed.data.parentId) {
     const parent = await getOrgUnit(parsed.data.parentId)
     if (!parent) {
-      return json({ success: false, error: 'Übergeordnete Einheit nicht gefunden.' }, { status: 400 })
+      return json({ success: false, error: m['api.parentUnitNotFound']() }, { status: 400 })
     }
     parentKind = parent.kind
   }
@@ -93,7 +94,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       console.error('[api/governance/committees] org_unit row cleanup failed after provisioning failure:', delErr)
     }
     return json(
-      { success: false, error: `Provisionierung fehlgeschlagen: ${kcErr ?? 'Keycloak'}` },
+      { success: false, error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) },
       { status: 502 }
     )
   }

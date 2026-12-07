@@ -20,6 +20,8 @@ export interface RetainedItem {
   key: string
   label: string
   basis: string
+  /** 'de' when the label is text a module sends in German (a participant's own description); the page marks it so. */
+  lang?: 'de'
 }
 
 export interface ModuleDeletionPreview {

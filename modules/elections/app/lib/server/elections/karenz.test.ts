@@ -11,6 +11,7 @@ import type { ItemState, KarenzItemRow } from '$lib/server/module-karenz/store'
 import { sealLines } from '$lib/server/module-karenz/retained/crypto'
 import { fakeTenantDb } from '$lib/server/module-karenz/retained/fake-db.test-util'
 import type { HeliosPausePort } from './helios-pause'
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 
 interface FakeElection {
   uuid: string
@@ -631,6 +632,13 @@ describe('the switch-off guard', () => {
     expect(await electionsSwitchOffGuard(tenant)).toBeNull()
     seed(U2) // open
     expect(await electionsSwitchOffGuard(tenant)).toMatch(/Laufende Wahlen/)
+  })
+
+  it('the refusal reads in the language of the request', async () => {
+    const { electionsSwitchOffGuard } = await import('./karenz')
+    seed(U2) // open
+    expect(await inLocale('en', () => electionsSwitchOffGuard(tenant))).toMatch(/^Running elections cannot be paused/)
+    expect(await inLocale('de', () => electionsSwitchOffGuard(tenant))).toMatch(/^Laufende Wahlen/)
   })
 
   it('an election Helios no longer knows (404) cannot be open and does not block the switch-off', async () => {

@@ -13,7 +13,7 @@ import { platformEnv, PLATFORM_ENV_NAMES } from './platform-env'
 import { isPerTenantEnvName } from './per-tenant-env-names.js'
 import { SERVICE_ENDPOINT_NAMES } from './service-endpoint-names.js'
 
-const NAMES = ['NEXTCLOUD_URL', 'NEXTCLOUD_ADMIN_USER', 'CALDAV_SHARED_USER', 'MATRIX_URL', 'HELIOS_URL', 'LIVEKIT_URL'] as const
+const NAMES = ['NEXTCLOUD_URL', 'NEXTCLOUD_ADMIN_USER', 'CALDAV_SHARED_USER', 'MATRIX_URL', 'SYNAPSE_ADMIN_TOKEN', 'HELIOS_URL', 'LIVEKIT_URL'] as const
 const saved = new Map(NAMES.map((n) => [n, process.env[n]]))
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..')

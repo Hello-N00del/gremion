@@ -12,6 +12,7 @@
 import { error, json } from '@sveltejs/kit'
 import { getBoardBackend, type BoardBackendPort } from './index'
 import { BoardUnavailableError } from './location'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const UNAVAILABLE_BODY = 'Board backend unavailable'
 
@@ -82,6 +83,6 @@ export function resolveBoardBackendForPage(): BoardBackendPort {
     return getBoardBackend()
   } catch (err) {
     console.error('[board-backend] resolution failed → 503:', err)
-    error(503, 'Aufgabenboard momentan nicht verfügbar')
+    error(503, m['server.taskBoardCurrentlyNot']())
   }
 }

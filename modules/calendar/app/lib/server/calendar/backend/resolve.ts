@@ -13,6 +13,7 @@
 
 import { error } from '@sveltejs/kit'
 import { getCalendarBackend, type CalendarBackendPort } from './index'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** Body returned by the API 503 — mirrors the existing calendarGuard 503. */
 const UNAVAILABLE_BODY = 'Calendar backend unavailable'
@@ -49,6 +50,6 @@ export function resolveCalendarBackendForPage(): CalendarBackendPort {
     return getCalendarBackend()
   } catch (err) {
     console.error('[calendar-backend] resolution failed → 503:', err)
-    error(503, 'Kalender momentan nicht verfügbar')
+    error(503, m['server.calendarCurrentlyNotAvailable']())
   }
 }

@@ -3,6 +3,7 @@ import type { RequestHandler } from '@sveltejs/kit'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { getMessagesBackend } from '$lib/server/messages/backend'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 interface TokenRequestBody {
   roomType?: 'room' | 'dm'
@@ -82,11 +83,11 @@ export const POST: RequestHandler = async (event) => {
     token = await lk.mintToken({
       roomName,
       identity,
-      displayName: user.name ?? 'Unbekannt',
+      displayName: user.name ?? m['status.unknown'](),
       canPublish,
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Token-Generierung fehlgeschlagen'
+    const message = err instanceof Error ? err.message : m['api.tokenGenerationFailed']()
     return json({ success: false, error: message }, { status: 503 })
   }
 

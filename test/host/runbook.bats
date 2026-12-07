@@ -82,7 +82,6 @@ FORBIDDEN_FIXTURES=(vendor-contact compose-f compose-profile compose-p down-v
 # its reason is the only kind this file accepts (brief Q5: the owning task's own
 # gate goes RED, and the maintainer grants the line edit).
 PENDING_PATHS=(
-    'scripts/backup/|TASK-089'                 # the one-off verification (backup.md)
     'services/kernel-api/export/|TASK-119'     # tenant export (restore.md)
 )
 PENDING_BINS=()
@@ -1632,11 +1631,11 @@ private_dumps_with_075_pending() {               # <dir>
     pending_landed "$TREE_ROOT"
     # Watched RED on a synthetic tree in which one listed path has landed.
     local t="${BATS_TEST_TMPDIR}/landed"
-    mkdir -p "$t/infra/host" "$t/scripts/backup"
+    mkdir -p "$t/infra/host" "$t/services/kernel-api/export"
     run pending_landed "$t"
     [ "$status" -ne 0 ]
     [[ "$output" == *"delete this entry from test/host/runbook.bats"* ]]
-    [[ "$output" == *"scripts/backup/|TASK-089"* ]]
+    [[ "$output" == *"services/kernel-api/export/|TASK-119"* ]]
 }
 
 # Kernel #83. PgBouncer belongs to the STATE project, which gremion-deploy pulls

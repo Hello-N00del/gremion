@@ -3,8 +3,14 @@
 //
 // TASK-205 (Q5, verifier r1 MEDIUM): the ONE frozen list of SERVICE-ENDPOINT names serviceEnv
 // (./service-env.ts) serves to the module in-process halves: the Matrix/Synapse, Helios, LiveKit and
-// Nextcloud/CalDAV endpoints and their service credentials. Every name here is also classed per-tenant
-// (per-tenant-env-names.js), so platformEnv refuses it; the reverse does NOT hold: DATABASE_URL,
+// Nextcloud/CalDAV endpoints and their service credentials (the Synapse admin token included). One Matrix,
+// Helios, LiveKit and Nextcloud serve an install. A name that has a field in TenantServices (tenant/context.ts:
+// MATRIX_URL, SYNAPSE_SERVER_NAME, SYNAPSE_ADMIN_TOKEN, HELIOS_URL, LIVEKIT_URL, LIVEKIT_API_KEY,
+// LIVEKIT_API_SECRET, NEXTCLOUD_OIDC_PROVIDER_ID) is read as `tenant value ?? serviceEnv(NAME)`; the others
+// (the Nextcloud URL, admin and token names, CALDAV_SHARED_USER, HELIOS_SERVICE_EMAIL and _PASSWORD) are the
+// shared value only. Isolation between tenants rests on the per-tenant module gate
+// (module-gate.ts) and on the scoping each module applies inside the shared service. Every name here is
+// also classed per-tenant (per-tenant-env-names.js), so platformEnv refuses it; the reverse does NOT hold: DATABASE_URL,
 // CONFIG_PATH, KEYCLOAK_REALM, KEYCLOAK_ADMIN_URL and AUTH_KEYCLOAK_* are per-tenant but resolved from the
 // tenant only and are never served process-wide.
 //
@@ -17,6 +23,7 @@
 export const SERVICE_ENDPOINT_NAMES = Object.freeze([
   'MATRIX_URL',
   'SYNAPSE_SERVER_NAME',
+  'SYNAPSE_ADMIN_TOKEN',
   'HELIOS_URL',
   'HELIOS_SERVICE_EMAIL',
   'HELIOS_SERVICE_PASSWORD',

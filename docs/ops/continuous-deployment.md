@@ -94,7 +94,7 @@ release is in, and whether it started, finished or failed, is in `status`.
 | `fetch` | fetches the commit into the mirror by a named ref and checks out a clean tree under `releases/<sha12>` |
 | `classify` | compares the live tree with the new tree and the host manifest, and decides the class of the release and its holds |
 | `host_apply` | copies the installed host programs to `data/cd/host-backup/`, then installs the new ones through the root unit (see [Applying host programs](#applying-host-programs-and-the-state-tier-in-a-window)) |
-| `state_apply` | applies the state tier: dump set, retag of `state.env`, build, render, the platform step when the release has one, `up`, healthy, edge answering |
+| `state_apply` | applies the state tier: dump set, retag of `state.env`, build, render, the platform step when the release has one, `up` of only the services whose content changed (see [Applying host programs](#applying-host-programs-and-the-state-tier-in-a-window)), healthy, edge answering |
 | `retag` | sets `IMAGE_TAG` of the target colour's env file to `pilot-<sha12>` and records the old value so a teardown can put it back |
 | `render` | renders the target colour's env and config from the new tree |
 | `build` | builds the images, with a timeout and retries; a failure is classified as the host's (retry, no block) or the commit's (block) |
@@ -131,6 +131,17 @@ truncated page, an exhausted budget of `CD_API_BUDGET_PER_HOUR` calls, is "no ve
 green. It also checks, on every pick-up, that the branch rules are in force and that the
 repository allows squash merges only with a linear history (unless `CD_ALLOW_ANY_MERGE_METHOD` is
 1).
+
+A red verdict is not final. CI can fail once on a flaky test and go green when the failed jobs
+are re-run, and the commit is the same. So a tip whose verdict is red is asked again, at most once
+per `CD_RED_RECHECK_MIN` minutes and inside the same call budget; a re-run that has turned green
+then releases like any other green commit. Until the recheck is due `status` says
+`verdict red, recheck in N min`. A recheck is only started when the hour's budget holds a whole
+walk (`CD_WALKBACK` + 1 calls); with less left, or the hourly budget used up, `status` says
+`verdict red, recheck due on the next tick` and no call is made. An answer that cannot be read
+(an error, the budget running dry half way) is "no verdict", never green, and does not replace
+the stored red of the same tip: it stays red and is asked again after the next interval. A
+verdict of none (nothing to release) is not asked again until the tip changes.
 
 A tick does not start a release when any start gate is closed, and says which one in
 `status` and in the history: the kill switch exists, `CD_POLICY_ACK` or `CD_MAIL_TO` is unset,
@@ -238,6 +249,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_MAX_BATCH` | `50` | the most commits one release may carry; a bigger batch is held |
 | `CD_WALKBACK` | `10` | how far back the walk over the main branch goes for a green commit |
 | `CD_PENDING_MAX_MIN` | `90` | how long a pending CI run is waited for |
+| `CD_RED_RECHECK_MIN` | `15` | minutes after which a red verdict of the same tip is asked again (a re-run that went green is then picked up) |
 | `CD_QUIET_WINDOWS` | `01:45-03:15` | windows (`HH:MM-HH:MM`, comma separated, host time) in which no release starts |
 | `CD_LOCK_SPAN_MIN` | `60` | minutes of host-lock time after which the `released` mail notes that the lock was held long |
 | `CD_LOCK_SPAN_MAX_MIN` | `180` | the worst-case host-lock span the timer guard plans for; it must not be below the floor (see [Locks](#locks-the-timer-guard-and-the-reboot-case)) |
@@ -927,10 +939,36 @@ the platform database chain. The operator applies it in a window, with `gremion-
 
 The state-tier part (`state_apply`) takes the state dump set under `state-<tag>` first, records the
 previous state tag, retags `state.env`, pulls and builds, renders, runs the platform step when the
-release carries a platform migration, brings the project up and waits for it to be healthy and the
-edge to answer. It is not rolled back automatically: the previous tag is kept for a hand restore.
-Read the platform migration case in [Hand procedures](#hand-procedures) before you apply a release
+release carries a platform migration, brings the services that changed up and waits for the project to
+be healthy and the edge to answer. It is not rolled back automatically: the previous tag is kept for
+a hand restore. Read the platform migration case in [Hand procedures](#hand-procedures) before you apply a release
 that carries one.
+
+**Which services are recreated.** Compose cannot tell, because every mount of the state project is a
+path inside the release tree and so reads as changed with every release; a plain `up` would restart the
+shared edge and the database servers for the change of one theme. The apply compares content instead.
+Per service it takes the rendered configuration (the tree path and the release tag left out), the ID of
+the image the reference resolves to, and the content of every file or directory the service mounts from
+the tree. It recreates a service when no container of it runs, when `data/cd/state-scope.json` (written
+at the end of every successful state apply: container ID and fingerprint per service, hashes only, no
+value of the render) does not name the container that runs, when the fingerprint differs, or when the
+running image is not the one the render names. Everything else keeps running, the edge included, and a
+release that changed nothing of the state project recreates nothing and makes no `up` call; the
+healthy and edge checks run in every case. The whole project comes up, as before, when no safe
+comparison exists: no record yet (the first state apply after this program is installed, and the one
+that installs it, which runs the old code), a changed network or volume definition, or a render, an
+image lookup or an inspect that does not answer. A recreated service does not restart the services that
+depend on it; they reconnect on their own, and the healthy check judges the result (when several
+services that wait for each other are recreated in one apply, the order of their start is not
+enforced). A file or directory that cannot be read ends the comparison like any other missing
+answer: the whole project comes up. A directory mounted from outside the release tree (the edge's
+dynamic configuration, a secrets directory) counts by its path only, because such directories can
+hold data; a change of its content alone does not recreate the service, so after one, recreate that
+service by hand (`docker compose up -d --force-recreate --no-deps <service>` on the state project). The history keeps a
+`state_scope` event before the `up` (scope, services, reason, per-service cause) and the same fields on
+`state_applied`; `gremion-cd status` prints the last one as `state apply (last)` and says `NOT
+finished` when the apply began and did not end. A service that stays keeps mounting the release tree it
+was started from, and the prune keeps a tree that a running container mounts from.
 
 ## Hand procedures
 

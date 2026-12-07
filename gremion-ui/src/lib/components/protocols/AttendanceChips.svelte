@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import Pill from '$lib/components/pills/Pill.svelte'
 
   interface AttendanceEntry {
@@ -24,7 +25,7 @@
     lockedReason?: string | null
   } = $props()
 
-  const NOT_ADMIN_REASON = 'Nur Admins können die Anwesenheit erfassen.'
+  const NOT_ADMIN_REASON = $t('protocols.onlyAdminsCanRecord')
   // A chip that cannot be used is disabled, not left looking live: no focus stop, no dead click.
   const locked = $derived(!isAdmin || Boolean(lockedReason))
   const lockTitle = $derived(lockedReason ?? (isAdmin ? undefined : NOT_ADMIN_REASON))
@@ -38,15 +39,15 @@
     absent: 'danger',
     excused: 'neutral',
   }
-  // German status words for the accessible name (screen readers and the
-  // browser's accessibility tree read this, not the glyph).
+  // Status words for the accessible name (screen readers and the
+  // browser's accessibility tree read this, not the glyph), in the person's language.
   const STATUS_LABEL: Record<AttendanceEntry['status'], string> = {
-    present: 'anwesend',
-    absent: 'abwesend',
-    excused: 'entschuldigt',
+    present: $t('protocols.statusPresent'),
+    absent: $t('protocols.statusAbsent'),
+    excused: $t('protocols.statusExcused'),
   }
 
-  const SAVE_ERROR = 'Anwesenheit konnte nicht gespeichert werden — erneut versuchen.'
+  const SAVE_ERROR = $t('protocols.attendanceCouldNotBe')
   let saveError = $state<string | null>(null)
   // user_ids with a save in flight: a second click before the answer would
   // compute its "next" status from the old one and cycle blind.

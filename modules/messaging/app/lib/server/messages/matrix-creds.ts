@@ -13,7 +13,7 @@
 // The one exception is a deliberate refusal of the token exchange (see isChatRefusal).
 import { error } from '@sveltejs/kit'
 import type { RequestEvent } from '@sveltejs/kit'
-import { serviceEnv } from '$lib/server/env/service-env'
+import { matrixBaseUrl } from './matrix-endpoint'
 import { isChatRefusal } from '$lib/server/messages/chat-identity-guard'
 import { getMatrixClient } from '$lib/server/messages/matrix-client'
 
@@ -42,7 +42,7 @@ export async function resolveMatrixCreds(event: RequestEvent): Promise<MatrixCre
   try {
     const jwt = await getKeycloakJwt(event)
     const matrixToken = await getMatrixClient().getMatrixToken(jwt)
-    const base = (serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
+    const base = matrixBaseUrl()
     const res = await fetch(`${base}/_matrix/client/v3/account/whoami`, {
       headers: { Authorization: `Bearer ${matrixToken}` },
     })

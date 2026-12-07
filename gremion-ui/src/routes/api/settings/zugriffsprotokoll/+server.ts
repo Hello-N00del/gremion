@@ -1,7 +1,8 @@
 import { json } from '@sveltejs/kit'
 import type { SessionUser } from '$lib/auth/types'
-import { AccessLogNotConfigured, clampLimit, listAccessRecords, mayReadAccessRecords, NOT_CONFIGURED_DE } from '$lib/server/access-records'
+import { AccessLogNotConfigured, clampLimit, listAccessRecords, mayReadAccessRecords, notConfiguredMessage } from '$lib/server/access-records'
 import type { RequestHandler } from './$types'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // TRD-092 / PRD-OPS-006: GET the record of vendor and operator access to THIS
 // council's data (who, when, what, why). Council administration only (403
@@ -16,14 +17,14 @@ export const GET: RequestHandler = async ({ locals, url }) => {
   }
   const slug = locals.tenant?.slug
   if (!slug) {
-    return json({ success: false, error: 'Kein Mandant aufgelöst.' }, { status: 400 })
+    return json({ success: false, error: m['api.noTenantResolved']() }, { status: 400 })
   }
   let before: Date | null = null
   const rawBefore = url.searchParams.get('before')
   if (rawBefore !== null) {
     before = new Date(rawBefore)
     if (Number.isNaN(before.getTime())) {
-      return json({ success: false, error: 'Ungültiger Zeitpunkt (before).' }, { status: 400 })
+      return json({ success: false, error: m['api.invalidPointTimeBefore']() }, { status: 400 })
     }
   }
   try {
@@ -31,9 +32,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     return json({ success: true, data: { records } })
   } catch (err) {
     if (err instanceof AccessLogNotConfigured) {
-      return json({ success: false, error: NOT_CONFIGURED_DE }, { status: 503 })
+      return json({ success: false, error: notConfiguredMessage() }, { status: 503 })
     }
     console.error('[zugriffsprotokoll] read failed:', (err as Error).message)
-    return json({ success: false, error: 'Das Zugriffsprotokoll konnte nicht gelesen werden.' }, { status: 503 })
+    return json({ success: false, error: m['api.accessLogCouldNot']() }, { status: 503 })
   }
 }

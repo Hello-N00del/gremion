@@ -7,6 +7,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { render } from 'svelte/server'
 import ThemeToggle from '$lib/components/layout/ThemeToggle.svelte'
+import PageHead from '$lib/components/dashboard/PageHead.svelte'
 import { paraglideMiddleware } from './paraglide/server.js'
 import { defineCustomServerStrategy } from './paraglide/runtime.js'
 import { GREMION_STRATEGY, type Locale } from './locale'
@@ -43,6 +44,24 @@ describe('legacy $t consumer rendered on the server (TASK-062 item 6)', () => {
     const [a, b] = await Promise.all([ssr('en'), ssr('de')])
     expect(a).toContain('Colorblind mode')
     expect(b).not.toContain('Colorblind mode')
+  })
+
+  // fu22-english-complete: the first parameterised messages, rendered by a real component on the server.
+  test('a parameterised message renders its values in the request locale (PageHead)', async () => {
+    const props = { nextMeeting: null, firstName: 'Ada', isMember: true, financeEnabled: false, approvalsCount: 0, liveVotesCount: 1, myEventCount: 3, gremienPlural: 'Committees', newExpenseHref: null }
+    const render1 = async (locale: Locale) => {
+      const request = new Request('http://pilot.test/')
+      localeOf.set(request, locale)
+      const response = await paraglideMiddleware(request, () => new Response(render(PageHead, { props }).body))
+      return await response.text()
+    }
+    const en = await render1('en')
+    expect(en).toContain('3 events in your Committees')
+    expect(en).toContain('1 vote in progress')
+    expect(en).not.toContain('{count}')
+    const de = await render1('de')
+    expect(de).toContain('3 Termine in deinen Committees')
+    expect(de).toContain('1 Abstimmung läuft')
   })
 
   test('no raw key reaches either render', async () => {

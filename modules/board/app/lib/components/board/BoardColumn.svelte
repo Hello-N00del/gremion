@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n'
   import { dndzone } from 'svelte-dnd-action'
   import { invalidateAll } from '$app/navigation'
   import Icon from '$lib/components/ui/Icon.svelte'
@@ -49,10 +50,10 @@
         ),
       )
       if (results.some((res) => !res.ok)) {
-        alert('Reihenfolge konnte nicht gespeichert werden.')
+        alert($t('board.orderCouldNotBe'))
       }
     } catch {
-      alert('Reihenfolge konnte nicht gespeichert werden.')
+      alert($t('board.orderCouldNotBe'))
     }
     // Reseed from the server in all cases: on success this reconciles the
     // parent's derived counts/filters with the persisted order; on failure it
@@ -74,12 +75,12 @@
         body: JSON.stringify({ stackId: stack.id, title }),
       })
     } catch {
-      alert('Karte konnte nicht hinzugefügt werden.')
+      alert($t('board.cardCouldNotBe'))
       return
     }
     if (!res.ok) {
       // Keep the typed title + open composer so the input is not lost on failure.
-      alert('Karte konnte nicht hinzugefügt werden.')
+      alert($t('board.cardCouldNotBe'))
       return
     }
     draft = ''
@@ -117,7 +118,7 @@
       {/each}
     </div>
     {#if showHint}
-      <div class="deck-empty-hint" aria-hidden="true">Karte hierher ziehen</div>
+      <div class="deck-empty-hint" aria-hidden="true">{$t('board.dragCardHere')}</div>
     {/if}
   </div>
 
@@ -126,16 +127,16 @@
       <!-- svelte-ignore a11y_autofocus -->
       <textarea
         bind:value={draft}
-        placeholder="Kartentitel…"
-        aria-label="Titel der neuen Karte in {stack.name}"
+        placeholder={$t('board.cardTitle')}
+        aria-label={$t('board.titleNewCard', { name: stack.name })}
         rows="2"
         autofocus onkeydown={onComposeKey}></textarea>
       <div class="deck-compose-actions">
-        <button class="btn btn-primary btn-sm" onclick={addCard}>Hinzufügen</button>
-        <button class="btn btn-ghost btn-sm" onclick={() => { composing = false; draft = '' }}>Abbrechen</button>
+        <button class="btn btn-primary btn-sm" onclick={addCard}>{$t('elections.add')}</button>
+        <button class="btn btn-ghost btn-sm" onclick={() => { composing = false; draft = '' }}>{$t('members.new.cancel')}</button>
       </div>
     </div>
   {:else}
-    <button class="deck-add" aria-label="Karte zu {stack.name} hinzufügen" onclick={() => (composing = true)}><Icon name="plus" size={13} /> Karte</button>
+    <button class="deck-add" aria-label={$t('board.addCard', { name: stack.name })} onclick={() => (composing = true)}><Icon name="plus" size={13} /> {$t('board.card')}</button>
   {/if}
 </section>

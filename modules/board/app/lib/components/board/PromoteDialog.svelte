@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   interface PromotableItem {
@@ -21,10 +23,10 @@
     errorMsg = null
     try {
       const res = await fetch(`/api/board/${boardId}/promotable`)
-      if (!res.ok) throw new Error('Konnte Aufgaben nicht laden')
+      if (!res.ok) throw new Error($t('board.promoteLoadFailed'))
       items = (await res.json()).data
     } catch (e) {
-      errorMsg = e instanceof Error ? e.message : 'Fehler'
+      errorMsg = e instanceof Error ? e.message : $t('messages.error')
     } finally {
       loading = false
     }
@@ -39,10 +41,10 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ actionItemId: id }),
       })
-      if (!res.ok) throw new Error('Übernehmen fehlgeschlagen')
+      if (!res.ok) throw new Error($t('board.promoteFailed'))
       onpromoted()
     } catch (e) {
-      errorMsg = e instanceof Error ? e.message : 'Fehler'
+      errorMsg = e instanceof Error ? e.message : $t('messages.error')
     } finally {
       busyId = null
     }
@@ -57,7 +59,7 @@
   class="dialog-backdrop"
   role="button"
   tabindex="-1"
-  aria-label="Dialog schließen"
+  aria-label={$t('board.closeDialog')}
   onclick={onclose}
   onkeydown={(e) => {
     if (e.key === 'Escape') onclose()
@@ -69,41 +71,41 @@
     role="dialog"
     tabindex="-1"
     aria-modal="true"
-    aria-label="Aufgabe aus Protokoll übernehmen"
+    aria-label={$t('board.takeOverTaskFrom')}
     onclick={(e) => e.stopPropagation()}
   >
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">Aus Protokoll übernehmen</div>
-        <h3>Offene Sitzungs-Aufgaben</h3>
+        <div class="eyebrow">{$t('board.takeOverFromMinutes')}</div>
+        <h3>{$t('board.openMeetingTasks')}</h3>
       </div>
-      <button class="dlg-close" onclick={onclose} aria-label="Schließen"><Icon name="x" size={16} /></button>
+      <button class="dlg-close" onclick={onclose} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
     </div>
 
     <div class="dialog-body">
       {#if errorMsg}<p class="err">{errorMsg}</p>{/if}
       {#if loading}
-        <p class="muted">Lade offene Aufgaben…</p>
+        <p class="muted">{$t('board.loadingOpenTasks')}</p>
       {:else if items.length === 0}
-        <p class="muted">Keine offenen Sitzungs-Aufgaben für dieses Gremium.</p>
+        <p class="muted">{$t('board.noOpenMeetingTasks')}</p>
       {:else}
         {#each items as item (item.id)}
           <div class="promote-row">
             <div class="pr-main">
               <div class="pr-title">{item.text}</div>
               <div class="pr-sub">
-                {new Date(item.meeting_date).toLocaleDateString('de-DE')}{#if item.assignee_name} · {item.assignee_name}{/if}
+                {new Date(item.meeting_date).toLocaleDateString(currentIntlTag())}{#if item.assignee_name} · {item.assignee_name}{/if}
               </div>
             </div>
             <button class="btn btn-sm" disabled={busyId === item.id} onclick={() => promote(item.id)}>
-              {#if busyId === item.id}…{:else}<Icon name="arrow-right" size={13} /> Übernehmen{/if}
+              {#if busyId === item.id}…{:else}<Icon name="arrow-right" size={13} /> {$t('board.takeOver')}{/if}
             </button>
           </div>
         {/each}
       {/if}
     </div>
 
-    <div class="dialog-foot"><Icon name="info" size={13} /> Aufgaben stammen aus den Protokollen dieses Gremiums.</div>
+    <div class="dialog-foot"><Icon name="info" size={13} /> {$t('board.tasksComeFromMinutes')}</div>
   </div>
 </div>
 

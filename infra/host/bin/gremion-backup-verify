@@ -1,0 +1,541 @@
+#!/usr/bin/env bash
+#
+# gremion-backup-verify - TASK-089b: check what the restic repository ACTUALLY
+# holds, on demand, against the system as it runs now.
+#
+# gremion-backup asserts coverage only inside its own run, from the staging
+# tree it has just written. Nothing read the stored snapshot back. This does:
+# it enumerates the artefact set from the RUNNING system the way gremion-backup
+# does (every running Postgres server of the <stack>-state compose project, the
+# label org.gremion.postgres, and every non-template database on each) and
+# asserts that the chosen snapshot carries
+#
+#   * the matching staged dump per (server, database) pair, named missing or
+#     unexpected one by one (STAGED DUMP NAMING in gremion-backup: the three
+#     databases the kernel's own scripts/backup.sh dumps keep their bare
+#     <db>.sql.gz; every other database of every server, the kernel's own
+#     server included, is <service>__<db>.sql.gz),
+#   * every dump non-empty above a small floor and a complete gzip stream,
+#     streamed through `restic dump` (no restore, nothing written to disk),
+#   * the volumes/<volume>.tar archive of every volume of the state and mail
+#     projects,
+#   * no buckets/ tree (the pilot runs no object storage, TRD-066/354),
+#   * runtime/last-backup.json saying ok:true and not older than
+#     BACKUP_VERIFY_MAX_AGE_HOURS.
+#
+# It compares the snapshot with the system as it is NOW: run it right after a
+# backup, or a database created since reads as missing, which is true.
+#
+# READ-ONLY toward the host and the repository. The only restic verbs are
+# snapshots, ls, dump and check, every one with --no-lock (no lock file is
+# written into the repository); docker is asked ps, exec (printenv, a SELECT)
+# and volume ls. Nothing is staged, restored, forgotten or initialised.
+#
+# Exit codes (the gremion-* family): 0 ok - 1 an assertion failed - 2 usage or
+# a missing precondition - 3 blocked: the repository could not be read.
+#
+# runtime/last-backup-verify.json is written on EVERY outcome, a refused usage
+# included (only --help writes nothing), from an EXIT trap, and one summary line
+# is printed last:
+#   {ts, ok, snapshot, expected, found, missing, unexpected, bytes, failures}
+# expected/found/missing/unexpected are artefact file names, bytes is the stored
+# size of the dumps found, failures the reasons, in words. Never a secret.
+#
+# RESTIC_REPOSITORY and RESTIC_PASSWORD are read per key out of state.env (sudo
+# resets the caller's environment, and load_env would also export COMPOSE_FILE
+# and friends). The password is exported by name, never put on a command line,
+# never printed.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+. "$SCRIPT_DIR/../lib/common.sh"
+
+# A pg_dump of a database with nothing in it still has a header of some hundred
+# bytes; a gzip of nothing decompresses to zero. 64 decompressed bytes is below
+# any real dump and above an empty one. Not an env key of its own: BACKUP_VERIFY_*
+# keys are read from the environment and from state.env when set.
+VERIFY_MIN_DUMP_BYTES_DEFAULT=64
+VERIFY_MAX_AGE_HOURS_DEFAULT=26
+# The compose service the kernel's own scripts/backup.sh execs, and the
+# databases it dumps, when the release tree's copy cannot be read.
+KERNEL_PG_SERVICE_DEFAULT="postgres"
+KERNEL_DUMPS_DEFAULT="keycloak gremion control"
+SNAPSHOT_RE='^(latest|[0-9a-f]{8,64})$'
+SUBSET_RE='^[0-9]+(\.[0-9]+)?%$'
+
+# Report fields, initialised before the EXIT trap exists so a failure in any
+# phase still produces a complete report.
+OK=false
+SNAP_ID=""
+SNAP_ROOT=""
+EXPECTED=""
+FOUND=""
+MISSING=""
+UNEXPECTED=""
+DUMP_BYTES=0
+FAILURES=""
+SNAPSHOT_ARG="latest"
+SUBSET=""
+STATE_ENV=""
+STACK=""
+MAX_AGE_HOURS=""
+MIN_DUMP_BYTES=""
+TREE=""
+
+usage() {
+    cat >&2 <<'USAGE'
+usage: gremion-backup-verify [--snapshot ID|latest] [--read-data-subset N%]
+
+  --snapshot S           the snapshot to check, a restic id (or a prefix of at
+                         least 8 hex digits) or `latest` (default: latest)
+  --read-data-subset N%  also run `restic check --read-data-subset=N%`
+
+reads RESTIC_REPOSITORY and RESTIC_PASSWORD from <root>/etc/env/state.env.
+BACKUP_VERIFY_MAX_AGE_HOURS (default 26) bounds the age of runtime/last-backup.json.
+writes <root>/runtime/last-backup-verify.json on every outcome.
+
+exit: 0 ok - 1 assertion failed - 2 usage/precondition - 3 blocked
+USAGE
+}
+
+parse_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --snapshot) [ $# -ge 2 ] || { usage; stop "--snapshot needs a value" 2; }
+                        SNAPSHOT_ARG="$2"; shift 2 ;;
+            --read-data-subset) [ $# -ge 2 ] || { usage; stop "--read-data-subset needs a value" 2; }
+                        SUBSET="$2"; shift 2 ;;
+            # Asking for help is not a check: no report, the last one stays.
+            -h|--help) usage; trap - EXIT; exit 0 ;;
+            *) usage; stop "unknown argument: $1" 2 ;;
+        esac
+    done
+    [[ "$SNAPSHOT_ARG" =~ $SNAPSHOT_RE ]] || stop "invalid --snapshot: ${SNAPSHOT_ARG}" 2
+    if [ -n "$SUBSET" ]; then
+        [[ "$SUBSET" =~ $SUBSET_RE ]] || stop "invalid --read-data-subset: ${SUBSET} (want N%, for example 5%)" 2
+    fi
+}
+
+# -- findings -----------------------------------------------------------------
+
+# An assertion that does not hold: recorded, reported, and the run goes on so the
+# report names EVERY missing and unexpected artefact, not only the first. The
+# run ends 1 at the end. Never call this from a command substitution.
+fail_assert() {
+    FAILURES="${FAILURES}${1}"$'\n'
+    bad "$1"
+}
+
+# A precondition the check cannot start without: recorded, then the program
+# ends with <code> (2 usage/precondition, 3 blocked). The EXIT trap reports it.
+stop() {   # $1 = message, $2 = exit code
+    FAILURES="${FAILURES}${1}"$'\n'
+    die "$1" "$2"
+}
+
+require_tools() {
+    need_cmd docker restic jq gzip wc sort comm sed awk grep tr date
+}
+
+# -- state.env, read per key --------------------------------------------------
+
+# One layer of matching quotes is stripped and a trailing CR dropped, as load_env
+# does; a key on more than one line is refused (compose would take the last one,
+# a reader that took the first would name another repository). Prints the value.
+state_key() {   # $1 = key
+    local n v
+    n="$(tr -d '\r' < "$STATE_ENV" | grep -cE "^${1}=" || true)"
+    if [ "${n:-0}" -gt 1 ]; then
+        bad "${1} is set on ${n} lines of ${STATE_ENV}; keep one"
+        return 2
+    fi
+    v="$(tr -d '\r' < "$STATE_ENV" | grep -E "^${1}=" | tail -n 1 || true)"
+    v="${v#"${1}"=}"
+    if [[ "$v" == \"*\" || "$v" == \'*\' ]]; then v="${v:1:${#v}-2}"; fi
+    printf '%s' "$v"
+}
+
+load_state() {
+    local repo pass
+    STATE_ENV="$(gremion_root)/etc/env/state.env"
+    [ -f "$STATE_ENV" ] || stop "missing ${STATE_ENV}" 2
+    STACK="$(state_key STACK)" || stop "STACK is ambiguous in ${STATE_ENV}" 2
+    [ -n "$STACK" ] || stop "STACK is absent from ${STATE_ENV}" 2
+    repo="$(state_key RESTIC_REPOSITORY)" || stop "RESTIC_REPOSITORY is ambiguous in ${STATE_ENV}" 2
+    pass="$(state_key RESTIC_PASSWORD)" || stop "RESTIC_PASSWORD is ambiguous in ${STATE_ENV}" 2
+    [ -n "$repo" ] || stop "RESTIC_REPOSITORY is absent from ${STATE_ENV}" 2
+    [ -n "$pass" ] || stop "RESTIC_PASSWORD is absent from ${STATE_ENV}" 2
+    # load_env refuses any CHANGE_ME_ value; reading per key has to carry that
+    # rule too, or the sentinel reaches restic and the run dies as "wrong password".
+    case "${repo}${pass}" in
+        *CHANGE_ME_*) stop "RESTIC_REPOSITORY/RESTIC_PASSWORD in ${STATE_ENV} still holds a CHANGE_ME_ sentinel (a sentinel is not a key); run gremion-init-secrets first" 2 ;;
+    esac
+    RESTIC_REPOSITORY="$repo"
+    RESTIC_PASSWORD="$pass"
+    export RESTIC_REPOSITORY RESTIC_PASSWORD
+
+    MAX_AGE_HOURS="${BACKUP_VERIFY_MAX_AGE_HOURS:-$(state_key BACKUP_VERIFY_MAX_AGE_HOURS || true)}"
+    MAX_AGE_HOURS="${MAX_AGE_HOURS:-$VERIFY_MAX_AGE_HOURS_DEFAULT}"
+    if ! [[ "$MAX_AGE_HOURS" =~ ^[0-9]+$ ]] || [ "$MAX_AGE_HOURS" -lt 1 ]; then
+        stop "BACKUP_VERIFY_MAX_AGE_HOURS must be a positive whole number of hours, got '${MAX_AGE_HOURS}'" 2
+    fi
+    MIN_DUMP_BYTES="${BACKUP_VERIFY_MIN_DUMP_BYTES:-$(state_key BACKUP_VERIFY_MIN_DUMP_BYTES || true)}"
+    MIN_DUMP_BYTES="${MIN_DUMP_BYTES:-$VERIFY_MIN_DUMP_BYTES_DEFAULT}"
+    [[ "$MIN_DUMP_BYTES" =~ ^[0-9]+$ ]] \
+        || stop "BACKUP_VERIFY_MIN_DUMP_BYTES must be a whole number, got '${MIN_DUMP_BYTES}'" 2
+    # The repository location is never printed: a REST or SFTP location may carry
+    # credentials in its user-info part, and a log line is not a safe place for it.
+    info "stack ${STACK}; repository and password read from ${STATE_ENV}"
+}
+
+# -- the snapshot -------------------------------------------------------------
+
+# Resolve --snapshot to ONE full id and the staged root it was taken of, once;
+# every later restic call and the report use that id. `latest` is the newest by
+# time of the repository's own snapshot list, not whatever restic would pick for
+# a path filter. The staged root is read from the snapshot (its paths), never
+# from this host's layout: the snapshot may come from another root.
+resolve_snapshot() {
+    local raw picked
+    raw="$(restic snapshots --no-lock --json </dev/null)" \
+        || stop "BLOCKED: cannot read the restic repository named by RESTIC_REPOSITORY in ${STATE_ENV} (unreachable, locked out, or the key in state.env does not open it)" 3
+    jq -e 'type == "array"' <<<"$raw" >/dev/null 2>&1 \
+        || stop "BLOCKED: restic snapshots returned something other than a snapshot list" 3
+    if [ "$SNAPSHOT_ARG" = latest ]; then
+        picked="$(jq -r 'if length == 0 then empty else (sort_by(.time) | last | [.id, (.paths | if length == 1 then .[0] else "" end)] | @tsv) end' <<<"$raw")"
+        [ -n "$picked" ] || stop "the repository holds no snapshot" 1
+    else
+        picked="$(jq -r --arg s "$SNAPSHOT_ARG" '[.[] | select(.id | startswith($s))] | if length == 1 then (.[0] | [.id, (.paths | if length == 1 then .[0] else "" end)] | @tsv) elif length == 0 then empty else "AMBIGUOUS\t" end' <<<"$raw")"
+        [ -n "$picked" ] || stop "no snapshot matches ${SNAPSHOT_ARG}" 2
+        [ "${picked%%$'\t'*}" != AMBIGUOUS ] || stop "snapshot prefix ${SNAPSHOT_ARG} matches more than one snapshot; give more digits" 2
+    fi
+    SNAP_ID="${picked%%$'\t'*}"
+    SNAP_ROOT="${picked#*$'\t'}"
+    [ -n "$SNAP_ROOT" ] || stop "snapshot ${SNAP_ID} does not record exactly one backed-up path, so its staged root is unknown" 1
+    ok "snapshot ${SNAP_ID} (staged root ${SNAP_ROOT})"
+}
+
+# The whole listing once: "<type> <TAB> <path> <TAB> <size>" per node. A file of
+# size 0 has no size in restic's JSON, hence the default. Nodes only: the header
+# line of `ls --json` has no type.
+list_snapshot() {
+    TREE="$(restic ls --no-lock --json "$SNAP_ID" </dev/null \
+            | jq -r 'select(.type != null) | [.type, .path, (.size // 0)] | @tsv')" \
+        || stop "BLOCKED: cannot list snapshot ${SNAP_ID}" 3
+    [ -n "$TREE" ] || stop "snapshot ${SNAP_ID} lists no file at all" 1
+}
+
+# Files directly under the staged root with the given suffix: "name <TAB> size".
+top_files() {   # $1 = suffix
+    local root="$SNAP_ROOT" t p s rel
+    while IFS=$'\t' read -r t p s <&4; do
+        [ "$t" = file ] || continue
+        case "$p" in "${root}/"*) rel="${p#"${root}"/}" ;; *) continue ;; esac
+        case "$rel" in */*) continue ;; esac
+        case "$rel" in *"$1") printf '%s\t%s\n' "$rel" "$s" ;; esac
+    done 4<<<"$TREE"
+}
+
+# -- what the running system says there should be -----------------------------
+
+KERNEL_PG_SERVICE=""
+KERNEL_DUMPS=""
+
+# The service the kernel script execs and the databases it dumps are facts of
+# the release tree, read out of the script itself (gremion-backup does the same);
+# a tree that cannot be read falls back to the contract, said on stderr.
+read_kernel_contract() {
+    local rel script svc dbs
+    rel="${GREMION_RELEASE_DIR:-$(gremion_root)/current}"
+    script="${rel}/scripts/backup.sh"
+    svc=""; dbs=""
+    if [ -f "$script" ]; then
+        svc="$(sed -n 's/^[[:space:]]*docker compose exec -T[[:space:]]\{1,\}\([A-Za-z0-9][A-Za-z0-9_.-]*\).*/\1/p' "$script" | sort -u)"
+        dbs="$(sed -n 's/^dump_postgres[[:space:]]\{1,\}\([A-Za-z0-9_]\{1,\}\)[[:space:]]*$/\1/p' "$script")"
+    fi
+    if [ "$(printf '%s\n' "$svc" | grep -c . || true)" -eq 1 ] && [ -n "$dbs" ]; then
+        KERNEL_PG_SERVICE="$svc"
+        KERNEL_DUMPS="$dbs"
+    else
+        KERNEL_PG_SERVICE="$KERNEL_PG_SERVICE_DEFAULT"
+        # shellcheck disable=SC2086  # one database name per word
+        KERNEL_DUMPS="$(printf '%s\n' $KERNEL_DUMPS_DEFAULT)"
+        info "kernel dump contract not readable from ${script}; using ${KERNEL_PG_SERVICE}: ${KERNEL_DUMPS_DEFAULT}" >&2
+    fi
+}
+
+artefact_name() {   # $1 = compose service, $2 = database
+    if [ "$1" = "$KERNEL_PG_SERVICE" ] && printf '%s\n' "$KERNEL_DUMPS" | grep -qxF -- "$2"; then
+        printf '%s.sql.gz\n' "$2"
+    else
+        printf '%s__%s.sql.gz\n' "$1" "$2"
+    fi
+}
+
+# One psql, as the server's own superuser (a module server has no `postgres`
+# role) on the maintenance database every server has. stdin is /dev/null: a
+# stdin reader inside a loop would swallow the rest of the loop's list.
+pg_query() {   # $1 = container, $2 = user, $3 = SQL
+    docker exec "$1" psql -U "$2" -d postgres -tAc "$3" </dev/null \
+        | tr -d '\r' | sed '/^[[:space:]]*$/d'
+}
+
+# Sets EXPECTED (artefact names, sorted) from the running system. Returns 1 after
+# recording why when the system could not be read: no comparison is then made.
+enumerate_expected() {
+    local servers cid svc usr names n_names n_count db all=""
+    servers="$(docker ps --filter "label=org.gremion.postgres" \
+                --filter "label=com.docker.compose.project=${STACK}-state" \
+                --format '{{.ID}} {{.Label "com.docker.compose.service"}}' </dev/null)" || {
+        fail_assert "cannot list the running PostgreSQL servers of ${STACK}-state"
+        return 1
+    }
+    servers="$(printf '%s\n' "$servers" | tr -d '\r' | sed '/^[[:space:]]*$/d' | sort -u)"
+    if [ -z "$servers" ]; then
+        fail_assert "no running PostgreSQL server found in ${STACK}-state (label org.gremion.postgres): nothing to compare the snapshot with"
+        return 1
+    fi
+    while read -r cid svc <&3; do
+        if [ -z "$cid" ] || [ -z "$svc" ]; then continue; fi
+        case "$svc" in
+            *__*) fail_assert "PostgreSQL service name contains '__' (ambiguous staged name): ${svc}"; continue ;;
+        esac
+        usr="$(docker exec "$cid" printenv POSTGRES_USER </dev/null 2>/dev/null | tr -d '\r' | sed '/^[[:space:]]*$/d' | head -n 1 || true)"
+        [[ "$usr" =~ ^[A-Za-z0-9_]+$ ]] || usr="$(state_key POSTGRES_USER || true)"
+        [[ "$usr" =~ ^[A-Za-z0-9_]+$ ]] || usr=postgres
+        names="" n_count=""
+        if ! names="$(pg_query "$cid" "$usr" "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1")"; then
+            fail_assert "database enumeration failed for service ${svc}"
+            continue
+        fi
+        n_names="$(printf '%s\n' "$names" | grep -c . || true)"
+        if [ "${n_names:-0}" -eq 0 ]; then
+            fail_assert "database enumeration returned zero databases for service ${svc}"
+            continue
+        fi
+        n_count="$(pg_query "$cid" "$usr" "SELECT count(*) FROM pg_database WHERE datallowconn AND NOT datistemplate" || true)"
+        n_count="${n_count//[!0-9]/}"
+        if [ -z "$n_count" ] || [ "$n_names" -ne "$n_count" ]; then
+            fail_assert "database enumeration truncated: ${n_names} name(s) for service ${svc}, server reports ${n_count:-<no count>}"
+            continue
+        fi
+        while read -r db <&4; do
+            [ -n "$db" ] || continue
+            all="${all}$(artefact_name "$svc" "$db")"$'\n'
+        done 4<<<"$names"
+    done 3<<<"$servers"
+    EXPECTED="$(printf '%s' "$all" | sed '/^$/d' | sort)"
+    [ -n "$EXPECTED" ] || return 1
+    if [ "$(printf '%s\n' "$EXPECTED" | sort -u | grep -c . || true)" -ne "$(printf '%s\n' "$EXPECTED" | grep -c . || true)" ]; then
+        fail_assert "two enumerated databases resolve to one staged artefact name: the names collide"
+    fi
+    return 0
+}
+
+# -- the assertions -----------------------------------------------------------
+
+# The dumps the snapshot holds: *.sql.gz directly under its staged root. Deeper
+# ones (the kept module exports under data/, anything under etc/) are not staged
+# databases.
+collect_found() {
+    local found_lines
+    found_lines="$(top_files '.sql.gz')"
+    FOUND="$(printf '%s\n' "$found_lines" | cut -f1 | sed '/^$/d' | sort)"
+    DUMP_BYTES="$(printf '%s\n' "$found_lines" | awk -F'\t' '{ s += $2 } END { printf "%d", s }')"
+}
+
+compare_dumps() {
+    MISSING="$(comm -23 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$FOUND") | sed '/^$/d')"
+    UNEXPECTED="$(comm -13 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$FOUND") | sed '/^$/d')"
+    local n
+    while read -r n <&3; do
+        [ -n "$n" ] || continue
+        fail_assert "the snapshot has no dump ${n} for a database the running system has"
+    done 3<<<"$MISSING"
+    while read -r n <&3; do
+        [ -n "$n" ] || continue
+        fail_assert "the snapshot holds a dump nothing running accounts for: ${n}"
+    done 3<<<"$UNEXPECTED"
+}
+
+# Every dump found is read once, in a stream, through restic dump and gzip: a
+# truncated or corrupt stream fails gzip (the integrity test gzip -t makes), and
+# the decompressed byte count is the non-empty-above-a-floor test. A gzip of
+# nothing is ~20 bytes stored, so the floor is read on what it decompresses to.
+check_dump_content() {
+    local name n
+    while read -r name <&3; do
+        [ -n "$name" ] || continue
+        if ! n="$(restic dump --no-lock "$SNAP_ID" "${SNAP_ROOT}/${name}" </dev/null | gzip -dc | wc -c)"; then
+            fail_assert "dump ${name} is not a complete gzip stream (truncated or corrupt)"
+            continue
+        fi
+        n="${n//[!0-9]/}"
+        if [ "${n:-0}" -lt "$MIN_DUMP_BYTES" ]; then
+            fail_assert "dump ${name} is empty or below the floor: ${n:-0} byte(s) decompressed, floor ${MIN_DUMP_BYTES}"
+        fi
+    done 3<<<"$FOUND"
+}
+
+check_volumes() {
+    local vols="" p v t path size have missing_v
+    for p in "${STACK}-state" "${STACK}-mail"; do
+        v="$(docker volume ls -q --filter "label=com.docker.compose.project=${p}" </dev/null)" || {
+            fail_assert "cannot list the volumes of ${p}"
+            return 0
+        }
+        vols="${vols}${v}"$'\n'
+    done
+    vols="$(printf '%s' "$vols" | tr -d '\r' | sed '/^[[:space:]]*$/d' | sort -u)"
+    if [ -z "$vols" ]; then
+        fail_assert "volume enumeration returned zero volumes for ${STACK}-state and ${STACK}-mail"
+        return 0
+    fi
+    have=""
+    while IFS=$'\t' read -r t path size <&4; do
+        [ "$t" = file ] || continue
+        case "$path" in
+            "${SNAP_ROOT}/volumes/"*.tar)
+                if [ "${size:-0}" -gt 0 ]; then have="${have}${path#"${SNAP_ROOT}"/volumes/}"$'\n'; fi ;;
+        esac
+    done 4<<<"$TREE"
+    missing_v=""
+    while read -r v <&3; do
+        [ -n "$v" ] || continue
+        printf '%s' "$have" | grep -qxF -- "${v}.tar" || missing_v="${missing_v:+${missing_v} }${v}"
+    done 3<<<"$vols"
+    if [ -n "$missing_v" ]; then
+        fail_assert "the snapshot has no non-empty volumes/<volume>.tar archive for: ${missing_v}"
+    fi
+}
+
+check_no_buckets() {
+    local t p s
+    while IFS=$'\t' read -r t p s <&4; do
+        case "$p" in
+            "${SNAP_ROOT}/buckets"|"${SNAP_ROOT}/buckets/"*)
+                fail_assert "the snapshot carries an object-storage tree (buckets/): the pilot runs no object storage (TRD-066)"
+                return 0 ;;
+        esac
+    done 4<<<"$TREE"
+}
+
+# The nightly's own report: it must say ok and be recent. jq reads the clock, not
+# date -d, so the age is the same arithmetic everywhere.
+check_last_backup() {
+    local f age
+    f="$(gremion_root)/runtime/last-backup.json"
+    if [ ! -f "$f" ]; then
+        fail_assert "runtime/last-backup.json is absent: no backup has reported on this host"
+        return 0
+    fi
+    if ! jq -e '.ok == true' "$f" >/dev/null 2>&1; then
+        fail_assert "runtime/last-backup.json does not say ok:true"
+        return 0
+    fi
+    if ! age="$(jq -r '(now - (.ts | fromdateiso8601)) | floor' "$f" 2>/dev/null)"; then
+        fail_assert "runtime/last-backup.json has no readable ts"
+        return 0
+    fi
+    if [ "$age" -lt -300 ]; then
+        fail_assert "runtime/last-backup.json is dated in the future (${age}s): the host clock or the file is wrong"
+    elif [ "$age" -gt $(( MAX_AGE_HOURS * 3600 )) ]; then
+        fail_assert "runtime/last-backup.json is $(( age / 3600 )) h old, limit ${MAX_AGE_HOURS} h (BACKUP_VERIFY_MAX_AGE_HOURS)"
+    else
+        ok "runtime/last-backup.json ok, $(( age / 60 )) min old"
+    fi
+}
+
+check_repository_data() {
+    [ -n "$SUBSET" ] || return 0
+    if restic check --no-lock "--read-data-subset=${SUBSET}" </dev/null >/dev/null; then
+        ok "restic check passed (read-data subset ${SUBSET})"
+    else
+        fail_assert "restic check failed (read-data subset ${SUBSET})"
+    fi
+}
+
+# -- the report ---------------------------------------------------------------
+
+# Runs from the EXIT trap, where nothing may be fatal: every step is guarded and
+# a report that could not be written is REPORTED by returning non-zero.
+write_report() {
+    local rt f arr_expected arr_found arr_missing arr_unexpected arr_failures
+    rt="$(gremion_root)/runtime"
+    if ! mkdir -p "$rt"; then
+        bad "BACKUP-VERIFY-REPORT: cannot create ${rt} - report not written"
+        return 1
+    fi
+    f="${rt}/last-backup-verify.json"
+    lines_json() { jq -R -s 'split("\n") | map(select(length > 0))'; }
+    arr_expected="$(printf '%s\n' "$EXPECTED" | lines_json)" || arr_expected='[]'
+    arr_found="$(printf '%s\n' "$FOUND" | lines_json)" || arr_found='[]'
+    arr_missing="$(printf '%s\n' "$MISSING" | lines_json)" || arr_missing='[]'
+    arr_unexpected="$(printf '%s\n' "$UNEXPECTED" | lines_json)" || arr_unexpected='[]'
+    arr_failures="$(printf '%s\n' "$FAILURES" | lines_json)" || arr_failures='[]'
+    if ! jq -n \
+        --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --argjson ok "$OK" \
+        --arg snapshot "$SNAP_ID" \
+        --argjson expected "$arr_expected" \
+        --argjson found "$arr_found" \
+        --argjson missing "$arr_missing" \
+        --argjson unexpected "$arr_unexpected" \
+        --argjson bytes "${DUMP_BYTES:-0}" \
+        --argjson failures "$arr_failures" \
+        '{ts:$ts, ok:$ok, snapshot:$snapshot, expected:$expected, found:$found,
+          missing:$missing, unexpected:$unexpected, bytes:$bytes, failures:$failures}' \
+      | atomic_write "$f" 600; then
+        bad "BACKUP-VERIFY-REPORT: cannot write ${f} - report not written"
+        return 1
+    fi
+    return 0
+}
+
+count_lines() { printf '%s\n' "$1" | grep -c . || true; }
+
+on_exit() {
+    local rc=$?
+    trap - EXIT
+    if [ "$rc" -eq 0 ]; then OK=true; else OK=false; fi
+    # A non-zero exit nobody described (a command under errexit) still says so.
+    if [ "$rc" -ne 0 ] && [ -z "$FAILURES" ]; then
+        FAILURES="the check ended early with exit ${rc} before it could finish"$'\n'
+    fi
+    if ! write_report; then
+        if [ "$rc" -eq 0 ]; then rc=1; OK=false; fi
+    fi
+    printf 'BACKUP-VERIFY: snapshot=%s ok=%s expected=%s found=%s missing=%s unexpected=%s bytes=%s\n' \
+        "${SNAP_ID:-none}" "$OK" "$(count_lines "$EXPECTED")" "$(count_lines "$FOUND")" \
+        "$(count_lines "$MISSING")" "$(count_lines "$UNEXPECTED")" "${DUMP_BYTES:-0}"
+    exit "$rc"
+}
+
+main() {
+    # Every outcome is reported, a usage error included: the drill reads
+    # last-backup-verify.json, and an older ok:true must not outlive a run that
+    # was refused. --help is the one exit that writes nothing (parse_args).
+    trap on_exit EXIT
+    parse_args "$@"
+    require_tools
+    load_state
+    resolve_snapshot
+    list_snapshot
+    read_kernel_contract
+    collect_found
+    if enumerate_expected; then
+        compare_dumps
+    fi
+    check_dump_content
+    check_volumes
+    check_no_buckets
+    check_last_backup
+    check_repository_data
+    if [ -n "$FAILURES" ]; then
+        exit 1
+    fi
+    ok "snapshot ${SNAP_ID} holds every expected artefact"
+}
+
+main "$@"

@@ -35,11 +35,11 @@
   }
 </script>
 
-<svelte:head><title>{data.post.title} — Bearbeiten</title></svelte:head>
+<svelte:head><title>{$t('content.edit', { title: data.post.title })}</title></svelte:head>
 
 <div class="flex flex-col h-screen">
   <div class="flex items-center gap-3 px-6 py-3 border-b bg-paper">
-    <a href="/news" class="text-sm text-ink-muted hover:underline">← Neuigkeiten</a>
+    <a href="/news" class="text-sm text-ink-muted hover:underline">{$t('content.news')}</a>
     <h1 class="font-semibold flex-1 truncate">{data.post.title}</h1>
 
     <form method="POST" action="?/save" use:enhance>
@@ -47,7 +47,7 @@
         type="submit"
         class="inline-flex items-center px-3 py-1.5 text-sm border rounded-md hover:bg-surface-2 transition-colors"
       >
-        Speichern
+        {$t('settings.general.save')}
       </button>
     </form>
 
@@ -57,7 +57,7 @@
           type="submit"
           class="inline-flex items-center px-3 py-1.5 text-sm bg-surface-2 text-ink rounded-md hover:bg-surface-2/80 transition-colors"
         >
-          Zurückziehen
+          {$t('protocols.withdraw')}
         </button>
       </form>
     {:else}
@@ -66,7 +66,7 @@
           type="submit"
           class="inline-flex items-center px-3 py-1.5 text-sm bg-accent text-paper rounded-md hover:bg-accent/90 transition-colors"
         >
-          Veröffentlichen
+          {$t('content.publish')}
         </button>
       </form>
     {/if}
@@ -76,7 +76,7 @@
     <iframe
       src={data.editorUrl}
       class="flex-1 border-0"
-      title="Collabora Editor"
+      title={$t('content.collaboraEditor')}
       allow="camera; microphone; clipboard-read; clipboard-write"
     ></iframe>
   {:else}

@@ -7,6 +7,7 @@ import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** POST /api/governance/committees/[id]/provision — manual retry/reconcile. */
 export const POST: RequestHandler = async ({ params, locals }) => {
@@ -29,7 +30,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
   // otherwise, as the committee DELETE answers); `data` stays the report.
   if (report.overall !== 'ok') {
     return json(
-      { success: false, error: 'Bereitstellung nicht vollständig: einzelne Dienste sind weiterhin fehlgeschlagen.', data: report },
+      { success: false, error: m['api.provisioningIncompleteIndividualServices'](), data: report },
       { status: 207 },
     )
   }

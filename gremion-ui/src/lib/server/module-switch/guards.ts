@@ -10,11 +10,12 @@
 // First non-null reason wins and later guards are not asked. A guard that throws or rejects BLOCKS
 // (fail closed): not knowing whether it is safe to switch a module off is not permission to do it.
 import type { TenantContext } from '$lib/server/tenant/context'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 export type SwitchOffGuard = (tenant: TenantContext) => Promise<string | null>
 
 /** What the council sees when a guard itself failed. The cause is in the operator log only. */
-export const GUARD_FAILED_REASON = 'Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen.'
+export const guardFailedReason = (): string => m['module.switchOffGuardFailed']()
 
 const guards = new Map<string, SwitchOffGuard[]>()
 
@@ -37,7 +38,7 @@ export async function switchOffBlockedReason(tenant: TenantContext, catalogueId:
       return reason
     } catch (err) {
       console.error(`[module-switch] the switch-off guard of ${catalogueId} failed for ${tenant.slug}; the switch-off is refused (fail closed):`, err instanceof Error ? err.message : err)
-      return GUARD_FAILED_REASON
+      return guardFailedReason()
     }
   }
   return null

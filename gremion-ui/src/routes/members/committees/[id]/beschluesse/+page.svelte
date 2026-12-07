@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import Pill from '$lib/components/pills/Pill.svelte'
@@ -11,32 +13,32 @@
   // branch (escaping + formula-injection guard) in the API.
 
   const TYPE_LABELS: Record<string, string> = {
-    beschluss: 'Beschluss',
-    poll: 'Umfrage',
-    election: 'Wahl',
+    beschluss: $t('members.resolution'),
+    poll: $t('votes.poll'),
+    election: $t('members.typeElection'),
   }
 </script>
 
-<PageTitle title={`Beschlüsse – ${data.committee.name}`} />
+<PageTitle title={$t('members.resolutions2', { name: data.committee.name })} />
 
 <div class="space-y-4">
   <div class="flex items-center justify-between">
-    <h2 class="text-xl font-semibold">Beschlussregister</h2>
+    <h2 class="text-xl font-semibold">{$t('members.resolutionRegister')}</h2>
   </div>
 
   {#if data.entries.length === 0}
-    <p class="text-ink-muted text-sm">Noch keine Beschlüsse vorhanden.</p>
+    <p class="text-ink-muted text-sm">{$t('members.noResolutionsYet')}</p>
   {:else}
     <div class="rounded-md border overflow-hidden">
       <table class="w-full text-sm">
         <thead class="bg-surface-2/50">
           <tr>
-            <th class="px-3 py-2 text-left font-medium">Nr.</th>
-            <th class="px-3 py-2 text-left font-medium">Typ</th>
-            <th class="px-3 py-2 text-left font-medium">Beschluss</th>
-            <th class="px-3 py-2 text-left font-medium">Datum</th>
-            <th class="px-3 py-2 text-left font-medium">Ergebnis</th>
-            <th class="px-3 py-2 text-left font-medium">Link</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.no')}</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.type')}</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.resolution')}</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.date')}</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.result')}</th>
+            <th class="px-3 py-2 text-left font-medium">{$t('members.link')}</th>
           </tr>
         </thead>
         <tbody class="divide-y">
@@ -48,17 +50,17 @@
               </td>
               <td class="px-3 py-2 max-w-sm truncate">{entry.text}</td>
               <td class="px-3 py-2 whitespace-nowrap">
-                {entry.meeting_date ? new Date(entry.meeting_date).toLocaleDateString('de-DE') : '—'}
+                {entry.meeting_date ? new Date(entry.meeting_date).toLocaleDateString(currentIntlTag()) : '—'}
               </td>
               <td class="px-3 py-2">
                 {#if entry.untallied}
                   <!-- Nobody voted on it: the stored "rejected" is the rule engine's
                        placeholder, not a decision (flag set by the register API). -->
-                  <span class="text-ink-muted">keine Abstimmung</span>
+                  <span class="text-ink-muted">{$t('members.noVote')}</span>
                 {:else if entry.result === 'passed'}
-                  <span class="text-green-700 font-medium">✓ Angenommen</span>
+                  <span class="text-green-700 font-medium">{$t('members.adopted')}</span>
                 {:else if entry.result === 'rejected'}
-                  <span class="text-red-700">✗ Abgelehnt</span>
+                  <span class="text-red-700">{$t('members.rejected')}</span>
                 {:else}
                   <span class="text-ink-muted">{entry.result}</span>
                 {/if}
@@ -66,7 +68,7 @@
               <td class="px-3 py-2">
                 {#if entry.protocol_id}
                   <a href="/members/committees/{data.committeeId}/protokolle/{entry.protocol_id}"
-                    class="text-accent hover:underline text-xs">Protokoll →</a>
+                    class="text-accent hover:underline text-xs">{$t('members.minutes')}</a>
                 {/if}
               </td>
             </tr>
