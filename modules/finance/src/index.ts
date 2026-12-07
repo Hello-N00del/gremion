@@ -11,7 +11,14 @@
 import { STREAMS } from '@gremion/ports/broker'
 import { createServer } from './http/server.js'
 import { buildApiRoutes } from './http/routes.js'
-import { storeFor, listTenants, closeAllPools } from './tenant-store.js'
+import {
+  storeFor,
+  storeForExisting,
+  listTenants,
+  closeAllPools,
+  TenantNotProvisionedError,
+  TenantDatabaseMissingError,
+} from './tenant-store.js'
 import { createShutdown, resolveShutdownTimeoutMs } from './shutdown.js'
 import {
   startOrgUnitConsumer,
@@ -89,7 +96,15 @@ function isRepointRefusal(err: unknown): boolean {
 async function resolveMirrorStore(tenantId: string): Promise<OrgUnitMirrorStore | undefined> {
   const tenant = (await listTenants()).find((t) => t.id === tenantId)
   if (tenant === undefined) return undefined
-  return sqlOrgUnitMirrorStore(await storeFor(tenant))
+  // Attach only: an event never creates a customer's catalog row or database (the request path
+  // does). A customer whose row or database vanished since the listing is, like an unknown
+  // tenant, acked and skipped rather than redelivered.
+  try {
+    return sqlOrgUnitMirrorStore(await storeForExisting(tenant))
+  } catch (err) {
+    if (err instanceof TenantNotProvisionedError || err instanceof TenantDatabaseMissingError) return undefined
+    throw err
+  }
 }
 
 function main(): void {
@@ -106,7 +121,8 @@ function main(): void {
     routes: buildApiRoutes(storeFn),
     healthz: {
       listTenants: () => listTenants(),
-      storeFn,
+      // The probe walks the leaf catalog: it attaches to existing stores and never creates one.
+      storeFn: (tenant) => storeForExisting(tenant),
     },
   })
 
