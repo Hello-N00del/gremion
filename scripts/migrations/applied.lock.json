@@ -165,7 +165,7 @@
       "legacy": [],
       "files": {
         "001_init.sql": "83fd780f5e1ed201124f2d1da38f269241f5a86a948ae2043f143303915611cc",
-        "002_snapshot_immutability.sql": "2b3bdce3e59e63f223fa335d6f5263f35454c51627f85fbcc5928a583b95ab45"
+        "002_snapshot_immutability.sql": "3645bd7980e7158ebf7d073a7c85f0d0bcbc301c56d43132812cf566f2e7d0b6"
       }
     },
     "module-publishing": {

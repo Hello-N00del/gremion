@@ -11,10 +11,10 @@
 
 | | |
 |---|---|
-| Version | 4 |
-| Stand | 2026-11-18 |
-| Eingabe-Digest | 6af09b2b47c53a04eb1ef746596013986f5fdb4d593dc682eba170175d48f088 |
-| Massnahmen | 52 |
+| Version | 5 |
+| Stand | 2026-12-07 |
+| Eingabe-Digest | f7221a9a934b98f68588407f7038a48b717faa8cd152b45657e616ea6979e840 |
+| Massnahmen | 53 |
 
 Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Massnahmen unten.
 
@@ -87,6 +87,7 @@ Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Mass
 | MOD-CALENDAR | Modul calendar: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-cal-module-data | `modules/calendar/module.json` |
 | MOD-CONTENT | Modul content: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-pub-module-data | `modules/content/module.json` |
 | MOD-FINANCE | Modul finance: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-fin-module-data | `modules/finance/module.json` |
+| MOD-HANDOVER | Modul handover: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-hnd-record | `modules/handover/module.json` |
 | MOD-PUBLISHING | Modul publishing: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-nws-module-data | `modules/publishing/module.json` |
 | MOD-VAULT | Modul vault: Export bei Deaktivierung | pg_dump, Aufbewahrungsprofil rp-pwd-module-data | `modules/vault/module.json` |
 
@@ -149,6 +150,7 @@ Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Mass
 | MOD-CALENDAR | runtime.export |
 | MOD-CONTENT | runtime.export |
 | MOD-FINANCE | runtime.export |
+| MOD-HANDOVER | runtime.export |
 | MOD-PUBLISHING | runtime.export |
 | MOD-VAULT | runtime.export |
 | RET-RC-LOG-ACC | Abschnitt 4.1, Zeile RC-LOG-ACC |
@@ -167,3 +169,4 @@ Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Mass
 | 2 | 2026-10-30 | 6af09b2b47c53a04eb1ef746596013986f5fdb4d593dc682eba170175d48f088 | HDR-CACHE-CONTROL, HDR-CSP-SCRIPT-SRC |
 | 3 | 2026-11-14 | 4622ceb9eb25f6cb187d933ceb4c71e290ace42284da1c469128caf6d6a6c3c9 | MOD-BOARD |
 | 4 | 2026-11-18 | 6af09b2b47c53a04eb1ef746596013986f5fdb4d593dc682eba170175d48f088 | MOD-BOARD |
+| 5 | 2026-12-07 | f7221a9a934b98f68588407f7038a48b717faa8cd152b45657e616ea6979e840 | MOD-HANDOVER |

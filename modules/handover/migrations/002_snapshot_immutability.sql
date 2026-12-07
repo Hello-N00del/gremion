@@ -8,6 +8,7 @@
 --   handover_finalize_snapshot                  sets the audit anchor once (null -> value)
 --   handover_redact_value                       nulls one field's value and salt, records the redaction
 --   handover_pseudonymise_redaction_actor       replaces a user id in the redaction log (person erasure)
+-- plus one read helper, handover_snapshot_seal_lock, that the insert guard uses to take the seal race-free.
 --
 -- HOW THE GUARD WORKS (and why it is not a privilege):
 -- The tables belong to the role that runs the migrations (m_handover in a lifecycle database: the
@@ -115,6 +116,19 @@ CREATE TRIGGER handover_snapshot_value_guard BEFORE UPDATE OR DELETE ON public.h
 CREATE TRIGGER handover_snapshot_redaction_guard BEFORE UPDATE OR DELETE ON public.handover_snapshot_redaction
   FOR EACH ROW EXECUTE FUNCTION public.handover_snapshot_guard();
 
+-- Reads finalized_at of a snapshot under a row share lock. The lock is what makes the seal race-free: a
+-- value insert that starts while handover_finalize_snapshot is still uncommitted waits for it on this
+-- row, then sees the committed finalized_at and is refused; an insert that got the lock first makes the
+-- finalize wait until the insert has committed. SELECT ... FOR SHARE needs UPDATE privilege, which the
+-- app role does not hold, so the read is a definer function owned by the migrating role.
+CREATE FUNCTION public.handover_snapshot_seal_lock(p_snapshot_id uuid) RETURNS timestamptz
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+  SELECT s.finalized_at FROM public.handover_snapshot s WHERE s.id = p_snapshot_id FOR SHARE
+$fn$;
+
 -- The insert side of the seal. Same owner test as above: the owner (and with it the three functions) is
 -- let through, every other role is held to the rules in the header.
 CREATE FUNCTION public.handover_snapshot_insert_guard() RETURNS trigger
@@ -132,7 +146,7 @@ BEGIN
       RAISE EXCEPTION 'handover_snapshot_immutable' USING DETAIL = 'a snapshot is inserted without its audit anchor';
     END IF;
   ELSIF TG_TABLE_NAME = 'handover_snapshot_value' THEN
-    SELECT s.finalized_at INTO sealed FROM public.handover_snapshot s WHERE s.id = NEW.snapshot_id;
+    sealed := public.handover_snapshot_seal_lock(NEW.snapshot_id);
     IF sealed IS NOT NULL THEN
       RAISE EXCEPTION 'handover_snapshot_immutable' USING DETAIL = 'a finalized snapshot takes no further values';
     END IF;
@@ -237,12 +251,14 @@ BEGIN
 END
 $fn$;
 
+REVOKE ALL ON FUNCTION public.handover_snapshot_seal_lock(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handover_finalize_snapshot(uuid, bigint, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handover_redact_value(uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handover_pseudonymise_redaction_actor(text, text) FROM PUBLIC;
 REVOKE UPDATE, DELETE ON TABLE public.handover_snapshot, public.handover_snapshot_value, public.handover_snapshot_redaction FROM PUBLIC;
 REVOKE UPDATE, DELETE ON TABLE public.handover_snapshot, public.handover_snapshot_value, public.handover_snapshot_redaction FROM m_handover_app;
 
+GRANT EXECUTE ON FUNCTION public.handover_snapshot_seal_lock(uuid) TO m_handover_app;
 GRANT EXECUTE ON FUNCTION public.handover_finalize_snapshot(uuid, bigint, text) TO m_handover_app;
 GRANT EXECUTE ON FUNCTION public.handover_redact_value(uuid, text, text, text) TO m_handover_app;
 GRANT EXECUTE ON FUNCTION public.handover_pseudonymise_redaction_actor(text, text) TO m_handover_app;

@@ -168,6 +168,42 @@ describe('the seal also refuses additions (insert guards, same owner check)', ()
     expect(n!.n).toBe(3)
   })
 
+  it('a value insert that races an uncommitted finalize waits for it and is refused, so a finalized snapshot never gains a value', async () => {
+    const { snapshotId } = await seedSnapshot()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let finalizeDone!: () => void
+    const finalizeRan = new Promise<void>((resolve) => {
+      finalizeDone = resolve
+    })
+    // Connection 1: finalize, but hold the transaction open (the row stays locked, uncommitted).
+    const finalizing = app.begin(async (tx) => {
+      await tx`SELECT handover_finalize_snapshot(${snapshotId}::uuid, 7, 'abc')`
+      finalizeDone()
+      await gate
+    })
+    await finalizeRan
+    // Connection 2: an insert that started while the finalize was still uncommitted.
+    let outcome = 'pending'
+    const racing = app`INSERT INTO handover_snapshot_value (snapshot_id, path, value, salt) VALUES (${snapshotId}, '/raced', 'v', 's')`.then(
+      () => {
+        outcome = 'accepted'
+      },
+      (err: Error) => {
+        outcome = err.message
+      },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    release()
+    await finalizing
+    await racing
+    expect(outcome).toMatch(/handover_snapshot_immutable/)
+    const [n] = await app<{ n: number }[]>`SELECT count(*)::int AS n FROM handover_snapshot_value WHERE snapshot_id = ${snapshotId}`
+    expect(n!.n).toBe(2)
+  })
+
   it('a snapshot row cannot be inserted with its audit anchor already set; the anchor comes from handover_finalize_snapshot only', async () => {
     const [t] = await app<{ id: string }[]>`INSERT INTO handover_track (key, name) VALUES ('anchor-forged', 'x') RETURNING id`
     const [e] = await app<{ id: string }[]>`INSERT INTO handover_event (track_id, outgoing_user_id) VALUES (${t!.id}, ${USER_A}) RETURNING id`
@@ -317,8 +353,8 @@ describe('handover_pseudonymise_redaction_actor (person erasure)', () => {
   })
 })
 
-describe('the three functions are SECURITY DEFINER, pinned, owned by the migrating role and not public', () => {
-  const FUNCTIONS = ['handover_finalize_snapshot', 'handover_redact_value', 'handover_pseudonymise_redaction_actor']
+describe('the functions are SECURITY DEFINER, pinned, owned by the migrating role and not public', () => {
+  const FUNCTIONS = ['handover_finalize_snapshot', 'handover_redact_value', 'handover_pseudonymise_redaction_actor', 'handover_snapshot_seal_lock']
 
   it('SECURITY DEFINER, owner m_handover, search_path pinned with pg_temp last', async () => {
     const rows = await owner<{ proname: string; prosecdef: boolean; owner: string; proconfig: string[] | null }[]>`
@@ -342,6 +378,7 @@ describe('the three functions are SECURITY DEFINER, pinned, owned by the migrati
       expect(await failure(() => stranger`SELECT handover_finalize_snapshot(${snapshotId}::uuid, 7, 'abc')`)).toMatch(/permission denied for function/)
       expect(await failure(() => stranger`SELECT handover_redact_value(${snapshotId}::uuid, '/notes', 'r', 'a')`)).toMatch(/permission denied for function/)
       expect(await failure(() => stranger`SELECT handover_pseudonymise_redaction_actor('a', 'b')`)).toMatch(/permission denied for function/)
+      expect(await failure(() => stranger`SELECT handover_snapshot_seal_lock(${snapshotId}::uuid)`)).toMatch(/permission denied for function/)
     } finally {
       await stranger.end({ timeout: 5 })
     }
