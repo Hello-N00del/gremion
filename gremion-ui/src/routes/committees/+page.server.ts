@@ -4,6 +4,8 @@ import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { Role } from '$lib/auth/types'
 import { hasRole } from '$lib/auth'
+import { GREMION_ORG_SCHEMA } from '$lib/server/governance/org-schema'
+import { unitKindLabel } from '$lib/governance/unit-kind-label'
 
 // Member-facing Gremien tree (WI-3). Replaces the flat 2-bucket committee
 // browser with the real org-unit hierarchy: Gremium → child_term → groups.
@@ -29,6 +31,15 @@ export interface TreeNodeDTO {
   children: TreeNodeDTO[]
 }
 
+/**
+ * The kind word under a unit. The seeded default vocabulary (Gremium, Referat, Gruppe) is shown in the language of the
+ * request; a word the customer chose, on the unit or in the kind catalogue, is the organisation's own and stays as it is.
+ */
+function kindWord(n: OrgTreeNode): string {
+  const seeded = GREMION_ORG_SCHEMA.kinds[n.ou.kind]
+  return !n.ou.kind_label && seeded && n.kind_friendly === seeded.label ? unitKindLabel({ kind: n.ou.kind }) : n.kind_friendly
+}
+
 export const load: PageServerLoad = async ({ locals }) => {
   const [tree, budgets] = await Promise.all([
     buildOrgTree(),
@@ -47,7 +58,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     hue: deriveHue(n.ou.id),
     desc: n.ou.description ?? '',
     kind: n.ou.kind,
-    kind_friendly: n.kind_friendly,
+    kind_friendly: kindWord(n),
     authority: n.ou.authority,
     childTerm: n.child_term,
     wantsRoom: n.ou.wants_matrix_room,

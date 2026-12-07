@@ -11,11 +11,11 @@
 // The backend is the same environment value the module's own backend selector reads. Anything but
 // "unset" and the explicit in-process value counts as a leaf (fail closed): a value this file does not
 // know is the selector's problem to throw on, not a licence to switch off.
+import { m } from '$lib/i18n/paraglide/messages.js'
 import type { SwitchOffGuard } from './guards'
 
-/** What the council sees. German like the rest of the switch answers; no host, no database name. */
-export const LEAF_BACKED_SWITCH_OFF_REASON =
-  'Der Kalender läuft in dieser Installation als eigener Dienst mit eigener Datenbank. Das Ausschalten ist dafür noch nicht freigegeben, damit kein leerer Export entsteht und die Kalenderdaten nicht unberührt zurückbleiben.'
+/** What the council sees, in the language of the request. No host, no database name. */
+export const leafBackedSwitchOffReason = (): string => m['module.switchOffLeafBacked']()
 
 /** True when the value names anything other than the in-process backend. */
 export function runsAsLeaf(backend: string | undefined): boolean {
@@ -25,5 +25,5 @@ export function runsAsLeaf(backend: string | undefined): boolean {
 
 /** The calendar's guard; `env` is injectable for tests. */
 export function calendarLeafSwitchOffGuard(env: Record<string, string | undefined> = process.env): SwitchOffGuard {
-  return async () => (runsAsLeaf(env.CALENDAR_BACKEND) ? LEAF_BACKED_SWITCH_OFF_REASON : null)
+  return async () => (runsAsLeaf(env.CALENDAR_BACKEND) ? leafBackedSwitchOffReason() : null)
 }

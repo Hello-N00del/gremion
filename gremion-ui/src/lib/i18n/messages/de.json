@@ -2116,6 +2116,8 @@
   "smtpTest.mailSubject": "Gremion SMTP-Test",
   "smtpTest.mailBody": "Diese E-Mail bestätigt, dass die SMTP-Konfiguration erfolgreich ist.",
   "module.switchOffGuardFailed": "Die Prüfung vor dem Abschalten konnte nicht ausgeführt werden. Das Modul wurde nicht abgeschaltet; bitte später erneut versuchen.",
+  "module.switchOffLeafBacked": "Der Kalender läuft in dieser Installation als eigener Dienst mit eigener Datenbank. Das Ausschalten ist dafür noch nicht freigegeben, damit kein leerer Export entsteht und die Kalenderdaten nicht unberührt zurückbleiben.",
+  "module.switchOffElectionRunning": "Laufende Wahlen können nicht pausiert werden. Das Modul kann erst abgeschaltet werden, wenn keine Wahl mehr läuft.",
   "settings.hostEmergencyAccess": "Server-Notzugang",
   "protocols.statusPresent": "anwesend",
   "protocols.statusAbsent": "abwesend",

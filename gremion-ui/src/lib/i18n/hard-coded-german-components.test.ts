@@ -95,6 +95,26 @@ describe('the proof itself: helper arguments and more props', () => {
   })
 })
 
+// fu22 review round 5: the markup constructs that hold an expression without being an {expression} tag.
+describe('the proof itself: each lists, const tags, html tags and render calls', () => {
+  it('finds a German literal in the array an {#each} walks, plain or as a label of an object', () => {
+    expect(markupGermanLiterals(`{#each ['Speichern', 'Abbrechen'] as word}<i>{word}</i>{/each}`)).toEqual(['Speichern', 'Abbrechen'])
+    expect(markupGermanLiterals(`{#each [{ id: 'a', label: 'Mitglieder anzeigen' }, { id: 'b', label: $t('x.y') }] as o}<i>{o.label}</i>{/each}`)).toEqual(['Mitglieder anzeigen'])
+    expect(markupGermanLiterals(`{#each ['primary', 'secondary'] as kind}<i class={kind}></i>{/each}`)).toEqual([])
+    expect(markupGermanLiterals(`{#each rows as row}<i>{row}</i>{/each}`)).toEqual([])
+  })
+  it('finds a German literal in a {@const} declaration, not an English class name', () => {
+    expect(markupGermanLiterals(`{#if a}{@const label = open ? 'Zugriff gewährt' : $t('a.b')}<i>{label}</i>{/if}`)).toEqual(['Zugriff gewährt'])
+    expect(markupGermanLiterals(`{#if a}{@const tone = open ? 'primary' : 'muted'}<i class={tone}></i>{/if}`)).toEqual([])
+  })
+  it('finds German text in an {@html} string and in the arguments of a {@render} call', () => {
+    expect(markupGermanLiterals(`{@html '<b>Nicht gespeichert</b>'}`)).toEqual(['Nicht gespeichert'])
+    expect(markupGermanLiterals(`{@html sanitized}`)).toEqual([])
+    expect(markupGermanLiterals(`{@render row('Keine Einträge vorhanden')}`)).toEqual(['Keine Einträge vorhanden'])
+    expect(markupGermanLiterals(`{@render row($t('a.b'))}`)).toEqual([])
+  })
+})
+
 describe('hard-coded German in the markup of every component only shrinks (ratchet)', () => {
   const found = scan()
   const base = baseline as Record<string, number>

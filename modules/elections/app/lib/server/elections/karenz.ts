@@ -28,6 +28,7 @@ import { retainedRecordIdFor } from '$lib/server/module-karenz/retained/store'
 import type { ItemState, KarenzItemRow } from '$lib/server/module-karenz/store'
 import type { SwitchOffGuard } from '$lib/server/module-switch/guards'
 import { runWithTenant } from '$lib/server/tenant/context'
+import { m } from '$lib/i18n/paraglide/messages.js'
 import { ElectionDb } from './election-db'
 import { deriveLifecycle, HeliosClient, HeliosUnavailableError, type HeliosElection } from './helios-client'
 import { heliosPause, type HeliosPausePort } from './helios-pause'
@@ -331,8 +332,8 @@ export const electionResultsExtractor: RetentionExtractor = {
   },
 }
 
-/** Reason shown to the council while an election runs and Helios cannot pause it. */
-export const ELECTION_RUNNING_REASON = 'Laufende Wahlen können nicht pausiert werden. Das Modul kann erst abgeschaltet werden, wenn keine Wahl mehr läuft.'
+/** Reason shown to the council while an election runs and Helios cannot pause it, in the language of the request. */
+export const electionRunningReason = (): string => m['module.switchOffElectionRunning']()
 
 /**
  * Registered whenever the pause port cannot pause (`!canPause`): switching elections off while an election is open
@@ -343,7 +344,7 @@ export const electionsSwitchOffGuard: SwitchOffGuard = (tenant) =>
   runWithTenant(tenant, async () => {
     for (const uuid of await trackedUuids()) {
       const election = await readElectionOrGone(uuid)
-      if (election !== null && deriveLifecycle(election) === 'open') return ELECTION_RUNNING_REASON
+      if (election !== null && deriveLifecycle(election) === 'open') return electionRunningReason()
     }
     return null
   })

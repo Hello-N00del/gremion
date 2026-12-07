@@ -2116,6 +2116,8 @@
   "smtpTest.mailSubject": "Gremion SMTP test",
   "smtpTest.mailBody": "This e-mail confirms that the SMTP configuration works.",
   "module.switchOffGuardFailed": "The check before switching off could not be run. The module was not switched off; please try again later.",
+  "module.switchOffLeafBacked": "In this installation the calendar runs as a separate service with its own database. Switching it off is not yet supported, so that no empty export is made and the calendar data is not left untouched.",
+  "module.switchOffElectionRunning": "Running elections cannot be paused. The module can only be switched off once no election is running.",
   "settings.hostEmergencyAccess": "Server emergency access",
   "protocols.statusPresent": "present",
   "protocols.statusAbsent": "absent",

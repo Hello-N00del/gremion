@@ -313,8 +313,10 @@ describe('no surface keeps a private copy of the old tiers', () => {
 
   it('the Loeschkonzept and the tab take their caveats from RETENTION_CAVEATS', () => {
     expect(loesch).toContain('RETENTION_CAVEATS')
-    expect(tab).toContain('RETENTION_CAVEATS')
-    expect(tab).toContain('OPERATOR_DECISION_DE') // reader-facing text is asserted on the rendered tab (TabRetention.test.ts)
+    // The tab reads the caveats and the operator decision from the catalogue; the catalogue test pins those values to
+    // the constants (catalogue.test.ts), and the rendered tab is asserted in TabRetention.test.ts.
+    expect(tab).toContain('settings.retention.caveat.')
+    expect(tab).toContain('settings.retention.operatorDecision')
   })
 
   it('config.ts takes defaults and clamps through the module and keeps no literal old cap', () => {

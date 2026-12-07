@@ -11,7 +11,9 @@
 // literal in code fails the guard, and so does a baseline entry higher than what the file now holds, so the file is
 // the honest list of what is left. What is left, by kind (the unit's report names the files):
 //   - German source data that is translated where it is shown: the navigation tree and manifests (nav-localize), the
-//     breadcrumb folder names (crumbs.<segment> in the catalogue), the tenant vocabulary of the organisation schema;
+//     breadcrumb folder names (crumbs.<segment> in the catalogue), the default vocabulary of the organisation schema (the
+//     kind word of a seeded kind is read in the request language on the committees page; a child term is the organisation's
+//     own, editable word and is shown as stored);
 //   - seed and demo data, and the default names of rows a person creates (stack names, room names, generated titles);
 //   - text that reaches a log or an operator and no council member: error classes the routes translate themselves,
 //     the SMTP target hints (they name environment variables), the elections clients (the module is held off),

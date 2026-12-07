@@ -119,6 +119,44 @@ export function expressionTexts(node: unknown, out: string[]): string[] {
   return out
 }
 
+/**
+ * The text a declaration or a list in the markup holds: `{#each ['Speichern', 'Abbrechen'] as word}`,
+ * `{#each [{ label: 'Mitglieder' }] as o}` and `{@const label = open ? 'Offen' : 'Zu'}`. Unlike {expression}, where every
+ * literal is shown, these positions hold class names, ids and keys as often as words, so only a literal that reads as
+ * German counts; an object counts through the properties a person reads (USER_FACING).
+ */
+export function declaredTexts(node: unknown, out: string[]): string[] {
+  if (!node || typeof node !== 'object') return out
+  const n = node as AstNode
+  if (n.type === 'ArrayExpression') {
+    for (const element of n.elements as unknown[]) declaredTexts(element, out)
+    return out
+  }
+  if (n.type === 'ObjectExpression') {
+    for (const prop of n.properties as AstNode[]) {
+      const key = prop.key as AstNode | undefined
+      const name = key?.type === 'Identifier' ? String(key.name) : key?.type === 'Literal' ? String(key.value) : ''
+      if (prop.type === 'Property' && USER_FACING.has(name)) {
+        for (const text of expressionTexts(prop.value, [])) if (isGermanLiteral(text)) out.push(text)
+      }
+    }
+    return out
+  }
+  for (const text of expressionTexts(n, [])) if (isGermanLiteral(text)) out.push(text)
+  return out
+}
+
+/** The words of an HTML string given to {@html}: the tags are not text. */
+function htmlStringTexts(node: unknown, out: string[]): string[] {
+  for (const text of expressionTexts(node, [])) {
+    for (const piece of text.split(/<[^>]*>/)) {
+      const words = piece.trim()
+      if (words && isGermanLiteral(words)) out.push(words)
+    }
+  }
+  return out
+}
+
 /** Hard-coded, human-readable text in a component's markup (script, style and parts marked lang="de" excluded). */
 export function literalTexts(node: unknown, out: string[]): string[] {
   if (Array.isArray(node)) {
@@ -134,6 +172,15 @@ export function literalTexts(node: unknown, out: string[]): string[] {
   }
   // {expression} in the markup: a ternary, a fallback or a template literal can hold text just as a text node does.
   if (n.type === 'ExpressionTag') return expressionTexts(n.expression, out)
+  // The constructs that hold an expression without being an {expression} tag: the list of an {#each}, the declaration
+  // of a {@const}, the string of an {@html}, the arguments of a {@render} call. The body of an {#each} is still walked below.
+  if (n.type === 'EachBlock') declaredTexts(n.expression, out)
+  else if (n.type === 'ConstTag') {
+    const declaration = n.declaration as { declarations?: Array<{ init?: unknown }> } | undefined
+    for (const d of declaration?.declarations ?? []) declaredTexts(d.init, out)
+    return out
+  } else if (n.type === 'HtmlTag') return htmlStringTexts(n.expression, out)
+  else if (n.type === 'RenderTag') return expressionTexts(n.expression, out)
   if (n.type === 'Attribute') {
     // value is true (bare attribute), one ExpressionTag (title={...}) or an array of Text / ExpressionTag parts.
     if (USER_FACING.has(String(n.name)) && n.value && typeof n.value === 'object') literalTexts(n.value, out)
