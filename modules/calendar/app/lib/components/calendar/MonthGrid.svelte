@@ -228,4 +228,33 @@
     color: var(--ink-muted);
     padding-left: 4px;
   }
+
+  /* Phones (below 640 px): the day number and every event are 44 x 44 touch targets (operator rule). A column is at
+     least 44 px wide and the cell keeps no side padding, so the controls fill it; on a screen too narrow for seven
+     columns the grid scrolls inside its own frame instead of the page. */
+  @media (max-width: 639.98px) {
+    .cal-grid {
+      grid-template-columns: repeat(7, minmax(var(--touch-target-min), 1fr));
+      overflow-x: auto;
+    }
+    .cal-hd {
+      padding: 8px 2px;
+      text-align: center;
+    }
+    .cal-cell {
+      padding: 2px 0;
+      min-height: 0;
+    }
+    .cal-cell-head {
+      justify-content: center;
+    }
+    .cal-daynum {
+      min-width: var(--touch-target-min);
+      min-height: var(--touch-target-min);
+    }
+    .cal-ev {
+      min-width: var(--touch-target-min);
+      min-height: var(--touch-target-min);
+    }
+  }
 </style>

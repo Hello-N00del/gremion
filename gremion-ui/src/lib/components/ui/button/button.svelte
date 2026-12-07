@@ -38,11 +38,13 @@
     link: 'text-accent underline-offset-4 hover:underline'
   }
 
+  // Below 640 px (max-sm) every size is a 44 x 44 touch target (operator rule); the desktop sizes stay as they were.
+  const touch = 'max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)]'
   const sizeClasses: Record<Size, string> = {
-    default: 'h-10 px-4 py-2',
-    sm: 'h-9 rounded-md px-3',
-    lg: 'h-11 rounded-md px-8',
-    icon: 'h-10 w-10'
+    default: `h-10 px-4 py-2 ${touch}`,
+    sm: `h-9 rounded-md px-3 ${touch}`,
+    lg: `h-11 rounded-md px-8 ${touch}`,
+    icon: `h-10 w-10 ${touch}`
   }
 
   let {
