@@ -149,6 +149,32 @@ export class InvalidTenantSlugError extends Error {
   }
 }
 
+/**
+ * storeForExisting() found no catalog row for the customer. Only the request path claims
+ * rows (storeFor); a loop over the catalog never does, so a customer whose row was removed
+ * is not served by it and not brought back. Nothing was created.
+ */
+export class TenantNotProvisionedError extends Error {
+  readonly code = 'TENANT_NOT_PROVISIONED'
+  constructor(tenant: TenantRef) {
+    super(`[tenant-store] tenant ${tenant.id} has no catalog row - refusing (no database created, nothing upserted)`)
+    this.name = 'TenantNotProvisionedError'
+  }
+}
+
+/**
+ * storeForExisting() found the catalog row but not the customer's database. Only the request
+ * path creates databases (storeFor); a loop over the catalog never does, so a dropped database
+ * is not re-created empty. Nothing was created.
+ */
+export class TenantDatabaseMissingError extends Error {
+  readonly code = 'TENANT_DATABASE_MISSING'
+  constructor(tenant: TenantRef) {
+    super(`[tenant-store] the database of tenant ${tenant.id} does not exist - refusing (nothing created)`)
+    this.name = 'TenantDatabaseMissingError'
+  }
+}
+
 /** Latched by closeAllPools(); cleared only by the test reset helpers. */
 let _closing = false
 
@@ -1207,6 +1233,16 @@ async function openFirstContact(
   // 4. Ensure the per-tenant DB exists.
   await ensureTenantDb(pgUrl, dbName)
 
+  return openAndMigrate(tenant, pgUrl, dbName, options)
+}
+
+/** Open a pool to an existing tenant database, run the migrations, register the pool. */
+async function openAndMigrate(
+  tenant: TenantRef,
+  pgUrl: string,
+  dbName: string,
+  options: StoreForOptions,
+): Promise<Sql> {
   // 5. Open a pool to the tenant DB.
   const tenantUrl = dbUrlFor(pgUrl, dbName)
   const sql = postgres(tenantUrl, { max: 4, prepare: true, idle_timeout: 20, connect_timeout: 10 })
@@ -1226,6 +1262,82 @@ async function openFirstContact(
   setPool(tenant.id, sql, tenant.slug)
 
   return sql
+}
+
+/** Whether the server holds a database of this name (read-only; nothing is created). */
+async function databaseExists(adminUrl: string, dbName: string): Promise<boolean> {
+  const admin = postgres(adminUrl, { max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} })
+  try {
+    const rows = await admin<{ count: string }[]>`
+      SELECT count(*) AS count FROM pg_database WHERE datname = ${dbName}
+    `
+    return Number(rows[0].count) > 0
+  } finally {
+    await admin.end({ timeout: 5 }).catch(() => {})
+  }
+}
+
+/** Cold attaches in flight (storeForExisting), keyed like the first contacts: one pool per customer. */
+const _attachFlights = new Map<string, Promise<Sql>>()
+
+/**
+ * The store of a customer that already exists, for the code that walks the leaf's own catalog
+ * (the scheduler, the relay tick, the healthz probe). Same pool, same identity binding as
+ * storeFor, but it only ATTACHES: it never inserts a catalog row and never creates a database.
+ * Only the request path (storeFor) does that, because only a request proves a customer is there.
+ *
+ *   - no catalog row for the pair:   TenantNotProvisionedError (a row removed since the caller
+ *                                    listed it, or a customer this leaf has never served);
+ *   - row, but no database:          TenantDatabaseMissingError;
+ *   - a pair the catalog binds otherwise: TenantIdentityMismatchError, as in storeFor.
+ *
+ * A pool already in the registry is checked on every call: the catalog row must still be there
+ * and the database must still answer. When either is gone the pool is ended and removed, and
+ * the refusal above is thrown. A probe that fails while the database exists is rethrown with
+ * the pool kept.
+ */
+export async function storeForExisting(tenant: TenantRef, options: StoreForOptions = {}): Promise<Sql> {
+  if (_closing) throw new ShuttingDownError(`storeForExisting(${tenant.slug})`)
+
+  const pgUrl = requireRuntimePgUrl(options.pgUrl, 'NEWSLETTER_PG_URL')
+  const dbPrefix = options.dbPrefix ?? 'newsletter_'
+  if (!TENANT_ID_TEXT.test(tenant.id)) throw new InvalidTenantIdError()
+  assertValidSlug(tenant.slug)
+  const dbName = dbPrefix + tenant.slug
+  assertNotMaintenanceDb(pgUrl, dbName)
+
+  const ctrl = await ensureControlDb(pgUrl, dbPrefix)
+  const existing = getEntry(tenant.id)
+  if (existing) {
+    if (existing.slug !== tenant.slug) {
+      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
+    }
+    if ((await assertCatalogBinding(ctrl, tenant)) !== 1) {
+      await evictTenantPools({ id: tenant.id })
+      throw new TenantNotProvisionedError(tenant)
+    }
+    try {
+      await existing.sql`SELECT 1`
+    } catch (err) {
+      if (await databaseExists(pgUrl, dbName)) throw err
+      await evictTenantPools({ id: tenant.id })
+      throw new TenantDatabaseMissingError(tenant)
+    }
+    return existing.sql
+  }
+
+  const key = firstContactKey(tenant, pgUrl, dbPrefix, options._overrideManifest)
+  const running = _attachFlights.get(key)
+  if (running !== undefined) return running
+  const flight: Promise<Sql> = (async () => {
+    if ((await assertCatalogBinding(ctrl, tenant)) !== 1) throw new TenantNotProvisionedError(tenant)
+    if (!(await databaseExists(pgUrl, dbName))) throw new TenantDatabaseMissingError(tenant)
+    return openAndMigrate(tenant, pgUrl, dbName, options)
+  })().finally(() => {
+    if (_attachFlights.get(key) === flight) _attachFlights.delete(key)
+  })
+  _attachFlights.set(key, flight)
+  return flight
 }
 
 // ── public: list tenants from the control catalog ─────────────────────────────
