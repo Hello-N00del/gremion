@@ -12,3 +12,13 @@ export function matrixBaseUrl(): string {
   const svc = getTenant().services
   return (svc?.matrixUrl ?? serviceEnv('MATRIX_URL') ?? 'http://matrix:8008').replace(/\/$/, '')
 }
+
+/**
+ * The Matrix server name (the part after the colon in a Matrix user id) for the CURRENT tenant: the tenant's
+ * own `services.synapseServerName` first, then the deployment-wide `serviceEnv('SYNAPSE_SERVER_NAME')`, then
+ * 'localhost'. Same field-by-field order as `getSynapseAdmin()`.
+ */
+export function matrixServerName(): string {
+  const svc = getTenant().services
+  return svc?.synapseServerName ?? serviceEnv('SYNAPSE_SERVER_NAME') ?? 'localhost'
+}

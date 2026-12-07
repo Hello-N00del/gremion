@@ -1,7 +1,6 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { serviceEnv } from '$lib/server/env/service-env'
-import { matrixBaseUrl } from '$lib/server/messages/matrix-endpoint'
+import { matrixBaseUrl, matrixServerName } from '$lib/server/messages/matrix-endpoint'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { autoJoinOwnUnitRooms } from '$lib/server/messages/auto-join'
 import { currentMatrixLocalpart } from '$lib/server/messages/matrix-namespace'
@@ -56,8 +55,7 @@ export const GET: RequestHandler = async ({ request, url, locals }) => {
       whoamiConfirmed = whoAmI.ok && matrixUserId !== ''
     } catch {
       // Fall back to username-based ID if whoAmI fails (non-fatal)
-      const matrixServerName = serviceEnv('SYNAPSE_SERVER_NAME') ?? 'localhost'
-      matrixUserId = `@${currentMatrixLocalpart(user.preferredUsername ?? user.id)}:${matrixServerName}`
+      matrixUserId = `@${currentMatrixLocalpart(user.preferredUsername ?? user.id)}:${matrixServerName()}`
     }
 
     // First-login backfill (fire-and-forget, never fails the token exchange).

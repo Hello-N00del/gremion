@@ -5,16 +5,16 @@ import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 // services.matrixUrl first, then the deployment-wide serviceEnv value, then the in-network default. Routes
 // call this one helper instead of reading serviceEnv('MATRIX_URL') themselves.
 
-const svcEnv = vi.hoisted(() => ({ MATRIX_URL: 'http://matrix-shared:8008/' }) as Record<string, string | undefined>)
+const svcEnv = vi.hoisted(() => ({ MATRIX_URL: 'http://matrix-shared:8008/', SYNAPSE_SERVER_NAME: 'shared.example.org' }) as Record<string, string | undefined>)
 vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: (name: string) => svcEnv[name] }))
 
-import { matrixBaseUrl } from './matrix-endpoint'
+import { matrixBaseUrl, matrixServerName } from './matrix-endpoint'
 
 const SHARED_CTX = { id: 'tid-alpha', slug: 'alpha' } as unknown as TenantContext
 const OWN_CTX = {
   id: 'tid-beta',
   slug: 'beta',
-  services: { matrixUrl: 'http://matrix-beta:8008//' },
+  services: { matrixUrl: 'http://matrix-beta:8008//', synapseServerName: 'beta.example.org' },
 } as unknown as TenantContext
 
 describe('matrixBaseUrl', () => {
@@ -38,5 +38,25 @@ describe('matrixBaseUrl', () => {
 
   it('fails closed outside a tenant scope', () => {
     expect(() => matrixBaseUrl()).toThrow()
+  })
+})
+
+describe('matrixServerName', () => {
+  it('a tenant without services.synapseServerName uses the shared value', () => {
+    expect(runWithTenant(SHARED_CTX, () => matrixServerName())).toBe('shared.example.org')
+  })
+
+  it('a tenant with services.synapseServerName uses its own value before the shared one', () => {
+    expect(runWithTenant(OWN_CTX, () => matrixServerName())).toBe('beta.example.org')
+  })
+
+  it('falls back to localhost when neither tier is set', () => {
+    const saved = svcEnv.SYNAPSE_SERVER_NAME
+    delete svcEnv.SYNAPSE_SERVER_NAME
+    try {
+      expect(runWithTenant(SHARED_CTX, () => matrixServerName())).toBe('localhost')
+    } finally {
+      svcEnv.SYNAPSE_SERVER_NAME = saved
+    }
   })
 })
