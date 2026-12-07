@@ -478,6 +478,10 @@ h1, h2, h3, h4 {
 .btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
 .btn-sm { padding: 5px 10px; font-size: 12px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Phones: a button is a 44 x 44 touch target (operator rule below 640 px); the compact desktop look stays. */
+@media (max-width: 639.98px) {
+  .btn { min-height: var(--touch-target-min); min-width: var(--touch-target-min); justify-content: center; }
+}
 
 /* Two-signer audit trail / signer-step chip (base; SignerStepChip extends) */
 .signer-trail { display: flex; align-items: center; gap: 8px; }
