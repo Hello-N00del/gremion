@@ -1527,7 +1527,7 @@
       "path": "modules/messaging/app/routes/api/messages/rooms/+server.ts",
       "reason": "post-f2 StuRaOS a811a984: fix(messages): first-login Matrix auto-join only into the caller's own unit rooms, never for Guests (F1-FIX-04; TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "6a1bfa5142c308860771149eec6ac72dc04c136a"
+      "blob": "48a0201f7443ad58b4528f29de41db54c5cb5a03"
     },
     {
       "path": "modules/messaging/app/routes/api/messages/rooms/rooms-archived-flag.test.ts",
@@ -1587,19 +1587,43 @@
       "path": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "7f8631f40cdef613f910107423c1dcd5d8897d9c"
+      "blob": "e5c5d7a75b6d188082dd501cbc0dce87c1b6e117"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/shared-admin-token.test.ts",
+      "reason": "new: the Synapse admin clients authenticate with the value the serviceEnv seam serves",
+      "owner": "TASK-205",
+      "blob": "44f8f49270ca1f7e29d6e6d081fad60a320157fa"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-call-sites.test.ts",
+      "reason": "new: the Matrix routes and matrix-creds send requests to the tenant homeserver when it names one and to the shared one otherwise",
+      "owner": "TASK-205",
+      "blob": "7772b0b8fc0b53b6456c64c4ef5dad8726abc444"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-endpoint.test.ts",
+      "reason": "new: pins the tenant-first resolution of the homeserver URL and server name",
+      "owner": "TASK-205",
+      "blob": "fe203e273bc091a909b823d96a84aff91e03dd2c"
+    },
+    {
+      "path": "modules/messaging/app/lib/server/messages/matrix-endpoint.ts",
+      "reason": "new: matrixBaseUrl and matrixServerName, the one tenant-first resolution of the homeserver URL and server name that the Matrix routes share",
+      "owner": "TASK-205",
+      "blob": "74e95a4375774465671676964bae306679ab6bd8"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/matrix-client.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "cba635332530b8d0bbbf84cc251a8ae739f7a72b"
+      "blob": "958e3c1060962780791952fe9178555965462b8b"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/synapse-admin.ts",
       "reason": "TASK-205b: service endpoints through serviceEnv; no default-tenant branch (services refs honoured for every tenant, TASK-042)",
       "owner": "TASK-205",
-      "blob": "c322a5ec501557ace25b22d75cfe82dfcd72b5d0"
+      "blob": "e7043086ed2270b65dfe9c1a60aad8dca46c4ade"
     },
     {
       "path": "modules/messaging/app/lib/server/messages/livekit-client.ts",
@@ -2590,6 +2614,12 @@
       "reason": "fu7 calendar lifecycle database: the suite runs on the lifecycle database t_<hex32>__calendar (provisioned like enableModule does), UUIDv7 fixture ids",
       "owner": "TASK-152",
       "blob": "e7bc96ef52130a806de97267d9547cbe3cfbdb69"
+    },
+    {
+      "path": "modules/elections/app/routes/elections/manage/helios-admin-url.test.ts",
+      "reason": "new: the Helios admin link resolves through heliosBase like the client",
+      "owner": "TASK-205",
+      "blob": "062f2a84fa1b64ac7bb0f96b98f816ec39a3418c"
     }
   ]
 }
