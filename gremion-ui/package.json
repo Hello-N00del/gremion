@@ -70,6 +70,8 @@
     "@gremion/storage": "workspace:*",
     "@gremion/tenancy-core": "workspace:*",
     "@gremion/tokens": "workspace:*",
+    "@noble/curves": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
     "@resvg/resvg-js": "^2.6.2",
     "@xmldom/xmldom": "^0.9.10",
     "bits-ui": "2.19.3",
