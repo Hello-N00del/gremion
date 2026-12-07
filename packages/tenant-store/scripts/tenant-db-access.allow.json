@@ -266,11 +266,11 @@
     },
     {
       "path": "modules/content/src/tenant-store.ts",
-      "calls": 4,
+      "calls": 5,
       "imports": 1,
       "adoptedBy": "TASK-021",
       "since": "2026-09-27",
-      "reason": "the content module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
+      "reason": "the content module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json); the fifth call is the read-only pg_database look on the maintenance database before a background loop attaches"
     },
     {
       "path": "modules/content/test/api.integration.test.ts",
@@ -386,11 +386,11 @@
     },
     {
       "path": "modules/finance/src/tenant-store.ts",
-      "calls": 4,
+      "calls": 5,
       "imports": 1,
       "adoptedBy": "TASK-021",
       "since": "2026-09-27",
-      "reason": "the finance module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
+      "reason": "the finance module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json); the fifth call is the read-only pg_database look on the maintenance database before a background loop attaches"
     },
     {
       "path": "modules/finance/test/backfill.integration.test.ts",
@@ -418,11 +418,11 @@
     },
     {
       "path": "modules/publishing/src/tenant-store.ts",
-      "calls": 4,
+      "calls": 5,
       "imports": 1,
       "adoptedBy": "TASK-021",
       "since": "2026-09-27",
-      "reason": "the publishing module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
+      "reason": "the publishing module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json); the fifth call is the read-only pg_database look on the maintenance database before a background loop attaches"
     },
     {
       "path": "modules/publishing/test/api.integration.test.ts",

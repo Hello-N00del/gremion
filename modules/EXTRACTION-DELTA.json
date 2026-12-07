@@ -1101,7 +1101,7 @@
       "path": "modules/finance/src/index.ts",
       "reason": "kernel-ahead of f2: 21793d1a docs(finance): leaf runbook for receipt keys, the 006 duplicate refusal and the write-scope gates (F",
       "owner": "TASK-205",
-      "blob": "3238a29d757595e0d36a6f25b3c268bc305dc6be"
+      "blob": "5eb69d8ab687cd0229c745046a12ea1857cee662"
     },
     {
       "path": "modules/finance/src/storage/local.ts",
@@ -1959,7 +1959,7 @@
       "path": "modules/content/test/tenant-store.identity-binding.test.ts",
       "reason": "added in the kernel after f2: fix(security) bind storeFor to the catalogued tenant identity (audit #534), regression test; StuRaOS#534 hardening: hardening tests",
       "owner": "TASK-205",
-      "blob": "dc49f83b3dd9363b8ebe7472c2af682cdf41f91f"
+      "blob": "2c0d0e134eaf223fc574e5dc5afccfde2861678f"
     },
     {
       "path": "modules/content/test/tenant-store.identity-binding.integration.test.ts",
@@ -2049,7 +2049,7 @@
       "path": "modules/publishing/test/tenant-store.identity-binding.test.ts",
       "reason": "added in the kernel after f2: fix(security) bind storeFor to the catalogued tenant identity (audit #534), regression test; StuRaOS#534 hardening: hardening tests",
       "owner": "TASK-205",
-      "blob": "85577ce2cdb4b5d880f8f672b44c51f18bb391bd"
+      "blob": "67f03085771fde26cddb75ddeaa57a3500e98ebd"
     },
     {
       "path": "modules/publishing/test/tenant-store.identity-binding.integration.test.ts",
@@ -2061,7 +2061,7 @@
       "path": "modules/finance/src/tenant-store.ts",
       "reason": "kernel-ahead of f2: fix(security) bind storeFor to the catalogued tenant identity; a changed slug is refused, not followed (audit #534); StuRaOS#534 hardening: typed InvalidTenantIdError and InvalidTenantSlugError, the reserved slug and the maintenance database refused, evictTenantPools for teardown",
       "owner": "TASK-205",
-      "blob": "e461f660420a9648b552959615cfe044c5cb2e91"
+      "blob": "e5ceeced59e7b07ff9d63102ed90558b1743e519"
     },
     {
       "path": "modules/finance/test/identity-mismatch-http.test.ts",
@@ -2073,7 +2073,7 @@
       "path": "modules/finance/test/tenant-store.identity-binding.test.ts",
       "reason": "added in the kernel after f2: fix(security) bind storeFor to the catalogued tenant identity (audit #534), regression test; StuRaOS#534 hardening: hardening tests",
       "owner": "TASK-205",
-      "blob": "264929c126832bb488d12394cc0aecda39b11881"
+      "blob": "a96d14086b272c3cb6203130feafc71c69fc1c70"
     },
     {
       "path": "modules/finance/test/tenant-store.identity-binding.integration.test.ts",
@@ -2229,7 +2229,7 @@
       "path": "modules/publishing/src/index.ts",
       "reason": "RELAY-ISOLATION: the relay tick isolates each tenant (a store that refuses, e.g. TenantIdentityMismatchError, is logged by tenant id and the tick moves on to the next tenant); the same change in the content, calendar and newsletter leaves",
       "owner": "TASK-205",
-      "blob": "bff4d06c2aacccb8964e5b24136e832ea2d6088f"
+      "blob": "3fd251260c6e498a82cac60190b02c62e8fb809e"
     },
     {
       "path": "modules/elections/app/lib/components/elections-notice/ElectionsNotice.svelte",

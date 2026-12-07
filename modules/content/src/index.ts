@@ -8,7 +8,7 @@
 import { createServer } from './http/server.js'
 import { buildApiRoutes } from './http/routes.js'
 import { buildAdminRoutes } from './http/admin-routes.js'
-import { storeFor, listTenants, closeAllPools } from './tenant-store.js'
+import { storeFor, storeForExisting, listTenants, closeAllPools } from './tenant-store.js'
 import { createShutdown, resolveShutdownTimeoutMs } from './shutdown.js'
 import { createRelaySupervisor, type RelaySupervisor } from './relay-supervisor.js'
 import { startScheduler, dispatchDueChannels, resetStuckDispatches } from './scheduler.js'
@@ -31,7 +31,7 @@ import { runMigrateOnlyCli } from './migrate-only.js'
 // exit. Nothing below runs in this mode (the process exits here, and top-level await holds the rest of
 // the module back): no HTTP server, no scheduler, no NATS client, no outbox relay.
 if (process.argv.slice(2).includes('--migrate-only')) {
-  process.exit(await runMigrateOnlyCli({ openStore: storeFor }))
+  process.exit(await runMigrateOnlyCli({ openStore: storeForExisting }))
 }
 
 /**
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     adminRoutes,
     healthz: {
       listTenants: () => listTenants(),
-      storeFn: (tenant) => storeFor(tenant),
+      storeFn: (tenant) => storeForExisting(tenant),
     },
   })
 
@@ -223,16 +223,19 @@ async function main(): Promise<void> {
   // ── Scheduler ────────────────────────────────────────────────────────────────
   // Gated on SCHEDULER_ENABLED (default true).
   // Per-tenant work: resetStuck → dispatchDue → drainPublishOps → purgeTokens.
+  // The scheduler, the relay tick and the healthz probe walk the leaf catalog and attach with
+  // storeForExisting: they never claim a catalog row or create a database (only a request does, via
+  // storeFor), so a customer whose row or database is gone is not brought back by a tick.
   const schedulerHandle = startScheduler({
     listTenants: () => listTenants(),
     work: {
       async resetStuck(tenant: TenantRef): Promise<void> {
         // K5#6: a whole-post dispatch that died mid-flight no longer pins its
         // post in 'sending' forever.
-        await resetStuckDispatches(tenant, await storeFor(tenant))
+        await resetStuckDispatches(tenant, await storeForExisting(tenant))
       },
       async dispatchDue(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         const { randomUUID } = await import('node:crypto')
         const corrId = randomUUID()
         const kernel = createKernelClient({
@@ -260,7 +263,7 @@ async function main(): Promise<void> {
         })
       },
       async drainPublishOps(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         // Instagram drain (disabled-by-default — NotConfigured seam marks ops failed).
         await drainInstagramPublishOps(sql).catch((err) => {
           console.error(
@@ -270,7 +273,7 @@ async function main(): Promise<void> {
         })
       },
       async purgeTokens(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         await purgeSendTokensOlderThan90Days(sql)
       },
     },
@@ -328,7 +331,7 @@ async function main(): Promise<void> {
               // (TenantIdentityMismatchError, ...) skips that tenant only.
               await runRelayTick({
                 listTenants: () => listTenants(),
-                storeFn: (tenant) => storeFor(tenant),
+                storeFn: (tenant) => storeForExisting(tenant),
                 pass: async (sql, tenant) => {
                   const { randomUUID: relayUUID } = await import('node:crypto')
                   const relayTracer = makeTracer(relayUUID())

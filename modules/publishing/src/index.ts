@@ -7,7 +7,7 @@
 
 import { createServer } from './http/server.js'
 import { buildApiRoutes } from './http/routes.js'
-import { storeFor, listTenants, closeAllPools } from './tenant-store.js'
+import { storeFor, storeForExisting, listTenants, closeAllPools } from './tenant-store.js'
 import { startScheduler } from './scheduler.js'
 import { dispatch, resolveLinkBase, logLinkBaseResolution, loopbackLinksAllowed } from './dispatch.js'
 import { createShutdown, resolveShutdownTimeoutMs } from './shutdown.js'
@@ -31,7 +31,7 @@ import { runMigrateOnlyCli } from './migrate-only.js'
 // exit. Nothing below runs in this mode (the process exits here, and top-level await holds the rest of
 // the module back): no HTTP server, no scheduler, no NATS client, no outbox relay.
 if (process.argv.slice(2).includes('--migrate-only')) {
-  process.exit(await runMigrateOnlyCli({ openStore: storeFor }))
+  process.exit(await runMigrateOnlyCli({ openStore: storeForExisting }))
 }
 
 /**
@@ -224,7 +224,7 @@ async function main(): Promise<void> {
     routes,
     healthz: {
       listTenants: () => listTenants(),
-      storeFn: (tenant) => storeFor(tenant),
+      storeFn: (tenant) => storeForExisting(tenant),
     },
   })
 
@@ -236,18 +236,21 @@ async function main(): Promise<void> {
   // Gated on SCHEDULER_ENABLED (default true); §D.3 step-0 cutover hold.
   // Per-tenant work: resetStuck → dispatchDue → purgeTokens.
   // IMPORTANT: storeFor() returns a per-tenant pool — NEVER share across tenants.
+  // The scheduler, the relay tick and the healthz probe walk the leaf catalog and attach with
+  // storeForExisting: they never claim a catalog row or create a database (only a request does, via
+  // storeFor), so a customer whose row or database is gone is not brought back by a tick.
   const schedulerHandle = startScheduler({
     listTenants: () => listTenants(),
     work: {
       async resetStuck(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         const n = await resetStuckSending(sql, 30)
         if (n > 0) {
           console.info(`[scheduler] tenant ${tenant.slug}: reset ${n} stuck newsletters`)
         }
       },
       async dispatchDue(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         const due = await getScheduledDueNewsletters(sql)
         for (const nl of due) {
           // Scheduler-initiated dispatches have no HTTP context — mint a fresh UUID.
@@ -279,7 +282,7 @@ async function main(): Promise<void> {
         }
       },
       async purgeTokens(tenant: TenantRef): Promise<void> {
-        const sql = await storeFor(tenant)
+        const sql = await storeForExisting(tenant)
         await purgeSendTokensOlderThan90Days(sql)
       },
     },
@@ -337,7 +340,7 @@ async function main(): Promise<void> {
               // (TenantIdentityMismatchError, ...) skips that tenant only.
               await runRelayTick({
                 listTenants: () => listTenants(),
-                storeFn: (tenant) => storeFor(tenant),
+                storeFn: (tenant) => storeForExisting(tenant),
                 pass: async (sql, tenant) => {
                   // F3: wire relay tracer (per-pass mint so relay spans are traceable).
                   const { randomUUID: relayUUID } = await import('node:crypto')

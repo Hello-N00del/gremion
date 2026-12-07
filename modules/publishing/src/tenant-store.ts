@@ -149,6 +149,44 @@ export class InvalidTenantSlugError extends Error {
   }
 }
 
+/**
+ * storeForExisting() found no catalog row for the customer. Only the request path claims
+ * rows (storeFor); a loop over the catalog never does, so a customer whose row was removed
+ * is not served by it and not brought back. Nothing was created.
+ */
+export class TenantNotProvisionedError extends Error {
+  readonly code = 'TENANT_NOT_PROVISIONED'
+  constructor(tenant: TenantRef) {
+    super(`[tenant-store] tenant ${tenant.id} has no catalog row - refusing (no database created, nothing upserted)`)
+    this.name = 'TenantNotProvisionedError'
+  }
+}
+
+/**
+ * storeForExisting() found the catalog row but not the customer's database. Only the request
+ * path creates databases (storeFor); a loop over the catalog never does, so a dropped database
+ * is not re-created empty. Nothing was created.
+ */
+export class TenantDatabaseMissingError extends Error {
+  readonly code = 'TENANT_DATABASE_MISSING'
+  constructor(tenant: TenantRef) {
+    super(`[tenant-store] the database of tenant ${tenant.id} does not exist - refusing (nothing created)`)
+    this.name = 'TenantDatabaseMissingError'
+  }
+}
+
+/**
+ * A background probe did not answer in time. The connection it ran on is treated as lost: the
+ * caller skips the customer for this pass. It says nothing about whether the database exists.
+ */
+export class TenantProbeTimeoutError extends Error {
+  readonly code = 'TENANT_PROBE_TIMEOUT'
+  constructor(what: string) {
+    super(`[tenant-store] ${what} did not answer within ${PROBE_TIMEOUT_MS} ms`)
+    this.name = 'TenantProbeTimeoutError'
+  }
+}
+
 /** Latched by closeAllPools(); cleared only by the test reset helpers. */
 let _closing = false
 
@@ -297,13 +335,21 @@ function uninstallDrainOnExit(): void {
   _drainOnExitHook = null
 }
 
+/** Seconds an evicted pool is given to finish its queries before its connections are destroyed. */
+const POOL_END_TIMEOUT_S = 5
+
+/** Milliseconds a background probe (a warm pool's SELECT 1, the database existence check) may take. */
+const PROBE_TIMEOUT_MS = 5_000
+
 /**
  * End one evicted pool, LOGGING a failure instead of swallowing it: a
  * persistently failing end() leaks the connections that pool held, and a bare
  * `.catch(() => {})` leaves zero signal until Postgres refuses new connections.
  */
 function endEvictedPool(tenantId: string, sql: Sql): Promise<boolean> {
-  return sql.end().then(
+  // Bounded: a connection that closed with a query in flight leaves that query pending, and an end()
+  // without a timeout on such a pool never settles. Past the timeout the connections are destroyed.
+  return sql.end({ timeout: POOL_END_TIMEOUT_S }).then(
     () => true,
     (err: unknown) => {
       console.warn(
@@ -742,6 +788,32 @@ function assertNotMaintenanceDb(adminUrl: string, dbName: string): void {
 }
 
 /**
+ * The database name of a customer: the prefix plus the slug, never the maintenance database.
+ * The one place the name is derived, so the request path (storeFor) and the attach path
+ * (storeForExisting) cannot disagree about which database a customer owns.
+ */
+function tenantDbName(dbPrefix: string, tenant: TenantRef, pgUrl: string): string {
+  const dbName = dbPrefix + tenant.slug
+  assertNotMaintenanceDb(pgUrl, dbName)
+  return dbName
+}
+
+/**
+ * The registered pool of a customer, or undefined. A warm hit is refused unless the caller's
+ * slug is the one the entry is bound to, so the identity binding holds on the warm path of
+ * both storeFor and storeForExisting.
+ */
+function warmEntry(tenant: TenantRef): PoolEntry | undefined {
+  const existing = getEntry(tenant.id)
+  if (existing) {
+    if (existing.slug !== tenant.slug) {
+      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
+    }
+  }
+  return existing
+}
+
+/**
  * A tenant id as Postgres renders a uuid (canonical, lowercase). The catalog
  * comparison is on tenant_id::text, so this is the store's own floor: any other
  * spelling is refused before a catalog row or a database is touched.
@@ -795,10 +867,11 @@ function sha256hex(buf: Buffer): string {
 // seen must not both run CREATE DATABASE: the loser dies with 23505 on pg_database_datname_index
 // (or 42P04) and its caller used to get a 500. Three layers, each covering what the one before
 // cannot see:
-//   1. in this process, concurrent first requests for one customer share ONE flight (_firstContact);
+//   1. in this process, every cold open of one customer shares ONE flight (_openFlights): a first
+//      request, a second one, and a background attach (storeForExisting) alike;
 //   2. across processes, CREATE DATABASE runs under a session advisory lock held on the maintenance
 //      database, and the migrations run under one held on the customer database. The lock names
-//      differ from the one --migrate-only holds (migrate-only.ts), which calls storeFor() while it
+//      differ from the one --migrate-only holds (migrate-only.ts), which opens the store while it
 //      holds its own lock: sharing the name would deadlock the CD step against itself;
 //   3. a duplicate-database error that still arrives (a creator that takes no lock: an older
 //      colour) means the database exists, which is what the caller wanted: it is not a failure.
@@ -940,12 +1013,29 @@ async function migrateWithRetry(run: () => Promise<void>): Promise<void> {
 }
 
 /**
- * First contacts in flight, keyed by everything that decides the outcome (customer id and slug, the
- * server, the prefix, a test manifest). Concurrent callers with the same key await the same promise,
+ * Cold opens in flight, keyed by everything that decides the outcome (customer id and slug, the
+ * server, the prefix, a test manifest). Concurrent callers with the same key share the one flight,
  * so the work and the pool it registers exist once; a caller with another slug for the same id gets
  * its own flight and meets the catalog binding (TenantIdentityMismatchError), not a borrowed pool.
+ *
+ * `creating` tells which door opened it: storeFor (a first contact: may claim the row and create the
+ * database) or storeForExisting (an attach: never does). Either kind is joined by every later caller;
+ * only a storeFor that finds an ATTACH in flight and sees it refuse goes on to open its own.
  */
-const _firstContact = new Map<string, Promise<Sql>>()
+interface OpenFlight {
+  creating: boolean
+  promise: Promise<Sql>
+}
+const _openFlights = new Map<string, OpenFlight>()
+
+/** Register `open` as the flight of `key`; it leaves the map when it settles. */
+function startFlight(key: string, creating: boolean, open: () => Promise<Sql>): Promise<Sql> {
+  const promise: Promise<Sql> = open().finally(() => {
+    if (_openFlights.get(key)?.promise === promise) _openFlights.delete(key)
+  })
+  _openFlights.set(key, { creating, promise })
+  return promise
+}
 
 function firstContactKey(tenant: TenantRef, pgUrl: string, dbPrefix: string, manifest?: Record<string, string>): string {
   return JSON.stringify([tenant.id, tenant.slug, pgUrl, dbPrefix, manifest ?? null])
@@ -1157,11 +1247,8 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
   //    The entry keeps the catalog slug: a warm hit is refused unless the
   //    request's slug is the bound one — without this the binding would be
   //    checked on a cold cache only.
-  const existing = getEntry(tenant.id)
+  const existing = warmEntry(tenant)
   if (existing) {
-    if (existing.slug !== tenant.slug) {
-      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
-    }
     return existing.sql
   }
 
@@ -1175,19 +1262,26 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
   // Validate slug BEFORE building any DB identifier (F2 — prevents identifier injection).
   assertValidSlug(tenant.slug)
 
-  const dbName = dbPrefix + tenant.slug
-  assertNotMaintenanceDb(pgUrl, dbName)
+  const dbName = tenantDbName(dbPrefix, tenant, pgUrl)
 
   // Concurrent first requests for one customer (and the other processes, below) must not each
   // create the database: one flight per (customer, server), everyone else awaits it.
   const key = firstContactKey(tenant, pgUrl, dbPrefix, options._overrideManifest)
-  const running = _firstContact.get(key)
-  if (running !== undefined) return running
-  const flight: Promise<Sql> = openFirstContact(tenant, pgUrl, dbPrefix, dbName, options).finally(() => {
-    if (_firstContact.get(key) === flight) _firstContact.delete(key)
-  })
-  _firstContact.set(key, flight)
-  return flight
+  for (;;) {
+    const running = _openFlights.get(key)
+    if (running === undefined) break
+    if (running.creating) return running.promise
+    // A background attach is opening this customer. It never creates, so wait for it: a pool it hands
+    // out is the one pool; a refusal (no row yet, no database yet) means this first contact goes on to
+    // create. Whatever else it failed with, this request meets on its own flight.
+    try {
+      return await running.promise
+    } catch {
+      const warm = warmEntry(tenant)
+      if (warm) return warm.sql
+    }
+  }
+  return startFlight(key, true, () => openFirstContact(tenant, pgUrl, dbPrefix, dbName, options))
 }
 
 /** The cold path of storeFor: bind the catalog, create the database, migrate, register the pool. */
@@ -1207,6 +1301,16 @@ async function openFirstContact(
   // 4. Ensure the per-tenant DB exists.
   await ensureTenantDb(pgUrl, dbName)
 
+  return openAndMigrate(tenant, pgUrl, dbName, options)
+}
+
+/** Open a pool to an existing tenant database, run the migrations, register the pool. */
+async function openAndMigrate(
+  tenant: TenantRef,
+  pgUrl: string,
+  dbName: string,
+  options: StoreForOptions,
+): Promise<Sql> {
   // 5. Open a pool to the tenant DB.
   const tenantUrl = dbUrlFor(pgUrl, dbName)
   const sql = postgres(tenantUrl, { max: 4, prepare: true, idle_timeout: 20, connect_timeout: 10 })
@@ -1218,7 +1322,8 @@ async function openFirstContact(
       migrateWithRetry(() => runMigrations(sql, options._overrideManifest)),
     )
   } catch (err) {
-    await sql.end().catch(() => {})
+    // bounded: a pool whose socket is already dead must not hold the open (and its flight) for ever
+    await sql.end({ timeout: 5 }).catch(() => {})
     throw err
   }
 
@@ -1226,6 +1331,107 @@ async function openFirstContact(
   setPool(tenant.id, sql, tenant.slug)
 
   return sql
+}
+
+/**
+ * `work` with a deadline: rejects with TenantProbeTimeoutError when it has not settled within
+ * PROBE_TIMEOUT_MS. The timer is always cleared; a late settle of `work` is ignored.
+ */
+async function withDeadline<R>(work: PromiseLike<R>, what: string): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new TenantProbeTimeoutError(what)), PROBE_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([work, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * End and unregister the pool `sql` of a customer, but only while the registry still holds THAT pool.
+ * A request that re-created the pool while a background check was running owns the new one; ending it
+ * would break the request that is using it.
+ */
+async function evictPoolIfRegistered(tenantId: string, sql: Sql): Promise<void> {
+  if (_poolMap.get(tenantId)?.sql !== sql) return
+  await evictTenantPools({ id: tenantId })
+}
+
+/** Whether the server holds a database of this name (read-only; nothing is created). */
+async function databaseExists(adminUrl: string, dbName: string): Promise<boolean> {
+  const admin = postgres(adminUrl, { max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} })
+  try {
+    const rows = await withDeadline(
+      admin<{ count: string }[]>`
+        SELECT count(*) AS count FROM pg_database WHERE datname = ${dbName}
+      `,
+      'the database existence check',
+    )
+    return Number(rows[0].count) > 0
+  } finally {
+    await admin.end({ timeout: 5 }).catch(() => {})
+  }
+}
+
+/**
+ * The store of a customer that already exists, for the code that walks the leaf's own catalog
+ * (the scheduler, the relay tick, the healthz probe). Same pool, same identity binding as
+ * storeFor, but it only ATTACHES: it never inserts a catalog row and never creates a database.
+ * Only the request path (storeFor) does that, because only a request proves a customer is there.
+ *
+ *   - no catalog row for the pair:   TenantNotProvisionedError (a row removed since the caller
+ *                                    listed it, or a customer this leaf has never served);
+ *   - row, but no database:          TenantDatabaseMissingError;
+ *   - a pair the catalog binds otherwise: TenantIdentityMismatchError, as in storeFor.
+ *
+ * A pool already in the registry is checked on every call: the catalog row must still be there
+ * and the database must still answer. When either is gone the pool is ended and removed, and
+ * the refusal above is thrown. A probe that fails while the database exists is rethrown with
+ * the pool kept.
+ */
+export async function storeForExisting(tenant: TenantRef, options: StoreForOptions = {}): Promise<Sql> {
+  if (_closing) throw new ShuttingDownError(`storeForExisting(${tenant.slug})`)
+
+  const pgUrl = requireRuntimePgUrl(options.pgUrl, 'NEWSLETTER_PG_URL')
+  const dbPrefix = options.dbPrefix ?? 'newsletter_'
+  if (!TENANT_ID_TEXT.test(tenant.id)) throw new InvalidTenantIdError()
+  assertValidSlug(tenant.slug)
+  const dbName = tenantDbName(dbPrefix, tenant, pgUrl)
+
+  const ctrl = await ensureControlDb(pgUrl, dbPrefix)
+  const existing = warmEntry(tenant)
+  if (existing) {
+    if ((await assertCatalogBinding(ctrl, tenant)) !== 1) {
+      await evictPoolIfRegistered(tenant.id, existing.sql)
+      throw new TenantNotProvisionedError(tenant)
+    }
+    try {
+      await withDeadline(existing.sql`SELECT 1`, `the connection probe of tenant ${tenant.id}`)
+    } catch (err) {
+      if (err instanceof TenantProbeTimeoutError) {
+        // A connection that died with the probe in flight: skipped for this pass. Whether the database
+        // is gone is answered by the existence check below, never inferred from the silence.
+        console.warn(`[tenant-store] ${err.message} - treated as a lost connection, the customer is skipped for this pass`)
+      }
+      if (await databaseExists(pgUrl, dbName)) throw err
+      await evictPoolIfRegistered(tenant.id, existing.sql)
+      throw new TenantDatabaseMissingError(tenant)
+    }
+    return existing.sql
+  }
+
+  // One flight per customer, shared with storeFor: a first request that is already creating it is
+  // joined (this call creates nothing itself); otherwise this attach is the flight.
+  const key = firstContactKey(tenant, pgUrl, dbPrefix, options._overrideManifest)
+  const running = _openFlights.get(key)
+  if (running !== undefined) return running.promise
+  return startFlight(key, false, async () => {
+    if ((await assertCatalogBinding(ctrl, tenant)) !== 1) throw new TenantNotProvisionedError(tenant)
+    if (!(await databaseExists(pgUrl, dbName))) throw new TenantDatabaseMissingError(tenant)
+    return openAndMigrate(tenant, pgUrl, dbName, options)
+  })
 }
 
 // ── public: list tenants from the control catalog ─────────────────────────────

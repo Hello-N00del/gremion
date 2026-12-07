@@ -13,11 +13,14 @@
 //     (ensureControlDb creates it, and the catalogue table, when missing). It looks first: no
 //     `<prefix>control` database, or no catalogue table, is "nothing to do" (total 0, exit 0), and
 //     neither is created;
-//   - it never creates a customer database. A catalogued customer whose database does not exist is
-//     `skipped`. The leaf's own storeFor() would create it, so storeFor() is only ever called for a
-//     database that exists AND that this process holds an advisory-lock connection to (a database that
-//     somebody drops in between cannot be dropped while that connection is open, and a connect error
-//     "does not exist" is a skip, not a create);
+//   - it never creates a customer database or a catalogue row. A catalogued customer whose database does
+//     not exist is `skipped`. The store is opened with the leaf's storeForExisting(), which attaches and
+//     never creates (the request path's storeFor() would claim the row and create the database), so a
+//     customer that is deleted while the run is on it is skipped, not brought back. The open lock
+//     connection is no protection against that: a delete may drop the database WITH FORCE, which ends
+//     every connection to it. A customer that is gone by the time its store is opened (no row, no
+//     database, or a row removed with the database still there), or whose migration raises an error
+//     once its database is gone, is counted `skipped`;
 //   - it starts no HTTP server, no scheduler, no NATS client and no outbox relay (index.ts branches
 //     before any of those is built) and it takes no slug argument.
 //
@@ -43,7 +46,14 @@
 // of the commit). A connection lost INSIDE a migration file is 1.
 
 import postgres from 'postgres'
-import { evictTenantPools, requireRuntimePgUrl, type StoreForOptions, type TenantRef } from './tenant-store.js'
+import {
+  evictTenantPools,
+  requireRuntimePgUrl,
+  TenantDatabaseMissingError,
+  TenantNotProvisionedError,
+  type StoreForOptions,
+  type TenantRef,
+} from './tenant-store.js'
 
 const LEAF = 'newsletter'
 const PG_URL_ENV = 'NEWSLETTER_PG_URL'
@@ -79,9 +89,11 @@ export interface MigrateOnlyResult {
 }
 
 /**
- * The leaf's own store opener, handed in by the process wiring (index.ts is the one place that may call
- * it: the identity-binding guard enumerates the call sites). It creates the database when missing and
- * runs the leaf's runner when it is not yet in the pool registry.
+ * The leaf's own existing-only store opener (storeForExisting), handed in by the process wiring (index.ts
+ * is the one place that names it: the identity-binding guard enumerates the call sites). It never creates
+ * a row or a database: for a customer that is gone it throws TenantNotProvisionedError or
+ * TenantDatabaseMissingError, which this entry counts as `skipped`. It runs the leaf's runner when the
+ * pool is not yet in the registry.
  */
 export type OpenStoreFn = (tenant: TenantRef, options: StoreForOptions) => Promise<unknown>
 
@@ -145,10 +157,12 @@ const CONNECTION_LOST_CODES: ReadonlySet<string> = new Set([
 const RACE_CODES: ReadonlySet<string> = new Set(['42710', '42P07', '40P01', '40001'])
 
 /**
- * A wait that was cut short by the server: lock_timeout (55P03 lock_not_available) or statement_timeout
- * (57014 query_canceled). A stuck holder of the advisory lock ends this way; the next run may find it free.
+ * A wait that was cut short: lock_timeout (55P03 lock_not_available), statement_timeout (57014
+ * query_canceled), or the store's own deadline on a background probe (TENANT_PROBE_TIMEOUT, raised by the
+ * existing-only opener when the existence check or connection probe does not answer). A stuck holder of the
+ * advisory lock or a slow server ends this way; the next run may find it free.
  */
-const TIMEOUT_CODES: ReadonlySet<string> = new Set(['55P03', '57014'])
+const TIMEOUT_CODES: ReadonlySet<string> = new Set(['55P03', '57014', 'TENANT_PROBE_TIMEOUT'])
 
 function codeOf(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null) return undefined
@@ -268,8 +282,8 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * The leaf's store opener IS its runner: manifest hash check of every file, then every file in order. It
- * is called here only for a database that exists, and its pool is ended straight away so the registry
- * never fills and nothing is evicted with a warning.
+ * attaches to a database that exists (it creates nothing), and its pool is ended straight away so the
+ * registry never fills and nothing is evicted with a warning.
  */
 function leafRunner(openStore: OpenStoreFn): MigrateFn {
   return async (tenant, ctx) => {
@@ -279,6 +293,16 @@ function leafRunner(openStore: OpenStoreFn): MigrateFn {
 }
 
 // ── one customer ──────────────────────────────────────────────────────────────
+
+/** True only when the server answers and holds no database of that name; any doubt is false. */
+async function databaseGone(admin: ReturnType<typeof postgres>, dbName: string): Promise<boolean> {
+  try {
+    const present = await admin`SELECT 1 AS present FROM pg_database WHERE datname = ${dbName}`
+    return present.length === 0
+  } catch {
+    return false
+  }
+}
 
 type Outcome = { kind: 'migrated' } | { kind: 'skipped' } | { kind: 'failed'; failure: Failure }
 
@@ -310,11 +334,18 @@ async function migrateCustomer(
         await run.migrate({ id: row.id, slug: row.slug }, { pgUrl: run.pgUrl, dbPrefix: run.dbPrefix, manifest: run.manifest })
         return { kind: 'migrated' }
       } catch (err) {
+        // The customer was deleted since the catalogue was read: nothing to migrate, nothing to create.
+        if (err instanceof TenantNotProvisionedError || err instanceof TenantDatabaseMissingError) {
+          return { kind: 'skipped' }
+        }
         const cls = classifyFailure(err)
         if (cls === 'race' && attempt < MAX_ATTEMPTS) {
           await sleep(run.retryDelayMs)
           continue
         }
+        // An error raised once the database went away under the run (a delete that drops it WITH FORCE
+        // ends the connections mid-file) is a skip, not a defect of the commit.
+        if (await databaseGone(admin, dbName)) return { kind: 'skipped' }
         return { kind: 'failed', failure: describeFailure(cls, err) }
       }
     }
