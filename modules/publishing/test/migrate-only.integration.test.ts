@@ -42,7 +42,7 @@ import {
   STATEMENT_TIMEOUT_MARGIN_MS,
   type MigrateFn,
 } from '../src/migrate-only.ts'
-import { _resetTenantStoreForTests, storeFor } from '../src/tenant-store.ts'
+import { _resetTenantStoreForTests, storeFor, TenantProbeTimeoutError } from '../src/tenant-store.ts'
 import { assertSafeTestEnv, requireEphemeralTestPgUrl } from './support/pg-test-guard.ts'
 
 const TEST_PG_URL = requireEphemeralTestPgUrl()
@@ -522,6 +522,20 @@ describe('exit codes: a catalogue race is retried, a defect is not', () => {
     const result = await runMigrateOnly(deps, { ...opts, pgUrl: u.toString() })
     expect(result.code).toBe(2)
     expect(result.reason).toBe('login')
+  })
+
+  it('a background existence check that does not answer in time is exit 3 (retry later), not 1, and the customers after it are still migrated', async () => {
+    await seedCatalogue(PREFIX, [ALPHA, BETA, GAMMA], ['alpha', 'beta', 'gamma'])
+    const calls: string[] = []
+    const migrate: MigrateFn = async (tenant) => {
+      calls.push(tenant.slug)
+      if (tenant.slug === 'alpha') throw new TenantProbeTimeoutError('the database existence check')
+    }
+    const result = await runMigrateOnly(deps, { ...opts, migrate })
+    expect(result.code).toBe(3)
+    expect(result.counts).toEqual({ v: 1, total: 3, migrated: 2, skipped: 0, failed: 1 })
+    expect(result.diagnostics).toEqual([diag('timeout', 'TENANT_PROBE_TIMEOUT')])
+    expect(calls).toEqual(expect.arrayContaining(['beta', 'gamma']))
   })
 
   it('one defect among races is still exit 1; the customers after a defect are still migrated', async () => {

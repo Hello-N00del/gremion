@@ -157,10 +157,12 @@ const CONNECTION_LOST_CODES: ReadonlySet<string> = new Set([
 const RACE_CODES: ReadonlySet<string> = new Set(['42710', '42P07', '40P01', '40001'])
 
 /**
- * A wait that was cut short by the server: lock_timeout (55P03 lock_not_available) or statement_timeout
- * (57014 query_canceled). A stuck holder of the advisory lock ends this way; the next run may find it free.
+ * A wait that was cut short: lock_timeout (55P03 lock_not_available), statement_timeout (57014
+ * query_canceled), or the store's own deadline on a background probe (TENANT_PROBE_TIMEOUT, raised by the
+ * existing-only opener when the existence check or connection probe does not answer). A stuck holder of the
+ * advisory lock or a slow server ends this way; the next run may find it free.
  */
-const TIMEOUT_CODES: ReadonlySet<string> = new Set(['55P03', '57014'])
+const TIMEOUT_CODES: ReadonlySet<string> = new Set(['55P03', '57014', 'TENANT_PROBE_TIMEOUT'])
 
 function codeOf(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null) return undefined
