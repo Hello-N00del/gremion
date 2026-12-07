@@ -129,19 +129,47 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   the roles of row-level-security policies) must exist on that server. A module
   server creates only its own superuser at first start; the owner, app and purger
   roles of a tenant database come from provisioning that tenant and its modules,
-  so restoring tenant databases into a stack that does not carry those tenants
-  yet stops on `BLOCKED:` and a restore of the tenants goes first.
+  so a stack that does not carry those tenants yet stops on `BLOCKED:`.
   The database itself must already exist on that server: the dump carries no
-  `CREATE DATABASE`, so its owner, its lock-down (the database-level ACL that
-  keeps `PUBLIC` out and lets only the module's app role connect, and that a
+  `CREATE DATABASE`, so its owner, its encoding, collation, ctype and locale
+  provider (the `synapse` database is created from template0 with locale C and
+  Synapse's boot check refuses any other), its lock-down (the database-level ACL
+  that keeps `PUBLIC` out and lets only the module's app role connect, and that a
   Karenz block takes away) and its `ALTER DATABASE` / `ALTER ROLE ... IN DATABASE`
   settings (timezone) are not in the file. The helper reads those from the
-  existing database before the drop, recreates it with the same owner, puts the
-  ACL and the settings back, and reads them again after the load: a difference
-  fails the run. A database that does not exist, or a setting it cannot write
-  back faithfully, is `BLOCKED:` before anything is dropped (provision the
-  tenant or module first). The connection limit and the allow-connections flag of
-  the database are not carried.
+  existing database before the drop, recreates it from template0 with the same
+  owner, encoding, collation, ctype and locale provider, puts the ACL and the
+  settings back, and reads them again after the load: a difference fails the run.
+  A database that does not exist, or a setting or locale provider it cannot write
+  back faithfully, is `BLOCKED:` before anything is dropped. The connection
+  limit, the allow-connections flag and the tablespace of the database are not
+  carried.
+  A fresh target is therefore not restored in one run from nothing: the helper
+  never creates a database (it would have to invent the owner, the lock-down and
+  the locale), and the pre-flight refuses the whole run, before the kernel dumps
+  are restored, while one module database of the snapshot is missing on the
+  target. Prepare the target first: provision the same tenants and modules on the
+  non-production unit ([tenant-lifecycle.md](../../runbooks/tenant-lifecycle.md))
+  so that every database below exists with its roles, then compare the two lists
+  before the run:
+
+  ```bash
+  # the module-server databases the snapshot holds: <service>__<database>.sql.gz
+  restic ls latest | grep -E '/[^/]+__[^/]+\.sql\.gz$'
+  # the databases each running server of the target already has
+  docker ps --filter label=org.gremion.postgres --filter label=com.docker.compose.project=staging-state \
+    --format '{{.Names}} {{.Label "com.docker.compose.service"}}' | while read -r c svc; do
+    docker exec "$c" sh -c 'psql -U "$POSTGRES_USER" -d postgres -tAc "SELECT datname FROM pg_database WHERE NOT datistemplate"' \
+      | sed "s/^/${svc}__/"
+  done
+  ```
+
+  Every `<service>__<database>` of the first list that the second does not show
+  has to be provisioned before the run; whatever gap is left, the run names the
+  first one (`BLOCKED:`, the service and the database or the role) and restores
+  nothing. This order, and whether the kernel dumps restored afterwards leave the
+  provisioned tenants intact, are part of the timed drill on the host, which is
+  still owed.
   Before the first drop `gremion-restore-into` also asks the helper to check
   every such dump (`--check`: names, dump and roles against the live server,
   nothing changed), so a missing role refuses the whole run instead of stopping
@@ -308,6 +336,6 @@ export of its data, and both Beschluss texts say so.
 
 ## Changelog
 
-- 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the helper carries a database's owner, ACL and settings across the drop and recreate and refuses (`BLOCKED:`) a database that does not exist; the timed drill on the host is still owed.
+- 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the helper carries a database's owner, encoding, collation, locale, ACL and settings across the drop and recreate and refuses (`BLOCKED:`) a database that does not exist, and the fresh-target preparation is spelled out; the timed drill on the host is still owed.
 - 2.0.0 (2026-09-30): R29-MAIN-DEFECTS (R29-MD-A). Arm B's post-condition lists only the restored stack's (`staging-*`) containers, counts them, and prints one `SMTP_HOST` line per container with `EXEC-FAILED` for an exec that failed, instead of an unscoped loop whose silenced errors let an empty or failing list pass. Arm C's sign-in read passes the Keycloak admin password as `KC_CLI_PASSWORD` by name (no `--password` on a command line), uses `--server` with the `/auth` relative path and removes kcadm's cached token. Major: post-conditions and a step changed (Q9).
 - 1.0.0 (2026-09-27): first version (TASK-037).

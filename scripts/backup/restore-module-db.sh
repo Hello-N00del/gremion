@@ -26,14 +26,15 @@
 #      reads a typed `yes` from stdin like restore.sh does;
 #   2. refuses, before touching the database, a dump that is not gzip or holds no
 #      CREATE TABLE (exit 1), a dump that names a role missing on the server, a
-#      database that does not exist and a database setting it cannot reproduce
-#      (exit 3, BLOCKED);
-#   3. terminates the sessions, drops and recreates the database with its owner,
-#      and puts its ACL and settings back;
+#      database that does not exist and a database setting or locale it cannot
+#      reproduce (exit 3, BLOCKED);
+#   3. terminates the sessions, drops and recreates the database from template0
+#      with its owner, encoding, collation, ctype and locale provider, and puts
+#      its ACL and settings back;
 #   4. loads the dump with ON_ERROR_STOP in ONE transaction;
 #   5. proves the result by reading the restored database: more than zero
-#      tables, and the same ACL and settings as before. The exit codes of the
-#      steps above are never the proof.
+#      tables, and the same owner, encoding, collation, locale, ACL and settings
+#      as before. The exit codes of the steps above are never the proof.
 #
 # Every statement runs as the server's own superuser, read from the container's
 # POSTGRES_USER the way gremion-backup reads it (a module server has no
@@ -52,29 +53,33 @@
 # --check lets a caller learn that for every database before restoring any.
 #
 # Database-level state. A plain dump has no CREATE DATABASE, so what lives on the
-# database row and not in the dump is lost by the drop: the owner, the ACL (the
-# tenant lock-down: PUBLIC without CONNECT and TEMPORARY, only the app role may
-# connect, and a Karenz block that takes even that away) and the ALTER DATABASE
-# and ALTER ROLE ... IN DATABASE settings (timezone UTC). The helper reads all
-# three from the EXISTING database before the drop, recreates it with the same
-# owner, puts the ACL and the settings back as the server's own statements
-# (generated with quote_ident / quote_literal, never spliced from shell text) and
-# reads them again after the load: a difference fails the run. A database that
-# does not exist on the server is BLOCKED (exit 3): its owner, its lock-down and
-# its settings are not knowable, and a database the superuser owns is one the
-# tenant lifecycle refuses afterwards. A setting the helper cannot write back
-# faithfully is named and BLOCKED the same way. Not carried: the connection limit
-# and the allow-connections flag of the database.
+# database row and not in the dump is lost by the drop: the owner, the encoding,
+# collation, ctype and locale provider (a module may create its database with a
+# locale of its own: synapse is C, from template0, and its boot check refuses
+# any other), the ACL (the tenant lock-down: PUBLIC without CONNECT and
+# TEMPORARY, only the app role may connect, and a Karenz block that takes even
+# that away) and the ALTER DATABASE and ALTER ROLE ... IN DATABASE settings
+# (timezone UTC). The helper reads all of it from the EXISTING database before
+# the drop, recreates the database from template0 with the same owner, encoding,
+# collation, ctype and locale provider, puts the ACL and the settings back, all as
+# the server's own statements (generated with format %I / %L, quote_ident and
+# quote_literal, never spliced from shell text), and reads them again after the
+# load: a difference fails the run. A database that does not exist on the server
+# is BLOCKED (exit 3): its owner, its lock-down, its locale and its settings are
+# not knowable, and a database the superuser owns is one the tenant lifecycle
+# refuses afterwards. A setting or a locale provider the helper cannot write back
+# faithfully is named and BLOCKED the same way. Not carried: the connection limit,
+# the allow-connections flag and the tablespace of the database.
 #
-# --check: validates the names, the dump, the roles, the database and its
-# settings against the live server,
-# needs no confirmation and changes nothing. gremion-restore-into runs it for
-# every helper dump before the first drop of the whole restore.
+# --check: validates the names, the dump, the roles, the database, its locale and
+# its settings against the live server, needs no confirmation and changes
+# nothing. gremion-restore-into runs it for every helper dump before the first
+# drop of the whole restore.
 #
 # Exit: 0 restored and proven (with --check: restorable) · 1 failed or
 #       post-condition not met · 2 usage / precondition · 3 BLOCKED (a role the
 #       dump names is missing, the database does not exist, or one of its
-#       settings cannot be reproduced)
+#       settings or its locale cannot be reproduced)
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -301,21 +306,69 @@ UNSUPPORTED="$(grep '^!' <<<"$REAPPLY_BEFORE" | sed 's/^!//' | paste -sd ';' - |
 [[ -z "$UNSUPPORTED" ]] || \
     die "BLOCKED: ${UNSUPPORTED} - nothing dropped" 3
 
+# The CREATE DATABASE statement that rebuilds the existing database's row: owner,
+# encoding, collation, ctype and locale provider (and the ICU or builtin locale
+# and the ICU rules where the server has them). It is built from the catalog by
+# the server (format with %I / %L, never spliced from shell text), from TEMPLATE
+# template0: a bare CREATE DATABASE copies template1 and takes the cluster's
+# default locale, which is not what a module's own database was created with
+# (synapse is C, and its boot check refuses anything else). The columns that
+# exist only on some server versions (datlocale from 17, daticulocale in 15 and
+# 16, daticurules from 16) are read through the row's JSON form, so one query
+# runs on every version. A provider this does not know is a '!' line, BLOCKED.
+# Run again after the load as the proof that nothing on the row changed.
+read -r -d '' DBDEF_SQL <<'SQL' || true
+SELECT CASE
+         WHEN x.prov NOT IN ('c', 'i', 'b')
+           THEN format('!locale provider %L of database %s cannot be reproduced', x.prov, x.datname)
+         ELSE format('CREATE DATABASE %I OWNER %I TEMPLATE template0 ENCODING %L LOCALE_PROVIDER %s LC_COLLATE %L LC_CTYPE %L%s%s',
+                     x.datname, x.own, x.enc,
+                     CASE x.prov WHEN 'c' THEN 'libc' WHEN 'i' THEN 'icu' ELSE 'builtin' END,
+                     x.datcollate, x.datctype,
+                     CASE x.prov WHEN 'i' THEN format(' ICU_LOCALE %L', x.loc)
+                                 WHEN 'b' THEN format(' BUILTIN_LOCALE %L', x.loc)
+                                 ELSE '' END,
+                     CASE WHEN x.prov = 'i' AND x.rules IS NOT NULL THEN format(' ICU_RULES %L', x.rules) ELSE '' END)
+       END
+FROM (
+    SELECT d.datname, r.rolname AS own, pg_encoding_to_char(d.encoding) AS enc,
+           d.datcollate, d.datctype,
+           coalesce(to_jsonb(d) ->> 'datlocprovider', 'c') AS prov,
+           coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale') AS loc,
+           to_jsonb(d) ->> 'daticurules' AS rules
+    FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+    WHERE d.datname = '__DB__'
+) x
+SQL
+DBDEF_SQL="${DBDEF_SQL//__DB__/${DB}}"
+read_dbdef() {
+    local out
+    out="$(pg_q postgres -c "$DBDEF_SQL")" || return 1
+    out="${out//$'\r'/}"
+    printf '%s\n' "${out%%$'\n'*}"
+}
+DBDEF_BEFORE="$(read_dbdef)" \
+    || die "cannot read the encoding, collation and locale of ${DB} on ${SERVICE}; nothing dropped" 1
+[[ -n "$DBDEF_BEFORE" ]] || \
+    die "cannot read the encoding, collation and locale of ${DB} on ${SERVICE} (the query returned nothing); nothing dropped" 1
+[[ "$DBDEF_BEFORE" != '!'* ]] || \
+    die "BLOCKED: ${DBDEF_BEFORE#!} - nothing dropped" 3
+
 if [[ "$CHECK_ONLY" == true ]]; then
     info "check ok: ${DUMP} can be restored into '${DB}' on ${SERVICE} (nothing changed)"
     exit 0
 fi
 
 # ── drop, recreate, load, prove ───────────────────────────────────────────
-info "restoring database ${DB} on ${SERVICE} (owner ${OWNER})"
+info "restoring database ${DB} on ${SERVICE} (owner ${OWNER}; encoding, collation and locale as before)"
 docker compose exec -T "$SERVICE" psql -U "$PG_USER" -d postgres -v ON_ERROR_STOP=1 \
-    -v _target="$DB" -v _owner="$OWNER" <<'SQL' \
+    -v _target="$DB" -v _create="$DBDEF_BEFORE" <<'SQL' \
     || die "could not drop and recreate ${DB} on ${SERVICE}" 1
 SELECT pg_terminate_backend(pid)
 FROM pg_stat_activity
 WHERE datname = :'_target' AND pid <> pg_backend_pid();
 SELECT format('DROP DATABASE IF EXISTS %I', :'_target') \gexec
-SELECT format('CREATE DATABASE %I OWNER %I', :'_target', :'_owner') \gexec
+SELECT :'_create' \gexec
 SQL
 
 # The ACL and the settings go back BEFORE the load (the load connects as the
@@ -349,5 +402,9 @@ REAPPLY_AFTER="$(read_reapply)" \
     || die "restore of ${DB} on ${SERVICE} could not be verified (ACL and settings query failed)" 1
 [[ "$REAPPLY_AFTER" == "$REAPPLY_BEFORE" ]] || \
     die "restore of ${DB} on ${SERVICE} FAILED: the database-level ACL or settings read back after the restore differ from the ones before" 1
-info "Post-condition: '${DB}' on ${SERVICE} holds ${TABLES} table(s), database-level ACL and settings unchanged."
+DBDEF_AFTER="$(read_dbdef)" \
+    || die "restore of ${DB} on ${SERVICE} could not be verified (encoding, collation and locale query failed)" 1
+[[ "$DBDEF_AFTER" == "$DBDEF_BEFORE" ]] || \
+    die "restore of ${DB} on ${SERVICE} FAILED: the owner, encoding, collation or locale read back after the restore differ from the ones before" 1
+info "Post-condition: '${DB}' on ${SERVICE} holds ${TABLES} table(s), owner, encoding, collation, locale, database-level ACL and settings unchanged."
 info "Restore complete for '${DB}' on ${SERVICE}."

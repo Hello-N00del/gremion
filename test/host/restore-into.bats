@@ -605,20 +605,24 @@ esac'
     refute_recorded docker "label=org.gremion.postgres"
 }
 
-# When the release's restore.sh names no readable service the old behaviour was
-# to block every <service>__<database> dump; the helper addresses the service by
-# the name in the dump, so they are restored through it (and need the pre-flight).
-@test "gremion-restore-into sends service dumps through the helper when restore.sh names no service" {
+# When the release's restore.sh names no readable service nothing says which
+# <service>__<database> dump is the kernel zone's (restore.sh's, with its arms)
+# and which belongs to a module server (the helper's): the old behaviour stands,
+# every such dump is BLOCKED and nothing is restored. In particular a kernel
+# database is never sent through the helper, which would bypass restore.sh.
+# WATCH IT FAIL: the dump used to go through the helper.
+@test "gremion-restore-into stays BLOCKED for a service dump when restore.sh names no service" {
     write_release_helper
-    set_pg_running postgres
+    set_pg_running postgres analytics
     sed -i '/docker compose exec -T postgres/d' "${GREMION_ROOT}/current/scripts/restore.sh"
-    shim_restic_dumps postgres__control
+    shim_restic_dumps postgres__control analytics__metrics
     run "$RESTORE_INTO" --stack stg --snapshot latest \
         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
-    [ "$status" -eq 0 ]
+    [ "$status" -eq 3 ]
     [[ "$output" == *"RESTORE-WARN"* ]]
-    grep -qx "helper svc=postgres db=control dump=postgres__control.sql.gz confirm=yes" \
-        "${GREMION_ROOT}/runtime/helper.log"
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"names no readable compose service"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
     [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
 }
 

@@ -381,9 +381,9 @@ restore_sh_pg_service() {   # <script>
 # Two failure directions, both deliberately safe: a script naming a service
 # other than the expected one is believed (it is the authority); a name that
 # cannot be read at all leaves RESTORE_PG_SERVICE empty, and every
-# <service>__<database> dump is then restored through the per-module helper,
-# which addresses the server by the name in the dump, rather than through a
-# restore.sh whose server is unknown.
+# <service>__<database> dump is then BLOCKED: nothing says whether it belongs to
+# the kernel zone (restore.sh's, with its arms) or to a module server (the
+# helper's), and a kernel database must not go around restore.sh.
 resolve_restore_pg_service() {   # <script>
     local found n
     # Assigned first, checked after: a `die` inside $( ) runs in a subshell and
@@ -393,7 +393,7 @@ resolve_restore_pg_service() {   # <script>
     n="${n:-0}"
     if [[ "$n" -ne 1 ]]; then
         RESTORE_PG_SERVICE=""
-        bad "RESTORE-WARN: cannot read the Postgres service from ${1} (${n} candidate(s)); every <service>__<database> dump goes through ${MODULE_HELPER_REL}"
+        bad "RESTORE-WARN: cannot read the Postgres service from ${1} (${n} candidate(s)); every <service>__<database> dump is blocked"
         return 0
     fi
     RESTORE_PG_SERVICE="$found"
@@ -539,7 +539,7 @@ restore_databases() {
             continue
         fi
         content=""
-        if [[ "$DUMP_DB" == postgres || ( "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ) ]]; then
+        if [[ "$DUMP_DB" == postgres || ( "$name" == *__* && -n "${RESTORE_PG_SERVICE:-}" && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ) ]]; then
             content="$(dump_content "$f")"
         fi
         if [[ "$DUMP_DB" == postgres ]]; then
@@ -553,7 +553,10 @@ restore_databases() {
             else
                 info "SKIP dump ${name}.sql.gz: the maintenance database 'postgres' of service ${DUMP_SVC} holds no tables, nothing to restore"
             fi
-        elif [[ "$name" == *__* && "$DUMP_SVC" != "${RESTORE_PG_SERVICE:-}" ]]; then
+        elif [[ "$name" == *__* && -z "${RESTORE_PG_SERVICE:-}" ]]; then
+            via_helper+=(skip)
+            [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh names no readable compose service in ${RELEASE_DIR}/scripts/restore.sh, so dump ${name}.sql.gz (compose service '${DUMP_SVC}') cannot be assigned to restore.sh or to the per-module helper - nothing restored"
+        elif [[ "$name" == *__* && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ]]; then
             if ! [[ "$DUMP_SVC" =~ $SERVICE_RE && "$DUMP_SVC" != *__* && "$DUMP_DB" =~ $DATABASE_RE ]] \
                 || [[ "$DUMP_DB" == template0 || "$DUMP_DB" == template1 ]]; then
                 [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz names a service or database outside the identifier pattern the per-module restore accepts (letters, digits, '_', '.', '-'; a template database is never restored) - nothing restored"
