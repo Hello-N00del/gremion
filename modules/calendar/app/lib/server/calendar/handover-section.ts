@@ -16,7 +16,7 @@ import { expandRecurringEvents } from './recurrence-expand'
 const WINDOW_MONTHS = 6
 
 const BERLIN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' })
-const BERLIN_TIME = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const BERLIN_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 /** The day of an instant in Europe/Berlin, as YYYY-MM-DD (the calendar page counts days the same way). */
 function berlinDay(at: Date): string {
