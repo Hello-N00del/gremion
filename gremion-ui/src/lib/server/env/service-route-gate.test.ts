@@ -17,9 +17,14 @@
 // outside this scan: the root layout and the dashboard ask providers, and the layout asks the messages and votes
 // providers only while the module is not switched off (layout.server.test.ts covers that); the calendar
 // providers read the tenant's own database.
-// The protocol document port, the setup health probes (/api/health, /systemstatus) and the provisioning subsystems
-// also reach Nextcloud or Synapse through the runtime registry without an import; they check the module switch
-// themselves (the status page passes the switches to its probe helper).
+// The protocol document port, the setup health probes (/api/health, /systemstatus), the provisioning subsystems,
+// the erasure hooks and the Karenz participants also reach Nextcloud, Synapse or Helios through the runtime
+// registry without an import. The document port, the health probe and provisioning check the module switch
+// themselves (the status page passes the switches to its probe helper). The erasure hooks (the always-on route
+// /api/settings/erasure runs the files, votes and messaging hooks) deliberately also run for a module that is
+// switched off but still has a live Karenz row, because the person's data stays in the external store while the
+// module is off. The Karenz participants (elections, files, messaging, votes) have their own registry
+// (module-karenz/participants.ts) and are driven by the Karenz engine.
 import { afterAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'

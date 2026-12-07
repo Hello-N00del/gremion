@@ -2616,6 +2616,24 @@
       "blob": "e7bc96ef52130a806de97267d9547cbe3cfbdb69"
     },
     {
+      "path": "modules/messaging/app/lib/server/messages/matrix-creds.refusal.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "b64ef54ce2f23d1852679a535b926b2a43f935f3"
+    },
+    {
+      "path": "modules/messaging/app/routes/api/video/chat-refusal.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "efc81308503395446fc3ce3557e9aed547e0271f"
+    },
+    {
+      "path": "modules/messaging/app/routes/api/video/token/token.test.ts",
+      "reason": "TASK-205b: the Matrix base resolves through the tenant context, so the suite runs one tenant without its own services",
+      "owner": "TASK-205",
+      "blob": "4f64e6fb44b033c6981e45b0a09092e18feae339"
+    },
+    {
       "path": "modules/elections/app/routes/elections/manage/helios-admin-url.test.ts",
       "reason": "new: the Helios admin link resolves through heliosBase like the client",
       "owner": "TASK-205",

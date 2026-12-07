@@ -183,7 +183,8 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
     `LIVEKIT_API_SECRET` (`livekitApiKeyRef`, `livekitApiSecretRef`, secret references) and
     `NEXTCLOUD_OIDC_PROVIDER_ID` (`ncProviderId`). A field that is absent means the shared value applies. The
     exceptions are `modules/messaging/app/lib/server/messages/register.server.ts` and `admin/room-admin.ts`,
-    which read `SYNAPSE_SERVER_NAME` from `serviceEnv` only, on purpose.
+    which read `SYNAPSE_SERVER_NAME` from `serviceEnv` only: both use the same shared value, so the room alias
+    built at creation is found again when the room is archived.
   - **Shared value only (the tenant record has no field):** `NEXTCLOUD_URL`, `NEXTCLOUD_ADMIN_USER`,
     `NEXTCLOUD_ADMIN_PASSWORD`, `NEXTCLOUD_USER_TOKENS`, `NEXTCLOUD_CALDAV_USER_TOKENS`, `CALDAV_SHARED_USER`,
     `HELIOS_SERVICE_EMAIL` and `HELIOS_SERVICE_PASSWORD`. Admin credentials are not copied per tenant.
@@ -204,10 +205,17 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
   (`getDataProvider('<module>:<name>')`) name no import and are outside that scan. The root layout and the
   dashboard make such calls: the layout asks the messages and votes providers only while the module is not
   switched off (`layout.server.test.ts` covers both), and the calendar providers read the tenant's own database.
-  Other paths into Nextcloud or Synapse that go through `runtime-registry` without an import are outside the scan as
-  well: the protocol document port, the setup health probes (`/api/health`, `/systemstatus`) and the provisioning
-  subsystems. The document port, `/api/health` and provisioning check the module switch, and the system status page
-  hands the switches to its probe helper, which reports a switched-off service as off.
+  Other paths into Nextcloud, Synapse or Helios that go through `runtime-registry` without an import are outside the
+  scan as well: the protocol document port, the setup health probes (`/api/health`, `/systemstatus`), the
+  provisioning subsystems, the erasure hooks and the Karenz participants. The document port, `/api/health` and
+  provisioning check the module switch, and the system status page hands the switches to its probe helper, which
+  reports a switched-off service as off. The erasure hooks differ: the always-on route `/api/settings/erasure`
+  (`getErasureHook` in `gremion-ui/src/lib/server/erasure/service.ts`) runs the files, votes and messaging hooks,
+  which call Nextcloud or Synapse, and it also covers a switched-off module that still has a live Karenz row
+  (`enabledModuleIds` there), by design: the person's data stays in the external store while the module is off. The
+  Karenz participants (elections, files, messaging, votes) sit in their own registry
+  (`gremion-ui/src/lib/server/module-karenz/participants.ts`) and are driven by the Karenz engine, which acts on
+  the modules that were switched off.
   Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit room namespace
   (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and, when
   `MATRIX_IDENTITY=namespaced`, the per-customer Matrix identity (`<slug>.` prefix on the chat user). The default

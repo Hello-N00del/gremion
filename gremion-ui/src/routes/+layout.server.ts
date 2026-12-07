@@ -119,6 +119,8 @@ export const load: LayoutServerLoad = async (event) => {
   // below. Fail-safe to {} on any config error. (Task 6 reuses `modules` to
   // build the disabled-module nav filter.)
   let modules: Record<string, boolean> = {}
+  // False when the config could not be read: the chat service is then not asked at all.
+  let configRead = false
   // #289 (HANDOVER-v8 Part F): the per-tenant term-map (display-label overrides).
   // Read alongside modules from the same config; absent for StuRa tenant #1, so
   // termFor falls back to the built-in literals (byte-identical originator).
@@ -127,6 +129,7 @@ export const load: LayoutServerLoad = async (event) => {
     const cfg: GremionConfig = readConfig()
     modules = cfg.modules
     terms = cfg.terms
+    configRead = true
   } catch {
     modules = {}
     terms = undefined
@@ -175,10 +178,11 @@ export const load: LayoutServerLoad = async (event) => {
   // Matrix /sync is independent of the Postgres COUNT(*)s.
   const accessToken = (event.locals as { accessToken?: string | null }).accessToken ?? null
   const [dbCounts, unread] = await Promise.all([
-    // An absent key means on (same rule as the module gate); only an explicit false switches the poll count off.
+    // An absent key means on here (the module gate itself treats an absent key as off); only an explicit false switches the poll count off.
     loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
-    // Same rule as the polls count above: the chat service is only asked while the messages module is not switched off.
-    modules.messages !== false ? loadUnread(accessToken) : Promise.resolve(0),
+    // The chat service is only asked while the messages module is not switched off (an absent key counts as on, like
+    // the polls count above) and the module configuration could be read.
+    configRead && modules.messages !== false ? loadUnread(accessToken) : Promise.resolve(0),
   ])
   const counts: Counts = { ...dbCounts, unread }
   return { session: { user, expires }, nav, counts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl }

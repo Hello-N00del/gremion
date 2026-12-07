@@ -326,6 +326,16 @@ describe('+layout.server load — the unread count follows the messages module s
     expect(provider).toHaveBeenCalledWith('token-1');
   });
 
+  it('does not ask the provider when the module configuration cannot be read', async () => {
+    mockReadConfig.mockImplementation(() => {
+      throw new Error('config unavailable')
+    })
+    const provider = vi.fn(async (_token: string | null) => 7)
+    registerDataProvider('messages:unread-count', provider)
+    expect(await unread()).toBe(0)
+    expect(provider).not.toHaveBeenCalled()
+  })
+
   it('asks while the messages key is absent (absent = on)', async () => {
     mockReadConfig.mockReturnValue(configWithMessages(undefined));
     registerDataProvider('messages:unread-count', async () => 2);
