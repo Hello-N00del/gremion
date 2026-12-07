@@ -6,8 +6,8 @@
 // Nextcloud/CalDAV endpoints and their service credentials (the Synapse admin token included). One Matrix,
 // Helios, LiveKit and Nextcloud serve an install, so every tenant reads these names field by field as
 // `tenant value ?? serviceEnv(NAME)`; isolation between tenants rests on the per-tenant module gate
-// (module-gate.ts) and on the scoping each module applies inside the shared service. Every name here is also classed per-tenant
-// (per-tenant-env-names.js), so platformEnv refuses it; the reverse does NOT hold: DATABASE_URL,
+// (module-gate.ts) and on the scoping each module applies inside the shared service. Every name here is
+// also classed per-tenant (per-tenant-env-names.js), so platformEnv refuses it; the reverse does NOT hold: DATABASE_URL,
 // CONFIG_PATH, KEYCLOAK_REALM, KEYCLOAK_ADMIN_URL and AUTH_KEYCLOAK_* are per-tenant but resolved from the
 // tenant only and are never served process-wide.
 //
