@@ -768,6 +768,32 @@ function assertNotMaintenanceDb(adminUrl: string, dbName: string): void {
 }
 
 /**
+ * The database name of a customer: the prefix plus the slug, never the maintenance database.
+ * The one place the name is derived, so the request path (storeFor) and the attach path
+ * (storeForExisting) cannot disagree about which database a customer owns.
+ */
+function tenantDbName(dbPrefix: string, tenant: TenantRef, pgUrl: string): string {
+  const dbName = dbPrefix + tenant.slug
+  assertNotMaintenanceDb(pgUrl, dbName)
+  return dbName
+}
+
+/**
+ * The registered pool of a customer, or undefined. A warm hit is refused unless the caller's
+ * slug is the one the entry is bound to, so the identity binding holds on the warm path of
+ * both storeFor and storeForExisting.
+ */
+function warmEntry(tenant: TenantRef): PoolEntry | undefined {
+  const existing = getEntry(tenant.id)
+  if (existing) {
+    if (existing.slug !== tenant.slug) {
+      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
+    }
+  }
+  return existing
+}
+
+/**
  * A tenant id as Postgres renders a uuid (canonical, lowercase). The catalog
  * comparison is on tenant_id::text, so this is the store's own floor: any other
  * spelling is refused before a catalog row or a database is touched.
@@ -1183,11 +1209,8 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
   //    The entry keeps the catalog slug: a warm hit is refused unless the
   //    request's slug is the bound one — without this the binding would be
   //    checked on a cold cache only.
-  const existing = getEntry(tenant.id)
+  const existing = warmEntry(tenant)
   if (existing) {
-    if (existing.slug !== tenant.slug) {
-      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
-    }
     return existing.sql
   }
 
@@ -1201,8 +1224,7 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
   // Validate slug BEFORE building any DB identifier (F2 — prevents identifier injection).
   assertValidSlug(tenant.slug)
 
-  const dbName = dbPrefix + tenant.slug
-  assertNotMaintenanceDb(pgUrl, dbName)
+  const dbName = tenantDbName(dbPrefix, tenant, pgUrl)
 
   // Concurrent first requests for one customer (and the other processes, below) must not each
   // create the database: one flight per (customer, server), everyone else awaits it.
@@ -1303,15 +1325,11 @@ export async function storeForExisting(tenant: TenantRef, options: StoreForOptio
   const dbPrefix = options.dbPrefix ?? 'newsletter_'
   if (!TENANT_ID_TEXT.test(tenant.id)) throw new InvalidTenantIdError()
   assertValidSlug(tenant.slug)
-  const dbName = dbPrefix + tenant.slug
-  assertNotMaintenanceDb(pgUrl, dbName)
+  const dbName = tenantDbName(dbPrefix, tenant, pgUrl)
 
   const ctrl = await ensureControlDb(pgUrl, dbPrefix)
-  const existing = getEntry(tenant.id)
+  const existing = warmEntry(tenant)
   if (existing) {
-    if (existing.slug !== tenant.slug) {
-      throw new TenantIdentityMismatchError(tenant, { id: tenant.id, slug: existing.slug })
-    }
     if ((await assertCatalogBinding(ctrl, tenant)) !== 1) {
       await evictTenantPools({ id: tenant.id })
       throw new TenantNotProvisionedError(tenant)
