@@ -174,6 +174,18 @@ export class TenantDatabaseMissingError extends Error {
   }
 }
 
+/**
+ * A background probe did not answer in time. The connection it ran on is treated as lost: the
+ * caller skips the customer for this pass. It says nothing about whether the database exists.
+ */
+export class TenantProbeTimeoutError extends Error {
+  readonly code = 'TENANT_PROBE_TIMEOUT'
+  constructor(what: string) {
+    super(`[tenant-store] ${what} did not answer within ${PROBE_TIMEOUT_MS} ms`)
+    this.name = 'TenantProbeTimeoutError'
+  }
+}
+
 /** Latched by closeAllPools(); cleared only by the test reset helpers. */
 let _closing = false
 
@@ -317,13 +329,21 @@ function uninstallDrainOnExit(): void {
   _drainOnExitHook = null
 }
 
+/** Seconds an evicted pool is given to finish its queries before its connections are destroyed. */
+const POOL_END_TIMEOUT_S = 5
+
+/** Milliseconds a background probe (a warm pool's SELECT 1, the database existence check) may take. */
+const PROBE_TIMEOUT_MS = 5_000
+
 /**
  * End one evicted pool, LOGGING a failure instead of swallowing it: a
  * persistently failing end() leaks the connections that pool held, and a bare
  * `.catch(() => {})` leaves zero signal until Postgres refuses new connections.
  */
 function endEvictedPool(tenantId: string, sql: Sql): Promise<boolean> {
-  return sql.end().then(
+  // Bounded: a connection that closed with a query in flight leaves that query pending, and an end()
+  // without a timeout on such a pool never settles. Past the timeout the connections are destroyed.
+  return sql.end({ timeout: POOL_END_TIMEOUT_S }).then(
     () => true,
     (err: unknown) => {
       console.warn(
@@ -1060,13 +1080,42 @@ async function openAndMigrate(
   return sql
 }
 
+/**
+ * `work` with a deadline: rejects with TenantProbeTimeoutError when it has not settled within
+ * PROBE_TIMEOUT_MS. The timer is always cleared; a late settle of `work` is ignored.
+ */
+async function withDeadline<R>(work: PromiseLike<R>, what: string): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new TenantProbeTimeoutError(what)), PROBE_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([work, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * End and unregister the pool `sql` of a customer, but only while the registry still holds THAT pool.
+ * A request that re-created the pool while a background check was running owns the new one; ending it
+ * would break the request that is using it.
+ */
+async function evictPoolIfRegistered(tenantId: string, sql: Sql): Promise<void> {
+  if (_poolMap.get(tenantId)?.sql !== sql) return
+  await evictTenantPools({ id: tenantId })
+}
+
 /** Whether the server holds a database of this name (read-only; nothing is created). */
 async function databaseExists(adminUrl: string, dbName: string): Promise<boolean> {
   const admin = postgres(adminUrl, { max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} })
   try {
-    const rows = await admin<{ count: string }[]>`
-      SELECT count(*) AS count FROM pg_database WHERE datname = ${dbName}
-    `
+    const rows = await withDeadline(
+      admin<{ count: string }[]>`
+        SELECT count(*) AS count FROM pg_database WHERE datname = ${dbName}
+      `,
+      'the database existence check',
+    )
     return Number(rows[0].count) > 0
   } finally {
     await admin.end({ timeout: 5 }).catch(() => {})
@@ -1102,14 +1151,19 @@ export async function storeForExisting(tenant: TenantRef, options: StoreForOptio
   const existing = warmEntry(tenant)
   if (existing) {
     if ((await assertCatalogBinding(ctrl, tenant)) !== 1) {
-      await evictTenantPools({ id: tenant.id })
+      await evictPoolIfRegistered(tenant.id, existing.sql)
       throw new TenantNotProvisionedError(tenant)
     }
     try {
-      await existing.sql`SELECT 1`
+      await withDeadline(existing.sql`SELECT 1`, `the connection probe of tenant ${tenant.id}`)
     } catch (err) {
+      if (err instanceof TenantProbeTimeoutError) {
+        // A connection that died with the probe in flight: skipped for this pass. Whether the database
+        // is gone is answered by the existence check below, never inferred from the silence.
+        console.warn(`[tenant-store] ${err.message} - treated as a lost connection, the customer is skipped for this pass`)
+      }
       if (await databaseExists(pgUrl, dbName)) throw err
-      await evictTenantPools({ id: tenant.id })
+      await evictPoolIfRegistered(tenant.id, existing.sql)
       throw new TenantDatabaseMissingError(tenant)
     }
     return existing.sql

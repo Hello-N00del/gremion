@@ -20,6 +20,12 @@ const h = vi.hoisted(() => ({
   ended: 0,
   /** Every end() call: the database of the pool and the argument (a bare end() has none). */
   endArgs: [] as { db: string; opts: unknown }[],
+  /** Customer databases whose `SELECT 1` never settles (a connection that died with a query in flight). */
+  hangProbe: new Set<string>(),
+  /** Customer databases whose pool end() never settles unless it is given a timeout (the same defect). */
+  hangEnd: new Set<string>(),
+  /** Awaited once by the next catalog lookup (a test parks a warm check there). */
+  holdBinding: null as (() => Promise<void>) | null,
 }))
 
 vi.mock('postgres', () => {
@@ -58,7 +64,13 @@ vi.mock('postgres', () => {
       }
       return []
     }
-    const guarded = (text: string, params: readonly unknown[]): Promise<unknown[]> => {
+    const guarded = async (text: string, params: readonly unknown[]): Promise<unknown[]> => {
+      if (/^\s*SELECT 1\b/i.test(text) && h.hangProbe.has(dbOf(url))) return new Promise<unknown[]>(() => {})
+      if (h.holdBinding !== null && /FROM tenant_catalog WHERE tenant_id = \$1 OR slug = \$2/i.test(text)) {
+        const hold = h.holdBinding
+        h.holdBinding = null
+        await hold()
+      }
       try {
         return Promise.resolve(run(text, params))
       } catch (err) {
@@ -73,6 +85,8 @@ vi.mock('postgres', () => {
     sql.end = (opts?: unknown) => {
       h.ended++
       h.endArgs.push({ db: dbOf(url), opts })
+      const bounded = typeof (opts as { timeout?: unknown } | undefined)?.timeout === 'number'
+      if (h.hangEnd.has(dbOf(url)) && !bounded) return new Promise<void>(() => {})
       return Promise.resolve()
     }
     sql.begin = async (fn: (tx: unknown) => Promise<unknown>) => fn(sql)
@@ -109,6 +123,9 @@ const creations = (): string[] =>
   h.log.filter((l) => (l.startsWith('CREATE DATABASE') && !l.endsWith(CONTROL_DB)) || l.startsWith('INSERT CATALOG'))
 
 beforeEach(async () => {
+  h.hangProbe.clear()
+  h.hangEnd.clear()
+  h.holdBinding = null
   await _resetTenantStoreForTests()
   h.databases.clear()
   h.catalog.length = 0
@@ -121,6 +138,9 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  h.hangProbe.clear()
+  h.hangEnd.clear()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -291,5 +311,130 @@ describe('a pass over the leaf catalog', () => {
     expect(h.databases.has(TENANT_DB)).toBe(true)
     await pass(seen)
     expect(seen).toContain(T.slug)
+  })
+})
+
+describe('a background attach is bounded in time', () => {
+  // postgres 3.4.9: a connection that closes with a query in flight leaves that query pending, so a plain
+  // end() on the pool and a probe that lands on that connection never settle. Fake timers run the bounds out.
+  const B = { id: 'e9000000-0000-4000-8000-0000000000e9', slug: 'bg-b' }
+  const B_DB = PREFIX + B.slug
+  const HUNG = Symbol('hung')
+
+  /** Advance fake time until `p` settles; a call with no bound of its own runs the window out and yields HUNG. */
+  async function within<R>(p: Promise<R>, windowMs = 60_000): Promise<R | typeof HUNG> {
+    let done = false
+    const watched = p.then(
+      (v) => {
+        done = true
+        return v
+      },
+      (e: unknown) => {
+        done = true
+        throw e
+      },
+    )
+    watched.catch(() => {})
+    for (let t = 0; t < windowMs && !done; t += 1000) await vi.advanceTimersByTimeAsync(1000)
+    return done ? watched : HUNG
+  }
+
+  const seed = (t: { id: string; slug: string }): void => {
+    h.catalog.push({ tenant_id: t.id, slug: t.slug, db_name: PREFIX + t.slug })
+    h.databases.add(PREFIX + t.slug)
+  }
+
+  /** The production wiring of a pass: each listed customer's store through storeForExisting, one failure never stops the rest. */
+  const tick = async (tenants: { id: string; slug: string }[], reached: string[]): Promise<void> => {
+    for (const tenant of tenants) {
+      try {
+        await storeForExisting(tenant, OPTS)
+        reached.push(tenant.slug)
+      } catch {
+        /* skipped for this pass */
+      }
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  it('a pool whose end() settles only with a timeout: the row removed under it still ends in bounded time', async () => {
+    seed(T)
+    await storeForExisting(T, OPTS)
+    h.hangEnd.add(TENANT_DB)
+    h.catalog.length = 0
+    await expect(within(storeForExisting(T, OPTS))).rejects.toBeInstanceOf(TenantNotProvisionedError)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(creations()).toEqual([])
+  })
+
+  it('a pool whose end() settles only with a timeout: the database dropped under it still ends in bounded time', async () => {
+    seed(T)
+    await storeForExisting(T, OPTS)
+    h.hangEnd.add(TENANT_DB)
+    h.databases.delete(TENANT_DB)
+    await expect(within(storeForExisting(T, OPTS))).rejects.toBeInstanceOf(TenantDatabaseMissingError)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(creations()).toEqual([])
+  })
+
+  it('a probe that never settles while the database exists: a lost connection, bounded, pool kept, logged', async () => {
+    seed(T)
+    const sql = await storeForExisting(T, OPTS)
+    h.hangProbe.add(TENANT_DB)
+    await expect(within(storeForExisting(T, OPTS))).rejects.toMatchObject({ code: 'TENANT_PROBE_TIMEOUT' })
+    expect(_poolRegistryForTests.get(T.id)).toBe(sql)
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(T.id))
+    expect(creations()).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(true)
+  })
+
+  it('a probe that never settles and the database is gone: refused as missing, pool evicted, nothing re-created', async () => {
+    seed(T)
+    await storeForExisting(T, OPTS)
+    h.hangProbe.add(TENANT_DB)
+    h.databases.delete(TENANT_DB)
+    await expect(within(storeForExisting(T, OPTS))).rejects.toBeInstanceOf(TenantDatabaseMissingError)
+    expect(_poolRegistryForTests.get(T.id)).toBeUndefined()
+    expect(creations()).toEqual([])
+    expect(h.databases.has(TENANT_DB)).toBe(false)
+  })
+
+  it('a pass reaches the next customer after one whose probe never settles', async () => {
+    seed(T)
+    seed(B)
+    await storeForExisting(T, OPTS)
+    await storeForExisting(B, OPTS)
+    h.hangProbe.add(TENANT_DB)
+    const reached: string[] = []
+    expect(await within(tick([T, B], reached))).not.toBe(HUNG)
+    expect(reached).toContain(B.slug)
+    expect(reached).not.toContain(T.slug)
+    expect(_poolRegistryForTests.get(B.id)).toBeDefined()
+    expect(h.databases.has(B_DB)).toBe(true)
+    expect(creations()).toEqual([])
+  })
+
+  it('a pool replaced while the check was running is not ended by it', async () => {
+    seed(T)
+    await storeForExisting(T, OPTS)
+    let replacementEnded = 0
+    const replacement = {
+      end: (): Promise<void> => {
+        replacementEnded++
+        return Promise.resolve()
+      },
+    }
+    // a request re-creates the pool while the background check is on the catalog lookup, and the row is gone
+    h.holdBinding = async () => {
+      h.catalog.length = 0
+      _poolRegistryForTests.set(T.id, replacement as never, T.slug)
+    }
+    await expect(within(storeForExisting(T, OPTS))).rejects.toBeInstanceOf(TenantNotProvisionedError)
+    expect(replacementEnded).toBe(0)
+    expect(_poolRegistryForTests.get(T.id)).toBe(replacement)
   })
 })
