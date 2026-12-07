@@ -1,0 +1,21 @@
+Third-party test vectors in this directory
+==========================================
+
+wycheproof/ecdh_brainpoolP256r1_test.json
+wycheproof/mlkem_768_test.json
+wycheproof/mlkem_768_encaps_test.json
+wycheproof/mlkem_768_keygen_seed_test.json
+    Project Wycheproof, C2SP/wycheproof, directory testvectors_v1,
+    commit c0cfeee0654850a5f407628a00381e6e685227cd.
+    Licence: Apache License 2.0 (full text in wycheproof/LICENSE).
+    The files are unmodified copies.
+
+etsi-catkdf-1421.json
+    Values of suite 1421 (HKDFwSHA256_BP-P256_ML-KEM-768, CatKDF) taken from
+    the reference code of ETSI TS 103 744 (ETSI forge, project
+    cyber/103744_QHKEX, branch kats_v1.2.x, file main.c).
+    Licence of that code: BSD-3-Clause.
+
+The NIST ACVP vector files are not used.
+
+SHA256SUMS.json pins the five JSON files; vectors.test.ts fails when one differs.

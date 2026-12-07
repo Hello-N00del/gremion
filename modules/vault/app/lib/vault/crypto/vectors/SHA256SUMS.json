@@ -1,0 +1,10 @@
+{
+  "algorithm": "sha256",
+  "files": {
+    "etsi-catkdf-1421.json": "c963b2a6514e44c3e7ff9aa3fe4be6b09c8888ef811d1fb5b9e95215ee94cdf1",
+    "wycheproof/ecdh_brainpoolP256r1_test.json": "8502c0259d85813d93cba5a664245b2d5ad1cdd3480a77337f3b377b8d63ccf4",
+    "wycheproof/mlkem_768_encaps_test.json": "9d4381f94c40853bba430245b94968b7390d9175aacd9f1ae4e250a71c78b713",
+    "wycheproof/mlkem_768_keygen_seed_test.json": "fde5abe284396f4cb3c4610b90d680f0b57782e94c3365c97aee59e24881ebe4",
+    "wycheproof/mlkem_768_test.json": "c59c067ae794c343df575dd90f6f7458f51881b11a22d6e9d8677c8d9ee21e90"
+  }
+}
