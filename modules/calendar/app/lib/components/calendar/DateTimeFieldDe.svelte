@@ -80,7 +80,7 @@
 </script>
 
 <div class="dtf {className}">
-  <div class="row">
+  <div class="field-row">
     <input
       {id}
       class="text"
@@ -127,7 +127,9 @@
 
 <style>
   .dtf { min-width: 0; }
-  .row { position: relative; display: flex; align-items: center; gap: 8px; }
+  /* Not named "row": the global stylesheet styles .row as a list row (side padding, a bottom border, a hover fill),
+     which took 28 px off the text field and cut the time off in the calendar dialog. */
+  .field-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .text,
   .cal {
     height: 2.5rem;
@@ -137,10 +139,19 @@
     color: inherit;
     font-size: 0.875rem;
   }
-  .text { flex: 1 1 auto; min-width: 0; width: 100%; padding: 0 0.75rem; }
+  /* The field never gets narrower than its value ("TT.MM.JJJJ HH:MM" plus padding, with room for a scrollbar and
+     wider digit forms): where the button does not fit beside it, the button wraps below. */
+  .text { flex: 1 1 9.5rem; min-width: 9.5rem; max-width: 100%; padding: 0 0.75rem; }
   .text[aria-invalid='true'] { border-color: var(--rust); }
   /* An icon-only button: a text button took ~90px of the half-width field and cut the time off. */
   .cal { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; padding: 0; cursor: pointer; }
   .native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .hint { margin: 4px 0 0; font-size: 0.75rem; color: var(--rust); }
+  /* Phones (below 640 px): 44 px touch targets and 16 px text, which also stops the browser zooming in on focus. */
+  @media (max-width: 639.98px) {
+    .text,
+    .cal { height: var(--touch-target-min); }
+    .text { font-size: 1rem; }
+    .cal { width: var(--touch-target-min); }
+  }
 </style>
