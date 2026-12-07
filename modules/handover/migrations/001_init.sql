@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS handover_event_gap (
 );
 
 CREATE INDEX IF NOT EXISTS idx_handover_gap_event ON handover_event_gap (event_id);
+CREATE INDEX IF NOT EXISTS idx_handover_gap_section ON handover_event_gap (section_id);
 
 -- The module steps of one event (materialised from the track's selected modules).
 CREATE TABLE IF NOT EXISTS handover_event_step (
@@ -143,8 +144,6 @@ CREATE TABLE IF NOT EXISTS handover_event_step (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT handover_event_step_unique UNIQUE (event_id, module_id, step_id)
 );
-
-CREATE INDEX IF NOT EXISTS idx_handover_event_step_event ON handover_event_step (event_id);
 
 -- Questions of the successor and the answers of the outgoing person.
 CREATE TABLE IF NOT EXISTS handover_event_question (
@@ -172,5 +171,3 @@ CREATE TABLE IF NOT EXISTS handover_event_contribution (
   fetched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT handover_event_contribution_unique UNIQUE (event_id, module_id, section_type)
 );
-
-CREATE INDEX IF NOT EXISTS idx_handover_contribution_event ON handover_event_contribution (event_id);

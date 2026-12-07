@@ -197,8 +197,8 @@ done
 
 ```bash
 f=/opt/gremion/etc/env/state.env
-grep -c '^HANDOVER_PG_PASSWORD=.' "$f"        # 1: the keys are already there, skip the next line
-sudo -u gremion sh -c 'umask 077; printf "\nHANDOVER_PG_USER=handover\nHANDOVER_PG_PASSWORD=%s\n" "$(openssl rand -hex 16)" >> /opt/gremion/etc/env/state.env'
+grep -q '^HANDOVER_PG_PASSWORD=.' "$f" || sudo -u gremion sh -c 'umask 077; printf "\nHANDOVER_PG_USER=handover\nHANDOVER_PG_PASSWORD=%s\n" "$(openssl rand -hex 16)" >> /opt/gremion/etc/env/state.env'
+grep -c '^HANDOVER_PG_PASSWORD=.' "$f"        # 1
 stat -c '%U %a %n' "$f"                       # still gremion 600
 gremion-tenant init                           # renders etc/secrets/tenant-create/module_pg_admin_handover
 ```

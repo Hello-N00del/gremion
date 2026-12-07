@@ -349,6 +349,8 @@ describe('handover_pseudonymise_redaction_actor (person erasure)', () => {
   it('refuses empty arguments and a pseudonym equal to the user id', async () => {
     expect(await failure(() => app`SELECT handover_pseudonymise_redaction_actor('', 'erased-1')`)).toMatch(/pseudonym_arguments_invalid/)
     expect(await failure(() => app`SELECT handover_pseudonymise_redaction_actor('user-x', '')`)).toMatch(/pseudonym_arguments_invalid/)
+    expect(await failure(() => app`SELECT handover_pseudonymise_redaction_actor('user-x', 'user-y')`)).toMatch(/pseudonym_arguments_invalid/)
+    expect(await failure(() => app`SELECT handover_pseudonymise_redaction_actor('erased-1', 'erased-2')`)).toMatch(/pseudonym_arguments_invalid/)
     expect(await failure(() => app`SELECT handover_pseudonymise_redaction_actor('user-x', 'user-x')`)).toMatch(/pseudonym_arguments_invalid/)
   })
 })

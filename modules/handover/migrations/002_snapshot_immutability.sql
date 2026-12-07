@@ -231,7 +231,7 @@ END
 $fn$;
 
 -- Person erasure: the redaction log names the user who asked for a redaction; when that user is erased
--- their id is replaced by a pseudonym. Only handover_snapshot_redaction.actor changes. Returns how many
+-- their id is replaced by a pseudonym of the form erased-<id>, never by another user's id. Only handover_snapshot_redaction.actor changes. Returns how many
 -- rows were replaced.
 CREATE FUNCTION public.handover_pseudonymise_redaction_actor(p_old_actor text, p_pseudonym text)
 RETURNS bigint
@@ -242,7 +242,8 @@ AS $fn$
 DECLARE
   n bigint;
 BEGIN
-  IF p_old_actor IS NULL OR p_old_actor = '' OR p_pseudonym IS NULL OR p_pseudonym = '' OR p_old_actor = p_pseudonym THEN
+  IF p_old_actor IS NULL OR p_old_actor = '' OR p_old_actor LIKE 'erased-%'
+     OR p_pseudonym IS NULL OR p_pseudonym !~ '^erased-[0-9A-Za-z-]+$' THEN
     RAISE EXCEPTION 'pseudonym_arguments_invalid';
   END IF;
   UPDATE public.handover_snapshot_redaction SET actor = p_pseudonym WHERE actor = p_old_actor;
