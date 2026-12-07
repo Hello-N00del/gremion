@@ -204,6 +204,10 @@ are the leaf chains `modules/{publishing,vault}/migrations`), so 205c claims no 
   (`getDataProvider('<module>:<name>')`) name no import and are outside that scan. The root layout and the
   dashboard make such calls: the layout asks the messages and votes providers only while the module is not
   switched off (`layout.server.test.ts` covers both), and the calendar providers read the tenant's own database.
+  Other paths into Nextcloud or Synapse that go through `runtime-registry` without an import are outside the scan as
+  well: the protocol document port, the setup health probes (`/api/health`, `/systemstatus`) and the provisioning
+  subsystems. The document port, `/api/health` and provisioning check the module switch, and the system status page
+  hands the switches to its probe helper, which reports a switched-off service as off.
   Second, the scoping each module applies inside the shared service: the `t.<slug>.` LiveKit room namespace
   (`livekit.tenant.test.ts`), the tenant marker on polls (`polls-tenant.test.ts`), and, when
   `MATRIX_IDENTITY=namespaced`, the per-customer Matrix identity (`<slug>.` prefix on the chat user). The default

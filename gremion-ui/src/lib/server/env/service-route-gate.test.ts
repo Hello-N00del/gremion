@@ -17,6 +17,9 @@
 // outside this scan: the root layout and the dashboard ask providers, and the layout asks the messages and votes
 // providers only while the module is not switched off (layout.server.test.ts covers that); the calendar
 // providers read the tenant's own database.
+// The protocol document port, the setup health probes (/api/health, /systemstatus) and the provisioning subsystems
+// also reach Nextcloud or Synapse through the runtime registry without an import; they check the module switch
+// themselves (the status page passes the switches to its probe helper).
 import { afterAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -371,6 +374,7 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
       [
         "/* see // the old call */ import { serviceEnv } from '$lib/server/env/service-env'",
         "export const GET = () => new Response(serviceEnv('NEXTCLOUD_URL') ?? '')",
+        '/** the end of a later doc comment */',
         '',
       ].join('\n'),
     )
