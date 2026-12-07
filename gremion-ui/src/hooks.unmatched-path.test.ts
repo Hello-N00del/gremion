@@ -75,7 +75,7 @@ async function run(event: ReturnType<typeof makeEvent>) {
   const mod = await import('./hooks.server')
   await mod.boot()
   try {
-    return { res: (await mod.authGuard({ event: event as never, resolve: resolveSpy } as never)) as Response, thrown: null as unknown }
+    return { res: (await mod.authGuard({ event: event as never, resolve: resolveSpy } as never)) as Response, thrown: null as { status?: number; location?: string } | null }
   } catch (e) {
     return { res: null, thrown: e as { status?: number; location?: string } }
   }
@@ -101,9 +101,9 @@ describe('unmatched path (no route)', () => {
     const unmatched = await run(makeEvent({ path: '/no-such-page', routeId: null }))
     const real = await run(makeEvent({ path: '/protokolle', routeId: '/protokolle' }))
     expect(unmatched.thrown).toMatchObject({ status: 302 })
-    expect(unmatched.thrown.location).toBe('/auth/login?callbackUrl=%2Fno-such-page')
+    expect(unmatched.thrown?.location).toBe('/auth/login?callbackUrl=%2Fno-such-page')
     expect(real.thrown).toMatchObject({ status: 302 })
-    expect(real.thrown.location).toBe('/auth/login?callbackUrl=%2Fprotokolle')
+    expect(real.thrown?.location).toBe('/auth/login?callbackUrl=%2Fprotokolle')
   })
 
   it('a MATCHED route without a page-access entry stays denied (fail closed)', async () => {
