@@ -46,9 +46,9 @@ describe('24 words and the recovery key pair', () => {
     expect(() => wordsToEntropy(words.map((w) => w.toUpperCase()))).toThrow()
   })
 
-  it('refuses entropy that is not 32 bytes', () => {
+  it('refuses entropy that is not 32 bytes', async () => {
     expect(() => entropyToWords(new Uint8Array(16))).toThrow()
-    expect(() => recoverySeed(new Uint8Array(16))).toThrow()
+    return expect(recoverySeed(new Uint8Array(16))).rejects.toThrow()
   })
 
   it('newEntropy draws 32 bytes from the Rng', () => {

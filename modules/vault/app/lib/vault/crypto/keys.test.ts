@@ -8,7 +8,7 @@ import { deriveKeyPair } from './keys'
 import { SEED_00_1F, filled, hex } from './test/support/helpers'
 
 // Frozen vector: the SHA-256 of the 1249-byte public key for the seed 00 01 .. 1f. A change here is a format break.
-const FROZEN_PK_SHA256 = ''
+const FROZEN_PK_SHA256 = 'efe096946c4c636693f3f2d6b70a3a2af450476e7d2141ad2142bf6c32b91500'
 
 describe('key pair from a seed', () => {
   it('same seed gives the same key pair', async () => {

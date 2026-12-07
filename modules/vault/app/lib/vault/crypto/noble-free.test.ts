@@ -7,11 +7,16 @@ import { readSource } from './test/support/helpers'
 // (they live in gremion-ui only). The property must hold through relative imports, not only for direct ones.
 const NOBLE_FREE = ['constants.ts', 'bytes.ts', 'subkeys.ts', 'entry.ts', 'commitment.ts', 'unlock.ts', 'keystore.ts']
 
-const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+// Statements are recognised at the start of a line (so a comment that mentions a package, even one written as
+// "@noble/*", cannot hide or fake an import); dynamic imports and require calls anywhere outside line comments.
+const STATIC_RE = /^[ \t]*(?:import|export)\s[^'"`;]*?\bfrom\s+['"]([^'"]+)['"]|^[ \t]*import\s+['"]([^'"]+)['"]/gm
+const DYNAMIC_RE = /\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g
 
 function specifiersOf(source: string): string[] {
-  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-  return [...stripped.matchAll(IMPORT_RE)].map((m) => (m[1] ?? m[2] ?? m[3])!)
+  const noLineComments = source.replace(/^[ \t]*\/\/.*$/gm, '')
+  const found = [...noLineComments.matchAll(STATIC_RE)].map((m) => (m[1] ?? m[2])!)
+  for (const m of noLineComments.matchAll(DYNAMIC_RE)) found.push(m[1]!)
+  return found
 }
 
 function closure(entry: string): { files: string[]; externals: string[] } {
@@ -47,7 +52,8 @@ describe('files the leaf may import carry no @noble dependency, directly or thro
     expect(closure('ecdh-bp256.ts').externals).toContain('@noble/curves/misc.js')
     expect(closure('index.ts').externals.some((s) => s.startsWith('@noble/'))).toBe(true)
     expect(specifiersOf("import { a } from './x'\nexport * from './y'\nexport { b } from './z'\nimport type { T } from './t'")).toEqual(['./x', './y', './z', './t'])
-    expect(specifiersOf("// import x from '@noble/curves'\n/* import y from '@noble/hashes' */\nconst a = 1")).toEqual([])
+    expect(specifiersOf("// import x from '@noble/curves'\n/* import y from '@noble/hashes' */\n// uses @noble/* here\nconst a = 1")).toEqual([])
+    expect(specifiersOf("import {\n  a,\n  b,\n} from '@noble/curves/misc.js'\nconst c = await import('@noble/hashes')")).toEqual(['@noble/curves/misc.js', '@noble/hashes'])
   })
 
   it('only the files that need noble import it', () => {

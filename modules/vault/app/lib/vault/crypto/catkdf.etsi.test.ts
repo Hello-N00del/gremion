@@ -29,7 +29,7 @@ describe('CatKDF-HKDF-SHA-256 against the ETSI TS 103 744 reference code', () =>
     const ref = hex(await catkdfHkdf256(base))
     const flip = (b: Uint8Array): Uint8Array => Uint8Array.from(b, (x, i) => (i === 0 ? x ^ 1 : x))
     for (const changed of [{ ssEc: flip(base.ssEc) }, { ssMl: flip(base.ssMl) }, { ma: flip(ma) }, { mb: flip(mb) }, { info: flip(base.info) }, { salt: flip(salt) }, { length: 17 }]) {
-      expect(hex(await catkdfHkdf256({ ...base, ...changed })).slice(0, 32)).not.toBe(ref)
+      expect(hex(await catkdfHkdf256({ ...base, ...changed }))).not.toBe(ref)
     }
   })
 
