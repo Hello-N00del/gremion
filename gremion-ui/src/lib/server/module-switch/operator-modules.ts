@@ -2,7 +2,7 @@
 //
 // Settings > Module lists every module the customer has, not only the ones the council may switch. The
 // switchable ones come from loadModuleOverview (service.ts), with their switches and their 30 days. The rest
-// are the operator's: content, files, messaging, publishing and the board. They are listed here with their
+// are the operator's: content, files, messaging, publishing, the board and the handover. They are listed here with their
 // state and NO control, so the page never claims less than the app does (the sidebar shows them) and never
 // offers a switch the server would refuse.
 //
@@ -11,12 +11,13 @@
 // or a preview of one of these modules is still refused MODULE_NOT_SWITCHABLE.
 //
 // A module is listed when it is ON by the two sources the app itself gates on, and read the way
-// loadModuleOverview reads them: config.modules says on (an absent key reads as on, the default of every
-// toggleable manifest) AND the platform enablement row, when there is one, says enabled. When either says off
+// loadModuleOverview reads them: config.modules says on (an absent key reads as the default of the manifest:
+// on, except for a manifest with defaultEnabled:false, the handover) AND the platform enablement row, when there
+// is one, says enabled. When either says off
 // the module is not listed: a module the customer does not have is not offered, and nothing here claims "on"
 // that one of the two sources denies. Modules that cannot run on this install (the helper of lib/modules/availability.ts, the
 // one the control panel uses: elections is held off) and modules without a registered manifest
-// (handover, vault) are never listed.
+// (vault) are never listed.
 import { HELD_BACK_MANIFEST_IDS, SWITCHABLE_CATALOGUE_IDS } from '$lib/modules/catalogue-map'
 import { moduleUnavailability } from '$lib/modules/availability'
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
@@ -36,6 +37,7 @@ const LABELS: Readonly<Record<string, () => string>> = Object.freeze({
   board: () => m['module.label.board'](),
   content: () => m['module.label.content'](),
   files: () => m['nav.item.documents'](),
+  handover: () => m['module.label.handover'](),
   messages: () => m['module.label.chat'](),
   newsletter: () => m['module.label.newsletter'](),
 })
@@ -61,7 +63,10 @@ export function buildOperatorModules(
     if (!manifest?.toggleable) continue
     const row = state.get(catalogueId)
     const platformOn = row?.has_row !== true || row.state === 'enabled'
-    if (!platformOn || modules?.[manifestId] === false) continue
+    // An absent key reads as the manifest's own default (off for the handover), never as on: a module the customer
+    // does not have is not offered.
+    const configuredOn = modules?.[manifestId] ?? manifest.defaultEnabled !== false
+    if (!platformOn || !configuredOn) continue
     items.push({ moduleId: catalogueId, label: LABELS[manifestId]?.() ?? manifest.status?.label ?? manifestId })
   }
   return items.sort((a, b) => a.label.localeCompare(b.label, 'de'))

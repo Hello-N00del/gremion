@@ -17,6 +17,7 @@ import { calendarManifest } from './calendar'
 import { filesManifest } from './files'
 import { messagesManifest } from './messages'
 import { boardManifest } from './board'
+import { handoverManifest } from './handover'
 
 /** All registered module manifests, in `order` (registration) sequence. */
 export const MODULE_MANIFESTS: ModuleManifest[] = [
@@ -30,4 +31,5 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
   filesManifest,
   messagesManifest,
   boardManifest,
+  handoverManifest,
 ]

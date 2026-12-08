@@ -42,6 +42,7 @@ export const NAV_LABEL_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   Räume: 'nav.item.rooms',
   Newsletter: 'nav.item.newsletter',
   Tresor: 'nav.item.vault',
+  Übergabe: 'handover.nav.item',
   Einstellungen: 'nav.item.settings',
   Systemstatus: 'nav.item.systemStatus'
 }

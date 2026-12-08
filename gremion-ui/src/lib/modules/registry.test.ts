@@ -18,9 +18,9 @@ const GENERATED_BARREL = join(PKG_ROOT, 'src', 'lib', 'modules', 'manifests', 'i
 // on top (TASK-205: gremion-ui/scripts/interim-module-overlay.mjs overlays modules/<id>/app onto src/
 // before the manifest barrel is generated). Disabled modules (modules/disabled.json) contribute nothing.
 // So every golden below is the composition of the enabled set; each module commit updates it in the same
-// commit. TASK-205: elections, votes, content, newsletter, calendar, files, messages, board (registration = `order` sequence).
+// commit. TASK-205: elections, votes, content, newsletter, calendar, files, messages, board, handover (registration = `order` sequence).
 const KERNEL_MANIFEST_IDS = ['core', 'governance'] as const
-const MODULE_MANIFEST_IDS = ['elections', 'votes', 'content', 'newsletter', 'calendar', 'files', 'messages', 'board'] as const
+const MODULE_MANIFEST_IDS = ['elections', 'votes', 'content', 'newsletter', 'calendar', 'files', 'messages', 'board', 'handover'] as const
 const COMPOSED_MANIFEST_IDS = [...KERNEL_MANIFEST_IDS, ...MODULE_MANIFEST_IDS] as const
 
 describe('WP2-1 codegen — generated barrel is the single registration source', () => {
@@ -89,7 +89,7 @@ const KERNEL_PAGE_ACCESS: Record<string, Role> = {
   portal: Role.CouncilAdmin,
   protokolle: Role.Guest,
   beschluesse: Role.Guest,
-  // the composed modules (TASK-205): elections, votes (polls + votes), newsletter (publishing), calendar, files, messages, board (tasks)
+  // the composed modules (TASK-205): elections, votes (polls + votes), newsletter (publishing), calendar, files, messages, board (tasks), handover
   elections: Role.Member,
   polls: Role.Member,
   votes: Role.Member,
@@ -100,6 +100,7 @@ const KERNEL_PAGE_ACCESS: Record<string, Role> = {
   files: Role.Member,
   messages: Role.Member,
   tasks: Role.Member,
+  handover: Role.Member,
 }
 
 describe('registry — composePageAccess (golden)', () => {
@@ -138,13 +139,15 @@ describe('registry — moduleRoutePrefixes (golden vs hooks.server.ts)', () => {
       { prefix: '/api/auth/matrix-device', moduleId: 'messages' },
       { prefix: '/tasks', moduleId: 'board' },
       { prefix: '/api/board', moduleId: 'board' },
+      { prefix: '/handover', moduleId: 'handover' },
+      { prefix: '/api/handover', moduleId: 'handover' },
     ])
   })
 })
 
 describe('registry — composeCapabilities (single composition seam)', () => {
   it('holds exactly the composed modules capability maps (only content declares any)', () => {
-    // core, governance, calendar, files and board declare no capabilities; concrete per-module
+    // core, governance, calendar, files, board and handover declare no capabilities; concrete per-module
     // capability maps (e.g. finance.*) arrive with their modules.
     expect(composeCapabilities()).toEqual({
       'content.author': ['admin', 'it-admin'],

@@ -57,7 +57,9 @@ profiles it needs and why. `gremion-init-secrets` renders
 | messaging | `video`; post-realm `messaging` | in-process |
 
 Board has a database of its own on `board-postgres`, created and exported by the module lifecycle.
-Finance, vault, elections and handover render no profile. `messaging`
+Handover has a database of its own on `handover-postgres`, rendered with the `handover` profile (the profile
+starts the database server only; a customer's database is created when the module is enabled for that customer).
+Finance, vault and elections render no profile. `messaging`
 (`messaging-postgres` and `matrix`) is post-realm: Synapse refuses a blank
 issuer at boot (unless `SYNAPSE_JWT_LOGIN=off`), so `gremion-services wire` adds the profile once the
 customer's realm exists. The messaging module has no database of its own, so a

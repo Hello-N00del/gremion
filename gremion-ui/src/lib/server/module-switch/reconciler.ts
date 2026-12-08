@@ -18,9 +18,10 @@
 // with no row ("unmanaged": default-on in config.modules, every pre-existing council) keep following
 // config.modules; the one-time alignment below never touches them.
 //
-// The board is the one module that follows the platform enablement without being council-switchable
-// (PLATFORM_FOLLOWED_CATALOGUE_IDS): the alignment covers it, and a later platform disable or enable of it
-// is followed within a minute (followPlatform), so a platform disable hides it for that customer.
+// The board and the handover follow the platform enablement without being council-switchable
+// (PLATFORM_FOLLOWED_CATALOGUE_IDS): the alignment covers them, and a later platform disable or enable of one
+// is followed within a minute (followPlatform), so a platform disable hides it for that customer. The board
+// starts on, the handover off: an enable of the handover on a running customer turns it on within the minute.
 import { manifestIdOf, PLATFORM_FOLLOWED_CATALOGUE_IDS, SWITCHABLE_CATALOGUE_IDS } from '$lib/modules/catalogue-map'
 import { isHeldOffModule } from '$lib/modules/held-off'
 import { MODULE_MANIFESTS } from '$lib/modules/manifests'
@@ -50,6 +51,14 @@ const OUTCOME_MAX = 500
 
 /** After the first alignment a followed module's platform state is read at most this often per tenant, so a platform disable hides it within about a minute. */
 const FOLLOW_INTERVAL_MS = 60_000
+
+/**
+ * The state a module counts as having been in before the platform says anything about it: its manifest's own
+ * default, on for every toggleable manifest except one that starts off (defaultEnabled:false, the handover).
+ */
+function defaultOn(manifestId: string): boolean {
+  return MODULE_MANIFESTS.find((m) => m.id === manifestId)?.defaultEnabled !== false
+}
 
 /** The (catalogue id, manifest id) pairs the alignment covers: the council-switchable modules, then the platform-followed ones. A followed id whose manifest is not shipped or not toggleable is skipped. */
 function alignTargets(): Array<{ catalogueId: string; manifestId: string }> {
@@ -321,7 +330,8 @@ async function alignOnce(tenant: TenantContext, d: ReconcilerDeps, council: Coun
     // The completed alignment is the one place a hold is released. EVERY followed module is settled, not only
     // the ones this pass saw: a hold published by an earlier blocked pass must not outlive a pass that does not
     // confirm it (the row is in progress or gone), because followPlatform reads a module without a baseline as
-    // having been on and so would never see the platform's later enable as a change.
+    // being in its default state (on for the board, off for the handover), so a module left without a baseline
+    // is judged against its default when the platform's state changes later.
     for (const { manifestId } of alignTargets().filter((t) => PLATFORM_FOLLOWED_CATALOGUE_IDS.includes(t.catalogueId))) {
       rememberPlatformHeld(tenant.id, manifestId, seen[manifestId] === false)
     }
@@ -333,7 +343,7 @@ async function alignOnce(tenant: TenantContext, d: ReconcilerDeps, council: Coun
 
 /**
  * After the one-time alignment: follow a CHANGE of the platform enablement of the platform-followed
- * modules (the board), at most every FOLLOW_INTERVAL_MS per tenant. A platform disable_module reaches no
+ * modules (the board, the handover), at most every FOLLOW_INTERVAL_MS per tenant. A platform disable_module reaches no
  * council request, so nothing else would tell the app; a platform enable of a module that was off brings
  * it back.
  *
@@ -365,9 +375,10 @@ async function followPlatform(tenant: TenantContext, d: ReconcilerDeps, council:
       if (!row?.has_row) continue
       const platformOn = platformSays(row.state)
       if (platformOn === null) continue
-      // No state remembered yet (the row appeared after the alignment): the module counts as having been on, the
-      // default of a module without a row, so a row that appears already disabled still hides it.
-      const changed = platformOn !== (known.on[manifestId] ?? true)
+      // No state remembered yet (the row appeared after the alignment): the module counts as having been in the
+      // state of a module without a row, its default: on for the board, off for the handover. So a row that appears
+      // already disabled still hides the board, and a row that appears enabled turns the handover on.
+      const changed = platformOn !== (known.on[manifestId] ?? defaultOn(manifestId))
       // The platform is authoritative in the off direction: while it says disabled, a config.modules value of on
       // (a settings write that got past the direct-write guard, a hand edit) is put back, not only on a change.
       const heldOn = !platformOn && (d.readConfig(tenant).modules ?? {})[manifestId] !== false

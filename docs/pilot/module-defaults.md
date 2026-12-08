@@ -24,9 +24,9 @@ none (`packages/provisioning/test/code-default-off.test.ts`).
 | board | enabled | Task board per organisational unit; a customer created with board ticked has the board's own module database and the `board` compose profile; one created without it is served in-process from the kernel tables of its own database. It is chosen at creation through the same isolation gate as the other modules (the board isolation case, `scripts/verify/suites/isolation-tenant.mjs`) |
 | elections | not named | Optional, no statutory election ([elections-scope](../compliance/elections-scope.md)); starts off and is held off in the app config (`defaultEnabled: false` on its manifest and a pin on read and write of `config.modules`), so the rail and `/votes` carry no election wording; a permanent notice is mounted on every `/elections` page |
 | finance, vault | not named | Excluded from the default build (`modules/disabled.json`) |
-| handover | not named | Not part of the pilot set |
+| handover | not named (opt-in) | Deployed on the install (its compose profile is rendered like every pilot module's and its own database server is part of it), but a customer starts without it: it is not in the create request, the create form never preselects it and cannot tick it (no isolation evidence at creation), and a council cannot switch it (neither a settings write nor the reset to defaults changes it, in either direction). It is not available to a customer on a secondary host: that list of core-only modules keeps it pinned off and the enable is refused there. On the primary host the operator enables it for a customer afterwards, through the same enable request as any module, once that customer has the isolation evidence; the module switch then sets `config.modules.handover` within about a minute |
 
-All seven pilot modules are deselectable; they are chosen per customer at creation, and a
+Handover is the one module that is deployed but not part of the pilot set: see the row above. All seven pilot modules are deselectable; they are chosen per customer at creation, and a
 module that is off must leave the kernel working with no dangling link to it (the rail
 entries of calendar, files, messaging and content carry their module id and drop out).
 
@@ -36,14 +36,16 @@ entries of calendar, files, messaging and content carry their module id and drop
 `scripts/check-pilot-module-defaults.test.mjs`:
 
 - (a) `test/host/fixtures/module-defaults/pilot-request.json` enables votes, calendar,
-  content, publishing, files, messaging and board and none of elections, finance, vault,
-  handover; every named id has a `module.json`.
+  content, publishing, files, messaging and board and none of elections, finance, vault
+  (forbidden) or handover (opt-in); every named id has a `module.json`.
 - (b) no `COMPOSE_PROFILES` line in `infra/host/templates/env/*.env.tmpl` names finance,
-  board, vault or vaultwarden. The profiles of the pilot modules, the profile `board` among them
+  board, vault, vaultwarden or handover. The profiles of the pilot modules, the profile `board` among them
   (`board-postgres` and `board-service`), are rendered from `infra/host/module-profiles.json`, not
   written into a template.
 - (c) no `modules/*/module.json` carries a default-enable declaration.
 - (d) the panel create form preselects no module checkbox.
+- (e) every opt-in module is deployed: `infra/host/module-profiles.json` lists handover as a pilot
+  module with a profile, so the statement "deployed, but switched on per customer" stays true.
 
 Also in place: the elections notice (`ElectionsNotice.svelte`, mounted by
 `modules/elections/app/routes/elections/+layout.svelte`, text pinned to

@@ -26,6 +26,13 @@ describe('exportKeptUntil and exportHold', () => {
     expect(exportHold(T, 'board', ctx(finalAt))?.getTime()).toBe(finalAt.getTime() + EXPORT_KEEP_DAYS.board! * DAY)
   })
 
+  it('handover has an entry of 730 days (two years), provisional like board, and its date is final_at plus the days', () => {
+    expect(EXPORT_KEEP_DAYS.handover).toBe(730)
+    const finalAt = new Date('2026-12-01T10:00:00.123Z')
+    expect(exportKeptUntil('handover', finalAt)?.getTime()).toBe(finalAt.getTime() + 730 * DAY)
+    expect(exportHold(T, 'handover', ctx(finalAt))?.toISOString()).toBe('2028-11-30T10:00:00.123Z')
+  })
+
   it('counts elapsed days across a leap day and a change of the clock: the same instant on every run and in every zone', () => {
     // The end instant is fixed and final_at is derived from it, so the cases do not depend on the length: when the
     // DPO changes EXPORT_KEEP_DAYS, only the constant and the catalogue change. The days are elapsed days
@@ -93,12 +100,40 @@ describe('the retention catalogue and the table say the same number', () => {
     expect(line, `${id} row not found in the retention catalogue`).toBeTruthy()
     return line!
   }
-  // the machine-read phrase of both rows: "board ... **N days after day 30**"
-  const keptDays = (line: string) => [...line.matchAll(/board[^|]*?\*\*(\d+) days after day 30\*\*/g)].map((m) => Number(m[1]))
+  // the machine-read phrase: "<module> ... **N days after day 30**" (the span cannot cross another bold phrase or a cell)
+  const keptDays = (line: string, moduleName: string) =>
+    [...line.matchAll(new RegExp(moduleName + '[^|*]*?\\*\\*(\\d+) days after day 30\\*\\*', 'gi'))].map((m) => Number(m[1]))
 
   it('RC-MOD-EXPORT and RC-BRD each state the board keep time of EXPORT_KEEP_DAYS', () => {
-    expect(keptDays(row('RC-MOD-EXPORT'))).toEqual([EXPORT_KEEP_DAYS.board])
-    expect(keptDays(row('RC-BRD'))).toEqual([EXPORT_KEEP_DAYS.board])
+    expect(keptDays(row('RC-MOD-EXPORT'), 'board')).toEqual([EXPORT_KEEP_DAYS.board])
+    expect(keptDays(row('RC-BRD'), 'board')).toEqual([EXPORT_KEEP_DAYS.board])
+  })
+
+  it('RC-MOD-EXPORT and RC-HND-TRACK each state the handover keep time of EXPORT_KEEP_DAYS, and RC-MOD-EXPORT names board and handover separately', () => {
+    expect(keptDays(row('RC-MOD-EXPORT'), 'handover')).toEqual([EXPORT_KEEP_DAYS.handover])
+    expect(keptDays(row('RC-HND-TRACK'), 'handover')).toEqual([EXPORT_KEEP_DAYS.handover])
+    // board is no longer "the one exception"
+    expect(row('RC-MOD-EXPORT')).not.toMatch(/the one exception/i)
+  })
+
+  it('the handover rows say the days run from day 30, that a record can outlive two years from its term end, and that erasure does not reach the kept export', () => {
+    for (const id of ['RC-MOD-EXPORT', 'RC-HND-TRACK']) {
+      const body = row(id)
+      expect(body, id).toMatch(/from day 30/i)
+      expect(body, id).toMatch(/outlive|longer than 2 years/i)
+      expect(body, id).toMatch(/erasure/i)
+      expect(body, id).toMatch(/kept export/i)
+    }
+  })
+
+  it('the handover wording is the same in RC-MOD-EXPORT, RC-MOD-DATA and RC-HND-TRACK: a database module, no deletion at 30 days, no extractor or retentionRequired talk', () => {
+    const stale = /never deleted at 30 days|extractor that does not exist|has to be told to hold|retentionRequired|not on this clock|sealed copy/i
+    expect(row('RC-MOD-EXPORT')).toMatch(/handover[^|]*database module/i)
+    expect(row('RC-HND-TRACK')).toMatch(/handover is a database module/i)
+    expect(row('RC-MOD-EXPORT').split('handover').slice(1).join('handover')).not.toMatch(stale)
+    expect(row('RC-HND-TRACK')).not.toMatch(stale)
+    expect(row('RC-MOD-DATA')).not.toMatch(/handover note under RC-MOD-EXPORT|RC-HND-TRACK 2 years/)
+    expect(row('RC-MOD-DATA')).toMatch(/handover[^|]*follow RC-MOD-EXPORT/i)
   })
 
   it('RC-BRD says the length is provisional and that erasure does not reach the kept export; RC-MOD-EXPORT names the DPO as the one who sets it', () => {
@@ -169,7 +204,7 @@ describe('the modules port hands the export hold to the day-30 job', () => {
       lifecycle: { server: () => ({}) as never, exportDir: '/exports', releaseRef: 'dist-v0.0.1' } as never,
     })
 
-  it('finalizeDue passes an exportHold that keeps board for its days after final_at and no other module', async () => {
+  it('finalizeDue passes an exportHold that keeps board and handover for their days after final_at and no other module', async () => {
     lifecycle.finalizeDueKarenz.mockResolvedValue({ due: 0, finalized: 0, kept: 0, dryRun: true, errors: [], orphanedExports: [] })
     await modules().finalizeDue!({ finalDeletion: true, deadlineMs: 1000 })
     const passed = lifecycle.finalizeDueKarenz.mock.calls[0]![0] as { exportHold?: typeof exportHold; finalDeletion: boolean }
@@ -177,6 +212,7 @@ describe('the modules port hands the export hold to the day-30 job', () => {
     expect(typeof passed.exportHold).toBe('function')
     const finalAt = new Date('2026-12-01T10:00:00Z')
     expect(passed.exportHold!(T, 'board', ctx(finalAt))?.getTime()).toBe(finalAt.getTime() + EXPORT_KEEP_DAYS.board! * DAY)
+    expect(passed.exportHold!(T, 'handover', ctx(finalAt))?.getTime()).toBe(finalAt.getTime() + EXPORT_KEEP_DAYS.handover! * DAY)
     expect(passed.exportHold!(T, 'calendar', ctx(finalAt))).toBeNull()
   })
 

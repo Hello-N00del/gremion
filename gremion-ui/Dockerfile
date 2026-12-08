@@ -111,6 +111,7 @@ COPY modules/board/app ./modules/board/app/
 COPY modules/calendar/app ./modules/calendar/app/
 COPY modules/content/app ./modules/content/app/
 COPY modules/files/app ./modules/files/app/
+COPY modules/handover/app ./modules/handover/app/
 COPY modules/messaging/app ./modules/messaging/app/
 COPY modules/votes/app ./modules/votes/app/
 COPY modules/elections/app ./modules/elections/app/

@@ -51,7 +51,9 @@ test('RC-MOD-DATA names the sealed read-only copies written at switch-off and th
   assert.match(line, /RC-ELE/)
   assert.match(line, /RC-GOV-RES/)
   assert.match(line, /RC-GOV-SECRET/)
-  assert.match(line, /RC-HND-TRACK 2 years/)
+  // handover is a database module: its export is kept under RC-MOD-EXPORT, so it is no sealed copy of this row
+  assert.doesNotMatch(line, /RC-HND-TRACK 2 years/)
+  assert.match(line, /handover are database modules and follow RC-MOD-EXPORT/)
   assert.match(line, /file contents stay in the council's file store/)
   // finance is a database module: it belongs to RC-MOD-EXPORT, not to this row
   assert.doesNotMatch(line, /finance by class/)

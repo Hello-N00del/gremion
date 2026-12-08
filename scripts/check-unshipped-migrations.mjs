@@ -1,7 +1,13 @@
 #!/usr/bin/env node
-// D-01: handover stays private and unextracted, and its three migrations ship in
-// NO release-1 tree — not the kernel, not any gremion-module-<id> repo, not the
-// assembled distribution. Block 1900-1999 is reserved and EMPTY.
+// D-01: the three migrations of the old, private handover (050_handover_schema.sql,
+// 051_handover_event.sql, 052_handover_module_binding.sql) ship in NO release-1 tree —
+// not the kernel, not any gremion-module-<id> repo, not the assembled distribution.
+// Block 1900-1999 is reserved and EMPTY.
+//
+// The handover MODULE is a different thing and is not blocked: it has its own database and writes its own
+// migrations in modules/handover/migrations (001_init.sql, 002_...), applied to that database only. What
+// the guard refuses is those three names, whatever number and whatever directory, so the old tables cannot
+// come back into a tree under their old names. The module's own files must not be named like them.
 //
 // Watched RED 2026-09-17 by an independent reviewer: a planted 050_handover_schema.sql
 // (and its renumbered 1900_ form) in a `git archive HEAD` scratch tree each

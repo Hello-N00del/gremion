@@ -6,7 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { z } from 'zod'
 import { env } from '$env/dynamic/private'
 import { isAllowedSmtpPort, resolveSmtpTarget } from '$lib/server/mail/smtp-target-guard'
-import { councilSwitchEnablesIn } from '$lib/server/module-switch/direct-writes'
+import { councilSwitchEnablesIn, operatorModuleChangesIn } from '$lib/server/module-switch/direct-writes'
 import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platform-held'
 import { isTermMonths } from '$lib/semester'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -122,6 +122,20 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
   // the MERGED stored+patch values whenever host or port is touched, so a
   // host-only / port-only PATCH cannot keep a bad stored counterpart.
   const config = readConfig()
+
+  // A module only the operator enables (the handover) is changed here in neither direction: the platform
+  // enablement follows the operator's enable, and a write of "off" would not be undone by it.
+  const operatorOnly = operatorModuleChangesIn(parsed.data.modules, config.modules)
+  if (operatorOnly.length > 0) {
+    return json(
+      {
+        success: false,
+        code: 'OPERATOR_MODULE',
+        error: m['handover.error.operator_only']({ v: operatorOnly.join(', ') }),
+      },
+      { status: 409 },
+    )
+  }
 
   // Karenz: a council-switchable module that is off comes back only through the council switch (platform
   // request, DPIA decision, Art. 17 replay of a restore); a direct write has none of those. The whole

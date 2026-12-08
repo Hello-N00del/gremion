@@ -71,6 +71,12 @@ src/lib/i18n/paraglide/
 /src/lib/components/polls/
 /src/lib/client/
 /src/lib/modules/manifests/votes.*
+# handover
+/src/routes/handover/
+/src/routes/api/handover/
+/src/lib/server/handover/
+/src/lib/handover/
+/src/lib/modules/manifests/handover.*
 # elections
 /src/routes/elections/
 /src/lib/components/elections-notice/

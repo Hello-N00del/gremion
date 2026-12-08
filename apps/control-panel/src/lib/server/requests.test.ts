@@ -51,7 +51,9 @@ describe('only the modules with isolation evidence can be ticked at creation', (
     expect(by.files).toBeNull()
     expect(by.votes).toBeNull()
     // what the install cannot run is said first, with the reason of the one helper (module-availability.ts)
-    for (const id of ['elections', 'handover', 'vault']) expect(by[id]).toBe(`Auf dieser Installation nicht verfügbar: ${moduleUnavailability(id)!.reason}`)
+    // handover runs on this install but has no isolation evidence yet: it is listed, and cannot be ticked at creation
+    expect(by.handover).toMatch(/keine Isolationsprüfung/)
+    for (const id of ['elections', 'vault']) expect(by[id]).toBe(`Auf dieser Installation nicht verfügbar: ${moduleUnavailability(id)!.reason}`)
     // the gate's deny list still refuses vault by name for a request that names it
     expect(Object.keys(DENY_REASONS)).toContain('vault')
     expect(out).toHaveLength(rows.length)

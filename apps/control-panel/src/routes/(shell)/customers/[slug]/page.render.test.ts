@@ -7,7 +7,7 @@ import { render } from 'svelte/server'
 import Page from './+page.svelte'
 
 // the page draws what the loader hands it (the loader asks module-availability.ts; modules.test.ts pins that)
-const CANNOT = ['elections', 'finance', 'vault', 'handover']
+const CANNOT = ['elections', 'finance', 'vault']
 const reasonOf = (id: string): string => `Grund-${id}`
 const available = (id: string) => ({ id, name: id.toUpperCase(), denied: CANNOT.includes(id) ? reasonOf(id) : null })
 
@@ -35,7 +35,7 @@ function item(markup: string, id: string): string {
 }
 
 describe('Module list: modules that cannot run on this install', () => {
-  it.each(['elections', 'finance', 'vault', 'handover'])('%s: label, reason, a disabled enable button and no enable form', (id) => {
+  it.each(['elections', 'finance', 'vault'])('%s: label, reason, a disabled enable button and no enable form', (id) => {
     const li = item(html([id]), id)
     expect(li).toContain('Auf dieser Installation nicht verfügbar')
     expect(li).toContain(reasonOf(id))
@@ -45,6 +45,11 @@ describe('Module list: modules that cannot run on this install', () => {
   it('the disabled control is there even when no action can be queued (the reason is the same)', () => {
     const li = item(html(['elections'], false), 'elections')
     expect(li).toContain('Auf dieser Installation nicht verfügbar')
+  })
+  it('handover runs on this install: it keeps its working enable form', () => {
+    const li = item(html(['handover']), 'handover')
+    expect(li).toContain('action="?/enable_module"')
+    expect(li).not.toContain('nicht verfügbar')
   })
   it('a module that can run keeps its working enable form', () => {
     const li = item(html(['votes', 'elections']), 'votes')

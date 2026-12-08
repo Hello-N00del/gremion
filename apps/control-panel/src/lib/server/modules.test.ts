@@ -22,7 +22,7 @@ describe('loadCustomerModules: a module that cannot run on this install is marke
   const rows = ['board', 'calendar', 'elections', 'finance', 'handover', 'vault', 'votes'].map((module_key) => ({ module_key, name: module_key.toUpperCase(), enabled: module_key === 'calendar' }))
   const sql = (async () => rows) as never
 
-  it.each(['elections', 'finance', 'handover', 'vault'])('%s is listed with the reason of the one helper', async (id) => {
+  it.each(['elections', 'finance', 'vault'])('%s is listed with the reason of the one helper', async (id) => {
     const out = await loadCustomerModules(sql, 'c1')
     expect(out.available.find((m) => m.id === id)?.denied).toBe(moduleUnavailability(id)!.reason)
   })
@@ -35,7 +35,7 @@ describe('loadCustomerModules: a module that cannot run on this install is marke
   })
   it('a module that can run is unaffected: listed without a reason', async () => {
     const out = await loadCustomerModules(sql, 'c1')
-    expect(out.available.filter((m) => m.denied === null).map((m) => m.id)).toEqual(['board', 'votes'])
+    expect(out.available.filter((m) => m.denied === null).map((m) => m.id)).toEqual(['board', 'handover', 'votes'])
     expect(out.enabled.map((m) => m.id)).toEqual(['calendar'])
   })
 })

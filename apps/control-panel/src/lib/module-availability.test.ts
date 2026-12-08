@@ -49,7 +49,7 @@ describe('the customer app asks the same helper (Settings > Module and the panel
 })
 
 describe('moduleUnavailability', () => {
-  it.each(['elections', 'finance', 'vault', 'handover'])('%s cannot run on this install and says why in one German line', (id) => {
+  it.each(['elections', 'finance', 'vault'])('%s cannot run on this install and says why in one German line', (id) => {
     const u = moduleUnavailability(id)
     expect(u).not.toBeNull()
     expect(u!.label).toBe('Auf dieser Installation nicht verfügbar')
@@ -59,10 +59,10 @@ describe('moduleUnavailability', () => {
     expect(u!.reason.length).toBeLessThan(200)
   })
   it('the reasons name the cause (held off, withheld, not built), not one generic line', () => {
-    const reasons = ['elections', 'finance', 'vault', 'handover'].map((id) => moduleUnavailability(id)!.reason)
-    expect(new Set(reasons).size).toBeGreaterThanOrEqual(3)
+    const reasons = ['elections', 'finance', 'vault'].map((id) => moduleUnavailability(id)!.reason)
+    expect(new Set(reasons).size).toBe(3)
   })
-  it.each(['board', 'calendar', 'content', 'files', 'messaging', 'publishing', 'votes'])('%s is available: no answer', (id) => {
+  it.each(['board', 'calendar', 'content', 'files', 'handover', 'messaging', 'publishing', 'votes'])('%s is available: no answer', (id) => {
     expect(moduleUnavailability(id)).toBeNull()
   })
   it('a module the table does not know is not claimed unavailable (the executor gate still decides)', () => {
