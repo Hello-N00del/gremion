@@ -27,6 +27,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/bodies/cli.test.ts': 12,
     'test/bodies/http.test.ts': 13,
     'test/bodies/kinds.test.ts': 6,
+    // TASK-115: the scope library's and the org unit check's pre-database refusals
+    'test/bodies/scope-api.test.ts': 6,
     'test/outbox/catalogue.test.ts': 5,
     'test/outbox/compose.test.ts': 4,
     'test/outbox/relay-host.test.ts': 7,
@@ -78,6 +80,11 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/pdp.int.test.ts': 12,
     'test/authz/schema.int.test.ts': 8,
     'test/authz/write-authorizer.int.test.ts': 12,
+    // TASK-115: body and unit scope, the shared org unit check, the body isolation matrix
+    'test/isolation/body/matrix.int.test.ts': 7,
+    'test/isolation/body/org-unit.int.test.ts': 14,
+    'test/isolation/body/scope-api.int.test.ts': 20,
+    'test/isolation/body/grant-unit-scope.int.test.ts': 4,
   },
   // TASK-080-a test/bodies/proof.sh: PostgreSQL 18 + the authenticated NATS (vitest.live.config.ts)
   live: {

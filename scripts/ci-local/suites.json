@@ -565,7 +565,7 @@
       "timeoutMs": 600000,
       "requiresStack": true,
       "testGlobs": ["services/kernel-api/test/**/*.int.test.ts"],
-      "excludeGlobs": ["services/kernel-api/test/authz/**"]
+      "excludeGlobs": ["services/kernel-api/test/authz/**", "services/kernel-api/test/isolation/body/**"]
     },
     {
       "id": "kernel-kernel-api-authz-integration",
@@ -576,7 +576,7 @@
       "command": "pnpm run test:authz-int",
       "timeoutMs": 600000,
       "requiresStack": true,
-      "testGlobs": ["services/kernel-api/test/authz/**/*.int.test.ts"]
+      "testGlobs": ["services/kernel-api/test/authz/**/*.int.test.ts", "services/kernel-api/test/isolation/body/**/*.int.test.ts"]
     },
     {
       "id": "kernel-authz-client-unit",

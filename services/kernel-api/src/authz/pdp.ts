@@ -108,7 +108,9 @@ async function decideChecked(_sql: Sql, enabledModules: EnabledModules, input: D
  * live in one of this customer's verwaltung bodies is authority to administer grants (idt.grant.manage) in
  * ANY body of the same customer. The customer boundary is the RLS context of `tx`; a body-level role never
  * counts here (not even one held in the verwaltung), and a customer-level role held in a non-verwaltung body
- * does not count either. Returns the role keys the person holds that carry the authority (empty = none).
+ * does not count either. A grant that names a resource (a role held for one unit or meeting) is not customer-wide
+ * authority either: it reaches that resource and nothing else. Returns the role keys the person holds that carry
+ * the authority (empty = none).
  */
 export async function customerWideGrantRoles(tx: Sql, personId: string): Promise<string[]> {
   assertUuid(personId, 'personId')
@@ -119,6 +121,7 @@ export async function customerWideGrantRoles(tx: Sql, personId: string): Promise
       JOIN idt.body b ON b.body_id = g.body_id
      WHERE g.subject_person_id = ${personId}::uuid
        AND g.grant_kind = 'role'
+       AND g.resource_id IS NULL
        AND r.scope_level = 'customer'
        AND b.kind_key = 'verwaltung'
        AND 'idt.grant.manage' = ANY (r.capability_keys)
