@@ -197,6 +197,25 @@ copy_host_src() {
     [ "$(value_of "${ENV_DIR}/state.env" GOVERNANCE_PG_USER)" = governance ]
 }
 
+@test "TASK-044-b: the enablement reader's password is ONE generated 32-alnum value across state.env and both colours, its user a fixed name, and it is none of the other platform role passwords" {
+    render
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local f k pw
+    pw="$(value_of "${ENV_DIR}/state.env" UI_ENABLEMENT_DB_PASSWORD)"
+    [[ "$pw" =~ ^[A-Za-z0-9]{32}$ ]] || { echo "state.env UI_ENABLEMENT_DB_PASSWORD is not 32 alnum"; return 1; }
+    for f in state.env app-blue.env app-green.env; do
+        [ "$(value_of "${ENV_DIR}/${f}" UI_ENABLEMENT_DB_USER)" = gremion_ui_enablement ] || { echo "${f}: UI_ENABLEMENT_DB_USER"; return 1; }
+        [ "$(value_of "${ENV_DIR}/${f}" UI_ENABLEMENT_DB_PASSWORD)" = "$pw" ] || { echo "${f}: UI_ENABLEMENT_DB_PASSWORD differs from state.env"; return 1; }
+        for k in PANEL_DB_PASSWORD KERNEL_API_DB_PASSWORD UI_OAC_DB_PASSWORD UI_MODULES_DB_PASSWORD PLATFORM_DB_PASSWORD; do
+            [ "$(value_of "${ENV_DIR}/${f}" "$k")" != "$pw" ] || { echo "${f}: UI_ENABLEMENT_DB_PASSWORD equals ${k}"; return 1; }
+        done
+    done
+    # the mail and ops projects have no business with a platform database role
+    for f in mail.env ops.env; do
+        ! grep -q '^UI_ENABLEMENT_DB_' "${ENV_DIR}/${f}" || { echo "${f} carries an enablement reader key"; return 1; }
+    done
+}
+
 @test "every CHANGE_ME_OPERATOR_ sentinel survives and is listed on stdout" {
     render
     grep -q 'CHANGE_ME_OPERATOR_platform_domain' "${ENV_DIR}/state.env"

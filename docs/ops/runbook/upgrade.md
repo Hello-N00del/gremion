@@ -1,6 +1,6 @@
 # Upgrade: one release onto a running installation
 
-- Version: 9.3.0
+- Version: 9.4.0
 - Status: provisional (see Known gaps)
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-200 (upgrade), TRD-206 (the pre-migration dump, R18-4), TRD-189 (blue/green as the deploy path)
@@ -201,6 +201,41 @@ grep -q '^HANDOVER_PG_PASSWORD=.' "$f" || sudo -u gremion sh -c 'umask 077; prin
 grep -c '^HANDOVER_PG_PASSWORD=.' "$f"        # 1
 stat -c '%U %a %n' "$f"                       # still gremion 600
 gremion-tenant init                           # renders etc/secrets/tenant-create/module_pg_admin_handover
+```
+
+   Once per host (gremion-ui's enablement reader, TASK-044-b): the module enablement is read per request
+   as the database role `gremion_ui_enablement`, which `gremion-tenant init` makes with column grants on five
+   columns of `gremion_platform` and nothing else (step 10, after the deploy). `state.env` and the two colour
+   files are not re-rendered on an installed host, so older ones lack its two keys `UI_ENABLEMENT_DB_USER` and
+   `UI_ENABLEMENT_DB_PASSWORD`. Until they are there, `gremion-validate-env` below fails closed on both in all
+   three files and `gremion-tenant init` exits 2 naming the key. Nothing else stops: the compose treats the keys
+   as optional, so every container still starts. While the keys are empty the colour's
+   `PLATFORM_ENABLEMENT_DATABASE_URL` is empty, and an empty URL means level 1 is **not enforced**: the council's
+   own module switch alone decides, as before. Filling the keys fills the URL from the next colour start on, and a
+   gremion-ui that reads level 1 turns enforcement on exactly then, so the order of the whole change is: this
+   release, step 10, and only then the release of that gremion-ui (step 10 says why and what it costs). Do not
+   re-render with `gremion-init-secrets --force` (it rotates every secret). The block below
+   appends the two keys as `gremion`, once per file, with ONE generated value in `state.env`, `app-blue.env` and
+   `app-green.env` (a value one of them already holds is reused; an empty `KEY=` line is replaced, never doubled,
+   because `load_env` refuses a duplicate key). It is safe to run twice. The password is generated inside the
+   command and never printed. It runs NO `gremion-tenant init`: that launcher runs the image of the colour that is
+   live now, which is the old one and cannot make the role. Step 10 does, once the deploy has switched.
+
+```bash
+d=/opt/gremion/etc/env
+pw="$(sudo -u gremion cat "$d/state.env" "$d/app-blue.env" "$d/app-green.env" | sed -n 's/^UI_ENABLEMENT_DB_PASSWORD=//p' | grep -m1 .)" || pw="$(openssl rand -hex 16)"
+for p in state app-blue app-green; do
+  f="$d/${p}.env"
+  grep -q '^UI_ENABLEMENT_DB_USER=.' "$f" || { sudo -u gremion sed -i '/^UI_ENABLEMENT_DB_USER=$/d' "$f"; printf '
+UI_ENABLEMENT_DB_USER=gremion_ui_enablement
+' | sudo -u gremion tee -a "$f" >/dev/null; }
+  grep -q '^UI_ENABLEMENT_DB_PASSWORD=.' "$f" || { sudo -u gremion sed -i '/^UI_ENABLEMENT_DB_PASSWORD=$/d' "$f"; printf '
+UI_ENABLEMENT_DB_PASSWORD=%s
+' "$pw" | sudo -u gremion tee -a "$f" >/dev/null; }
+  grep -c '^UI_ENABLEMENT_DB_' "$f"             # 2
+  stat -c '%U %a %n' "$f"                       # still gremion 600
+done
+unset pw
 ```
 
    Then validate:
@@ -545,6 +580,44 @@ docker compose --env-file "$f" ps governance-postgres                    # runni
 gremion-tenant init                           # renders etc/secrets/tenant-create/governance_pg_admin and etc/secrets/governance
 ```
 
+10. **Make gremion-ui's enablement reader (installations first brought up before TASK-044-b, once).**
+    Run it right after the deploy has recorded the release (`runtime/current-tag` names the new tag), not
+    before: `gremion-tenant init` runs the image of the colour that is live, and only the new release has
+    `ensureEnablementReader`. Before the deploy it succeeds and makes no role. It reads the two keys from step 2 in
+    the env file of the live colour, `etc/env/app-<colour>.env` (init exits 2 naming the one that is missing: a
+    step 2 that skipped that file), makes the role `gremion_ui_enablement` with the password of that file (a rerun
+    sets it again and changes nothing else), and refuses a role of that name which holds any privilege beyond its
+    five columns, in any database, before it alters anything. Nothing needs a restart afterwards: the next request
+    connects as the role.
+
+    What happens until it ran, because it fixes the order. The keys of step 2 fill the gremion-ui's
+    `PLATFORM_ENABLEMENT_DATABASE_URL` from the next colour start on. A gremion-ui of the release that carries this
+    step does not read it: between the switch and this step nothing changes for users. The gremion-ui that reads
+    level 1 (the consuming change of TASK-044-b) turns enforcement on exactly when the URL is filled: from then on a
+    toggleable module is served only where the platform holds an enabled row for the customer and the council's own
+    switch is on, and while the role does not exist (its login is refused) every toggleable module of every customer
+    answers 503, on pages and `/api`; the other routes and the other database connections of gremion-ui are
+    unaffected. **Hold the release of the gremion-ui that reads level 1 until this step ran and the two checks below
+    print what is expected**, in that order: the role release, this step, then that release. An unattended release of
+    it with the keys filled and no role is a module outage for every customer.
+
+    The second check is owed too: a module without an enabled row goes off once level 1 is enforced, so before that
+    release list the enabled rows and compare them with the modules each live customer's council has switched on;
+    a module that is on in the council's settings but has no row here needs its enablement (the operator's isolation
+    test and DPIA) first, or it disappears.
+
+```bash
+gremion-tenant init                           # "init: enablement reader gremion_ui_enablement created" (a rerun: "present")
+```
+
+Then, still before the gremion-ui that reads level 1 is released:
+
+```bash
+cd /opt/gremion/current
+docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -U postgres -d gremion_platform -tAc "SELECT has_column_privilege('gremion_ui_enablement', 'plt.module_enablement', 'state', 'SELECT') AND NOT has_table_privilege('gremion_ui_enablement', 'plt.module_enablement', 'SELECT')"   # t: the role reads the column and holds no table-level grant
+docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -U postgres -d gremion_platform -tAc "SELECT e.customer_id, m.module_key FROM plt.module_enablement e JOIN plt.module m ON m.module_id = e.module_id WHERE e.state = 'enabled' ORDER BY 1, 2"   # one line per enabled module of each customer: compare with what each council has on
+```
+
 ## Post-condition
 
 The new release serves, the deploy logged fourteen good lines (steps 1-12,
@@ -570,6 +643,7 @@ docker compose --env-file /opt/gremion/etc/env/state.env exec -T pgbouncer head 
 PGPASSWORD="$PGBOUNCER_AUTH_PASSWORD" docker compose --env-file /opt/gremion/etc/env/state.env exec -T -e PGPASSWORD postgres \
   psql -h pgbouncer -p 6432 -U pgbouncer_auth -d postgres -Atc 'SELECT current_user'                             # pgbouncer_auth: a login routed through PgBouncer succeeds
 grep -c '^GOVERNANCE_PG_PASSWORD=.' /opt/gremion/etc/env/state.env                   # 1: the governance server's key exists (step 9)
+docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -U postgres -d postgres -tAc "SELECT rolname FROM pg_roles WHERE rolname = 'gremion_ui_enablement' AND rolconnlimit = 8 AND NOT rolsuper"   # gremion_ui_enablement: the enablement reader exists (step 10)
 sec=/opt/gremion/etc/secrets
 stat -c '%U %a %n' "$sec/tenant-create/governance_pg_admin" "$sec/governance"    # gremion 600 ...governance_pg_admin, then gremion 700 ...secrets/governance (root as owner: the daemon made the directory, chown it as step 9 says)
 docker compose --env-file /opt/gremion/etc/env/state.env ps --format '{{.Service}} {{.State}} {{.Health}}' governance-postgres   # governance-postgres running healthy
@@ -621,6 +695,7 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 
 ## Changelog
 
+- 9.4.0 (2026-12-08): gremion-ui's enablement reader (TASK-044-b). Step 2 gains a conditional, once-per-host block: a `state.env` and an `app-<colour>.env` rendered before the role lack the two keys `UI_ENABLEMENT_DB_USER` and `UI_ENABLEMENT_DB_PASSWORD`; both are appended by hand (no `--force` re-render), ONE generated value in all three files. New step 10, after the deploy: `gremion-tenant init` (it reads the live colour's env file) makes the role (before the deploy it runs the old image and makes none), with its post-condition line and a check of the enabled rows. Nothing fails to start without the keys (the compose treats them as optional); until step 2 ran, `gremion-validate-env` fails closed on them and `gremion-tenant init` exits 2 naming the key. An empty URL means level 1 is not enforced; filled keys turn it on for a gremion-ui that reads level 1, and then every toggleable module of every customer answers 503 until the role exists and a module without an enabled row goes off: the role (step 10) and the row check come before the gremion-ui that reads level 1 is released, so hold that release. Minor: a step added that an install already carrying the role skips.
 - 9.3.0 (2026-12-06): the handover module's database server. Step 2 gains a conditional, once-per-host block: a `state.env` rendered before the module lacks the two required keys `HANDOVER_PG_USER` and `HANDOVER_PG_PASSWORD`; they are appended by hand (no `--force` re-render) and `gremion-tenant init` renders the admin login file the customer create reads. A release that declares a new module database also changes the declared module chains, so the CD holds it (`release-now --with-state` refuses) and it goes on by hand, with this step. Minor: a conditional step part added that an install already carrying the keys skips.
 - 9.2.0 (2026-11-18): the board leaf. Step 2 gains a conditional, once-per-host block: an `app-<colour>.env` rendered before the `board-service` leaf lacks the two required keys `INTERNAL_BOARD_SECRET` and `BOARD_APP_PASSWORD`; they are added by hand (no `--force` re-render), the password from the module password file. Minor: a conditional step part added that an install already carrying the keys skips.
 - 9.1.1 (2026-11-14): step 8a ends with `gremion-tenant init --realm-only` (the plain `init` stops on the governance keys of a host that also needs step 9, so the step could not complete) and quotes the init refusal as it now reads. Patch: a command and a quotation corrected, no step added or removed.

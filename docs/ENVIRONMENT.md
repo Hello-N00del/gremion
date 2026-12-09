@@ -225,6 +225,7 @@ passwords.
 | `KERNEL_API_DB_USER` / `KERNEL_API_DB_PASSWORD` | `gremion_kernel_api` / (`CHANGE_ME_kernel_api_db`) | The kernel API's read-only role |
 | `UI_OAC_DB_PASSWORD` | (`CHANGE_ME_ui_oac_db`) | Password of `gremion_ui_oac`, the access-record reader role; `gremion-ui` reads it as `PLATFORM_ACCESS_DATABASE_URL` |
 | `UI_MODULES_DB_PASSWORD` | (`CHANGE_ME_ui_modules_db`) | Password of `gremion_ui_modules`, the council module-switch role. Optional: when empty, `gremion-ui` gets no `PLATFORM_MODULES_DATABASE_URL` |
+| `UI_ENABLEMENT_DB_USER` / `UI_ENABLEMENT_DB_PASSWORD` | `gremion_ui_enablement` / (`CHANGE_ME_ui_enablement_db`) | The read-only enablement role (`ensureEnablementReader`: column SELECT on five columns of `gremion_platform`). `gremion-tenant init` makes it and exits 2 when either is empty; `gremion-ui` reads it as `PLATFORM_ENABLEMENT_DATABASE_URL`, which is empty (level 1 not enforced: only the council's own module switch decides) while either key is empty; a filled URL turns level 1 on, and every toggleable module answers 503 until the role exists |
 | `GOVERNANCE_PG_USER` / `GOVERNANCE_PG_PASSWORD` | `governance` / (`CHANGE_ME_governance_pg`) | Superuser of `governance-postgres`. The server starts under every profile, so the password must be set |
 
 ### Public-portal reader role

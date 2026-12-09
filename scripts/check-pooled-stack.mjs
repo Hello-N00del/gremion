@@ -537,6 +537,60 @@ export function leafViolations(render, colour, stack, label = `app-${colour}`) {
   return out
 }
 
+// ── ENABLEMENT READER (TASK-044-b: gremion-ui's level-1 read of plt.module_enablement) ──
+
+const ENABLEMENT_URL_KEY = 'PLATFORM_ENABLEMENT_DATABASE_URL'
+const DB_PROTOCOLS = new Set(['postgres:', 'postgresql:'])
+
+/**
+ * gremion-ui reads the module enablement as the role `init` makes (tenant-create's UI_ENABLEMENT_DB_USER), through ONE URL:
+ * DIRECT to gremion_platform (the role's settings, a read-only session and a two-second statement timeout, do not
+ * survive a transaction pooler). The URL is optional on an installed host before its operator step (empty: level 1 is
+ * not enforced, the council's own switch decides), so an empty URL is clean; a filled one must name the reader user, the direct target, and the
+ * user must be the one tenant-create makes. gremion-ui never carries the platform owner's or the panel's role: not as
+ * PLATFORM_DB_USER / PANEL_DB_USER, not as PLATFORM_DATABASE_URL, not as the user of any URL it holds. The comparison is on
+ * the parsed user, never a substring: gremion_platform is also the database's name.
+ */
+export function enablementReaderViolations(render, colour, stack, label = `app-${colour}`) {
+  const out = []
+  const svcs = render?.services ?? {}
+  const ui = svcs['gremion-ui']
+  const tc = svcs['tenant-create']
+  if (!ui) return out
+  const env = ui.environment ?? {}
+  for (const k of ['PLATFORM_DB_USER', 'PANEL_DB_USER', 'PLATFORM_DATABASE_URL']) {
+    if (k in env) out.push(`${label}/gremion-ui: environment.${k} is set: gremion-ui holds the enablement reader's URL only, never the platform owner's or the panel's role`)
+  }
+  const forbidden = new Set(['gremion_platform', 'gremion_panel'])
+  const owner = urlOrNull(tc?.environment?.PLATFORM_DATABASE_URL)?.username
+  if (owner) forbidden.add(decodeURIComponent(owner))
+  if (tc?.environment?.PANEL_DB_USER) forbidden.add(String(tc.environment.PANEL_DB_USER))
+  const want = String(tc?.environment?.UI_ENABLEMENT_DB_USER ?? '')
+  const raw = String(env[ENABLEMENT_URL_KEY] ?? '')
+  if (raw !== '' && tc && !('UI_ENABLEMENT_DB_USER' in (tc.environment ?? {}))) {
+    out.push(`${label}/tenant-create: UI_ENABLEMENT_DB_USER is absent, so init does not make the role gremion-ui connects as`)
+  }
+  for (const [k, v] of Object.entries(env)) {
+    if (k === ENABLEMENT_URL_KEY || typeof v !== 'string') continue
+    const u = urlOrNull(v)
+    if (u && DB_PROTOCOLS.has(u.protocol) && forbidden.has(decodeURIComponent(u.username))) {
+      out.push(`${label}/gremion-ui: ${k} connects as ${decodeURIComponent(u.username)}, a platform role gremion-ui never holds`)
+    }
+  }
+  if (raw === '') return out
+  const u = urlOrNull(raw)
+  if (!u) return [...out, `${label}/gremion-ui: ${ENABLEMENT_URL_KEY} is not a URL`]
+  const user = decodeURIComponent(u.username)
+  if (want !== '' && user !== want) out.push(`${label}/gremion-ui: ${ENABLEMENT_URL_KEY} connects as ${user}, want ${want} (the role tenant-create's init makes)`)
+  else if (want === '' && user !== 'gremion_ui_enablement') out.push(`${label}/gremion-ui: ${ENABLEMENT_URL_KEY} connects as ${user}, want gremion_ui_enablement`)
+  if (forbidden.has(user)) out.push(`${label}/gremion-ui: ${ENABLEMENT_URL_KEY} connects as ${user}, a platform role gremion-ui never holds`)
+  if (!DB_PROTOCOLS.has(u.protocol) || `${u.hostname}:${u.port}${u.pathname}` !== `postgres-${stack}:5432/gremion_platform`) {
+    out.push(`${label}/gremion-ui: ${ENABLEMENT_URL_KEY} must be postgres-${stack}:5432/gremion_platform (direct: the role settings do not survive a pooler), is ${u.hostname}:${u.port}${u.pathname}`)
+  }
+  if (u.password === '') out.push(`${label}/gremion-ui: ${ENABLEMENT_URL_KEY} carries no password`)
+  return out
+}
+
 // ── the CLI ────────────────────────────────────────────────────────────────
 
 /** Renders one project with every profile on, from its fixed env file. */
@@ -605,6 +659,7 @@ export function runAll({ render = renderProject } = {}) {
       problems.push(...appShapeViolations(r, p.colour, stack, p.id))
       problems.push(...colourSuffixViolations(r, p.colour, p.id))
       problems.push(...leafViolations(r, p.colour, stack, p.id))
+      problems.push(...enablementReaderViolations(r, p.colour, stack, p.id))
     } else problems.push(...globalNameViolations(r, p.id))
   }
   problems.push(...isolationViolations(renders, stack))
