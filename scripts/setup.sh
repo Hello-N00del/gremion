@@ -151,6 +151,9 @@ else
     _sed "s|^BOARD_APP_PASSWORD=.*|BOARD_APP_PASSWORD=$(openssl rand -hex 32)|" .env
     # The calendar leaf's module app role password, required the same way.
     _sed "s|^CALENDAR_APP_PASSWORD=.*|CALENDAR_APP_PASSWORD=$(openssl rand -hex 32)|" .env
+    # The handover leaf's guard secret and module app role password, required the same way.
+    _sed "s|^INTERNAL_HANDOVER_SECRET=.*|INTERNAL_HANDOVER_SECRET=$(openssl rand -hex 32)|" .env
+    _sed "s|^HANDOVER_APP_PASSWORD=.*|HANDOVER_APP_PASSWORD=$(openssl rand -hex 32)|" .env
 
     # restic backup repository encryption passphrase
     _sed "s|^RESTIC_PASSWORD=.*|RESTIC_PASSWORD=$(gen)|" .env

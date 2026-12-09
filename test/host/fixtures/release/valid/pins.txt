@@ -21,3 +21,4 @@ calendar-service=ghcr.io/hello-n00del/gremion-calendar@sha256:bbbbbbbbbbbbbbbbbb
 content-service=ghcr.io/hello-n00del/gremion-content@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 newsletter-service=ghcr.io/hello-n00del/gremion-newsletter@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 board-service=ghcr.io/hello-n00del/gremion-board@sha256:0000000000000000000000000000000000000000000000000000000000000000
+handover-service=ghcr.io/hello-n00del/gremion-handover@sha256:7777777777777777777777777777777777777777777777777777777777777777

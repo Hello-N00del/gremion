@@ -171,6 +171,36 @@ refute_secrets_printed() {
     [[ "$output" != *"$want"* ]]
 }
 
+@test "handover: HANDOVER_APP_PASSWORD equal to the module password file passes, and the validator says it checked" {
+    render_filled
+    run "$VALIDATE" --env-file "${ENV_DIR}/app-blue.env" --release "$RELEASE"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"HANDOVER_APP_PASSWORD"* ]]
+}
+
+@test "handover: a HANDOVER_APP_PASSWORD that differs from the module password file exits 1, naming the key and the file and printing no value" {
+    render_filled
+    local want; want="$(tr -d '\r\n' < "${GREMION_ROOT}/etc/secrets/tenant-create/module_app_password_handover")"
+    [ -n "$want" ]
+    sed -i 's/^HANDOVER_APP_PASSWORD=.*/HANDOVER_APP_PASSWORD=a-second-generated-value/' "${ENV_DIR}/app-blue.env"
+    run "$VALIDATE" --env-file "${ENV_DIR}/app-blue.env" --release "$RELEASE"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"HANDOVER_APP_PASSWORD"* ]]
+    [[ "$output" == *"module_app_password_handover"* ]]
+    [[ "$output" != *"a-second-generated-value"* ]]
+    [[ "$output" != *"$want"* ]]
+}
+
+@test "handover: an app file rendered before the leaf lacks its three keys: exit 1 naming each, no value printed" {
+    render_filled
+    sed -i '/^INTERNAL_HANDOVER_SECRET=/d; /^HANDOVER_APP_PASSWORD=/d; /^HANDOVER_SERVICE_URL=/d' "${ENV_DIR}/app-blue.env"
+    run "$VALIDATE" --env-file "${ENV_DIR}/app-blue.env" --release "$RELEASE"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"INTERNAL_HANDOVER_SECRET is missing"* ]]
+    [[ "$output" == *"HANDOVER_APP_PASSWORD is missing"* ]]
+    [[ "$output" == *"HANDOVER_SERVICE_URL is missing"* ]]
+}
+
 @test "board: a module password file changed after the render makes both colours fail" {
     render_filled
     printf 'rotated-by-hand\n' > "${GREMION_ROOT}/etc/secrets/tenant-create/module_app_password_board"
