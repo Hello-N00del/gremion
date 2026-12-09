@@ -117,12 +117,22 @@ case " $* " in
   *" exec "*"printenv SYNAPSE_OIDC_CLIENT_SECRET_FILE"*) echo /run/secrets/synapse/oidc_client_secret; exit 0 ;;
   *" exec "*"printenv SYNAPSE_ADMIN_TOKEN"*)
     if [ -f "$GREMION_ROOT/ui-stale-token" ]; then echo placeholder-not-the-token; else printf "%s\n" "'"$TOKEN"'"; fi; exit 0 ;;
+  *" exec c-nextcloud cat /usr/local/share/gremion/nextcloud-apps.lock"*)
+    # the lock the image was built with: <app> <version> <sha256> <url>, comments and all
+    printf "occ pins-read\n" >> "$ORDER"
+    if [ -f "$GREMION_ROOT/pins-unreadable" ]; then echo "cat: /usr/local/share/gremion/nextcloud-apps.lock: No such file or directory" >&2; exit 1; fi
+    printf "# apps baked into the image\n"
+    for a in "groupfolders 20.0.1" "polls 8.0.1" "richdocuments 9.0.2" "user_oidc 8.0.3"; do
+        printf "%s %064d https://example.org/%s.tar.gz\n" "$a" 0 "${a%% *}"
+    done
+    exit 0 ;;
   *" exec "*"app:list"*)
     printf "occ app:list\n" >> "$ORDER"
+    pv="8.0.1"; if [ -f "$GREMION_ROOT/polls-drift" ]; then pv="8.1.0"; fi
     if [ -f "$GREMION_ROOT/polls-missing" ]; then
-      echo "{\"enabled\":{\"user_oidc\":\"8.0\",\"richdocuments\":\"9.0\",\"groupfolders\":\"20.0\"},\"disabled\":{\"polls\":\"8.0\"}}"
+      echo "{\"enabled\":{\"user_oidc\":\"8.0.3\",\"richdocuments\":\"9.0.2\",\"groupfolders\":\"20.0.1\"},\"disabled\":{\"polls\":\"8.0.1\"}}"
     else
-      echo "{\"enabled\":{\"user_oidc\":\"8.0\",\"richdocuments\":\"9.0\",\"groupfolders\":\"20.0\",\"polls\":\"8.0\"},\"disabled\":{}}"
+      echo "{\"enabled\":{\"user_oidc\":\"8.0.3\",\"richdocuments\":\"9.0.2\",\"groupfolders\":\"20.0.1\",\"polls\":\"${pv}\"},\"disabled\":{}}"
     fi
     exit 0 ;;
   *" exec "*"user_oidc:provider Keycloak-"*"--clientid"*) printf "occ provider-set-secondary\n" >> "$ORDER"; exit 0 ;;
@@ -478,6 +488,30 @@ wire() { run "$SVC" wire "${1:-$SLUG}"; }
     wire
     [ "$status" -eq 1 ]
     [[ "$output" == *"polls"* ]]
+}
+
+@test "a Nextcloud app at another version than the image pins fails the wire naming the app, both versions and what to do" {
+    : > "${GREMION_ROOT}/polls-drift"
+    wire
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"polls"* ]]
+    [[ "$output" == *"8.1.0"* ]]
+    [[ "$output" == *"8.0.1"* ]]
+    ! grep -q 'force-recreate gremion-ui' "$ORDER"
+}
+
+@test "a Nextcloud image that carries no pin file fails the wire naming the file (an image from before the pins is not accepted silently)" {
+    : > "${GREMION_ROOT}/pins-unreadable"
+    wire
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"nextcloud-apps.lock"* ]]
+    ! grep -q 'force-recreate gremion-ui' "$ORDER"
+}
+
+@test "a Nextcloud whose four apps sit at the pinned versions passes the pin check: the lock is read once, after the app list" {
+    wire
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^occ pins-read$' "$ORDER")" -eq 1 ]
 }
 
 @test "a Nextcloud whose richdocuments public_wopi_url is unset fails the wire naming the key (the install hook's occ calls are not guaranteed)" {

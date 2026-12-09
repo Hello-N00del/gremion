@@ -505,15 +505,25 @@ creation_order_finish() {
 # ---------------------------------------------------------------------------
 
 # wire_nc_app_checks <nextcloud container> -- the apps the pilot needs are enabled (the image's install hooks end in
-# a warning, never in a failure) and both richdocuments URLs are set. Reads only.
+# a warning, never in a failure), each at the version the image's apps.lock pins, and both richdocuments URLs are
+# set. Reads only.
 wire_nc_app_checks() {
     local nc_c="$1"
-    local apps app
+    local apps app pins want have
     apps="$(docker exec -u www-data "$nc_c" php occ app:list --output=json)" \
         || die "occ app:list failed" "$GREMION_EXIT_ASSERT"
+    # the pins the running image was built with (docker/nextcloud/apps.lock): <app> <version> <sha256> <url>
+    pins="$(docker exec "$nc_c" cat /usr/local/share/gremion/nextcloud-apps.lock)" \
+        || die "the Nextcloud image carries no /usr/local/share/gremion/nextcloud-apps.lock (an image from before the app pins: rebuild and redeploy it)" "$GREMION_EXIT_ASSERT"
     for app in polls user_oidc richdocuments groupfolders; do
         jq -e --arg a "$app" '.enabled | has($a)' <<< "$apps" >/dev/null 2>&1 \
-            || die "Nextcloud app ${app} is not enabled (the install hooks end in a warning: docker logs ${nc_c}; install it with occ app:install ${app})" "$GREMION_EXIT_ASSERT"
+            || die "Nextcloud app ${app} is not enabled (the install hooks end in a warning: docker logs ${nc_c}; the app is baked into the image, so enable it with occ app:enable ${app}, never occ app:install)" "$GREMION_EXIT_ASSERT"
+        want="$(awk -v a="$app" '$1 == a { print $2; exit }' <<< "$pins")"
+        [[ -n "$want" ]] \
+            || die "Nextcloud app ${app} has no pin in the image's nextcloud-apps.lock" "$GREMION_EXIT_ASSERT"
+        have="$(jq -r --arg a "$app" '.enabled[$a]' <<< "$apps")"
+        [[ "$have" == "$want" ]] \
+            || die "Nextcloud app ${app} is at version ${have} but the image pins ${want}: the data volume keeps the app it already had. Move the app back to the pin or bump apps.lock and the volume together (docker/nextcloud/Dockerfile explains)" "$GREMION_EXIT_ASSERT"
     done
     # the install hook sets both URLs (and warns on a failure); a missing one surfaces only when a browser opens an editor
     local wopi_key

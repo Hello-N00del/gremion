@@ -18,6 +18,9 @@
 //   CONTROL_DATABASE_URL    — the control-plane registry pool (required)
 //   DATABASE_URL            — the default tenant's data plane (its env: ref)
 //   TENANT_SECRETS_DIR      — host root for per-tenant file: secret refs
+//   NEWSLETTER_SERVICE_URL  — the newsletter leaf (optional; unset = leaf not probed)
+//   INTERNAL_NEWSLETTER_SECRET — the leaf's shared secret, sent as x-internal-auth
+//                             (required when NEWSLETTER_SERVICE_URL is set)
 //   KC_HEALTH_BASE          — operator-reachable KC base for OIDC discovery
 //                             (default: the tenant's own kcInternal origin, which
 //                             is reachable in-container / inside the smoke stack)
@@ -36,6 +39,7 @@ import {
   fleetExitCode,
   disabledModulesFromConfig,
   renderHealthTable,
+  probeLeafHealth,
   type HealthDeps,
   type DataPlaneProbe,
   type MigrationProbe,
@@ -144,40 +148,11 @@ async function probeSatellites(tenant: Tenant): Promise<SatelliteProbe> {
 
 /** T21 (§8.7) — probe the leaf newsletter-service for this tenant's DB health +
  *  subscriber/newsletter counts. Fetches GET <NEWSLETTER_SERVICE_URL>/healthz/tenants
- *  (guard-exempt, no auth needed) and finds the entry for this tenant's slug.
- *  If NEWSLETTER_SERVICE_URL is unset, returns { ok: true } (leaf not configured — non-fatal). */
+ *  with INTERNAL_NEWSLETTER_SECRET as x-internal-auth and finds the entry for this tenant's
+ *  slug (see probeLeafHealth). If NEWSLETTER_SERVICE_URL is unset, returns { ok: true }
+ *  (leaf not configured — non-fatal). */
 async function probeLeaf(tenant: Tenant): Promise<LeafProbe> {
-  const serviceUrl = process.env.NEWSLETTER_SERVICE_URL
-  if (!serviceUrl) {
-    // Leaf not configured — non-fatal; treat as ok so it doesn't flip the fleet.
-    return { ok: true }
-  }
-  const url = `${serviceUrl.replace(/\/$/, '')}/healthz/tenants`
-  try {
-    const res = await fetch(url, { method: 'GET' })
-    if (!res.ok) return { ok: false, error: `leaf /healthz/tenants returned ${res.status}` }
-    const body = (await res.json()) as {
-      success: boolean
-      data: Array<{
-        tenant_id: string
-        tenant_slug: string
-        db_ok: boolean
-        subscribers?: number
-        newsletters?: number
-        error?: string
-      }>
-    }
-    const entry = body.data?.find((e) => e.tenant_slug === tenant.slug)
-    if (!entry) return { ok: false, error: `tenant slug "${tenant.slug}" not found in leaf catalog` }
-    return {
-      ok: entry.db_ok,
-      subscribers: entry.subscribers,
-      newsletters: entry.newsletters,
-      error: entry.error,
-    }
-  } catch (err) {
-    return { ok: false, error: `${err instanceof Error ? err.message : String(err)} (${url})` }
-  }
+  return probeLeafHealth(tenant.slug, process.env, fetch)
 }
 
 // F7: the disabled feature modules come from each tenant's OWN config file

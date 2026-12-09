@@ -1,0 +1,10 @@
+# Nextcloud apps baked into the image (see Dockerfile and bake-apps.sh).
+# One line per app: <app id> <version> <sha256 of the archive> <download URL>
+# To bump one: take the release from the app store, download the archive, run
+# sha256sum on it, and change the version, the checksum and the URL together. The
+# build fails on any mismatch; gremion-services wire refuses a running Nextcloud
+# whose app is at another version.
+groupfolders 21.0.16 0f51cd0ba37664dba49af923aa8c5ad5974135da36c814fda56437ac311dbc9c https://github.com/nextcloud-releases/groupfolders/releases/download/v21.0.16/groupfolders-v21.0.16.tar.gz
+polls 9.3.0 e61ba33ed5f239a07b977fd45aae00da5661c58096b36fed1006f6194c9854a6 https://github.com/nextcloud-releases/polls/releases/download/v9.3.0/polls-v9.3.0.tar.gz
+richdocuments 10.3.3 82a9e4c6fda4fd32a44587827cf9f68babbad370517b8a7a5f413e4f3c642528 https://github.com/nextcloud-releases/richdocuments/releases/download/v10.3.3/richdocuments-v10.3.3.tar.gz
+user_oidc 8.13.0 6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775 https://github.com/nextcloud-releases/user_oidc/releases/download/v8.13.0/user_oidc-v8.13.0.tar.gz

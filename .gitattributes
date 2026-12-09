@@ -126,3 +126,6 @@ test/host/fixtures/cd/units/* text eol=lf
 # `git ls-files --eol` reported w/crlf under core.autocrlf=true). The glob covers the
 # fixtures of this one directory and no other unit's.
 test/host/fixtures/cd/driver/*.bash text eol=lf
+
+# nextcloud-apps: apps.lock is read by sh inside the image build (a CR would end up in the URL field).
+docker/nextcloud/apps.lock text eol=lf

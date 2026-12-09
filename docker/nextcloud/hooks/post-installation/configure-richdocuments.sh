@@ -26,8 +26,10 @@ if [ -z "$PUBLIC_URL" ]; then
   exit 0
 fi
 
-php /var/www/html/occ app:install richdocuments || php /var/www/html/occ app:enable richdocuments \
-  || echo "WARNING: richdocuments could not be installed or enabled (app store unreachable?); gremion-services wire will refuse until it is" >&2
+# The app is baked into the image at the version docker/nextcloud/apps.lock pins; the helper
+# enables that copy and never downloads one.
+gremion-enable-app richdocuments \
+  || echo "WARNING: richdocuments could not be enabled (not in the image, or occ failed); gremion-services wire will refuse until it is" >&2
 
 # wopi_url        Nextcloud -> Collabora (the internal network)
 # public_wopi_url browser -> Collabora (the tenant host)

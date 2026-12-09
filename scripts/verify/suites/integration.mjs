@@ -12,6 +12,7 @@
 // Each is judged by exit code AND its own printed post-condition line.
 // Each can run alone as `verify --only integration:<part>`.
 import { randomBytes } from 'node:crypto'
+import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { combineParts } from '../lib/guard.mjs'
@@ -484,6 +485,66 @@ function keycloakStepupPart({ root }) {
   return judgeKeycloakStepup(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['exec', 'vitest', 'run', '--config', 'vitest.stepup.config.ts'], root }))
 }
 
+/**
+ * The governance database suite: `pnpm run test:t084` in packages/tenant-store (TASK-084-a). The harness
+ * (test/harness/t084-stack.mjs) starts ONE scratch PostgreSQL 18 by explicit name, runs the spec files under
+ * GOVERNANCE_DB_DIR against it (the governance chain's first migration, the lifecycle steps, platform step
+ * kind 9) and removes the container, volume and network by name. Nothing needs a service container.
+ *
+ * vitest exits 0 for a run that collected no file, and a spec whose beforeAll throws reports each of its cases
+ * as SKIPPED next to one failed suite, so the part pins what a green exit does not say: every spec file on
+ * disk was among the files vitest ran, no case skipped, none failed, and at least
+ * GOVERNANCE_DB_MIN_TESTS cases passed. Dropping a case means lowering the floor here, in review.
+ */
+export const GOVERNANCE_DB_DIR = 'packages/tenant-store/test/t084'
+export const GOVERNANCE_DB_MIN_TESTS = 46
+
+/** The repo-relative spec files of the suite as they stand on disk, sorted. */
+export function governanceDbSpecFiles(root) {
+  const dir = path.join(root, ...GOVERNANCE_DB_DIR.split('/'))
+  try {
+    return readdirSync(dir)
+      .filter((f) => f.endsWith('.test.ts'))
+      .toSorted()
+      .map((f) => `${GOVERNANCE_DB_DIR}/${f}`)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * @param {{toolMissing?: unknown, unparseable?: boolean, collected?: number, passed?: number, failed?: number, skipped?: number, collectedFiles?: string[], detail?: string}} part a runVitestJson part
+ * @param {{files: string[]}} expected the spec files on disk
+ */
+export function judgeGovernanceDb(part, { files }) {
+  if (part.toolMissing || part.unparseable) return part
+  const problems = []
+  if (files.length === 0) problems.push(`no spec file found under ${GOVERNANCE_DB_DIR}; an empty suite is not a pass`)
+  const ran = part.collectedFiles ?? []
+  for (const f of files) {
+    if (!ran.includes(f)) problems.push(`${f} was not among the files vitest reported running (saw: ${ran.join(', ') || '(none)'})`)
+  }
+  if ((part.skipped ?? 0) > 0) {
+    problems.push(`skipped ${part.skipped} case(s); the governance database suite allows no skips (a skipped case is a case nobody ran)`)
+  }
+  // A case that really failed is already in `failed`; a short pass count is only news when nothing failed.
+  const realFailures = part.failed ?? 0
+  if (realFailures === 0 && (part.passed ?? 0) < GOVERNANCE_DB_MIN_TESTS) {
+    problems.push(`only ${part.passed ?? 0} of the ${GOVERNANCE_DB_MIN_TESTS} governance database cases passed`)
+  }
+  if (problems.length === 0) return part
+  const detail = [part.detail, ...problems].filter(Boolean).join('\n')
+  if (realFailures > 0) return { ...part, detail }
+  return { ...part, collected: (part.collected ?? 0) + 1, failed: 1, detail }
+}
+
+function governanceDbPart({ root }) {
+  const label = '@gremion/tenant-store governance database (test:t084)'
+  if (!toolAvailable('docker')) return { label, toolMissing: 'docker' }
+  const cwd = path.join(root, 'packages', 'tenant-store')
+  return judgeGovernanceDb(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['run', 'test:t084'], root }), { files: governanceDbSpecFiles(root) })
+}
+
 export const INTEGRATION_PARTS = {
   vitest: (root) => vitestPart({ root }),
   'fresh-init': (root) => makePart('fresh-init-proof', judgeFreshInit, root),
@@ -492,6 +553,7 @@ export const INTEGRATION_PARTS = {
   'events-live': (root) => makePart('test-events-live', judgeEventsLiveTest, root),
   'events-alert': (root) => makePart('test-events-alert', judgeEventsAlertTest, root),
   'keycloak-stepup': (root) => keycloakStepupPart({ root }),
+  'governance-db': (root) => governanceDbPart({ root }),
 }
 
 export function runIntegrationSuite({ root = REPO_ROOT, only } = {}) {

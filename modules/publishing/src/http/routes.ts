@@ -11,9 +11,8 @@
 //
 // Body reading: the server provides no body helper, so readBody() is module-local.
 //
-// /healthz/tenants is guard-EXEMPT per guard.ts isHealthzPath(). The server
-// short-circuits all /healthz* paths; tenantHealthHandler is called from server.ts
-// for the /healthz/tenants sub-path.
+// /healthz/tenants skips the tenant-header guard per guard.ts isHealthzPath(), but server.ts
+// requires the internal secret on it before calling tenantHealthHandler.
 //
 // ── Send 202 / 409 design ──────────────────────────────────────────────────────
 // The brief requires: send → 202, second send while claimed → 409.
@@ -514,8 +513,9 @@ export function buildApiRoutes(storeFn: StoreFn, sendDeps?: SendDeps): Route[] {
 }
 
 // ── /healthz/tenants handler ──────────────────────────────────────────────────
-// Guard-EXEMPT (served from the /healthz* path in server.ts).
-// Returns per-tenant DB ping + subscriber + newsletter counts (Task-21 feed).
+// Served from the /healthz* path in server.ts, which asks for the internal secret on this
+// sub-path. Returns per-tenant DB ping + subscriber + newsletter counts for the health display.
+// A failure carries a fixed code in `error`; the detail is logged server-side.
 
 export interface TenantHealth {
   tenant_id: string
@@ -537,9 +537,9 @@ export async function tenantHealthHandler(
   try {
     tenants = await listTenants()
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[newsletter] /healthz/tenants: tenant listing failed', err)
     res.writeHead(503, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ success: false, error: `tenant listing failed: ${msg}` }))
+    res.end(JSON.stringify({ success: false, error: 'tenant_listing_failed' }))
     return
   }
 
@@ -559,12 +559,8 @@ export async function tenantHealthHandler(
           newsletters: Number(nlRows[0]!.c),
         }
       } catch (err) {
-        return {
-          tenant_id: t.id,
-          tenant_slug: t.slug,
-          db_ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        }
+        console.error(`[newsletter] /healthz/tenants: tenant ${t.id} (${t.slug}) DB probe failed`, err)
+        return { tenant_id: t.id, tenant_slug: t.slug, db_ok: false, error: 'db_unreachable' }
       }
     }),
   )

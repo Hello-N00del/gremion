@@ -103,6 +103,37 @@ export interface HealthDeps {
   probeLeaf(tenant: Tenant): Promise<LeafProbe>
 }
 
+/** The slice of the leaf's per-tenant health answer this probe reads. */
+interface LeafHealthBody {
+  data?: Array<{ tenant_slug: string; db_ok: boolean; subscribers?: number; newsletters?: number; error?: string }>
+}
+
+/** Probe the newsletter leaf for one tenant: GET <NEWSLETTER_SERVICE_URL>/healthz/tenants with
+ *  the leaf's shared secret (INTERNAL_NEWSLETTER_SECRET) as `x-internal-auth`, then pick the
+ *  entry for the tenant's slug. NEWSLETTER_SERVICE_URL unset = leaf not configured: ok (non-fatal).
+ *  URL set but secret unset: not ok, and the request is not sent (it would only be refused). */
+export async function probeLeafHealth(
+  slug: string,
+  env: Readonly<Record<string, string | undefined>>,
+  fetchImpl: (url: string, init: { method: string; headers: Record<string, string> }) => Promise<Response>,
+): Promise<LeafProbe> {
+  const serviceUrl = env.NEWSLETTER_SERVICE_URL
+  if (!serviceUrl) return { ok: true }
+  const secret = env.INTERNAL_NEWSLETTER_SECRET
+  if (!secret) return { ok: false, error: 'INTERNAL_NEWSLETTER_SECRET is not set: the leaf health route needs it' }
+  const url = `${serviceUrl.replace(/\/$/, '')}/healthz/tenants`
+  try {
+    const res = await fetchImpl(url, { method: 'GET', headers: { 'x-internal-auth': secret } })
+    if (!res.ok) return { ok: false, error: `leaf /healthz/tenants returned ${res.status}` }
+    const body = (await res.json()) as LeafHealthBody
+    const entry = body.data?.find((e) => e.tenant_slug === slug)
+    if (!entry) return { ok: false, error: `tenant slug "${slug}" not found in leaf catalog` }
+    return { ok: entry.db_ok, subscribers: entry.subscribers, newsletters: entry.newsletters, error: entry.error }
+  } catch (err) {
+    return { ok: false, error: `${err instanceof Error ? err.message : 'request failed'} (${url})` }
+  }
+}
+
 /** A satellite ledger state is a fault iff it is `failed` (pending = mid-provision,
  *  ok = done; neither is a health fault). */
 function satelliteOk(state: string): boolean {

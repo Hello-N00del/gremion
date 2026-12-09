@@ -534,8 +534,9 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
 }
 
 // ── /healthz/tenants handler ──────────────────────────────────────────────────
-// Guard-EXEMPT (served from the /healthz* path in server.ts).
-// Returns per-tenant DB ping + event count.
+// Served from the /healthz* path in server.ts, which asks for the internal secret on this
+// sub-path. Returns per-tenant DB ping + event count for the health display. A failure carries
+// a fixed code in `error`; the detail is logged server-side.
 
 export interface TenantHealth {
   tenant_id: string
@@ -558,9 +559,9 @@ export async function tenantHealthHandler(
   try {
     tenants = await listTenants()
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[calendar] /healthz/tenants: tenant listing failed', err)
     res.writeHead(503, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ success: false, error: `tenant listing failed: ${msg}` }))
+    res.end(JSON.stringify({ success: false, error: 'tenant_listing_failed' }))
     return
   }
 
@@ -581,12 +582,8 @@ export async function tenantHealthHandler(
         if (err instanceof TenantNotProvisionedError) {
           return { tenant_id: t.id, tenant_slug: t.slug, db_ok: false, not_provisioned: true, error: 'tenant_not_provisioned' }
         }
-        return {
-          tenant_id: t.id,
-          tenant_slug: t.slug,
-          db_ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        }
+        console.error(`[calendar] /healthz/tenants: tenant ${t.id} (${t.slug}) DB probe failed`, err)
+        return { tenant_id: t.id, tenant_slug: t.slug, db_ok: false, error: 'db_unreachable' }
       }
     }),
   )

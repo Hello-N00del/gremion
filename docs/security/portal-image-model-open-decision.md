@@ -1,5 +1,13 @@
 # Portal image model — OPEN product decision (audit finding #459-4)
 
+> **Update 2026-12-09 (operator decision for the public portal):** the portal now shows only its own
+> images. `gremion-public/src/hooks.server.ts` sends `img-src 'self'`, and the portal's sanitiser
+> (`gremion-public/src/lib/sanitize.ts`) drops an `<img>` whose source is not the portal's own origin.
+> The write side is unchanged: the gremion-ui sanitiser still stores an absolute `http(s)` `<img src>`
+> verbatim, gremion-ui's own CSP still grants `https:`, and the email channel is not covered (facts 3
+> and 4). The finding therefore stays open for those parts; the rest of this record describes the
+> state before this update.
+
 > ## STATUS: **OPEN** — #459-4 is **NOT FIXED**
 >
 > Audit finding **#459-4** (`audit:security — injection/img-src-external`,

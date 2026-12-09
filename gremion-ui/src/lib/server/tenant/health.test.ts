@@ -18,6 +18,7 @@ import {
   type HealthDeps,
   type TenantHealthRow,
   type LeafProbe,
+  probeLeafHealth,
 } from './health'
 import type { Tenant } from './registry'
 
@@ -356,5 +357,54 @@ describe('disabledModulesFromConfig + fleet CLI wiring (F7)', () => {
   it('the fleet CLI really supplies disabledModules (not dead in production)', () => {
     const src = readFileSync(resolve(__dirname, '../../../../scripts/tenant-health.ts'), 'utf-8')
     expect(src).toMatch(/disabledModules:\s*disabledModulesFromConfig\(/)
+  })
+})
+
+describe('probeLeafHealth (newsletter leaf /healthz/tenants)', () => {
+  const entry = { tenant_id: 'id-t2', tenant_slug: 't2', db_ok: true, subscribers: 3, newsletters: 2 }
+  const okFetch = () =>
+    vi.fn(async (_url: string, _init?: { headers?: Record<string, string> }) => new Response(JSON.stringify({ success: true, data: [entry] }), { status: 200 }))
+  const configured = { NEWSLETTER_SERVICE_URL: 'http://leaf.example.org:8080', INTERNAL_NEWSLETTER_SECRET: 's3cret' }
+
+  it('presents the internal secret as x-internal-auth and reads the tenant entry', async () => {
+    const fetchImpl = okFetch()
+    const probe = await probeLeafHealth('t2', { ...configured, NEWSLETTER_SERVICE_URL: 'http://leaf.example.org:8080/' }, fetchImpl)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe('http://leaf.example.org:8080/healthz/tenants')
+    expect(init?.headers?.['x-internal-auth']).toBe('s3cret')
+    expect(probe).toEqual({ ok: true, subscribers: 3, newsletters: 2, error: undefined })
+  })
+
+  it('leaf not configured: ok, nothing is fetched', async () => {
+    const fetchImpl = okFetch()
+    expect(await probeLeafHealth('t2', {}, fetchImpl)).toEqual({ ok: true })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('leaf configured but the secret is missing: not ok, names the variable, nothing is fetched', async () => {
+    const fetchImpl = okFetch()
+    const probe = await probeLeafHealth('t2', { ...configured, INTERNAL_NEWSLETTER_SECRET: '' }, fetchImpl)
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toContain('INTERNAL_NEWSLETTER_SECRET')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('a refused request (401) is a named leaf failure, not a pass', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: { headers?: Record<string, string> }) => new Response('{}', { status: 401 }))
+    const probe = await probeLeafHealth('t2', configured, fetchImpl)
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toContain('401')
+  })
+
+  it('a tenant missing from the leaf catalog is not ok', async () => {
+    const probe = await probeLeafHealth('other', configured, okFetch())
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toContain('other')
+  })
+
+  it('the fleet CLI delegates the leaf probe to it', () => {
+    const src = readFileSync(resolve(__dirname, '../../../../scripts/tenant-health.ts'), 'utf-8')
+    expect(src).toMatch(/probeLeafHealth\(/)
   })
 })

@@ -54,6 +54,9 @@ _CD_DATA_QUERY_TIMEOUT_S=120
 # The timers whose next elapse the lock span must not overlap.
 _CD_DATA_BACKUP_TIMER=gremion-backup.timer
 _CD_DATA_PURGE_TIMER=gremion-purge.timer
+# The services those timers start (their Unit= is fixed).
+_CD_DATA_BACKUP_SERVICE=gremion-backup.service
+_CD_DATA_PURGE_SERVICE=gremion-purge.service
 # A database name the host program accepts, and a gate database name.
 _CD_DATA_RE_DB='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$'
 _CD_DATA_RE_GATE='^t_([0-9a-f]{32})__([a-z][a-z0-9]*(_[a-z0-9]+)*)$'
@@ -292,6 +295,70 @@ _cd_data_timer_off() {
     [[ "$load" == loaded && "$active" == inactive && "$ufs" == disabled ]]
 }
 
+# _cd_data_timer_running UNIT SERVICE MAX_MIN NOW -- is the service of a timer with no next
+# elapse running right now, and for no longer than its longest run? A timer whose service runs is
+# loaded, active and in the sub-state "running", and systemd gives it no next elapse until the
+# run ends. 0: it runs, and has run for at most MAX_MIN minutes (waiting, not a failure).
+# 1: it is not running (the run may have ended between the list and this question: a timer that
+# is loaded and active but in another sub-state, or a service that is no longer starting or up).
+# 2: unknown, never a pass: the timer is missing, masked, failed or not active, an answer cannot
+# be read, the run is older than MAX_MIN minutes (a hung run is still reported) or its start
+# time cannot be read or lies in the future. Two bounded calls of `systemctl show`.
+# The start of a oneshot service is its InactiveExitTimestamp (it never becomes "active"). It is
+# asked for in UTC (TZ=UTC for that one call), so it is printed as `Tue 2026-12-08 02:30:01 UTC`
+# and is one instant. A wall time in a local zone is not: in the hour a zone repeats (the clock
+# goes back) the same date and time are two instants, only the name of the zone (CEST, CET) tells
+# them apart, and a reader that drops the name takes the wrong one. A start time that is printed
+# in any other zone than UTC (the zone was not honoured) is unknown, never guessed.
+_cd_data_timer_running() {
+    local unit="$1" svc="$2" max="$3" now="$4" out line load="" active="" sub="" sactive="" stamp=""
+    local start age re
+    out="$(timeout -k 5 15 systemctl show --property=LoadState --property=ActiveState --property=SubState --no-pager "$unit" </dev/null 2>/dev/null)" || return 2
+    while IFS= read -r line; do
+        case "$line" in
+            LoadState=*) load="${line#LoadState=}" ;;
+            ActiveState=*) active="${line#ActiveState=}" ;;
+            SubState=*) sub="${line#SubState=}" ;;
+            *) ;;
+        esac
+    done <<<"$out"
+    [[ "$load" == loaded && "$active" == active ]] || return 2
+    [[ "$sub" == running ]] || return 1
+    out="$(TZ=UTC timeout -k 5 15 systemctl show --property=ActiveState --property=InactiveExitTimestamp --no-pager "$svc" </dev/null 2>/dev/null)" || return 2
+    while IFS= read -r line; do
+        case "$line" in
+            ActiveState=*) sactive="${line#ActiveState=}" ;;
+            InactiveExitTimestamp=*) stamp="${line#InactiveExitTimestamp=}" ;;
+            *) ;;
+        esac
+    done <<<"$out"
+    case "$sactive" in
+        activating | active | reloading) ;;
+        inactive | deactivating | failed) return 1 ;;
+        *) return 2 ;;
+    esac
+    re='^([A-Za-z]{3} )?([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}) (UTC|GMT)$'
+    if [[ ! "$stamp" =~ $re ]]; then
+        _cd_data_err "timer guard: the start of ${svc} cannot be read as a time in UTC (unknown is not a pass)"
+        return 2
+    fi
+    start="$(date -u -d "${BASH_REMATCH[2]} UTC" +%s 2>/dev/null </dev/null)" || start=""
+    if [[ ! "$start" =~ ^[0-9]{9,12}$ ]]; then
+        _cd_data_err "timer guard: the start of ${svc} cannot be read (unknown is not a pass)"
+        return 2
+    fi
+    age=$((now - start))
+    if ((age < -60)); then
+        _cd_data_err "timer guard: ${svc} is said to have started in the future (unknown is not a pass)"
+        return 2
+    fi
+    if ((age > 10#$max * 60)); then
+        _cd_data_err "timer guard: ${svc} has been running for longer than its longest run of ${max} minutes (unknown is not a pass)"
+        return 2
+    fi
+    return 0
+}
+
 # cd_data_timer_guard SPAN_MIN -- may a lock span of SPAN_MIN minutes from now start? 0 when it
 # fits before the next backup and the next purge, 3 when it does not (waiting, no failure), 2
 # when no timer data is readable (unknown is never a pass).
@@ -303,6 +370,15 @@ _cd_data_timer_off() {
 # active but has no readable next elapse, a unit file that is missing and a timer list that
 # cannot be read stay unknown.
 #
+# A timer whose service runs now has no next elapse either (see _cd_data_timer_running). When it
+# is loaded, active and in the sub-state "running" and the run is not older than its longest run
+# (CD_BACKUP_MAX_MIN, CD_PURGE_MAX_MIN), the answer is 3: waiting, like a held host lock. A run
+# that is older stays unknown, so a hung backup is still reported; so does an unreadable start
+# time. If the service ended between the list and that question, the list is read once more, once.
+# On a 3 the timers named so ("backup", "purge") are left in CD_DATA_TIMER_RUNNING (reset by every
+# call), so that a caller can tell a run in progress, which ends by itself, from a span that
+# overlaps a timer.
+#
 # A timer overlaps when its next elapse lies in [now, now + SPAN_MIN + its longest run]. The
 # interval is wider than the overlap itself needs: the longest run is added because a
 # stage that runs into a backup cannot be stopped half way. A backup or a purge that is
@@ -312,9 +388,10 @@ _cd_data_timer_off() {
 # The hourly Karenz run (minute 17) cannot be avoided by a span of this length and is not
 # guarded; the guard says so on stdout (the status verb discards stdout today).
 cd_data_timer_guard() {
-    local span="${1:-}" now json bmax pmax unit next max rc=0
-    local -A nexts=() off=()
+    local span="${1:-}" now json bmax pmax unit next max rc=0 svc word relisted=0 running_words=""
+    local -A nexts=() off=() running=()
     CD_DATA_TIMERS_OFF=""
+    CD_DATA_TIMER_RUNNING=""
     if ! _cd_data_int "$span" || ((10#$span < 1)); then
         _cd_data_err "timer guard: the span is not a whole number of minutes"
         return 2
@@ -329,24 +406,49 @@ cd_data_timer_guard() {
         return 2
     }
     for unit in "$_CD_DATA_BACKUP_TIMER" "$_CD_DATA_PURGE_TIMER"; do
+        if [[ "$unit" == "$_CD_DATA_BACKUP_TIMER" ]]; then
+            svc="$_CD_DATA_BACKUP_SERVICE" max=$((10#$bmax)) word=backup
+        else
+            svc="$_CD_DATA_PURGE_SERVICE" max=$((10#$pmax)) word=purge
+        fi
         if next="$(_cd_data_timer_next "$unit" "$json" "$now")"; then
             nexts[$unit]="$next"
+            continue
         elif _cd_data_timer_off "$unit"; then
             off[$unit]=1
-            if [[ "$unit" == "$_CD_DATA_BACKUP_TIMER" ]]; then
-                CD_DATA_TIMERS_OFF="${CD_DATA_TIMERS_OFF:+${CD_DATA_TIMERS_OFF} }backup"
-                printf 'lock span: the backup timer is switched off (disabled and inactive); it cannot elapse inside the span\n'
-            else
-                CD_DATA_TIMERS_OFF="${CD_DATA_TIMERS_OFF:+${CD_DATA_TIMERS_OFF} }purge"
-                printf 'lock span: the purge timer is switched off (disabled and inactive); it cannot elapse inside the span\n'
-            fi
-        else
-            _cd_data_err "timer guard: no usable next elapse for ${unit} (unknown is not a pass)"
-            return 2
+            CD_DATA_TIMERS_OFF="${CD_DATA_TIMERS_OFF:+${CD_DATA_TIMERS_OFF} }${word}"
+            printf 'lock span: the %s timer is switched off (disabled and inactive); it cannot elapse inside the span\n' "$word"
+            continue
         fi
+        # No next elapse and not switched off: a timer whose service runs has none until the run
+        # ends. A run that is not older than its longest run is waiting (3), like a held host lock.
+        rc=0
+        _cd_data_timer_running "$unit" "$svc" "$max" "$now" || rc=$?
+        if ((rc == 1 && relisted == 0)); then
+            # The service may have ended between the list and the question (the timer is back to
+            # waiting and has an elapse again): read the list once more, once, and judge on it.
+            relisted=1
+            json="$(timeout -k 5 30 systemctl list-timers --all --output json --no-pager </dev/null 2>/dev/null)" || {
+                _cd_data_err "timer guard: the timer list cannot be read"
+                return 2
+            }
+            if next="$(_cd_data_timer_next "$unit" "$json" "$now")"; then
+                nexts[$unit]="$next"
+                continue
+            fi
+            rc=2
+        fi
+        if ((rc == 0)); then
+            running[$unit]=1
+            running_words="${running_words:+${running_words} }${word}"
+            printf 'lock span: the %s is running now; waiting for it to end\n' "$word"
+            continue
+        fi
+        _cd_data_err "timer guard: no usable next elapse for ${unit} (unknown is not a pass)"
+        return 2
     done
     for unit in "$_CD_DATA_BACKUP_TIMER" "$_CD_DATA_PURGE_TIMER"; do
-        [[ -z "${off[$unit]:-}" ]] || continue
+        [[ -z "${off[$unit]:-}" && -z "${running[$unit]:-}" ]] || continue
         next="${nexts[$unit]}"
         if [[ "$unit" == "$_CD_DATA_BACKUP_TIMER" ]]; then max=$((10#$bmax)); else max=$((10#$pmax)); fi
         # a next elapse older than the longest run is a stale answer, not a verdict
@@ -358,13 +460,23 @@ cd_data_timer_guard() {
         if ((next <= now + (span + max) * 60)); then
             printf 'lock span: overlaps the next elapse of a timer; the hourly karenz run (minute 17) is not guarded (accepted)\n'
             _cd_data_err "timer guard: a span of ${span} minutes overlaps ${unit}"
+            CD_DATA_TIMER_RUNNING="$running_words"
             return 3
         fi
     done
+    # A backup or purge that is running now is waiting (3), and the host lock is not probed: the
+    # run holds it, and the answer is 3 either way.
+    if [[ -n "$running_words" ]]; then
+        _cd_data_err "timer guard: a ${running_words} run is in progress (waiting for it to end)"
+        # shellcheck disable=SC2034  # read by the callers (driver, reconcile, selftest)
+        CD_DATA_TIMER_RUNNING="$running_words"
+        return 3
+    fi
     # The host lock is probed LAST, and only when no timer elapses within the span: the probe
     # takes the lock exclusively for an instant, and a backup that starts in that instant (it
     # takes the lock without waiting) would exit "busy" and skip the night. With both timers
     # clear of the span, only a run started by hand can meet the probe, which is what it is for.
+    rc=0
     _cd_data_hostlock_free || rc=$?
     if ((rc == 2)); then
         _cd_data_err "timer guard: flock is not installed"

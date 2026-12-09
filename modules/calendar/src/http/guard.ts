@@ -42,8 +42,8 @@ export interface GuardInput {
   secret: string | undefined
 }
 
-/** /healthz and its subpaths are guard-EXEMPT (liveness/readiness probes have no
- *  secret/tenant context). Exact `/healthz` or a `/healthz/<sub>` segment only —
+/** /healthz and its subpaths skip the tenant-header guard (a liveness probe has no
+ *  tenant context); server.ts asks for the internal secret on /healthz/tenants. Exact `/healthz` or a `/healthz/<sub>` segment only —
  *  `/healthzzz` is NOT exempt. */
 export function isHealthzPath(path: string): boolean {
   return path === '/healthz' || path.startsWith('/healthz/')
@@ -60,6 +60,14 @@ function secretMatches(provided: string, expected: string): boolean {
   a.copy(pa)
   b.copy(pb)
   return timingSafeEqual(pa, pb) && a.length === b.length
+}
+
+/** True iff the request carries the internal shared secret (fail-closed when the
+ *  server has none configured). /healthz/tenants uses this: the plain /healthz probe
+ *  stays open, the per-tenant probe needs the same secret as every other route. */
+export function hasInternalSecret(headers: Record<string, string | undefined>, secret: string | undefined): boolean {
+  const provided = headers['x-internal-auth']
+  return !!secret && !!provided && secretMatches(provided, secret)
 }
 
 export function checkGuard(input: GuardInput): GuardResult {

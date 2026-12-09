@@ -425,6 +425,22 @@ and `selftest` reports `timers` as ok with the same note. An enabled or active t
 readable next elapse, a next elapse in the past, a unit file that does not exist (or is masked) and a
 timer list that cannot be read are still "unknown" and still a stop.
 
+A backup or purge that is running right now is a wait, not an unknown. systemd gives a timer whose
+service is running no next elapse until the run ends. When such a timer is loaded, active and in the
+sub-state `running`, the guard answers "waiting" (3), like a held host lock, as long as the service
+has run for no more than its longest run (`CD_BACKUP_MAX_MIN`, `CD_PURGE_MAX_MIN`). A run that has
+lasted longer, or whose start time cannot be read, is still "unknown", so a hung backup is still
+reported. The start time is asked for in UTC, so it is one instant even in the hour a local zone
+repeats (the autumn clock change); a start time printed in another zone is unknown, not guessed. If
+the service ends between the timer list and that question, the guard reads the list once more, once,
+before it answers "unknown". The host lock is probed last, as before. At `snapshot` the
+history says `snapshot_waiting` (why `timer_running`) and the tick prints "waiting: the backup or the
+purge is running"; no hold and no mail follow, and a later tick goes on. The reconcile stage is
+different: it ends at once with the reason `timer_guard` and does not wait for the lock, and that
+ending sets the hold `reconcile_failed` and sends the mail, as any stop at the timer guard does, so
+the operator runs `gremion-cd reconcile` when the run is over. `selftest` reports `timers` as a
+warning ("a backup run is in progress"), not as a failure.
+
 **A worked example: the nightly window.** The unit of the purge timer is written as 02:30 UTC; on a
 host whose clock is UTC+1 (Central European winter time) `systemctl list-timers` shows it at 03:30,
 and the example reads it that way. In summer time (UTC+2) the purge moves to 04:30 host time and its

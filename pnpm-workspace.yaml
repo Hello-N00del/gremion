@@ -53,13 +53,13 @@ overrides:
   # cookie 1.1.1 into @sveltejs/kit, which declares 'cookie: ^0.6.0' — two majors
   # outside its own range. '<1' still clears the advisory without that major jump.
   cookie@<0.7.0: '>=0.7.2 <1'
-  # GHSA — dompurify <=3.4.12: mXSS sanitiser bypass (Dependabot #58); GHSA-p98j-92pf-mc4p
+  # GHSA-hrxw-jjj6-2g2j (high) — dompurify <3.5.0, first patched 3.5.0. Earlier: dompurify <=3.4.12: mXSS sanitiser bypass (Dependabot #58); GHSA-p98j-92pf-mc4p
   # + GHSA-6688-9rhm-gjv2 — 3.4.13 to 3.4.15: a node-removing afterSanitize hook leaves a
   # sanitisation bypass (first patched 3.4.16). Reached through isomorphic-dompurify in both
   # workspace apps. This was an EXACT pin at 3.4.13 — a pin cannot follow an advisory: once
   # 3.4.13 itself was covered it held the tree one release inside the vulnerable range. A
   # floor bounded to 3.x patches the line instead, and lets the next fix land by re-lock.
-  dompurify: '>=3.4.16 <4'
+  dompurify: '>=3.5.0 <4'
   # GHSA — undici <7.29.0: TLS certificate validation bypass via dispatcher,
   # cross-origin request routing via SOCKS5, WebSocket client DoS, plus four
   # lower-severity issues (5 open Dependabot alerts, 1 HIGH). Pulled in transitively

@@ -17,6 +17,7 @@ docker exec -u www-data -e NEXTCLOUD_OIDC_CLIENT_SECRET c-nextcloud sh -c php oc
 docker exec -u www-data c-nextcloud php occ richdocuments:activate-config
 docker exec -u www-data c-nextcloud php occ config:app:set richdocuments wopi_callback_url --value=http://nextcloud
 docker exec -u www-data c-nextcloud php occ app:list --output=json
+docker exec c-nextcloud cat /usr/local/share/gremion/nextcloud-apps.lock
 docker exec -u www-data c-nextcloud php occ config:app:get richdocuments wopi_url
 docker exec -u www-data c-nextcloud php occ config:app:get richdocuments public_wopi_url
 docker exec -u www-data c-nextcloud php occ user_oidc:provider Keycloak --output=json

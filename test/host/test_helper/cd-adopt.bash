@@ -252,6 +252,15 @@ ad_timers_json() {
 # ad_unit_state UNIT LOAD UNITFILESTATE ACTIVE -- what `systemctl show` says about a unit
 ad_unit_state() {
     printf 'LoadState=%s\nActiveState=%s\nUnitFileState=%s\n' "$2" "$4" "$3" > "${DK}/state.$1"
+    # the sub-state is the fifth word, when given (a timer whose service runs is "running")
+    [[ -z "${5:-}" ]] || printf 'SubState=%s\n' "$5" >> "${DK}/state.$1"
+}
+
+# ad_service_running SERVICE AGE_S -- a oneshot service that has been running for AGE_S seconds of
+# the fake clock (1700000000), as systemd prints it when asked for UTC (the guard asks so)
+ad_service_running() {
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=%s\n' \
+        "$(TZ=UTC date -d "@$((1700000000 - $2))" '+%a %Y-%m-%d %H:%M:%S %Z')" > "${DK}/state.$1"
 }
 
 ad_write_prelude() {

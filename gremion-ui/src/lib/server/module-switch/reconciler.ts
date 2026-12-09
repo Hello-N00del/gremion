@@ -25,10 +25,10 @@
 import { manifestIdOf, PLATFORM_FOLLOWED_CATALOGUE_IDS, SWITCHABLE_CATALOGUE_IDS } from '$lib/modules/catalogue-map'
 import { isHeldOffModule } from '$lib/modules/held-off'
 import { MODULE_MANIFESTS } from '$lib/modules/manifests'
-import { readConfig, writeConfig } from '$lib/server/config'
+import { readConfig, readConfigWithState, writeConfig, type ConfigReadState } from '$lib/server/config'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { notifyModuleSwitchListeners, type ModuleSwitchEvent } from './listeners'
-import { _clearPlatformHeldForTests, rememberPlatformHeld } from './platform-held'
+import { _clearPlatformHeldForTests, rememberPlatformHeld, rememberPlatformNotEnabled } from './platform-held'
 import * as realStore from './store'
 import type { SwitchRow } from './store'
 
@@ -142,6 +142,12 @@ export interface ReconcilerDeps {
   store: ReconcilerStore
   state: ReconcilerState
   readConfig: (tenant: TenantContext) => { modules?: Record<string, boolean> }
+  /**
+   * How the config file reads (`unreadable`: present but not valid). Optional so a state built by hand stays
+   * valid; absent means `ok`. An unreadable file is not written over by an alignment or a follow: the write
+   * would replace the customer's file with the defaults, and what readConfig says for it is only a fallback.
+   */
+  configState?: (tenant: TenantContext) => ConfigReadState
   writeConfig: (update: { modules: Record<string, boolean> }, tenant: TenantContext) => unknown
   /** The module-migration catch-up of an enable (fleet.ts migrateTenant: never throws, the failure travels in the outcome). */
   migrate: (tenant: { id: string; slug: string }) => Promise<{ ok: boolean; error?: string }>
@@ -207,6 +213,7 @@ function defaults(): ReconcilerDeps {
     store: realStore,
     state: processState,
     readConfig: (tenant) => readConfig(tenant),
+    configState: (tenant) => readConfigWithState(tenant).state,
     writeConfig: (update, tenant) => writeConfig(update, tenant),
     // Dynamic: fleet.ts pulls in the migration runner and the tenant registry; a pass that has nothing to migrate never loads them.
     migrate: async (ref) => (await import('$lib/server/tenant/fleet')).migrateTenant(ref),
@@ -234,6 +241,17 @@ const errText = (err: unknown): string => (err instanceof Error ? err.message : 
 const clip = (s: string): string => (s.length > OUTCOME_MAX ? `${s.slice(0, OUTCOME_MAX - 1)}…` : s)
 
 const switchable = (catalogueId: string | null): catalogueId is string => catalogueId !== null && SWITCHABLE_CATALOGUE_IDS.has(catalogueId) && manifestIdOf(catalogueId) !== null
+
+/** The council-switchable modules (manifest ids) whose platform row is there and not enabled. */
+function switchableNotEnabled(byKey: ReadonlyMap<string, CouncilStateRow>): string[] {
+  const out: string[] = []
+  for (const { catalogueId, manifestId } of alignTargets()) {
+    if (PLATFORM_FOLLOWED_CATALOGUE_IDS.includes(catalogueId)) continue
+    const row = byKey.get(catalogueId)
+    if (row?.has_row && row.state !== 'enabled') out.push(manifestId)
+  }
+  return out
+}
 
 /**
  * Step 0, once per tenant per process: align config.modules to the platform state, ONLY for switchable
@@ -280,6 +298,16 @@ async function alignOnce(tenant: TenantContext, d: ReconcilerDeps, council: Coun
     // back on until it completes. Only holds are published here; a release waits for the completed alignment
     // below, because the module coming back on may still owe its pre-apply work.
     for (const [manifestId, on] of Object.entries(seen)) if (!on) rememberPlatformHeld(tenant.id, manifestId, true)
+    rememberPlatformNotEnabled(tenant.id, switchableNotEnabled(byKey))
+    // A config file that cannot be read is neither compared nor written: its fallback says "on" for every module,
+    // and writing the diff would replace the customer's file with the defaults. The holds above (the followed
+    // modules and the council-switchable ones whose platform row is not enabled) already keep those modules
+    // switched off on read; the alignment is retried once the file reads again.
+    if ((d.configState?.(tenant) ?? 'ok') === 'unreadable') {
+      d.state.alignRetryAt.set(tenant.id, d.now() + ALIGN_RETRY_MS)
+      console.error(`[module-switch] ${tenant.slug}: the config file cannot be read, so config.modules is not aligned to the platform state (retried later)`)
+      return
+    }
     // A module coming back on through alignment must pass the same pre-apply work as an applied enable
     // (the Art. 17 replay of a Karenz restore): a platform enablement that reached the platform before a
     // restart, with apply() never having run, must not switch the module on over unreplayed erasures. A
@@ -370,6 +398,18 @@ async function followPlatform(tenant: TenantContext, d: ReconcilerDeps, council:
   try {
     const rows = await council.state(tenant.id)
     const byKey = new Map(rows.map((r) => [r.module_key, r]))
+    rememberPlatformNotEnabled(tenant.id, switchableNotEnabled(byKey))
+    // A config file that cannot be read is not written over, so a change of the platform state is not followed
+    // into it. What the platform holds off is still published, so those modules read as off meanwhile; the
+    // follow is retried on the next interval, once the file reads.
+    if ((d.configState?.(tenant) ?? 'ok') === 'unreadable') {
+      for (const { catalogueId, manifestId } of targets) {
+        const row = byKey.get(catalogueId)
+        if (row?.has_row && platformSays(row.state) === false) rememberPlatformHeld(tenant.id, manifestId, true)
+      }
+      console.error(`[module-switch] ${tenant.slug}: the config file cannot be read, so config.modules is not aligned to the platform state (retried on the next interval)`)
+      return
+    }
     for (const { catalogueId, manifestId } of targets) {
       const row = byKey.get(catalogueId)
       if (!row?.has_row) continue

@@ -141,6 +141,73 @@ esac'
     [[ "$output" == *"--stack other does not match STACK=stg"* ]]
 }
 
+# The sink address reaches SQL text, a JSON document, env files and a docker
+# network alias, so it is checked as an address before any of them is touched:
+# a host name or address (letters, digits, dots, hyphens) and a port of 1 to 65535.
+# A refusal names the offending value, exits 2 and leaves the instance as it was.
+assert_sink_refused() {
+    local what="$1" before after
+    before="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env")"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"${what}"* ]]
+    after="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env")"
+    [ "$before" = "$after" ]
+    refute_recorded docker ""
+}
+
+@test "gremion-neuter refuses a null sink host that carries SQL or shell syntax" {
+    shim_docker_empty
+    local bad
+    for bad in "x'; DROP TABLE tenant; --" 'a b' 'sink$(id)' 'sink"x' 'sink;x' 'sink/x' 'sink:25' '-sink' 'sink-' '.sink' 'sink.' 'a..b' ''; do
+        run "$NEUTER" --stack stg --null-sink-host "$bad"
+        assert_sink_refused "null sink host"
+    done
+}
+
+@test "gremion-neuter refuses a null sink host longer than a DNS name" {
+    shim_docker_empty
+    run "$NEUTER" --stack stg --null-sink-host "$(printf 'a%.0s' $(seq 1 254))"
+    assert_sink_refused "null sink host"
+}
+
+@test "gremion-neuter refuses a NULL_SINK_HOST from the environment that is not a host name" {
+    shim_docker_empty
+    NULL_SINK_HOST="x'; DROP TABLE tenant; --" run "$NEUTER" --stack stg
+    assert_sink_refused "null sink host"
+}
+
+@test "gremion-neuter refuses a null sink port outside 1 to 65535" {
+    shim_docker_empty
+    local bad
+    for bad in 0 65536 99999 1234567 abc '1025; x' '-1' '01025' '10 25' "1'"; do
+        NULL_SINK_PORT="$bad" run "$NEUTER" --stack stg
+        assert_sink_refused "null sink port"
+    done
+}
+
+@test "gremion-neuter refuses a bad null sink port before it rewrites the env files" {
+    shim_docker_empty
+    NULL_SINK_PORT=70000 run "$NEUTER" --stack stg
+    assert_sink_refused "null sink port"
+    grep -q '^KEYCLOAK_SMTP_HOST=mail.example.org$' "${GREMION_ROOT}/etc/env/state.env"
+}
+
+@test "gremion-neuter accepts a dotted host name and the edge ports of the sink" {
+    local port
+    for port in 1 2525 65535; do
+        rm -f "${GREMION_ROOT}/runtime/.sink-started"; : >"$SHIM_LOG"
+        shim_docker_empty
+        NULL_SINK_PORT="$port" run "$NEUTER" --stack stg --null-sink-host sink-1.example.org
+        [ "$status" -eq 0 ]
+        assert_recorded docker "--network-alias sink-1.example.org"
+    done
+    rm -f "${GREMION_ROOT}/runtime/.sink-started"; : >"$SHIM_LOG"
+    shim_docker_empty
+    run "$NEUTER" --stack stg --null-sink-host 10.20.30.40
+    [ "$status" -eq 0 ]
+    assert_recorded docker "--network-alias 10.20.30.40"
+}
+
 @test "gremion-neuter refuses to run while a mail container is up" {
     shim docker '
 args="$*"

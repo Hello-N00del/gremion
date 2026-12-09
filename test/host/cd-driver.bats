@@ -1195,6 +1195,38 @@ drv_final() { jq -S '{phase, hold, live: (.live | {sha12, tag, colour}), previou
     [ "$(drv_state '.live.sha12')" = bbbbbbbbbbbb ]
 }
 
+@test "resume: a backup or purge that is running now (the guard says 3 and names it) is a wait at snapshot: why timer_running, no hold, no failure, no mail, no dump; the release goes on once it has ended" {
+    cd_need_flock
+    drv_seed_rel build ok
+    cd_stub_set cd_data_timer_guard 3
+    export CD_STUB_HOOK_cd_data_timer_guard='CD_DATA_TIMER_RUNNING=backup'
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"waiting: the backup or the purge is running"* ]]
+    [ "$(drv_state '.release.stage')" = build ]
+    [ "$(drv_state '.hold')" = null ]
+    [ "$(drv_state '.release.failure // null')" = null ]
+    [ "$(drv_n '^stub cd_notify ')" -eq 0 ]
+    [ "$(drv_n '^stub cd_data_dumpset_take')" -eq 0 ]
+    [ "$(jq -rs '[.[] | select(.event == "snapshot_waiting")] | last | .why' "${GREMION_ROOT}/data/cd/history.jsonl")" = timer_running ]
+    drv_hostlock_free
+    # the run has ended
+    unset CD_STUB_HOOK_cd_data_timer_guard
+    cd_stub_set cd_data_timer_guard 0
+    run cd_prog tick
+    [ "$(drv_state '.live.sha12')" = bbbbbbbbbbbb ]
+}
+
+@test "resume: a waiting stage for a span that overlaps a timer keeps its own reason timer_guard" {
+    cd_need_flock
+    drv_seed_rel build ok
+    cd_stub_set cd_data_timer_guard 3
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"waiting: the lock span would overlap"* ]]
+    [ "$(jq -rs '[.[] | select(.event == "snapshot_waiting")] | last | .why' "${GREMION_ROOT}/data/cd/history.jsonl")" = timer_guard ]
+}
+
 @test "resume: a failed stage recorded before a crash goes through the policy at the next tick" {
     drv_seed_rel build failed '.release.failure = {"kind":"commit","stage":"build","code":"build_failed","at":"2026-11-17T00:00:00Z"}'
     run cd_prog tick

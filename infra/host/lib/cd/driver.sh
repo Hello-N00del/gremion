@@ -810,8 +810,14 @@ _cd_drv_st_snapshot() {
     span="$(cd_cfg CD_LOCK_SPAN_MAX_MIN)" || return 2
     cd_data_timer_guard "$span" || rc=$?
     if ((rc == 3)); then
-        cd_hist snapshot_waiting why=timer_guard sha12="$R_SHA12" || true
-        _cd_drv_say "waiting: the lock span would overlap the backup or the purge"
+        if [[ -n "${CD_DATA_TIMER_RUNNING:-}" ]]; then
+            # a backup or purge is running now: it ends by itself, and a later tick goes on
+            cd_hist snapshot_waiting why=timer_running sha12="$R_SHA12" || true
+            _cd_drv_say "waiting: the backup or the purge is running"
+        else
+            cd_hist snapshot_waiting why=timer_guard sha12="$R_SHA12" || true
+            _cd_drv_say "waiting: the lock span would overlap the backup or the purge"
+        fi
         return 3
     elif ((rc != 0)); then
         _cd_drv_begin snapshot 600

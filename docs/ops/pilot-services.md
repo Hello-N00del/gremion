@@ -174,7 +174,11 @@ and the member import.
 6. registers Nextcloud's `user_oidc` provider (`--clientid=nextcloud`,
    bearer validation, `--unique-uid=0`), runs `occ richdocuments:activate-config`
    and reads back that `polls`, `user_oidc`, `richdocuments` and `groupfolders`
-   are enabled (the image's install hooks warn instead of failing), that
+   are enabled (the image's install hooks warn instead of failing) and each at
+   the version the image pins (`docker/nextcloud/apps.lock`, baked into the
+   image by checksum and read back from the running container; an existing data
+   volume keeps the apps it has, so a bumped pin reaches it only by moving the
+   app there too), that
    richdocuments has both `wopi_url` and `public_wopi_url` set, and that
    the provider has `settings.checkBearer` true and id 1, which
    `NEXTCLOUD_OIDC_PROVIDER_ID` defaults to; it also fetches the discovery URI

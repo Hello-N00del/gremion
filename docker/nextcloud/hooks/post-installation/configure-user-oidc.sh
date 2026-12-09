@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install user_oidc and, when both inputs are present, register Keycloak as the
+# Enable user_oidc and, when both inputs are present, register Keycloak as the
 # provider. This hook runs after Nextcloud's first installation.
 #
 # On the pilot install neither input exists at the first install: the customer's
@@ -18,9 +18,10 @@
 #                                 claim of the tokens Keycloak issues.
 set -u
 
-php /var/www/html/occ app:install user_oidc \
-  || php /var/www/html/occ app:enable user_oidc \
-  || echo "WARNING: user_oidc could not be installed or enabled (app store unreachable?); gremion-services wire will refuse until it is" >&2
+# The app is baked into the image at the version docker/nextcloud/apps.lock pins; the helper
+# enables that copy and never downloads one.
+gremion-enable-app user_oidc \
+  || echo "WARNING: user_oidc could not be enabled (not in the image, or occ failed); gremion-services wire will refuse until it is" >&2
 
 # Circles is unused (groupfolders handles committee folders) and throws on every
 # federated group event. Disabled before the early exit below: the pilot's first

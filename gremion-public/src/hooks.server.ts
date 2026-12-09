@@ -22,6 +22,11 @@ import { PORTAL_ABSENT_HEADER, PORTAL_ABSENT_VALUE } from '$lib/server/portal-ab
  *     self-hosts Inter / Archivo Narrow / JetBrains Mono via @fontsource,
  *     imported in routes/+layout.svelte — no Google Fonts request remains.
  *
+ * img-src is 'self' only: the portal shows only its own images. Its pages load
+ * nothing but same-origin icons, fonts are the only data: URLs in its CSS, and
+ * the sanitiser (lib/sanitize.ts) drops stored images that are not same-site
+ * paths; this directive is the browser-enforced second layer.
+ *
  * 'unsafe-inline' on script-src is kept for the same reason as gremion-ui:
  * SvelteKit 2 injects an inline hydration <script>. Closing it requires the
  * kit.csp nonce migration (see gremion-ui/src/hooks.server.ts) and is out of
@@ -34,7 +39,7 @@ export const CSP_HEADER_VALUE = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
+  "img-src 'self'",
   "font-src 'self' data:",
   "connect-src 'self'",
   "frame-src 'self'",

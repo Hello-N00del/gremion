@@ -84,6 +84,22 @@ env_value() {
     sed -n "s/^${key}=//p" "$file"
 }
 
+# validate_sink_address - the sink host and port are written into SQL text, a
+# JSON document, env files and a docker network alias, so both are checked as
+# an address before anything is touched: a host name or IPv4 address (dot
+# separated labels of letters, digits and inner hyphens, at most 253
+# characters) and a port written as a plain decimal from 1 to 65535.
+validate_sink_address() {
+    local label='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    local host_re="^${label}(\.${label})*\$"
+    if [[ ${#NULL_SINK_HOST} -gt 253 || ! "$NULL_SINK_HOST" =~ $host_re ]]; then
+        die "the null sink host is not a host name or address (letters, digits, dots and hyphens only): ${NULL_SINK_HOST:0:80}" 2
+    fi
+    if [[ ! "$NULL_SINK_PORT" =~ ^[1-9][0-9]{0,4}$ || "$NULL_SINK_PORT" -gt 65535 ]]; then
+        die "the null sink port is not a port number from 1 to 65535: ${NULL_SINK_PORT:0:20}" 2
+    fi
+}
+
 parse_args() {
     STACK_ARG=""; ROOT=""; RELEASE_DIR=""
     while [[ $# -gt 0 ]]; do
@@ -101,6 +117,7 @@ parse_args() {
         esac
     done
     [[ -n "$STACK_ARG" ]] || usage
+    validate_sink_address
     ROOT="${ROOT:-$(gremion_root)}"
     RELEASE_DIR="${RELEASE_DIR:-${ROOT}/current}"
     STATE_ENV="${ROOT}/etc/env/state.env"
@@ -508,7 +525,6 @@ neuter_registry_rows() {
     # is removed, From and any other key stay. "Live" = any of host, port, user or passwordRef
     # differs from that, so the rewrite and the proof below share ONE predicate.
     local live_pred
-    [[ "$NULL_SINK_PORT" =~ ^[0-9]+$ ]] || die "the null sink port ${NULL_SINK_PORT} is not a number" 2
     live_pred="jsonb_typeof(domain_profile -> 'smtp') = 'object' AND (domain_profile #>> '{smtp,host}' IS DISTINCT FROM '${NULL_SINK_HOST}' OR domain_profile #>> '{smtp,port}' IS DISTINCT FROM '${NULL_SINK_PORT}' OR domain_profile #>> '{smtp,user}' IS NOT NULL OR domain_profile #>> '{smtp,passwordRef}' IS NOT NULL)"
     sql="WITH rewritten AS (UPDATE tenant SET domain_profile = jsonb_set(domain_profile, '{smtp}', ((domain_profile -> 'smtp') - 'user' - 'passwordRef') || jsonb_build_object('host', '${NULL_SINK_HOST}'::text, 'port', ${NULL_SINK_PORT}), false), updated_at = now() WHERE ${live_pred} RETURNING 1) SELECT count(*) FROM rewritten;"
     ROWS_REWRITTEN="$(docker exec -i "$cid" psql -tAq -v ON_ERROR_STOP=1 -U "$user" -d "$db" \
