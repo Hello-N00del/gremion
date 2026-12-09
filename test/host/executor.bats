@@ -804,7 +804,7 @@ create_refused_before_phase_a() {
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"files":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","files","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"files":false,"handover":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","files","handover","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
     # the primary host, the same install: no module is written
     sed -i '/^PILOT_TENANT_HOST=/d; /^SECONDARY_TENANT_HOSTS=/d; /^PLATFORM_DOMAIN=/d' "${GREMION_ROOT}/etc/env/state.env"
     secondary_install rat.alpha.example 'canary.example.org'
@@ -843,7 +843,7 @@ chat_switches() {
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     create_ran || { steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"handover":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","handover","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
     run steps
     [[ "$output" == *"tc phase-b alpha-rat"* ]] || { echo "$output"; return 1; }
 }
@@ -856,7 +856,7 @@ chat_switches() {
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"messages":false,"newsletter":false,"vault":false},"pinned_off_modules":["content","elections","messages","newsletter","vault"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"handover":false,"messages":false,"newsletter":false,"vault":false},"pinned_off_modules":["content","elections","handover","messages","newsletter","vault"]}' ] || { echo "$output"; return 1; }
 }
 
 @test "secondary opt-in: with content and publishing opted in the create enables both and writes NO content or newsletter pin or switch, while the others stay pinned" {
@@ -868,7 +868,7 @@ chat_switches() {
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     create_ran || { steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"elections":false,"files":false,"messages":false,"vault":false,"votes":false},"pinned_off_modules":["elections","files","messages","vault","votes"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"elections":false,"files":false,"handover":false,"messages":false,"vault":false,"votes":false},"pinned_off_modules":["elections","files","handover","messages","vault","votes"]}' ] || { echo "$output"; return 1; }
     run steps
     [[ "$output" == *"tc phase-b alpha-rat"* ]] || { echo "$output"; return 1; }
 }
@@ -881,7 +881,7 @@ chat_switches() {
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"elections":false,"files":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["elections","files","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"elections":false,"files":false,"handover":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["elections","files","handover","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
     verdict_enable calendar publishing
     : > "$ORDER"
     queue create
@@ -933,7 +933,7 @@ chat_switches() {
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     run sed -n 2p "${GREMION_ROOT}/config-seen"
-    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"files":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","files","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"files":false,"handover":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","files","handover","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
 }
 
 @test "secondary opt-in: a malformed opt-in refuses a create on a secondary host outright, and never stops the primary host" {
