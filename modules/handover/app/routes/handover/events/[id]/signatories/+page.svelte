@@ -65,8 +65,8 @@
   {#if showWitness}
     <SignatoryPicker name="witness" label={$t('handover.party.witness')} value={currentOf('witness')} members={data.members} others={data.others} disabled={rowLocked('witness')} />
     {#if !data.locked}
-      <label class="designate-check">
-        <input type="checkbox" name="noSuccessor" bind:checked={noSuccessor} />
+      <label class="designate-check" for="handover-no-successor">
+        <input type="checkbox" id="handover-no-successor" name="noSuccessor" bind:checked={noSuccessor} />
         <span>{$t('handover.event.designate.noSuccessor')}</span>
       </label>
       <p class="designate-help">{$t('handover.event.designate.noSuccessorHelp')}</p>

@@ -62,5 +62,6 @@
   "modules/publishing/app/lib/server/seed/seed-newsletter.ts": 2,
   "modules/vault/app/lib/modules/manifests/vault.ts": 3,
   "modules/votes/app/lib/modules/manifests/votes.ts": 3,
-  "modules/votes/app/lib/server/polls/karenz.ts": 4
+  "modules/votes/app/lib/server/polls/karenz.ts": 4,
+  "modules/votes/app/routes/votes/+page.svelte": 1
 }
