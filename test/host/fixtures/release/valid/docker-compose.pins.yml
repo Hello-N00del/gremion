@@ -34,3 +34,6 @@ services:
   board-service:
     build: !reset null
     image: ghcr.io/hello-n00del/gremion-board@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  handover-service:
+    build: !reset null
+    image: ghcr.io/hello-n00del/gremion-handover@sha256:7777777777777777777777777777777777777777777777777777777777777777

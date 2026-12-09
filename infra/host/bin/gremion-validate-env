@@ -27,8 +27,8 @@ set -euo pipefail
 #                                     a value that EMBEDS a group (the reader
 #                                     password in GREMION_PUBLIC_DB_URL) contains
 #                                     it: exit 1.
-#   5. module password source      -- an app file that declares BOARD_APP_PASSWORD or
-#                                     CALENDAR_APP_PASSWORD holds the content of
+#   5. module password source      -- an app file that declares BOARD_APP_PASSWORD,
+#                                     CALENDAR_APP_PASSWORD or HANDOVER_APP_PASSWORD holds the content of
 #                                     etc/secrets/tenant-create/module_app_password_<module>,
 #                                     the file the module's app role is set from (absent
 #                                     file: no finding): exit 1.
@@ -192,7 +192,7 @@ check_aliases() {
     [[ "$__gve_failures" -gt "$before" ]] || ok "alias equality: ${pairs} aliased key(s) agree"
 }
 
-# A leaf that opens its customers' databases as the module's app role (board, calendar) has ONE
+# A leaf that opens its customers' databases as the module's app role (board, calendar, handover) has ONE
 # password source: the file the module lifecycle sets the role m_<module>_app from
 # (etc/secrets/tenant-create/module_app_password_<module>, written by gremion-tenant or, first, by
 # gremion-init-secrets). gremion-init-secrets derives <MODULE>_APP_PASSWORD from it, but a host rendered
@@ -221,6 +221,7 @@ check_app_role_password() {
 
 check_board_app_password() { check_app_role_password board; }
 check_calendar_app_password() { check_app_role_password calendar; }
+check_handover_app_password() { check_app_role_password handover; }
 
 # Every key the template declares must be declared by the file, and every
 # key the operator fills in (template value CHANGE_ME_OPERATOR_*) must hold
@@ -344,6 +345,7 @@ main() {
     check_aliases
     check_board_app_password
     check_calendar_app_password
+    check_handover_app_password
     check_secondary_tenant_hosts
     check_secondary_tenant_modules
     check_synapse_jwt_login

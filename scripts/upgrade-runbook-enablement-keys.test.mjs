@@ -204,7 +204,9 @@ test('upgrade.md has a changelog entry for the keys and its header version equal
   const newest = /^## Changelog\n\n- (\d+\.\d+\.\d+) [^\n]*/m.exec(runbook)
   assert.ok(header && newest)
   assert.equal(header[1], newest[1])
-  assert.ok(newest[0].includes('UI_ENABLEMENT_DB_USER'), 'the newest changelog entry names the new key')
+  // the entry of the release that introduced the keys, not the newest one: a later release adds its own entry above it
+  const entry = /^- 9\.4\.0 [^\n]*/m.exec(runbook)
+  assert.ok(entry && entry[0].includes('UI_ENABLEMENT_DB_USER'), 'the 9.4.0 changelog entry names the new key')
 })
 
 test('step 10 says what the consumer does: 503 on every toggleable module of every customer while the role is missing, and the order (role first, then the gremion-ui that reads level 1)', () => {

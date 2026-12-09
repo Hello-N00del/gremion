@@ -55,7 +55,7 @@
       "pilot": true,
       "profiles": ["handover"],
       "postRealm": [],
-      "reason": "handover-postgres (state) is rendered with the profile like every pilot module's; a customer's handover lives in its own database t_<tenant>__handover, created by the module lifecycle when the operator enables the module for that customer. The customer starts without the module (it is not in the create request), so the profile starts a database server only; the leaf service joins the app compose with the infra wiring of the module"
+      "reason": "handover-postgres (state) is rendered with the profile like every pilot module's; a customer's handover lives in its own database t_<tenant>__handover, created by the module lifecycle when the operator enables the module for that customer. The customer starts without the module (it is not in the create request), so the profile starts the database server (state) and the leaf handover-service (app), which opens a customer's database as the module's app role only when asked for one; gremion-ui is told to call the leaf on every host, so the profile is rendered on every host like board's"
     },
     "messaging": {
       "pilot": true,

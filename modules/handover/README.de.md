@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=a767be91bef86b01867c5ef5fe4093d6f8bb4649d4e49fc42a1efd3c1cea9f74 -->
+<!-- i18n-sync: source=README.md sha256=9d2d3ecadfea246c2b3b86e879f8f3fc172b2593dddb665d6f7a8d5600da8e98 -->
 [English](./README.md) | **Deutsch**
 
 # handover
@@ -73,10 +73,15 @@ solche Datenbank und mit `503 schema_not_current`, solange sie zurückliegt.
 
 | Variable | Verwendet von | Bedeutung |
 |---|---|---|
-| `INTERNAL_HANDOVER_SECRET` | Leaf | Gemeinsames Geheimnis im Header `x-internal-auth`. Nicht gesetzt: der Leaf startet, und jede geschützte Route antwortet mit 403. |
+| `HANDOVER_SERVICE_URL` | Kernel-App | Basis-URL des Leafs; die Env-Vorlage der App zeigt auf den Leaf derselben Farbe. |
+| `INTERNAL_HANDOVER_SECRET` | beide | Gemeinsames Geheimnis im Header `x-internal-auth`. Nicht gesetzt: der Leaf startet, und jede geschützte Route antwortet mit 403. |
 | `GREMION_HANDOVER_PG_URL` | Leaf | PostgreSQL-Server des Moduls als App-Rolle des Moduls; der Datenbankname wird je Mandant ersetzt. Erforderlich, es gibt keinen Standardwert; ohne sie startet der Leaf nicht. |
+| `HANDOVER_APP_PASSWORD` | Leaf | Das Passwort von `m_handover_app`; `gremion-init-secrets` übernimmt es aus der Datei, aus der der Modul-Lebenszyklus die Rolle setzt, sodass URL und Rolle nicht auseinanderlaufen. |
 | `PORT` | Leaf | Listen-Port, Standard 8080. |
 | `HANDOVER_PG_USER`, `HANDOVER_PG_PASSWORD` | Compose | Superuser des Dienstes `handover-postgres` (Profil `handover`). Das Passwort hat keinen Standardwert. |
+
+Der PostgreSQL-Server des Moduls ist der Dienst `handover-postgres` und der Leaf ist `handover-service`, beide
+unter dem Compose-Profil `handover`, das ein Pilot-Host aus `infra/host/module-profiles.json` rendert.
 
 ## Tests
 
@@ -87,5 +92,5 @@ Bundle und startet es.
 
 ## Noch nicht in diesem Verzeichnis
 
-Die Routen des Leafs, die Bildschirme der App-Hälfte, der Compose-Dienst des Leafs und die Host-Anbindung.
-Jede Aussage darüber wäre nicht aus Code abgeleitet.
+Die Routen der App-Hälfte für Ereignisse, Schnappschüsse und Beiträge sowie ihre Bildschirme außer der
+Platzhalterseite. Jede Aussage darüber wäre nicht aus Code abgeleitet.

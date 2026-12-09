@@ -1,6 +1,6 @@
 # Upgrade: one release onto a running installation
 
-- Version: 9.4.0
+- Version: 9.5.0
 - Status: provisional (see Known gaps)
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-200 (upgrade), TRD-206 (the pre-migration dump, R18-4), TRD-189 (blue/green as the deploy path)
@@ -192,7 +192,7 @@ done
    never enabled. Do not re-render with `gremion-init-secrets --force` (it rotates every secret). Append
    the two keys as `gremion`, once, then run `gremion-tenant init`: it derives that admin login file from
    `state.env` and keeps every credential file it already wrote. The server itself starts with the
-   `handover` profile when the module is first enabled, not here. The password is generated inside the
+   `handover` profile and is created after the deploy, in step 11, not here. The password is generated inside the
    command and never printed.
 
 ```bash
@@ -201,6 +201,58 @@ grep -q '^HANDOVER_PG_PASSWORD=.' "$f" || sudo -u gremion sh -c 'umask 077; prin
 grep -c '^HANDOVER_PG_PASSWORD=.' "$f"        # 1
 stat -c '%U %a %n' "$f"                       # still gremion 600
 gremion-tenant init                           # renders etc/secrets/tenant-create/module_pg_admin_handover
+```
+
+   Once per host (the handover leaf): `docker-compose.app.yml` now starts a `handover-service` leaf behind
+   the `handover` profile, tells gremion-ui to call it (`HANDOVER_SERVICE_URL`, always set) and marks two values
+   required, for both colours: `INTERNAL_HANDOVER_SECRET` and `HANDOVER_APP_PASSWORD`. An `app-<colour>.env`
+   rendered before this change lacks both, and the compose render refuses them by variable name whether or not
+   the profile is on: the continuous deployment stops at its render stage (`compose config of the <colour>
+   colour failed`, exit 2) and `gremion-deploy` at its image-set resolution (exit 1), both before any container
+   is started, so the serving colour is untouched; `gremion-validate-env` below fails closed naming the keys.
+   The profile is not optional: a gremion-ui that is told to call `handover-service-<colour>` while the leaf
+   does not run fails the colour's `gremion-verify` (`handover-service-<colour> does not resolve`, named by
+   `HANDOVER_SERVICE_URL`), so every host adds `handover` to `COMPOSE_PROFILES` of both colour files before the
+   deploy, exactly as the board leaf is on every host. `state.env` is the exception and is left alone here: the
+   continuous deployment refuses a release while the state project is unhealthy (`state_unhealthy`, exit 3), and a
+   service of the profile set with no container counts as unhealthy, so a `state.env` that names `handover` before
+   the `handover-postgres` container exists stops every release, and step 11, which would create it, is never
+   reached. The profile goes into `state.env` in step 11, after the container exists. The order in which a release
+   does not break is: the `state.env` keys and
+   `gremion-tenant init` of the block above (it writes the password file
+   `etc/secrets/tenant-create/module_app_password_handover` the role `m_handover_app` is set from, and keeps one
+   that is there), then this block, then `gremion-validate-env`, then the deploy, then step 11. Do not
+   re-render with `gremion-init-secrets --force` (it rotates every secret). The block, run as `gremion`, adds to
+   each colour file the secret (a fresh hex value, one for both colours), the password (the content of that
+   module password file, so the leaf and the role have one source; validation compares them and names the side
+   to change) and the leaf URL the template declares, and adds `handover` to `COMPOSE_PROFILES` of both colour
+   files. Between this block and step 11 the leaf runs without its database server: the leaf opens a customer's
+   database only when it is asked for one and no customer has the module enabled yet, so nothing asks for it, and
+   the state project stays healthy because its profile set does not name the service yet. Both parts are safe to run twice, and the password part refuses to run without the file. The
+   values are generated or read inside the command and never printed.
+
+```bash
+pwf=/opt/gremion/etc/secrets/tenant-create/module_app_password_handover
+if test -s "$pwf"; then
+  stat -c '%U %a %n' "$pwf"                                          # gremion 600
+  sec="$(openssl rand -hex 32)"
+  for c in blue green; do
+    f="/opt/gremion/etc/env/app-${c}.env"
+    grep -q '^INTERNAL_HANDOVER_SECRET=.' "$f" || { sudo -u gremion sed -i '/^INTERNAL_HANDOVER_SECRET=$/d' "$f"; printf '\nINTERNAL_HANDOVER_SECRET=%s\n' "$sec" | sudo -u gremion tee -a "$f" >/dev/null; }
+    grep -q '^HANDOVER_APP_PASSWORD=.' "$f" || { sudo -u gremion sed -i '/^HANDOVER_APP_PASSWORD=$/d' "$f"; printf 'HANDOVER_APP_PASSWORD=%s\n' "$(tr -d '[:space:]' < "$pwf")" | sudo -u gremion tee -a "$f" >/dev/null; }
+    grep -q '^HANDOVER_SERVICE_URL=.' "$f" || { sudo -u gremion sed -i '/^HANDOVER_SERVICE_URL=$/d' "$f"; printf 'HANDOVER_SERVICE_URL=http://handover-service-%s:8080\n' "$c" | sudo -u gremion tee -a "$f" >/dev/null; }
+    grep -c '^\(INTERNAL_HANDOVER_SECRET\|HANDOVER_APP_PASSWORD\|HANDOVER_SERVICE_URL\)=.' "$f"   # 3
+  done
+  unset sec
+else
+  echo "no $pwf yet: run the block above (gremion-tenant init) first"
+fi
+for p in app-blue app-green; do
+  f="/opt/gremion/etc/env/${p}.env"
+  grep -qE '^COMPOSE_PROFILES=(.*,)?handover(,|$)' "$f" || sudo -u gremion sed -i '/^COMPOSE_PROFILES=/s/$/,handover/' "$f"
+  grep '^COMPOSE_PROFILES=' "$f"                                     # ends with ,handover
+  stat -c '%U %a %n' "$f"                                            # still gremion 600
+done
 ```
 
    Once per host (gremion-ui's enablement reader, TASK-044-b): the module enablement is read per request
@@ -621,6 +673,31 @@ docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -
 docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -U postgres -d gremion_platform -tAc "SELECT e.customer_id, m.module_key FROM plt.module_enablement e JOIN plt.module m ON m.module_id = e.module_id WHERE e.state = 'enabled' ORDER BY 1, 2"   # one line per enabled module of each customer: compare with what each council has on
 ```
 
+11. **Start the handover server (installations first brought up before the handover module, once).**
+    Run it after the deploy has recorded the release (`runtime/current-tag` names the new tag) and after the
+    step 2 block added `handover` to `COMPOSE_PROFILES` of both colour files. The deploy never recreates the state
+    project, so the server container of a new profile is created by hand, from the release's compose file. It starts
+    the module's database server and nothing else: a customer's handover database is created when the module is
+    enabled for that customer, and the leaf started with the new colour only opens it. Until this step ran, the
+    module cannot be enabled for a customer. The order inside the block matters: the container is created first and
+    `handover` is written into the `COMPOSE_PROFILES` of `state.env` only after that succeeded, because a
+    `state.env` that names the profile while the container is absent makes the next release's precheck refuse with
+    `state_unhealthy` (the state project is not healthy), and makes the watch of a running release mark
+    `shared.state_ok` false and pause (the watch emits no refusal code of its own). The profile reaches the compose
+    call as an environment prefix, not as a flag, and `--wait` makes the create return only once the server reports
+    healthy (at most 120 seconds), so the profile is never written for a server that merely started. If the create
+    or the wait fails, `state.env` stays as it was and the block can be run again. A host that skipped the profile in
+    step 2 never gets here: its colour fails verification (see step 2).
+
+```bash
+f=/opt/gremion/etc/env/state.env
+cd /opt/gremion/current
+COMPOSE_PROFILES=handover docker compose --env-file "$f" up -d --wait --wait-timeout 120 --no-deps handover-postgres &&
+  { grep -qE '^COMPOSE_PROFILES=(.*,)?handover(,|$)' "$f" || sudo -u gremion sed -i '/^COMPOSE_PROFILES=/s/$/,handover/' "$f"; }
+grep '^COMPOSE_PROFILES=' "$f"                                            # ends with ,handover
+docker compose --env-file "$f" ps handover-postgres                       # running (healthy)
+```
+
 ## Post-condition
 
 The new release serves, the deploy logged fourteen good lines (steps 1-12,
@@ -698,6 +775,7 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 
 ## Changelog
 
+- 9.5.0 (2026-12-09): the handover leaf. Step 2 gains a conditional, once-per-host block after the handover server keys: an `app-<colour>.env` rendered before the `handover-service` leaf lacks the two required keys `INTERNAL_HANDOVER_SECRET` and `HANDOVER_APP_PASSWORD` (required by the compose render whether or not the profile is on: the continuous deployment stops at its render stage and `gremion-deploy` at its image-set resolution, before any container is started, and `gremion-validate-env` fails closed); they are added by hand (no `--force` re-render), the password from the module password file `gremion-tenant init` writes, with the leaf URL the template declares, and `handover` is appended to `COMPOSE_PROFILES` of both colour files (not optional: gremion-ui is told to call the leaf, so a colour without it fails `gremion-verify`). `state.env` does not name the profile before the container exists: a state project with a profile service and no container is unhealthy: the release precheck refuses every release (`state_unhealthy`) and the watch of a running release marks `shared.state_ok` false and pauses. The order that does not break a release: the `state.env` keys and `gremion-tenant init`, this block, the validation, the deploy, then the new step 11, which creates the `handover-postgres` container after the deploy (the deploy never recreates the state project; the create waits for healthy with `--wait`) and only then appends `handover` to the `COMPOSE_PROFILES` of `state.env`. Minor: a conditional step part and a once-per-host step added that an install already carrying them skips.
 - 9.4.0 (2026-12-08): gremion-ui's enablement reader (TASK-044-b). Step 2 gains a conditional, once-per-host block: a `state.env` and an `app-<colour>.env` rendered before the role lack the two keys `UI_ENABLEMENT_DB_USER` and `UI_ENABLEMENT_DB_PASSWORD`; both are appended by hand (no `--force` re-render), ONE generated value in all three files. New step 10, after the deploy: `gremion-tenant init` (it reads the live colour's env file) makes the role (before the deploy it runs the old image and makes none), with its post-condition line and a check of the enabled rows. Nothing fails to start without the keys (the compose treats them as optional); until step 2 ran, `gremion-validate-env` fails closed on them and `gremion-tenant init` exits 2 naming the key. An empty URL means level 1 is not enforced; filled keys turn it on for a gremion-ui that reads level 1, and then every toggleable module of every customer answers 503 until the role exists and a module without an enabled row goes off: the role (step 10) and the row check come before the gremion-ui that reads level 1 is released, so hold that release. Minor: a step added that an install already carrying the role skips.
 - 9.3.0 (2026-12-06): the handover module's database server. Step 2 gains a conditional, once-per-host block: a `state.env` rendered before the module lacks the two required keys `HANDOVER_PG_USER` and `HANDOVER_PG_PASSWORD`; they are appended by hand (no `--force` re-render) and `gremion-tenant init` renders the admin login file the customer create reads. A release that declares a new module database also changes the declared module chains, so the CD holds it (`release-now --with-state` refuses) and it goes on by hand, with this step. Minor: a conditional step part added that an install already carrying the keys skips.
 - 9.2.0 (2026-11-18): the board leaf. Step 2 gains a conditional, once-per-host block: an `app-<colour>.env` rendered before the `board-service` leaf lacks the two required keys `INTERNAL_BOARD_SECRET` and `BOARD_APP_PASSWORD`; they are added by hand (no `--force` re-render), the password from the module password file. Minor: a conditional step part added that an install already carrying the keys skips.

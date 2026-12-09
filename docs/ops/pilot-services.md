@@ -3,7 +3,7 @@
 The services a host install runs beside the kernel, for one customer by default
 (a second customer is an opt-in: see "Two customers on one install"): files
 (Nextcloud, Collabora), chat and video (Matrix, LiveKit, Element Call) and the
-three module leaves (calendar, content, newsletter). They are compose services
+module leaves (calendar, content, newsletter, board, handover). They are compose services
 in the state and app projects, switched on by profile, so a host that does not
 want one never starts it. This page is the contract between the compose files,
 the env templates, `gremion-init-secrets`, `gremion-render` and
@@ -21,6 +21,7 @@ the env templates, `gremion-init-secrets`, `gremion-render` and
 | `element-call` | state | `video` | `state` | gremion-ui proxies `/element-call`; no router | none |
 | `messaging-postgres`, `matrix` | state | `messaging` (post-realm) | `matrix`: `edge`, `state` | `/_matrix` on the platform host | see Synapse below |
 | `calendar-service`, `content-service`, `newsletter-service` | app (per colour) | `calendar`, `content`, `newsletter` | `app`, `state` | `<leaf>-<colour>` alias only: no edge network, no port, no router | `INTERNAL_<ID>_SECRET`, `<ID>_PG_PASSWORD`, and for calendar `CALENDAR_APP_PASSWORD` |
+| `board-service`, `handover-service` | app (per colour) | `board`, `handover` | `app`, `state` | `<leaf>-<colour>` alias only, like the other leaves | `INTERNAL_BOARD_SECRET` and `BOARD_APP_PASSWORD`; `INTERNAL_HANDOVER_SECRET` and `HANDOVER_APP_PASSWORD` |
 
 The leaves' database servers are the state project's `calendar-postgres`,
 `content-postgres` and `newsletter-postgres`, which share their profile name
@@ -50,6 +51,7 @@ profiles it needs and why. `gremion-init-secrets` renders
 |---|---|---|
 | board | `board` | leaf for a board in its own database `t_<tenant>__board` on `board-postgres` (`BOARD_BACKEND=auto` follows each customer's location flag) |
 | calendar | `calendar` | leaf (`CALENDAR_BACKEND=service`) |
+| handover | `handover` | leaf in a database of its own `t_<tenant>__handover` on `handover-postgres` (an opt-in module: deployed on the install, switched on per customer after the create) |
 | content | `content` | leaf (`CONTENT_BACKEND=service`) |
 | publishing | `newsletter` | leaf (`NEWSLETTER_BACKEND=service`, its only backend) |
 | votes | `nextcloud` | in-process (the Polls client) |
@@ -58,7 +60,12 @@ profiles it needs and why. `gremion-init-secrets` renders
 
 Board has a database of its own on `board-postgres`, created and exported by the module lifecycle.
 Handover has a database of its own on `handover-postgres`, rendered with the `handover` profile (the profile
-starts the database server only; a customer's database is created when the module is enabled for that customer).
+starts the database server and the leaf `handover-service`; a customer's database is created when the module is
+enabled for that customer). The leaf opens it as the module's app role `m_handover_app` (`GREMION_HANDOVER_PG_URL`,
+password `HANDOVER_APP_PASSWORD`, derived from the file the role is set from), holds no admin login and has no
+catalogue database of its own, like board. Its data is migrated and exported by the module lifecycle, so it is not
+one of the leaves the deployment's leaf step runs (`infra/host/lib/cd/leaves.sh` lists calendar, content and
+newsletter only).
 Finance, vault and elections render no profile. `messaging`
 (`messaging-postgres` and `matrix`) is post-realm: Synapse refuses a blank
 issuer at boot (unless `SYNAPSE_JWT_LOGIN=off`), so `gremion-services wire` adds the profile once the

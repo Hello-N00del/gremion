@@ -25,7 +25,8 @@ export RID="bbbbbbbbbbbb-1"
 # What one leaf answers: two customers, one migrated and one without a database.
 JSON_OK='{"v":1,"total":2,"migrated":1,"skipped":1,"failed":0}'
 # Services that the fixed list never contains and that must never be run.
-NEVER_RUN_SERVICES="board-service"
+# board and handover keep their data in a lifecycle database (the module step applies it), so neither is a leaf of the fixed list
+NEVER_RUN_SERVICES="board-service handover-service"
 
 # The docker shim body. State lives in $DK:
 #   argv.log          one line per call, args joined with '|'
@@ -181,7 +182,7 @@ setup() {
     printf 'content_control\ncontent_slugmarker\n' >"$DK/dbs.c-con"
     printf 'newsletter_control\nnewsletter_slugmarker\n' >"$DK/dbs.c-nl"
     # what `compose config --services` of the green project renders: the three leaves, the board
-    # leaf and other services that are never leaves
+    # and handover leaves and other services that are never leaves
     cat >"$DK/services" <<'EOF'
 gremion-ui
 gremion-public
@@ -190,6 +191,7 @@ calendar-service
 content-service
 newsletter-service
 board-service
+handover-service
 matrix
 nextcloud
 EOF
@@ -361,7 +363,7 @@ exit "$rc"'
 
 # ------------------------------------------------------------------------ the service list
 
-@test "GUARD: only the leaf services that the target colour's compose project renders are run; board, messaging and Nextcloud never are" {
+@test "GUARD: only the leaf services that the target colour's compose project renders are run; board, handover, messaging and Nextcloud never are" {
     # newsletter is off in this colour's profiles
     grep -v '^newsletter-service$' "$DK/services" >"$DK/services.new"
     mv "$DK/services.new" "$DK/services"
@@ -372,6 +374,7 @@ exit "$rc"'
     assert_present '^run:content-service$' "$DK/order.log"
     refute_in_order_log '^run:newsletter-service$'
     refute_in_order_log '^run:board-service$'
+    refute_in_order_log '^run:handover-service$'
     refute_in_order_log '^run:(matrix|nextcloud|gremion-ui|kernel-api|messaging)'
     [ "$(state_leaves)" = '{"total":4,"migrated":2,"skipped":2,"failed":0}' ]
 }

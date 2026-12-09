@@ -67,10 +67,15 @@ is used; the leaf answers `404 tenant_not_provisioned` for a customer that has n
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `INTERNAL_HANDOVER_SECRET` | leaf | Shared secret in the `x-internal-auth` header. Unset: the leaf boots and every guarded route answers 403. |
+| `HANDOVER_SERVICE_URL` | kernel app | Base URL of the leaf; the app env template points it at the leaf of the same colour. |
+| `INTERNAL_HANDOVER_SECRET` | both | Shared secret in the `x-internal-auth` header. Unset: the leaf boots and every guarded route answers 403. |
 | `GREMION_HANDOVER_PG_URL` | leaf | PostgreSQL server of the module, as the module's app role; the database name is replaced per tenant. Required, there is no default; the leaf refuses to start without it. |
+| `HANDOVER_APP_PASSWORD` | leaf | The password of `m_handover_app`; `gremion-init-secrets` takes it from the file the module lifecycle sets the role from, so the URL and the role cannot disagree. |
 | `PORT` | leaf | Listen port, default 8080. |
 | `HANDOVER_PG_USER`, `HANDOVER_PG_PASSWORD` | compose | Superuser of the `handover-postgres` service (profile `handover`). The password has no default. |
+
+The module's PostgreSQL server is the `handover-postgres` service and the leaf is `handover-service`, both
+under the compose profile `handover`, which a pilot host renders from `infra/host/module-profiles.json`.
 
 ## Tests
 
@@ -80,5 +85,5 @@ instead of skipping. `pnpm --filter handover-service test:bundle` builds the bun
 
 ## Not in this directory yet
 
-The leaf's routes, the screens of the app half, the compose service of the leaf and the host wiring. Any
+The app half's routes for events, snapshots and contributions, and its screens beyond the placeholder page. Any
 statement about them would not be derived from code.
