@@ -668,6 +668,20 @@ describe('loadModuleOverview', () => {
     expect(o.modules.every((m) => m.karenz === null)).toBe(true)
   })
 
+  // Level 1 enforced: the gate serves a module only with an enabled platform row AND config.modules on, so the page
+  // says the same (no row reads as off, a row that is enabled while config.modules says off reads as off).
+  it('where level 1 is enforced an unmanaged module reads as off, and a managed one needs its row enabled and config on', async () => {
+    installPlatform(CATALOGUE.map((k) => (k === 'votes' ? row(k, { state: 'enabled', has_row: true }) : row(k))))
+    config({ calendar: true, votes: true })
+    const o = await loadModuleOverview(tenant, { level1Enforced: true })
+    const by = Object.fromEntries(o.modules.map((m) => [m.moduleId, m]))
+    expect(by.calendar).toMatchObject({ enabled: false, managed: false })
+    expect(by.votes).toMatchObject({ enabled: true, managed: true })
+    config({ calendar: true, votes: false })
+    const o2 = await loadModuleOverview(tenant, { level1Enforced: true })
+    expect(o2.modules.find((m) => m.moduleId === 'votes')).toMatchObject({ enabled: false })
+  })
+
   it('an unmanaged module whose config.modules is absent reads as on (the default of every toggleable manifest)', async () => {
     config({})
     const o = await loadModuleOverview(tenant)

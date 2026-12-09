@@ -2,8 +2,8 @@
 // TRD-030). Shown to the administrator at the moment the module is enabled.
 //
 // Honest scope: the module does not run the university's statutory election,
-// it is optional and the council administration can switch it off (no default claim:
-// the running system still serves it on by default until TASK-044-b). The wording is the one fixed in
+// it is optional and the council administration can switch it off (no default claim about what a
+// running system serves; the module gate decides that per request). The wording is the one fixed in
 // docs/compliance/elections-scope.md section 1; that page's section 2 lists the
 // phrasings no material may use, and notice.test.ts pins this text against them.
 //

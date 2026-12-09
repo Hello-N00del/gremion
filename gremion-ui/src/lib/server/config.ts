@@ -165,7 +165,7 @@ const REQUIRED_MODULES: readonly string[] = []
  * cannot widen it, so the rail, the pages and the api of a held-off module stay answered by the
  * module-disabled surface (module-gate.ts). Elections only: the Helios election path is not part of the
  * pilot. The board is NOT held off (it is a pilot key feature, served in-process). This is the surface
- * pin; level 1 per request (TASK-044-b) and the enable gate are separate and unchanged.
+ * pin; level 1 per request (module-gate.ts, module-level1.ts) and the enable gate are separate and unchanged.
  */
 function pinHeldOff(modules: Record<string, boolean>, pinnedOff: readonly string[] = []): Record<string, boolean> {
   const out = { ...modules }

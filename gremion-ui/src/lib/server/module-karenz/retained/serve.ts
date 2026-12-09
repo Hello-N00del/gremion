@@ -207,7 +207,17 @@ export async function republishRetainedForSubject(tenant: TenantContext, ref: st
   for (const st of steps) {
     // publish:<sink id>:<record uuid>, the record id being the last 36 characters
     const sink = sinks.get(st.step.slice('publish:'.length, st.step.length - 37))
-    if (!sink || !sink.available(tenant)) {
+    // available() may be async (a sink asks level 1): await it, a Promise is never a verdict. A sink that cannot
+    // tell (it throws) is unreachable for now, exactly like one that says no: the step stays pending.
+    let usable = false
+    if (sink) {
+      try {
+        usable = (await sink.available(tenant)) === true
+      } catch {
+        usable = false
+      }
+    }
+    if (!sink || !usable) {
       out.unreachable.push(st.step)
       continue
     }

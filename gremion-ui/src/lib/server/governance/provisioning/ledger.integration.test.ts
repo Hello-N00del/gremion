@@ -4,7 +4,7 @@ import { createOrgUnit } from '../org-units-db'
 import {
   ensureResourceRow, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
-  GIVE_UP_AFTER_SECONDS
+  postponeResource, requestResync, GIVE_UP_AFTER_SECONDS
 } from './ledger'
 
 async function freshUnit() {
@@ -104,6 +104,44 @@ describe('provisioning ledger', () => {
     expect(await listDueOrgUnitIds()).toContain(u.id)
     await markResourceOk(u.id, 'keycloak', 'g1')
     expect(await listDueOrgUnitIds()).not.toContain(u.id)
+  })
+
+  it('postponeResource takes a due row out of the queue for an hour and keeps its id and status; a resync makes it due at once', async () => {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, 'nextcloud')
+    await recordResourceExternalId(u.id, 'nextcloud', '5:ou-a')
+    const mark = await getResourceMark(u.id, 'nextcloud')
+    expect(await listDueOrgUnitIds()).toContain(u.id)
+    await postponeResource(u.id, 'nextcloud')
+    expect(await listDueOrgUnitIds()).not.toContain(u.id)
+    expect(await getResource(u.id, 'nextcloud')).toMatchObject({ status: 'pending', external_id: '5:ou-a', attempts: 0, first_failed_at: null })
+    expect(await getResourceMark(u.id, 'nextcloud')).toBe(mark)
+    await requestResync(undefined, u.id, ['nextcloud'])
+    expect(await listDueOrgUnitIds()).toContain(u.id)
+    await getDb()`UPDATE provisioning_resources SET next_attempt_at = now() + interval '61 minutes' WHERE org_unit_id = ${u.id}`
+    const later = (await getResource(u.id, 'nextcloud'))?.next_attempt_at
+    await postponeResource(u.id, 'nextcloud') // not due: left alone
+    expect((await getResource(u.id, 'nextcloud'))?.next_attempt_at).toEqual(later)
+    await markResourceOk(u.id, 'nextcloud', '5:ou-a')
+    await postponeResource(u.id, 'nextcloud') // finished: left alone
+    expect((await getResource(u.id, 'nextcloud'))?.next_attempt_at).toBeNull()
+  })
+
+  it('postponeResource restarts the failure clock of a failed row, so a module that is off for a day does not make it give up', async () => {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, 'matrix')
+    await markResourceFailed(u.id, 'matrix', 'down')
+    await getDb()`UPDATE provisioning_resources SET first_failed_at = now() - interval '23 hours 30 minutes', next_attempt_at = now() - interval '1 minute' WHERE org_unit_id = ${u.id}`
+    await postponeResource(u.id, 'matrix')
+    const after = await getResource(u.id, 'matrix')
+    expect(after).toMatchObject({ status: 'failed', first_failed_at: null })
+    expect(after?.attempts).toBe(1)
+    // an hour on, with the module still off: the row is due again and has not aged out
+    await getDb()`UPDATE provisioning_resources SET next_attempt_at = now() - interval '1 minute', first_failed_at = first_failed_at - interval '1 hour' WHERE org_unit_id = ${u.id}`
+    expect(await listDueOrgUnitIds()).toContain(u.id)
+    // a failure after the module came back starts the clock afresh
+    await markResourceFailed(u.id, 'matrix', 'down again')
+    expect((await getResource(u.id, 'matrix'))?.first_failed_at).not.toBeNull()
   })
 
   it('a failed resource older than GIVE_UP_AFTER is no longer due; a successful retry resets it', async () => {

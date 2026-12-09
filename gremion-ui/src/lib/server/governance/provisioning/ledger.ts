@@ -159,6 +159,20 @@ export async function markResourceFailed(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
+/** Puts a due row off for an hour. For a row whose module is off: nothing can finish it now, and without this it
+ *  would stay due and the worker would run the whole unit every minute. The row, its id and its mark stay, so a
+ *  module that is switched on later gets its room or folder within the hour (or at once, with the next pass the app
+ *  starts for the unit). A failed row keeps its status and attempts but its failure clock restarts (first_failed_at
+ *  cleared): while the module is off nothing is failing, and a clock that kept running would make the row give up
+ *  (GIVE_UP_AFTER_SECONDS) and never be retried once the module is on again. A finished row and a row that is not
+ *  due yet are left alone. */
+export async function postponeResource(orgUnitId: string, subsystem: Subsystem): Promise<void> {
+  await getDb()`
+    UPDATE provisioning_resources SET next_attempt_at = now() + interval '1 hour', first_failed_at = NULL
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}
+      AND status <> 'ok' AND (next_attempt_at IS NULL OR next_attempt_at <= now())`
+}
+
 /** Org-units with at least one non-ok resource whose retry time has arrived,
  *  excluding resources that have been failing longer than GIVE_UP_AFTER_SECONDS
  *  wall-clock (terminal — stops retry storms; resets on any successful recovery). */

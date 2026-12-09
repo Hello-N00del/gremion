@@ -30,6 +30,7 @@
   "gremion-ui/src/lib/server/waiting-page.ts": 7,
   "gremion-ui/src/routes/api/committees/[id]/beschluesse/+server.ts": 1,
   "gremion-ui/src/routes/api/public/protocols/[id]/pdf/+server.ts": 1,
+  "gremion-ui/src/routes/api/settings/+server.ts": 2,
   "gremion-ui/src/routes/api/settings/erasure/+server.ts": 4,
   "gremion-ui/src/routes/members/+page.svelte": 1,
   "modules/board/app/lib/modules/manifests/board.ts": 2,

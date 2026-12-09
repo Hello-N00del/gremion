@@ -11,6 +11,14 @@ vi.mock('$lib/server/config', async (orig) => ({
 // ProtocolDocumentPort registered in runtime-registry; the test registers a fake
 // port and exercises the degradation path when no port is registered.
 
+// Level 1 (the platform enablement) is enforced only when this URL is set; the cases below that need it set it.
+const privateEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>)
+vi.mock('$env/dynamic/private', () => ({ env: privateEnv }))
+vi.mock('$lib/server/tenant/context', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'cust-1' }),
+}))
+
 const { mockGetPath } = vi.hoisted(() => ({ mockGetPath: vi.fn() }))
 const { mockDownload } = vi.hoisted(() => ({ mockDownload: vi.fn() }))
 
@@ -19,6 +27,7 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
 }))
 
 import { GET } from './+server'
+import { _setLevel1ReaderForTests } from '$lib/server/module-level1'
 import {
   registerProtocolDocumentPort,
   _resetRuntimeRegistryForTests,
@@ -55,6 +64,8 @@ async function statusOf(p: Promise<unknown>): Promise<number> {
 
 describe('GET /api/public/protocols/[id]/pdf (#241, gremion-ui)', () => {
   beforeEach(() => {
+    delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+    _setLevel1ReaderForTests(null)
     _resetRuntimeRegistryForTests()
     registerFakePort()
     mockGetPath.mockReset()
@@ -94,5 +105,27 @@ describe('GET /api/public/protocols/[id]/pdf (#241, gremion-ui)', () => {
     _resetRuntimeRegistryForTests()
     mockGetPath.mockResolvedValue(PDF_PATH)
     expect(await statusOf(call(VALID_ID))).toBe(404)
+  })
+
+  // The PDF exists, only the module state is unknown: a 404 would tell a visitor or a crawler that it is gone.
+  it('level 1 unreadable: 503 with Retry-After and no-store, nothing is downloaded', async () => {
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    _setLevel1ReaderForTests(async () => {
+      throw new Error('down')
+    })
+    mockGetPath.mockResolvedValue(PDF_PATH)
+    const res = await call(VALID_ID)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('30')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(mockDownload).not.toHaveBeenCalled()
+  })
+
+  it('level 1 off for files: 404, as without the files module', async () => {
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    _setLevel1ReaderForTests(async () => new Set(['calendar']))
+    mockGetPath.mockResolvedValue(PDF_PATH)
+    expect(await statusOf(call(VALID_ID))).toBe(404)
+    expect(mockDownload).not.toHaveBeenCalled()
   })
 })

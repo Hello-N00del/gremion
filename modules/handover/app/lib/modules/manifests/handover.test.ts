@@ -43,12 +43,12 @@ describe('handoverManifest', () => {
     expect(catalogueIdOf('handover')).toBeNull()
   })
 
-  it('answers as a disabled module while config.modules.handover is off, and not once it is on', () => {
+  it('answers as a disabled module while config.modules.handover is off, and not once it is on', async () => {
     const off = { modules: { handover: false } } as unknown as GremionConfig
     const on = { modules: { handover: true } } as unknown as GremionConfig
     for (const path of ['/handover', '/handover/tracks/1', '/api/handover/tracks']) {
-      expect(disabledModuleForPath(path, off), path).toBe('handover')
-      expect(disabledModuleForPath(path, on), path).toBeNull()
+      expect(await disabledModuleForPath(path, off), path).toEqual({ moduleId: 'handover', reason: 'disabled' })
+      expect(await disabledModuleForPath(path, on), path).toBeNull()
     }
   })
 

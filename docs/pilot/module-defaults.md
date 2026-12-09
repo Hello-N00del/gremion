@@ -5,7 +5,7 @@
 > **Status: product documentation for the pilot (TASK-058, part A).** It states the
 > module set a pilot customer is created with and which parts of that statement are
 > checked in the repository. It does **not** state what a running system serves: that is
-> measured by part B, which waits for TASK-044-b (section 3).
+> measured by part B, which needs the level 1 wiring on a running stack (section 3).
 
 ## 1. The intended pilot set
 
@@ -58,16 +58,19 @@ stack serves.
 ## 3. What is not claimed
 
 **Elections are held off in the app config, not shown to be off on the running system.**
-The module gate (`gremion-ui/src/lib/server/module-gate.ts`) reads the per-instance
-setting only; the per-customer enablement level (`plt.module_enablement`) is not yet
-consulted per request. That is TASK-044-b, which has no brief and no commit. What the
-repository does state: a fresh tenant's `config.modules` reads `elections: false` (the
+The module gate (`gremion-ui/src/lib/server/module-gate.ts`) combines two levels: the
+customer's own switch (`config.modules`, level 2) and the per-customer enablement record
+(`plt.module_enablement`, level 1). Level 1 is read once per request, fails closed when it
+cannot be read, and level 2 never widens it; it is enforced on an install where
+`PLATFORM_ENABLEMENT_DATABASE_URL` is set, and the gate reads the per-instance setting only
+where it is not. What the repository does state: a fresh tenant's `config.modules` reads `elections: false` (the
 manifest default plus a pin that no stored value and no settings write can widen), and
 `/elections`, `/api/elections`, the rail and the `/votes` page head follow it. Until the
 named end-to-end proof (part B, TASK-058-B) passes on a running stack, no document, offer
 or demo may say that the running system serves no election page. The other modules of the
 pilot set, calendar, content, publishing, files and messaging, are on at creation and
-gated per request by the same config only; level 1 per request is still TASK-044-b.
+gated per request by both levels where level 1 is enforced, and by the same config only
+elsewhere.
 
 **Board is selectable at creation.** The enable gate no longer refuses it by name (only vault
 stays refused); it passes the gate like every other module, on a passed cross-customer
@@ -96,8 +99,8 @@ database.
 | To | What |
 |---|---|
 | TASK-043d (panel create form) | The form lists the toggleable `plt.module` rows (`apps/control-panel/src/lib/server/modules.ts`), so content and publishing appear with the catalogue; tick votes, calendar, content, publishing, files, messaging and board, each with a DPIA reference. 058 does not edit `apps/control-panel`. |
-| TASK-044-b | Resolve level 1 once per request, fail closed; PATCH to true without level 1 answers 409. Precondition for every "off" row of part B. |
+| TASK-044-b | Done in the app: level 1 is resolved once per request, fail closed, and PATCH to true without level 1 answers 409. The read-only role and its URL belong to the deploy wiring; before the URL is set on a running install, check that every module in use has an enabled platform row. Precondition for every "off" row of part B. |
 | TASK-129 | An `ackNotice` field on the enable step, so the elections notice is acknowledged where the module is enabled; the in-app mount is already permanent. |
 | TASK-038 (runbook) | One line: votes plus messaging plus the messaging compose profile, because the chat poll (Matrix MSC3381) needs the messaging profile. |
 | New unit (vendor/automation switch) | Put any Nextcloud-polls-to-voting automation behind a files-on switch. Per the 2026-10-21 decision there is **no** Nextcloud-poll gate on protocol publishing; this switch concerns the votes poll only. Not built here. |
-| Part B (TASK-058-B) | Module OFF matrix on a scratch stack once 044-b has landed; rows for finance and vault can be proven earlier (they are 404 already). |
+| Part B (TASK-058-B) | Module OFF matrix on a scratch stack once level 1 is wired on that stack; rows for finance and vault can be proven earlier (they are 404 already). |

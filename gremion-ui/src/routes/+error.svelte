@@ -55,7 +55,15 @@
   // v5 Task 4.4 — 500 reference id (server-generated in handleError).
   const errId = $derived((page.error as App.Error | null)?.errId ?? null)
 
+  // Level 1 (the platform enablement) could not be read: hooks.server.ts answers a module page with 503
+  // 'module-state-unavailable' (module-gate.ts). A temporary state: say so with a retry. This text shows where
+  // the app shell renders (the load functions, client navigation); a direct document request that the hook
+  // refuses gets SvelteKit's own fallback page (there is no src/error.html), which carries the code and no
+  // Retry-After. That is the specified behaviour of the page branch.
+  const stateUnavailable = $derived(page.status === 503 && page.error?.message === 'module-state-unavailable')
+
   const detail = $derived.by(() => {
+    if (stateUnavailable) return $t('minutes.pleaseReloadPageLater')
     if (page.status === 403) return $t('error.detail.403')
     if (page.status === 404) return $t('error.detail.404')
     if (page.status === 500) return $t('error.detail.500')
@@ -65,7 +73,7 @@
   // The detail is a catalogue message for the statuses it knows; for any other the server's own message is shown
   // as it came (German or English, depending on the endpoint), so it is not marked as the person's language.
   const detailIsCatalogue = $derived(
-    page.status === 403 || page.status === 404 || page.status === 500 || !page.error?.message,
+    page.status === 403 || page.status === 404 || page.status === 500 || stateUnavailable || !page.error?.message,
   )
 
   const heading = $derived(
@@ -119,7 +127,7 @@
       <a href="/" class="btn btn-primary">
         <Icon name="home" size={14} /> {$t('error.action.home')}
       </a>
-      {#if page.status === 500}
+      {#if page.status === 500 || stateUnavailable}
         <button type="button" class="btn" onclick={reload}>
           <Icon name="refresh" size={14} /> {$t('error.action.retry')}
         </button>

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 // @ts-expect-error -- runtime-only internal entry; see hooks.tenant-wiring.test.ts.
 import { with_request_store } from '@sveltejs/kit/internal/server'
 
@@ -35,14 +35,17 @@ const TENANT = {
 }
 
 const disabledModules = vi.hoisted(() => new Set<string>())
+// Mutable so a test can switch level-1 enforcement on (PLATFORM_ENABLEMENT_DATABASE_URL).
+const privateEnv = vi.hoisted(
+  () =>
+    ({
+      DATABASE_URL: 'postgresql://gremion:gremion@localhost:5432/gremion',
+      INTERNAL_PUSH_SECRET: 'f1-fix-03-internal-push-secret-0123456789',
+    }) as Record<string, string | undefined>,
+)
 
 vi.mock('$app/environment', () => ({ building: true }))
-vi.mock('$env/dynamic/private', () => ({
-  env: {
-    DATABASE_URL: 'postgresql://gremion:gremion@localhost:5432/gremion',
-    INTERNAL_PUSH_SECRET: 'f1-fix-03-internal-push-secret-0123456789',
-  },
-}))
+vi.mock('$env/dynamic/private', () => ({ env: privateEnv }))
 vi.mock('$lib/server/db', () => ({
   waitForDbReady: vi.fn(async () => {}),
   runMigrations: vi.fn(async () => {}),
@@ -324,6 +327,48 @@ describe('authGuard: the internal Bearer (INTERNAL_PUSH_SECRET) through the real
     const o = await throughHandle('PATCH', `/api/content/posts/${POST_ID}`, `Bearer ${SECRET}`)
     expect(o.reached).toBe(false)
     expect(o.status).toBe(403)
+  })
+
+  // TASK-044-b: the internal branch passes the same level-1 gate (the platform enablement) as the cookie and
+  // verified-bearer branches. content is on at level 2 here (no test disables it).
+  describe('level 1 (platform enablement) on the internal branch', () => {
+    const PLATFORM_URL = 'postgresql://reader@db.example.org:5432/platform'
+    afterEach(async () => {
+      delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+      ;(await import('$lib/server/module-level1'))._setLevel1ReaderForTests(null)
+    })
+    async function enforce(read: () => Promise<ReadonlySet<string>>) {
+      privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = PLATFORM_URL
+      const spy = vi.fn(read)
+      ;(await import('$lib/server/module-level1'))._setLevel1ReaderForTests(spy)
+      return spy
+    }
+
+    it('level 1 off + level 2 on -> 403, the handler is never reached', async () => {
+      await enforce(async () => new Set(['calendar']))
+      const o = await throughHandle('PATCH', `/api/content/posts/${POST_ID}`, `Bearer ${SECRET}`)
+      expect(o.reached).toBe(false)
+      expect(o.status).toBe(403)
+      expect(o.body).toBe('Module disabled')
+    })
+    it('level 1 on -> the handler is reached; one read for the request', async () => {
+      const spy = await enforce(async () => new Set(['content']))
+      const o = await throughHandle('PATCH', `/api/content/posts/${POST_ID}`, `Bearer ${SECRET}`)
+      expect(o.reached).toBe(true)
+      expect(o.status).toBe(200)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(spy).toHaveBeenCalledWith(TENANT.id)
+    })
+    it('level 1 unreadable -> 503 Module state unavailable with Retry-After', async () => {
+      await enforce(async () => {
+        throw new Error('down')
+      })
+      const o = await throughHandle('PATCH', `/api/content/posts/${POST_ID}`, `Bearer ${SECRET}`)
+      expect(o.reached).toBe(false)
+      expect(o.status).toBe(503)
+      expect(o.body).toBe('Module state unavailable')
+      expect(o.headers.get('retry-after')).toBe('30')
+    })
   })
 })
 

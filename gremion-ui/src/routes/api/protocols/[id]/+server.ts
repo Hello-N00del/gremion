@@ -7,7 +7,7 @@ import {
   listAttendance, listResolutions, listActionItems, deleteProtocol,
 } from '$lib/server/protocols/protocol-db'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
-import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
@@ -46,8 +46,11 @@ export async function GET(event: RequestEvent) {
   const { nextcloud_draft_path: draftPath, ...safeProtocol } = protocol
   // R33b: an ODT draft (path set AND files port present) is the text publish
   // converts; the page must not offer the in-app editor for it.
-  const documentPort = Boolean(getTenantProtocolDocumentPort())
-  const hasDraftDocument = Boolean(draftPath) && documentPort
+  // Level 1 unreadable is not "no files module": an existing ODT stays the text, so the page does not offer the
+  // in-app editor for it (publish refuses while the state is unknown, and never publishes the in-app text then).
+  const docState = await resolveTenantProtocolDocumentPort(event.locals)
+  const documentPort = docState.kind === 'port'
+  const hasDraftDocument = Boolean(draftPath) && docState.kind !== 'off'
   // A customer that uses the shared Nextcloud, a draft without its document: creating it failed (or the files
   // module was switched on later). The page says so; the in-app editor keeps the text meanwhile.
   const draftDocumentMissing = documentPort && protocol.status === 'draft' && !draftPath
@@ -138,7 +141,12 @@ export async function DELETE(event: RequestEvent) {
   const draftPath = protocol.nextcloud_draft_path
   if (draftPath) {
     try {
-      await getTenantProtocolDocumentPort()?.deleteDraftFile(draftPath)
+      const docState = await resolveTenantProtocolDocumentPort(event.locals)
+      if (docState.kind === 'port') await docState.port.deleteDraftFile(draftPath)
+      else if (docState.kind === 'unavailable') {
+        // The module state could not be read, so the file stays in the shared Nextcloud: say so (no content).
+        console.error(`[api/protocols] the draft document of protocol ${protocol.id} was not removed: the module state could not be read`)
+      }
     } catch (e) {
       console.error('[api/protocols] draft document removal failed after the protocol was deleted:', e)
     }

@@ -46,28 +46,28 @@ function cfg(modules: Partial<GremionConfig['modules']>): GremionConfig {
 
 describe('moduleGateResponse (#256-1)', () => {
   it('403s a disabled module PAGE prefix', async () => {
-    const res = moduleGateResponse('/demo-widget/things', cfg({ demo_widget: false }))
+    const res = (await moduleGateResponse('/demo-widget/things', cfg({ demo_widget: false })))
     expect(res?.status).toBe(403)
     expect(await res?.text()).toBe('Module disabled')
   })
 
-  it('403s a disabled module /api prefix', () => {
-    expect(moduleGateResponse('/api/demo-widget/things', cfg({ demo_widget: false }))?.status).toBe(403)
+  it('403s a disabled module /api prefix', async () => {
+    expect((await moduleGateResponse('/api/demo-widget/things', cfg({ demo_widget: false })))?.status).toBe(403)
   })
 
-  it('passes (null) when the module is enabled', () => {
-    expect(moduleGateResponse('/api/demo-widget/things', cfg({ demo_widget: true }))).toBeNull()
-    expect(moduleGateResponse('/demo-widget', cfg({ demo_widget: true }))).toBeNull()
+  it('passes (null) when the module is enabled', async () => {
+    expect((await moduleGateResponse('/api/demo-widget/things', cfg({ demo_widget: true })))).toBeNull()
+    expect((await moduleGateResponse('/demo-widget', cfg({ demo_widget: true })))).toBeNull()
   })
 
-  it('passes (null) for a non-module path regardless of toggles', () => {
-    expect(moduleGateResponse('/dashboard', cfg({ demo_widget: false }))).toBeNull()
-    expect(moduleGateResponse('/api/governance/committees', cfg({ demo_widget: false }))).toBeNull()
+  it('passes (null) for a non-module path regardless of toggles', async () => {
+    expect((await moduleGateResponse('/dashboard', cfg({ demo_widget: false })))).toBeNull()
+    expect((await moduleGateResponse('/api/governance/committees', cfg({ demo_widget: false })))).toBeNull()
   })
 
-  it('defaults its config to readConfig() — the ALS-resolved CURRENT tenant', () => {
+  it('defaults its config to readConfig() — the ALS-resolved CURRENT tenant', async () => {
     mockReadConfig.mockReturnValue(cfg({ demo_widget: false }))
-    expect(moduleGateResponse('/api/demo-widget/things')?.status).toBe(403)
+    expect((await moduleGateResponse('/api/demo-widget/things'))?.status).toBe(403)
     expect(mockReadConfig).toHaveBeenCalled()
   })
 
@@ -75,19 +75,19 @@ describe('moduleGateResponse (#256-1)', () => {
   // let a sibling path like '/financex' match the '/finance' gate. The fix
   // requires an exact match OR a '/' boundary right after the prefix.
   describe('segment-boundary prefix matching', () => {
-    it("does NOT match '/financex' against the '/finance' gate", () => {
-      expect(moduleGateResponse('/financex', cfg({ finance: false }))).toBeNull()
-      expect(moduleGateResponse('/api/financexyz', cfg({ finance: false }))).toBeNull()
+    it("does NOT match '/financex' against the '/finance' gate", async () => {
+      expect((await moduleGateResponse('/financex', cfg({ finance: false })))).toBeNull()
+      expect((await moduleGateResponse('/api/financexyz', cfg({ finance: false })))).toBeNull()
     })
 
-    it("still 403s '/finance' exactly and its sub-paths when disabled", () => {
-      expect(moduleGateResponse('/finance', cfg({ finance: false }))?.status).toBe(403)
-      expect(moduleGateResponse('/finance/budgets', cfg({ finance: false }))?.status).toBe(403)
-      expect(moduleGateResponse('/api/finance/budgets', cfg({ finance: false }))?.status).toBe(403)
+    it("still 403s '/finance' exactly and its sub-paths when disabled", async () => {
+      expect((await moduleGateResponse('/finance', cfg({ finance: false })))?.status).toBe(403)
+      expect((await moduleGateResponse('/finance/budgets', cfg({ finance: false })))?.status).toBe(403)
+      expect((await moduleGateResponse('/api/finance/budgets', cfg({ finance: false })))?.status).toBe(403)
     })
 
-    it('does not gate a sibling path that merely shares a prefix string', () => {
-      expect(moduleGateResponse('/demo-widgetxyz', cfg({ demo_widget: false }))).toBeNull()
+    it('does not gate a sibling path that merely shares a prefix string', async () => {
+      expect((await moduleGateResponse('/demo-widgetxyz', cfg({ demo_widget: false })))).toBeNull()
     })
   })
 })

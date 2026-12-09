@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { redirect, fail } from '@sveltejs/kit'
 import { createOrgUnit, listOrgUnits, getOrgUnit, deleteOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
+import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
@@ -73,12 +74,14 @@ export const actions: Actions = {
     const placementError = validateCreatePlacement(schema, kind, parentKind)
     if (placementError) return fail(400, { error: placementError })
 
+    // The modules the shared services may be used for: level 2 narrowed by level 1 (module-gate.ts).
+    const modules = await enqueueModulesForCurrentTenant(locals)
     const unit = await getDb().begin(async (tx) => {
       const u = await createOrgUnit(tx, {
         name, description, parentId, kind, kindLabel,
         visibility: 'all_members', wantsMatrixRoom, wantsNextcloudFolder
       })
-      await enqueueResources(tx, u.id, wantedSubsystems(u))
+      await enqueueResources(tx, u.id, wantedSubsystems(u, modules))
       return u
     })
     const report = await provisionOrgUnit(unit.id)

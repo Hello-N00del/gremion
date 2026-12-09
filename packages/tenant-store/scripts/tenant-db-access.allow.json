@@ -647,6 +647,14 @@
       "adoptedBy": "TASK-077",
       "since": "2026-12-07",
       "reason": "scratch-server proof, not a tenant connection: skipped unless LEAF_SHRED_TEST_PG_URL names a throwaway server; it creates and drops its own fixture databases to prove the leaf delete; stays allow-listed while the test exists"
+    },
+    {
+      "path": "gremion-ui/src/lib/server/module-level1.ts",
+      "calls": 1,
+      "imports": 1,
+      "adoptedBy": "TASK-044",
+      "since": "2026-12-09",
+      "reason": "not a tenant connection (TASK-044-b): the per-request read of the platform's module enablement in gremion_platform as the role gremion_ui_enablement, which holds SELECT on five columns and nothing else; openTenantDb addresses (tenant, module) lifecycle databases only"
     }
   ]
 }

@@ -51,7 +51,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     kc: getKeycloakAdminClient(locals.tenant),
     pageAccess: pageAccessForTenant(locals.tenant),
     // The module gate answers for the calendar page; the same switch decides here.
-    calendarOn: disabledModuleForPath('/calendar', readConfig()) === null,
+    calendarOn: (await disabledModuleForPath('/calendar', readConfig(), locals)) === null,
   })
   return json({ success: true, data })
 }

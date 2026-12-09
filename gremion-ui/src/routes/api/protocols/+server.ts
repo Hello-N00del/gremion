@@ -3,7 +3,7 @@ import type { RequestEvent } from '@sveltejs/kit'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { createProtocol, listProtocols, updateProtocol, deleteProtocol } from '$lib/server/protocols/protocol-db'
-import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeProtocol, seesAllGovernance } from '$lib/server/governance/visibility'
 import { requireCommitteeId } from '$lib/server/governance/route-ids'
@@ -65,9 +65,16 @@ export async function POST(event: RequestEvent) {
     // Nextcloud draft ODT is an optional extra: with the document port present
     // it is created as before; if the port is absent, or Nextcloud is down, the
     // protocol is created without a draft (in-app only).
-    const docs = getTenantProtocolDocumentPort()
+    const docState = await resolveTenantProtocolDocumentPort(event.locals)
     const protocol = await createProtocol({ committeeId, meetingDate, title, location, createdBy: user.id })
-    if (!docs) return json({ protocol }, { status: 201 })
+    if (docState.kind !== 'port') {
+      // Nothing creates the draft document later, so an unreadable module state is named in the log.
+      if (docState.kind === 'unavailable') {
+        console.error(`[api/protocols] protocol ${protocol.id} was created with no draft document: the module state could not be read`)
+      }
+      return json({ protocol }, { status: 201 })
+    }
+    const docs = docState.port
     let draftPath: string | null = null
     try {
       draftPath = await docs.createDraftFile(protocol.id)

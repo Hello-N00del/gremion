@@ -23,7 +23,7 @@ vi.mock('../org-units-db', () => ({
 }))
 vi.mock('./ledger', () => ({
   ensureResourceRow: vi.fn(async () => undefined),
-  enqueueResources: vi.fn(), getResources: vi.fn(), detachResource: vi.fn(), requestResync: vi.fn(),
+  enqueueResources: vi.fn(), getResources: vi.fn(), detachResource: vi.fn(), requestResync: vi.fn(), postponeResource: vi.fn(),
   getResource: vi.fn(async (_u: string, sub: string) => ({ status: 'pending', external_id: sub === 'nextcloud' ? '7:ou-k-u1' : 'kc1' })),
   getResourceMark: vi.fn(async () => null),
   markResourceOk: vi.fn(async (_u: string, sub: string) => { h.marks.push(`ok:${sub}`) }),

@@ -269,11 +269,11 @@ describe('WP4 plug-in proof — global-seam composition with demo_vertical regis
         demo_vertical: false,
       },
     } as any
-    expect(disabledModuleForPath('/api/demo-vertical/things', config)).toBe('demo_vertical')
-    expect(disabledModuleForPath('/demo-vertical/page', config)).toBe('demo_vertical')
+    expect((await disabledModuleForPath('/api/demo-vertical/things', config))).toEqual({ moduleId: 'demo_vertical', reason: 'disabled' })
+    expect((await disabledModuleForPath('/demo-vertical/page', config))).toEqual({ moduleId: 'demo_vertical', reason: 'disabled' })
     // ENABLED → the gate passes (null).
     const enabled = { modules: { ...config.modules, demo_vertical: true } } as any
-    expect(disabledModuleForPath('/api/demo-vertical/things', enabled)).toBeNull()
+    expect((await disabledModuleForPath('/api/demo-vertical/things', enabled))).toBeNull()
   })
 })
 

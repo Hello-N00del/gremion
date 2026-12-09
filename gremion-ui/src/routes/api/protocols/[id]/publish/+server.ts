@@ -10,7 +10,7 @@ import {
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { evaluateApprover, APPROVAL_MESSAGES } from '$lib/governance/protocol-approval'
 import { convertOdtToHtml, convertOdtToPdf } from '$lib/server/documents/collabora-convert'
-import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { getDb } from '$lib/server/db'
 import { getQuorumContext } from '$lib/server/governance/quorum'
 import { firstMisfittingResolution } from '$lib/governance/resolution-plausibility'
@@ -109,7 +109,14 @@ export async function POST(event: RequestEvent) {
   // artefact: publish must use it, and any failure propagates (no silent
   // fallback to a different text). The body_html fallback applies only when
   // there is no ODT to read (files off, or never uploaded).
-  const docs = getTenantProtocolDocumentPort()
+  const docState = await resolveTenantProtocolDocumentPort(event.locals)
+  // Level 1 (the platform enablement) could not be read: whether the files module is served is unknown. With an
+  // ODT draft that is NOT "no files module": the in-app fallback would publish another text than the reviewed
+  // one, and a publish cannot be undone. Refuse before anything is written or moved; the caller may retry.
+  if (docState.kind === 'unavailable' && protocol.nextcloud_draft_path) {
+    throw error(503, m['api.documentServiceNotAvailable']())
+  }
+  const docs = docState.kind === 'port' ? docState.port : undefined
   let bodyHtml = ''
   let publishedDir: string | undefined
   let pdfNextcloudPath: string | undefined

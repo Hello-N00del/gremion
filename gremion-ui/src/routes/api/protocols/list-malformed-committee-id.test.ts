@@ -18,7 +18,7 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
   updateProtocol: vi.fn(),
   deleteProtocol: vi.fn(),
 }))
-vi.mock('$lib/server/protocols/document-port', () => ({ getTenantProtocolDocumentPort: vi.fn() }))
+vi.mock('$lib/server/protocols/document-port', () => ({ resolveTenantProtocolDocumentPort: vi.fn() }))
 
 import { GET } from './+server'
 

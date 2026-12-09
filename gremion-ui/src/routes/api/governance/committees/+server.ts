@@ -6,6 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { listOrgUnits, createOrgUnit, deleteOrgUnit, getOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
+import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 import { parseJsonBody } from '$lib/server/parse-json-body'
@@ -65,6 +66,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ success: false, error: placementError }, { status: 400 })
   }
 
+  // The modules the shared services may be used for: level 2 narrowed by level 1 (module-gate.ts).
+  const modules = await enqueueModulesForCurrentTenant(locals)
   const unit = await getDb().begin(async (tx) => {
     const u = await createOrgUnit(tx, {
       name: parsed.data.name,
@@ -75,7 +78,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       wantsMatrixRoom: true,
       wantsNextcloudFolder: true,
     })
-    await enqueueResources(tx, u.id, wantedSubsystems(u))
+    await enqueueResources(tx, u.id, wantedSubsystems(u, modules))
     return u
   })
 

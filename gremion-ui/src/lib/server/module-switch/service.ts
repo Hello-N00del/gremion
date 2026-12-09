@@ -37,6 +37,7 @@ import { readConfig } from '$lib/server/config'
 import { listKarenz as realListKarenz, type KarenzRowView } from '$lib/server/module-karenz/platform'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { encodeEvidence, EVIDENCE_SKEW_SECONDS, EVIDENCE_WINDOW_SECONDS, idTokenSignInTime } from '$lib/server/tenant/provisioner/request-verify'
+import { level1Enforced } from '$lib/server/module-level1'
 import { CouncilNotConfigured, getCouncilDb } from './council-db'
 import { switchOffBlockedReason } from './guards'
 import { buildKarenzView, type KarenzViewDeps } from './karenz-view'
@@ -344,6 +345,8 @@ export interface OverviewDeps {
    * never an error of the overview.
    */
   reconcile?: (tenant: TenantContext) => Promise<unknown>
+  /** Whether level 1 (the platform enablement) is enforced; defaults to the install's setting (module-level1.ts). */
+  level1Enforced?: boolean
 }
 
 /** The Karenz views of the tenant's switchable modules, keyed by catalogue id; null when the platform list cannot be read. */
@@ -388,6 +391,7 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
   }
   const state = await readState(platform, tenant)
   const modules = readConfig(tenant).modules
+  const enforced = deps.level1Enforced ?? level1Enforced()
 
   let switches: SwitchRow[] = []
   const problems: string[] = []
@@ -409,7 +413,13 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
     const pendingRows = rows.filter((s) => PENDING_STATES.has(s.state))
     // The platform row flips when the host has run the request; config.modules (the gate, the navigation) follows
     // when the reconciler applies it. While a request is pending, "enabled" says what the gate does.
-    const enabled = managed && pendingRows.length === 0 ? row!.state === 'enabled' : configOn(modules, pair.manifestId)
+    // Where level 1 is enforced the gate (module-gate.ts) serves a module only with an enabled platform row AND
+    // config.modules on, pending requests or not; the page says the same.
+    const enabled = enforced
+      ? managed && row!.state === 'enabled' && configOn(modules, pair.manifestId)
+      : managed && pendingRows.length === 0
+        ? row!.state === 'enabled'
+        : configOn(modules, pair.manifestId)
     return {
       moduleId: pair.catalogueId,
       label: shownLabel(pair),

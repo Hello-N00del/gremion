@@ -1,6 +1,7 @@
 // src/lib/server/governance/provisioning/orchestrator.ts
 import { getDb } from '../../db'
 import { readConfig } from '../../config'
+import { effectiveModulesForCurrentTenant, enqueueModulesForCurrentTenant } from '../../module-gate'
 import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
@@ -10,7 +11,8 @@ import {
 import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
-  markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync
+  markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
+  postponeResource
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -165,16 +167,31 @@ async function provisionOrgUnitLocked(
   }
   const ctx: ProvisionContext = { parentKeycloakGroupId }
 
+  // The shared Matrix and Nextcloud are used only for a module that is served to the customer: level 2 narrowed
+  // by level 1 (module-gate.ts). Read once per pass; undefined (no tenant scope) leaves the list unfiltered.
+  // `memo` shares the one level-1 read between the two views below.
+  const memo = {}
+  const modules = await effectiveModulesForCurrentTenant(memo)
+  // What level 2 alone asks for, narrowed by level 1 only where level 1 answered. A subsystem that level 2 wants
+  // but the strict view above drops can only have been dropped because level 1 could not be read: it is DEFERRED
+  // (its row stays due, the next pass retries), never treated as off.
+  const requested = await enqueueModulesForCurrentTenant(memo)
   const results: SubsystemResult[] = []
   results.push(await ensureOne(unitId, 'keycloak', adapters, ctx))
 
   for (const sub of OPTIONAL) {
-    const wanted = wantedSubsystems(unit).includes(sub)
+    const wanted = wantedSubsystems(unit, modules).includes(sub)
+    if (!wanted && wantedSubsystems(unit, requested).includes(sub)) {
+      results.push({ subsystem: sub, status: 'skipped', willRetry: true })
+      continue
+    }
     if (wanted && !adapters[sub]) {
       // Module ENABLED and wanted but no adapter registered: still skipped, but
       // never silently (a misconfigured deployment would otherwise look fine).
       console.warn(`[provisioning] ${sub} is wanted for ${unitId} but has no adapter; skipped`)
     }
+    // Off (level 1 or level 2 says so): a row left over from before must not keep the unit due every minute.
+    if (!wanted) await postponeResource(unitId, sub)
     if (!wanted || !adapters[sub]) {
       results.push({ subsystem: sub, status: 'skipped', willRetry: false })
       continue
@@ -221,12 +238,16 @@ const FOLLOWS_UNIT_NAME: readonly Subsystem[] = ['nextcloud']
 export async function updateOrgUnitProvisioned(
   unitId: string, patch: UpdateOrgUnitPatch, adapters?: Adapters
 ): Promise<OrgUnit | null> {
+  // Read before the transaction opens (a level-1 read is a platform round trip); only a rename needs it. The row is
+  // marked due by what level 2 asks for where level 1 cannot be read: the pass below (or the worker) decides, and
+  // makes nothing in the shared service until level 1 can be read, so the new name is carried on later, not lost.
+  const modules = patch.name !== undefined ? await enqueueModulesForCurrentTenant() : undefined
   const { unit, renamed } = await getDb().begin(async (tx) => {
     const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
     const updated = await updateOrgUnit(tx, unitId, patch)
     const renamed = updated !== null && before !== null && before.name !== updated.name
     if (renamed) {
-      await requestResync(tx, unitId, wantedSubsystems(updated).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+      await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
     }
     return { unit: updated, renamed }
   })

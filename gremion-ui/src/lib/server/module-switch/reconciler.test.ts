@@ -812,13 +812,13 @@ describe('the board follows the platform enablement', () => {
   it('a platform disable of board is aligned to config.modules.board=false in the first pass, without a migration, and /tasks and /api/board then answer as disabled', async () => {
     r.platform.state = boardState('disabled')
     r.config.modules = { board: true }
-    expect(disabledModuleForPath('/tasks', gateConfig())).toBeNull()
+    expect(await disabledModuleForPath('/tasks', gateConfig())).toBeNull()
     await runModuleSwitchPass(tenant, r.deps())
     expect(r.writes).toEqual([{ board: false }])
     expect(r.migrated).toEqual([])
-    expect(disabledModuleForPath('/tasks', gateConfig())).toBe('board')
-    expect(disabledModuleForPath('/tasks/42', gateConfig())).toBe('board')
-    expect(disabledModuleForPath('/api/board/cards', gateConfig())).toBe('board')
+    expect((await disabledModuleForPath('/tasks', gateConfig()))?.moduleId).toBe('board')
+    expect((await disabledModuleForPath('/tasks/42', gateConfig()))?.moduleId).toBe('board')
+    expect((await disabledModuleForPath('/api/board/cards', gateConfig()))?.moduleId).toBe('board')
   })
 
   it('a board with no platform row stays as configured (unmanaged, like every other module without a row)', async () => {
@@ -884,11 +884,11 @@ describe('the board follows the platform enablement', () => {
     await runModuleSwitchPass(tenant, deps) // boot: aligned to off
     expect(r.writes).toEqual([{ board: false }])
     r.config.modules = { board: true } // a settings write turns it back on; the platform row is unchanged
-    expect(disabledModuleForPath('/tasks', gateConfig())).toBeNull()
+    expect(await disabledModuleForPath('/tasks', gateConfig())).toBeNull()
     r.store.clock += 60_000
     await runModuleSwitchPass(tenant, deps)
     expect(r.writes).toEqual([{ board: false }, { board: false }])
-    expect(disabledModuleForPath('/tasks', gateConfig())).toBe('board')
+    expect((await disabledModuleForPath('/tasks', gateConfig()))?.moduleId).toBe('board')
     // already off and the platform unchanged: nothing is written again
     r.store.clock += 60_000
     await runModuleSwitchPass(tenant, deps)
@@ -911,11 +911,11 @@ describe('the board follows the platform enablement', () => {
     // the window: a settings write is not refused (nothing is held yet), so the board is on
     restarted.config.modules = { board: true }
     const window = () => ({ modules: { ...restarted.config.modules } }) as GremionConfig
-    expect(disabledModuleForPath('/tasks', window())).toBeNull()
+    expect(await disabledModuleForPath('/tasks', window())).toBeNull()
     // the first pass of the new process aligns it back to the platform state
     await runModuleSwitchPass(tenant, restarted.deps())
     expect(restarted.writes).toEqual([{ board: false }])
-    expect(disabledModuleForPath('/tasks', window())).toBe('board')
+    expect((await disabledModuleForPath('/tasks', window()))?.moduleId).toBe('board')
     expect(platformHeldOffModules(TENANT_ID)).toEqual(['board'])
   })
 
@@ -1104,12 +1104,12 @@ describe('handover follows the platform enablement (off until the operator enabl
     })
     r.platform.state = handoverState('enabled')
     r.config.modules = { handover: false }
-    expect(disabledModuleForPath('/handover', gateConfig())).toBe('handover')
+    expect(await disabledModuleForPath('/handover', gateConfig())).toEqual({ moduleId: 'handover', reason: 'disabled' })
     await runModuleSwitchPass(tenant, r.deps())
     expect(r.writes).toEqual([{ handover: true }])
     expect(order).toEqual(['hook:handover:enable:writes=0'])
     expect(r.migrated).toEqual(['rat-a'])
-    expect(disabledModuleForPath('/handover', gateConfig())).toBeNull()
+    expect(await disabledModuleForPath('/handover', gateConfig())).toBeNull()
   })
 
   it('an enable that reaches the platform while the process runs turns it on within a minute, although there was no row at boot', async () => {

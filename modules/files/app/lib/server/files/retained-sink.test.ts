@@ -13,6 +13,9 @@ const env: Record<string, string> = {
   NEXTCLOUD_OIDC_PROVIDER_ID: '3',
 }
 vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: (name: string) => env[name] }))
+// Level 1 (the platform enablement) is enforced only where this variable is set; the case below switches it on.
+const privateEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>)
+vi.mock('$env/dynamic/private', () => ({ env: privateEnv }))
 
 const h = vi.hoisted(() => ({
   filesOn: { value: true as boolean | undefined },
@@ -218,15 +221,40 @@ describe('filesRetainedSink', () => {
     expect(sink.filesRetainedSink.id).toBe('files')
   })
 
-  it('the retained sink is unavailable when the files module is off (the download in settings does not depend on it)', () => {
+  it('the retained sink is unavailable when the files module is off (the download in settings does not depend on it)', async () => {
     const t = makeTenant('tenant-a')
     h.filesOn.value = true
-    expect(sink.filesRetainedSink.available(t.tenant)).toBe(true)
+    expect(await sink.filesRetainedSink.available(t.tenant)).toBe(true)
     h.filesOn.value = false
-    expect(sink.filesRetainedSink.available(t.tenant)).toBe(false)
+    expect(await sink.filesRetainedSink.available(t.tenant)).toBe(false)
     h.filesOn.value = undefined // no entry at all is not "on"
-    expect(sink.filesRetainedSink.available(t.tenant)).toBe(false)
+    expect(await sink.filesRetainedSink.available(t.tenant)).toBe(false)
     expect(nc.requests).toEqual([]) // deciding availability never touches Nextcloud
+  })
+
+  it('level 1 off with level 2 on: unavailable, no folder and no reader group are made; level 1 on: available', async () => {
+    const t = makeTenant('tenant-a')
+    const level1 = await import('$lib/server/module-level1')
+    h.filesOn.value = true
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    try {
+      const read = vi.fn(async () => new Set(['calendar']))
+      level1._setLevel1ReaderForTests(read)
+      expect(await sink.filesRetainedSink.available(t.tenant)).toBe(false)
+      expect(read).toHaveBeenCalledWith(t.tenant.id)
+      level1._setLevel1ReaderForTests(async () => new Set(['files']))
+      expect(await sink.filesRetainedSink.available(t.tenant)).toBe(true)
+      level1._setLevel1ReaderForTests(async () => {
+        throw new Error('down')
+      })
+      // level 1 unreadable is NOT "off": a sink that cannot tell throws, so the engine fails the publish list (the
+      // finalize guard then refuses) instead of reading it as "nothing to publish", and a republish leaves the step pending
+      await expect(Promise.resolve(sink.filesRetainedSink.available(t.tenant))).rejects.toThrow('module state unavailable')
+    } finally {
+      delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+      level1._setLevel1ReaderForTests(null)
+    }
+    expect(nc.requests).toEqual([])
   })
 
   it('publish creates the tenant\'s group folder and group once, stores both ids in retained_sink_state, and uploads one document per record, read-only (permission 1)', async () => {

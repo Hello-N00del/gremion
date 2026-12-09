@@ -10,6 +10,17 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Role } from '$lib/auth'
 
+// Mutable so a case can switch level-1 enforcement on (PLATFORM_ENABLEMENT_DATABASE_URL).
+const privateEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>)
+vi.mock('$env/dynamic/private', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$env/dynamic/private')>()),
+  env: privateEnv,
+}))
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tenant-1' }),
+}))
+
 const getElection = vi.fn()
 const findAll = vi.fn()
 const findVisibleToUser = vi.fn()
@@ -33,6 +44,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: (id: string)
 vi.mock('$lib/server/polls/polls-client', () => ({ NextcloudPollsClient: { listPolls: () => listPolls() } }))
 
 const { load } = await import('./+page.server')
+const { _setLevel1ReaderForTests } = await import('$lib/server/module-level1')
 
 function row(uuid: string) {
   return {
@@ -97,6 +109,58 @@ describe('/votes loader — the Helios items follow the elections module', () =>
   test('no tenant on locals (a bare event) means ON as well: the gate is an explicit false only', async () => {
     const data = (await load(event())) as Data
     expect(data.electionsEnabled).toBe(true)
+  })
+})
+
+// TASK-044-b: level 1 (the platform enablement) decides too. With elections not enabled for the customer the page
+// is polls-only whatever the customer's own map says: no committee_elections read, no Helios probe.
+describe('/votes loader — the platform enablement of elections (level 1)', () => {
+  function enforce(read: () => Promise<ReadonlySet<string>>) {
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    const spy = vi.fn(read)
+    _setLevel1ReaderForTests(spy)
+    return spy
+  }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+    _setLevel1ReaderForTests(null)
+    findAll.mockResolvedValue([row('hel-vorstand-26')])
+    getElection.mockRejectedValue(new TypeError('fetch failed'))
+    getOrgUnit.mockResolvedValue({ id: 'ou-1', name: 'Vorstand' })
+    listPolls.mockResolvedValue([])
+  })
+
+  test('level 1 off + level 2 on: no committee_elections read and no Helios probe', async () => {
+    enforce(async () => new Set(['votes']))
+    const data = (await load(event({ votes: true, elections: true }))) as Data
+    expect(data.electionsEnabled).toBe(false)
+    expect(data.heliosStatus).toBeNull()
+    expect(data.votes).toEqual([])
+    expect(findAll).not.toHaveBeenCalled()
+    expect(getElection).not.toHaveBeenCalled()
+  })
+
+  test('level 1 unreadable: polls only as well', async () => {
+    enforce(async () => {
+      throw new Error('down')
+    })
+    const data = (await load(event({ votes: true, elections: true }))) as Data
+    expect(data.electionsEnabled).toBe(false)
+    expect(findAll).not.toHaveBeenCalled()
+  })
+
+  test('level 1 on + level 2 on: the ballot appears as before', async () => {
+    enforce(async () => new Set(['votes', 'elections']))
+    const data = (await load(event({ votes: true, elections: true }))) as Data
+    expect(data.electionsEnabled).toBe(true)
+    expect(findAll).toHaveBeenCalledTimes(1)
+  })
+
+  test('level 1 on + level 2 off: still off (level 2 narrows)', async () => {
+    enforce(async () => new Set(['votes', 'elections']))
+    const data = (await load(event({ votes: true, elections: false }))) as Data
+    expect(data.electionsEnabled).toBe(false)
   })
 })
 
