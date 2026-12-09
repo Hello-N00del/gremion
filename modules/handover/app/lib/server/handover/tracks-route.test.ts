@@ -4,8 +4,9 @@
 // code: the service's own (403, 404, 422), the leaf's passed on as they are, a leaf that cannot be reached as 503.
 import { describe, expect, it, vi } from 'vitest'
 import { HandoverServiceError } from './backend/http'
+import { EventsServiceError } from './backend/events-client'
 import { TracksServiceError } from './tracks-service'
-import { readJsonBody, tracksRoute } from './tracks-route'
+import { readJsonBody, signingRoute, tracksRoute } from './tracks-route'
 
 const locals = (user: unknown) => ({ auth: async () => (user ? { user } : null) }) as never
 const member = { id: 'alice', roles: ['member'] }
@@ -82,6 +83,30 @@ describe('tracksRoute', () => {
   it('anything else is not swallowed, a TypeError of our own included: a bug must not read as an outage', async () => {
     await expect(tracksRoute(locals(member), async () => Promise.reject(new Error('bug')))).rejects.toThrow('bug')
     await expect(tracksRoute(locals(member), async () => Promise.reject(new TypeError("Cannot read properties of undefined (reading 'id')")))).rejects.toThrow(/Cannot read/)
+  })
+})
+
+describe('the event routes', () => {
+  it('the own refusals of the event service keep their status, code and details (a step-up asks for the level)', async () => {
+    const answer = (err: unknown) => tracksRoute(locals(member), async () => Promise.reject(err)).then(bodyOf)
+    expect(await answer(new EventsServiceError(404, 'not_found'))).toEqual({ status: 404, body: { error: 'not_found' } })
+    expect(await answer(new EventsServiceError(401, 'STEP_UP_REQUIRED', { requiredLoa: 2 }))).toEqual({ status: 401, body: { error: 'STEP_UP_REQUIRED', requiredLoa: 2 } })
+    expect(await answer(new EventsServiceError(502, 'audit_pending'))).toEqual({ status: 502, body: { error: 'audit_pending' } })
+    expect(await answer(new HandoverServiceError(409, 'audit_mismatch'))).toEqual({ status: 409, body: { error: 'audit_mismatch' } })
+  })
+
+  it('signingRoute hands over the person and the step-up facts of the session and nothing else (no name, no mail)', async () => {
+    const run = vi.fn(async () => new Response('ok'))
+    await signingRoute(locals({ ...member, email: 'alice@example.org', name: 'Alice', loa: 2, authTime: 1_800_000_000 }), run)
+    expect(run).toHaveBeenCalledWith({ id: 'alice', roles: ['member'], loa: 2, authTime: 1_800_000_000 })
+  })
+
+  it('signingRoute refuses a guest with 403 and maps refusals like tracksRoute', async () => {
+    const run = vi.fn()
+    expect((await signingRoute(locals({ id: 'g', roles: ['guest'] }), run)).status).toBe(403)
+    expect(run).not.toHaveBeenCalled()
+    const res = await signingRoute(locals({ ...member, loa: 1, authTime: 1 }), async () => Promise.reject(new EventsServiceError(401, 'STEP_UP_REQUIRED', { requiredLoa: 2 })))
+    expect(await bodyOf(res)).toEqual({ status: 401, body: { error: 'STEP_UP_REQUIRED', requiredLoa: 2 } })
   })
 })
 

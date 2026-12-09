@@ -13,14 +13,14 @@ snapshots are in place; the app has the track routes, its event routes and the s
 | Directory / `module.json` id | `handover` |
 | Manifest id (`config.modules` key) | `handover` (off by default; not selectable at creation, not switchable by a council) |
 | Package | `handover-service` |
-| Leaf service | boots, guards and answers `/healthz`; under `/api/v1` it serves tracks (bindings, contribution selection, playbook), events (states, signatories, gaps, steps, questions), sealed snapshots with redaction, and the records and erasure of a person |
+| Leaf service | boots, guards and answers `/healthz`; under `/api/v1` it serves tracks (bindings, contribution selection, playbook), events (states, signatories, gaps, steps, questions, the stored contributions of the modules), sealed snapshots with redaction, and the records and erasure of a person |
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `src/` | The leaf service: `app.ts` (the one construction path), `http/` (router, guard, server, one route file per area), `store/` (the tenant database seam and one store file per area, `people.ts` for the erasure of a person). |
-| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts` and `backend/tracks-client.ts`, the rules of who may do what with tracks in `tracks-service.ts`), `lib/handover/` (vocabularies and date format), the track routes under `routes/api/handover/tracks`, a placeholder page at `/handover`. Its texts are the `handover.*` keys of the message catalogue. |
+| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts` and `backend/tracks-client.ts`, the rules of who may do what with tracks in `tracks-service.ts`; for events the role table in `roles.ts`, the client in `backend/events-client.ts`, signing with step-up in `signing.ts`, the retry-safe finish with its audit entry in `finish.ts` and `audit.ts`, the contributions of the modules in `contributions.ts`, the turnover proposals in `proposal.ts` and the erasure hook in `erasure.ts`), `lib/handover/` (vocabularies and date format), the track routes under `routes/api/handover/tracks`, the event and snapshot routes under `routes/api/handover/events` and `routes/api/handover/snapshots`, a placeholder page at `/handover`. Its texts are the `handover.*` keys of the message catalogue. |
 | `migrations/` | Leaf schema, the sealing migration and the generated `manifest.json`. |
 | `scripts/build-migration-manifest.mjs` | Writes `migrations/manifest.json` (SHA-256 per migration); runs as `prebuild`. |
 | `Dockerfile` | Image of the leaf; the build context is the repository root. It copies this module's `package.json`, `migrations`, `src` and `scripts` and nothing else. |

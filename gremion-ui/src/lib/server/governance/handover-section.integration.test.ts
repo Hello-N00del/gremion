@@ -76,6 +76,20 @@ describe('minutesHandoverSection on Postgres', () => {
     expect(narrowed!.items.map((i) => i.title)).toEqual(['am Ende'])
   })
 
+  it('lists passed resolutions of published protocols only: a draft or submitted protocol contributes none, its action items stay listed', async () => {
+    const a = await unit('Gremium A')
+    const published = await protocol(a, 'Veroeffentlicht', '2026-10-01', 'published')
+    const draft = await protocol(a, 'Entwurf', '2026-10-02', 'draft')
+    const submitted = await protocol(a, 'Eingereicht', '2026-10-03', 'submitted' as never)
+    await resolution(published, 'aus dem veroeffentlichten Protokoll')
+    await resolution(draft, 'aus dem Entwurf')
+    await resolution(submitted, 'aus dem eingereichten Protokoll')
+    await actionItem(draft, 'offen im Entwurf')
+    const r = await titles([a])
+    expect(r.resolutions).toEqual(['aus dem veroeffentlichten Protokoll'])
+    expect(r.open).toEqual(['offen im Entwurf'])
+  })
+
   it('shows a committee-only draft to a member of the unit and to an admin, and refuses everybody else', async () => {
     const closed = await unit('Geschlossen', 'committee_only')
     await actionItem(await protocol(closed, 'Entwurf', '2026-11-01', 'draft'), 'intern offen')

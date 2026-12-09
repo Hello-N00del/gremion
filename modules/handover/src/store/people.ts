@@ -28,6 +28,19 @@
 // id stored next to it, never by the name alone (a free text that names a shared name cannot be told
 // apart and goes with whoever is erased first).
 //
+// Where a name is matched: the living texts are all about people, so a name is matched in every one of them. In a
+// SEALED snapshot a name is matched only on the paths that can hold text about a person (pathHoldsNames: the track
+// name, a section title and body, a gap note, a question, an answer, a capacity, a display name and every string
+// inside a stored contribution). A code, an enum, a key, an id or a timestamp that happens to read like somebody's
+// name is never redacted by name, because a redaction cannot be taken back. The id is matched on every path.
+//
+// The caller may add names the leaf cannot know (the name the kernel still holds for the person): at most
+// MAX_EXTRA_NAMES, each within LIMITS.name characters.
+//
+// A bare s behind a name ('Jan Peters' for the known name 'Jan Peter') is ambiguous: a genitive, or another person.
+// A text that as a whole is the name plus a bare s is left alone, and when 'Jan Peters' is the known name of another
+// signatory the bare s is not taken as a genitive anywhere. The forms with an apostrophe are unambiguous and are taken.
+//
 // Concurrency: every living text the erasure rewrites is read under a row lock and rewritten from the
 // locked text, so an edit or a second erasure that committed first is never undone. The rows are locked
 // before the sealed snapshots are scanned, and a freeze share-locks the track and its playbook before it
@@ -96,6 +109,11 @@ const NOT_BEFORE = '(?<![\\p{L}\\p{N}\\p{M}])(?<!\\p{L}[-\\u2010\\u2011])'
 const NOT_AFTER = '(?![\\p{L}\\p{N}\\p{M}])(?![-\\u2010\\u2011]\\p{L})'
 /** A genitive behind a name: Mustermanns, Mustermann's (straight or typographic apostrophe), Voss'. */
 const GENITIVE = "(?:['’]s?|s)?"
+/** The same without the bare s, for a name whose bare-s form is somebody else's name. */
+const GENITIVE_APOSTROPHE_ONLY = "(?:['’]s?)?"
+
+/** The most names a caller may add to one erasure, and (LIMITS.name) the longest one. */
+export const MAX_EXTRA_NAMES = 10
 
 /** A text in a comparable form: Unicode composed, white space runs collapsed, trimmed, lower case. */
 function foldKey(text: string): string {
@@ -110,22 +128,39 @@ export interface Matcher {
   namesLower: Set<string>
   /** the multi-word names as patterns that need a non-letter, non-digit on both sides */
   phrases: RegExp[]
+  /** a multi-word known name plus a bare s, folded: a text that is exactly one of them may be somebody else and stays */
+  bareGenitives: Set<string>
   idInText: boolean
 }
 
-export function matcherOf(id: string, knownNames: string[], pseudonym: string): Matcher {
+/**
+ * @param otherNames the display names of the OTHER signatories: when one of them is a known name plus a bare s
+ *                   ('Jan Peters' next to 'Jan Peter'), that name's bare-s genitive is not taken anywhere.
+ */
+export function matcherOf(id: string, knownNames: string[], pseudonym: string, otherNames: readonly string[] = []): Matcher {
   const wordsOf = (name: string): string[] => name.normalize('NFC').split(/\s+/).filter((w) => w !== '')
+  const others = new Set(otherNames.map(foldKey))
+  const bareGenitives = new Set<string>()
   const phrases = knownNames
     .map(wordsOf)
     .filter((words) => words.length >= 2)
-    .map((words) => new RegExp(`${NOT_BEFORE}${words.map(escapeRegExp).join('\\s+')}${GENITIVE}${NOT_AFTER}`, 'giu'))
-  return { id, pseudonym, namesLower: new Set(knownNames.map(foldKey)), phrases, idInText: id.length >= MIN_ID_SUBSTRING }
+    .map((words) => {
+      const bare = foldKey(`${words.join(' ')}s`)
+      bareGenitives.add(bare)
+      const genitive = others.has(bare) ? GENITIVE_APOSTROPHE_ONLY : GENITIVE
+      return new RegExp(`${NOT_BEFORE}${words.map(escapeRegExp).join('\\s+')}${genitive}${NOT_AFTER}`, 'giu')
+    })
+  return { id, pseudonym, namesLower: new Set(knownNames.map(foldKey)), phrases, bareGenitives, idInText: id.length >= MIN_ID_SUBSTRING }
 }
 
+const namesId = (text: string, m: Matcher): boolean => text === m.id || (m.idInText && text.includes(m.id))
+
+/** Whether a text names the person: by id, by a known name, or by a known name of two or more words inside it. */
 export function namesPerson(text: string, m: Matcher): boolean {
-  if (text === m.id) return true
-  if (m.idInText && text.includes(m.id)) return true
-  if (m.namesLower.has(foldKey(text))) return true
+  if (namesId(text, m)) return true
+  const folded = foldKey(text)
+  if (m.namesLower.has(folded)) return true
+  if (m.bareGenitives.has(folded)) return false
   const composed = text.normalize('NFC')
   return m.phrases.some((re) => {
     re.lastIndex = 0
@@ -133,10 +168,32 @@ export function namesPerson(text: string, m: Matcher): boolean {
   })
 }
 
+// The paths of a sealed snapshot document (RFC 6901, see ../logic/snapshot.ts) that hold text ABOUT people.
+const NAME_PATHS: readonly RegExp[] = [
+  /^\/track\/(?:name|description)$/,
+  /^\/sections\/\d+\/(?:title|body)$/,
+  /^\/gaps\/\d+\/note$/,
+  /^\/questions\/\d+\/(?:question|answer)$/,
+  /^\/signatories\/\d+\/(?:capacity|displayName)$/,
+  /^\/contributions\/\d+\/payload(?:\/|$)/,
+]
+
+/** Whether a value of a sealed snapshot at `path` can name a person by name (see the file header). */
+export function pathHoldsNames(path: string): boolean {
+  return NAME_PATHS.some((re) => re.test(path))
+}
+
+/** namesPerson for a sealed value: the id on every path, a name only where the path can hold one. */
+export function namesPersonAt(path: string, text: string, m: Matcher): boolean {
+  return pathHoldsNames(path) ? namesPerson(text, m) : namesId(text, m)
+}
+
 /** The text with the person's id and names replaced; unchanged when it names nobody. */
 export function scrubText(text: string, m: Matcher): string {
   if (text === m.id) return m.pseudonym
-  if (m.namesLower.has(foldKey(text))) return ERASED_NAME
+  const folded = foldKey(text)
+  if (m.namesLower.has(folded)) return ERASED_NAME
+  if (m.bareGenitives.has(folded)) return text
   const composed = text.normalize('NFC')
   let out = composed
   if (m.idInText) out = out.split(m.id).join(m.pseudonym)
@@ -163,6 +220,31 @@ async function knownNames(tx: Tx, userId: string): Promise<string[]> {
   return [...new Set(all)].sort((a, b) => b.length - a.length)
 }
 
+/** The display names of everybody else: signatories of other user ids, living and in sealed snapshots. */
+async function otherSignatoryNames(tx: Tx, userId: string): Promise<string[]> {
+  const living = await tx<{ n: string }[]>`SELECT DISTINCT display_name AS n FROM handover_event_signatory WHERE user_id <> ${userId}`
+  const sealed = await tx<{ n: string }[]>`
+    SELECT DISTINCT n.value AS n
+      FROM handover_snapshot_value u
+      JOIN handover_snapshot_value n ON n.snapshot_id = u.snapshot_id AND n.path = regexp_replace(u.path, '/userId$', '/displayName')
+     WHERE u.value <> ${userId} AND u.path ~ '^/signatories/[0-9]+/userId$' AND n.value IS NOT NULL`
+  return [...new Set([...living, ...sealed].map((r) => r.n.trim()).filter((n) => n !== '' && n !== ERASED_NAME))]
+}
+
+/** The names a caller added, checked: a list of at most MAX_EXTRA_NAMES texts of at most LIMITS.name characters. Blank and erased names are dropped. */
+export function checkExtraNames(names: readonly string[] | null | undefined): string[] {
+  if (names === undefined || names === null) return []
+  if (names.length > MAX_EXTRA_NAMES) throw new HttpError(422, 'too_many_names', { max: MAX_EXTRA_NAMES })
+  for (const n of names) if (n.length > LIMITS.name) throw new HttpError(422, 'text_too_long', { max: LIMITS.name })
+  return [...new Set(names.map((n) => n.trim()).filter((n) => n !== '' && n !== ERASED_NAME))]
+}
+
+/** The matching rule for one person under `tx`: their known names, the names the caller added, and the names of the others. */
+async function matcherFor(tx: Tx, id: string, pseudonym: string, extraNames: readonly string[]): Promise<Matcher> {
+  const names = [...new Set([...(await knownNames(tx, id)), ...extraNames])].sort((a, b) => b.length - a.length)
+  return matcherOf(id, names, pseudonym, await otherSignatoryNames(tx, id))
+}
+
 /** Reads every row of a query in batches; the rows are handed over only after the cursor is closed. */
 async function scan<T extends object>(tx: Tx, query: string): Promise<T[]> {
   const out: T[] = []
@@ -176,31 +258,53 @@ interface SnapshotHit {
   path: string
 }
 
+const SIGNATORY_PARTY_PATH = '^/signatories/[0-9]+/(userId|displayName)$'
 const SIGNATORY_NAME_PATH = /^\/signatories\/\d+\/displayName$/
 
+interface SealedRow {
+  event_id: string
+  snapshot_id: string
+  path: string
+  value: string
+}
+
+const toHit = (r: SealedRow): SnapshotHit => ({ eventId: r.event_id, snapshotId: r.snapshot_id, path: r.path })
+
 /**
- * Snapshot values that name the person. The display name of a sealed signatory is decided by the user id
- * stored beside it (when that id is still readable): two people of one name are two people.
+ * Snapshot values that name the person, by event and path. Every value but the ids and display names of the
+ * signatories is matched inside the cursor loop and only the hits are kept: the sealed values of the whole
+ * tenant are never held in memory. The display name of a sealed signatory is decided by the user id stored
+ * beside it (when that id is still readable): two people of one name are two people. Those rows are few
+ * (at most a handful per event) and are read on their own, because the name sorts before the id it depends on.
  */
 async function snapshotHits(tx: Tx, m: Matcher): Promise<SnapshotHit[]> {
-  const rows = await scan<{ event_id: string; snapshot_id: string; path: string; value: string }>(
-    tx,
+  const hits: SnapshotHit[] = []
+  const cursor = tx
+    .unsafe<SealedRow[]>(
+      `SELECT sn.event_id, v.snapshot_id, v.path, v.value
+         FROM handover_snapshot_value v JOIN handover_snapshot sn ON sn.id = v.snapshot_id
+        WHERE v.value IS NOT NULL AND v.path !~ '${SIGNATORY_PARTY_PATH}'
+        ORDER BY sn.event_id, v.path`,
+    )
+    .cursor(SCAN_BATCH)
+  for await (const batch of cursor) for (const r of batch) if (namesPersonAt(r.path, r.value, m)) hits.push(toHit(r))
+
+  const parties = await tx.unsafe<SealedRow[]>(
     `SELECT sn.event_id, v.snapshot_id, v.path, v.value
        FROM handover_snapshot_value v JOIN handover_snapshot sn ON sn.id = v.snapshot_id
-      WHERE v.value IS NOT NULL
-      ORDER BY sn.event_id, v.path`,
+      WHERE v.value IS NOT NULL AND v.path ~ '${SIGNATORY_PARTY_PATH}'`,
   )
-  const userIds = new Map<string, string>()
-  for (const r of rows) if (r.path.endsWith('/userId')) userIds.set(`${r.snapshot_id} ${r.path}`, r.value)
-  return rows
-    .filter((r) => {
-      if (SIGNATORY_NAME_PATH.test(r.path)) {
-        const owner = userIds.get(`${r.snapshot_id} ${r.path.replace(/displayName$/, 'userId')}`)
-        if (owner !== undefined) return owner === m.id
-      }
-      return namesPerson(r.value, m)
-    })
-    .map((r) => ({ eventId: r.event_id, snapshotId: r.snapshot_id, path: r.path }))
+  const owners = new Map<string, string>()
+  for (const r of parties) if (r.path.endsWith('/userId')) owners.set(`${r.snapshot_id} ${r.path}`, r.value)
+  for (const r of parties) {
+    if (SIGNATORY_NAME_PATH.test(r.path)) {
+      const owner = owners.get(`${r.snapshot_id} ${r.path.replace(/displayName$/, 'userId')}`)
+      if (owner !== undefined ? owner === m.id : namesPersonAt(r.path, r.value, m)) hits.push(toHit(r))
+    } else if (namesPersonAt(r.path, r.value, m)) {
+      hits.push(toHit(r))
+    }
+  }
+  return hits.sort((a, b) => (a.eventId !== b.eventId ? (a.eventId < b.eventId ? -1 : 1) : a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
 interface TextTable {
@@ -283,7 +387,7 @@ export async function personRecords(sql: Sql, userId: string): Promise<PersonRec
   const id = checkSubject(userId)
   if (isPseudonym(id)) return { events: [] }
   return sql.begin('isolation level repeatable read read only', async (tx) => {
-    const m = matcherOf(id, await knownNames(tx, id), pseudonymOf(id))
+    const m = await matcherFor(tx, id, pseudonymOf(id), [])
     const byEvent = new Map<string, string[]>()
     for (const eventId of await livingEvents(tx, m)) byEvent.set(eventId, [])
     for (const h of await snapshotHits(tx, m)) byEvent.set(h.eventId, [...(byEvent.get(h.eventId) ?? []), h.path])
@@ -297,33 +401,35 @@ export async function personRecords(sql: Sql, userId: string): Promise<PersonRec
 
 /**
  * Erases a person. Needs the actor that asked for it (recorded on the redactions). Idempotent and
- * atomic; for an id that is already a pseudonym, or one with no records, every count is 0.
+ * atomic; for an id that is already a pseudonym, or one with no records, every count is 0. `names` are names the caller
+ * knows the person by (see MAX_EXTRA_NAMES); they are taken like the display names the leaf holds.
  */
-export async function erasePerson(sql: Sql, userId: string, actorId: string): Promise<{ pseudonym: string; counts: ErasureCounts }> {
+export async function erasePerson(sql: Sql, userId: string, actorId: string, names?: readonly string[] | null): Promise<{ pseudonym: string; counts: ErasureCounts }> {
   const id = checkSubject(userId)
   const actor = actorId.trim()
   if (actor === '' || actor.length > LIMITS.actor) throw new HttpError(400, 'actor_required')
   if (isPseudonym(id)) return { pseudonym: id, counts: emptyCounts() }
   const pseudonym = pseudonymOf(id)
+  const extraNames = checkExtraNames(names)
 
   // The erasure takes many row locks; another writer that takes some of them in another order can make
   // Postgres abort one of the two (40P01). Nothing was written then, so the erasure simply runs again.
-  return retryOnDeadlock(() => erase(sql, id, actor, pseudonym))
+  return retryOnDeadlock(() => erase(sql, id, actor, pseudonym, extraNames))
 }
 
-async function erase(sql: Sql, id: string, actor: string, pseudonym: string): Promise<{ pseudonym: string; counts: ErasureCounts }> {
+async function erase(sql: Sql, id: string, actor: string, pseudonym: string, extraNames: readonly string[]): Promise<{ pseudonym: string; counts: ErasureCounts }> {
   return sql.begin(async (tx) => {
     const counts = emptyCounts()
 
     // 1. lock every event the person is in, in id order, then look again under the locks
-    const first = matcherOf(id, await knownNames(tx, id), pseudonym)
+    const first = await matcherFor(tx, id, pseudonym, extraNames)
     const candidates = new Set<string>([...(await livingEvents(tx, first)), ...(await snapshotHits(tx, first)).map((h) => h.eventId)])
     const locked = new Set<string>()
     for (const eventId of [...candidates].sort()) {
       await tx`SELECT 1 FROM handover_event WHERE id = ${eventId} FOR UPDATE`
       locked.add(eventId)
     }
-    const m = matcherOf(id, await knownNames(tx, id), pseudonym)
+    const m = await matcherFor(tx, id, pseudonym, extraNames)
 
     // 2. the living texts, under row locks, read from the locked rows. This comes BEFORE the scan of the
     //    sealed snapshots: a freeze that holds the playbook finishes first, and its snapshot is seen below.
