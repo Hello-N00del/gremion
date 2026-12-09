@@ -90,21 +90,37 @@ function sendRefusal(res: http.ServerResponse, refusal: Refusal): void {
   )
 }
 
-/** The request body as parsed JSON ({} when empty). Bounded: a body past 1 MiB is refused. */
+/** After a body passed its bound, this many more bytes are read and dropped before the connection is cut. */
+const DRAIN_LIMIT = 64 << 20
+
+/**
+ * The request body as parsed JSON ({} when empty). Bounded: a body past 1 MiB is refused with 413. The reader
+ * stops buffering at the bound but keeps consuming (and dropping) what the client is still sending, so the 413
+ * answer reaches a client that is mid-upload instead of meeting a reset socket (closing a connection that still
+ * has unread upload makes the kernel reset it, and the client then never reads the answer). A client that keeps
+ * sending past DRAIN_LIMIT is cut.
+ */
 export async function readBody(req: http.IncomingMessage, maxBytes = 1 << 20): Promise<unknown> {
   return new Promise<unknown>((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
+    let refused = false
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
+      if (refused) {
+        if (size > maxBytes + DRAIN_LIMIT) req.destroy()
+        return
+      }
       if (size > maxBytes) {
+        refused = true
+        chunks.length = 0
         reject(new HttpError(413, 'body_too_large'))
-        req.destroy()
         return
       }
       chunks.push(chunk)
     })
     req.on('end', () => {
+      if (refused) return
       const raw = Buffer.concat(chunks).toString('utf-8')
       if (!raw) return resolve({})
       try {

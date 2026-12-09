@@ -67,9 +67,14 @@ export function createRouter(routes: Route[]): Router {
         allowed.add(route.method)
         if (route.method === method) {
           const params: Record<string, string> = {}
-          route.paramNames.forEach((name, i) => {
-            params[name] = decodeURIComponent(m[i + 1]!)
-          })
+          try {
+            route.paramNames.forEach((name, i) => {
+              params[name] = decodeURIComponent(m[i + 1]!)
+            })
+          } catch {
+            // a segment that is no valid percent-encoding names nothing: it is no route, not a server fault
+            return { type: 'not-found' }
+          }
           return { type: 'matched', handler: route.handler, params }
         }
       }
