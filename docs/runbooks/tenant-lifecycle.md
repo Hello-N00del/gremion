@@ -299,7 +299,10 @@ and board is shown as held back, because a council cannot switch it), a "DPIA-En
 
 - `enable_module` {slug, module, dpia}: `tenant-create enable-module` (deny list,
   loaded catalogue version, isolation pass on the release tip, the decision
-  recorded, enableModule through the gate, broker users). Repeatable.
+  recorded, enableModule through the gate, broker users). Repeatable. The
+  opt-in module `handover` goes this way after the customer exists, never at
+  creation: [handover-enable.md](./handover-enable.md) has the order and the
+  checks on the running system.
 - `disable_module` {slug, module}: `tenant-create disable-module` (export and
   verify the module database, then BLOCK it and open the 30-day Karenz, see "Module
   Karenz (30 days)" below; nothing is dropped; broker users shrunk). It refuses,

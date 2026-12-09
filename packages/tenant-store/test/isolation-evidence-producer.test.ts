@@ -148,7 +148,9 @@ describe('the producer output is the parser input (no database)', () => {
       expect(r.release_tip_sha).toBe(tip)
       expect(r.evidence_ref.startsWith('scratch-fixture:')).toBe(false)
     }
-    for (const banned of ['elections', 'finance', 'vault', 'handover']) {
+    // handover is an opt-in module with its own case: it has a result, and the gate reads it like any other
+    expect(parsed.results.some((r) => r.module === 'handover')).toBe(true)
+    for (const banned of ['elections', 'finance', 'vault']) {
       expect(parsed.results.some((r) => r.module === banned)).toBe(false)
     }
   })

@@ -18,7 +18,7 @@
 // artifact the enable gate trusts and a wrong file is worse than none:
 //   - exactly that one suite name, a PASS verdict, a full lowercase commit id;
 //   - the modules in the evidence are exactly the declared ones, all inside the
-//     pilot set (never board, elections, finance, vault or handover);
+//     proven set (never elections, finance or vault);
 //   - every module: tests collected, all of them passed, none failed, none
 //     skipped (parseIsolationEvidence refuses passed != collected), its test
 //     files pinned, its kept vitest report present and hashing to the reference;

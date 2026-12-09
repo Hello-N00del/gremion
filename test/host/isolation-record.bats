@@ -10,7 +10,7 @@ load 'test_helper/host'
 
 TIP='1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c'
 OTHER_TIP='9a8b7c6d5e4f30219a8b7c6d5e4f30219a8b7c6d'
-MODULES='calendar content publishing votes files messaging board'
+MODULES='calendar content publishing votes files messaging board handover'
 REF='sha256:0000000000000000000000000000000000000000000000000000000000000000 fake-upstream-app gremion-ui/src/x.test.ts'
 
 setup() {
@@ -41,7 +41,7 @@ teardown() {
 # make_evidence <tip> -- what the producer writes for a passing run.
 make_evidence() {
     local tip="$1" m first=1
-    printf '{"produced_by":"verify","tree_clean":true,"release_tip_sha":"%s","verify_record":{"suite":"isolation:tenant","sha":"%s","collected":7,"passed":7,"failed":0},"results":[' "$tip" "$tip"
+    printf '{"produced_by":"verify","tree_clean":true,"release_tip_sha":"%s","verify_record":{"suite":"isolation:tenant","sha":"%s","collected":8,"passed":8,"failed":0},"results":[' "$tip" "$tip"
     for m in $MODULES; do
         [[ "$first" == 1 ]] || printf ','
         first=0
@@ -281,19 +281,35 @@ rows_all_pass() {
     refute_recorded docker "tenant-create"
 }
 
-@test "record refuses a file that does not name exactly the pilot modules (finance is never recorded)" {
+@test "record refuses a file that does not name exactly the proven modules (finance is never recorded)" {
     jq '.results += [{"module":"finance","test_kind":"cross_customer","passed":true,"release_tip_sha":.release_tip_sha,"evidence_ref":"sha256:00 x"}]' "${GREMION_ROOT}/evidence.json" > "${GREMION_ROOT}/extra.json"
     run "$PROG" record "${GREMION_ROOT}/extra.json"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"exactly the pilot modules"* ]]
+    [[ "$output" == *"exactly the proven modules"* ]]
     refute_recorded docker "tenant-create"
 }
 
-@test "record requires all seven modules: a file without the board is refused, nothing imported" {
+@test "record requires all eight modules: a file without handover (an opt-in module) is refused, nothing imported" {
+    jq '.results |= map(select(.module != "handover"))' "${GREMION_ROOT}/evidence.json" > "${GREMION_ROOT}/no-handover.json"
+    run "$PROG" record "${GREMION_ROOT}/no-handover.json"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"exactly the proven modules"* ]]
+    [[ "$output" == *"handover"* ]]
+    refute_recorded docker "tenant-create"
+}
+
+@test "the create-time list stays closed: handover is an opt-in id, never one of PILOT_MODULES" {
+    run grep -E '^PILOT_MODULES=' "$PROG"
+    [[ "$output" != *handover* ]]
+    run grep -E '^OPT_IN_MODULES="handover"$' "$PROG"
+    [ "$status" -eq 0 ]
+}
+
+@test "record requires all eight modules: a file without the board is refused, nothing imported" {
     jq '.results |= map(select(.module != "board"))' "${GREMION_ROOT}/evidence.json" > "${GREMION_ROOT}/no-board.json"
     run "$PROG" record "${GREMION_ROOT}/no-board.json"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"exactly the pilot modules"* ]]
+    [[ "$output" == *"exactly the proven modules"* ]]
     [[ "$output" == *"board"* ]]
     refute_recorded docker "tenant-create"
 }
@@ -335,6 +351,26 @@ rows_all_pass() {
     [[ "$output" == *"calendar: the latest cross_customer row is for tip ${OTHER_TIP}"* ]]
     [[ "$output" == *"files: the latest row is fixture evidence"* ]]
     [[ "$output" == *"messaging: no cross_customer row at all"* ]]
+}
+
+@test "record reads the opt-in module's row too: handover missing, failing or for another tip fails the record (the database, not the file, is the post-condition)" {
+    rows_all_pass "$TIP"
+    sed -i '/^handover|/d' "${GREMION_ROOT}/psql-rows"
+    run "$PROG" record "${GREMION_ROOT}/evidence.json"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"handover: no cross_customer row at all"* ]]
+
+    rows_all_pass "$TIP"
+    sed -i 's/^handover|t|/handover|f|/' "${GREMION_ROOT}/psql-rows"
+    run "$PROG" record "${GREMION_ROOT}/evidence.json"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"handover: the latest cross_customer row is a FAIL"* ]]
+
+    rows_all_pass "$TIP"
+    sed -i "s/^handover|t|${TIP}/handover|t|${OTHER_TIP}/" "${GREMION_ROOT}/psql-rows"
+    run "$PROG" record "${GREMION_ROOT}/evidence.json"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"handover: the latest cross_customer row is for tip ${OTHER_TIP}"* ]]
 }
 
 @test "record exits 1 when the import itself fails, without reading the database as proof" {

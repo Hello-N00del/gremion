@@ -56,6 +56,29 @@ export const HANDOVER_ERROR_CODES = [
   'unknown_role',
   'unknown_org_unit',
   'handover_unavailable',
+  // the event routes (U9): leaf refusals passed on, the app's own
+  'floor_unreachable',
+  'wrong_state',
+  'event_open',
+  'audit_pending',
+  'outgoing_required',
+  'capacity_required',
+  'countersign_required',
+  'too_many_countersign',
+  'too_many_signatories',
+  'duplicate_signatory',
+  'name_required',
+  'invalid_gap_code',
+  'gap_target_ambiguous',
+  'question_required',
+  'answer_required',
+  'text_too_long',
+  'invalid_step_up',
+  'not_signatory',
+  'finalize_required',
+  'invalid_term_end',
+  'step_not_found',
+  'no_successor_required',
 ] as const
 
 const STATE: Readonly<Record<HandoverState, Text>> = {
@@ -120,6 +143,28 @@ const ERROR: Readonly<Record<string, Text>> = {
   unknown_role: () => m['handover.error.unknown_role'](),
   unknown_org_unit: () => m['handover.error.unknown_org_unit'](),
   handover_unavailable: () => m['handover.error.handover_unavailable'](),
+  floor_unreachable: () => m['handover.error.floor_unreachable'](),
+  wrong_state: () => m['handover.error.wrong_state'](),
+  event_open: () => m['handover.error.event_open'](),
+  audit_pending: () => m['handover.error.audit_pending'](),
+  outgoing_required: () => m['handover.error.outgoing_required'](),
+  capacity_required: () => m['handover.error.capacity_required'](),
+  countersign_required: () => m['handover.error.countersign_required'](),
+  too_many_countersign: () => m['handover.error.too_many_countersign'](),
+  too_many_signatories: () => m['handover.error.too_many_signatories'](),
+  duplicate_signatory: () => m['handover.error.duplicate_signatory'](),
+  name_required: () => m['handover.error.name_required'](),
+  invalid_gap_code: () => m['handover.error.invalid_gap_code'](),
+  gap_target_ambiguous: () => m['handover.error.gap_target_ambiguous'](),
+  question_required: () => m['handover.error.question_required'](),
+  answer_required: () => m['handover.error.answer_required'](),
+  text_too_long: () => m['handover.error.text_too_long'](),
+  invalid_step_up: () => m['handover.error.invalid_step_up'](),
+  not_signatory: () => m['handover.error.not_signatory'](),
+  finalize_required: () => m['handover.error.finalize_required'](),
+  invalid_term_end: () => m['handover.error.invalid_term_end'](),
+  step_not_found: () => m['handover.error.step_not_found'](),
+  no_successor_required: () => m['handover.error.no_successor_required'](),
 }
 
 export function isHandoverState(value: unknown): value is HandoverState {
@@ -133,5 +178,7 @@ export const gateStateLabel = (state: GateItemState): string => GATE_STATE[state
 
 /** The message for a leaf error code; a code without a message of its own (or none) gets the generic one, never a raw code. */
 export function errorLabel(code: string | undefined): string {
-  return code !== undefined && Object.hasOwn(ERROR, code) ? ERROR[code]!() : ERROR.unknown!()
+  // the signing route writes its step-up refusal in capitals (STEP_UP_REQUIRED, the form the other routes of the app use)
+  const key = code === 'STEP_UP_REQUIRED' ? 'step_up_required' : code
+  return key !== undefined && Object.hasOwn(ERROR, key) ? ERROR[key]!() : ERROR.unknown!()
 }

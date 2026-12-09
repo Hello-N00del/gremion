@@ -51,6 +51,23 @@ export async function unitMembersWithTerm(orgUnitIds: readonly string[]): Promis
      ORDER BY term_end, user_keycloak_id`
 }
 
+export interface KnownPerson {
+  userId: string
+  /** The org units the person belongs to. */
+  unitIds: string[]
+}
+
+/** Everybody the roster knows (a member of at least one unit) with their units: the people a signatory can be picked from. */
+export async function knownPeople(limit = 2000): Promise<KnownPerson[]> {
+  return getDb()<KnownPerson[]>`
+    SELECT user_keycloak_id                              AS "userId",
+           array_agg(DISTINCT org_unit_id::text)         AS "unitIds"
+      FROM org_unit_members
+     GROUP BY user_keycloak_id
+     ORDER BY user_keycloak_id
+     LIMIT ${limit}`
+}
+
 /** The display name of each person (a person the identity provider does not know is mapped to their id). */
 export async function displayNamesOf(userIds: readonly string[]): Promise<Map<string, string>> {
   if (userIds.length === 0) return new Map()

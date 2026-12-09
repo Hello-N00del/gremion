@@ -4,8 +4,9 @@
 // deleted the interim operatorAllowGate (an attestation id as both
 // references): every enable goes through lifecycle/enable-gate (module-gate.ts,
 // module-gate.test.ts); this deny list stays as belt and braces.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { assertEnableList, DEFAULT_DENY, ProvisioningError } from '../src/index.ts'
+import { assertEnableList, CREATE_TIME_CLOSED, DEFAULT_DENY, ProvisioningError, validateCreate } from '../src/index.ts'
 import * as provisioning from '../src/index.ts'
 
 /** The refusal of assertEnableList as plain data (null: no refusal). */
@@ -61,5 +62,46 @@ describe('TASK-044: the interim gate is gone', () => {
     const names = Object.keys(provisioning)
     for (const gone of ['operatorAllowGate', 'INTERIM_GATE_BASIS', 'pgAttestations']) expect(names).not.toContain(gone)
     expect(names).toEqual(expect.arrayContaining(['enableCustomerModule', 'pgGate', 'EnableRefused', 'recordDpiaDecision', 'recordIsolationResults', 'unprovenEnablements', 'regateEnablement']))
+  })
+})
+
+describe('create-time closure: an opt-in module is switched on per customer after creation, never at creation', () => {
+  const known = ['board', 'calendar', 'handover', 'vault']
+  const create = (enable: string[]) =>
+    validateCreate(
+      { slug: 'rat-test', host: 'rat.test.example', enable, operatorId: '0192f0a8-0000-7000-8000-000000000001', admins: [{ role: 'it-admin', email: 'alice@example.org' }, { role: 'council-admin', email: 'bob@example.org' }] },
+      known,
+    )
+
+  it('lists exactly handover', () => {
+    expect([...CREATE_TIME_CLOSED]).toEqual(['handover'])
+  })
+
+  it('is the opt-in list of the isolation script (OPT_IN_MODULES): the evidence and the closure name the same ids', () => {
+    const src = readFileSync(new URL('../../../infra/host/bin/gremion-isolation', import.meta.url), 'utf8')
+    const optIn = (/^OPT_IN_MODULES="([^"]+)"/m.exec(src)?.[1] ?? '').split(/\s+/).filter(Boolean).sort()
+    expect([...CREATE_TIME_CLOSED].sort()).toEqual(optIn)
+  })
+
+  it('validateCreate refuses handover by name before any write, whatever the evidence says', () => {
+    expect(() => create(['calendar', 'handover'])).toThrow(ProvisioningError)
+    expect(() => create(['handover'])).toThrow(/handover/)
+    const thrown = (() => {
+      try {
+        create(['handover'])
+        return null
+      } catch (e) {
+        return e
+      }
+    })()
+    expect(thrown).toMatchObject({ code: 'MODULE_DENIED' })
+  })
+
+  it('validateCreate still accepts the modules that may be ticked at creation', () => {
+    expect(create(['calendar', 'board']).enable).toEqual(['board', 'calendar'])
+  })
+
+  it('the enable path of an existing customer (assertEnableList) still accepts handover', () => {
+    expect(assertEnableList(['handover'], known)).toEqual(['handover'])
   })
 })
