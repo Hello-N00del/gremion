@@ -20,6 +20,11 @@ describe('createRouter', () => {
     expect(router.match('POST', '/api/v1/events/e%201/signatories/s2/sign')).toMatchObject({ type: 'matched', params: { id: 'e 1', sid: 's2' } })
   })
 
+  it('a malformed percent-encoding in a segment is no route (not-found), never a throw', () => {
+    expect(router.match('GET', '/api/v1/tracks/%E0%A4%A')).toEqual({ type: 'not-found' })
+    expect(router.match('POST', '/api/v1/events/%/signatories/s2/sign')).toEqual({ type: 'not-found' })
+  })
+
   it('a :param captures exactly one segment', () => {
     expect(router.match('GET', '/api/v1/tracks/a/b').type).toBe('not-found')
     expect(router.match('GET', '/api/v1/tracks/').type).toBe('not-found')

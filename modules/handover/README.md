@@ -4,23 +4,23 @@
 
 Handover of an organisation's records to its successors: tracks per office, a handover event with
 signatories, and a sealed snapshot of what was handed over. Status: **in development**
-([docs/modules.md](../../docs/modules.md)). This directory holds the leaf service's shell, its
-database, its platform declaration and the shell of the app half (`app/`); the routes of the leaf and the screens are added by
-later work. A customer starts without the module and the operator enables it per customer.
+([docs/modules.md](../../docs/modules.md)). This directory holds the leaf service, its
+database, its platform declaration and the app half (`app/`). The leaf's routes for tracks, the playbook, events and
+snapshots are in place; the app has the track routes, its event routes and the screens are added by later work. A customer starts without the module and the operator enables it per customer.
 
 | | |
 |---|---|
 | Directory / `module.json` id | `handover` |
 | Manifest id (`config.modules` key) | `handover` (off by default; not selectable at creation, not switchable by a council) |
 | Package | `handover-service` |
-| Leaf service | the shell only: it boots, guards and answers `/healthz`, and has no `/api/v1` route yet |
+| Leaf service | boots, guards and answers `/healthz`; under `/api/v1` it serves tracks (bindings, contribution selection, playbook), events (states, signatories, gaps, steps, questions), sealed snapshots with redaction, and the records and erasure of a person |
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `src/` | The leaf service: `app.ts` (the one construction path), `http/` (router, guard, server, one route file per area, all stubs for now), `store/` (the tenant database seam and one store file per area, stubs for now). |
-| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts`), `lib/handover/` (vocabularies and date format), a placeholder page at `/handover`. Its texts are the `handover.*` keys of the message catalogue. |
+| `src/` | The leaf service: `app.ts` (the one construction path), `http/` (router, guard, server, one route file per area), `store/` (the tenant database seam and one store file per area, `people.ts` for the erasure of a person). |
+| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts` and `backend/tracks-client.ts`, the rules of who may do what with tracks in `tracks-service.ts`), `lib/handover/` (vocabularies and date format), the track routes under `routes/api/handover/tracks`, a placeholder page at `/handover`. Its texts are the `handover.*` keys of the message catalogue. |
 | `migrations/` | Leaf schema, the sealing migration and the generated `manifest.json`. |
 | `scripts/build-migration-manifest.mjs` | Writes `migrations/manifest.json` (SHA-256 per migration); runs as `prebuild`. |
 | `Dockerfile` | Image of the leaf; the build context is the repository root. It copies this module's `package.json`, `migrations`, `src` and `scripts` and nothing else. |

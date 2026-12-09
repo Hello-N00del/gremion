@@ -109,6 +109,33 @@ export function signingFloorDecision(i: SigningFloorInput): SigningFloorResult {
   return { ok: missing.length === 0, missing }
 }
 
+export interface SigningReachInput {
+  /** an OUTGOING party is designated. */
+  hasOutgoingParty: boolean
+  /** an INCOMING (successor) party is designated. */
+  hasIncomingParty: boolean
+  /** a WITNESS party is designated. */
+  hasWitnessParty: boolean
+  /** this track requires a second (countersign) signature. */
+  countersignRequired: boolean
+  /** a COUNTERSIGN party is designated. */
+  hasCountersignParty: boolean
+}
+
+/**
+ * Whether the floor CAN still be met by the people designated right now. The designation is closed by the
+ * first signature, so an event whose designated people can never satisfy the floor is a dead end from that
+ * moment on; the first signature is refused instead. The no-successor gap is not asked for here: a gap can
+ * still be recorded after a signature, a designation cannot.
+ */
+export function signingFloorReachable(i: SigningReachInput): SigningFloorResult {
+  const missing: string[] = []
+  if (!i.hasOutgoingParty) missing.push('outgoing_attestation')
+  if (!i.hasIncomingParty && !i.hasWitnessParty) missing.push('incoming_acknowledgement_or_witness_with_no_successor_gap')
+  if (i.countersignRequired && !i.hasCountersignParty) missing.push('countersignature')
+  return { ok: missing.length === 0, missing }
+}
+
 // Canonical serialization for the snapshot content hash
 
 /**

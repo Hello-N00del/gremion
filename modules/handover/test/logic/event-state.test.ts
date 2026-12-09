@@ -7,6 +7,7 @@ import {
   gateEvaluate,
   isFilled,
   signingFloorDecision,
+  signingFloorReachable,
   isValidPartyKind,
   canonicalJsonString,
 } from '../../src/logic/event-state.js'
@@ -186,6 +187,38 @@ describe('handover event: party-kind vocabulary', () => {
   it('rejects anything outside the set', () => {
     expect(isValidPartyKind('observer')).toBe(false)
     expect(isValidPartyKind('')).toBe(false)
+  })
+})
+
+describe('handover event: can the designated people still meet the floor', () => {
+  const base = { hasOutgoingParty: true, hasIncomingParty: true, hasWitnessParty: false, countersignRequired: false, hasCountersignParty: false }
+
+  it('is reachable with an outgoing and an incoming party', () => {
+    expect(signingFloorReachable(base)).toEqual({ ok: true, missing: [] })
+  })
+
+  it('is reachable with a witness instead of a successor (the gap may still be recorded)', () => {
+    expect(signingFloorReachable({ ...base, hasIncomingParty: false, hasWitnessParty: true }).ok).toBe(true)
+  })
+
+  it('is not reachable with an outgoing party alone', () => {
+    expect(signingFloorReachable({ ...base, hasIncomingParty: false })).toEqual({
+      ok: false,
+      missing: ['incoming_acknowledgement_or_witness_with_no_successor_gap'],
+    })
+  })
+
+  it('is not reachable when the track asks for a countersignature nobody is designated for', () => {
+    expect(signingFloorReachable({ ...base, countersignRequired: true })).toEqual({ ok: false, missing: ['countersignature'] })
+    expect(signingFloorReachable({ ...base, countersignRequired: true, hasCountersignParty: true }).ok).toBe(true)
+  })
+
+  it('names every unmet requirement', () => {
+    expect(signingFloorReachable({ ...base, hasOutgoingParty: false, hasIncomingParty: false, countersignRequired: true }).missing).toEqual([
+      'outgoing_attestation',
+      'incoming_acknowledgement_or_witness_with_no_successor_gap',
+      'countersignature',
+    ])
   })
 })
 
