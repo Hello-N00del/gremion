@@ -83,13 +83,13 @@ async function authoriseManager(tx: Sql, deps: GrantDeps, customerId: string, gr
   return { kind: 'person', id: personId }
 }
 
-/** TRD-091: the claimed role must be one the SERVER verifies the granter holds, live, in this body, or a customer-level role held in the verwaltung. */
+/** TRD-091: the claimed role must be one the SERVER verifies the granter holds, live, in this body, or a customer-level role held in the verwaltung. A role grant that names a resource (held for one unit) is not a role the granter holds. */
 async function verifyGranterRole(tx: Sql, personId: string, bodyId: string, granterRole: string | undefined): Promise<void> {
   if (!granterRole) throw new GrantError('bad_request', 'granterRole is required')
   if ((await customerWideGrantRoles(tx, personId)).includes(granterRole)) return
   const held = await tx<{ n: number }[]>`
     SELECT count(*)::int AS n FROM idt.authz_grant g
-     WHERE g.subject_person_id = ${personId}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.role_key = ${granterRole}
+     WHERE g.subject_person_id = ${personId}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.resource_id IS NULL AND g.role_key = ${granterRole}
        AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
   if ((held[0]?.n ?? 0) === 0) throw new GrantError('granter_role_mismatch', 'the named granter role is not a role the granter holds in this body')
 }
@@ -192,7 +192,7 @@ async function assertRevokeIncluded(tx: Sql, actor: Actor, bodyId: string, g: { 
   if (actor.kind !== 'person') return
   const held = await tx<{ role_key: string }[]>`
     SELECT DISTINCT g.role_key FROM idt.authz_grant g
-     WHERE g.subject_person_id = ${actor.id}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role'
+     WHERE g.subject_person_id = ${actor.id}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.resource_id IS NULL
        AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
   const roles = [...new Set([...held.map((h) => h.role_key), ...(await customerWideGrantRoles(tx, actor.id))])]
   const kind = g.role_key ? 'role' : 'capability'
