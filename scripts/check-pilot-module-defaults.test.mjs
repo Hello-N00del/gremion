@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { ROOT, REQUEST_PATH, PANEL_FORM, ENV_DIR, PILOT_IDS, runChecks } from './check-pilot-module-defaults.mjs'
+import { ROOT, REQUEST_PATH, PANEL_FORM, ENV_DIR, PROFILES_PATH, PILOT_IDS, OPT_IN_IDS, FORBIDDEN_IDS, runChecks } from './check-pilot-module-defaults.mjs'
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 't058-'))
@@ -16,7 +16,8 @@ function fixture() {
     writeFileSync(join(root, rel), text)
   }
   put(REQUEST_PATH, JSON.stringify({ enable: [...PILOT_IDS] }))
-  for (const id of [...PILOT_IDS, 'elections', 'finance', 'board']) put(`modules/${id}/module.json`, JSON.stringify({ id, runtime: { version: '1.0.0' } }))
+  put(PROFILES_PATH, JSON.stringify({ modules: { handover: { pilot: true, profiles: ['handover'] } } }))
+  for (const id of [...PILOT_IDS, ...OPT_IN_IDS, 'elections', 'finance', 'board']) put(`modules/${id}/module.json`, JSON.stringify({ id, runtime: { version: '1.0.0' } }))
   put(`${ENV_DIR}/app.env.tmpl`, 'STACK=x\nCOMPOSE_PROFILES=production\n')
   put(`${ENV_DIR}/mail.env.tmpl`, 'COMPOSE_PROFILES=mail\n')
   put(PANEL_FORM, readFileSync(join(ROOT, PANEL_FORM), 'utf8'))
@@ -24,7 +25,7 @@ function fixture() {
 }
 const failures = (root) => runChecks(root).failures
 
-test('the real tree passes all four checks', () => {
+test('the real tree passes all five checks', () => {
   assert.deepEqual(runChecks(ROOT).failures, [])
 })
 
@@ -64,14 +65,59 @@ test('RED (a): each pilot module missing from the request is named', () => {
   } finally { f.cleanup() }
 })
 
-test('RED (a): finance, vault and handover stay out of the request', () => {
+test('RED (a): finance and vault stay out of the request', () => {
   const f = fixture()
   try {
-    for (const id of ['finance', 'vault', 'handover']) {
+    for (const id of ['finance', 'vault']) {
       f.put(`modules/${id}/module.json`, JSON.stringify({ id }))
       f.put(REQUEST_PATH, JSON.stringify({ enable: [...PILOT_IDS, id] }))
       assert.match(failures(f.root).join('\n'), new RegExp(`\\(a\\) the pilot request enables "${id}"`), id)
     }
+  } finally { f.cleanup() }
+})
+
+test('handover is an opt-in module: deployed, never in the create request, never forbidden by name', () => {
+  assert.deepEqual([...OPT_IN_IDS], ['handover'])
+  assert.deepEqual([...FORBIDDEN_IDS].sort(), ['elections', 'finance', 'vault'])
+  for (const id of OPT_IN_IDS) assert.ok(!FORBIDDEN_IDS.includes(id) && !PILOT_IDS.includes(id), id)
+})
+
+test('RED (a): an opt-in module in the create request is named, with the reason', () => {
+  const f = fixture()
+  try {
+    f.put(REQUEST_PATH, JSON.stringify({ enable: [...PILOT_IDS, 'handover'] }))
+    assert.match(failures(f.root).join('\n'), /\(a\) the pilot request enables "handover": it is switched on per customer after creation/)
+  } finally { f.cleanup() }
+})
+
+test('RED (e): an opt-in module that is not deployed is named (no entry, pilot false, no profile)', () => {
+  const f = fixture()
+  try {
+    f.put(PROFILES_PATH, JSON.stringify({ modules: { handover: { pilot: false, profiles: [] } } }))
+    assert.match(failures(f.root).join('\n'), /\(e\) handover is not deployed/)
+    f.put(PROFILES_PATH, JSON.stringify({ modules: { handover: { pilot: true, profiles: [] } } }))
+    assert.match(failures(f.root).join('\n'), /\(e\) handover is not deployed/)
+    f.put(PROFILES_PATH, JSON.stringify({ modules: {} }))
+    assert.match(failures(f.root).join('\n'), /\(e\) handover is not deployed/)
+    f.put(PROFILES_PATH, 'not json')
+    assert.match(failures(f.root).join('\n'), /\(e\) .*unreadable/)
+  } finally { f.cleanup() }
+})
+
+test('RED (b): the handover profile is rendered from the profile map, never written into a template', () => {
+  const f = fixture()
+  try {
+    f.put(`${ENV_DIR}/app.env.tmpl`, 'COMPOSE_PROFILES=production,handover\n')
+    assert.match(failures(f.root).join('\n'), /\(b\) app.env.tmpl:1 COMPOSE_PROFILES names "handover"/)
+  } finally { f.cleanup() }
+})
+
+test('RED (d): a preselected handover checkbox is named like any other', () => {
+  const f = fixture()
+  try {
+    const src = readFileSync(join(ROOT, PANEL_FORM), 'utf8')
+    f.put(PANEL_FORM, src.replace('checked={checkedModules.includes(m.id)}', 'checked={m.id === "handover"}'))
+    assert.match(failures(f.root).join('\n'), /\(d\) a module checkbox is preselected/)
   } finally { f.cleanup() }
 })
 

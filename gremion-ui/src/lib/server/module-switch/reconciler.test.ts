@@ -1088,3 +1088,82 @@ describe('the board follows the platform enablement', () => {
     expect(used).toEqual([])
   })
 })
+
+// The handover module follows the platform enablement like the board, with one difference: it starts OFF
+// (its manifest has defaultEnabled:false), so "no row" and "no remembered state" mean off, not on. A platform
+// enable of an already running customer must therefore turn config.modules.handover on within about a minute,
+// and a customer that never enabled it must keep reading off whatever the key says or does not say.
+describe('handover follows the platform enablement (off until the operator enables it)', () => {
+  const handoverState = (state: 'enabled' | 'disabled') => CATALOGUE.map((k) => (k === 'handover' ? st(k, state, true) : st(k)))
+  const gateConfig = () => ({ modules: { ...r.config.modules } }) as GremionConfig
+
+  it('a platform enable found at the first pass is aligned: config.modules.handover=true after the pre-apply work, then the migration catch-up', async () => {
+    const order: string[] = []
+    registerPreApplyHook(async (e) => {
+      order.push(`hook:${e.moduleId}:${e.action}:writes=${r.writes.length}`)
+    })
+    r.platform.state = handoverState('enabled')
+    r.config.modules = { handover: false }
+    expect(disabledModuleForPath('/handover', gateConfig())).toBe('handover')
+    await runModuleSwitchPass(tenant, r.deps())
+    expect(r.writes).toEqual([{ handover: true }])
+    expect(order).toEqual(['hook:handover:enable:writes=0'])
+    expect(r.migrated).toEqual(['rat-a'])
+    expect(disabledModuleForPath('/handover', gateConfig())).toBeNull()
+  })
+
+  it('an enable that reaches the platform while the process runs turns it on within a minute, although there was no row at boot', async () => {
+    r.platform.state = CATALOGUE.map((k) => st(k))
+    r.config.modules = { handover: false }
+    const deps = r.deps()
+    await runModuleSwitchPass(tenant, deps) // boot: no row, nothing to change
+    expect(r.writes).toEqual([])
+
+    r.platform.state = handoverState('enabled')
+    r.store.clock += 10_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([]) // inside the interval: no platform read yet
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([{ handover: true }])
+    expect(r.config.modules.handover).toBe(true)
+    expect(r.migrated).toEqual(['rat-a'])
+  })
+
+  it('a later platform disable switches it off again, without a migration', async () => {
+    r.platform.state = handoverState('enabled')
+    r.config.modules = { handover: true }
+    const deps = r.deps()
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([])
+    r.platform.state = handoverState('disabled')
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([{ handover: false }])
+    expect(r.migrated).toEqual([])
+  })
+
+  it('a customer without a platform row keeps reading off: nothing is written for it', async () => {
+    r.platform.state = CATALOGUE.map((k) => st(k))
+    r.config.modules = { handover: false }
+    const deps = r.deps()
+    await runModuleSwitchPass(tenant, deps)
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([])
+  })
+
+  it('a council still cannot switch it: its request is refused as not switchable and config.modules.handover is untouched', async () => {
+    expect(SWITCHABLE_CATALOGUE_IDS.has('handover')).toBe(false)
+    expect(Object.keys(HELD_BACK_CATALOGUE_IDS)).toContain('handover')
+    r.platform.state = CATALOGUE.map((k) => st(k))
+    r.config.modules = { handover: false }
+    r.store.seed({ requestId: R1, moduleId: 'handover', action: 'enable' })
+    r.platform.requests = [req(R1, { kind: 'enable_module', module: 'handover' })]
+    const out = await runModuleSwitchPass(tenant, r.deps())
+    expect(out).toEqual({ applied: 0, failed: 1, adopted: 0 })
+    expect(r.store.rows.get(R1)!.state).toBe('refused')
+    expect(r.writes).toEqual([])
+    expect(r.config.modules.handover).toBe(false)
+  })
+})

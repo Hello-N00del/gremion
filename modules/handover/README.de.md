@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=6fb159a7d8845e4e9f93b3eeff09ff7b97fab0b4a18e67778d364b5ca49e12e3 -->
+<!-- i18n-sync: source=README.md sha256=45636da42a40c4c71e383d2d3e00a501b0c46d19cad531c27e32dfb79a5d6c7c -->
 [English](./README.md) | **Deutsch**
 
 # handover
@@ -6,14 +6,13 @@
 Übergabe der Unterlagen einer Organisation an ihre Nachfolger:innen: Übergabestränge je Amt, ein
 Übergabe-Ereignis mit Unterzeichnenden und ein versiegelter Schnappschuss dessen, was übergeben
 wurde. Status: **in Entwicklung** ([docs/modules.de.md](../../docs/modules.de.md)). Dieses
-Verzeichnis enthält die Hülle des Leaf-Service, seine Datenbank und seine Plattform-Deklaration; die
-Routen des Leafs und die App-Hälfte (`app/`) kommen mit späterer Arbeit dazu, und auf einer
-Pilot-Installation ist hiervon noch nichts angeschlossen.
+Verzeichnis enthält die Hülle des Leaf-Service, seine Datenbank, seine Plattform-Deklaration und die Hülle der App-Hälfte (`app/`); die
+Routen des Leafs und die Bildschirme kommen mit späterer Arbeit dazu. Ein Kunde startet ohne das Modul, und der Betreiber aktiviert es je Kunde.
 
 | | |
 |---|---|
 | Verzeichnis / `module.json`-ID | `handover` |
-| Manifest-ID (Schlüssel in `config.modules`) | in diesem Baum noch keine |
+| Manifest-ID (Schlüssel in `config.modules`) | `handover` (standardmäßig aus; bei der Anlage nicht wählbar, von einem Gremium nicht schaltbar) |
 | Paket | `handover-service` |
 | Leaf-Service | nur die Hülle: sie startet, prüft den Zugriff und beantwortet `/healthz`, hat aber noch keine `/api/v1`-Route |
 
@@ -22,6 +21,7 @@ Pilot-Installation ist hiervon noch nichts angeschlossen.
 | Pfad | Inhalt |
 |---|---|
 | `src/` | Der Leaf-Service: `app.ts` (der eine Aufbaupfad), `http/` (Router, Guard, Server, je Bereich eine Routen-Datei, vorerst alle Platzhalter), `store/` (die Nahtstelle zur Mandantendatenbank und je Bereich eine Store-Datei, vorerst Platzhalter). |
+| `app/` | Die Prozess-Hälfte, die das Zwischen-Overlay nach `gremion-ui/src` legt: das Manifest, `lib/server/handover/` (der Zuschnitt, wer welchen Strang sieht, in `access.ts`; der Client des Leafs in `backend/http.ts`), `lib/handover/` (Wertebereiche und Datumsformat), eine Platzhalterseite unter `/handover`. Ihre Texte sind die `handover.*`-Schlüssel des Nachrichtenkatalogs. |
 | `migrations/` | Leaf-Schema, die Versiegelungs-Migration und die erzeugte `manifest.json`. |
 | `scripts/build-migration-manifest.mjs` | Schreibt `migrations/manifest.json` (SHA-256 je Migration); läuft als `prebuild`. |
 | `Dockerfile` | Image des Leafs; der Build-Kontext ist die Wurzel des Repositorys. Kopiert werden nur `package.json`, `migrations`, `src` und `scripts` dieses Moduls. |
@@ -87,5 +87,5 @@ Bundle und startet es.
 
 ## Noch nicht in diesem Verzeichnis
 
-Die Routen des Leafs, die App-Hälfte (`app/`), der Compose-Dienst des Leafs und die Host-Anbindung.
+Die Routen des Leafs, die Bildschirme der App-Hälfte, der Compose-Dienst des Leafs und die Host-Anbindung.
 Jede Aussage darüber wäre nicht aus Code abgeleitet.

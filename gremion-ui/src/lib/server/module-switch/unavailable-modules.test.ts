@@ -39,7 +39,7 @@ describe('the overview lists unavailable modules with their reason', () => {
   it('names every catalogue module the helper flags, with the helper reason code, and no other', async () => {
     const o = await loadModuleOverview(tenant)
     const list = o.unavailableModules ?? []
-    expect(list.map((u) => u.moduleId).sort()).toEqual(['elections', 'finance', 'handover', 'vault'])
+    expect(list.map((u) => u.moduleId).sort()).toEqual(['elections', 'finance', 'vault'])
     for (const u of list) expect([u.moduleId, u.code]).toEqual([u.moduleId, moduleUnavailability(u.moduleId)!.code])
     // the council cannot switch these: none of them is in the switchable list
     expect(o.modules.map((m) => m.moduleId)).toEqual(['calendar', 'votes'])
@@ -47,9 +47,9 @@ describe('the overview lists unavailable modules with their reason', () => {
 
   it('shows a product name in the language of the request, never the raw catalogue id', async () => {
     const de = await inLocale('de', () => loadModuleOverview(tenant))
-    expect((de.unavailableModules ?? []).map((u) => u.label)).toEqual(['Finanzen', 'Tresor', 'Übergabe', 'Wahlen'])
+    expect((de.unavailableModules ?? []).map((u) => u.label)).toEqual(['Finanzen', 'Tresor', 'Wahlen'])
     const en = await inLocale('en', () => loadModuleOverview(tenant))
-    expect((en.unavailableModules ?? []).map((u) => u.label)).toEqual(['Elections', 'Finance', 'Handover', 'Vault'])
+    expect((en.unavailableModules ?? []).map((u) => u.label)).toEqual(['Elections', 'Finance', 'Vault'])
     for (const u of [...(de.unavailableModules ?? []), ...(en.unavailableModules ?? [])]) expect(u.label).not.toBe(u.moduleId)
   })
 

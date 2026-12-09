@@ -52,6 +52,7 @@
   "modules/elections/app/lib/server/seed/seed-elections.ts": 1,
   "modules/files/app/lib/modules/manifests/files.ts": 2,
   "modules/files/app/lib/server/files/karenz.ts": 1,
+  "modules/handover/app/lib/modules/manifests/handover.ts": 2,
   "modules/messaging/app/lib/modules/manifests/messages.ts": 3,
   "modules/messaging/app/lib/server/messages/karenz.ts": 2,
   "modules/messaging/app/lib/server/messages/provisioning/matrix-subsystem.ts": 2,

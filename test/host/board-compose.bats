@@ -158,7 +158,7 @@ seed_file() {
     [ "$status" -eq 0 ]
     local f
     for f in state.env app-blue.env app-green.env; do
-        [ "$(value_of "${ENV_DIR}/${f}" COMPOSE_PROFILES)" = "production,board,calendar,collabora,content,newsletter,nextcloud,video" ] \
+        [ "$(value_of "${ENV_DIR}/${f}" COMPOSE_PROFILES)" = "production,board,calendar,collabora,content,handover,newsletter,nextcloud,video" ] \
             || { echo "${f}: $(value_of "${ENV_DIR}/${f}" COMPOSE_PROFILES)"; return 1; }
     done
 }

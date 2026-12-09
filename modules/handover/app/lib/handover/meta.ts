@@ -1,0 +1,118 @@
+// modules/handover/app/lib/handover/meta.ts
+//
+// The fixed vocabularies of the handover module and the catalogue text each value reads: the four states of a
+// handover, the parties who sign, the section types of a track's playbook, the states of an item of the
+// completeness gate and the error codes the leaf answers with. They mirror the leaf (modules/handover) and carry
+// no text of their own: a label is looked up in the catalogue (handover.*) in the language of the request, so
+// no German is written here. Client-safe.
+import { m } from '$lib/i18n/paraglide/messages.js'
+
+type Text = () => string
+
+export const HANDOVER_STATES = ['PREPARING', 'READY', 'HANDOFF', 'SIGNED'] as const
+export type HandoverState = (typeof HANDOVER_STATES)[number]
+
+export const PARTY_KINDS = ['outgoing', 'incoming', 'witness', 'countersign'] as const
+export type PartyKind = (typeof PARTY_KINDS)[number]
+
+/** Guided sections of a playbook: the person fills a prepared question. */
+export const GUIDED_SECTION_TYPES = ['contacts', 'recurring_obligations', 'open_threads', 'where_things_live', 'access_credentials', 'lessons_learned'] as const
+/** The one type of a free section. */
+export const FREE_SECTION_TYPE = 'custom'
+/** Sections a module answers for (the `<module>:handover-section` providers): board, minutes, calendar, files. */
+export const MODULE_SECTION_TYPES = ['open_cards', 'open_action_items', 'resolutions_in_term', 'upcoming_events', 'unit_folder'] as const
+export type SectionType = (typeof GUIDED_SECTION_TYPES)[number] | typeof FREE_SECTION_TYPE | (typeof MODULE_SECTION_TYPES)[number]
+/** Every section type, guided first, then the free one, then the module ones. */
+export const ALL_SECTION_TYPES: readonly SectionType[] = [...GUIDED_SECTION_TYPES, FREE_SECTION_TYPE, ...MODULE_SECTION_TYPES]
+
+export const GATE_ITEM_STATES = ['filled', 'gap', 'open'] as const
+export type GateItemState = (typeof GATE_ITEM_STATES)[number]
+
+/** The error codes of the leaf (and of this app half's own refusals) that have a message of their own. */
+export const HANDOVER_ERROR_CODES = [
+  'looks_like_secret',
+  'signatories_locked',
+  'frozen',
+  'not_frozen',
+  'audit_mismatch',
+  'gate_open',
+  'floor_not_met',
+  'same_person',
+  'section_limit',
+  'invalid_transition',
+  'not_found',
+  'forbidden',
+  'step_up_required',
+  'tenant_not_provisioned',
+  'schema_not_current',
+  'tenant_unavailable',
+] as const
+
+const STATE: Readonly<Record<HandoverState, Text>> = {
+  PREPARING: () => m['handover.state.preparing'](),
+  READY: () => m['handover.state.ready'](),
+  HANDOFF: () => m['handover.state.handoff'](),
+  SIGNED: () => m['handover.state.signed'](),
+}
+
+const PARTY: Readonly<Record<PartyKind, Text>> = {
+  outgoing: () => m['handover.party.outgoing'](),
+  incoming: () => m['handover.party.incoming'](),
+  witness: () => m['handover.party.witness'](),
+  countersign: () => m['handover.party.countersign'](),
+}
+
+const SECTION: Readonly<Record<SectionType, Text>> = {
+  contacts: () => m['handover.section.contacts'](),
+  recurring_obligations: () => m['handover.section.recurring_obligations'](),
+  open_threads: () => m['handover.section.open_threads'](),
+  where_things_live: () => m['handover.section.where_things_live'](),
+  access_credentials: () => m['handover.section.access_credentials'](),
+  lessons_learned: () => m['handover.section.lessons_learned'](),
+  custom: () => m['handover.section.custom'](),
+  open_cards: () => m['handover.section.open_cards'](),
+  open_action_items: () => m['handover.section.open_action_items'](),
+  resolutions_in_term: () => m['handover.section.resolutions_in_term'](),
+  upcoming_events: () => m['handover.section.upcoming_events'](),
+  unit_folder: () => m['handover.section.unit_folder'](),
+}
+
+const GATE_STATE: Readonly<Record<GateItemState, Text>> = {
+  filled: () => m['handover.gate.state.filled'](),
+  gap: () => m['handover.gate.state.gap'](),
+  open: () => m['handover.gate.state.open'](),
+}
+
+const ERROR: Readonly<Record<string, Text>> = {
+  unknown: () => m['handover.error.unknown'](),
+  looks_like_secret: () => m['handover.error.looks_like_secret'](),
+  signatories_locked: () => m['handover.error.signatories_locked'](),
+  frozen: () => m['handover.error.frozen'](),
+  not_frozen: () => m['handover.error.not_frozen'](),
+  audit_mismatch: () => m['handover.error.audit_mismatch'](),
+  gate_open: () => m['handover.error.gate_open'](),
+  floor_not_met: () => m['handover.error.floor_not_met'](),
+  same_person: () => m['handover.error.same_person'](),
+  section_limit: () => m['handover.error.section_limit']({ max: 30 }),
+  invalid_transition: () => m['handover.error.invalid_transition'](),
+  not_found: () => m['handover.error.not_found'](),
+  forbidden: () => m['handover.error.forbidden'](),
+  step_up_required: () => m['handover.error.step_up_required'](),
+  tenant_not_provisioned: () => m['handover.error.tenant_not_provisioned'](),
+  schema_not_current: () => m['handover.error.schema_not_current'](),
+  tenant_unavailable: () => m['handover.error.tenant_unavailable'](),
+}
+
+export function isHandoverState(value: unknown): value is HandoverState {
+  return typeof value === 'string' && (HANDOVER_STATES as readonly string[]).includes(value)
+}
+
+export const stateLabel = (state: HandoverState): string => STATE[state]()
+export const partyLabel = (kind: PartyKind): string => PARTY[kind]()
+export const sectionLabel = (type: SectionType): string => SECTION[type]()
+export const gateStateLabel = (state: GateItemState): string => GATE_STATE[state]()
+
+/** The message for a leaf error code; a code without a message of its own (or none) gets the generic one, never a raw code. */
+export function errorLabel(code: string | undefined): string {
+  return code !== undefined && Object.hasOwn(ERROR, code) ? ERROR[code]!() : ERROR.unknown!()
+}

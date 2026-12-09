@@ -146,6 +146,17 @@ describe('POST /api/settings/reset', () => {
     }
   })
 
+  // The handover is enabled by the operator (platform enablement) and the defaults say off: a reset must not
+  // switch an enabled one off, because only an app restart or a platform off/on would bring it back.
+  it('leaves an operator-enabled module as it is, on or off', async () => {
+    h.parseConfig.mockReturnValue({ ...DEFAULTS, modules: { somemodule: true, handover: false } })
+    h.readConfig.mockReturnValue({ modules: { somemodule: false, handover: true } })
+    const res = await post({ confirm: 'ZURÜCKSETZEN' })
+    expect(res.status).toBe(200)
+    expect(h.writeConfig.mock.calls[0]![0].modules).toEqual({ somemodule: true })
+    expect((await res.json()).heldBack).toEqual([])
+  })
+
   it('audits the reset with the acting user', async () => {
     await post({ confirm: 'ZURÜCKSETZEN' })
     expect(h.writeAuditEntry).toHaveBeenCalledTimes(1)

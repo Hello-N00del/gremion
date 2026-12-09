@@ -870,22 +870,22 @@ CASES
 
 @test "secondary_host_modules_pinned_off: the key absent gives exactly SECONDARY_HOST_MODULES_OFF in its order; an opt-in removes the mapped manifest ids and nothing else (messaging removes messages)" {
     run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$status" -eq 0 ]; [ "$output" = 'content elections files messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$status" -eq 0 ]; [ "$output" = 'content elections files handover messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'content elections files messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'content elections files handover messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='files' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'content elections messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'content elections handover messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='votes files' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'content elections messages newsletter vault ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'content elections handover messages newsletter vault ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='messaging' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'content elections files newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'content elections files handover newsletter vault votes ' ] || { echo "[$output]"; return 1; }
     # content opts in content, publishing opts in the manifest id newsletter
     SECONDARY_TENANT_MODULES='content' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'elections files messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'elections files handover messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='publishing' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'content elections files messages vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'content elections files handover messages vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='content publishing' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'elections files messages vault votes ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'elections files handover messages vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='files votes messaging content publishing' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
-    [ "$output" = 'elections vault ' ] || { echo "[$output]"; return 1; }
+    [ "$output" = 'elections handover vault ' ] || { echo "[$output]"; return 1; }
 }

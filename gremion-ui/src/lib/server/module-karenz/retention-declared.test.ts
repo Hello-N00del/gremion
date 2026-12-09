@@ -28,7 +28,7 @@ const MODULES = join(REPO, 'modules')
  */
 const FAILS_CLOSED_ON_PURPOSE: Readonly<Record<string, string>> = {
   finance: 'phase 3 extracts finance records by retention class (RC-FIN-BOOKS, RC-FIN-VOUCH, RC-FIN-CORR); until then a disable must not drop the books',
-  handover: 'RC-HND-TRACK is a sealed copy kept for two years and no handover extractor exists yet; the module has no in-process half to register one',
+  handover: 'no retention declaration is registered and no extractor exists, so the app-side Karenz step keeps failing closed; the platform keeps the export of the module for the time in EXPORT_KEEP_DAYS',
 }
 
 const moduleIds = readdirSync(MODULES, { withFileTypes: true })
@@ -85,7 +85,8 @@ describe('every module that can be switched off has an explicit retention decisi
     expect(missing).toEqual([])
     // the source view and the runtime view agree for every loaded module
     for (const id of loaded) expect(declaredInSource(id), `${id}: source and runtime disagree`).toBe(hasRetentionDeclaration(id))
-  })
+  // The server-init barrel imports every module's server half: a cold transform takes longer than the 5 s default.
+  }, 30_000)
 
   it('keeps the fail-closed exceptions accurate: each is a shipped module, has a reason, and still has no declaration', async () => {
     const { hasRetentionDeclaration } = await import('./retained/extractors')

@@ -42,7 +42,7 @@ export const MODULE_FACTS: Readonly<Record<string, ModuleFacts>> = Object.freeze
   elections: facts(false, true, true),
   files: facts(true, true),
   finance: facts(false, false),
-  handover: facts(false, false),
+  handover: facts(true, true),
   messaging: facts(true, true),
   publishing: facts(true, true),
   vault: facts(false, true, false, true),

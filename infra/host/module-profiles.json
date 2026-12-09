@@ -52,10 +52,10 @@
       "reason": "stays as it is: not part of this install and not part of its isolation evidence"
     },
     "handover": {
-      "pilot": false,
-      "profiles": [],
+      "pilot": true,
+      "profiles": ["handover"],
       "postRealm": [],
-      "reason": "handover-postgres exists in compose (profile handover) but no leaf is wired on the install yet; not requested on the pilot"
+      "reason": "handover-postgres (state) is rendered with the profile like every pilot module's; a customer's handover lives in its own database t_<tenant>__handover, created by the module lifecycle when the operator enables the module for that customer. The customer starts without the module (it is not in the create request), so the profile starts a database server only; the leaf service joins the app compose with the infra wiring of the module"
     },
     "messaging": {
       "pilot": true,

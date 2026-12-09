@@ -113,7 +113,7 @@ describe('manifestIdOf / catalogueIdOf', () => {
 
 describe('PLATFORM_FOLLOWED_CATALOGUE_IDS (followed by the reconciler, refused by the disable-module verb where none runs)', () => {
   it('names only held-back ids a council cannot switch, each with a toggleable manifest of the same id', () => {
-    expect([...PLATFORM_FOLLOWED_CATALOGUE_IDS]).toEqual(['board'])
+    expect([...PLATFORM_FOLLOWED_CATALOGUE_IDS]).toEqual(['board', 'handover'])
     for (const id of PLATFORM_FOLLOWED_CATALOGUE_IDS) {
       expect(id in HELD_BACK_CATALOGUE_IDS, `${id} must be held back`).toBe(true)
       expect(SWITCHABLE_CATALOGUE_IDS.has(id)).toBe(false)
@@ -140,8 +140,14 @@ describe('HELD_BACK_MANIFEST_IDS (display only: the settings page lists these mo
     expect(TOGGLEABLE_PAIRS.map((p) => p.catalogueId).sort()).toEqual(['calendar', 'elections', 'votes'])
   })
 
-  it('covers every held-back id that owns a manifest (handover owns none)', () => {
-    expect(Object.keys(HELD_BACK_MANIFEST_IDS).sort()).toEqual(Object.keys(HELD_BACK_CATALOGUE_IDS).filter((id) => id !== 'handover').sort())
+  it('covers every held-back id: each owns a toggleable manifest (handover has one since its app half)', () => {
+    expect(Object.keys(HELD_BACK_MANIFEST_IDS).sort()).toEqual(Object.keys(HELD_BACK_CATALOGUE_IDS).sort())
+    expect(HELD_BACK_MANIFEST_IDS.handover).toBe('handover')
+  })
+
+  it('handover is held back for the operator, not because it lacks a manifest (the reason text says what is true)', () => {
+    expect(HELD_BACK_CATALOGUE_IDS.handover).toMatch(/operator/)
+    expect(HELD_BACK_CATALOGUE_IDS.handover).not.toMatch(/owns no/)
   })
 })
 

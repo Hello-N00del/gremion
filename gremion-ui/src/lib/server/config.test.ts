@@ -52,7 +52,7 @@ describe('ConfigStore', () => {
       // The default modules map is the toggleable manifests the build composes (TASK-205; R33 F5 added files,
       // messages and newsletter: the enabled module halves are overlaid before the barrels are generated); pinned by
       // the WP3 default golden below.
-      expect(config.modules).toEqual({ elections: false, votes: true, content: true, newsletter: true, calendar: true, files: true, messages: true, board: true })
+      expect(config.modules).toEqual({ elections: false, votes: true, content: true, newsletter: true, calendar: true, files: true, messages: true, board: true, handover: false })
       expect(config.backups.retention_days).toBe(30)
     })
 
@@ -639,8 +639,8 @@ describe('WP3 config.modules dynamic open record — (b) defaultModulesConfig()'
     // No always-on (REQUIRED_MODULES) ids; the kept manifests (core, governance) are non-toggleable,
     // so the pin is exactly the toggleable manifests of the overlaid enabled modules (TASK-205a:
     // elections, votes, calendar and board; R33 F5 (b2b9cb70, operator ruling Q3 2026-10-21) made messages, files and
-    // newsletter deselectable, so they are in the pin too).
-    expect(defaultModulesConfig()).toEqual({ elections: false, votes: true, content: true, newsletter: true, calendar: true, files: true, messages: true, board: true })
+    // newsletter deselectable, so they are in the pin too; handover starts off: defaultEnabled false).
+    expect(defaultModulesConfig()).toEqual({ elections: false, votes: true, content: true, newsletter: true, calendar: true, files: true, messages: true, board: true, handover: false })
   })
 })
 

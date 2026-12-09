@@ -580,7 +580,7 @@ SECONDARY_HOST_MODULES="board calendar"
 # open. scripts/check-panel-host-reserved.test.mjs pins this list and SECONDARY_HOST_MODULES against the
 # manifests under modules/*/app: a manifest id that is in neither fails the check.
 # shellcheck disable=SC2034  # read by infra/host/lib/executor/handlers/create.sh, which sources this file
-SECONDARY_HOST_MODULES_OFF="content elections files messages newsletter vault votes"
+SECONDARY_HOST_MODULES_OFF="content elections files handover messages newsletter vault votes"
 
 # OPT-IN (state.env SECONDARY_TENANT_MODULES, optional, space-separated catalogue ids): a module a customer on a
 # secondary host may have once the install names it. The set is FIXED here: an id outside it is never allowed,

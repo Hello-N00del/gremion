@@ -44,6 +44,7 @@ export const CRUMB_LABELS: Readonly<Record<string, string>> = {
   content: 'Inhalte',
   newsletter: 'Newsletter',
   vault: 'Tresor',
+  handover: 'Übergabe',
   systemstatus: 'Systemstatus',
   'module-off': 'Modul nicht aktiv',
   // Finance sub-pages
@@ -53,7 +54,6 @@ export const CRUMB_LABELS: Readonly<Record<string, string>> = {
   bookings: 'Buchungen',
   'bank-accounts': 'Konten',
   approvals: 'Freigaben',
-  'sub-organisations': 'Suborganisationen',
   // Settings sections (canonical keys of settings/[section])
   profil: 'Profil',
   darstellung: 'Darstellung',

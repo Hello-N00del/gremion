@@ -11,7 +11,8 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
  * plus the nine of spec B's migrations chapter §2. Spec B §1's census measured
  * 36 StuRa numbers absent from the kernel tree: 20 finance + 044/045 are module-
  * owned and carried by the modules holding repo, 046/047 are content, 050-052
- * are handover and ship nowhere (D-01), and the remaining nine are these.
+ * are the handover numbers of the old tree and ship nowhere (the handover module writes its own
+ * migrations in modules/handover/migrations), and the remaining nine are these.
  * B7-renumber-ranges-baseline renumbers this set to 0001-0199.
  */
 export const KERNEL_BLOCK_BASENAMES = [

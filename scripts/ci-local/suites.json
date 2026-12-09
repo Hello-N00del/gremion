@@ -22,6 +22,7 @@
         "modules/calendar/app/**/*.test.ts",
         "modules/elections/app/**/*.test.ts",
         "modules/files/app/**/*.test.ts",
+        "modules/handover/app/**/*.test.ts",
         "modules/messaging/app/**/*.test.ts",
         "modules/publishing/app/**/*.test.ts",
         "modules/votes/app/**/*.test.ts"
@@ -44,6 +45,7 @@
         "modules/content/app/**/*.integration.test.ts",
         "modules/elections/app/**/*.integration.test.ts",
         "modules/files/app/**/*.integration.test.ts",
+        "modules/handover/app/**/*.integration.test.ts",
         "modules/messaging/app/**/*.integration.test.ts",
         "modules/publishing/app/**/*.integration.test.ts",
         "modules/votes/app/**/*.integration.test.ts"

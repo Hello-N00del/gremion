@@ -64,10 +64,20 @@ describe('buildOperatorModules', () => {
     expect(ids(buildOperatorModules(new Map(), {}))).toEqual(['board', 'messaging', 'files', 'content', 'publishing'])
   })
 
-  it('handover, vault and elections are never listed: no manifest, not shipped, held off', () => {
-    const state = stateOf(...['handover', 'vault', 'elections'].map((k) => row(k, { state: 'enabled', has_row: true })))
+  it('vault and elections are never listed: not shipped, held off', () => {
+    const state = stateOf(...['vault', 'elections'].map((k) => row(k, { state: 'enabled', has_row: true })))
     const list = buildOperatorModules(state, { ...pilotConfig, elections: true, vault: true })
-    for (const id of ['handover', 'vault', 'elections']) expect(ids(list)).not.toContain(id)
+    for (const id of ['vault', 'elections']) expect(ids(list)).not.toContain(id)
+  })
+
+  it('handover is listed only when the operator has switched it on: its default is off, so an absent key and a missing platform row do not list it', () => {
+    expect(ids(buildOperatorModules(new Map(), {}))).not.toContain('handover')
+    expect(ids(buildOperatorModules(new Map(), { handover: false }))).not.toContain('handover')
+    const enabled = stateOf(row('handover', { state: 'enabled', has_row: true }))
+    expect(buildOperatorModules(enabled, { ...pilotConfig, handover: true })).toContainEqual({ moduleId: 'handover', label: 'Übergabe' })
+    // the platform still testing or disabling it keeps it out even when config.modules already says on
+    const disabled = stateOf(row('handover', { state: 'disabled', has_row: true }))
+    expect(ids(buildOperatorModules(disabled, { ...pilotConfig, handover: true }))).not.toContain('handover')
   })
 
   it('board is listed when it is on (the sidebar shows Aufgaben then), under its own name', () => {

@@ -51,7 +51,7 @@ const isModuleSlot = (e: NavTemplateEntry): e is ModuleNavSlot =>
 // committees + protokolle/beschlüsse, the portal admin, the Verwaltung section) plus the rail entries of the
 // module halves the build composes (TASK-205: calendar, tasks, files, chat inline in Arbeitsbereich as in the
 // source; the votes and Räume entries at `{ slot:'module' }` anchors that resolve to nothing when the module
-// is absent). Entries of modules that are not built (finance, vault, handover) are not declared here;
+// is absent). Entries of modules that are not built (finance, vault) are not declared here;
 // they re-attach with their halves.
 //
 // P3-WP1: this is the module-NEUTRAL base template. Module-owned rail entries
@@ -89,6 +89,8 @@ export const baseNavSchema: NavTemplateEntry[] = [
     // The votes module owns the merged /votes rail entry (Abstimmungen + Umfragen + Wahlen); spliced in here.
     // A votes-OFF tenant has no entry; an elections-OFF tenant still has it (polls only).
     { slot: 'module', moduleId: 'votes' },
+    // The handover module's entry (manifests/handover.ts nav); no entry while the module is not built.
+    { slot: 'module', moduleId: 'handover' },
   ] },
   { kind: 'section', label: 'Öffentlichkeit', children: [
     { kind: 'item', href: '/portal', label: 'Portal-Verwaltung', icon: 'globe', role: Role.CouncilAdmin },

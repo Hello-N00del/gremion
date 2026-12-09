@@ -225,18 +225,24 @@ describe('enable_module', () => {
   })
   // a module that cannot run on this install is refused with the reason of the one helper (module-availability.ts),
   // whatever the module list says: the action does not trust the loader, so the listed-as-available case is tried too
-  it.each(['elections', 'finance', 'handover', 'vault'])('%s is refused with 409 and its reason, even when the module list offers it', async (module) => {
+  it.each(['elections', 'finance', 'vault'])('%s is refused with 409 and its reason, even when the module list offers it', async (module) => {
     modules = { ...modules, available: [...modules.available.filter((m) => m.id !== module), { id: module, name: module, denied: null }] }
     const res = await act('enable_module', { ...ENABLE, module })
     expect(res.status).toBe(409)
     expect(res.data.moduleError).toBe(`${UNAVAILABLE_LABEL}: ${moduleUnavailability(module)!.reason}`)
     expect(submits).toHaveLength(0)
   })
-  it.each(['elections', 'finance', 'handover'])('%s is refused with its reason when the catalogue has no row for it either', async (module) => {
+  it.each(['elections', 'finance'])('%s is refused with its reason when the catalogue has no row for it either', async (module) => {
     const res = await act('enable_module', { ...ENABLE, module })
     expect(res.status).toBe(409)
     expect(res.data.moduleError).toContain(moduleUnavailability(module)!.reason)
     expect(submits).toHaveLength(0)
+  })
+  it('handover runs on this install: it is enabled through the same request as every other module', async () => {
+    modules = { ...modules, available: [{ id: 'handover', name: 'Uebergabe', denied: null }] }
+    await expect(act('enable_module', { ...ENABLE, module: 'handover' })).rejects.toMatchObject({ status: 303 })
+    expect(submits).toHaveLength(1)
+    expect((submits[0]![2] as { module: string }).module).toBe('handover')
   })
   it('the refusal comes before the DPIA check: no DPIA text for a module that cannot be enabled at all', async () => {
     const res = await act('enable_module', { module: 'elections', dpia: '', dpiaRef: '' })

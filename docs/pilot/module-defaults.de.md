@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=module-defaults.md sha256=9373ca9e91496986ba4d249ceb0f709ff652fdcabcbf622431f83d53aaea2ea2 -->
+<!-- i18n-sync: source=module-defaults.md sha256=13b52bc9af28a39ce022d4d9b759b72900b2b6f51ef61c4551791eeb425abb07 -->
 [English](./module-defaults.md) | **Deutsch**
 
 # Modul-Standards im Pilot: was das Repository festhält, was gemessen ist, was übergeben wird
@@ -25,9 +25,9 @@ keines (`packages/provisioning/test/code-default-off.test.ts`).
 | board | aktiviert | Aufgabenboard je Organisationseinheit; ein Kunde, der mit angekreuztem board angelegt wird, hat die eigene Moduldatenbank des board und das Compose-Profil `board`; ein Kunde ohne board wird im Prozess aus den Kernel-Tabellen seiner eigenen Datenbank bedient. Es wird bei der Anlage über dasselbe Isolations-Gate gewählt wie die anderen Module (der Board-Isolationsfall, `scripts/verify/suites/isolation-tenant.mjs`) |
 | elections | nicht genannt | Optional, keine satzungsgemäße Wahl ([elections-scope](../compliance/elections-scope.de.md)); startet aus und wird in der App-Konfiguration ausgeschaltet gehalten (`defaultEnabled: false` im Manifest und eine Festschreibung beim Lesen und Schreiben von `config.modules`), sodass weder die Navigation noch `/votes` Wahl-Wortlaut tragen; auf jeder Seite unter `/elections` ist ein dauerhafter Hinweis eingebunden |
 | finance, vault | nicht genannt | Vom Standard-Build ausgeschlossen (`modules/disabled.json`) |
-| handover | nicht genannt | Nicht Teil des Pilotsatzes |
+| handover | nicht genannt (Opt-in) | Auf der Installation bereitgestellt (sein Compose-Profil wird wie das jedes Pilotmoduls gerendert und sein eigener Datenbankserver gehört dazu), aber ein Kunde startet ohne es: Es steht nicht in der Anlageanfrage, das Create-Formular wählt es nie vor und lässt es nicht ankreuzen (bei der Anlage gibt es keinen Isolationsnachweis), und ein Gremium kann es nicht schalten (auch eine Einstellungsänderung und das Zurücksetzen auf die Standardwerte ändern es in keine Richtung). Auf einem Zweithost steht es einem Kunden nicht zur Verfügung: Die Liste der Kernmodule hält es dort ausgeschaltet, und die Aktivierung wird abgelehnt. Auf dem Haupthost aktiviert der Betreiber es danach für einen Kunden, über dieselbe Aktivierungsanfrage wie jedes Modul, sobald dieser Kunde den Isolationsnachweis hat; der Modulwechsel setzt dann innerhalb von etwa einer Minute `config.modules.handover` |
 
-Alle sieben Pilotmodule sind abwählbar; sie werden je Kunde bei der Anlage gewählt, und ein
+Handover ist das eine Modul, das bereitgestellt ist, aber nicht zum Pilotsatz gehört: siehe die Zeile oben. Alle sieben Pilotmodule sind abwählbar; sie werden je Kunde bei der Anlage gewählt, und ein
 ausgeschaltetes Modul muss den Kernel funktionsfähig lassen, ohne hängenden Verweis darauf (die
 Navigationseinträge von calendar, files, messaging und content tragen ihre Modul-ID und
 entfallen).
@@ -38,14 +38,17 @@ entfallen).
 `scripts/check-pilot-module-defaults.test.mjs`:
 
 - (a) `test/host/fixtures/module-defaults/pilot-request.json` aktiviert votes, calendar,
-  content, publishing, files, messaging und board und keines von elections, finance, vault,
-  handover; jede genannte ID hat eine `module.json`.
+  content, publishing, files, messaging und board und keines von elections, finance, vault
+  (verboten) oder handover (Opt-in); jede genannte ID hat eine `module.json`.
 - (b) keine `COMPOSE_PROFILES`-Zeile in `infra/host/templates/env/*.env.tmpl` nennt finance,
-  board, vault oder vaultwarden. Die Profile der Pilotmodule, darunter das Profil `board`
+  board, vault, vaultwarden oder handover. Die Profile der Pilotmodule, darunter das Profil `board`
   (`board-postgres` und `board-service`), werden aus `infra/host/module-profiles.json` gerendert, nicht in
   eine Vorlage geschrieben.
 - (c) keine `modules/*/module.json` enthält eine Deklaration zur Standardaktivierung.
 - (d) das Create-Formular des Panels wählt kein Modul-Kontrollkästchen vor.
+- (e) jedes Opt-in-Modul ist bereitgestellt: `infra/host/module-profiles.json` führt handover als
+  Pilotmodul mit einem Profil, sodass die Aussage „bereitgestellt, aber je Kunde eingeschaltet“
+  zutrifft.
 
 Ebenfalls vorhanden: der Elections-Hinweis (`ElectionsNotice.svelte`, eingebunden durch
 `modules/elections/app/routes/elections/+layout.svelte`, Text festgelegt in

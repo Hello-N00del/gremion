@@ -54,9 +54,9 @@ test('module profiles: every catalogue id is classified and nothing else is; pil
     if (!m.pilot) assert.deepEqual([...m.profiles, ...m.postRealm], [], `${id}: an off module renders no profile`)
     else assert.ok(m.profiles.length + m.postRealm.length > 0, `${id}: a pilot module asks for at least one profile`)
   }
-  // the profile-rendering pilot set: sign-in modules and the six the plan's evidence names, and board (it has a database of its own on board-postgres); finance, vault, elections, handover render no profile
+  // the profile-rendering pilot set: sign-in modules and the six the plan's evidence names, and board (it has a database of its own on board-postgres); finance, vault and elections render no profile; handover is deployed (its leaf shares the handover profile) but is switched on per customer
   const pilot = Object.entries(MAP.modules).filter(([, m]) => m.pilot).map(([id]) => id).sort()
-  assert.deepEqual(pilot, ['board', 'calendar', 'content', 'files', 'messaging', 'publishing', 'votes'])
+  assert.deepEqual(pilot, ['board', 'calendar', 'content', 'files', 'handover', 'messaging', 'publishing', 'votes'])
 })
 
 test('module profiles: board is a pilot module with the profile of its leaf and its own database server (board-postgres and board-service share it)', () => {
@@ -92,7 +92,8 @@ test('module profiles: the off modules\' profiles are never rendered, and the po
   assert.deepEqual(MAP.modules.messaging.postRealm, ['messaging'])
   assert.deepEqual(MAP.modules.messaging.profiles, ['video'])
   // finance and vault are the operator's "stay as they are": no profile, whichever way they are asked (board has one: it runs on its own database server)
-  for (const id of ['finance', 'vault', 'elections', 'handover']) assert.equal(MAP.modules[id].pilot, false, id)
+  for (const id of ['finance', 'vault', 'elections']) assert.equal(MAP.modules[id].pilot, false, id)
+  assert.deepEqual(MAP.modules.handover.profiles, ['handover'])
   // calendar, content and publishing run as leaves: the state server and the app leaf share one profile
   assert.deepEqual([MAP.modules.calendar.profiles, MAP.modules.content.profiles, MAP.modules.publishing.profiles], [['calendar'], ['content'], ['newsletter']])
 })

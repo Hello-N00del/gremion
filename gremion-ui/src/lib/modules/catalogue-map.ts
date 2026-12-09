@@ -45,7 +45,7 @@ export const HELD_BACK_CATALOGUE_IDS: Readonly<Record<string, string>> = Object.
   files: 'held back: switching it off needs its own retention and Karenz work before a council may do it',
   messaging: 'held back: switching it off needs its own retention and Karenz work before a council may do it',
   publishing: 'held back: switching it off needs its own retention and Karenz work before a council may do it',
-  handover: 'held back: it owns no toggleable manifest, so there is nothing to switch',
+  handover: 'held back: only the operator enables it for a customer, after the isolation evidence of that customer; a council may not switch it',
 })
 
 /**
@@ -58,17 +58,22 @@ export const HELD_BACK_CATALOGUE_IDS: Readonly<Record<string, string>> = Object.
  * board page and api answers as for any disabled module. Nothing is deleted: the rows stay in the tenant
  * database, and an enable brings the board back with its data.
  *
+ * The handover follows for the other reason: it starts OFF for a customer (defaultEnabled:false) and the operator
+ * enables it per customer on the platform. A platform enable sets config.modules.handover, a platform disable
+ * clears it; a customer with no platform row stays off. It owns a module database of its own, which the
+ * platform's disable blocks as for the other database modules; this list only carries the on/off of the app.
+ *
  * The reconciler (module-switch/reconciler.ts) is the only thing that follows, and it runs only where the council
  * requester role is wired (PLATFORM_MODULES_DATABASE_URL), so the host-side disable-module verb refuses these ids
  * where it is not (tenant-provision-gate.ts).
  */
-export const PLATFORM_FOLLOWED_CATALOGUE_IDS: readonly string[] = Object.freeze(['board'])
+export const PLATFORM_FOLLOWED_CATALOGUE_IDS: readonly string[] = Object.freeze(['board', 'handover'])
 
 /**
  * The manifest id (config.modules key) each HELD-BACK catalogue id registers under; they differ for messaging
  * (messages) and publishing (newsletter). Display only: the settings page lists these modules as managed by the
  * operator. Nothing refuses or accepts a switch through this map: manifestIdOf and catalogueIdOf stay the only
- * pair the council switch trusts, and they know nothing of it. handover owns no manifest, so it has no entry.
+ * pair the council switch trusts, and they know nothing of it.
  */
 export const HELD_BACK_MANIFEST_IDS: Readonly<Record<string, string>> = Object.freeze({
   content: 'content',
@@ -76,6 +81,7 @@ export const HELD_BACK_MANIFEST_IDS: Readonly<Record<string, string>> = Object.f
   messaging: 'messages',
   publishing: 'newsletter',
   board: 'board',
+  handover: 'handover',
 })
 
 /** The manifest id (config.modules key) of a switchable catalogue id, else null. */

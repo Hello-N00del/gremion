@@ -18,7 +18,7 @@ const sectionChildren = (nav: NavItem[], label: string): string[] => {
 // DEEP full-tree golden — the kernel rail plus the rail entries of the module halves the build composes
 // (TASK-205: calendar, tasks, files and chat inline in Arbeitsbereich as in the source; the votes entry and
 // the Räume entry woven in at their `{ slot:'module' }` anchors from their manifests). Modules that are not
-// built (finance, vault, handover) contribute nothing. The composed tree equals the base template
+// built (finance, vault) contribute nothing. The composed tree equals the base template
 // with its slots resolved, and the exported navSchema equals it too.
 const NAV_SCHEMA_GOLDEN: NavItem[] = [
   { kind: 'section', label: 'Arbeitsbereich', children: [
@@ -32,6 +32,7 @@ const NAV_SCHEMA_GOLDEN: NavItem[] = [
     { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
     { kind: 'item', href: '/protokolle',  label: 'Protokolle & Beschlüsse', icon: 'file', role: Role.Guest },
     { kind: 'item', href: '/votes', label: 'Abstimmungen & Wahlen', icon: 'vote', role: Role.Member, badge: 'live', moduleId: 'votes', labelIfOff: { moduleId: 'elections', label: 'Abstimmungen' } },
+    { kind: 'item', href: '/handover', label: 'Übergabe', icon: 'sitemap', role: Role.Member, moduleId: 'handover' },
   ] },
   { kind: 'section', label: 'Öffentlichkeit', children: [
     { kind: 'item', href: '/portal', label: 'Portal-Verwaltung', icon: 'globe', role: Role.CouncilAdmin },
@@ -65,12 +66,12 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('is exactly 14 items across 4 sections (kernel rail + the composed module entries)', () => {
-    // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(3: committees, protokolle,
-    // Abstimmungen & Wahlen) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(4: members, Räume, settings, systemstatus).
+  test('is exactly 15 items across 4 sections (kernel rail + the composed module entries)', () => {
+    // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(4: committees, protokolle,
+    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(4: members, Räume, settings, systemstatus).
     const items = navSchema.flatMap((s) => (s.kind === 'section' ? s.children : [s]));
     expect(navSchema.length).toBe(4);
-    expect(items.length).toBe(14);
+    expect(items.length).toBe(15);
   });
 
   test('Arbeitsbereich carries Übersicht and the workspace entries of the composed modules', () => {
@@ -83,11 +84,12 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('Gremien merges Protokolle+Beschlüsse and carries the votes module entry', () => {
+  test('Gremien merges Protokolle+Beschlüsse and carries the votes and handover module entries', () => {
     expect(sectionChildren(navSchema, 'Gremien')).toEqual([
       'Gremien & Referate',
       'Protokolle & Beschlüsse',
       'Abstimmungen & Wahlen',
+      'Übergabe',
     ]);
   });
 
@@ -271,6 +273,7 @@ describe('filterNavForSession — a deselected module drops its rail entry (pilo
     ['board', '/tasks'],
     ['content', '/content'],
     ['votes', '/votes'],
+    ['handover', '/handover'],
   ])('deselecting %s removes %s and keeps the others', (moduleId, href) => {
     expect(hrefs(all)).toContain(href);
     const off = hrefs(filterNavForSession(navSchema, everything, roles, new Set([moduleId])));

@@ -5,19 +5,22 @@
 // A module that is listed here keeps its export until `final_at + <days>`, so a customer's data is not
 // gone with the database; every other module keeps the present behaviour (no entry, no hold).
 // The entry has an effect only for a module that declares a database and an export (board does: its own database on
-// board-postgres and an export under rp-brd-module-data); the hold is asked per export.
+// board-postgres and an export under rp-brd-module-data; handover does: its own database on handover-postgres and an
+// export under rp-hnd-record); the hold is asked per export.
 //
 // The date is derived from the Karenz row's own final_at, never from the clock of the run, so it is the same on
 // every run: the hourly job that repeats after a crash, and the pass after the date, compute the same date.
 import type { ExportHoldContext } from '@gremion/tenant-store/lifecycle'
 
 /**
- * Days the export is kept after day 30, per module key. PROVISIONAL for board: the length is the DPO's to set,
- * and the retention catalogue rows RC-MOD-EXPORT and RC-BRD say the same number (a test reads both and fails
- * when they disagree, so the two change together).
+ * Days the export is kept after day 30, per module key. PROVISIONAL for board and handover: the length is the DPO's
+ * to set. The retention catalogue rows RC-MOD-EXPORT and RC-BRD say the board number, and RC-MOD-EXPORT and
+ * RC-HND-TRACK say the handover number (a test reads them and fails when they disagree, so the two change together).
+ * The days run from day 30 after switch-off, not from a term end.
  */
 export const EXPORT_KEEP_DAYS: Readonly<Record<string, number>> = Object.freeze({
   board: 365,
+  handover: 730,
 })
 
 const DAY_MS = 24 * 60 * 60 * 1000

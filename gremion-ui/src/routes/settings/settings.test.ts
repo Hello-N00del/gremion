@@ -182,6 +182,22 @@ describe('PATCH /api/settings', () => {
       expect(mockWriteConfig).toHaveBeenCalledTimes(2)
     })
 
+    // The handover is the operator's: a settings write changes it in neither direction.
+    it('an operator-enabled module (handover) is not switched off or on by a PATCH: 409, nothing written', async () => {
+      for (const [stored, written] of [[true, false], [false, true]] as const) {
+        mockWriteConfig.mockClear()
+        const res = await patch({ modules: { handover: written } }, { handover: stored })
+        expect(res.status).toBe(409)
+        expect(await res.json()).toMatchObject({ success: false, code: 'OPERATOR_MODULE' })
+        expect(mockWriteConfig).not.toHaveBeenCalled()
+      }
+    })
+
+    it('an operator-enabled module that is written as it is does not block the request', async () => {
+      const res = await patch({ modules: { handover: true, finance: false } }, { handover: true })
+      expect(res.status).toBe(200)
+    })
+
     // B3: the platform disabled a module the council cannot switch (the board); a direct write must not undo it.
     it('a module the platform holds off is not switched on by a PATCH either: 409, nothing written', async () => {
       rememberPlatformHeld('tenant-1', 'board', true)

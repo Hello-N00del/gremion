@@ -4,17 +4,23 @@
 // Repo-side checks of the claim "a pilot customer is created with exactly the pilot module set". They
 // read files; they do NOT prove the running system (that is 058-B, blocked on
 // TASK-044-b). The pilot set (pilot wave 2, 2026-11-09; board added by the board wave, 2026-11-11) is votes,
-// calendar, content, publishing, files, messaging and board; elections, finance, vault and handover are never
+// calendar, content, publishing, files, messaging and board; elections, finance and vault are never
 // requested through the create request (elections are held off in config.ts). Board is served in-process from
-// the kernel tenant database, so it asks for no compose profile (FORBIDDEN_PROFILES keeps it). Four checks,
-// each with a falsifiable failure:
+// the kernel tenant database, so it asks for no compose profile (FORBIDDEN_PROFILES keeps it).
+//
+// Handover is the third kind, an opt-in module (OPT_IN_IDS): it is deployed on the install (its leaf and its
+// database server are part of it, infra/host/module-profiles.json), but a customer starts without it and the
+// operator switches it on afterwards, per customer, once that customer's isolation evidence exists. So it is
+// absent from the create request, never preselected in the create form, and its compose profile is rendered from
+// the profile map like every pilot module's. Five checks, each with a falsifiable failure:
 //   (a) test/host/fixtures/module-defaults/pilot-request.json enables every pilot module and none of
-//       elections|finance|vault|handover; every id has modules/<id>/module.json
+//       elections|finance|vault (forbidden) or handover (opt-in); every id has modules/<id>/module.json
 //   (b) no infra/host/templates/env/*.env.tmpl COMPOSE_PROFILES value names
-//       finance|board|vault|vaultwarden (a pilot module's profile is rendered from
+//       finance|board|vault|vaultwarden|handover (a pilot module's profile is rendered from
 //       infra/host/module-profiles.json, not written into a template)
 //   (c) no modules/*/module.json declares a default-enable key (anywhere in the JSON)
 //   (d) the panel create form preselects no module checkbox
+//   (e) every opt-in module is deployed: infra/host/module-profiles.json has it as a pilot module with a profile
 //
 // Run:  node scripts/check-pilot-module-defaults.mjs
 // Test: node --test scripts/check-pilot-module-defaults.test.mjs
@@ -28,8 +34,11 @@ export const REQUEST_PATH = 'test/host/fixtures/module-defaults/pilot-request.js
 export const PANEL_FORM = 'apps/control-panel/src/routes/(shell)/customers/new/+page.svelte'
 export const ENV_DIR = 'infra/host/templates/env'
 export const PILOT_IDS = ['votes', 'calendar', 'content', 'publishing', 'files', 'messaging', 'board']
-export const FORBIDDEN_IDS = ['elections', 'finance', 'vault', 'handover']
-export const FORBIDDEN_PROFILES = ['finance', 'board', 'vault', 'vaultwarden']
+export const FORBIDDEN_IDS = ['elections', 'finance', 'vault']
+/** Deployed, switched on per customer after creation: never in the create request, never preselected. */
+export const OPT_IN_IDS = ['handover']
+export const PROFILES_PATH = 'infra/host/module-profiles.json'
+export const FORBIDDEN_PROFILES = ['finance', 'board', 'vault', 'vaultwarden', 'handover']
 const DEFAULT_KEY = /^(default|defaults|defaultEnabled|enabledByDefault|enableByDefault|autoEnable|preselected|defaultOn)$/i
 
 const readJson = (root, rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'))
@@ -47,6 +56,7 @@ export function checkRequest(root) {
   for (const id of PILOT_IDS) if (!enable.includes(id)) bad.push(`(a) the pilot request does not enable ${id}`)
   for (const id of enable) {
     if (FORBIDDEN_IDS.includes(id)) bad.push(`(a) the pilot request enables "${id}"`)
+    if (OPT_IN_IDS.includes(id)) bad.push(`(a) the pilot request enables "${id}": it is switched on per customer after creation`)
     if (!existsSync(join(root, 'modules', String(id), 'module.json'))) bad.push(`(a) "${id}" has no modules/${id}/module.json`)
   }
   return bad
@@ -114,8 +124,24 @@ export function checkPanelForm(root) {
   return bad
 }
 
+export function checkOptInDeployed(root) {
+  let map
+  try {
+    map = readJson(root, PROFILES_PATH)
+  } catch (e) {
+    return [`(e) ${PROFILES_PATH} unreadable: ${e.message}`]
+  }
+  const bad = []
+  for (const id of OPT_IN_IDS) {
+    const m = map?.modules?.[id]
+    const profiles = Array.isArray(m?.profiles) ? m.profiles : []
+    if (m?.pilot !== true || profiles.length === 0) bad.push(`(e) ${id} is not deployed: ${PROFILES_PATH} needs it as a pilot module with at least one profile`)
+  }
+  return bad
+}
+
 export function runChecks(root = ROOT) {
-  const failures = [...checkRequest(root), ...checkComposeProfiles(root), ...checkModuleManifests(root), ...checkPanelForm(root)]
+  const failures = [...checkRequest(root), ...checkComposeProfiles(root), ...checkModuleManifests(root), ...checkPanelForm(root), ...checkOptInDeployed(root)]
   return { ok: failures.length === 0, failures }
 }
 
@@ -125,5 +151,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error(`[pilot-module-defaults] ${r.failures.length} failure(s):\n  ` + r.failures.join('\n  '))
     process.exit(1)
   }
-  console.log('[pilot-module-defaults] OK (a) request (b) compose profiles (c) manifests (d) panel form')
+  console.log('[pilot-module-defaults] OK (a) request (b) compose profiles (c) manifests (d) panel form (e) opt-in deployed')
 }

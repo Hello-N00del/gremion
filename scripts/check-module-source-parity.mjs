@@ -100,8 +100,10 @@ const S = 'gremion-ui/src/'
  * a trailing dot = every file of that stem, anything else = that file or file stem).
  *
  * Not in the table on purpose: users/** (TASK-131), vaultwarden.* (TASK-157), the shell files, and the
- * modules TASK-205d moves later (finance, handover); each joins this table in the
- * commit that moves it.
+ * module TASK-205d moves later (finance); it joins this table in the commit that moves it.
+ * Handover has no row either, for the opposite reason: its app half (modules/handover/app) is written for
+ * the kernel, not carried over from the StuRa tree, so there is no StuRa path to map to it and nothing to
+ * hold byte-equal (the old handover files are not copied; see APP_ONLY_MODULE_IDS).
  */
 export const MODULE_APP_PREFIXES = Object.freeze({
   board: [
