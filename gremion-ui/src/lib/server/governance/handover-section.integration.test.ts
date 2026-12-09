@@ -3,7 +3,7 @@
 // pins the mapping and the rule with a stand-in. The unit filter is enforced twice, in the statement and again in
 // code, and the stand-in test proves the second; so a test of the whole answer cannot see the statement's own filter
 // failing alone.
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll } from 'vitest'
 import { getDb } from '../db'
 import { createOrgUnit } from './org-units-db'
 import { createProtocol } from '../protocols/protocol-db'
@@ -44,6 +44,12 @@ const titles = async (ids: string[], actor = 'member-0', roles: string[] = ['mem
 describe('minutesHandoverSection on Postgres', () => {
   beforeEach(async () => {
     seq = 0
+    await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
+  })
+
+  // Leave the shared integration database as found: the suite runs one file at a time against ONE database, and a
+  // protocols row left behind makes a later file's `DELETE FROM org_units` violate protocols_committee_id_fkey.
+  afterAll(async () => {
     await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
