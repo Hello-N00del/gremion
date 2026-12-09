@@ -1811,6 +1811,8 @@
   "crumbs.newsletter": "Newsletter",
   "crumbs.vault": "Vault",
   "crumbs.handover": "Handover",
+  "crumbs.tracks": "Handover tracks",
+  "crumbs.admin": "Administration",
   "crumbs.systemstatus": "System status",
   "crumbs.module-off": "Module not active",
   "crumbs.budget": "Budget plan",
