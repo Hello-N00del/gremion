@@ -1,9 +1,10 @@
-// modules/handover/test/grant-copy-drift.test.ts
+// packages/tenant-store/test/unit/handover-grant-copy-drift.test.ts
 //
 // Two test kits re-state the lifecycle's blanket grant to the app role (grantAppPrivileges in
 // packages/tenant-store/src/lifecycle/enable.ts is not exported). A statement that the lifecycle adds,
 // drops or rewords must show up in both copies, or the tests prove the module against a database
-// state the lifecycle no longer produces. This pins the statement sets equal, as text.
+// state the lifecycle no longer produces. This pins the statement sets equal, as text. It lives here, beside the
+// lifecycle, because a module test may not read kernel source (scripts/check-module-source-scan.mjs).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
@@ -27,7 +28,7 @@ export function copyStatements(source: string): string[] {
 }
 
 describe('the test kits restate the lifecycle grant without drift', () => {
-  const lifecycle = lifecycleStatements(read('../../../packages/tenant-store/src/lifecycle/enable.ts'))
+  const lifecycle = lifecycleStatements(read('../../src/lifecycle/enable.ts'))
 
   it('reads the real statements (a moved function must not turn this into an empty comparison)', () => {
     expect(lifecycle.length).toBeGreaterThanOrEqual(7)
@@ -36,11 +37,11 @@ describe('the test kits restate the lifecycle grant without drift', () => {
   })
 
   it('scratch-pg.ts (the leaf suites)', () => {
-    expect(copyStatements(read('./support/scratch-pg.ts'))).toEqual(lifecycle)
+    expect(copyStatements(read('../../../../modules/handover/test/support/scratch-pg.ts'))).toEqual(lifecycle)
   })
 
   it('integration.testkit.ts (the app suites)', () => {
-    expect(copyStatements(read('../app/lib/server/handover/integration.testkit.ts'))).toEqual(lifecycle)
+    expect(copyStatements(read('../../../../modules/handover/app/lib/server/handover/integration.testkit.ts'))).toEqual(lifecycle)
   })
 
   it('the extractor is not blind: a reworded statement is a difference', () => {
