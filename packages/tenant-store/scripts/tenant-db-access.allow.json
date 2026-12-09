@@ -401,6 +401,14 @@
       "reason": "test of the finance module's own store/runner against a scratch Postgres (direct admin/test connection); retires with the code it tests when TASK-021 moves the module onto openTenantDb and the one runner; frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
     },
     {
+      "path": "modules/finance/test/tenant-store.first-contact.integration.test.ts",
+      "calls": 2,
+      "imports": 1,
+      "adoptedBy": "TASK-021",
+      "since": "2026-12-09",
+      "reason": "test of the finance leaf's first contact under concurrency against a scratch Postgres (one direct admin connection that probes and drops the catalogue and fixture databases, one connection that reads the migrated fixture database), as for the calendar leaf"
+    },
+    {
       "path": "modules/finance/test/bank-money.integration.test.ts",
       "calls": 1,
       "imports": 1,
