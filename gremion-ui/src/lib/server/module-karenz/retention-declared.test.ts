@@ -28,7 +28,6 @@ const MODULES = join(REPO, 'modules')
  */
 const FAILS_CLOSED_ON_PURPOSE: Readonly<Record<string, string>> = {
   finance: 'phase 3 extracts finance records by retention class (RC-FIN-BOOKS, RC-FIN-VOUCH, RC-FIN-CORR); until then a disable must not drop the books',
-  handover: 'no retention declaration is registered and no extractor exists, so the app-side Karenz step keeps failing closed; the platform keeps the export of the module for the time in EXPORT_KEEP_DAYS',
 }
 
 const moduleIds = readdirSync(MODULES, { withFileTypes: true })

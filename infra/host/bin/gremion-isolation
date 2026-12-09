@@ -62,9 +62,17 @@ umask 077
 # shellcheck source=../lib/executor/db.sh
 . "$SCRIPT_DIR/../lib/executor/db.sh"
 
-# The modules the producer proves. MUST equal ISOLATION_TENANT_MODULES in
+# The modules the producer proves. PILOT_MODULES plus OPT_IN_MODULES MUST equal ISOLATION_TENANT_MODULES in
 # scripts/verify/suites/isolation-tenant.mjs (scripts/verify/isolation-tenant.test.mjs pins it).
+# PILOT_MODULES is also the set a customer may be created with (PROVEN_MODULES in the control panel,
+# apps/control-panel/src/lib/server/requests.test.ts pins it): a module with evidence that is switched on per
+# customer AFTER creation (an opt-in) is listed in OPT_IN_MODULES, never in PILOT_MODULES. The closure is enforced
+# by name where a customer is created, not by the evidence: CREATE_TIME_CLOSED in packages/provisioning
+# (validateCreate, used by the host-side create and the panel alike) and in the panel's form validation;
+# packages/provisioning/test/operator-gate.test.ts pins OPT_IN_MODULES to it.
 PILOT_MODULES="calendar content publishing votes files messaging board"
+OPT_IN_MODULES="handover"
+PROVEN_BY_EVIDENCE="${PILOT_MODULES} ${OPT_IN_MODULES}"
 FIXTURE_PREFIX="scratch-fixture:"
 TOOLCHAIN_CONTEXT="test/isolation/tenant"
 
@@ -218,9 +226,9 @@ record_problems() {
                  ORDER BY x.run_at DESC, x.created_at DESC, x.isolation_test_result_id DESC
                  LIMIT 1) r ON true
          WHERE m.module_key = ANY (string_to_array(:'mods', ','))
-         ORDER BY m.module_key;" -v "mods=${PILOT_MODULES// /,}")" \
+         ORDER BY m.module_key;" -v "mods=${PROVEN_BY_EVIDENCE// /,}")" \
         || { printf 'could not read plt.isolation_test_result\n'; return 0; }
-    for m in $PILOT_MODULES; do
+    for m in $PROVEN_BY_EVIDENCE; do
         found=""
         while IFS='|' read -r mod passed rtip ref; do
             [[ "$mod" == "$m" ]] || continue
@@ -249,8 +257,8 @@ cmd_record() {
         || die "${file} is evidence for another release tip than ${tip}: re-run gremion-isolation run on this tree" "$GREMION_EXIT_USAGE"
     jq -e --arg p "$FIXTURE_PREFIX" '[.results[]?.evidence_ref | tostring | startswith($p)] | any | not' "$file" >/dev/null \
         || die "${file} carries a ${FIXTURE_PREFIX} reference: fixture evidence is never recorded here" "$GREMION_EXIT_USAGE"
-    jq -e --arg m "$PILOT_MODULES" '([.results[]?.module] | sort) == ($m | split(" ") | sort)' "$file" >/dev/null \
-        || die "${file} does not name exactly the pilot modules (${PILOT_MODULES})" "$GREMION_EXIT_USAGE"
+    jq -e --arg m "$PROVEN_BY_EVIDENCE" '([.results[]?.module] | sort) == ($m | split(" ") | sort)' "$file" >/dev/null \
+        || die "${file} does not name exactly the proven modules (${PROVEN_BY_EVIDENCE})" "$GREMION_EXIT_USAGE"
 
     active_colour
     TC_MOUNT=(-v "${file}:/run/isolation-evidence.json:ro")
@@ -264,7 +272,7 @@ cmd_record() {
         printf '%s\n' "$problems" >&2
         die "the database does not hold the passing rows the gate reads for ${tip} (see above): the import exit code is not the post-condition" "$GREMION_EXIT_ASSERT"
     fi
-    ok "recorded: the latest cross_customer row of each of ${PILOT_MODULES} is a pass on ${tip}"
+    ok "recorded: the latest cross_customer row of each of ${PROVEN_BY_EVIDENCE} is a pass on ${tip}"
 }
 
 main() {

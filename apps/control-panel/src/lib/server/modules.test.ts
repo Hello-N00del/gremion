@@ -33,6 +33,10 @@ describe('loadCustomerModules: a module that cannot run on this install is marke
     // the install-wide reason wins where both apply
     expect(out.available.find((m) => m.id === 'elections')?.denied).toBe(moduleUnavailability('elections')!.reason)
   })
+  it('handover can be enabled for a customer on its page (the opt-in path), although the create form lists it as unavailable', async () => {
+    const out = await loadCustomerModules(sql, 'c1')
+    expect(out.available.find((m) => m.id === 'handover')?.denied).toBeNull()
+  })
   it('a module that can run is unaffected: listed without a reason', async () => {
     const out = await loadCustomerModules(sql, 'c1')
     expect(out.available.filter((m) => m.denied === null).map((m) => m.id)).toEqual(['board', 'handover', 'votes'])

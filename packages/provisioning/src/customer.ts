@@ -27,7 +27,7 @@ import { assertUuid, ProvisioningError } from './errors.ts'
 import { doneKinds, latestStatus } from './ledger.ts'
 import { openLedger, runPhase, type RunPhaseResult } from './machine.ts'
 import { BOARD_MODULE, enableOne, ensureBoardLocation, preflightGate } from './module-gate.ts'
-import { assertEnableList } from './operator-gate.ts'
+import { assertEnableList, CREATE_TIME_CLOSED } from './operator-gate.ts'
 import type { AdminSpec, ControlRow, CustomerRef, DpiaSpec, GovernancePostCondition, ProvisioningDeps } from './ports.ts'
 import { assertCustomerSlug, principalFor, tokenFor } from './slug.ts'
 import { EXECUTION_ORDER, isComplete, type StepKind, type StepStatus } from './steps.ts'
@@ -98,6 +98,10 @@ export function validateCreate(
   }
   assertUuid(spec.operatorId, 'operator id')
   const enable = assertEnableList(spec.enable, catalogueIds)
+  const closed = enable.find((id) => CREATE_TIME_CLOSED.has(id))
+  if (closed !== undefined) {
+    throw new ProvisioningError('MODULE_DENIED', `module ${closed} cannot be enabled at creation: it is switched on for the customer afterwards (enable_module); nothing was written`)
+  }
   const admins = assertAdmins(spec.admins)
   return { slug, host, token, enable, admins }
 }

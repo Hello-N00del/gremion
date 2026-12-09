@@ -3,7 +3,7 @@
 # handover
 
 Handover of an organisation's records to its successors: tracks per office, a handover event with
-signatories, and a sealed snapshot of what was handed over. Status: **in development**
+signatories, and a sealed snapshot of what was handed over. Status: **built, opt-in; enabled per customer by the operator**
 ([docs/modules.md](../../docs/modules.md)). This directory holds the leaf service, its
 database, its platform declaration and the app half (`app/`). The leaf's routes for tracks, the playbook, events and
 snapshots are in place; the app has the track, event and snapshot routes and the screens for the track list, the track page (the playbook and its sealed snapshots), the admin page, starting a handover, naming the signatories, the handover itself (gate, gaps, steps, questions, signing), the sealed snapshot with its PDF and the end-of-term overview. A customer starts without the module and the operator enables it per customer.
@@ -81,9 +81,27 @@ under the compose profile `handover`, which a pilot host renders from `infra/hos
 
 `pnpm --filter handover-service test` runs the unit tests. The integration tests need a throwaway
 PostgreSQL on a port other than 5432 and the variable `HANDOVER_TEST_PG_URL`; without it the run fails
-instead of skipping. `pnpm --filter handover-service test:bundle` builds the bundle and boots it.
+instead of skipping. `pnpm --filter handover-service test:bundle` builds the bundle and boots it. The lifecycle suite
+(`test/lifecycle.integration.test.ts`) also runs `disableModule`, whose export needs `pg_dump` inside the scratch
+container: it takes the container from `HANDOVER_TEST_PG_CONTAINER`, or the one that publishes the port of
+`HANDOVER_TEST_PG_URL`, and fails when it finds neither.
 
-## Not in this directory yet
+## Enabling it, and the evidence
 
-The evidence for the operator's enable path (the isolation evidence with the module switched on, and the acceptance run
-on a test customer). Any statement about it would not be derived from code.
+A customer starts without the module and it cannot be ticked when a customer is created; the operator files the
+panel request `enable_module` for the customer, in the order of
+[docs/runbooks/handover-enable.md](../../docs/runbooks/handover-enable.md) (release and compose profile, isolation
+evidence, the request with its DPIA decision, the reconciler, the end-to-end spec against the running system, and the
+questions for counsel that are settled before the first real handover).
+
+What proves it, and where:
+
+| Proof | Where |
+|---|---|
+| The enable path on the real lifecycle: create and migrate the database, the leaf serves it; switch-off exports under `rp-hnd-record` and blocks (`404 tenant_not_provisioned`); switching on again brings the same tracks back | `test/lifecycle.integration.test.ts` |
+| Cross-customer isolation (three customers, the real leaf and route handlers); this is the `isolation:tenant` case of the module | `app/lib/server/handover/tenant-isolation.integration.test.ts` |
+| Acceptance of a whole handover on real Postgres: track, proposal, event, signing with step-up, the audit entry and its chain, the PDF, a stranger, the module off | `app/lib/server/handover/acceptance.integration.test.ts` |
+| The same against the running test customer, on a phone viewport | `gremion-ui/tests/e2e/handover.spec.ts` (run by the operator; skipped when `HANDOVER_E2E_BASE_URL` is unset) |
+
+The two app-side suites run in `gremion-ui`'s integration lane (the overlay puts them under `gremion-ui/src`) and share
+`app/lib/server/handover/integration.testkit.ts`.

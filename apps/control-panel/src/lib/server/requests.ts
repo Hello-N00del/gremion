@@ -70,6 +70,16 @@ export const DENY_REASONS: Readonly<Record<string, string>> = Object.freeze({
   vault: 'vault (Tresor) bleibt im Pilotbetrieb abgeschaltet und kann nicht aktiviert werden (PRD-PLAT-012).',
 })
 
+/**
+ * Modules that have isolation evidence but are not ticked at creation: they are switched on per customer
+ * afterwards (the `enable_module` request), by an operator who has the DPIA decision in hand. Closed by name in
+ * the form's validation as well as in its checkbox list, so the closure does not rest on the module missing from
+ * PROVEN_MODULES. infra/host/bin/gremion-isolation lists the same ids as OPT_IN_MODULES; requests.test.ts pins the two.
+ */
+export const CREATE_TIME_CLOSED: Readonly<Record<string, string>> = Object.freeze({
+  handover: 'handover (Übergabe) wird nach dem Anlegen für einen Mandanten eingeschaltet und kann beim Anlegen nicht gewählt werden.',
+})
+
 /** Mirror of @gremion/tenancy-core's RESERVED_PLATFORM_LABELS (reserved-hosts.ts); requests.test.ts pins the two equal. */
 export const RESERVED_PLATFORM_LABELS: readonly string[] = Object.freeze(['www', 'control', 'rs1', 'mail', 'mta-sts', 'autoconfig', 'autodiscover', '_dmarc'])
 
@@ -148,7 +158,9 @@ export function validateNewCustomer(
   if (input.enable.some((m) => !MODULE.test(m))) errors.enable = 'Module als Kennungen, z. B. calendar.'
   else {
     const denied = input.enable.find((m) => m in deny)
+    const closed = input.enable.find((m) => m in CREATE_TIME_CLOSED)
     if (denied !== undefined) errors.enable = deny[denied]!
+    else if (closed !== undefined) errors.enable = CREATE_TIME_CLOSED[closed]!
     else if (known !== null && input.enable.some((m) => !known.includes(m))) {
       errors.enable = `Unbekanntes Modul: ${[...new Set(input.enable)].filter((m) => !known.includes(m)).join(', ')}.`
     }
@@ -263,7 +275,8 @@ export interface ModuleChoice {
 }
 
 /**
- * The modules the isolation producer proves (PILOT_MODULES in infra/host/bin/gremion-isolation); the create's
+ * The modules the isolation producer proves that may be ticked at creation (PILOT_MODULES in infra/host/bin/gremion-isolation,
+ * without the opt-in ids of CREATE_TIME_CLOSED); the create's
  * preflight refuses any other one (NO_ISOLATION_RESULT) after the form was accepted. A constant on purpose: a
  * query of the evidence table that is wrong would block every create. requests.test.ts pins it equal to the script.
  */
@@ -279,7 +292,7 @@ export async function listModuleChoices(sql: postgres.Sql, deny: Readonly<Record
   const rows = await sql<{ module_key: string; name: string }[]>`SELECT module_key, name FROM plt.module WHERE toggleable ORDER BY module_key`
   return rows.map((r) => {
     const unavailable = moduleUnavailability(r.module_key)
-    return { id: r.module_key, name: r.name, denied: unavailable ? `${unavailable.label}: ${unavailable.reason}` : (deny[r.module_key] ?? (PROVEN_MODULES.has(r.module_key) ? null : NOT_PROVEN)) }
+    return { id: r.module_key, name: r.name, denied: unavailable ? `${unavailable.label}: ${unavailable.reason}` : (deny[r.module_key] ?? CREATE_TIME_CLOSED[r.module_key] ?? (PROVEN_MODULES.has(r.module_key) ? null : NOT_PROVEN)) }
   })
 }
 

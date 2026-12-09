@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The handover app half registers itself through the generated server-init barrel: the erasure hook (a person
-// in a signed handover is redacted in place), no data provider of its own, and NO retention declaration: no
-// extractor exists, so a Karenz disable of the module keeps failing closed.
+// in a signed handover is redacted in place), no data provider of its own, and the declaration that it retains
+// nothing app-side (the platform keeps the export of its database), so a Karenz disable of the module can complete.
 import { describe, expect, it } from 'vitest'
 
 describe('handover register.server', () => {
@@ -12,10 +12,11 @@ describe('handover register.server', () => {
     expect(getErasureHook('handover')).toBe(handoverErasureHook)
   })
 
-  it('loads without registering a retention declaration (a Karenz disable fails closed until an extractor exists)', async () => {
+  it('declares that it retains nothing app-side, so the retained step of a switch-off does not fail closed', async () => {
     await import('./register.server')
-    const { hasRetentionDeclaration } = await import('$lib/server/module-karenz/retained/extractors')
-    expect(hasRetentionDeclaration('handover')).toBe(false)
+    const { hasRetentionDeclaration, extractorsFor } = await import('$lib/server/module-karenz/retained/extractors')
+    expect(hasRetentionDeclaration('handover')).toBe(true)
+    expect(extractorsFor('handover')).toEqual([])
   })
 
   it('contributes no data provider of its own: the module only consumes the sections of the other modules', async () => {

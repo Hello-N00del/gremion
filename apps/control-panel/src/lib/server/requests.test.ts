@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { moduleUnavailability } from '../module-availability'
-import { createArgs, DENY_REASONS, listModuleChoices, PRINTABLE, PROVEN_MODULES, RESERVED_PLATFORM_LABELS, RESERVED_SLUGS, reservedHostCheck, submitCreate, submitRefusal, SubmitRefused, validateNewCustomer, type Evidence, type NewCustomerInput } from './requests'
+import { CREATE_TIME_CLOSED, createArgs, DENY_REASONS, listModuleChoices, PRINTABLE, PROVEN_MODULES, RESERVED_PLATFORM_LABELS, RESERVED_SLUGS, reservedHostCheck, submitCreate, submitRefusal, SubmitRefused, validateNewCustomer, type Evidence, type NewCustomerInput } from './requests'
 
 const OP = '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
 const KEY = '0192f0c4-0000-7000-8000-00000000000a'
@@ -41,6 +41,18 @@ describe('only the modules with isolation evidence can be ticked at creation', (
     expect(proven.length).toBe(7)
     expect([...PROVEN_MODULES].sort()).toEqual(proven)
   })
+  it('handover has isolation evidence but is an opt-in module: the script lists it apart (OPT_IN_MODULES), the create-time set does not name it, and a create that names it is refused', () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../../infra/host/bin/gremion-isolation'), 'utf8')
+    const optIn = (/^OPT_IN_MODULES="([^"]+)"/m.exec(src)?.[1] ?? '').split(/\s+/).filter(Boolean)
+    expect(optIn).toEqual(['handover'])
+    expect(PROVEN_MODULES.has('handover')).toBe(false)
+    expect(Object.keys(CREATE_TIME_CLOSED)).toEqual(['handover'])
+    // a crafted request cannot tick it either: the refusal is on the server side of the form, not only a disabled checkbox
+    const errors = validateNewCustomer({ ...GOOD, enable: ['calendar', 'handover'], dpia: { calendar: { requiresDpia: false, documentRef: 'TOM-1' }, handover: { requiresDpia: true, documentRef: 'TOM-9' } } })
+    expect(errors.enable).toMatch(/handover/)
+    expect(errors.enable).toMatch(/nach dem Anlegen/)
+    expect(validateNewCustomer({ ...GOOD, enable: ['calendar'], dpia: { calendar: { requiresDpia: false, documentRef: 'TOM-1' } } }).enable).toBeUndefined()
+  })
   it('a module outside the set is listed but disabled with a reason, the gate deny reasons keep priority', async () => {
     const rows = ['board', 'calendar', 'elections', 'files', 'handover', 'vault', 'votes'].map((module_key) => ({ module_key, name: module_key.toUpperCase() }))
     const sql = (async () => rows) as never
@@ -51,8 +63,8 @@ describe('only the modules with isolation evidence can be ticked at creation', (
     expect(by.files).toBeNull()
     expect(by.votes).toBeNull()
     // what the install cannot run is said first, with the reason of the one helper (module-availability.ts)
-    // handover runs on this install but has no isolation evidence yet: it is listed, and cannot be ticked at creation
-    expect(by.handover).toMatch(/keine Isolationsprüfung/)
+    // handover runs on this install and has isolation evidence, but it is switched on per customer after creation: it is listed and cannot be ticked at creation
+    expect(by.handover).toMatch(/nach dem Anlegen/)
     for (const id of ['elections', 'vault']) expect(by[id]).toBe(`Auf dieser Installation nicht verfügbar: ${moduleUnavailability(id)!.reason}`)
     // the gate's deny list still refuses vault by name for a request that names it
     expect(Object.keys(DENY_REASONS)).toContain('vault')

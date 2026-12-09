@@ -40,9 +40,15 @@ leaf that is not deployed. The compose side is pinned in
 | files | in-process | `fake-upstream-app`, a recording fake WebDAV | `modules/files/app/lib/server/files/tenant-isolation.test.ts` |
 | messaging | in-process | `fake-upstream-app`, a recording fake Synapse | `modules/messaging/app/lib/server/messages/tenant-isolation.test.ts`, `matrix-synapse.tenant.test.ts`, `livekit.tenant.test.ts` |
 | board | the router: in-process for a customer located `kernel`, the board service for a customer located `module` | `real-pg-app`, three real customers (one `kernel`, two `module`) and the real board service on the throwaway Postgres | `modules/board/app/lib/server/board/tenant-isolation.integration.test.ts` |
+| handover | leaf service, an opt-in module (switched on per customer after the create) | `real-pg-app`, three real customers, each with its own kernel database and its own `t_<hex32>__handover`, and the real handover leaf on the throwaway Postgres | `modules/handover/app/lib/server/handover/tenant-isolation.integration.test.ts` |
 
-There is no result for `elections`, `finance`, `vault` or `handover`: a result for
-a module that is not enabled would be evidence for code that is not running. The
+There is no result for `elections`, `finance` or `vault`: a result for
+a module that is not enabled would be evidence for code that is not running.
+`handover` has one, but it is an opt-in module: it is listed apart in
+`gremion-isolation` (`OPT_IN_MODULES`), `record` requires its result like every
+other, and it stays out of the set a customer may be created with
+(`PILOT_MODULES`, the control panel's `PROVEN_MODULES`), which the panel also
+refuses by name on the server side of the create form. The
 board is served by the router (`getBoardBackend()` in its default `auto` mode),
 which reads the customer's location flag per call: a customer whose board has not
 moved is served in-process from its own kernel database, a customer whose board
@@ -97,6 +103,23 @@ derives its routes from `modules/files/app/routes/api/files/**` and from every p
 load under `modules/files/app/routes/files/**` that reaches Nextcloud (the editor
 page), and fails when one has no control or no attempt, or when there is no
 attempt at all.
+
+The handover case has the same shape as the board's `real-pg-app` case, with one
+leaf for every customer: three customers, each with its own kernel database (the
+kernel migration chain) and its own `t_<hex32>__handover` (owner `m_handover`,
+the module's migrations run as the owner, then the grant to `m_handover_app`,
+the state the lifecycle leaves), served by the real leaf on loopback. Each holds
+a sealed handover (track, playbook, event, snapshot, PDF) and an open one with a
+stored contribution. The attacker is the install administrator of one customer,
+in its own tenant context, naming the other customer's ids: the track and event
+lists, a track, an event, a snapshot and its PDF (all 404), the contribution
+refresh, the playbook and state writes (the section, transition, designation,
+gap, signature, finish, creating an event on its track), and the kernel's erasure
+hook run for the other customer's person. After every attempt the fingerprint of
+every table of every customer's handover database is identical. The case runs the
+same way as the board's (`ISOLATION_TENANT_PG_URL`, the harness environment
+derived from it) and shares its test kit with the module's acceptance suite
+(`integration.testkit.ts`, `acceptance.integration.test.ts`).
 
 ## What a pass means, and what it does not
 

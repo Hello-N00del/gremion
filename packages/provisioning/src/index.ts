@@ -11,7 +11,7 @@ export { DONE_KEY, doneKinds, isDuplicateDone, latestStatus, memoryLedger, pgLed
 export type { LedgerPort, StepRow } from './ledger.ts'
 export { openLedger, runPhase } from './machine.ts'
 export type { RunPhaseOptions, RunPhaseResult, StepFns } from './machine.ts'
-export { assertEnableList, DEFAULT_DENY, DENY_REASONS } from './operator-gate.ts'
+export { assertEnableList, CREATE_TIME_CLOSED, DEFAULT_DENY, DENY_REASONS } from './operator-gate.ts'
 // TASK-044: the library verbs over the level-1 gate, and the tenant-store
 // names TASK-043d's executor codes against (lane note S3 contract).
 export { assertDpiaSpec, disableCustomerModule, enableCustomerModule, enableOne, pgGate, preflightGate } from './module-gate.ts'

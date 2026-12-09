@@ -6,16 +6,25 @@
 //   - the blanket grant really has given back UPDATE and DELETE on the sealed tables,
 //   - and the sealed tables are still sealed (the trigger's owner check), the three functions work,
 //   - and the leaf's schema gate accepts the database the lifecycle left.
-// The platform database is gremion_platform on the same throwaway scratch server (the lifecycle refuses any other name). disableModule is
-// not run here (its export needs pg_dump inside the scratch container): the board and calendar suites
-// prove that half of the lifecycle, and nothing in it is specific to this module.
+// The platform database is gremion_platform on the same throwaway scratch server (the lifecycle refuses any other name).
+//
+// The enable path of an operator, end to end on the real lifecycle: enableModule creates the database and applies
+// 001-002, the leaf serves it, disableModule exports it under rp-hnd-record (pg_dump inside the scratch container; the
+// export holds the track the leaf wrote), blocks it (the next request on every route answers 404
+// tenant_not_provisioned), and enabling again unblocks it with the same track. The scratch container is
+// HANDOVER_TEST_PG_CONTAINER, or the container that publishes the port of HANDOVER_TEST_PG_URL; a suite that finds
+// neither FAILS (it never skips the half that proves the export).
 import { randomBytes, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
+  disableModule,
   enableModule,
   migratePlatform,
+  pgDumpExporter,
   type EnableGate,
   type LifecycleDeps,
   type LifecycleModule,
@@ -23,7 +32,7 @@ import {
 } from '@gremion/tenant-store/lifecycle'
 import { buildApp } from '../src/app.ts'
 import { isRefusal } from '../src/store/tenant-db.ts'
-import { APP_ROLE, connectAdmin, connectScratchDb, dropScratchDb, OWNER_ROLE, PLATFORM_DB, scratchServerUrlAs, tenantHandoverDb, type ScratchSql } from './support/scratch-pg.ts'
+import { APP_ROLE, connectAdmin, connectScratchDb, dropScratchDb, OWNER_ROLE, PLATFORM_DB, scratchServerUrl, scratchServerUrlAs, tenantHandoverDb, type ScratchSql } from './support/scratch-pg.ts'
 import { TENANT_A } from './support/tenants.ts'
 
 const MODULE_SERVICE = 'handover-postgres'
@@ -32,6 +41,24 @@ const OPERATOR = { kind: 'operator' as const, id: randomUUID() }
 const USER_A = '11111111-1111-4111-8111-111111111111'
 
 const HANDOVER_DIR = fileURLToPath(new URL('../', import.meta.url))
+/** Inside the module; .scratch/ is gitignored. */
+const EXPORT_DIR = fileURLToPath(new URL(`../.scratch/exports/${process.pid}/`, import.meta.url))
+
+/** The scratch container: pg_dump and pg_restore run INSIDE it (the server's own major). */
+function scratchContainer(): string {
+  const named = process.env.HANDOVER_TEST_PG_CONTAINER
+  if (named) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(named)) throw new Error('[lifecycle] HANDOVER_TEST_PG_CONTAINER is not a container name')
+    return named
+  }
+  const port = new URL(scratchServerUrl()).port
+  const found = spawnSync('docker', ['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'], { encoding: 'utf8' })
+  const names = (found.stdout ?? '').split(/\r?\n/).filter((n) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(n))
+  if (found.status !== 0 || names.length !== 1) {
+    throw new Error('[lifecycle] no scratch container found: set HANDOVER_TEST_PG_CONTAINER (the container running HANDOVER_TEST_PG_URL); disableModule exports with pg_dump inside it')
+  }
+  return names[0]!
+}
 
 /** The lifecycle runs against the shipped module.json as it is; nothing is overridden. */
 const moduleJson = JSON.parse(readFileSync(new URL('../module.json', import.meta.url), 'utf8')) as LifecycleModule['moduleJson']
@@ -53,6 +80,10 @@ const allowGate: EnableGate = async (_tenantId, moduleKey) => {
   return { isolationTestResultId: r.id, dpiaDecisionId: randomUUID() }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** The schema gate's verdict cache (packages/tenant-store schema-gate default TTL). */
+const GATE_TTL_MS = 5000
+
 async function failure(run: () => PromiseLike<unknown>): Promise<string> {
   try {
     await run()
@@ -63,6 +94,7 @@ async function failure(run: () => PromiseLike<unknown>): Promise<string> {
 }
 
 beforeAll(async () => {
+  const container = scratchContainer()
   admin = connectAdmin()
   await dropScratchDb(admin, tenantHandoverDb(TENANT_A.id))
   await dropScratchDb(admin, PLATFORM_DB)
@@ -93,12 +125,15 @@ beforeAll(async () => {
     },
     enableGate: allowGate,
     secrets: { appPassword: () => APP_PASSWORD },
-    exporter: {
-      async exportDatabase() {
-        throw new Error('[lifecycle] this suite never exports')
+    exporter: pgDumpExporter({
+      pgDump: ['docker', 'exec', '-i', container, 'pg_dump'],
+      pgRestore: ['docker', 'exec', '-i', container, 'pg_restore'],
+      connection: (t) => {
+        if (t.service !== MODULE_SERVICE) throw new Error(`[lifecycle] no container for ${t.service}`)
+        return { args: ['-U', 'postgres', '-d', t.database] }
       },
-    } as never,
-    exportDir: fileURLToPath(new URL(`../.scratch/exports/${process.pid}/`, import.meta.url)),
+    }),
+    exportDir: EXPORT_DIR,
     releaseRef: 'dist-v0.0.1',
     log: () => {},
   }
@@ -112,6 +147,7 @@ afterAll(async () => {
     await dropScratchDb(admin, PLATFORM_DB)
     await admin.end({ timeout: 5 })
   }
+  rmSync(EXPORT_DIR, { recursive: true, force: true })
 }, 60_000)
 
 describe('the sealed snapshot on the real lifecycle', () => {
@@ -184,4 +220,81 @@ describe('the sealed snapshot on the real lifecycle', () => {
       await leaf.close()
     }
   }, 60_000)
+
+  it('disableModule exports the database under rp-hnd-record and blocks it (the next request is 404 tenant_not_provisioned), and enabling again brings the same track back', async () => {
+    const SECRET = 'lifecycle-secret'
+    const leaf = buildApp({ GREMION_HANDOVER_PG_URL: scratchServerUrlAs(APP_ROLE, APP_PASSWORD), INTERNAL_HANDOVER_SECRET: SECRET })
+    await new Promise<void>((resolve) => leaf.server.listen(0, '127.0.0.1', resolve))
+    const base = `http://127.0.0.1:${(leaf.server.address() as AddressInfo).port}/api/v1`
+    const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
+      const res = await fetch(`${base}${path}${path.includes('?') ? '&' : '?'}units=&admin=1`, {
+        method,
+        headers: {
+          'x-internal-auth': SECRET,
+          'x-tenant-id': TENANT_A.id,
+          'x-tenant-slug': TENANT_A.slug,
+          'x-actor-id': USER_A,
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      })
+      const text = await res.text()
+      return { status: res.status, body: text ? JSON.parse(text) : null }
+    }
+    try {
+      // the module is enabled by the first test; a track written through the leaf is what has to survive the round trip
+      const created = await call('POST', '/tracks', { name: 'Lifecycle-Referat' })
+      expect(created.status, JSON.stringify(created.body)).toBe(201)
+      const trackId = created.body.data.id as string
+      expect((await call('GET', `/tracks/${trackId}`)).status).toBe(200)
+
+      // let the schema gate's verdict lapse and refresh it, so the request after the disable runs on a cached ok verdict
+      await sleep(GATE_TTL_MS + 200)
+      const t0 = Date.now()
+      expect((await call('GET', '/tracks')).status).toBe(200)
+
+      const disabled = await disableModule(TENANT_A.id, handoverModule, OPERATOR, deps)
+      expect(disabled).toMatchObject({ database: tenantHandoverDb(TENANT_A.id), dropped: false, blocked: true, noop: false })
+      expect(disabled.export?.bytes).toBeGreaterThan(0)
+      // the export is taken under the profile the module declares, and holds the track the leaf wrote
+      expect(moduleJson.runtime.export?.retentionProfile).toBe('rp-hnd-record')
+      const [version] = await platform<{ retention_profile_default_id: string }[]>`
+        SELECT v.retention_profile_default_id FROM plt.module_version v JOIN plt.module m ON m.module_id = v.module_id WHERE m.module_key = 'handover'`
+      expect(version!.retention_profile_default_id).toBe('rp-hnd-record')
+      const restored = spawnSync('docker', ['exec', '-i', scratchContainer(), 'pg_restore', '--data-only', '--table=handover_track', '-f', '-'], {
+        input: readFileSync(disabled.export!.path),
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      expect(restored.status, restored.stderr).toBe(0)
+      expect(restored.stdout, 'the export of t_<tenant>__handover must contain the track the leaf wrote').toContain('Lifecycle-Referat')
+      const [canConnect] = await admin<{ can: boolean }[]>`SELECT has_database_privilege(${APP_ROLE}, ${tenantHandoverDb(TENANT_A.id)}, 'CONNECT') AS can`
+      expect(canConnect?.can).toBe(false)
+
+      // the very next request, on every kind of route, is 404 tenant_not_provisioned
+      const firstAt = Date.now()
+      const after = [
+        await call('GET', '/tracks'),
+        await call('GET', `/tracks/${trackId}`),
+        await call('GET', '/events'),
+        await call('POST', '/tracks', { name: 'Nach dem Abschalten' }),
+        await call('GET', `/snapshots/${randomUUID()}`),
+      ]
+      expect(firstAt - t0, 'the disable outlasted the gate TTL: the cached-verdict path was not exercised').toBeLessThan(GATE_TTL_MS)
+      expect(after.map((r) => r.status)).toEqual([404, 404, 404, 404, 404])
+      for (const r of after) expect(r.body).toEqual({ success: false, error: 'tenant_not_provisioned' })
+
+      // switched on again within the 30 days: unblocked, the same track
+      await sleep(GATE_TTL_MS + 200)
+      const again = await enableModule(TENANT_A.id, handoverModule, OPERATOR, deps)
+      expect(again).toMatchObject({ database: tenantHandoverDb(TENANT_A.id), noop: false })
+      const back = await call('GET', `/tracks/${trackId}`)
+      expect(back.status).toBe(200)
+      expect(back.body.data.name).toBe('Lifecycle-Referat')
+      const [canAgain] = await admin<{ can: boolean }[]>`SELECT has_database_privilege(${APP_ROLE}, ${tenantHandoverDb(TENANT_A.id)}, 'CONNECT') AS can`
+      expect(canAgain?.can).toBe(true)
+    } finally {
+      await leaf.close()
+    }
+  }, 120_000)
 })

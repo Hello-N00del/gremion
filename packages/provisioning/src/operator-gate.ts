@@ -21,6 +21,14 @@ export const DENY_REASONS: Readonly<Record<string, string>> = Object.freeze({
 export const DEFAULT_DENY: ReadonlySet<string> = new Set(Object.keys(DENY_REASONS))
 
 /**
+ * Modules that have isolation evidence but are switched on per customer AFTER creation (the `enable_module`
+ * request, with the DPIA decision in hand), never at creation. validateCreate refuses them by name, so the closure
+ * does not rest on the missing evidence of an earlier release: the host-side `tenant-create create --enable` and
+ * the panel's create form both go through it. assertEnableList (the enable path of an existing customer) accepts them.
+ */
+export const CREATE_TIME_CLOSED: ReadonlySet<string> = new Set(['handover'])
+
+/**
  * Validates the operator's --enable list against the catalogue BEFORE any
  * write: every id known, none denied (by name). Returns it sorted and unique.
  */

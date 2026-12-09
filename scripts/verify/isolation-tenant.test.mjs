@@ -149,16 +149,31 @@ test('a passing run writes <sha>.json stamped by verify, one result per declared
   }
 })
 
-test('no module outside the pilot set ever gets a result (elections, finance, vault, handover)', () => {
+test('no module outside the proven set ever gets a result (elections, finance, vault), and handover, an opt-in module, does', () => {
   const { outDir } = verify(suite())
   const ev = JSON.parse(readFileSync(path.join(outDir, `${SHA}.json`), 'utf8'))
-  for (const banned of ['elections', 'finance', 'vault', 'handover']) {
+  assert.ok(ev.results.some((r) => r.module === 'handover'), 'handover must have a result')
+  for (const banned of ['elections', 'finance', 'vault']) {
     assert.ok(!ev.results.some((r) => r.module === banned), `${banned} must have no result`)
   }
 })
 
-test('the board is one of seven proven modules, with a real-Postgres app case whose file exists', () => {
-  assert.equal(ISOLATION_TENANT_MODULES.length, 7)
+test('handover is the eighth proven module, with a real-Postgres app case whose file exists in the module and is overlaid under its pinned path', () => {
+  assert.equal(ISOLATION_TENANT_MODULES.length, 8)
+  assert.ok(ISOLATION_TENANT_MODULES.includes('handover'))
+  const handover = isolationTenantCases().find((c) => c.module === 'handover')
+  assert.equal(handover.proofKind, 'real-pg-app')
+  assert.equal(handover.needsPg, true)
+  assert.equal(handover.prepare, true)
+  assert.equal(handover.harnessOwnedDb, true)
+  assert.equal(handover.cwd, 'gremion-ui')
+  assert.deepEqual(handover.files, ['gremion-ui/src/lib/server/handover/tenant-isolation.integration.test.ts'])
+  assert.ok(handover.args.includes('vitest.integration.config.ts'))
+  assert.equal(handover.args.at(-1), 'src/lib/server/handover/tenant-isolation.integration.test.ts')
+  assert.ok(existsSync(path.join(REPO_ROOT, 'modules', 'handover', 'app', 'lib', 'server', 'handover', 'tenant-isolation.integration.test.ts')))
+})
+
+test('the board is one of the proven modules, with a real-Postgres app case whose file exists', () => {
   assert.ok(ISOLATION_TENANT_MODULES.includes('board'))
   const cases = isolationTenantCases()
   const byName = (a, b) => a.localeCompare(b)
@@ -401,7 +416,14 @@ test('gremion-isolation records exactly the modules the producer proves', () => 
   const text = readFileSync(path.join(REPO_ROOT, 'infra', 'host', 'bin', 'gremion-isolation'), 'utf8')
   const m = /^PILOT_MODULES="([^"]+)"$/m.exec(text)
   assert.ok(m, 'gremion-isolation no longer declares PILOT_MODULES')
-  assert.deepEqual(m[1].split(' ').sort(), [...ISOLATION_TENANT_MODULES].sort())
+  const o = /^OPT_IN_MODULES="([^"]+)"$/m.exec(text)
+  assert.ok(o, 'gremion-isolation no longer declares OPT_IN_MODULES')
+  // the create-time list (PILOT_MODULES, the panel's PROVEN_MODULES) plus the opt-in ids: equally strict, no module in both
+  const pilot = m[1].split(' ')
+  const optIn = o[1].split(' ')
+  assert.deepEqual(optIn, ['handover'])
+  assert.deepEqual(pilot.filter((id) => optIn.includes(id)), [])
+  assert.deepEqual([...pilot, ...optIn].sort(), [...ISOLATION_TENANT_MODULES].sort())
 })
 
 // ---- runVitestJson keeps the report only when asked ------------------------

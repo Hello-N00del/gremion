@@ -17,8 +17,10 @@
 //   messaging   in-process     app half, recording fake Synapse
 //   board       router         real route handlers and router, real getDb(); a `kernel` customer in-process,
 //                              two `module` customers through the real board service, on real Postgres
+//   handover    leaf service   real route handlers and services, the real handover leaf on loopback, three customers
+//                              with their own kernel and handover databases, on real Postgres (an opt-in module)
 //
-// elections, finance, vault and handover have NO case on purpose: a result for
+// elections, finance and vault have NO case on purpose: a result for
 // a module that cannot be enabled would be evidence for code that is not running.
 // The board case is `real-pg-app`: a customer's board lives either in the kernel's own
 // per-customer database or in the board module's own database, and the router (the
@@ -63,7 +65,7 @@ import { REPO_ROOT, runVitestJson } from '../lib/vitest.mjs'
 export const ISOLATION_TENANT_PART = 'isolation:tenant'
 
 /** Catalogue ids (modules/<id>/module.json), the keys plt.module and the gate use. */
-export const ISOLATION_TENANT_MODULES = Object.freeze(['calendar', 'content', 'publishing', 'votes', 'files', 'messaging', 'board'])
+export const ISOLATION_TENANT_MODULES = Object.freeze(['calendar', 'content', 'publishing', 'votes', 'files', 'messaging', 'board', 'handover'])
 
 /** The throwaway Postgres every leaf case connects to (localhost, a non-5432 port). */
 export const PG_URL_VAR = 'ISOLATION_TENANT_PG_URL'
@@ -153,6 +155,7 @@ export function isolationTenantCases() {
       'gremion-ui/src/lib/server/messages/livekit.tenant.test.ts',
     ]),
     realPgApp('board', ['gremion-ui/src/lib/server/board/tenant-isolation.integration.test.ts']),
+    realPgApp('handover', ['gremion-ui/src/lib/server/handover/tenant-isolation.integration.test.ts']),
   ]
 }
 
