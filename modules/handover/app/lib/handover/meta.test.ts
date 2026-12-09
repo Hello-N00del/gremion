@@ -84,6 +84,53 @@ describe('every value has a text in German and English', () => {
     }
   })
 
+  // Every code the event routes can answer a person with (leaf refusals passed on, the app's own).
+  const EVENT_ROUTE_CODES = [
+    'signatories_locked',
+    'gate_open',
+    'floor_unreachable',
+    'floor_not_met',
+    'wrong_state',
+    'event_open',
+    'audit_pending',
+    'audit_mismatch',
+    'outgoing_required',
+    'capacity_required',
+    'countersign_required',
+    'too_many_countersign',
+    'too_many_signatories',
+    'duplicate_signatory',
+    'name_required',
+    'invalid_gap_code',
+    'gap_target_ambiguous',
+    'question_required',
+    'answer_required',
+    'text_too_long',
+    'invalid_step_up',
+    'not_signatory',
+    'finalize_required',
+    'invalid_term_end',
+    'step_not_found',
+    'no_successor_required',
+    'same_person',
+    'frozen',
+    'not_frozen',
+    'invalid_transition',
+  ]
+
+  it('every code the event routes answer has a message of its own, in both languages, never the generic one', () => {
+    for (const code of EVENT_ROUTE_CODES) {
+      expect(HANDOVER_ERROR_CODES, code).toContain(code)
+      expect(errorLabel(code), code).not.toBe(errorLabel('unknown'))
+      for (const locale of ['de', 'en'] as const) expect(cat[locale][`handover.error.${code}`], `${locale} ${code}`).toMatch(/\S/)
+    }
+  })
+
+  it('the step-up refusal is written in capitals by the signing route and still reads as the step-up text', () => {
+    expect(errorLabel('STEP_UP_REQUIRED')).toBe(errorLabel('step_up_required'))
+    expect(errorLabel('STEP_UP_REQUIRED')).not.toBe(errorLabel('unknown'))
+  })
+
   it('every state, party, section type and gate state names a key that exists in both catalogues', () => {
     const keys = [
       ...HANDOVER_STATES.map((s) => `handover.state.${s.toLowerCase()}`),

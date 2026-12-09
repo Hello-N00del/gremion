@@ -23,6 +23,7 @@ const data = (over: Record<string, unknown> = {}) => ({
     { id: '0192f0c4-0000-7000-8000-0000000000b1', sectionType: 'contacts', sourceKind: 'guided', moduleId: null, title: 'Ansprechpersonen', body: 'Frau Muster', required: true, sortOrder: 10 },
     { id: '0192f0c4-0000-7000-8000-0000000000b2', sectionType: 'access_credentials', sourceKind: 'guided', moduleId: null, title: 'Zugänge', body: null, required: false, sortOrder: 20 },
   ],
+  snapshots: [] as Array<{ id: string; termEnd: string | null; signedAt: string | null }>,
   canEdit: true,
   admin: false,
   ...over,
@@ -67,5 +68,18 @@ describe('track page', () => {
   it('links back to the list', () => {
     render(Page, { data: data() as never })
     expect((screen.getByRole('link', { name: text['handover.track.back']! }) as HTMLAnchorElement).getAttribute('href')).toBe('/handover')
+  })
+
+  it('lists the sealed snapshots of the track, each linking to its page', () => {
+    render(Page, { data: data({ snapshots: [{ id: 'snap-1', termEnd: '2027-03-31', signedAt: '2027-03-31T10:00:00.000Z' }, { id: 'snap-2', termEnd: null, signedAt: '2026-03-31T10:00:00.000Z' }] }) as never })
+    expect(screen.getByRole('heading', { name: text['handover.snapshot.list.heading']! })).toBeTruthy()
+    const links = screen.getAllByRole('link').filter((a) => (a.getAttribute('href') ?? '').startsWith('/handover/snapshots/'))
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/handover/snapshots/snap-1', '/handover/snapshots/snap-2'])
+    expect(screen.getByText(/ohne Datum/)).toBeTruthy()
+  })
+
+  it('a track without a snapshot says so', () => {
+    render(Page, { data: data() as never })
+    expect(screen.getByText(text['handover.snapshot.list.empty']!)).toBeTruthy()
   })
 })

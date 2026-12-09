@@ -23,3 +23,13 @@ export function formatDay(day: string | null | undefined, locale: Locale): strin
   // Noon UTC: the same calendar day in Europe/Berlin, whatever the server's own zone.
   return formatDate(new Date(`${day}T12:00:00Z`), locale)
 }
+
+const MOMENT_TAG: Record<Locale, string> = { de: 'de', en: 'en-GB' }
+
+/** A moment as '31. März 2027 um 12:15' / '31 March 2027 at 12:15' in the council's time zone; '' for a missing or malformed one. */
+export function formatMoment(iso: string | null | undefined, locale: Locale): string {
+  if (typeof iso !== 'string') return ''
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  return new Intl.DateTimeFormat(MOMENT_TAG[locale], { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Berlin' }).format(at)
+}

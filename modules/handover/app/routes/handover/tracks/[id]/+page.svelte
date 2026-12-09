@@ -1,9 +1,10 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation'
-  import { t } from '$lib/i18n'
+  import { lang, t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import AddSection from '$lib/components/handover/AddSection.svelte'
   import PlaybookSection from '$lib/components/handover/PlaybookSection.svelte'
+  import { formatDay, formatMoment } from '$lib/handover/format'
   import { bindingLabel } from '$lib/handover/track-card'
   import type { PageData } from './$types'
 
@@ -53,6 +54,21 @@
   </div>
 {/if}
 
+<h2 class="track-heading">{$t('handover.snapshot.list.heading')}</h2>
+{#if data.snapshots.length === 0}
+  <p class="track-empty">{$t('handover.snapshot.list.empty')}</p>
+{:else}
+  <ul class="track-snapshots">
+    {#each data.snapshots as s (s.id)}
+      <li>
+        <a class="btn handover-snapshot-link" href="/handover/snapshots/{s.id}">
+          {$t('handover.snapshot.list.item', { termEnd: s.termEnd ? formatDay(s.termEnd, $lang) : $t('handover.snapshot.list.noTermEnd'), signedAt: formatMoment(s.signedAt, $lang) })}
+        </a>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
 {#if data.canEdit}
   <AddSection trackId={track.id} existing={data.sections.map((s) => s.sectionType)} oncreated={() => invalidateAll()} />
 {/if}
@@ -96,5 +112,19 @@
   .track-empty {
     font-size: 14px;
     color: var(--ink-muted);
+  }
+  .track-snapshots {
+    margin: 8px 0 16px;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .handover-snapshot-link {
+    min-height: var(--touch-target-min);
+    height: auto;
+    text-align: left;
+    overflow-wrap: anywhere;
   }
 </style>

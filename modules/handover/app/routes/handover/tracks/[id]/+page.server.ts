@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types'
 import { error } from '@sveltejs/kit'
 import { visibleUnitIds } from '$lib/server/handover/access'
+import { loadTrackSnapshots } from '$lib/server/handover/event-screens'
 import { screenLoad, toSectionCards, toTrackCards } from '$lib/server/handover/track-screens'
 import { canEditPlaybook, getTrack, listSections } from '$lib/server/handover/tracks-service'
 
@@ -13,6 +14,6 @@ export const load: PageServerLoad = ({ locals, params }) =>
     if (!track) throw error(404, 'not_found')
     const sections = await listSections(user, params.id)
     if (!sections) throw error(404, 'not_found')
-    const [[card], scope, canEdit] = await Promise.all([toTrackCards([track]), visibleUnitIds(user), canEditPlaybook(user, track)])
-    return { track: card!, sections: toSectionCards(sections), canEdit, admin: scope.admin }
+    const [[card], scope, canEdit, snapshots] = await Promise.all([toTrackCards([track]), visibleUnitIds(user), canEditPlaybook(user, track), loadTrackSnapshots(user, params.id)])
+    return { track: card!, sections: toSectionCards(sections), snapshots, canEdit, admin: scope.admin }
   })

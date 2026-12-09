@@ -12,11 +12,15 @@ const TRACK = '0192f0c4-0000-7000-8000-0000000000a1'
 
 const h = vi.hoisted(() => ({
   client: { list: vi.fn() },
+  propose: vi.fn(),
   roleRows: [] as Array<{ id: string; name: string; org_unit_id: string }>,
   units: [] as Array<{ id: string; name: string }>,
   scope: { admin: false, unitIds: [] as string[] },
 }))
 vi.mock('$lib/server/handover/backend/tracks-client', () => ({ tracksClient: h.client }))
+vi.mock('$lib/server/handover/proposal', () => ({ proposeTurnovers: h.propose }))
+vi.mock('$env/dynamic/private', () => ({ env: {} }))
+vi.mock('$lib/server/audit-db', () => ({ appendAuditOnce: vi.fn() }))
 vi.mock('$lib/server/handover/access', () => {
   const access = { visibleUnitIds: async () => h.scope }
   return { handoverAccess: access, visibleUnitIds: access.visibleUnitIds }
@@ -26,7 +30,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: async () => 
 
 import { load } from './+page.server'
 
-const run = (user: unknown) => (load as unknown as (e: unknown) => Promise<{ tracks: Array<Record<string, unknown>>; admin: boolean }>)({ locals: { auth: async () => (user ? { user } : null) } })
+const run = (user: unknown) => (load as unknown as (e: unknown) => Promise<{ tracks: Array<Record<string, unknown>>; admin: boolean; proposals: number | null }>)({ locals: { auth: async () => (user ? { user } : null) } })
 const alice = { id: 'alice', roles: ['member'] }
 
 const track = (over: Record<string, unknown> = {}) => ({
@@ -46,6 +50,8 @@ const track = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   h.client.list.mockReset()
+  h.propose.mockReset()
+  h.propose.mockResolvedValue([])
   h.roleRows = [{ id: ROLE, name: 'Finanzreferentin', org_unit_id: UNIT }]
   h.units = [{ id: UNIT, name: 'StuRa' }]
   h.scope = { admin: false, unitIds: [UNIT] }
@@ -103,7 +109,7 @@ describe('handover list load', () => {
     h.scope = { admin: true, unitIds: [] }
     h.client.list.mockResolvedValueOnce([])
     const data = await run({ id: 'root', roles: ['it-admin', 'member'] })
-    expect(data).toEqual({ tracks: [], admin: true })
+    expect(data).toEqual({ tracks: [], admin: true, proposals: 0 })
     expect(h.client.list).toHaveBeenCalledWith('root', { admin: true, unitIds: [] })
   })
 
@@ -129,5 +135,26 @@ describe('handover list load', () => {
   it('a bug of ours is not hidden as an outage', async () => {
     h.client.list.mockRejectedValueOnce(new RangeError('bug'))
     await expect(run(alice)).rejects.toBeInstanceOf(RangeError)
+  })
+
+  it('an admin gets the count of the upcoming turnovers; a member gets none and the proposals are not even computed', async () => {
+    h.client.list.mockResolvedValue([])
+    h.propose.mockResolvedValue([{}, {}, {}])
+    h.scope = { admin: true, unitIds: [] }
+    expect((await run({ id: 'root', roles: ['it-admin', 'member'] })).proposals).toBe(3)
+    h.propose.mockClear()
+    h.scope = { admin: false, unitIds: [UNIT] }
+    expect((await run(alice)).proposals).toBeNull()
+    expect(h.propose).not.toHaveBeenCalled()
+  })
+
+  it('a proposals read that fails does not take the list down: the count is null, never 0', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.client.list.mockResolvedValue([track()])
+    h.propose.mockRejectedValue(new Error('kernel read failed'))
+    h.scope = { admin: true, unitIds: [] }
+    const data = await run({ id: 'root', roles: ['it-admin', 'member'] })
+    expect(data.proposals).toBeNull()
+    expect(data.tracks).toHaveLength(1)
   })
 })

@@ -12,11 +12,15 @@ const OTHER_UNIT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const TRACK = '0192f0c4-0000-7000-8000-0000000000a1'
 
 const h = vi.hoisted(() => ({
-  client: { get: vi.fn(), listSections: vi.fn() },
+  client: { get: vi.fn(), list: vi.fn(), listSections: vi.fn() },
+  events: { list: vi.fn() },
   roleRows: [] as Array<{ id: string; name: string; org_unit_id: string }>,
   scope: { admin: false, unitIds: [] as string[] },
 }))
 vi.mock('$lib/server/handover/backend/tracks-client', () => ({ tracksClient: h.client }))
+vi.mock('$lib/server/handover/backend/events-client', async (orig) => ({ ...(await orig<typeof import('$lib/server/handover/backend/events-client')>()), eventsClient: h.events }))
+vi.mock('$env/dynamic/private', () => ({ env: {} }))
+vi.mock('$lib/server/audit-db', () => ({ appendAuditOnce: vi.fn() }))
 vi.mock('$lib/server/handover/access', () => {
   const access = { visibleUnitIds: async () => h.scope }
   return { handoverAccess: access, visibleUnitIds: access.visibleUnitIds }
@@ -64,9 +68,13 @@ const section = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   h.client.get.mockReset()
   h.client.listSections.mockReset()
+  h.client.list.mockReset()
+  h.events.list.mockReset()
+  h.events.list.mockResolvedValue([])
   h.roleRows = [{ id: ROLE, name: 'Finanzreferentin', org_unit_id: UNIT }]
   h.scope = { admin: false, unitIds: [UNIT] }
   h.client.get.mockResolvedValue(track())
+  h.client.list.mockResolvedValue([track()])
   h.client.listSections.mockResolvedValue([section()])
 })
 
@@ -134,5 +142,38 @@ describe('handover track page load', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     h.client.get.mockRejectedValueOnce(new TypeError('fetch failed'))
     await expect(run(alice)).rejects.toMatchObject({ status: 503 })
+  })
+
+  const summary = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    trackId: TRACK,
+    state: 'SIGNED',
+    outgoingUserId: 'alice',
+    incomingUserId: 'bob',
+    termEnd: '2027-03-31',
+    frozen: true,
+    snapshotId: `snap-${id}`,
+    createdAt: '2027-03-01T10:00:00.000Z',
+    signedAt: '2027-03-31T10:00:00.000Z',
+    ...over,
+  })
+
+  it('lists the sealed snapshots of the track: id, end of the term and the day it was signed', async () => {
+    h.events.list.mockResolvedValue([summary('e1'), summary('e2', { termEnd: null, signedAt: '2026-03-31T10:00:00.000Z' })])
+    const data = (await run(alice)) as unknown as { snapshots: unknown[] }
+    expect(data.snapshots).toEqual([
+      { id: 'snap-e1', termEnd: '2027-03-31', signedAt: '2027-03-31T10:00:00.000Z' },
+      { id: 'snap-e2', termEnd: null, signedAt: '2026-03-31T10:00:00.000Z' },
+    ])
+    expect(h.events.list).toHaveBeenCalledWith('alice', expect.objectContaining({ trackId: TRACK, state: 'SIGNED' }))
+  })
+
+  it('an event that is not signed has no snapshot to list', async () => {
+    h.events.list.mockResolvedValue([summary('e1', { snapshotId: null, state: 'HANDOFF', signedAt: null })])
+    expect(((await run(alice)) as unknown as { snapshots: unknown[] }).snapshots).toEqual([])
+  })
+
+  it('a track without a snapshot has an empty list', async () => {
+    expect(((await run(alice)) as unknown as { snapshots: unknown[] }).snapshots).toEqual([])
   })
 })

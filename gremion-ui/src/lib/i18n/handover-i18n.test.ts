@@ -8,7 +8,7 @@ const cat = { de, en } as Record<'de' | 'en', Record<string, string>>
 const keysOf = (locale: 'de' | 'en'): string[] => Object.keys(cat[locale]).filter((k) => k.startsWith('handover.'))
 
 // What the module's screens and the meta tables of modules/handover/app read. A namespace nobody filled is a hole.
-const NAMESPACES = ['common', 'state', 'party', 'section', 'gate', 'error', 'nav', 'track', 'admin'] as const
+const NAMESPACES = ['common', 'state', 'party', 'section', 'gate', 'error', 'nav', 'track', 'admin', 'event', 'snapshot', 'term', 'pdf', 'gap'] as const
 
 // Formal address (Sie, Ihr...): the interface speaks du everywhere (german-address.test.ts guards the whole catalogue).
 const FORMAL = /\b(Sie|Ihr(e|en|em|er|es)?)\b/

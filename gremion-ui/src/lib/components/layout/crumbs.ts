@@ -47,6 +47,10 @@ export const CRUMB_LABELS: Readonly<Record<string, string>> = {
   handover: 'Übergabe',
   tracks: 'Übergabestränge',
   admin: 'Verwaltung',
+  events: 'Übergaben',
+  signatories: 'Unterschreibende',
+  snapshots: 'Versiegelte Übergaben',
+  term: 'Amtszeitende',
   systemstatus: 'Systemstatus',
   'module-off': 'Modul nicht aktiv',
   // Finance sub-pages
