@@ -45,6 +45,8 @@ export type { EnsureGovernanceResult, GovernanceDbState, GovernanceRoles, Migrat
 // TASK-077 (C13): the kernel API's SELECT-only role on control + gremion_platform.
 export { ensureKernelApiReader, KERNEL_API_READS, KernelApiReaderError, kernelApiReaderPrivilegeProblems } from './kernel-api-reader.js'
 export type { KernelApiReaderDeps, KernelApiReaderErrorCode } from './kernel-api-reader.js'
+// TASK-044-b: gremion-ui's read-only enablement role (five columns of gremion_platform).
+export { ENABLEMENT_READER_ROLE, ENABLEMENT_READS, ensureEnablementReader } from './enablement-reader.js'
 export {
   assertPlatform,
   ensurePlatformDatabase,

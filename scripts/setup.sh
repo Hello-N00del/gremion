@@ -102,6 +102,8 @@ else
     _sed "s/CHANGE_ME_ui_oac_db/$(gen)/"       .env
     # Council module self-service role (UI_MODULES_DB_PASSWORD).
     _sed "s/CHANGE_ME_ui_modules_db/$(gen)/"   .env
+    # TASK-044-b: gremion-ui's enablement reader role (UI_ENABLEMENT_DB_PASSWORD).
+    _sed "s/CHANGE_ME_ui_enablement_db/$(gen)/" .env
     # TASK-084-a: the governance server's superuser password (GOVERNANCE_PG_PASSWORD); the server is
     # not profile-gated, so an empty value would leave it crash-looping on a dev checkout.
     _sed "s/CHANGE_ME_governance_pg/$(gen)/"   .env

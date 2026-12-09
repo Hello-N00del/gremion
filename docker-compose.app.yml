@@ -163,6 +163,16 @@ services:
       # section answers "nicht konfiguriert" (the safety switch), so this must
       # never become a required (:?) variable.
       PLATFORM_MODULES_DATABASE_URL: ${UI_MODULES_DB_PASSWORD:+postgresql://gremion_ui_modules:${UI_MODULES_DB_PASSWORD}@postgres-${STACK:?STACK required}:5432/gremion_platform}
+      # TASK-044-b (level 1): the module enablement read per request. gremion_ui_enablement (ensureEnablementReader:
+      # column SELECT on three columns of plt.module_enablement and two of plt.module, nothing else, read-only session,
+      # 2 s statement timeout, 8 connections), DIRECT to gremion_platform (the role settings do not survive a pooler).
+      # OPTIONAL on purpose, like the council requester above: an installed host's env files lack both keys until the
+      # operator step of docs/ops/runbook/upgrade.md (step 2) ran, and then the URL is empty. An EMPTY URL means level 1
+      # is NOT ENFORCED (the council's own switch, config.modules, alone decides, as before); a FILLED URL turns
+      # enforcement on, and a filled URL whose role does not exist (init has not run, upgrade.md step 10) makes every
+      # toggleable module answer 503 until it does. This must never become a required (:?) variable. gremion-ui holds this URL only:
+      # never PLATFORM_DB_USER or PANEL_DB_USER (scripts/check-pooled-stack.mjs).
+      PLATFORM_ENABLEMENT_DATABASE_URL: ${UI_ENABLEMENT_DB_USER:+${UI_ENABLEMENT_DB_PASSWORD:+postgresql://${UI_ENABLEMENT_DB_USER}:${UI_ENABLEMENT_DB_PASSWORD}@postgres-${STACK:?STACK required}:5432/gremion_platform}}
       SEED_TOKEN:               ${SEED_TOKEN:-}
       SEED_USER_PASSWORD:       ${SEED_USER_PASSWORD:-}
       # Keep dev *_seed.sql migrations out of every deployment.
@@ -595,6 +605,11 @@ services:
       # (ensureCouncilRequester) when this is non-empty. OPTIONAL (:-): empty
       # means self-service switching is off on this deployment.
       UI_MODULES_DB_PASSWORD: ${UI_MODULES_DB_PASSWORD:-}
+      # TASK-044-b: `init` makes gremion_ui_enablement (ensureEnablementReader) with these two; gremion-ui connects as it
+      # (PLATFORM_ENABLEMENT_DATABASE_URL). Optional HERE (:-) so an installed host without the keys still renders and
+      # starts every service; `init` then exits 2 naming the missing key (the operator step in docs/ops/runbook/upgrade.md).
+      UI_ENABLEMENT_DB_USER: ${UI_ENABLEMENT_DB_USER:-}
+      UI_ENABLEMENT_DB_PASSWORD: ${UI_ENABLEMENT_DB_PASSWORD:-}
       # The servers' POSTGRES_USERs (CREATEDB/CREATEROLE for ensureKernelDatabase
       # and enableModule) and each module's app-role password: files written by
       # `gremion-tenant init` into etc/secrets/tenant-create (0600), mounted

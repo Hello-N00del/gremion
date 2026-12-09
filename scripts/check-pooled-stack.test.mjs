@@ -19,6 +19,7 @@ import {
   SERVICE_POSTGRES_IDS,
   portBindViolations,
   leafViolations,
+  enablementReaderViolations,
   tenantMountsExposeGovernance,
   limitsViolations,
   statePurityViolations,
@@ -87,6 +88,9 @@ function appRender(colour) {
   for (const leaf of Object.keys(LEAF_PROFILES)) ui[`${leaf.replace(/-service$/, '').toUpperCase()}_SERVICE_URL`] = `http://${leaf}-${colour}:8080`
   services['gremion-ui'].environment.INTERNAL_BASE_URL = `http://gremion-ui-${colour}:3000`
   services['gremion-ui'].environment.DATABASE_URL = `postgresql://u:p@pgbouncer-${STACK}:6432/gremion`
+  // TASK-044-b: gremion-ui's enablement reader, direct to gremion_platform, as the role `init` makes in tenant-create
+  services['gremion-ui'].environment.PLATFORM_ENABLEMENT_DATABASE_URL = `postgresql://gremion_ui_enablement:p@postgres-${STACK}:5432/gremion_platform`
+  services['tenant-create'].environment.UI_ENABLEMENT_DB_USER = 'gremion_ui_enablement'
   services['gremion-ui'].volumes = [{ type: 'volume', source: 'config-data', target: '/app/config' }]
   return {
     name: `${STACK}-${id}`,
@@ -120,6 +124,7 @@ test('the synthetic good renders are clean under every rule (the RED cases below
     assert.deepEqual(appShapeViolations(appRender(c), c, STACK), [], c)
     assert.deepEqual(colourSuffixViolations(appRender(c), c), [], c)
     assert.deepEqual(leafViolations(appRender(c), c, STACK), [], c)
+    assert.deepEqual(enablementReaderViolations(appRender(c), c, STACK), [], c)
   }
   for (const { id, render } of allRenders()) assert.deepEqual(portBindViolations(render, id), [], id)
   assert.deepEqual(isolationViolations(allRenders(), STACK), [])
@@ -401,6 +406,45 @@ test('app shape: a docker-provider router label on the app tier fails', () => {
   const r = appRender('blue')
   r.services['gremion-ui'].labels['traefik.http.routers.x.rule'] = 'Host(`a`)'
   assert.match(appShapeViolations(r, 'blue', STACK).join('\n'), /carries docker-provider labels traefik\.http\.routers\.x\.rule/)
+})
+
+// ── TASK-044-b: gremion-ui's enablement reader ─────────────────────────────
+
+test('enablement reader: the good render is clean; each way the URL stops being the least-privilege reader is named', () => {
+  const mutate = (fn) => {
+    const r = appRender('blue')
+    fn(r.services['gremion-ui'].environment, r.services['tenant-create'].environment)
+    return enablementReaderViolations(r, 'blue', STACK).join('\n')
+  }
+  assert.deepEqual(enablementReaderViolations(appRender('blue'), 'blue', STACK), [])
+  // another role's credential in the URL (the platform owner, the panel's role), even with the right database
+  assert.match(mutate((ui) => { ui.PLATFORM_ENABLEMENT_DATABASE_URL = `postgresql://gremion_platform:p@postgres-${STACK}:5432/gremion_platform` }), /connects as gremion_platform, want gremion_ui_enablement/)
+  assert.match(mutate((ui) => { ui.PLATFORM_ENABLEMENT_DATABASE_URL = `postgresql://gremion_panel:p@postgres-${STACK}:5432/gremion_platform` }), /connects as gremion_panel, want gremion_ui_enablement/)
+  // the reader must be direct: its role settings do not survive a transaction pooler
+  assert.match(mutate((ui) => { ui.PLATFORM_ENABLEMENT_DATABASE_URL = `postgresql://gremion_ui_enablement:p@pgbouncer-${STACK}:6432/gremion_platform` }), /must be postgres-teststack:5432\/gremion_platform/)
+  assert.match(mutate((ui) => { ui.PLATFORM_ENABLEMENT_DATABASE_URL = `postgresql://gremion_ui_enablement:p@postgres-${STACK}:5432/gremion` }), /must be postgres-teststack:5432\/gremion_platform/)
+  assert.match(mutate((ui) => { ui.PLATFORM_ENABLEMENT_DATABASE_URL = 'not a url' }), /not a URL/)
+  // the role gremion-ui connects as is the role `init` makes
+  assert.match(mutate((_ui, tc) => { tc.UI_ENABLEMENT_DB_USER = 'someone_else' }), /connects as gremion_ui_enablement, want someone_else/)
+  assert.match(mutate((_ui, tc) => { delete tc.UI_ENABLEMENT_DB_USER }), /tenant-create: UI_ENABLEMENT_DB_USER is absent/)
+  // the owner's and the panel's role names never reach gremion-ui, as a key or as the user of any URL
+  assert.match(mutate((ui) => { ui.PLATFORM_DB_USER = 'gremion_platform' }), /gremion-ui: environment\.PLATFORM_DB_USER/)
+  assert.match(mutate((ui) => { ui.PANEL_DB_USER = 'gremion_panel' }), /gremion-ui: environment\.PANEL_DB_USER/)
+  assert.match(mutate((ui) => { ui.PLATFORM_DATABASE_URL = `postgresql://gremion_platform:p@postgres-${STACK}:5432/gremion_platform` }), /gremion-ui: environment\.PLATFORM_DATABASE_URL/)
+  assert.match(mutate((ui) => { ui.SOME_OTHER_URL = `postgresql://gremion_panel:p@postgres-${STACK}:5432/control` }), /SOME_OTHER_URL .*gremion_panel/)
+})
+
+test('enablement reader: the database NAME gremion_platform is not the role gremion_platform (a username comparison, never a substring)', () => {
+  const r = appRender('blue')
+  assert.ok(r.services['gremion-ui'].environment.PLATFORM_ENABLEMENT_DATABASE_URL.includes('/gremion_platform'))
+  assert.deepEqual(enablementReaderViolations(r, 'blue', STACK), [])
+})
+
+test('enablement reader: the URL empty (the key not yet on an installed host) is clean -- level 1 is not enforced, nothing fails to start', () => {
+  const r = appRender('blue')
+  r.services['gremion-ui'].environment.PLATFORM_ENABLEMENT_DATABASE_URL = ''
+  r.services['tenant-create'].environment.UI_ENABLEMENT_DB_USER = ''
+  assert.deepEqual(enablementReaderViolations(r, 'blue', STACK), [])
 })
 
 // ── 4. colour suffix ───────────────────────────────────────────────────────
@@ -791,5 +835,36 @@ test('real renders: every service carrying gremion.evict=true is a known evict i
     // is not a POST /api/internal/evict that answers gremion-switch's 204).
     assert.match(file, /\/routes\/api\/internal\/evict\/\+server\.ts$/, `${name}: evidence ${file} is not the /api/internal/evict route file`)
     assert.match(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /export (const|async function|function) POST[: =]/, `${name}: ${file} exports no POST handler`)
+  }
+})
+
+// TASK-044-b: the real render. gremion-ui connects to gremion_platform as the role `init` makes, DIRECT, and never holds the
+// platform owner's or the panel's role name; with the password key absent (an installed host before its operator step)
+// both colours still render and the URL is empty.
+test('real renders: gremion-ui carries PLATFORM_ENABLEMENT_DATABASE_URL with the reader user, never PLATFORM_DB_USER or PANEL_DB_USER; tenant-create gets the two UI_ENABLEMENT keys', () => {
+  const stack = readEnvFile(`${PROJECTS[0].envFile}`).STACK
+  assert.ok(stack, 'the state fixture declares a STACK')
+  for (const { project, colour } of COLOURS) {
+    const render = renderProject(project)
+    const ui = render.services['gremion-ui'].environment
+    const url = new URL(String(ui.PLATFORM_ENABLEMENT_DATABASE_URL))
+    const tc = render.services['tenant-create'].environment
+    assert.equal(tc.UI_ENABLEMENT_DB_USER, 'gremion_ui_enablement', `${colour}: tenant-create UI_ENABLEMENT_DB_USER`)
+    assert.equal(decodeURIComponent(url.username), tc.UI_ENABLEMENT_DB_USER, `${colour}: the URL's user`)
+    assert.notEqual(url.password, '', `${colour}: the URL carries no password`)
+    assert.equal(`${url.hostname}:${url.port}${url.pathname}`, `postgres-${stack}:5432/gremion_platform`, `${colour}: the URL's target`)
+    assert.equal(tc.UI_ENABLEMENT_DB_PASSWORD, decodeURIComponent(url.password), `${colour}: init and gremion-ui share one password`)
+    for (const k of ['PLATFORM_DB_USER', 'PANEL_DB_USER', 'PLATFORM_DATABASE_URL', 'PANEL_DB_PASSWORD', 'PLATFORM_DB_PASSWORD']) assert.equal(ui[k], undefined, `${colour}: gremion-ui carries ${k}`)
+    assert.deepEqual(enablementReaderViolations(render, colour, stack), [], colour)
+  }
+})
+
+test('real renders: with UI_ENABLEMENT_DB_PASSWORD or UI_ENABLEMENT_DB_USER unset both colours still render, and the URL is empty (no :? on the new keys)', () => {
+  for (const { project, colour } of COLOURS) {
+    for (const env of [{ UI_ENABLEMENT_DB_PASSWORD: '' }, { UI_ENABLEMENT_DB_USER: '' }, { UI_ENABLEMENT_DB_PASSWORD: '', UI_ENABLEMENT_DB_USER: '' }]) {
+      const render = renderProject(project, { env })
+      assert.ok(render.services['gremion-ui'], `${colour}: gremion-ui did not render with ${JSON.stringify(env)}`)
+      assert.ok(!render.services['gremion-ui'].environment.PLATFORM_ENABLEMENT_DATABASE_URL, `${colour}: a URL was built from ${JSON.stringify(env)}`)
+    }
   }
 })

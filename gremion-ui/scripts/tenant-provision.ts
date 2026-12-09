@@ -73,6 +73,8 @@ import {
   catchupDump,
   dropGovernanceDatabase,
   dropKernelDatabase,
+  ENABLEMENT_READS,
+  ensureEnablementReader,
   ensureKernelApiReader,
   KERNEL_API_READS,
   pgDumpExporter,
@@ -746,6 +748,9 @@ async function cmdInit(): Promise<void> {
   const panelPassword = reqEnv('PANEL_DB_PASSWORD')
   const kernelApiRole = reqEnv('KERNEL_API_DB_USER')
   const kernelApiPassword = reqEnv('KERNEL_API_DB_PASSWORD')
+  // TASK-044-b: gremion-ui's read-only enablement role (five columns of gremion_platform), same contract.
+  const enablementRole = reqEnv('UI_ENABLEMENT_DB_USER')
+  const enablementPassword = reqEnv('UI_ENABLEMENT_DB_PASSWORD')
   const release = releaseRef()
   const controlDatabase = decodeURIComponent(new URL(reqEnv('CONTROL_DATABASE_URL')).pathname.replace(/^\//, ''))
   const kernelAdmin = postgres(kernelAdminUrl, { max: 2, onnotice: () => {}, connect_timeout: 15 })
@@ -807,6 +812,9 @@ async function cmdInit(): Promise<void> {
       controlDatabase,
     })
     log(`init: kernel API reader ${kernelApiRole} ${kernelApi.created ? 'created' : 'present'} (SELECT on ${[...KERNEL_API_READS.control, ...KERNEL_API_READS.platform].join(', ')} only)`)
+    // TASK-044-b: gremion-ui reads plt.module_enablement per request as this role (column grants only).
+    const enablement = await ensureEnablementReader({ kernelAdmin, openAdminOn, role: enablementRole, password: enablementPassword, controlDatabase })
+    log(`init: enablement reader ${enablementRole} ${enablement.created ? 'created' : 'present'} (column SELECT on ${Object.entries(ENABLEMENT_READS).map(([t, c]) => `${t}(${c.join(', ')})`).join(', ')} only)`)
   } finally {
     await kernelAdmin.end({ timeout: 5 })
   }
