@@ -15,7 +15,13 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
   listAttendance: vi.fn(), listResolutions: vi.fn(), listActionItems: vi.fn(),
   deleteProtocol: h.deleteProtocol,
 }))
-vi.mock('$lib/server/protocols/document-port', () => ({ getTenantProtocolDocumentPort: h.port }))
+vi.mock('$lib/server/protocols/document-port', () => ({
+  resolveTenantProtocolDocumentPort: async () => {
+    const r = await h.port()
+    if (r === 'unavailable') return { kind: 'unavailable' }
+    return r ? { kind: 'port', port: r } : { kind: 'off' }
+  },
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: vi.fn() }))
 vi.mock('$lib/server/governance/visibility', () => ({
   seesAllGovernance: vi.fn(), viewerCanSeeProtocol: vi.fn(),
@@ -113,5 +119,16 @@ describe('DELETE /api/protocols/[id]', () => {
     expect(await statusOf('a')).toBe(200)
     expect(h.deleteDraftFile).toHaveBeenCalledWith('/protocols/drafts/p1.odt')
     expect(h.deleteProtocol.mock.invocationCallOrder[0]).toBeLessThan(h.deleteDraftFile.mock.invocationCallOrder[0])
+  })
+
+  it('level 1 unreadable: the draft document stays in the shared Nextcloud and a line says so (the delete itself goes through)', async () => {
+    h.isAdmin.mockReturnValue(true)
+    h.port.mockReturnValue('unavailable')
+    h.getProtocol.mockResolvedValue({ ...draft, nextcloud_draft_path: '/protocols/drafts/p1.odt' })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await statusOf('a')).toBe(200)
+    expect(h.deleteDraftFile).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('p1'))
+    log.mockRestore()
   })
 })

@@ -317,6 +317,30 @@ describe('republishRetainedForSubject (an erasure after the Karenz row left the 
     expect(w.steps.find((s) => s.step === STEP.publish('files', a.id))?.state).toBe('pending')
   })
 
+  it('an ASYNC sink that answers false is unreachable, one that cannot tell (throws) too: the step stays pending and nothing is published', async () => {
+    for (const available of [async () => false, async (): Promise<boolean> => { throw new Error('module state unavailable') }]) {
+      const { w, calls, sinkOf } = publishedWorld()
+      const a = await w.seal(KARENZ, 'votes.a', [NAMED])
+      registerRetainedSink(sinkOf('files', { available }))
+      w.steps.push({ karenz_id: KARENZ, step: STEP.publish('files', a.id), state: 'done', last_error: null })
+      w.erase('user-a')
+      const out = await republishRetainedForSubject(w.tenant, refOf('user-a'))
+      expect(out).toEqual({ published: 0, unreachable: [STEP.publish('files', a.id)], failed: [] })
+      expect(calls).toHaveLength(0)
+    }
+  })
+
+  it('an async sink that answers true is published to on a republish', async () => {
+    const { w, calls, sinkOf } = publishedWorld()
+    const a = await w.seal(KARENZ, 'votes.a', [NAMED])
+    registerRetainedSink(sinkOf('files', { available: async () => true }))
+    w.steps.push({ karenz_id: KARENZ, step: STEP.publish('files', a.id), state: 'done', last_error: null })
+    w.erase('user-a')
+    const out = await republishRetainedForSubject(w.tenant, refOf('user-a'))
+    expect(out.published).toBe(1)
+    expect(calls).toHaveLength(1)
+  })
+
   it('a sink that fails is reported without any message text, and the step stays pending', async () => {
     const { w, sinkOf } = publishedWorld()
     const a = await w.seal(KARENZ, 'votes.a', [NAMED])
@@ -451,6 +475,39 @@ describe('the engine publishes every record to every available sink (steps publi
     await pass(w)
     expect(w.steps.some((s) => s.step.startsWith('publish:'))).toBe(false)
     expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('an ASYNC sink that answers false gets no step: a Promise is never read as a yes (TASK-044-b)', async () => {
+    const w = world()
+    const publish = vi.fn(async () => {})
+    registerRetainedSink({ id: 'files', available: async () => false, publish })
+    await pass(w)
+    expect(w.steps.some((s) => s.step.startsWith('publish:') && s.step !== STEP.publishList)).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('an async sink that answers true is published to, as before', async () => {
+    const w = world()
+    const calls: string[] = []
+    registerRetainedSink({ id: 'files', available: async () => true, publish: async (c) => void calls.push(c.filename) })
+    expect((await pass(w)).failed).toBe(0)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('a sink that cannot tell (level 1 unreadable, available throws) fails the LIST: nothing is published and the list step is failed, so the row cannot finalize on an empty list', async () => {
+    const w = world()
+    const publish = vi.fn(async () => {})
+    registerRetainedSink({
+      id: 'files',
+      available: async () => {
+        throw new Error('module state unavailable')
+      },
+      publish,
+    })
+    const result = await pass(w)
+    expect(result.failed).toBeGreaterThan(0)
+    expect(publish).not.toHaveBeenCalled()
+    expect(w.steps.find((s) => s.step === STEP.publishList)?.state).toBe('failed')
   })
 
   it('a sink failure marks the publish step failed and the next pass retries it', async () => {

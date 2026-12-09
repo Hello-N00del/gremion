@@ -5,6 +5,7 @@ import { capabilitiesForTenant } from '$lib/auth/capabilities'
 import { filterNavForSession, navSchema, retermNav } from '$lib/components/layout/nav-schema'
 import { getDb } from '$lib/server/db'
 import { readConfig, type GremionConfig } from '$lib/server/config'
+import { effectiveModules } from '$lib/server/module-gate'
 import { requireBrand } from '$lib/server/brand'
 import { resolveBrand, type Brand } from '$lib/brand'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
@@ -127,7 +128,10 @@ export const load: LayoutServerLoad = async (event) => {
   let terms: Record<string, string> | undefined
   try {
     const cfg: GremionConfig = readConfig()
-    modules = cfg.modules
+    // The modules the request may use: level 2 (the customer's switch) narrowed by level 1 (the platform
+    // enablement); a module the platform has not enabled, or whose state could not be read, reads as off,
+    // so the navigation, the counts and the chat service follow the same rule as the module gate.
+    modules = await effectiveModules(event.locals, cfg.modules)
     terms = cfg.terms
     configRead = true
   } catch {

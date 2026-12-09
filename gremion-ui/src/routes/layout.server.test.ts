@@ -1,4 +1,4 @@
-import { describe, test, it, expect, vi, beforeEach } from 'vitest';
+import { describe, test, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // `vi.hoisted` + `vi.mock` is the repo's mocking idiom (see settings.test.ts /
 // is-enabled.test.ts): the factory references hoisted `vi.fn()`s rather than
@@ -14,6 +14,18 @@ const { mockReadConfig, mockGetDb } = vi.hoisted(() => ({
 }));
 vi.mock('$lib/server/config', () => ({ readConfig: mockReadConfig }));
 vi.mock('$lib/server/db', () => ({ getDb: mockGetDb }));
+
+// Level 1 (the platform enablement, TASK-044-b) is enforced only where PLATFORM_ENABLEMENT_DATABASE_URL is set:
+// a test switches it on through this overlay, every other key reads through to the real environment module.
+const { enablementEnv } = vi.hoisted(() => ({ enablementEnv: {} as Record<string, string | undefined> }));
+vi.mock('$env/dynamic/private', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$env/dynamic/private')>();
+  return { ...actual, env: new Proxy(actual.env, { get: (t, k) => (k in enablementEnv ? enablementEnv[k as string] : (t as Record<string | symbol, unknown>)[k]) }) };
+});
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'tenant-1' }),
+}));
 
 import { load } from './+layout.server';
 import { Role } from '$lib/auth';
@@ -340,5 +352,83 @@ describe('+layout.server load — the unread count follows the messages module s
     mockReadConfig.mockReturnValue(configWithMessages(undefined));
     registerDataProvider('messages:unread-count', async () => 2);
     expect(await unread()).toBe(2);
+  });
+});
+
+describe('+layout.server load — level 1 (the platform enablement) narrows what the shell offers', () => {
+  const allOn = () => ({
+    ...configWithFinance(false),
+    modules: { files: true, messages: true, calendar: true, votes: true, elections: true, board: true },
+  });
+  const flatLabels = (nav: NavItem[]): string[] =>
+    nav.flatMap((i) => [i.label, ...(((i as { children?: NavItem[] }).children ?? []).map((c) => c.label))]);
+  const run = async () => {
+    const event = eventStub([Role.ITAdmin], ['admin']);
+    (event.locals as unknown as { accessToken: string }).accessToken = 'token-1';
+    return (await load(event)) as LoadResult;
+  };
+  async function enforce(read: () => Promise<ReadonlySet<string>>) {
+    enablementEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform';
+    const { _setLevel1ReaderForTests } = await import('$lib/server/module-level1');
+    const spy = vi.fn(read);
+    _setLevel1ReaderForTests(spy);
+    return spy;
+  }
+  afterEach(async () => {
+    delete enablementEnv.PLATFORM_ENABLEMENT_DATABASE_URL;
+    (await import('$lib/server/module-level1'))._setLevel1ReaderForTests(null);
+  });
+
+  it('level 1 off for messaging + votes (level 2 on): neither provider is asked and the nav drops the messages entry', async () => {
+    mockReadConfig.mockReturnValue(allOn());
+    const unreadProvider = vi.fn(async (_t: string | null) => 7);
+    const pollsProvider = vi.fn(async () => 3);
+    registerDataProvider('messages:unread-count', unreadProvider);
+    registerDataProvider('votes:running-polls-count', pollsProvider);
+    mockGetDb.mockReturnValue(() => Promise.resolve([{ n: 0 }]));
+    const baseline = flatLabels((await run()).nav);
+    expect(baseline).toContain('Matrix · Chat');
+
+    await enforce(async () => new Set(['calendar', 'files']));
+    unreadProvider.mockClear();
+    pollsProvider.mockClear();
+    const result = await run();
+    expect(result.counts.unread).toBe(0);
+    expect(unreadProvider).not.toHaveBeenCalled();
+    expect(pollsProvider).not.toHaveBeenCalled();
+    expect(flatLabels(result.nav)).not.toContain('Matrix · Chat');
+  });
+
+  it('level 1 on for messaging: the provider is asked with the token, one platform read for the load', async () => {
+    mockReadConfig.mockReturnValue(allOn());
+    registerDataProvider('messages:unread-count', async () => 7);
+    const spy = await enforce(async () => new Set(['messaging', 'votes', 'calendar', 'files', 'board']));
+    const result = await run();
+    expect(result.counts.unread).toBe(7);
+    expect(flatLabels(result.nav)).toContain('Matrix · Chat');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('level 1 unreadable: every toggleable module reads as off (nothing is asked, the shell still renders)', async () => {
+    mockReadConfig.mockReturnValue(allOn());
+    const provider = vi.fn(async (_t: string | null) => 7);
+    registerDataProvider('messages:unread-count', provider);
+    await enforce(async () => {
+      throw new Error('down');
+    });
+    const result = await run();
+    expect(result.counts.unread).toBe(0);
+    expect(provider).not.toHaveBeenCalled();
+    expect(flatLabels(result.nav)).not.toContain('Matrix · Chat');
+    expect(result.session).not.toBeNull();
+  });
+
+  it('without the platform URL nothing is read and the shell is as before', async () => {
+    mockReadConfig.mockReturnValue(allOn());
+    const spy = vi.fn(async () => new Set<string>());
+    (await import('$lib/server/module-level1'))._setLevel1ReaderForTests(spy);
+    registerDataProvider('messages:unread-count', async () => 7);
+    expect((await run()).counts.unread).toBe(7);
+    expect(spy).not.toHaveBeenCalled();
   });
 });

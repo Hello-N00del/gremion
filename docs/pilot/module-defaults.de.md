@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=module-defaults.md sha256=13b52bc9af28a39ce022d4d9b759b72900b2b6f51ef61c4551791eeb425abb07 -->
+<!-- i18n-sync: source=module-defaults.md sha256=bdb79c553d818091343d4ab6d7739c6c5acc38d27850ce34337559beed042d3a -->
 [English](./module-defaults.md) | **Deutsch**
 
 # Modul-Standards im Pilot: was das Repository festhält, was gemessen ist, was übergeben wird
@@ -6,7 +6,7 @@
 > **Status: Produktdokumentation für den Pilot (TASK-058, Teil A).** Sie legt fest, mit
 > welchem Modulsatz ein Pilotkunde angelegt wird und welche Teile dieser Festlegung im
 > Repository geprüft werden. Sie sagt **nicht**, was ein laufendes System ausliefert: Das
-> misst Teil B, der auf TASK-044-b wartet (Abschnitt 3).
+> misst Teil B, der die Verdrahtung der Stufe 1 auf einem laufenden Stack braucht (Abschnitt 3).
 
 ## 1. Der vorgesehene Pilotsatz
 
@@ -61,17 +61,19 @@ Stack eines Kunden ausliefert.
 ## 3. Was nicht behauptet wird
 
 **Elections werden in der App-Konfiguration ausgeschaltet gehalten, auf dem laufenden System ist
-das nicht gezeigt.** Das Modul-Gate (`gremion-ui/src/lib/server/module-gate.ts`) liest nur die
-Einstellung je Instanz; die Aktivierungsstufe je Kunde (`plt.module_enablement`) wird noch nicht
-je Anfrage ausgewertet. Das ist TASK-044-b, zu dem es weder ein Briefing noch einen Commit gibt.
-Was das Repository festhält: `config.modules` eines frischen Mandanten liest `elections: false`
+das nicht gezeigt.** Das Modul-Gate (`gremion-ui/src/lib/server/module-gate.ts`) verbindet zwei Stufen: den
+eigenen Schalter des Kunden (`config.modules`, Stufe 2) und den Aktivierungsstand je Kunde
+(`plt.module_enablement`, Stufe 1). Stufe 1 wird einmal je Anfrage gelesen, ist nicht lesbar
+gleich aus, und Stufe 2 erweitert sie nie; sie gilt auf einer Installation, auf der
+`PLATFORM_ENABLEMENT_DATABASE_URL` gesetzt ist, sonst liest das Gate nur die Einstellung je
+Instanz. Was das Repository festhält: `config.modules` eines frischen Mandanten liest `elections: false`
 (Manifest-Standard plus eine Festschreibung, die weder ein gespeicherter Wert noch ein Schreibzugriff
 der Einstellungen aufweichen kann), und `/elections`, `/api/elections`, die Navigation und der
 Seitenkopf von `/votes` folgen dem. Bis der benannte Ende-zu-Ende-Nachweis (Teil B, TASK-058-B)
 auf einem laufenden Stack besteht, darf kein Dokument, kein Angebot und keine Demo sagen, das
 laufende System liefere keine Wahlseite aus. Die übrigen Module des Pilotsatzes (calendar,
-content, publishing, files, messaging) sind bei der Anlage an und werden je Anfrage nur über
-dieselbe Konfiguration gesperrt; Stufe 1 je Anfrage ist weiterhin TASK-044-b.
+content, publishing, files, messaging) sind bei der Anlage an und werden je Anfrage über beide
+Stufen gesperrt, wo Stufe 1 gilt, sonst nur über dieselbe Konfiguration.
 
 **Board ist bei der Anlage wählbar.** Das Aktivierungs-Gate lehnt es nicht mehr namentlich ab
 (nur vault bleibt abgelehnt); es durchläuft das Gate wie jedes andere Modul, auf ein bestandenes
@@ -101,8 +103,8 @@ sein Board in der eigenen Datenbank beginnt.
 | An | Was |
 |---|---|
 | TASK-043d (Create-Formular des Panels) | Das Formular listet die abschaltbaren `plt.module`-Zeilen (`apps/control-panel/src/lib/server/modules.ts`), content und publishing erscheinen also mit dem Katalog; votes, calendar, content, publishing, files, messaging und board ankreuzen, je mit einem DPIA-Verweis. 058 ändert `apps/control-panel` nicht. |
-| TASK-044-b | Stufe 1 einmal je Anfrage auflösen, fail-closed; PATCH auf true ohne Stufe 1 antwortet mit 409. Voraussetzung für jede „aus“-Zeile von Teil B. |
+| TASK-044-b | In der App erledigt: Stufe 1 wird einmal je Anfrage aufgelöst, fail-closed, und PATCH auf true ohne Stufe 1 antwortet mit 409. Die Lese-Rolle und ihre URL gehören zur Deploy-Verdrahtung; bevor die URL auf einer laufenden Installation gesetzt wird, prüfen, dass jedes genutzte Modul eine aktivierte Plattformzeile hat. Voraussetzung für jede „aus“-Zeile von Teil B. |
 | TASK-129 | Ein Feld `ackNotice` im Aktivierungsschritt, damit der Elections-Hinweis dort bestätigt wird, wo das Modul aktiviert wird; die Einbindung in der App ist bereits dauerhaft. |
 | TASK-038 (Runbook) | Eine Zeile: votes plus Messaging plus das Compose-Profil für Messaging, denn die Chat-Umfrage (Matrix MSC3381) braucht das Messaging-Profil. |
 | Neue Einheit (Vendor-/Automatisierungsschalter) | Jede Automatisierung von Nextcloud-Umfragen zur Abstimmung hinter einen Files-Schalter legen. Nach der Entscheidung vom 2026-10-21 gibt es **kein** Nextcloud-Umfrage-Gate für die Veröffentlichung von Protokollen; dieser Schalter betrifft nur die votes-Umfrage. Hier nicht gebaut. |
-| Teil B (TASK-058-B) | Matrix der ausgeschalteten Module auf einem Scratch-Stack, sobald 044-b umgesetzt ist; die Zeilen für finance und vault lassen sich früher nachweisen (sie liefern bereits 404). |
+| Teil B (TASK-058-B) | Matrix der ausgeschalteten Module auf einem Scratch-Stack, sobald Stufe 1 auf diesem Stack verdrahtet ist; die Zeilen für finance und vault lassen sich früher nachweisen (sie liefern bereits 404). |

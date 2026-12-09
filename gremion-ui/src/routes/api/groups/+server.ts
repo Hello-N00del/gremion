@@ -6,6 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { m } from '$lib/i18n/paraglide/messages.js'
 import { listOrgUnits, createOrgUnit, deleteOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
+import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { getResources, enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
@@ -44,12 +45,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (placementError) {
     return json({ success: false, error: placementError }, { status: 400 })
   }
+  // The modules the shared services may be used for: level 2 narrowed by level 1 (module-gate.ts).
+  const modules = await enqueueModulesForCurrentTenant(locals)
   const unit = await getDb().begin(async (tx) => {
     const u = await createOrgUnit(tx, {
       name: parsed.data.name, description: null, parentId: null, kind: 'group',
       visibility: 'committee_only', wantsMatrixRoom: true, wantsNextcloudFolder: true
     })
-    await enqueueResources(tx, u.id, wantedSubsystems(u))
+    await enqueueResources(tx, u.id, wantedSubsystems(u, modules))
     return u
   })
   const report = await provisionOrgUnit(unit.id)

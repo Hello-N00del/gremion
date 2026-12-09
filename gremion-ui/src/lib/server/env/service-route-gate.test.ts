@@ -228,14 +228,16 @@ const ALL_MODULES_OFF = {
  * The module-off answer the hook gives for a path when every module is off, or null when it lets the request
  * through: a public path only meets the public module paths, every other path the module route prefixes.
  */
-function gateAnswer(urlPath: string, publicPaths: readonly string[] = REAL_PUBLIC_PATHS): string | null {
-  return publicPaths.some((e) => matchesPublicPath(e, urlPath))
-    ? disabledModuleForPublicPath(urlPath, ALL_MODULES_OFF)
-    : disabledModuleForPath(urlPath, ALL_MODULES_OFF)
+async function gateAnswer(urlPath: string, publicPaths: readonly string[] = REAL_PUBLIC_PATHS): Promise<string | null> {
+  const verdict = publicPaths.some((e) => matchesPublicPath(e, urlPath))
+    ? await disabledModuleForPublicPath(urlPath, ALL_MODULES_OFF)
+    : await disabledModuleForPath(urlPath, ALL_MODULES_OFF)
+  return verdict?.moduleId ?? null
 }
 
-function ungatedRoutes(routes: Map<string, string[]>, publicPaths: readonly string[] = REAL_PUBLIC_PATHS): string[] {
-  return [...routes.keys()].filter((p) => gateAnswer(p, publicPaths) === null && !(p in UNGATED_ALLOWED)).sort()
+async function ungatedRoutes(routes: Map<string, string[]>, publicPaths: readonly string[] = REAL_PUBLIC_PATHS): Promise<string[]> {
+  const answers = await Promise.all([...routes.keys()].map(async (p) => [p, await gateAnswer(p, publicPaths)] as const))
+  return answers.filter(([p, answer]) => answer === null && !(p in UNGATED_ALLOWED)).map(([p]) => p).sort()
 }
 
 describe('shared-service routes sit under the module gate', { timeout: 60_000 }, () => {
@@ -255,10 +257,10 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
     writeFileSync(abs, content)
   }
 
-  it('every route module that reaches a shared-service endpoint is gated by a toggleable module', () => {
+  it('every route module that reaches a shared-service endpoint is gated by a toggleable module', async () => {
     const routes = serviceReachingRoutes(REPO_ROOT)
     expect(routes.size).toBeGreaterThan(5)
-    expect(ungatedRoutes(routes)).toEqual([])
+    expect(await ungatedRoutes(routes)).toEqual([])
   })
 
   it('the route scan sees the routes this guard exists for', () => {
@@ -300,26 +302,26 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
     expect(REAL_PUBLIC_PATHS.length).toBeGreaterThan(10)
   })
 
-  it('every allow-list entry names a route that still reaches a service endpoint and is still outside the gate', () => {
+  it('every allow-list entry names a route that still reaches a service endpoint and is still outside the gate', async () => {
     const routes = serviceReachingRoutes(REPO_ROOT)
     for (const p of Object.keys(UNGATED_ALLOWED)) {
       expect(routes.has(p), `${p} no longer reaches a service endpoint: remove it from UNGATED_ALLOWED`).toBe(true)
-      expect(gateAnswer(p), `${p} is gated now: remove it from UNGATED_ALLOWED`).toBeNull()
+      expect(await gateAnswer(p), `${p} is gated now: remove it from UNGATED_ALLOWED`).toBeNull()
       expect(UNGATED_ALLOWED[p].length).toBeGreaterThan(20)
     }
   })
 
-  it('a route that reads serviceEnv outside every gated module is reported', () => {
+  it('a route that reads serviceEnv outside every gated module is reported', async () => {
     const root = fixtureRoot()
     writeFixture(
       root,
       'modules/fake/app/routes/api/fake-ungated/+server.ts',
       "import { serviceEnv } from '$lib/server/env/service-env'\nexport const GET = () => new Response(serviceEnv('NEXTCLOUD_URL') ?? '')\n",
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-ungated'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-ungated'])
   })
 
-  it('a route that reaches a service only through a lib client is reported', () => {
+  it('a route that reaches a service only through a lib client is reported', async () => {
     const root = fixtureRoot()
     writeFixture(
       root,
@@ -336,14 +338,14 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
       'modules/fake/app/routes/api/fake-indirect/+server.ts',
       "import { facade } from '$lib/server/fake/facade'\nexport const GET = () => new Response(String(facade()))\n",
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-indirect'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-indirect'])
   })
 
-  it('a public path under a module prefix does not count as gated by that prefix', () => {
+  it('a public path under a module prefix does not count as gated by that prefix', async () => {
     // The hook sends a path on the public list past the module route prefixes; only the public module
     // paths apply to it. /api/messages/rooms is under the messages prefix, so it is gated unless it is public.
-    expect(gateAnswer('/api/messages/rooms', [])).toBe('messages')
-    expect(gateAnswer('/api/messages/rooms', ['/api/messages/rooms'])).toBeNull()
+    expect(await gateAnswer('/api/messages/rooms', [])).toBe('messages')
+    expect(await gateAnswer('/api/messages/rooms', ['/api/messages/rooms'])).toBeNull()
     const root = fixtureRoot()
     writeFixture(
       root,
@@ -351,11 +353,11 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
       "import { serviceEnv } from '$lib/server/env/service-env'\nexport const GET = () => new Response(serviceEnv('MATRIX_URL') ?? '')\n",
     )
     const routes = serviceReachingRoutes(root)
-    expect(ungatedRoutes(routes, [])).toEqual([])
-    expect(ungatedRoutes(routes, ['/api/messages/rooms'])).toEqual(['/api/messages/rooms'])
+    expect(await ungatedRoutes(routes, [])).toEqual([])
+    expect(await ungatedRoutes(routes, ['/api/messages/rooms'])).toEqual(['/api/messages/rooms'])
   })
 
-  it('a line comment that holds a glob does not hide the code after it', () => {
+  it('a line comment that holds a glob does not hide the code after it', async () => {
     const root = fixtureRoot()
     writeFixture(
       root,
@@ -368,10 +370,10 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
         '',
       ].join('\n'),
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-glob'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-glob'])
   })
 
-  it('a block comment that holds a double slash does not hide the code after it', () => {
+  it('a block comment that holds a double slash does not hide the code after it', async () => {
     const root = fixtureRoot()
     writeFixture(
       root,
@@ -383,10 +385,10 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
         '',
       ].join('\n'),
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-block'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-block'])
   })
 
-  it('an import written with a .js specifier is followed to the .ts file', () => {
+  it('an import written with a .js specifier is followed to the .ts file', async () => {
     const root = fixtureRoot()
     writeFixture(
       root,
@@ -399,10 +401,10 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
       'modules/fake/app/routes/api/fake-js-specifier/+server.ts',
       "import { facade } from '$lib/server/fake/facade'\nexport const GET = () => new Response(String(facade()))\n",
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-js-specifier'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-js-specifier'])
   })
 
-  it('a relative import from a module into the shell is followed through the overlay layout', () => {
+  it('a relative import from a module into the shell is followed through the overlay layout', async () => {
     // A module file that imports '../shared.js' meets, once the module is overlaid onto the shell,
     // gremion-ui/src/lib/server/shared.ts: the scan resolves it there when the module has no such file.
     const root = fixtureRoot()
@@ -417,7 +419,7 @@ describe('shared-service routes sit under the module gate', { timeout: 60_000 },
       'modules/fake/app/routes/api/fake-overlay/+server.ts',
       "import { usesShell } from '$lib/server/fake/uses-shell'\nexport const GET = () => new Response(String(usesShell()))\n",
     )
-    expect(ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-overlay'])
+    expect(await ungatedRoutes(serviceReachingRoutes(root))).toEqual(['/api/fake-overlay'])
   })
 
   it('a route that only mentions a service name in a comment is not a reader', () => {

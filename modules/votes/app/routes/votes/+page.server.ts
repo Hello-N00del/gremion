@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { ElectionDb, type CommitteeElection } from '$lib/server/elections/election-db'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { getVotesBackend } from '$lib/server/elections/backend'
+import { isModuleServed } from '$lib/server/module-gate'
 import { retainedViewsForPage } from '$lib/server/module-karenz/retained/views'
 import { dedupeDegradedUuids, deriveHeliosStatus } from '$lib/votes/helios-status'
 import type { VoteItem } from '$lib/votes/types'
@@ -57,9 +58,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   // TASK-058 Q10 (TASK-205b): votes owns /votes and /polls, the elections module owns /elections and the
   // Helios ballots. While the elections module is OFF for the tenant (an explicit `false` in its module map;
-  // absent = on), this page shows polls only: no committee_elections read, no Helios probe, no Helios status
-  // pill, no Helios entry point. A tenant with votes on and elections off therefore never sees a ballot entry.
-  const electionsEnabled = locals.tenant?.config?.modules?.elections !== false
+  // absent = on) or the platform has not enabled it for the customer (level 1, module-gate.ts), this page shows
+  // polls only: no committee_elections read, no Helios probe, no Helios status pill, no Helios entry point. A
+  // tenant with votes on and elections off therefore never sees a ballot entry.
+  const electionsEnabled = await isModuleServed('elections', locals, locals.tenant?.config?.modules)
 
   // Kernel-owned reads: the committee_elections rows stay in the kernel DB. The
   // votes backend (branch-by-abstraction: in-process HeliosClient + Nextcloud

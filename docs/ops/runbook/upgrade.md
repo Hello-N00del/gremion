@@ -591,8 +591,11 @@ gremion-tenant init                           # renders etc/secrets/tenant-creat
     connects as the role.
 
     What happens until it ran, because it fixes the order. The keys of step 2 fill the gremion-ui's
-    `PLATFORM_ENABLEMENT_DATABASE_URL` from the next colour start on. A gremion-ui of the release that carries this
-    step does not read it: between the switch and this step nothing changes for users. The gremion-ui that reads
+    `PLATFORM_ENABLEMENT_DATABASE_URL` from the next colour start on. The first release with this step
+    does not read it: between the switch and this step nothing changes for users. Every later release does. An
+    installation that goes straight to a later release has no such gap: its toggleable modules answer 503 from the
+    switch until this step ran, so make the row check before the deploy and run `gremion-tenant init` right after it.
+    The gremion-ui that reads
     level 1 (the consuming change of TASK-044-b) turns enforcement on exactly when the URL is filled: from then on a
     toggleable module is served only where the platform holds an enabled row for the customer and the council's own
     switch is on, and while the role does not exist (its login is refused) every toggleable module of every customer

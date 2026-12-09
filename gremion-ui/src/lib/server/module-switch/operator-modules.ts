@@ -23,6 +23,7 @@ import { moduleUnavailability } from '$lib/modules/availability'
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
 import type { OperatorModuleItem } from '$lib/modules/switch-preview'
 import { readConfig } from '$lib/server/config'
+import { level1Enforced } from '$lib/server/module-level1'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { getCouncilDb } from './council-db'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -55,6 +56,7 @@ export interface PlatformModuleState {
 export function buildOperatorModules(
   state: ReadonlyMap<string, PlatformModuleState>,
   modules: Record<string, boolean> | undefined,
+  enforced: boolean = level1Enforced(),
 ): OperatorModuleItem[] {
   const items: OperatorModuleItem[] = []
   for (const [catalogueId, manifestId] of Object.entries(HELD_BACK_MANIFEST_IDS)) {
@@ -62,7 +64,9 @@ export function buildOperatorModules(
     const manifest = MODULE_MANIFESTS.find((m) => m.id === manifestId)
     if (!manifest?.toggleable) continue
     const row = state.get(catalogueId)
-    const platformOn = row?.has_row !== true || row.state === 'enabled'
+    // Where level 1 is enforced (module-level1.ts) the gate serves a module only with an enabled row: no row reads
+    // as off, the same as the gate. Elsewhere a module without a row follows config.modules.
+    const platformOn = enforced ? row?.has_row === true && row.state === 'enabled' : row?.has_row !== true || row.state === 'enabled'
     // An absent key reads as the manifest's own default (off for the handover), never as on: a module the customer
     // does not have is not offered.
     const configuredOn = modules?.[manifestId] ?? manifest.defaultEnabled !== false

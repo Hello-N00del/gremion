@@ -8,6 +8,7 @@ import { env } from '$env/dynamic/private'
 import { isAllowedSmtpPort, resolveSmtpTarget } from '$lib/server/mail/smtp-target-guard'
 import { councilSwitchEnablesIn, operatorModuleChangesIn } from '$lib/server/module-switch/direct-writes'
 import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platform-held'
+import { level1EnableRefusal, MODULE_STATE_RETRY_AFTER_SECONDS } from '$lib/server/module-gate'
 import { isTermMonths } from '$lib/semester'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -134,6 +135,28 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
         error: m['handover.error.operator_only']({ v: operatorOnly.join(', ') }),
       },
       { status: 409 },
+    )
+  }
+
+  // Level 1 (the platform enablement): the customer's own switch never widens it. A module set to true
+  // that the platform has not enabled for this customer is refused, nothing is written; switching a module
+  // off is always allowed. While the platform state cannot be read, no module may be switched on.
+  const refusal = await level1EnableRefusal(locals, parsed.data.modules)
+  if (refusal?.kind === 'not-enabled') {
+    return json(
+      {
+        success: false,
+        code: 'MODULE_NOT_ENABLED_BY_PLATFORM',
+        error: 'Modul ist vom Plattform-Betreiber nicht freigeschaltet',
+        modules: refusal.ids,
+      },
+      { status: 409 },
+    )
+  }
+  if (refusal?.kind === 'unavailable') {
+    return json(
+      { success: false, code: 'MODULE_STATE_UNAVAILABLE', error: 'Modulstatus derzeit nicht verfügbar' },
+      { status: 503, headers: { 'retry-after': String(MODULE_STATE_RETRY_AFTER_SECONDS) } },
     )
   }
 

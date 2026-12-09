@@ -11,11 +11,13 @@
 import { error } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { getPublishedProtocolPdfPath } from '$lib/server/protocols/protocol-db'
-import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { MODULE_STATE_RETRY_AFTER_SECONDS } from '$lib/server/module-gate'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export const GET: RequestHandler = async ({ params }) => {
+export const GET: RequestHandler = async ({ params, locals }) => {
   // Reject non-UUID ids up front (the column is a UUID; a bad cast would 500).
   if (!UUID_RE.test(params.id)) throw error(404, 'Not found')
 
@@ -23,11 +25,23 @@ export const GET: RequestHandler = async ({ params }) => {
   if (!pdfPath) throw error(404, 'PDF not available')
 
   // A3a-2: the published-PDF download comes from the files module's document port.
-  const docs = getTenantProtocolDocumentPort()
+  const docState = await resolveTenantProtocolDocumentPort(locals)
+  // The module state could not be read: the PDF exists, so this is "try again later", never a 404. A returned
+  // response, not a thrown error, because a thrown one cannot carry Retry-After.
+  if (docState.kind === 'unavailable') {
+    return new Response(m['api.documentServiceNotAvailable'](), {
+      status: 503,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Retry-After': String(MODULE_STATE_RETRY_AFTER_SECONDS),
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
   // F1: files module off -> no NC document exists to serve: clean 404, no 503.
-  if (!docs) throw error(404, 'PDF not available')
+  if (docState.kind === 'off') throw error(404, 'PDF not available')
 
-  const res = await docs.downloadPublishedPdf(pdfPath)
+  const res = await docState.port.downloadPublishedPdf(pdfPath)
   if (!res.ok) throw error(502, 'PDF not available from storage')
 
   return new Response(res.body, {

@@ -36,7 +36,7 @@ export async function GET(event: RequestEvent) {
 
   if (!protocol.nextcloud_draft_path) throw error(400, m['api.noDraftDocumentAvailable']())
   // A3a-2: the WOPI editor URL is minted by the files module's document port.
-  const docs = getTenantProtocolDocumentPort()
+  const docs = await getTenantProtocolDocumentPort(event.locals)
   if (!docs) throw error(503, m['api.documentServiceNotAvailable']())
   // The origin the browser has for this app: the editor posts its messages (save, close) to it.
   const tokenInfo = await docs.getDraftWopiToken(protocol.nextcloud_draft_path, {

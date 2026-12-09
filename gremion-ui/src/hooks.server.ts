@@ -4,14 +4,14 @@ import { sessionEndpointGuard } from '$lib/server/security/session-endpoint-guar
 import { kcActionReturnHandle } from '$lib/server/profile/kc-action-return-handle'
 import { csrfOriginGuard } from '$lib/server/security/csrf-origin-guard'
 import { bodySizeGuard } from '$lib/server/security/body-size-guard'
-import { redirect, type Handle, type HandleFetch, type HandleServerError } from '@sveltejs/kit'
+import { error, redirect, type Handle, type HandleFetch, type HandleServerError } from '@sveltejs/kit'
 import { sequence } from '@sveltejs/kit/hooks'
 import { building } from '$app/environment'
 import { readOrMintCorrelationId, CORRELATION_HEADER } from '$lib/server/ports/tracer'
 import { canAccess, pageAccessForTenant, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { acrToLoa } from '$lib/auth/step-up'
-import { moduleGateResponse, disabledModuleForPublicPath, disabledModuleForPath } from '$lib/server/module-gate'
+import { moduleGateResponse, disabledModuleForPublicPath, disabledModuleForPath, verdictResponse } from '$lib/server/module-gate'
 import { moduleOffPageResponse } from '$lib/server/module-off-response'
 import { requireBrand } from '$lib/server/brand'
 import { instanceThemeStyleTag } from '$lib/theme/instance-theme'
@@ -574,7 +574,8 @@ export const authGuard: Handle = async ({ event, resolve }) => {
   // (S1a#28). See matchesPublicPath for the three entry shapes.
   if (PUBLIC_PATHS.some((p) => matchesPublicPath(p, path))) {
     // F5 r2: public video proxy (/element-call, /livekit/) is a messages feature -> 403 when messages is OFF.
-    if (disabledModuleForPublicPath(path)) return new Response('Module disabled', { status: 403 })
+    const publicVerdict = await disabledModuleForPublicPath(path, undefined, event.locals)
+    if (publicVerdict) return verdictResponse(publicVerdict)
     return resolve(event)
   }
 
@@ -604,7 +605,7 @@ export const authGuard: Handle = async ({ event, resolve }) => {
       const internalSecretMatches = isInternalBearerRequest(event.request)
       if (internalSecretMatches) {
         if (internalTrusted && internalAllowListed) {
-          const internalModuleGate = moduleGateResponse(path)
+          const internalModuleGate = await moduleGateResponse(path, undefined, event.locals)
           if (internalModuleGate) return internalModuleGate
           return resolve(event)
         }
@@ -641,7 +642,7 @@ export const authGuard: Handle = async ({ event, resolve }) => {
           // #256-1: Bearer callers must pass the SAME module-disable gate as
           // cookie sessions — this early return used to skip the gate below,
           // leaving a disabled module's /api prefix reachable to token clients.
-          const bearerModuleGate = moduleGateResponse(path)
+          const bearerModuleGate = await moduleGateResponse(path, undefined, event.locals)
           if (bearerModuleGate) return bearerModuleGate
           return resolve(event)
         }
@@ -795,11 +796,14 @@ export const authGuard: Handle = async ({ event, resolve }) => {
   // layout load cannot do this — SvelteKit renders the static error template
   // when the root layout load fails.) See module-off-response.ts.
   if (path.startsWith('/api/')) {
-    const moduleGate = moduleGateResponse(path)
+    const moduleGate = await moduleGateResponse(path, undefined, event.locals)
     if (moduleGate) return moduleGate
   } else {
-    const disabled = disabledModuleForPath(path)
-    if (disabled) return moduleOffPageResponse(event, disabled)
+    const verdict = await disabledModuleForPath(path, undefined, event.locals)
+    // Level 1 (the platform enablement) could not be read: every toggleable module is off until it can, and
+    // the page says so (503) instead of claiming the module is switched off (module-gate.ts).
+    if (verdict?.reason === 'unavailable') error(503, 'module-state-unavailable')
+    if (verdict) return moduleOffPageResponse(event, verdict.moduleId)
   }
 
   return resolve(event)

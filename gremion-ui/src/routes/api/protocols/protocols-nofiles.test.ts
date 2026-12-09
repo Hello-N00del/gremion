@@ -25,7 +25,15 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: vi.fn(), isMemberOf: vi.fn() }))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { CouncilAdmin: 'council-admin' } }))
 
+const privateEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>)
+vi.mock('$env/dynamic/private', () => ({ env: privateEnv }))
+vi.mock('$lib/server/tenant/context', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => ({ id: 'cust-1' }),
+}))
+
 import { POST } from './+server'
+import { _setLevel1ReaderForTests } from '$lib/server/module-level1'
 import { PATCH, GET } from './[id]/+server'
 import { GET as PDF } from '../public/protocols/[id]/pdf/+server'
 import { _resetRuntimeRegistryForTests, registerProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
@@ -44,6 +52,33 @@ describe('F1 protocols without the files module', () => {
     } as never)
     expect(res.status).toBe(201)
     expect(h.updateProtocol).not.toHaveBeenCalled()
+  })
+
+  // Creating minutes never needs the files module, so an unknown module state does not block it. No later step
+  // creates the draft document, so the log names the protocol that has none.
+  it.each([
+    ['unreadable', async () => { throw new Error('down') }, 1],
+    ['off', async () => new Set(['calendar']), 0],
+  ] as const)('POST /api/protocols with level 1 %s -> 201, no draft document', async (_name, read, logged) => {
+    const createDraftFile = vi.fn()
+    registerProtocolDocumentPort({ createDraftFile } as never)
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    _setLevel1ReaderForTests(read as never)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      h.createProtocol.mockResolvedValue({ id: 'p1', status: 'draft', nextcloud_draft_path: null })
+      const res = await POST({
+        locals: { user },
+        request: { json: async () => ({ committeeId: 'c', meetingDate: '2026-01-01', title: 'T' }) },
+      } as never)
+      expect(res.status).toBe(201)
+      expect(createDraftFile).not.toHaveBeenCalled()
+      expect(log.mock.calls.filter(([line]) => /protocol p1 .*no draft document/.test(String(line)))).toHaveLength(logged)
+    } finally {
+      log.mockRestore()
+      delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+      _setLevel1ReaderForTests(null)
+    }
   })
 
   it('PATCH bodyHtml stores the sanitized in-app body on a draft', async () => {

@@ -91,6 +91,33 @@ describe('buildOperatorModules', () => {
   })
 })
 
+// Level 1 enforced (module-level1.ts): the gate serves a module only with an enabled platform row, so the page must
+// not list as on a module the gate answers 403 for. A module without a row reads as off there.
+describe('buildOperatorModules where level 1 is enforced', () => {
+  it('a module without a platform row is not listed, although config.modules reads on', () => {
+    expect(ids(buildOperatorModules(new Map(), {}, true))).toEqual([])
+    expect(ids(buildOperatorModules(stateOf(row('content'), row('files')), pilotConfig, true))).toEqual([])
+  })
+  it('a module with an enabled row is listed; a disabled or pending row is not', () => {
+    const state = stateOf(
+      row('files', { state: 'enabled', has_row: true }),
+      row('content', { state: 'disabled', has_row: true }),
+      row('messaging', { state: 'pending', has_row: true }),
+    )
+    expect(ids(buildOperatorModules(state, pilotConfig, true))).toEqual(['files'])
+  })
+  it('the board is listed with an enabled row, under its own name', () => {
+    const state = stateOf(row('board', { state: 'enabled', has_row: true }))
+    expect(buildOperatorModules(state, { board: true }, true)).toEqual([{ moduleId: 'board', label: 'Aufgaben' }])
+  })
+  it('config.modules off still hides an enabled module', () => {
+    expect(ids(buildOperatorModules(pilotState(), { ...pilotConfig, files: false }, true))).not.toContain('files')
+  })
+  it('where level 1 is not enforced the module without a row is listed as before', () => {
+    expect(ids(buildOperatorModules(new Map(), {}, false))).toEqual(['board', 'messaging', 'files', 'content', 'publishing'])
+  })
+})
+
 describe('loadOperatorModules', () => {
   beforeEach(() => {
     h.getCouncilDb.mockReset()

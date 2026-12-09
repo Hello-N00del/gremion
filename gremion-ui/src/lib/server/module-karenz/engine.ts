@@ -150,7 +150,12 @@ const STEP_NAME = /^[a-z][a-z0-9:_-]{0,59}$/
  * step that cannot be reported must not run.
  */
 async function publishSteps(ctx: KarenzContext): Promise<Array<{ step: string; run: () => Promise<void> }>> {
-  const sinks = retainedSinks().filter((s) => s.available(ctx.tenant))
+  // available() may be async (a sink asks level 1): resolve every answer first, a Promise is never a verdict.
+  // A sink that cannot tell (it throws while level 1 is unreadable) fails the LIST, so the finalize guard
+  // refuses on the failed list step instead of finalizing on an empty one.
+  const candidates = retainedSinks()
+  const answers = await Promise.all(candidates.map(async (s) => await s.available(ctx.tenant)))
+  const sinks = candidates.filter((_, i) => answers[i] === true)
   if (sinks.length === 0) return []
   const records = await listRecordsOfKarenz(ctx.tenant.db, ctx.karenzId)
   const steps: Array<{ step: string; run: () => Promise<void> }> = []

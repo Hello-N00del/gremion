@@ -596,7 +596,7 @@ describe('audit #428: mergeStoredBrand — legacy accent → palette precedence/
 //      {elections,votes,newsletter,calendar,files,messages,board}:true TODAY (the
 //      byte-identical default pin — proves no behaviour drift).
 //  (c) route-gating: a config whose modules['demo_widget'] === false makes
-//      disabledModuleForPath('/api/demo-widget/...', cfg) return 'demo_widget'
+//      disabledModuleForPath('/api/demo-widget/...', cfg) return the verdict for 'demo_widget'
 //      (the mock prefix injected via the moduleRoutePrefixes seam).
 //
 // A MOCK net-new toggleable manifest, NOT registered in the real manifests
@@ -824,7 +824,7 @@ describe('WP3 config.modules dynamic open record — (c) route-gating of a net-n
         demo_widget: false,
       },
     } as unknown as GremionConfig
-    expect(disabledModuleForPath('/api/demo-widget/things', cfg)).toBe('demo_widget')
+    expect((await disabledModuleForPath('/api/demo-widget/things', cfg))).toEqual({ moduleId: 'demo_widget', reason: 'disabled' })
     vi.doUnmock('$lib/modules/registry')
   })
 })

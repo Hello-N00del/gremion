@@ -55,7 +55,8 @@ export interface RetentionClassPolicy {
  */
 export interface RetainedSink {
   id: string
-  available(tenant: KarenzContext['tenant']): boolean
+  /** Async: a sink may ask the platform (level 1) whether its module is served to the tenant. Callers await it. */
+  available(tenant: KarenzContext['tenant']): boolean | Promise<boolean>
   publish(ctx: { tenant: KarenzContext['tenant']; recordId: string; title: string; filename: string; ndjson: Buffer }): Promise<void>
 }
 

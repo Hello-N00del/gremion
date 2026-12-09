@@ -45,6 +45,20 @@ describe('module-disabled 403 surface', () => {
     expect(noticeHrefs).not.toContain('/dashboard')
   })
 
+  // Level 1 (the platform enablement) could not be read: the hook answers 503 'module-state-unavailable'. The page says
+  // the state cannot be read right now and offers a retry; the raw code never reaches the person.
+  test('503 module-state-unavailable: a retry hint from the catalogue, a retry button, no raw code', () => {
+    h.state.status = 503
+    h.state.error = { message: 'module-state-unavailable' }
+    h.state.data = { session: { user: { name: 'Mia Meier', roles: ['member'] } } }
+    const { container } = render(ErrorPage)
+    const text = container.textContent ?? ''
+    expect(text).not.toContain('module-state-unavailable')
+    expect(text).toContain('Bitte lade die Seite später erneut.')
+    expect(text).toContain('Erneut versuchen')
+    expect(container.querySelector('[data-testid="module-off"]')).toBeNull()
+  })
+
   test('non-admins get no admin hint, admins do', () => {
     expect(mount(['member']).container.textContent).not.toContain('Module verwalten')
     const admin = mount(['it-admin'])

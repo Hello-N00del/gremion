@@ -13,11 +13,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // --- module stubs (must precede the ./hooks.server import) ---
 vi.mock('$app/environment', () => ({ building: true }))
-vi.mock('$env/dynamic/private', () => ({ env: { DATABASE_URL: 'postgresql://gremion:gremion@localhost:5432/gremion' } }))
+// Mutable so a test can switch level-1 enforcement on (PLATFORM_ENABLEMENT_DATABASE_URL).
+const privateEnv = vi.hoisted(() => ({ DATABASE_URL: 'postgresql://gremion:gremion@localhost:5432/gremion' }) as Record<string, string | undefined>)
+vi.mock('$env/dynamic/private', () => ({ env: privateEnv }))
 vi.mock('$lib/server/db', () => ({ waitForDbReady: vi.fn(async () => {}), runMigrations: vi.fn(async () => {}), getDb: () => ({}) }))
 // Mutable module toggle: each test flips `demo_widget` and the SAME readConfig
 // mock feeds boot(), the cookie gate and the Bearer gate (module-gate.ts).
-const modulesState = { demo_widget: true, messages: true }
+const modulesState = { demo_widget: true, messages: true, board: true }
 vi.mock('$lib/server/config', () => ({
   readConfig: () => ({
     smtp: { configured: false },
@@ -35,6 +37,9 @@ vi.mock('$lib/modules/registry', async (importOriginal) => {
     moduleRoutePrefixes: () => [
       { prefix: '/demo-widget', moduleId: 'demo_widget' },
       { prefix: '/api/demo-widget', moduleId: 'demo_widget' },
+      // A real catalogue module, for the level-1 cases (the synthetic one has no platform enablement).
+      { prefix: '/tasks', moduleId: 'board' },
+      { prefix: '/api/board', moduleId: 'board' },
     ],
   }
 })
@@ -48,7 +53,7 @@ vi.mock('$lib/server/tenant/registry', () => ({
   startTenantMigrationRun: vi.fn(async () => 'run-1'),
   finishTenantMigrationRun: vi.fn(async () => {}),
 }))
-vi.mock('$lib/server/tenant/context', () => ({ runWithTenant: (_ctx: unknown, fn: () => unknown) => fn() }))
+vi.mock('$lib/server/tenant/context', () => ({ runWithTenant: (_ctx: unknown, fn: () => unknown) => fn(), getTenant: () => ({ id: 'tenant-a' }) }))
 vi.mock('nodemailer', () => ({ default: { createTransport: vi.fn() } }))
 
 let bearerPayload: Record<string, unknown> | null = null
@@ -78,6 +83,8 @@ beforeEach(() => {
   bearerPayload = null
   modulesState.demo_widget = true
   modulesState.messages = true
+  modulesState.board = true
+  delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
 })
 afterEach(() => { process.exitCode = 0 })
 
@@ -90,7 +97,8 @@ describe('module-disable gate parity (#256-1)', () => {
     const res = (await mod.authGuard({ event: event as never, resolve: resolveSpy } as never)) as Response
     expect(res.status).toBe(403)
     expect(await res.text()).toBe('Module disabled')
-  })
+    // The first test of the file pays for the cold import of the whole hook graph.
+  }, 30_000)
 
   it('cookie-session request to the same DISABLED /api prefix → 403 Module disabled (parity pin)', async () => {
     modulesState.demo_widget = false
@@ -127,20 +135,20 @@ describe('disabledModuleForPath — PAGE module-off detection (#290 / F1 fix)', 
   it('returns the owning moduleId for a disabled-module page path', async () => {
     modulesState.demo_widget = false
     const { disabledModuleForPath } = await import('$lib/server/module-gate')
-    expect(disabledModuleForPath('/demo-widget')).toBe('demo_widget')
-    expect(disabledModuleForPath('/demo-widget/thing/123')).toBe('demo_widget')
+    expect((await disabledModuleForPath('/demo-widget'))).toEqual({ moduleId: 'demo_widget', reason: 'disabled' })
+    expect((await disabledModuleForPath('/demo-widget/thing/123'))).toEqual({ moduleId: 'demo_widget', reason: 'disabled' })
   })
 
   it('returns null when the module is enabled or the path is unrelated', async () => {
     modulesState.demo_widget = true
     const { disabledModuleForPath } = await import('$lib/server/module-gate')
-    expect(disabledModuleForPath('/demo-widget/thing/123')).toBeNull()
-    expect(disabledModuleForPath('/dashboard')).toBeNull()
+    expect((await disabledModuleForPath('/demo-widget/thing/123'))).toBeNull()
+    expect((await disabledModuleForPath('/dashboard'))).toBeNull()
   })
 })
 
 // R33d authGuard-level guard: drives the REAL hook. Revert the `else` branch in authGuard
-// (hooks.server.ts: `const disabled = disabledModuleForPath(path); if (disabled) return moduleOffPageResponse(...)`)
+// (hooks.server.ts: `const verdict = await disabledModuleForPath(path, undefined, event.locals); if (verdict) return moduleOffPageResponse(...)`)
 // and the first two tests go RED (resolve gets called, the module's own loads would run).
 describe('authGuard answers a disabled-module PAGE itself (R33d)', () => {
   const SESSION = { user: { id: 'u1', roles: ['member'], groups: [] }, accessToken: 'kc', tokenIss: ISS }
@@ -240,14 +248,14 @@ describe('newsletter unsubscribe is exempt from the module gate (F5 r2)', () => 
   it('exempt paths are never reported disabled; sibling paths still are', async () => {
     const { disabledModuleForPath, MODULE_GATE_EXEMPT } = await import('$lib/server/module-gate')
     expect(MODULE_GATE_EXEMPT).toContain('/newsletter/unsubscribe')
-    expect(disabledModuleForPath('/newsletter/unsubscribe', { modules: { newsletter: false } } as never)).toBeNull()
-    expect(disabledModuleForPath('/api/newsletter/unsubscribe', { modules: { newsletter: false } } as never)).toBeNull()
+    expect((await disabledModuleForPath('/newsletter/unsubscribe', { modules: { newsletter: false } } as never))).toBeNull()
+    expect((await disabledModuleForPath('/api/newsletter/unsubscribe', { modules: { newsletter: false } } as never))).toBeNull()
   })
   // The content e-mail footer carries the same promise: a former subscriber must always be able to opt out.
   it('the content opt-out page is exempt too (exact entry, nothing below it)', async () => {
     const { disabledModuleForPath, MODULE_GATE_EXEMPT } = await import('$lib/server/module-gate')
     expect(MODULE_GATE_EXEMPT).toContain('/content/unsubscribe')
-    expect(disabledModuleForPath('/content/unsubscribe', { modules: { content: false } } as never)).toBeNull()
+    expect((await disabledModuleForPath('/content/unsubscribe', { modules: { content: false } } as never))).toBeNull()
   })
 })
 
@@ -323,5 +331,108 @@ describe('module gate uses the decoded path (encoded-path bypass)', () => {
     expect(idx('requestPathHandle')).toBeLessThan(idx('tenantResolveHandle'))
     expect(idx('requestPathHandle')).toBeLessThan(idx('authHandleUnlessExempt'))
     expect(idx('requestPathHandle')).toBeLessThan(idx('authGuard'))
+  })
+})
+
+// TASK-044-b: the same gate, with level 1 (the platform enablement, module-level1.ts) enforced. The board is on at
+// level 2 throughout (modulesState.board); only the platform answer changes. Revert the gate calls in authGuard
+// (the cookie branch, the verified-bearer branch, the page branch) and the matching case goes RED.
+describe('level 1 on every authGuard branch (TASK-044-b)', () => {
+  const SESSION = { user: { id: 'u1', roles: ['member'], groups: [] }, accessToken: 'kc', tokenIss: ISS }
+  async function enforce(read: () => Promise<ReadonlySet<string>>) {
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    const spy = vi.fn(read)
+    ;(await import('$lib/server/module-level1'))._setLevel1ReaderForTests(spy)
+    return spy
+  }
+  const pageEvent = (path: string, extra: Record<string, unknown> = {}) => {
+    const event = makeEvent({ path, session: SESSION }) as Record<string, unknown>
+    event.isDataRequest = false
+    return Object.assign(event, extra)
+  }
+
+  it('cookie API: level 1 off + level 2 on -> 403 Module disabled, resolve not called', async () => {
+    await enforce(async () => new Set(['calendar']))
+    const mod = await import('./hooks.server'); await mod.boot()
+    const resolve = vi.fn(resolveSpy)
+    const res = (await mod.authGuard({ event: pageEvent('/api/board/tasks') as never, resolve } as never)) as Response
+    expect(res.status).toBe(403)
+    expect(await res.text()).toBe('Module disabled')
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('cookie API: level 1 on -> resolves; level 1 unreadable -> 503 Module state unavailable + Retry-After 30', async () => {
+    await enforce(async () => new Set(['board']))
+    let mod = await import('./hooks.server'); await mod.boot()
+    expect(((await mod.authGuard({ event: pageEvent('/api/board/tasks') as never, resolve: resolveSpy } as never)) as Response).status).toBe(200)
+    await enforce(async () => { throw new Error('down') })
+    vi.resetModules()
+    mod = await import('./hooks.server'); await mod.boot()
+    await enforce(async () => { throw new Error('down') })
+    const res = (await mod.authGuard({ event: pageEvent('/api/board/tasks') as never, resolve: resolveSpy } as never)) as Response
+    expect(res.status).toBe(503)
+    expect(await res.text()).toBe('Module state unavailable')
+    expect(res.headers.get('retry-after')).toBe('30')
+  })
+
+  it('verified Bearer: level 1 off + level 2 on -> 403; unreadable -> 503', async () => {
+    bearerPayload = { sub: 'mob1', iss: ISS, realm_access: { roles: ['member'] }, exp: 9999999999 }
+    await enforce(async () => new Set(['calendar']))
+    const mod = await import('./hooks.server'); await mod.boot()
+    const bearer = () => makeEvent({ path: '/api/board/tasks', headers: { Authorization: 'Bearer aaa.bbb.ccc' } })
+    const off = (await mod.authGuard({ event: bearer() as never, resolve: resolveSpy } as never)) as Response
+    expect(off.status).toBe(403)
+    expect(await off.text()).toBe('Module disabled')
+    await enforce(async () => { throw new Error('down') })
+    const down = (await mod.authGuard({ event: bearer() as never, resolve: resolveSpy } as never)) as Response
+    expect(down.status).toBe(503)
+    expect(down.headers.get('retry-after')).toBe('30')
+  })
+
+  it('PAGE: level 1 off -> 403 with the notice page; unreadable -> error 503 module-state-unavailable, resolve not called', async () => {
+    await enforce(async () => new Set(['calendar']))
+    const mod = await import('./hooks.server'); await mod.boot()
+    const fetched: string[] = []
+    const off = (await mod.authGuard({
+      event: pageEvent('/tasks', { fetch: async (u: string) => { fetched.push(u); return new Response('<h1>Modul nicht aktiv</h1>', { status: 200 }) } }) as never,
+      resolve: resolveSpy,
+    } as never)) as Response
+    expect(off.status).toBe(403)
+    expect(fetched).toEqual(['/module-off/board'])
+
+    await enforce(async () => { throw new Error('down') })
+    const resolve = vi.fn(resolveSpy)
+    await expect(mod.authGuard({ event: pageEvent('/tasks') as never, resolve } as never)).rejects.toMatchObject({
+      status: 503,
+      body: { message: 'module-state-unavailable' },
+    })
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('PAGE data request (__data.json): unreadable -> the same 503 error, never the module-off notice', async () => {
+    await enforce(async () => { throw new Error('down') })
+    const mod = await import('./hooks.server'); await mod.boot()
+    const resolve = vi.fn(resolveSpy)
+    await expect(mod.authGuard({ event: pageEvent('/tasks', { isDataRequest: true }) as never, resolve } as never)).rejects.toMatchObject({ status: 503 })
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('PUBLIC video proxy: level 1 off for messaging -> 403; unreadable -> 503', async () => {
+    await enforce(async () => new Set(['board']))
+    const mod = await import('./hooks.server'); await mod.boot()
+    const off = (await mod.authGuard({ event: makeEvent({ path: '/element-call' }) as never, resolve: resolveSpy } as never)) as Response
+    expect(off.status).toBe(403)
+    await enforce(async () => { throw new Error('down') })
+    const down = (await mod.authGuard({ event: makeEvent({ path: '/livekit/jwt' }) as never, resolve: resolveSpy } as never)) as Response
+    expect(down.status).toBe(503)
+  })
+
+  it('one platform read per request across the hook branches, none for a non-module path', async () => {
+    const spy = await enforce(async () => new Set(['board']))
+    const mod = await import('./hooks.server'); await mod.boot()
+    await mod.authGuard({ event: pageEvent('/api/board/tasks') as never, resolve: resolveSpy } as never)
+    expect(spy).toHaveBeenCalledTimes(1)
+    await mod.authGuard({ event: pageEvent('/api/governance/committees') as never, resolve: resolveSpy } as never)
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 })

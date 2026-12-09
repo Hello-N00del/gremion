@@ -21,6 +21,7 @@
 import type { Sql } from '@gremion/db'
 import { readConfig } from '$lib/server/config'
 import { serviceEnv } from '$lib/server/env/service-env'
+import { moduleStateForTenant } from '$lib/server/module-gate'
 import { oidcProviderIdFor } from './oidc-provider'
 import { listRoleHolders } from '$lib/server/governance/role-holders'
 import type { RetainedSink } from '$lib/server/module-karenz/retained/extractors'
@@ -220,9 +221,17 @@ async function syncReaders(tenant: TenantContext, nc: NextcloudClient, readerGro
 export const filesRetainedSink: RetainedSink = {
   id: SINK_ID,
 
-  /** Only while the files module is on: a switched-off files module has no folder view to publish into. */
-  available(tenant) {
-    return readConfig(tenant).modules?.files === true
+  /**
+   * Only while the files module is served to the customer: a switched-off files module has no folder view to
+   * publish into, and a module the platform has not enabled (level 1, module-gate.ts) must not get a folder or
+   * a reader group in the shared Nextcloud either. The answer is a Promise: callers await it. When the platform
+   * cannot be read the answer is not "no" but "unknown": it THROWS, so the engine fails the publish list (the
+   * finalize guard refuses on it) rather than finalizing on an empty list, and a republish keeps its step pending.
+   */
+  async available(tenant) {
+    const state = await moduleStateForTenant('files', tenant.id, readConfig(tenant).modules?.files === true)
+    if (!state.served && state.reason === 'unavailable') throw new Error('module state unavailable')
+    return state.served
   },
 
   async publish({ tenant, filename, ndjson }) {
