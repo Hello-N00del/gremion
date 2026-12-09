@@ -46,6 +46,16 @@ export const HANDOVER_ERROR_CODES = [
   'tenant_not_provisioned',
   'schema_not_current',
   'tenant_unavailable',
+  // the track routes (U8): a refusal of the leaf passed on, a refusal of the service, an outage
+  'binding_exists',
+  'key_exists',
+  'too_long',
+  'invalid_input',
+  'invalid_section',
+  'track_archived',
+  'unknown_role',
+  'unknown_org_unit',
+  'handover_unavailable',
 ] as const
 
 const STATE: Readonly<Record<HandoverState, Text>> = {
@@ -101,6 +111,15 @@ const ERROR: Readonly<Record<string, Text>> = {
   tenant_not_provisioned: () => m['handover.error.tenant_not_provisioned'](),
   schema_not_current: () => m['handover.error.schema_not_current'](),
   tenant_unavailable: () => m['handover.error.tenant_unavailable'](),
+  binding_exists: () => m['handover.error.binding_exists'](),
+  key_exists: () => m['handover.error.key_exists'](),
+  too_long: () => m['handover.error.too_long'](),
+  invalid_input: () => m['handover.error.invalid_input'](),
+  invalid_section: () => m['handover.error.invalid_section'](),
+  track_archived: () => m['handover.error.track_archived'](),
+  unknown_role: () => m['handover.error.unknown_role'](),
+  unknown_org_unit: () => m['handover.error.unknown_org_unit'](),
+  handover_unavailable: () => m['handover.error.handover_unavailable'](),
 }
 
 export function isHandoverState(value: unknown): value is HandoverState {

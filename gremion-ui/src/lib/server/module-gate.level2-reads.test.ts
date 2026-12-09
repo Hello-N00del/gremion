@@ -32,8 +32,10 @@ const OWNERS: readonly string[] = [
  * Level-2 state machinery and diagnostics, none of which decides whether a request is served: the council switch
  * (the reconciler, the service, the Karenz engine) manages level 2 itself; erasure, the processing register and the
  * health probe look at what data a module holds or what is deployed, not at who may use it. The seed port of the
- * member import carries a `modules` field that is a seed list, not a config map. The handover tracks service reads
- * `modules` from a request body: the modules a track takes contributions from, not a config map.
+ * member import carries a `modules` field that is a seed list, not a config map. The same holds for the handover
+ * track: its `modules` is the list of modules whose contributions the track selects (a payload field of the track,
+ * shown on the track page by track-screens.ts), and whether such a module is served is asked through
+ * moduleStateForCurrentTenant, never by reading a config.
  */
 const LEVEL2_STATE_AND_DIAGNOSTICS: readonly string[] = [
   'gremion-ui/src/lib/server/module-switch/',
@@ -41,9 +43,12 @@ const LEVEL2_STATE_AND_DIAGNOSTICS: readonly string[] = [
   'gremion-ui/src/lib/server/erasure/service.ts',
   'gremion-ui/src/lib/server/verarbeitungsverzeichnis.ts',
   'gremion-ui/src/lib/server/tenant/provisioner/member-import-adapters.ts',
+  'modules/handover/app/lib/server/handover/contributions.ts',
+  'modules/handover/app/lib/server/handover/events-service.ts',
+  'modules/handover/app/lib/server/handover/tracks-service.ts',
+  'modules/handover/app/lib/server/handover/track-screens.ts',
   'gremion-ui/src/routes/api/health/+server.ts',
   'gremion-ui/src/routes/systemstatus/',
-  'modules/handover/app/lib/server/handover/tracks-service.ts',
 ]
 
 /**

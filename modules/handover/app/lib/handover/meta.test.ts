@@ -61,6 +61,29 @@ describe('every value has a text in German and English', () => {
     expect(errorLabel(undefined)).toBe(errorLabel('unknown'))
   })
 
+  // Every code the track routes can answer a person with (leaf refusals passed on, the service's own and the
+  // 503/502 outage code): a code without a message here would show the generic text where a specific one exists.
+  const TRACK_ROUTE_CODES = [
+    'binding_exists',
+    'key_exists',
+    'too_long',
+    'invalid_input',
+    'invalid_section',
+    'track_archived',
+    'unknown_role',
+    'unknown_org_unit',
+    'looks_like_secret',
+    'handover_unavailable',
+  ]
+
+  it('every code the track routes answer has a message of its own, in both languages, never the generic one', () => {
+    for (const code of TRACK_ROUTE_CODES) {
+      expect(HANDOVER_ERROR_CODES, code).toContain(code)
+      expect(errorLabel(code), code).not.toBe(errorLabel('unknown'))
+      for (const locale of ['de', 'en'] as const) expect(cat[locale][`handover.error.${code}`], `${locale} ${code}`).toMatch(/\S/)
+    }
+  })
+
   it('every state, party, section type and gate state names a key that exists in both catalogues', () => {
     const keys = [
       ...HANDOVER_STATES.map((s) => `handover.state.${s.toLowerCase()}`),

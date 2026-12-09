@@ -1,5 +1,7 @@
 // The handover module's registration in the app: where it sits, what it owns and that it is off until the
 // operator switches it on. The pins here are the ones the gate, the rail and the module switch read.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Role } from '$lib/auth/types'
 import { catalogueIdOf, manifestIdOf } from '$lib/modules/catalogue-map'
@@ -49,6 +51,33 @@ describe('handoverManifest', () => {
     for (const path of ['/handover', '/handover/tracks/1', '/api/handover/tracks']) {
       expect(await disabledModuleForPath(path, off), path).toEqual({ moduleId: 'handover', reason: 'disabled' })
       expect(await disabledModuleForPath(path, on), path).toBeNull()
+    }
+  })
+
+  it('the screens and routes of the track units answer as a disabled module while the module is off, and are in the build tree', async () => {
+    const off = { modules: { handover: false } } as unknown as GremionConfig
+    const on = { modules: { handover: true } } as unknown as GremionConfig
+    const TRACK = '0192f0c4-0000-7000-8000-0000000000a1'
+    for (const path of [
+      '/handover/admin',
+      `/handover/tracks/${TRACK}`,
+      `/api/handover/tracks/${TRACK}/archive`,
+      `/api/handover/tracks/${TRACK}/modules`,
+      `/api/handover/tracks/${TRACK}/bindings`,
+      `/api/handover/tracks/${TRACK}/sections`,
+    ]) {
+      expect(await disabledModuleForPath(path, off), path).toEqual({ moduleId: 'handover', reason: 'disabled' })
+      expect(await disabledModuleForPath(path, on), path).toBeNull()
+    }
+    // the overlay put each page and route file where SvelteKit routes it (run node scripts/interim-module-overlay.mjs)
+    for (const file of [
+      'routes/handover/+page.svelte',
+      'routes/handover/admin/+page.svelte',
+      'routes/handover/tracks/[id]/+page.svelte',
+      'routes/api/handover/tracks/[id]/archive/+server.ts',
+      'routes/api/handover/tracks/[id]/modules/+server.ts',
+    ]) {
+      expect(existsSync(join(process.cwd(), 'src', file)), file).toBe(true)
     }
   })
 

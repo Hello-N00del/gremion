@@ -2,7 +2,9 @@
 // 'minutes:handover-section': what the minutes contribute to a handover, as TWO sections (the minutes are
 // kernel code with two section types): the open action items of the units' protocols ('open_action_items'),
 // and the resolutions passed in the term ('resolutions_in_term', listed as context: no "carried out" status
-// exists and none is introduced).
+// exists and none is introduced). Resolutions come from PUBLISHED protocols only (the Beschlussbuch's definition,
+// protocols-db listBeschluesse): a draft's decision is not binding yet. The open action items are read from every
+// protocol, drafts included: they are tasks somebody has to pick up.
 //
 // WHO MAY READ is decided per requested unit, before any item is read, with the one rule of
 // governance/visibility.ts (R29-F104-KTWIN, D-3), for the actor the answer is fetched for: a member of the unit
@@ -95,6 +97,7 @@ export async function minutesHandoverSection(req: HandoverSectionRequest): Promi
     FROM protocol_resolutions r
     JOIN protocols p  ON p.id = r.protocol_id
     WHERE r.result = 'passed'
+      AND p.status = 'published'
       AND p.meeting_date >= ${termFrom}::date
       AND p.meeting_date <= ${atDay}::date
       AND p.committee_id = ANY(${unitIds}::uuid[])`

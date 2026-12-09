@@ -12,11 +12,14 @@
 //                                     internal secret is wrong or missing), a 400 (the guard or the scope headers
 //                                     were refused), a 5xx, an answer without envelope
 //   the leaf is not reached           503 handover_unavailable (timeout, refused connection)
+//   EventsServiceError                the event routes' own refusals: its status, code and details (401 STEP_UP_REQUIRED
+//                                     with requiredLoa, 403, 404 not_found, 422, 502 audit_pending)
 // Every other error is a bug and is not swallowed. The module gate (config.modules.handover) is applied before
 // a route runs, by the page-access hook.
 import { json } from '@sveltejs/kit'
 import { Role, hasRole } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { EventsServiceError } from './backend/events-client'
 import { HandoverServiceError } from './backend/http'
 import { TracksServiceError, type TracksUser } from './tracks-service'
 
@@ -35,8 +38,11 @@ function isUnreachable(err: unknown): boolean {
   return name === 'AbortError' || name === 'TimeoutError'
 }
 
-function failure(err: unknown): Response | null {
+/** The answer for an error a track route or a screen load turns into a refusal, or null when it is a bug of ours. */
+export function failure(err: unknown): Response | null {
   if (err instanceof TracksServiceError) return reply(err.status, err.code, err.details)
+  // the event routes' own refusals (events-client.ts): 401 STEP_UP_REQUIRED with the level, 403, 404 not_found, 422, 502 audit_pending
+  if (err instanceof EventsServiceError) return reply(err.status, err.code, err.details)
   if (err instanceof HandoverServiceError) {
     const refusal = err.code !== undefined && (PASSED_ON.has(err.status) || err.status === 503)
     if (refusal) return reply(err.status, err.code!, err.details)
@@ -55,11 +61,30 @@ function failure(err: unknown): Response | null {
  * else of the session) and returns the response; a refusal it throws is answered here.
  */
 export async function tracksRoute(locals: App.Locals, run: (user: TracksUser) => Promise<Response>): Promise<Response> {
+  return guarded(locals, (user) => run({ id: user.id, roles: user.roles }))
+}
+
+/** What the signing route needs of the session: the person and the step-up facts (no name, no mail, no tokens). */
+export interface SigningSession {
+  id: string
+  roles: readonly string[]
+  /** Level of assurance of the login. */
+  loa: number
+  /** auth_time, epoch seconds. */
+  authTime: number
+}
+
+/** `tracksRoute` for the one route that needs the step-up facts of the session (signing). */
+export async function signingRoute(locals: App.Locals, run: (session: SigningSession) => Promise<Response>): Promise<Response> {
+  return guarded(locals, (user) => run({ id: user.id, roles: user.roles, loa: user.loa, authTime: user.authTime }))
+}
+
+async function guarded(locals: App.Locals, run: (user: SessionUser) => Promise<Response>): Promise<Response> {
   const session = await locals.auth()
   const user = session?.user as SessionUser
   if (!user || !hasRole(user.roles, Role.Member)) return reply(403, 'forbidden')
   try {
-    return await run({ id: user.id, roles: user.roles })
+    return await run(user)
   } catch (err) {
     const answer = failure(err)
     if (answer) return answer

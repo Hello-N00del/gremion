@@ -34,6 +34,33 @@ export async function writeAuditEntry(entry: AuditEntry, tx?: PgTransaction): Pr
 }
 
 /**
+ * Append the entry unless this audit trail already holds one with the same `field` and `newValue`, and return the id
+ * and chain hash of that row (the new one, or the one that was there). Safe to call again after a crash and from
+ * several callers at once: the callers of one `lockKey` run one after the other, and the second finds the first's row.
+ *
+ * Lock order matters: the `lockKey` advisory lock is taken FIRST; the row insert then takes the chain's own
+ * lock (the migration-0043 trigger). A caller that held the chain lock and then asked for a key lock could deadlock
+ * with this one. `lockKey` names the act (the handover finish passes the event id), so two acts do not wait for
+ * each other beyond the chain lock every append takes anyway.
+ */
+export async function appendAuditOnce(entry: AuditEntry, lockKey: string): Promise<{ id: number; rowHash: string }> {
+  return getDb().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`
+    const find = () =>
+      tx<{ id: string; row_hash: string }[]>`
+        SELECT id, row_hash FROM audit_log WHERE field = ${entry.field} AND new_value = ${entry.newValue} ORDER BY id LIMIT 1`
+    let rows = await find()
+    if (rows.length === 0) {
+      await writeAuditEntry(entry, tx)
+      rows = await find()
+    }
+    const row = rows[0]
+    if (!row) throw new Error('appendAuditOnce: the audit row that was just written cannot be read back')
+    return { id: Number(row.id), rowHash: row.row_hash }
+  })
+}
+
+/**
  * Governance Core INV-1: verify the audit_log hash chain is intact.
  * Delegates to the in-DB verifier (migrations 0043, 0059) so hashing is
  * identical to the writer trigger; the walk starts at the retention purge's

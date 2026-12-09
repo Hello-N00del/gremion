@@ -95,6 +95,9 @@ describe('minutesHandoverSection', () => {
     expect(actions!.text).toMatch(/completed\s*=\s*false/)
     expect(actions!.values).toContainEqual([UNIT_A, UNIT_B])
     expect(resolutions!.text).toMatch(/result\s*=\s*'passed'/)
+    // only PUBLISHED protocols: the Beschlussbuch's definition (protocols-db listBeschluesse); the open action items stay as they are
+    expect(resolutions!.text).toMatch(/p\.status\s*=\s*'published'/)
+    expect(actions!.text).not.toMatch(/status\s*=\s*'published'/)
     expect(resolutions!.values).toContainEqual([UNIT_A, UNIT_B])
     // twelve months before the date, up to and including the date
     expect(resolutions!.values).toContain('2025-12-06')

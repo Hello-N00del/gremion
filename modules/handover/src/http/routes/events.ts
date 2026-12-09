@@ -12,7 +12,7 @@
 //   POST /events/:id/questions         { question }     the successor asks (201)
 //   POST /questions/:id/answer         { answer }       the outgoing person answers
 //   GET  /people/:userId/records                        { events: { eventId, paths }[] }
-//   POST /people/:userId/erase                          erase a person (see ../../store/people.ts)
+//   POST /people/:userId/erase         { names? }       erase a person (see ../../store/people.ts); names = what the caller knows them by
 // A mutating route needs the actor in `x-actor-id` (the app puts the Keycloak user id there): 400
 // `actor_required` without it. An unknown or malformed id is 404 with the code of the thing that was named.
 import { z } from 'zod'
@@ -72,6 +72,9 @@ const GapBody = z.object({
   code: z.string(),
   note: z.string().nullable().optional(),
 })
+
+// `names`: names the caller knows the person by, on top of the display names the leaf holds (capped in the store)
+const EraseBody = z.object({ names: z.array(z.string()).nullable().optional() })
 
 const QuestionBody = z.object({ question: z.string() })
 const AnswerBody = z.object({ answer: z.string() })
@@ -243,7 +246,8 @@ export function eventRoutes(store: StoreFn): Route[] {
       path: '/api/v1/people/:userId/erase',
       handler: kit.wrap(async (ctx) => {
         const actorId = actorOf(ctx)
-        sendData(ctx.res, await erasePerson(await kit.storeFn(ctx.tenant), ctx.params.userId ?? '', actorId))
+        const body = EraseBody.parse(await readBody(ctx.req))
+        sendData(ctx.res, await erasePerson(await kit.storeFn(ctx.tenant), ctx.params.userId ?? '', actorId, body.names))
       }),
     },
   ]

@@ -26,6 +26,10 @@
     vault: 'nav.item.vault',
     vaultwarden: 'module.off.passwords',
   }
+  // Modules the operator switches on for a customer: an admin cannot do it under System status, so the notice
+  // neither sends them there nor says they can.
+  const OPERATOR_ENABLED = ['handover']
+  const operatorEnabled = $derived(OPERATOR_ENABLED.includes(moduleId))
   const mod = $derived(PLUGGABLE_MODULES.find((m) => m.id === moduleId))
   const label = $derived(Object.hasOwn(LABEL_KEYS, moduleId) ? $t(LABEL_KEYS[moduleId]!) : (mod?.label ?? $t('common.module')))
   const note = $derived(mod?.note ?? '')
@@ -43,11 +47,11 @@
       <div class="mo-context">{note}</div>
     {/if}
     {#if isItAdmin}
-      <div class="mo-context">{$t('module.off.adminHint')}</div>
+      <div class="mo-context">{operatorEnabled ? $t('handover.common.operatorEnabled') : $t('module.off.adminHint')}</div>
     {/if}
     <div class="mo-actions">
       <a href="/" class="btn btn-primary"><Icon name="home" size={14} /> {$t('auth.login.forbidden.back')}</a>
-      {#if isItAdmin}
+      {#if isItAdmin && !operatorEnabled}
         <a href="/systemstatus" class="btn"><Icon name="activity" size={14} /> {$t('module.off.manage')}</a>
       {/if}
     </div>

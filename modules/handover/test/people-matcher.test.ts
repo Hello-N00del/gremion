@@ -3,10 +3,11 @@
 // The rule that decides whether a text names an erased person, without a database. A redaction cannot be
 // taken back, so the cases that must NOT match are as much the point as the ones that must.
 import { describe, expect, it } from 'vitest'
-import { ERASED_NAME, matcherOf, namesPerson, retryOnDeadlock, scrubText } from '../src/store/people.ts'
+import { ERASED_NAME, matcherOf, namesPerson, namesPersonAt, pathHoldsNames, retryOnDeadlock, scrubText } from '../src/store/people.ts'
 
 const ID = '0192f4a0-7a3e-7c11-9d2e-5a6b7c8d9e0f'
 const mine = (...names: string[]) => matcherOf(ID, names, 'erased-0123456789abcdef')
+const mineAmong = (others: string[], ...names: string[]) => matcherOf(ID, names, 'erased-0123456789abcdef', others)
 
 describe('a multi-word name', () => {
   const m = mine('Erika Mustermann')
@@ -113,5 +114,105 @@ describe('the id', () => {
     expect(scrubText(`zugewiesen an ${ID}`, m)).toBe('zugewiesen an erased-0123456789abcdef')
     const short = matcherOf('abc', [], 'erased-0123456789abcdef')
     expect(namesPerson('abcdef', short)).toBe(false)
+  })
+})
+
+// A sealed value is redacted by NAME only where the document can hold text about a person. A redaction cannot be
+// undone, so a code, an enum or a key that happens to read like somebody's name must stay readable.
+describe('where a sealed snapshot may name a person', () => {
+  it.each([
+    '/track/name',
+    '/sections/0/title',
+    '/sections/12/body',
+    '/gaps/3/note',
+    '/questions/0/question',
+    '/questions/1/answer',
+    '/signatories/0/capacity',
+    '/signatories/2/displayName',
+    '/contributions/0/payload/items/4/title',
+    '/contributions/1/payload/items/0/detail',
+  ])('%s can hold a name', (path) => {
+    expect(pathHoldsNames(path)).toBe(true)
+  })
+
+  it.each([
+    '/track/key',
+    '/track/id',
+    '/v',
+    '/frozenAt',
+    '/event/id',
+    '/event/termEnd',
+    '/event/createdAt',
+    '/sections/0/sectionType',
+    '/sections/0/sourceKind',
+    '/sections/0/moduleId',
+    '/sections/0/id',
+    '/gaps/0/code',
+    '/gaps/0/stepKey',
+    '/gaps/0/createdAt',
+    '/steps/0/stepId',
+    '/steps/0/moduleId',
+    '/signatories/0/partyKind',
+    '/signatories/0/stepUpAt',
+    '/signatories/0/signedAt',
+    '/questions/0/createdAt',
+    '/contributions/0/status',
+    '/contributions/0/moduleId',
+    '/contributions/0/sectionType',
+    '/contributions/0/fetchedAt',
+    '/retention/anchor',
+    '/retention/retainUntil',
+  ])('%s cannot, whatever it reads', (path) => {
+    expect(pathHoldsNames(path)).toBe(false)
+  })
+
+  it('a code or key that equals the whole name is left alone, the same text in a note is not', () => {
+    const m = mine('Open Threads')
+    expect(namesPersonAt('/sections/0/sectionType', 'Open Threads', m)).toBe(false)
+    expect(namesPersonAt('/gaps/0/stepKey', 'open threads', m)).toBe(false)
+    expect(namesPersonAt('/gaps/0/note', 'Open Threads', m)).toBe(true)
+    expect(namesPersonAt('/gaps/0/note', 'bitte Open Threads fragen', m)).toBe(true)
+  })
+
+  it('the id is matched on every path, as before', () => {
+    const m = mine('Erika Mustermann')
+    for (const path of ['/event/outgoingUserId', '/signatories/0/userId', '/gaps/0/createdBy', '/steps/0/completedBy', '/contributions/0/payload/items/0/assignee', '/sections/0/sectionType']) {
+      expect(namesPersonAt(path, ID, m)).toBe(true)
+    }
+    expect(namesPersonAt('/sections/0/id', 'not the id', m)).toBe(false)
+  })
+})
+
+// The bare-s genitive ('Jan Peters') is ambiguous: it can be the genitive of the known name 'Jan Peter' or a
+// different person called Jan Peters. Taking the wrong one cannot be undone.
+describe('a bare s behind a name does not take a different person', () => {
+  const jan = mine('Jan Peter')
+
+  it('a text that as a whole is the name plus s stays', () => {
+    expect(namesPerson('Jan Peters', jan)).toBe(false)
+    expect(scrubText('Jan Peters', jan)).toBe('Jan Peters')
+    expect(namesPersonAt('/gaps/0/note', 'jan   peters', jan)).toBe(false)
+  })
+
+  it('inside a longer text the genitive is still taken, with and without an apostrophe', () => {
+    expect(scrubText('Jan Peters Ordner', jan)).toBe('[erased] Ordner')
+    expect(scrubText("Jan Peter's Ordner", jan)).toBe('[erased] Ordner')
+    expect(scrubText('Ordner von Jan Peter', jan)).toBe('Ordner von [erased]')
+    expect(namesPerson("Jan Peter's", jan)).toBe(true)
+    expect(namesPerson('Jan Peter', jan)).toBe(true)
+  })
+
+  it('when Jan Peters is the known name of another signatory, he stays everywhere', () => {
+    const m = mineAmong(['Jan Peters'], 'Jan Peter')
+    expect(namesPerson('Jan Peters Ordner', m)).toBe(false)
+    expect(scrubText('Ordner von Jan Peters und Jan Peter', m)).toBe('Ordner von Jan Peters und [erased]')
+    expect(scrubText("Jan Peter's Ordner", m)).toBe('[erased] Ordner')
+    expect(scrubText('Jan Peter ruft an', m)).toBe('[erased] ruft an')
+    expect(namesPerson('JAN   PETERS', m)).toBe(false)
+  })
+
+  it('the name of another signatory that is unrelated changes nothing', () => {
+    const m = mineAmong(['Lisa Meier'], 'Jan Peter')
+    expect(scrubText('Jan Peters Ordner', m)).toBe('[erased] Ordner')
   })
 })

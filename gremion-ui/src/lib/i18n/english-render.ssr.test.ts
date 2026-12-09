@@ -55,6 +55,7 @@ const AREAS: Array<[string, unknown, Record<string, unknown>]> = [
   ['module off notice (member)', ModuleOffNotice, { moduleId: 'files', isItAdmin: false }],
   ['module off notice (admin, board)', ModuleOffNotice, { moduleId: 'board', isItAdmin: true }],
   ['module off notice (a module the notice does not name)', ModuleOffNotice, { moduleId: 'calendar', isItAdmin: true }],
+  ['module off notice (admin, handover: operator-enabled)', ModuleOffNotice, { moduleId: 'handover', isItAdmin: true }],
   // (The danger zone's confirmation dialog sets a context the unit project's client build refuses in a server render, so it
   // is not rendered here: its sentence is one catalogue message, covered by catalogue.test.ts.)
   ['settings: retention', TabRetention, {}],

@@ -148,6 +148,8 @@ export interface TracksService {
   setBindings: (user: TracksUser, trackId: string, input: unknown) => Promise<TrackView>
   setModules: (user: TracksUser, trackId: string, input: unknown) => Promise<TrackView>
   archiveTrack: (user: TracksUser, trackId: string) => Promise<TrackView>
+  /** Whether the person may edit the playbook of `track` (a track they can see): an admin, or a member of a unit it is bound to. Archived tracks are read-only for everyone. */
+  canEditPlaybook: (user: TracksUser, track: TrackView) => Promise<boolean>
   /** The playbook, or null when the person cannot see the track. */
   listSections: (user: TracksUser, trackId: string) => Promise<SectionView[] | null>
   createSection: (user: TracksUser, trackId: string, input: unknown) => Promise<SectionView>
@@ -257,6 +259,11 @@ export function createTracksService(deps: TracksServiceDeps): TracksService {
       return client.archive(user.id, scope, trackId)
     },
 
+    async canEditPlaybook(user, track) {
+      if (track.archivedAt !== null) return false
+      return mayEditPlaybook(await scopeOf(user), track)
+    },
+
     async listSections(user, trackId) {
       if (!isGuid(trackId)) return null
       const scope = await scopeOf(user)
@@ -295,6 +302,7 @@ export const updateTrack = defaultService.updateTrack
 export const setBindings = defaultService.setBindings
 export const setModules = defaultService.setModules
 export const archiveTrack = defaultService.archiveTrack
+export const canEditPlaybook = defaultService.canEditPlaybook
 export const listSections = defaultService.listSections
 export const createSection = defaultService.createSection
 export const saveSection = defaultService.saveSection

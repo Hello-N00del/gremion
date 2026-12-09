@@ -155,6 +155,24 @@ export async function moduleStateFor(moduleId: string, memo: object, level2: boo
   return effectiveModuleState({ hasManifest: true, catalogueId, level1, level2 })
 }
 
+/**
+ * Whether a module is served to the current tenant, for server code that is not a route and has no config at hand
+ * (a module asking another module for data). Same answer as the route gate: a toggleable module is on only when its
+ * own switch is on (a key that is absent reads as off, as in disabledModuleForPath) and level 1 allows it; a module
+ * that is not toggleable (kernel core) is always served; a config that cannot be read, which is a call outside a
+ * tenant scope, is 'unavailable' and never "on".
+ */
+export async function moduleStateForCurrentTenant(moduleId: string, memo: object = {}): Promise<ModuleState> {
+  if (!toggleableManifestIds().includes(moduleId)) return { served: true }
+  let level2: boolean
+  try {
+    level2 = readConfig().modules[moduleId] === true
+  } catch {
+    return { served: false, reason: 'unavailable' }
+  }
+  return moduleStateFor(moduleId, memo, level2)
+}
+
 /** True when the module is served to the current request. An absent level-2 key reads as on (the votes page, search). */
 export async function isModuleServed(
   moduleId: string,
