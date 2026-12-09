@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=68c31707dd0720236c92c5d3d9afc53e826b6e4e591a4f2ad55e74b69ed33141 -->
+<!-- i18n-sync: source=README.md sha256=4ceb0883e2cec33e4b0bc261ae9ff254efde2d9e91cae4be4ddeba508a1ba65d -->
 [English](./README.md) | **Deutsch**
 
 # handover
@@ -7,7 +7,7 @@
 Übergabe-Ereignis mit Unterzeichnenden und ein versiegelter Schnappschuss dessen, was übergeben
 wurde. Status: **in Entwicklung** ([docs/modules.de.md](../../docs/modules.de.md)). Dieses
 Verzeichnis enthält den Leaf-Service, seine Datenbank, seine Plattform-Deklaration und die App-Hälfte (`app/`). Die Routen des Leafs
-für Stränge, Playbook, Ereignisse und Schnappschüsse sind umgesetzt; die App hat die Strang-Routen, ihre Ereignis-Routen und die Bildschirme kommen mit späterer Arbeit dazu. Ein Kunde startet ohne das Modul, und der Betreiber aktiviert es je Kunde.
+für Stränge, Playbook, Ereignisse und Schnappschüsse sind umgesetzt; die App hat die Routen für Stränge, Ereignisse und Schnappschüsse und die Bildschirme für die Strangliste, die Strangseite (das Playbook) und die Verwaltungsseite; die Ereignis-Bildschirme kommen mit späterer Arbeit dazu. Ein Kunde startet ohne das Modul, und der Betreiber aktiviert es je Kunde.
 
 | | |
 |---|---|
@@ -21,7 +21,7 @@ für Stränge, Playbook, Ereignisse und Schnappschüsse sind umgesetzt; die App 
 | Pfad | Inhalt |
 |---|---|
 | `src/` | Der Leaf-Service: `app.ts` (der eine Aufbaupfad), `http/` (Router, Guard, Server, je Bereich eine Routen-Datei), `store/` (die Nahtstelle zur Mandantendatenbank und je Bereich eine Store-Datei, `people.ts` für die Löschung einer Person). |
-| `app/` | Die Prozess-Hälfte, die das Zwischen-Overlay nach `gremion-ui/src` legt: das Manifest, `lib/server/handover/` (der Zuschnitt, wer welchen Strang sieht, in `access.ts`; der Client des Leafs in `backend/http.ts` und `backend/tracks-client.ts`; die Regeln, wer was mit Strängen tun darf, in `tracks-service.ts`; für Ereignisse die Rollentabelle in `roles.ts`, der Client in `backend/events-client.ts`, die Unterschrift mit Step-up in `signing.ts`, der wiederholbare Abschluss mit seinem Audit-Eintrag in `finish.ts` und `audit.ts`, die Beiträge der Module in `contributions.ts`, die Übergabevorschläge in `proposal.ts` und der Löschhaken in `erasure.ts`), `lib/handover/` (Wertebereiche und Datumsformat), die Strang-Routen unter `routes/api/handover/tracks`, die Ereignis- und Schnappschuss-Routen unter `routes/api/handover/events` und `routes/api/handover/snapshots`, eine Platzhalterseite unter `/handover`. Ihre Texte sind die `handover.*`-Schlüssel des Nachrichtenkatalogs. |
+| `app/` | Die Prozess-Hälfte, die das Zwischen-Overlay nach `gremion-ui/src` legt: das Manifest, `lib/server/handover/` (der Zuschnitt, wer welchen Strang sieht, in `access.ts`; der Client des Leafs in `backend/http.ts` und `backend/tracks-client.ts`; die Regeln, wer was mit Strängen tun darf, in `tracks-service.ts`; für Ereignisse die Rollentabelle in `roles.ts`, der Client in `backend/events-client.ts`, die Unterschrift mit Step-up in `signing.ts`, der wiederholbare Abschluss mit seinem Audit-Eintrag in `finish.ts` und `audit.ts`, die Beiträge der Module in `contributions.ts`, die Übergabevorschläge in `proposal.ts` und der Löschhaken in `erasure.ts`), `lib/handover/` (Wertebereiche und Datumsformat), `lib/components/handover/` (Strangliste, Playbook-Abschnitt samt Editor, die Auswahlfelder der Verwaltung), die Strang-Routen unter `routes/api/handover/tracks`, die Ereignis- und Schnappschuss-Routen unter `routes/api/handover/events` und `routes/api/handover/snapshots`, die Seiten `/handover` (Strangliste), `/handover/tracks/[id]` (Playbook) und `/handover/admin`. Ihre Texte sind die `handover.*`-Schlüssel des Nachrichtenkatalogs. |
 | `migrations/` | Leaf-Schema, die Versiegelungs-Migration und die erzeugte `manifest.json`. |
 | `scripts/build-migration-manifest.mjs` | Schreibt `migrations/manifest.json` (SHA-256 je Migration); läuft als `prebuild`. |
 | `Dockerfile` | Image des Leafs; der Build-Kontext ist die Wurzel des Repositorys. Kopiert werden nur `package.json`, `migrations`, `src` und `scripts` dieses Moduls. |
@@ -92,5 +92,5 @@ Bundle und startet es.
 
 ## Noch nicht in diesem Verzeichnis
 
-Die Routen der App-Hälfte für Ereignisse, Schnappschüsse und Beiträge sowie ihre Bildschirme außer der
-Platzhalterseite. Jede Aussage darüber wäre nicht aus Code abgeleitet.
+Die Bildschirme der App-Hälfte für ein Ereignis (Unterschrift, Lücken, Fragen, der Schnappschuss). Jede Aussage
+darüber wäre nicht aus Code abgeleitet.

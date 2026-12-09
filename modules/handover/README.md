@@ -6,7 +6,7 @@ Handover of an organisation's records to its successors: tracks per office, a ha
 signatories, and a sealed snapshot of what was handed over. Status: **in development**
 ([docs/modules.md](../../docs/modules.md)). This directory holds the leaf service, its
 database, its platform declaration and the app half (`app/`). The leaf's routes for tracks, the playbook, events and
-snapshots are in place; the app has the track routes, its event routes and the screens are added by later work. A customer starts without the module and the operator enables it per customer.
+snapshots are in place; the app has the track, event and snapshot routes and the screens for the track list, the track page (the playbook) and the admin page; the event screens are added by later work. A customer starts without the module and the operator enables it per customer.
 
 | | |
 |---|---|
@@ -20,7 +20,7 @@ snapshots are in place; the app has the track routes, its event routes and the s
 | Path | Contents |
 |---|---|
 | `src/` | The leaf service: `app.ts` (the one construction path), `http/` (router, guard, server, one route file per area), `store/` (the tenant database seam and one store file per area, `people.ts` for the erasure of a person). |
-| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts` and `backend/tracks-client.ts`, the rules of who may do what with tracks in `tracks-service.ts`; for events the role table in `roles.ts`, the client in `backend/events-client.ts`, signing with step-up in `signing.ts`, the retry-safe finish with its audit entry in `finish.ts` and `audit.ts`, the contributions of the modules in `contributions.ts`, the turnover proposals in `proposal.ts` and the erasure hook in `erasure.ts`), `lib/handover/` (vocabularies and date format), the track routes under `routes/api/handover/tracks`, the event and snapshot routes under `routes/api/handover/events` and `routes/api/handover/snapshots`, a placeholder page at `/handover`. Its texts are the `handover.*` keys of the message catalogue. |
+| `app/` | The in-process half the interim overlay puts onto `gremion-ui/src`: the manifest, `lib/server/handover/` (the scope of who sees which track in `access.ts`, the client of the leaf in `backend/http.ts` and `backend/tracks-client.ts`, the rules of who may do what with tracks in `tracks-service.ts`; for events the role table in `roles.ts`, the client in `backend/events-client.ts`, signing with step-up in `signing.ts`, the retry-safe finish with its audit entry in `finish.ts` and `audit.ts`, the contributions of the modules in `contributions.ts`, the turnover proposals in `proposal.ts` and the erasure hook in `erasure.ts`), `lib/handover/` (vocabularies and date format), `lib/components/handover/` (the track list, the playbook section and its editor, the pickers of the admin), the track routes under `routes/api/handover/tracks`, the event and snapshot routes under `routes/api/handover/events` and `routes/api/handover/snapshots`, the pages `/handover` (track list), `/handover/tracks/[id]` (playbook) and `/handover/admin`. Its texts are the `handover.*` keys of the message catalogue. |
 | `migrations/` | Leaf schema, the sealing migration and the generated `manifest.json`. |
 | `scripts/build-migration-manifest.mjs` | Writes `migrations/manifest.json` (SHA-256 per migration); runs as `prebuild`. |
 | `Dockerfile` | Image of the leaf; the build context is the repository root. It copies this module's `package.json`, `migrations`, `src` and `scripts` and nothing else. |
@@ -85,5 +85,5 @@ instead of skipping. `pnpm --filter handover-service test:bundle` builds the bun
 
 ## Not in this directory yet
 
-The app half's routes for events, snapshots and contributions, and its screens beyond the placeholder page. Any
-statement about them would not be derived from code.
+The app half's screens for an event (signing, gaps, questions, the snapshot). Any statement about them would not be
+derived from code.

@@ -38,7 +38,8 @@ function isUnreachable(err: unknown): boolean {
   return name === 'AbortError' || name === 'TimeoutError'
 }
 
-function failure(err: unknown): Response | null {
+/** The answer for an error a track route or a screen load turns into a refusal, or null when it is a bug of ours. */
+export function failure(err: unknown): Response | null {
   if (err instanceof TracksServiceError) return reply(err.status, err.code, err.details)
   // the event routes' own refusals (events-client.ts): 401 STEP_UP_REQUIRED with the level, 403, 404 not_found, 422, 502 audit_pending
   if (err instanceof EventsServiceError) return reply(err.status, err.code, err.details)
