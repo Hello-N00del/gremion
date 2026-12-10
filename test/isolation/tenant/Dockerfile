@@ -13,7 +13,7 @@
 # The base is the kernel's own pin (services/kernel-api/Dockerfile): the tag names
 # the version scripts/check-node-floor.mjs reads, the digest is the registry's
 # multi-arch index of that tag.
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
 
 # node:26-alpine bundles no corepack (dropped from core in Node 25+); the pnpm
 # version is the one the root package.json pins in packageManager, prepared here
