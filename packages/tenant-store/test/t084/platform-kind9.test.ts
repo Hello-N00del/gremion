@@ -1,7 +1,10 @@
 // TASK-084-a Task 2: step kind 9 (governance_database_created) in the platform
 // provisioning ledger. A fresh gremion_platform is migrated up to the chain as
-// it was BEFORE the new file, three customers get their eight kinds, then the
-// full chain is applied and the ledger is read back.
+// it was BEFORE the new file (the files that sort below it), three customers get
+// their eight kinds, then the full chain is applied and the ledger is read back.
+// The chain keeps growing after the new file, so the full-chain run applies the
+// new file AND every later one, in order; a partial chain that held the later
+// files but not the new one would be refused by the runner as a back-fill.
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -46,6 +49,7 @@ describe('plt.provisioning_step accepts kind 9 (platform migration)', () => {
   const customers = [uuidv7(), uuidv7(), uuidv7()]
   let newFile: string | undefined
   let preApplied = 0
+  let sinceNew: string[] = []
   let refusedBefore: Err | null = null
   let ledgerBefore: { filename: string; sha256: string }[] = []
   let snapBefore: { id: string; step_order: number }[] = []
@@ -56,13 +60,15 @@ describe('plt.provisioning_step accepts kind 9 (platform migration)', () => {
     a = admin(2)
     const files = readdirSync(PLATFORM_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'))
     newFile = files.find((f) => f.endsWith(NEW_SUFFIX))
-    preApplied = files.filter((f) => f !== newFile).length
-    // the partial chain: every file but the new one, and a manifest without it
+    const before = files.filter((f) => !newFile || f < newFile)
+    sinceNew = files.filter((f) => newFile && f >= newFile)
+    preApplied = before.length
+    // the partial chain: every file that sorts below the new one, and a manifest without the new one and later ones
     rmSync(PRE, { recursive: true, force: true })
     mkdirSync(PRE, { recursive: true })
-    for (const f of files) if (f !== newFile) cpSync(join(PLATFORM_MIGRATIONS_DIR, f), join(PRE, f))
+    for (const f of before) cpSync(join(PLATFORM_MIGRATIONS_DIR, f), join(PRE, f))
     const manifest = JSON.parse(readFileSync(join(PLATFORM_MIGRATIONS_DIR, 'manifest.json'), 'utf8')) as Record<string, string>
-    if (newFile) delete manifest[newFile]
+    for (const f of sinceNew) delete manifest[f]
     writeFileSync(join(PRE, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
     const pw = genPassword()
@@ -102,12 +108,13 @@ describe('plt.provisioning_step accepts kind 9 (platform migration)', () => {
     expect(refusedBefore?.constraint_name).toBe('provisioning_step_step_kind_check')
   })
 
-  it('migratePlatform applies exactly the new file over every pre-applied row, which are unchanged', async () => {
-    expect(result.applied).toEqual([newFile])
+  it('migratePlatform applies exactly the new file and the later ones over every pre-applied row, which are unchanged', async () => {
+    expect(sinceNew[0]).toBe(newFile)
+    expect(result.applied).toEqual(sinceNew)
     expect(result.alreadyApplied).toBe(preApplied)
     expect(preApplied).toBeGreaterThanOrEqual(13)
     const now = await sql<{ filename: string; sha256: string }[]>`SELECT filename, sha256 FROM public.schema_migrations ORDER BY filename`
-    expect(now.filter((r) => r.filename !== newFile)).toEqual(ledgerBefore)
+    expect(now.filter((r) => !sinceNew.includes(r.filename))).toEqual(ledgerBefore)
     expect(now.find((r) => r.filename === newFile)?.sha256).toBe(sha(readFileSync(join(PLATFORM_MIGRATIONS_DIR, newFile!))))
   })
 

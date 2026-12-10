@@ -706,10 +706,18 @@ reset_stage_dir() {
     info "staged tree emptied: ${DUMP_DIR}"
 }
 
-# Two patterns on purpose: the first is the §J wording, the second closes the
-# depth hole — `secrets/tenants/*.backup-key` does not match a key one
-# directory deeper, and rotated keys live in per-tenant subdirectories.
-ETC_EXCLUDES=( --exclude 'secrets/tenants/*.backup-key' --exclude '*.backup-key' )
+# The first pattern is the §J wording; the second matches a key one directory
+# deeper, where rotated keys live in per-tenant subdirectories. The _backup_key
+# patterns match the tenant_<slug>_backup_key names the tenant provisioner writes.
+# Each name is also excluded with the .tmp-<pid> suffix the provisioner uses while
+# it writes a key file.
+ETC_EXCLUDES=(
+    --exclude 'secrets/tenants/*.backup-key'
+    --exclude '*.backup-key'
+    --exclude '*.backup-key.tmp-*'
+    --exclude '*_backup_key'
+    --exclude '*_backup_key.tmp-*'
+)
 
 copy_etc() {
     local src dst
@@ -719,7 +727,7 @@ copy_etc() {
     mkdir -p "$dst"
     rsync -a --delete "${ETC_EXCLUDES[@]}" "${src}/" "${dst}/" \
         || die "etc copy failed" 1
-    assert_no_backup_keys "$dst"
+    assert_no_backup_keys "$dst" "the staged etc tree"
 }
 
 # Host directories under $(gremion_root) that hold data nothing else backs up:
@@ -784,16 +792,23 @@ copy_host_data_dirs() {
     done
 }
 
-# Reads the produced tree, so it holds whatever route a key took to get there.
+# Reads the produced tree, so it holds whatever route a key file took to get there.
+# $1 = tree to read, $2 = what to call it in the report. It matches file names
+# only (it does not look inside an archive or a dump): *.backup-key and the
+# provisioner's tenant_<slug>_backup_key, each also with a .tmp-<pid> suffix.
+# Only the paths are reported, never a file's content. The find is checked: a
+# guard whose own command failed would report a clean tree.
 assert_no_backup_keys() {
     local found
-    found="$(find "$1" -name '*.backup-key' -print 2>/dev/null | head -n 5)"
+    found="$(find "$1" \( -name '*.backup-key' -o -name '*.backup-key.tmp-*' \
+        -o -name '*_backup_key' -o -name '*_backup_key.tmp-*' \) -print)" \
+        || die "cannot inspect ${2:-the staged tree} for tenant backup keys: ${1}" 1
     if [ -n "$found" ]; then
         bad "backup-key present in staged tree:"
-        printf '%s\n' "$found" >&2
+        printf '%s\n' "$found" | head -n 5 >&2
         die "per-tenant backup keys must never enter a backup (N21)" 1
     fi
-    ok "no *.backup-key in the staged etc tree"
+    ok "no per-tenant backup key file in ${2:-the staged tree}"
 }
 
 restic_init_if_absent() {
@@ -1190,6 +1205,9 @@ main() {
     archive_volumes
     copy_etc
     copy_host_data_dirs
+    # The whole tree restic is about to read, checked by file name: etc/, the host
+    # data directories and the dump and volume-archive file names.
+    assert_no_backup_keys "$DUMP_DIR" "the staged tree"
     restic_init_if_absent
     SNAP_BEFORE="$(snapshot_ids_of_class snapshot)"
     restic_run

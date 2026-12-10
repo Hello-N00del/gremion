@@ -5,12 +5,9 @@
 // thing between stored HTML and an ANONYMOUS reader's browser there, and until
 // now it had no test at all — the file's behaviour was pinned by nothing.
 //
-// SCOPE, deliberately narrow: this file covers ONLY the contracts that are
-// settled. The `<img src>` model is an OPEN product decision (audit finding
-// #459-4, see docs/security/portal-image-model-open-decision.md) — what a
-// portal image is allowed to be has not been chosen, so pinning any image
-// behaviour here would freeze an answer nobody has given. There is therefore
-// no image case below, on purpose. Add them with the decision, not before.
+// The portal shows only its own images: an `<img>` survives only when its
+// `src` is a same-site relative path; every other address is dropped with
+// the element (see the "own images only" block at the end of this file).
 import { describe, it, expect } from 'vitest';
 import { sanitizeHtml } from './sanitize';
 
@@ -96,5 +93,97 @@ describe('sanitizeHtml — legitimate content is preserved', () => {
   it('is total on empty and plain-text input (never throws, never invents markup)', () => {
     expect(sanitizeHtml('')).toBe('');
     expect(sanitizeHtml('nur Text')).toBe('nur Text');
+  });
+});
+
+// What must be left of a dropped image: nothing, not even its address.
+const NO_IMAGE = /<img|https?:|\/\/|data:|blob:/i;
+
+describe('sanitizeHtml — the portal shows only its own images', () => {
+  it('keeps an <img> whose src is a same-site relative path', () => {
+    const out = sanitizeHtml('<p><img src="/portal/media/logo.png" alt="Logo" width="40"></p>');
+    expect(out).toContain('<img');
+    expect(out).toContain('src="/portal/media/logo.png"');
+    expect(out).toContain('alt="Logo"');
+  });
+
+  it('drops an <img> with an absolute http(s) address', () => {
+    expect(sanitizeHtml('<p>a<img src="https://tracker.example/p.gif">b</p>')).not.toMatch(NO_IMAGE);
+    expect(sanitizeHtml('<img src="http://tracker.example/p.gif">')).not.toMatch(NO_IMAGE);
+    expect(sanitizeHtml('<img src="HTTPS://tracker.example/p.gif">')).not.toMatch(NO_IMAGE);
+  });
+
+  it('drops an <img> with a protocol-relative address, whatever the slashes or padding', () => {
+    for (const src of [
+      '//tracker.example/p.gif',
+      '/\\tracker.example/p.gif',
+      '\\\\tracker.example/p.gif',
+      '\\/tracker.example/p.gif',
+      ' //tracker.example/p.gif',
+      '/\t/tracker.example/p.gif',
+      '/\n/tracker.example/p.gif',
+      '\t//tracker.example/p.gif',
+    ]) {
+      const out = sanitizeHtml(`<p>x<img src="${src}">y</p>`);
+      expect(out, JSON.stringify(src)).not.toContain('<img');
+      expect(out, JSON.stringify(src)).not.toContain('tracker.example');
+    }
+  });
+
+  it('drops an <img> with a data: or blob: source', () => {
+    expect(sanitizeHtml('<img src="data:image/png;base64,iVBORw0KGgo=">')).not.toMatch(NO_IMAGE);
+    expect(sanitizeHtml('<img src="blob:https://portal.example/1234">')).not.toMatch(NO_IMAGE);
+    expect(sanitizeHtml('<img src=" DATA:image/gif;base64,R0lGOD==">')).not.toMatch(NO_IMAGE);
+  });
+
+  it('drops an <img> with no src, an empty src, or a scheme-like source', () => {
+    expect(sanitizeHtml('<img alt="x">')).not.toContain('<img');
+    expect(sanitizeHtml('<img src="">')).not.toContain('<img');
+    expect(sanitizeHtml('<img src="tracker.example:443/p.gif">')).not.toContain('<img');
+  });
+
+  it('keeps the surrounding document when it drops an image', () => {
+    const out = sanitizeHtml('<p>vor</p><img src="https://tracker.example/p.gif"><p>nach</p>');
+    expect(out).toContain('vor');
+    expect(out).toContain('nach');
+  });
+
+  it('judges every image on its own: dropped neighbours do not hide or save a later one', () => {
+    const out = sanitizeHtml(
+      '<img src="https://a.example/1.gif"><img src="//b.example/2.gif"><img src="/own.png"><img src="data:image/gif;base64,R0lGOD==">',
+    );
+    expect(out.match(/<img/g)).toHaveLength(1);
+    expect(out).toContain('src="/own.png"');
+    expect(out).not.toMatch(/example|data:/);
+  });
+
+  it('keeps links as they are, an external <a href> around a dropped image included', () => {
+    const out = sanitizeHtml(
+      '<a href="https://example.org/a"><img src="https://tracker.example/p.gif">Text</a>',
+    );
+    expect(out).toContain('href="https://example.org/a"');
+    expect(out).toContain('Text');
+    expect(out).not.toContain('<img');
+  });
+
+  it('leaves no other tag or attribute that can load a remote resource', () => {
+    const out = sanitizeHtml(
+      [
+        '<p style="background:url(https://tracker.example/s.gif)" background="https://tracker.example/b.gif">a</p>',
+        '<img srcset="https://tracker.example/1x.gif 1x" src="/ok.png">',
+        '<picture><source srcset="https://tracker.example/p.gif"></picture>',
+        '<video poster="https://tracker.example/p.gif" src="https://tracker.example/v.mp4"></video>',
+        '<audio src="https://tracker.example/a.mp3"></audio>',
+        '<svg><image href="https://tracker.example/i.gif"></image><use href="https://tracker.example/x.svg#a"></use></svg>',
+        '<link rel="stylesheet" href="https://tracker.example/c.css">',
+        '<input type="image" src="https://tracker.example/i.gif">',
+        '<table background="https://tracker.example/t.gif"><tr><td background="https://tracker.example/t.gif">z</td></tr></table>',
+        '<a href="/x" ping="https://tracker.example/ping">l</a>',
+      ].join(''),
+    );
+    expect(out).not.toContain('tracker.example');
+    expect(out).not.toMatch(/srcset|style=|background|poster|ping/i);
+    // the one same-site image above is still there
+    expect(out).toContain('src="/ok.png"');
   });
 });

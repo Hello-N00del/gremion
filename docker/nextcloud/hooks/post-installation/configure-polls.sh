@@ -1,15 +1,14 @@
 #!/bin/sh
-# Install and enable the Polls app after Nextcloud's first installation (the
-# votes module's Polls client talks to it). app:install downloads from the app
-# store and enables in one step; app:enable covers an app that was already
-# downloaded. A failure prints a warning instead of vanishing, and never blocks
+# Enable the Polls app after Nextcloud's first installation (the votes module's
+# Polls client talks to it). The app is baked into the image at the version
+# docker/nextcloud/apps.lock pins; gremion-enable-app enables that copy and never
+# downloads one. A failure prints a warning instead of vanishing, and never blocks
 # the install: `gremion-services wire` reads `occ app:list` back and fails while
-# polls is not enabled.
+# polls is not enabled or not at the pinned version.
 set -u
 
-php /var/www/html/occ app:install polls \
-  || php /var/www/html/occ app:enable polls \
-  || echo "WARNING: polls could not be installed or enabled (app store unreachable?); gremion-services wire will refuse until it is" >&2
+gremion-enable-app polls \
+  || echo "WARNING: polls could not be enabled (not in the image, or occ failed); gremion-services wire will refuse until it is" >&2
 
 echo "polls hook finished"
 exit 0

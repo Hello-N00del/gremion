@@ -12,12 +12,25 @@ FROM nextcloud:33-apache@sha256:81cb09055a20142521a267cea2bc27e6a81a065871c70850
 # config.php.
 COPY config/custom.config.php /usr/src/nextcloud/config/custom.config.php
 
-# Apps are NOT installed at build time: `occ app:install` needs a configured
-# instance (config.php and a database) that does not exist during `docker build`.
-# groupfolders, polls, user_oidc and richdocuments are installed at runtime by the
-# post-installation hooks below. Those hooks end in a visible warning, never in a
-# silent failure, and never block the install; `gremion-services wire` reads
-# `occ app:list` back and fails if an app is not enabled.
+# groupfolders, polls, user_oidc and richdocuments are pinned by version AND sha256 in
+# apps.lock and baked into /usr/src/nextcloud/custom_apps at build time: `occ app:install`
+# needs a configured instance that does not exist during `docker build`, but the app
+# archives are plain files, so they are fetched, checked against the pin and unpacked
+# here. A mismatch fails the build. The entrypoint copies that directory into the data
+# volume on the FIRST start only (when the volume has no custom_apps or an empty one):
+#   - a fresh install gets exactly the pinned versions;
+#   - an existing volume keeps the apps it has, so a start never loses or downgrades one.
+# The flip side: bumping a pin does not reach an existing volume by itself.
+# The post-installation hooks below enable the baked apps (gremion-enable-app: never an
+# app-store download) and end in a visible warning, never in a silent failure, and never
+# block the install. `gremion-services wire` reads `occ app:list` back and fails if an
+# app is not enabled or not at the version of the lock shipped in the image.
+COPY apps.lock /usr/local/share/gremion/nextcloud-apps.lock
+COPY bake-apps.sh /tmp/bake-apps.sh
+RUN sh /tmp/bake-apps.sh /usr/local/share/gremion/nextcloud-apps.lock /usr/src/nextcloud/custom_apps \
+ && rm /tmp/bake-apps.sh
+COPY enable-pinned-app.sh /usr/local/bin/gremion-enable-app
+RUN chmod 0755 /usr/local/bin/gremion-enable-app
 
 # Entrypoint hooks:
 #   post-installation  first install only

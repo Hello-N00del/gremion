@@ -8,6 +8,9 @@ import { requireTenant } from '$lib/server/tenant/context'
 // init cycle (registry.test.ts carries the cycle smoke).
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
 import { HELD_OFF_MODULE_IDS } from '$lib/modules/held-off'
+// The modules the platform record holds off for a tenant (process-local; the reconciler fills it). Imports only
+// the tenant context, which this file already does, so no cycle.
+import { platformHeldOffModules } from '$lib/server/module-switch/platform-held'
 // gremion#22: read-time mapping of the DEPRECATED freeform brand.accent onto
 // the curated palette registry (pure, client-safe module — no cycle:
 // instance-theme imports nothing).
@@ -636,12 +639,40 @@ export function parseConfig(raw: unknown): GremionConfig {
   return mergeStored(stored)
 }
 
+/**
+ * How the config file of a tenant read: `ok` (parsed and valid), `missing` (no file: a fresh install, or one
+ * that was removed) or `unreadable` (the file is there but is not valid JSON or fails the schema).
+ */
+export type ConfigReadState = 'ok' | 'missing' | 'unreadable'
+
+/**
+ * A config that did not come from a readable file: the defaults, except that every module the platform
+ * record holds off for this tenant (module-switch/platform-held.ts) stays off. The defaults turn modules on,
+ * and a file that cannot be read says nothing against the platform's own record, so a module the platform
+ * switched off must not come back on because its file broke. A module without such a hold reads as its
+ * default, so the app stays usable on a broken file (G-016) and a fresh install works.
+ */
+function fallbackConfig(tenant: ConfigTenant): GremionConfig {
+  const held = platformHeldOffModules(tenant.id)
+  const config = mergeStored({})
+  return held.length === 0 ? config : { ...config, modules: pinHeldOff(config.modules, held) }
+}
+
 // Per-tenant readConfig — reads tenant.configPath unconditionally (§8.1 /
 // D-CONFIGPATH; registry-derived for every slug alike, TASK-042). Composed with
 // P0.2's mergeStored/parseConfig extraction.
 export function readConfig(tenant: ConfigTenant = requireTenant()): GremionConfig {
+  return readConfigWithState(tenant).config
+}
+
+/**
+ * readConfig() plus how the file read. A caller that must tell "the module is on in the file" from "the
+ * file could not be read, so the defaults say on" (the Karenz restored mark, the module reconciler) asks
+ * for the state; every other caller keeps using readConfig().
+ */
+export function readConfigWithState(tenant: ConfigTenant = requireTenant()): { config: GremionConfig; state: ConfigReadState } {
   const path = getConfigPath(tenant)
-  if (!existsSync(path)) return { ...DEFAULT_CONFIG }
+  if (!existsSync(path)) return { config: fallbackConfig(tenant), state: 'missing' }
 
   // G-016: corrupt JSON used to bubble out of readConfig and 500 the entire
   // server (every request reads config via hooks). Fall back to defaults so a
@@ -655,7 +686,8 @@ export function readConfig(tenant: ConfigTenant = requireTenant()): GremionConfi
   // type-confused value (e.g. setup_complete as a string) flow into the
   // rest of the app. We now schema-validate first and fall back to defaults
   // on either parse error or shape mismatch.
-  let stored: StoredConfig = {}
+  //
+  // Either way the fallback keeps off every module the platform holds off (fallbackConfig).
   try {
     const raw = readFileSync(path, 'utf-8')
     const parsed = JSON.parse(raw) as unknown
@@ -665,21 +697,18 @@ export function readConfig(tenant: ConfigTenant = requireTenant()): GremionConfi
         `[config] ${path} failed schema validation, falling back to defaults:`,
         validated.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
       )
-      stored = {}
-    } else {
-      stored = validated.data
+      return { config: fallbackConfig(tenant), state: 'unreadable' }
     }
+    // Deep-merge nested object fields so configs persisted before a schema
+    // extension still surface the new defaults on read.
+    return { config: mergeStored(validated.data), state: 'ok' }
   } catch (err) {
     console.warn(
       `[config] failed to parse ${path}, falling back to defaults:`,
       err instanceof Error ? err.message : err,
     )
-    stored = {}
+    return { config: fallbackConfig(tenant), state: 'unreadable' }
   }
-
-  // Deep-merge nested object fields so configs persisted before a schema
-  // extension still surface the new defaults on read.
-  return mergeStored(stored)
 }
 
 // Two-level partial — top-level keys are optional, and within each top-level

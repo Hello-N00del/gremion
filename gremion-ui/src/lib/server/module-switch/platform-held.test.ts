@@ -11,7 +11,7 @@ vi.mock('$lib/server/tenant/context', async (importOriginal) => {
   return { ...actual, getTenant: real.mock }
 })
 
-import { _clearPlatformHeldForTests, platformHeldOffForCurrentTenant, rememberPlatformHeld } from './platform-held'
+import { _clearPlatformHeldForTests, platformHeldOffForCurrentTenant, platformHeldOffModules, rememberPlatformHeld, rememberPlatformNotEnabled } from './platform-held'
 
 afterEach(() => {
   _clearPlatformHeldForTests()
@@ -48,5 +48,16 @@ describe('platformHeldOffForCurrentTenant', () => {
     })
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => platformHeldOffForCurrentTenant()).toThrow('plain string')
+  })
+})
+
+describe('platformHeldOffModules', () => {
+  it('adds the council-switchable modules whose platform row is not enabled, replaced whole at each read', () => {
+    rememberPlatformHeld('tenant-1', 'board', true)
+    rememberPlatformNotEnabled('tenant-1', ['calendar', 'votes'])
+    expect(platformHeldOffModules('tenant-1').toSorted()).toEqual(['board', 'calendar', 'votes'])
+    rememberPlatformNotEnabled('tenant-1', ['votes'])
+    expect(platformHeldOffModules('tenant-1').toSorted()).toEqual(['board', 'votes'])
+    expect(platformHeldOffModules('tenant-2')).toEqual([])
   })
 })

@@ -38,7 +38,7 @@
 // neither a retention extractor nor a registerNoRetention() declaration fails the step.
 import type { Sql } from '@gremion/db'
 import { writeAuditEntry, type AuditEntry } from '$lib/server/audit-db'
-import { readConfig } from '$lib/server/config'
+import { readConfigWithState } from '$lib/server/config'
 import { safeFailureReason } from '$lib/server/erasure/orchestrator'
 import { CouncilNotConfigured } from '$lib/server/module-switch/council-db'
 import { listSwitches, type SwitchRow } from '$lib/server/module-switch/store'
@@ -204,7 +204,8 @@ export interface KarenzPassDeps {
   hasLocalEvidence: (tenant: TenantContext) => Promise<boolean>
   /**
    * True when config.modules no longer holds the module off (the enable has been applied, after its
-   * pre-apply erasure replay). A key that is absent counts as on, as everywhere else. The restored mark
+   * pre-apply erasure replay). A key that is absent counts as on, as everywhere else; a config file that is
+   * missing or unreadable counts as not on (defaultModuleOnInConfig). The restored mark
    * waits for it, so a restore whose replay keeps failing stays a live (`restoring`) row, which the
    * platform lists whatever its age.
    */
@@ -271,6 +272,18 @@ export async function defaultHasLocalEvidence(tenant: TenantContext, nowDate: Da
   }
 }
 
+/**
+ * True when the config FILE shows the module on. A file that is missing or cannot be read shows nothing:
+ * readConfig falls back to the defaults there, and the defaults turn modules on, so that answer is not
+ * evidence the enable was applied. The restored mark waits (the row stays `restoring`, and the one-hour
+ * error line speaks up) until the file reads. `read` is the config reader, a parameter for the test.
+ */
+export function defaultModuleOnInConfig(tenant: TenantContext, manifestId: string, read: typeof readConfigWithState = readConfigWithState): boolean {
+  const { config, state } = read(tenant)
+  if (state !== 'ok') return false
+  return (config.modules ?? {})[manifestId] !== false
+}
+
 function defaults(): KarenzPassDeps {
   return {
     listKarenz: (customerId) => listKarenz(customerId),
@@ -281,10 +294,15 @@ function defaults(): KarenzPassDeps {
     writeAudit: (entry) => writeAuditEntry(entry),
     startedActor: defaultStartedActor,
     hasLocalEvidence: defaultHasLocalEvidence,
-    moduleOnInConfig: (tenant, manifestId) => (readConfig(tenant).modules ?? {})[manifestId] !== false,
+    moduleOnInConfig: (tenant, manifestId) => defaultModuleOnInConfig(tenant, manifestId),
     pruneErasure: pruneKarenzErasure,
     now: () => new Date(),
   }
+}
+
+/** Test-only: the deps runKarenzPass uses when the caller passes none, to test the production wiring. */
+export function _defaultKarenzDepsForTests(): KarenzPassDeps {
+  return defaults()
 }
 
 const inflight = new Map<string, Promise<KarenzPassResult>>()
@@ -538,7 +556,7 @@ async function processRestoring(env: RowEnv): Promise<void> {
   const requested = row.restoreRequestedAt
   if (requested && d.now().getTime() - requested.getTime() >= RESTORE_STUCK_MS) {
     const prev = steps.find((s) => s.step === STEP.restoreStuck) ?? null
-    const open = missing.length > 0 ? `${missing.length} restore step(s) not done` : !backOn ? 'the module is not on in config.modules yet (the enable is not applied)' : 'the restored mark was not accepted'
+    const open = missing.length > 0 ? `${missing.length} restore step(s) not done` : !backOn ? 'the module is not on in config.modules yet (the enable is not applied, or the config file cannot be read)' : 'the restored mark was not accepted'
     await recordFailure(env, STEP.restoreStuck, `restoring since ${requested.toISOString()}: ${open}`, prev)
   }
 }

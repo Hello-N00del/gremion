@@ -1,14 +1,14 @@
 // services/calendar/src/http/server.ts
 // The node:http server (NO web framework — D-P1-1). It owns the request lifecycle:
 //   /healthz          → guard-EXEMPT, returns {"status":"ok"}
-//   /healthz/tenants  → guard-EXEMPT, per-tenant DB ping (Task 19 health feed)
+//   /healthz/tenants  → internal secret required (401 otherwise), per-tenant DB ping
 //   everything else   → checkGuard() (403 bad secret / 400 bad tenant headers) then
 //                       the router (404 unknown path / 405 wrong method / dispatch)
 // Routes receive an extended RouteContext carrying req + res + tenant so
 // handlers in routes.ts can read the body and write the response directly.
 import http from 'node:http'
 import { createRouter, type Route, type RouteContext } from './router.js'
-import { checkGuard, isHealthzPath } from './guard.js'
+import { checkGuard, hasInternalSecret, isHealthzPath } from './guard.js'
 import type { TenantLister, StoreFn } from './routes.js'
 import { tenantHealthHandler } from './routes.js'
 
@@ -51,8 +51,12 @@ export function createServer(opts: ServerOptions): http.Server {
       if (method !== 'GET') {
         return sendJson(res, 405, { success: false, error: 'method not allowed' }, { allow: 'GET' })
       }
-      // /healthz/tenants → per-tenant DB ping.
+      // /healthz/tenants → per-tenant DB ping. Internal only: 401 before the catalog or any
+      // tenant pool is touched. Plain /healthz (the container healthcheck) stays open.
       if (path === '/healthz/tenants' && opts.healthz) {
+        if (!hasInternalSecret(req.headers as Record<string, string | undefined>, opts.secret)) {
+          return sendJson(res, 401, { success: false, error: 'unauthorized' })
+        }
         return tenantHealthHandler(res, opts.healthz.listTenants, opts.healthz.storeFn)
       }
       return sendJson(res, 200, { status: 'ok' })

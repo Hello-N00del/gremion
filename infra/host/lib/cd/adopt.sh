@@ -1152,7 +1152,13 @@ _cd_st_check_timers() {
             done
             _cd_st_ok timers "$note"
             ;;
-        3) _cd_st_warn timers "a span of ${span} minutes started now would overlap a timer (the timers exist)" ;;
+        3)
+            if [[ -n "${CD_DATA_TIMER_RUNNING:-}" ]]; then
+                _cd_st_warn timers "a ${CD_DATA_TIMER_RUNNING} run is in progress (a span started now would wait for it to end)"
+            else
+                _cd_st_warn timers "a span of ${span} minutes started now would overlap a timer (the timers exist)"
+            fi
+            ;;
         *) _cd_st_fail timers "the next elapse of the backup or purge timer cannot be read (a timer is missing from systemctl list-timers?)" ;;
     esac
 }

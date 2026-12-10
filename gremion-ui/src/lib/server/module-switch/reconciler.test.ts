@@ -173,6 +173,9 @@ function rig(): Rig {
     state,
     now: () => store.clock,
     readConfig: () => ({ modules: { ...r.config.modules } }),
+    // A double like readConfig: without it every case falls through to the production default, which reads the
+    // real file system for a tenant that has no config path.
+    configState: () => 'ok',
     writeConfig: (update) => {
       if (r.writeError.err && r.writeError.times > 0) {
         r.writeError.times--
@@ -1165,5 +1168,103 @@ describe('handover follows the platform enablement (off until the operator enabl
     expect(r.store.rows.get(R1)!.state).toBe('refused')
     expect(r.writes).toEqual([])
     expect(r.config.modules.handover).toBe(false)
+  })
+})
+
+describe('a config file that cannot be read', () => {
+  const boardState = (state: 'enabled' | 'disabled') => CATALOGUE.map((k) => (k === 'board' ? st(k, state, true) : st(k)))
+  type FileState = 'ok' | 'missing' | 'unreadable'
+  // what readConfig answers for such a file: the defaults, with the module on (r.config)
+  const withFile = (file: { state: FileState }) => ({ ...r.deps(), configState: () => file.state })
+
+  it('the first alignment holds the platform disable, writes nothing over the file and is retried once the file reads', async () => {
+    r.platform.state = boardState('disabled')
+    r.config.modules = { board: true }
+    const file: { state: FileState } = { state: 'unreadable' }
+    const deps = withFile(file)
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([])
+    expect(platformHeldOffModules(TENANT_ID)).toContain('board') // reads keep it off
+    expect(r.migrated).toEqual([])
+
+    file.state = 'ok'
+    r.store.clock += 120_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([{ board: false }])
+  })
+
+  it('a module the platform enabled is not held and nothing is written', async () => {
+    r.platform.state = boardState('enabled')
+    r.config.modules = { board: true }
+    await runModuleSwitchPass(tenant, withFile({ state: 'unreadable' }))
+    expect(r.writes).toEqual([])
+    expect(platformHeldOffModules(TENANT_ID)).not.toContain('board')
+  })
+
+  it('a missing file is a fresh install: the alignment still runs and writes it', async () => {
+    r.platform.state = boardState('disabled')
+    r.config.modules = { board: true }
+    await runModuleSwitchPass(tenant, withFile({ state: 'missing' }))
+    expect(r.writes).toEqual([{ board: false }])
+  })
+
+  it('a platform disable that arrives while the file cannot be read is held at once and written once the file reads', async () => {
+    r.platform.state = boardState('enabled')
+    r.config.modules = { board: true }
+    const file: { state: FileState } = { state: 'ok' }
+    const deps = withFile(file)
+    await runModuleSwitchPass(tenant, deps) // boot: aligned, the platform says on
+    expect(platformHeldOffModules(TENANT_ID)).not.toContain('board')
+    r.platform.state = boardState('disabled')
+    file.state = 'unreadable'
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([])
+    expect(platformHeldOffModules(TENANT_ID)).toContain('board')
+    file.state = 'ok'
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([{ board: false }])
+    expect(platformHeldOffModules(TENANT_ID)).toContain('board')
+  })
+
+  it('a council-switchable module whose platform row is not enabled is held at boot while the file cannot be read', async () => {
+    r.platform.state = CATALOGUE.map((k) => (k === 'calendar' ? st(k, 'disabled', true) : k === 'votes' ? st(k, 'enabled', true) : st(k)))
+    r.config.modules = { calendar: true, votes: true }
+    await runModuleSwitchPass(tenant, withFile({ state: 'unreadable' }))
+    expect(r.writes).toEqual([])
+    expect(platformHeldOffModules(TENANT_ID)).toContain('calendar')
+    expect(platformHeldOffModules(TENANT_ID)).not.toContain('votes') // enabled by the platform: stays on
+    expect(platformHeldOffModules(TENANT_ID)).not.toContain('files') // no platform row: stays on
+  })
+
+  it('the hold of a council-switchable module follows the platform row on the next read', async () => {
+    r.platform.state = CATALOGUE.map((k) => (k === 'calendar' ? st(k, 'disabled', true) : st(k)))
+    r.config.modules = { calendar: true }
+    const file: { state: FileState } = { state: 'ok' }
+    const deps = withFile(file)
+    await runModuleSwitchPass(tenant, deps)
+    expect(platformHeldOffModules(TENANT_ID)).toContain('calendar')
+    r.platform.state = CATALOGUE.map((k) => (k === 'calendar' ? st(k, 'enabled', true) : st(k)))
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(platformHeldOffModules(TENANT_ID)).not.toContain('calendar')
+  })
+
+  it('the following of a platform change is skipped while the file cannot be read, and resumes after', async () => {
+    r.platform.state = boardState('enabled')
+    r.config.modules = { board: true }
+    const file: { state: FileState } = { state: 'ok' }
+    const deps = withFile(file)
+    await runModuleSwitchPass(tenant, deps) // boot: aligned
+    r.platform.state = boardState('disabled')
+    file.state = 'unreadable'
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([])
+    file.state = 'ok'
+    r.store.clock += 60_000
+    await runModuleSwitchPass(tenant, deps)
+    expect(r.writes).toEqual([{ board: false }])
   })
 })

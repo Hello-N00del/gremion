@@ -4,10 +4,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
   INTEGRATION_PARTS,
   integrationVitestEnv,
   EVENTS_ALERT_MIN_CHECKS,
+  GOVERNANCE_DB_MIN_TESTS,
+  governanceDbSpecFiles,
+  judgeGovernanceDb,
   judgeEventsAlertTest,
   judgeEventsLiveTest,
   judgeFreshInit,
@@ -146,6 +150,71 @@ test('keycloak-stepup: a real case failure is reported once, with no synthetic e
 test('keycloak-stepup: a missing docker or an unparseable report passes through untouched (never turned into a pass)', () => {
   assert.equal(judgeKeycloakStepup({ label: 'x', toolMissing: 'docker' }).toolMissing, 'docker')
   assert.equal(judgeKeycloakStepup(stepupPart({ unparseable: true })).unparseable, true)
+})
+
+// The governance database suite (packages/tenant-store test:t084): its own scratch PostgreSQL 18, the
+// governance chain's first migration, the lifecycle steps, platform step kind 9. A vitest run that collected
+// no file exits 0, and a beforeAll that throws reports every case of its file as SKIPPED, so the part pins
+// every spec file on disk, a floor of passing cases, and no skips and no failures.
+const GOVERNANCE_FILES = governanceDbSpecFiles(fileURLToPath(new URL('../../', import.meta.url)))
+const governancePart = (over = {}) => ({
+  label: '@gremion/tenant-store governance database (test:t084)',
+  toolMissing: null,
+  unparseable: false,
+  collected: GOVERNANCE_DB_MIN_TESTS,
+  passed: GOVERNANCE_DB_MIN_TESTS,
+  failed: 0,
+  skipped: 0,
+  skipsByFile: {},
+  collectedFiles: GOVERNANCE_FILES,
+  detail: '',
+  ...over,
+})
+
+test('the governance-db part is registered, and every spec file of the suite is on the pinned list', () => {
+  assert.equal(typeof INTEGRATION_PARTS['governance-db'], 'function')
+  assert.ok(GOVERNANCE_FILES.length >= 5, GOVERNANCE_FILES.join(', '))
+  for (const f of GOVERNANCE_FILES) assert.match(f, /^packages\/tenant-store\/test\/t084\/[\w-]+\.test\.ts$/)
+})
+
+test('governance-db: every spec file collected, at or above the floor, none skipped or failed is a pass', () => {
+  const p = judgeGovernanceDb(governancePart(), { files: GOVERNANCE_FILES })
+  assert.equal(p.failed, 0, JSON.stringify(p))
+  assert.equal(p.passed, GOVERNANCE_DB_MIN_TESTS)
+})
+
+// One test, a loop inside it (see the test-nats-auth note above for why).
+test('governance-db: a green exit that ran no file, fewer cases, or skipped one is a failure, never a pass', () => {
+  /** @type {{what: string, over: Record<string, unknown>, expected: RegExp}[]} */
+  const cases = [
+    { what: 'zero tests', over: { collected: 0, passed: 0, collectedFiles: [] }, expected: /was not among the files vitest reported running/ },
+    { what: 'one file was not collected', over: { collectedFiles: GOVERNANCE_FILES.slice(1) }, expected: /was not among the files vitest reported running/ },
+    {
+      what: 'a file whose beforeAll threw reports its cases skipped',
+      over: { skipped: 8, passed: GOVERNANCE_DB_MIN_TESTS - 8 },
+      expected: /skipped 8 case\(s\); the governance database suite allows no skips/,
+    },
+    { what: 'fewer cases than the floor', over: { collected: 10, passed: 10 }, expected: new RegExp(`only 10 of the ${GOVERNANCE_DB_MIN_TESTS} governance database cases passed`) },
+  ]
+  for (const { what, over, expected } of cases) {
+    const p = judgeGovernanceDb(governancePart(over), { files: GOVERNANCE_FILES })
+    assert.ok(p.failed >= 1, `${what}: ${JSON.stringify(p)}`)
+    assert.match(p.detail, expected, what)
+  }
+})
+
+test('governance-db: no spec file on disk at all is a failure (an empty directory must not read as a pass)', () => {
+  const p = judgeGovernanceDb(governancePart(), { files: [] })
+  assert.ok(p.failed >= 1, JSON.stringify(p))
+  assert.match(p.detail, /no spec file found/)
+})
+
+test('governance-db: a real failure keeps its own detail and is not counted twice; a missing docker or unparseable report passes through untouched', () => {
+  const failed = judgeGovernanceDb(governancePart({ failed: 2, passed: 30, detail: 'boom' }), { files: GOVERNANCE_FILES })
+  assert.equal(failed.failed, 2)
+  assert.match(failed.detail, /^boom/)
+  assert.equal(judgeGovernanceDb({ label: 'x', toolMissing: 'docker' }, { files: GOVERNANCE_FILES }).toolMissing, 'docker')
+  assert.equal(judgeGovernanceDb(governancePart({ unparseable: true }), { files: GOVERNANCE_FILES }).unparseable, true)
 })
 
 // TASK-079, live half: make test-events-live -- the unit suite, four live groups, the image check.

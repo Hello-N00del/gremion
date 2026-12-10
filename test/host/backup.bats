@@ -745,21 +745,21 @@ plant_etc_tree() {
 }
 
 # An rsync that ignores every --exclude: the guard, not rsync, is under test.
-# `*backup-key` is skipped with the flags because the EXCLUDE PATTERNS are
+# `*backup-key*` is skipped with the flags because the EXCLUDE PATTERNS are
 # passed as their own argv words; without that this shim would mistake the
 # first pattern for the source path and fail before the guard ever ran.
 shim_rsync_ignoring_excludes() {
     shim rsync 'src=""; dst=""
-for a in "$@"; do case "$a" in -*|*backup-key) ;; *) if [ -z "$src" ]; then src="$a"; else dst="$a"; fi ;; esac; done
+for a in "$@"; do case "$a" in -*|*backup-key*|*backup_key*) ;; *) if [ -z "$src" ]; then src="$a"; else dst="$a"; fi ;; esac; done
 mkdir -p "$dst"
 cp -a "${src%/}/." "$dst/"'
 }
 
 shim_rsync_honouring_excludes() {
     shim rsync 'src=""; dst=""
-for a in "$@"; do case "$a" in -*|--exclude|*backup-key) ;; *) if [ -z "$src" ]; then src="$a"; else dst="$a"; fi ;; esac; done
+for a in "$@"; do case "$a" in -*|--exclude|*backup-key*|*backup_key*) ;; *) if [ -z "$src" ]; then src="$a"; else dst="$a"; fi ;; esac; done
 mkdir -p "$dst"
-( cd "${src%/}" && find . -type f ! -name "*.backup-key" -exec cp --parents {} "$dst" \; )'
+( cd "${src%/}" && find . -type f ! -name "*.backup-key*" ! -name "*_backup_key*" -exec cp --parents {} "$dst" \; )'
 }
 
 @test "a backup-key that reaches the staged tree fails the run (guard watched RED)" {
@@ -775,7 +775,7 @@ mkdir -p "$dst"
     shim_baseline; shim_docker_full; plant_etc_tree
     shim_rsync_honouring_excludes
     run "$BACKUP"
-    [[ "$output" == *"no *.backup-key in the staged etc tree"* ]]
+    [[ "$output" == *"no per-tenant backup key file in the staged etc tree"* ]]
     [ -s "${GREMION_ROOT}/backups/current/etc/secrets/platform.env" ]
 }
 
@@ -786,6 +786,90 @@ mkdir -p "$dst"
     run "$BACKUP"
     assert_recorded rsync "--exclude secrets/tenants/*.backup-key"
     assert_recorded rsync "--exclude *.backup-key"
+}
+
+# The key files the provisioner writes are tenant_<slug>_backup_key (secretName in
+# the provisioner's customer adapters), with underscores. The etc copy excludes
+# that spelling as well as *.backup-key, and the guard looks for both and reads
+# the whole staged tree, not just etc/.
+plant_provisioner_key() {
+    mkdir -p "${GREMION_ROOT}/etc/secrets/tenants"
+    echo 'platform-secret' >"${GREMION_ROOT}/etc/secrets/platform.env"
+    echo 'KEYMATERIAL-9f3a' >"${GREMION_ROOT}/etc/secrets/tenants/tenant_acme_backup_key"
+}
+
+@test "a provisioner-named tenant key that reaches the staged etc tree fails the run and is named, not printed" {
+    shim_baseline; shim_docker_full; plant_provisioner_key
+    shim_rsync_ignoring_excludes
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"backup-key present in staged tree"* ]]
+    [[ "$output" == *"etc/secrets/tenants/tenant_acme_backup_key"* ]]
+    [[ "$output" != *"KEYMATERIAL-9f3a"* ]]
+}
+
+@test "the etc copy excludes the provisioner-named tenant key files" {
+    shim_baseline; shim_docker_full
+    run "$BACKUP"
+    assert_recorded rsync "--exclude *_backup_key"
+}
+
+@test "a tenant key outside etc/ that reaches the staged tree fails the run (the guard reads the whole tree)" {
+    shim_baseline; shim_docker_full; shim_restic_ok; plant_etc_tree
+    shim_rsync_honouring_excludes
+    local rel; rel="$(compose_export_dir_rel)"
+    mkdir -p "${GREMION_ROOT}/${rel}/acme"
+    echo 'KEYMATERIAL-9f3a' >"${GREMION_ROOT}/${rel}/acme/tenant_acme_backup_key"
+    run "$BACKUP" --label nightly-k
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"backup-key present in staged tree"* ]]
+    [[ "$output" == *"${rel}/acme/tenant_acme_backup_key"* ]]
+    [[ "$output" != *"KEYMATERIAL-9f3a"* ]]
+}
+
+# A writer that was killed between creating its temp file and renaming it leaves
+# <key file>.tmp-<pid> behind; that file holds the same key material.
+@test "a leftover temp file of a tenant key that reaches the staged etc tree fails the run and is named" {
+    shim_baseline; shim_docker_full
+    mkdir -p "${GREMION_ROOT}/etc/secrets/tenants"
+    echo 'platform-secret' >"${GREMION_ROOT}/etc/secrets/platform.env"
+    echo 'KEYMATERIAL-9f3a' >"${GREMION_ROOT}/etc/secrets/tenants/tenant_acme_backup_key.tmp-123"
+    shim_rsync_ignoring_excludes
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"etc/secrets/tenants/tenant_acme_backup_key.tmp-123"* ]]
+    [[ "$output" != *"KEYMATERIAL-9f3a"* ]]
+}
+
+@test "a leftover temp file of a hyphenated tenant key that reaches the staged etc tree fails the run" {
+    shim_baseline; shim_docker_full
+    mkdir -p "${GREMION_ROOT}/etc/secrets/tenants"
+    echo 'platform-secret' >"${GREMION_ROOT}/etc/secrets/platform.env"
+    echo 'KEYMATERIAL-9f3a' >"${GREMION_ROOT}/etc/secrets/tenants/pilot.backup-key.tmp-77"
+    shim_rsync_ignoring_excludes
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"etc/secrets/tenants/pilot.backup-key.tmp-77"* ]]
+}
+
+@test "the etc copy excludes the temp files of both tenant key spellings" {
+    shim_baseline; shim_docker_full
+    run "$BACKUP"
+    assert_recorded rsync "--exclude *_backup_key.tmp-*"
+    assert_recorded rsync "--exclude *.backup-key.tmp-*"
+}
+
+@test "a tenant key check whose own find fails refuses the run instead of reporting a clean tree" {
+    shim_baseline; shim_docker_full; plant_provisioner_key
+    shim_rsync_honouring_excludes; shim_restic_ok
+    # Fails only for the key-name search (the rsync stand-in's own find carries
+    # -exec); every other find in the run still works.
+    shim find 'case "$*" in *-exec*) ;; *backup_key*) echo "find: simulated read error" >&2; exit 1 ;; esac
+exec /usr/bin/find "$@"'
+    run "$BACKUP" --label find-key-1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot inspect the staged etc tree for tenant backup keys"* ]]
+    [[ "$output" != *"no per-tenant backup key file"* ]]
 }
 
 # ---------------------------------------------------------------------------

@@ -574,10 +574,20 @@ _cd_rec_order_guard() {
 # held at that instant (an executor operation, the hourly Karenz run). The second is no reason to
 # end the stage, only to wait for the lock as every customer does, so a 3 is asked again once the
 # lock has been had and let go; a timer that really overlaps answers 3 again.
+# A 3 for a backup or purge that is running now (CD_DATA_TIMER_RUNNING is set) is read as overlap
+# at once, with no wait for the lock: that run ends by itself. The stage still ends with the reason
+# timer_guard, which sets the hold reconcile_failed and sends the mail, as any other overlap does;
+# the operator runs gremion-cd reconcile once the run is over.
 _cd_rec_guard() {
     local span="$1" rc=0 wait lrc=0
     _CD_REC_GUARD=ok
     cd_data_timer_guard "$span" >/dev/null 2>&1 || rc=$?
+    if ((rc == 3)) && [[ -n "${CD_DATA_TIMER_RUNNING:-}" ]]; then
+        # a backup or purge is running now: the stage ends here (timer_guard, hold and mail as for
+        # any overlap) and does not wait for the lock for up to CD_RECONCILE_LOCK_WAIT_S per customer
+        _CD_REC_GUARD=overlap
+        return 0
+    fi
     if ((rc == 3)); then
         wait="$(cd_cfg CD_RECONCILE_LOCK_WAIT_S)" || wait=120
         cd_hostlock_take "$wait" || lrc=$?

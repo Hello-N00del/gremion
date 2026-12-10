@@ -1,14 +1,17 @@
 // src/lib/server/module-switch/platform-held.ts
-// The modules the PLATFORM currently holds off for a tenant (a platform disable of a module the council
-// cannot switch, e.g. the board), as the reconciler last saw it. The reconciler writes it; the direct
-// settings writes (PATCH /api/settings, the settings reset) read it, so a tenant admin cannot turn such a
-// module back on while the platform still says disabled.
+// The modules the PLATFORM currently holds off for a tenant, as the reconciler last saw it: a platform disable
+// of a module the council cannot switch (e.g. the board), and a council-switchable module whose platform row is
+// not enabled. The reconciler writes it. Two readers: the direct settings writes (PATCH /api/settings, the
+// settings reset), so a tenant admin cannot turn such a module back on while the platform still says disabled,
+// and readConfig (config.ts), which keeps these modules off when the config file is missing or cannot be read.
 //
 // Kept in its own small module so the settings routes do not pull in the reconciler and its database
 // access. Process-local, like the reconciler's own state: it is rebuilt by the first alignment pass (holds are published as soon as the platform state is read, even when the alignment is then blocked; a release waits for the completed alignment).
 import { getTenant } from '$lib/server/tenant/context'
 
 const held = new Map<string, Set<string>>()
+/** Council-switchable modules whose platform row is not enabled: replaced whole at every read of the platform state. */
+const notEnabledRows = new Map<string, Set<string>>()
 
 /** Record, for one tenant, whether the platform holds a module (manifest id) off. */
 export function rememberPlatformHeld(tenantId: string, manifestId: string, heldOff: boolean): void {
@@ -21,9 +24,17 @@ export function rememberPlatformHeld(tenantId: string, manifestId: string, heldO
   else set.delete(manifestId)
 }
 
+/**
+ * Record, for one tenant, the council-switchable modules (manifest ids) whose platform row is not enabled, as the
+ * platform state read just now says. Replaces the previous answer: a module the platform enabled since drops out.
+ */
+export function rememberPlatformNotEnabled(tenantId: string, manifestIds: readonly string[]): void {
+  notEnabledRows.set(tenantId, new Set(manifestIds))
+}
+
 /** The manifest ids the platform holds off for this tenant. */
 export function platformHeldOffModules(tenantId: string): string[] {
-  return [...(held.get(tenantId) ?? [])]
+  return [...new Set([...(held.get(tenantId) ?? []), ...(notEnabledRows.get(tenantId) ?? [])])]
 }
 
 /** getTenant()'s own error for "no active tenant context" (tenant/context.ts); nothing else counts as "no tenant". */
@@ -47,4 +58,5 @@ export function platformHeldOffForCurrentTenant(): string[] {
 /** Test-only. */
 export function _clearPlatformHeldForTests(): void {
   held.clear()
+  notEnabledRows.clear()
 }

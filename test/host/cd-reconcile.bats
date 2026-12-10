@@ -160,6 +160,9 @@ cd_watch_probe_public() {
 }
 cd_data_timer_guard() {
     printf 'stub cd_data_timer_guard %s\n' "$*" >>"$SHIM_LOG"
+    # the real guard names the timers whose service runs now (and resets it on every call)
+    CD_DATA_TIMER_RUNNING=''
+    if [ -f "$DK/guard.running" ]; then CD_DATA_TIMER_RUNNING="$(cat "$DK/guard.running")"; fi
     _seq_next cd_data_timer_guard
 }
 cd_data_kernel_db_ids() {
@@ -896,6 +899,24 @@ fingerprint() {
     [ "$(file_lines "$DK/child.argv")" -eq 0 ]
     [ "$(rec_reason)" = busy ]
     [ "$(jqs '.live.reconcile.busy')" = 1 ]
+    release_host_lock
+}
+
+@test "the timer guard answering 3 because a backup or purge is running now stops the stage with reason timer_guard at once: no wait for the host lock, one question, no child" {
+    hold_host_lock 30
+    cfg CD_RECONCILE_LOCK_WAIT_S=20
+    only slugmarker-a
+    printf 'backup\n' >"$DK/guard.running"
+    seq_rc cd_data_timer_guard 3
+    local t0 t1
+    t0=$(date +%s)
+    stage
+    t1=$(date +%s)
+    [ "$status" -eq 1 ]
+    [ "$(rec_reason)" = timer_guard ]
+    [ "$(file_lines "$DK/child.argv")" -eq 0 ]
+    [ "$(calls_of 'stub cd_data_timer_guard')" -eq 1 ]
+    [ $((t1 - t0)) -lt 10 ]
     release_host_lock
 }
 

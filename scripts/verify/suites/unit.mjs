@@ -361,7 +361,7 @@ export const UNIT_PARTS = {
     vitestSubcheck({ cwd: path.join(root, 'services', 'kernel-api'), testScript: 'test', root, label: '@gremion/kernel-api vitest (test)' }),
   ],
   // TASK-084-a: the governance chain's first migration (plumbing prefix, lint, chain class); its database half is
-  // packages/tenant-store test:t084.
+  // integration:governance-db (packages/tenant-store test:t084).
   governance: (root) => [
     vitestSubcheck({ cwd: path.join(root, 'services', 'governance'), testScript: 'test', root, label: '@gremion/governance vitest (test)' }),
   ],

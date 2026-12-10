@@ -4,12 +4,6 @@
 // the ATTACHMENT contract — which responses get them, and which do not — plus
 // the directives that are settled.
 //
-// SCOPE, deliberately narrow: `img-src` is NOT asserted here. What a portal
-// image may be is an OPEN product decision (audit finding #459-4, see
-// docs/security/portal-image-model-open-decision.md); the directive's current
-// value (`'self' data: blob: https:`) is the pre-decision baseline, and a test
-// asserting it either way would turn an open question into a pinned contract.
-// The other directives below are settled and are pinned.
 import { describe, it, expect } from 'vitest';
 // SvelteKit ships this entry without types; `sequence` needs its request store.
 // @ts-expect-error TS2306: no type declarations for the internal entry
@@ -47,6 +41,10 @@ describe('public-portal CSP — the settled directives', () => {
   it('pins base-uri and form-action to self', () => {
     expect(directive('base-uri')).toBe("base-uri 'self'");
     expect(directive('form-action')).toBe("form-action 'self'");
+  });
+
+  it('loads images from its own origin only, as the second layer behind the sanitiser', () => {
+    expect(directive('img-src')).toBe("img-src 'self'");
   });
 
   it('does not grant a script source beyond self + the SvelteKit inline hydration script', () => {

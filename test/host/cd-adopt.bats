@@ -1304,6 +1304,23 @@ ad_one_failure() {
     ad_one_failure timers
 }
 
+@test "selftest: a backup that is running now (its timer has no next elapse) is a warning that says so, not a failure; a run that outlasts its longest run still fails timers" {
+    ad_green
+    ad_timers_json
+    jq -c 'map(if .unit == "gremion-backup.timer" then .next = null else (.) end)' "${DK}/timers.json" > "${DK}/timers.tmp"
+    mv "${DK}/timers.tmp" "${DK}/timers.json"
+    ad_unit_state gremion-backup.timer loaded enabled active running
+    ad_service_running gremion-backup.service 71
+    run ad_selftest
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"warn  timers: a backup run is in progress"* ]] || { echo "$output" >&2; return 1; }
+    [ "$(printf '%s\n' "$output" | grep -c '^FAIL')" -eq 0 ]
+    # a hung backup is still reported
+    ad_service_running gremion-backup.service $((90 * 60 + 60))
+    run ad_selftest
+    ad_one_failure timers
+}
+
 @test "selftest: a ping that fails once is a warning, not a failure" {
     ad_green
     cd_write_cfg CD_MIN_FREE_GB=0 CD_PING_URL=https://ping.example.org/secret-token-path

@@ -951,7 +951,7 @@
       "path": "modules/calendar/src/http/routes.ts",
       "reason": "kernel-ahead of f2: d2cfe36c fix(calendar): validate RRULE BYDAY and fold ICS lines at 75 octets (F1-FIX-08-K K4#21); StuRaOS#534 hardening: the typed tenant id and slug refusals answer 400 (invalid_tenant_id, invalid_tenant_slug); fu7 calendar lifecycle database: 404 tenant_not_provisioned and 503 with Retry-After for the lifecycle refusals and for a query that fails because the database went away; /healthz/tenants does not count a switched-off customer as a failure",
       "owner": "TASK-205",
-      "blob": "22794d3308acbeee0df1fdd046d5bbb88af8fdf1"
+      "blob": "148a3e8884fe6aa2825d200cb8a95b9d3a5bae7e"
     },
     {
       "path": "modules/calendar/src/index.ts",
@@ -2013,7 +2013,7 @@
       "path": "modules/calendar/src/http/guard.ts",
       "reason": "kernel-ahead of f2: StuRaOS#534 hardening: x-tenant-id must be a canonical lowercase UUID, refused 400 before any store access; x-tenant-slug guard uses the store canonical slug rule (no leading or trailing hyphen)",
       "owner": "TASK-205",
-      "blob": "15db8367697bf2201c89fb377fbda5a79a6ca754"
+      "blob": "5727cde19d970078458406731b659c8b85285beb"
     },
     {
       "path": "modules/calendar/test/api.integration.test.ts",
@@ -2037,7 +2037,7 @@
       "path": "modules/publishing/src/http/routes.ts",
       "reason": "kernel-ahead of f2: fix(security) bind storeFor to the catalogued tenant identity; a changed slug is refused, not followed (audit #534); StuRaOS#534 hardening: the typed tenant id and slug refusals answer 400 (invalid_tenant_id, invalid_tenant_slug)",
       "owner": "TASK-205",
-      "blob": "b42c2813179edcf1739e85a5858aca3406dafd51"
+      "blob": "8310755dcff12c9cdfdb3381b5ed2e3adcdc24e6"
     },
     {
       "path": "modules/publishing/test/identity-mismatch-http.test.ts",
@@ -2059,9 +2059,21 @@
     },
     {
       "path": "modules/finance/src/tenant-store.ts",
-      "reason": "kernel-ahead of f2: fix(security) bind storeFor to the catalogued tenant identity; a changed slug is refused, not followed (audit #534); StuRaOS#534 hardening: typed InvalidTenantIdError and InvalidTenantSlugError, the reserved slug and the maintenance database refused, evictTenantPools for teardown",
+      "reason": "kernel-ahead of f2: fix(security) bind storeFor to the catalogued tenant identity; a changed slug is refused, not followed (audit #534); StuRaOS#534 hardening: typed InvalidTenantIdError and InvalidTenantSlugError, the reserved slug and the maintenance database refused, evictTenantPools for teardown; pilot fix (12-09): the first contact of a customer is serialised like the other leaves (one flight per customer, advisory locks, duplicate-database handling)",
       "owner": "TASK-205",
-      "blob": "e5ceeced59e7b07ff9d63102ed90558b1743e519"
+      "blob": "d3a4b19892b32650dc3112383ef7ffc7071ba3b9"
+    },
+    {
+      "path": "modules/finance/test/tenant-store.first-contact.test.ts",
+      "reason": "added in the kernel after f2: pilot fix (12-09) finance first contact serialised, regression tests",
+      "owner": "TASK-205",
+      "blob": "4973b462bc23d60091a3cdcf7aac106bc206f3a3"
+    },
+    {
+      "path": "modules/finance/test/tenant-store.first-contact.integration.test.ts",
+      "reason": "added in the kernel after f2: pilot fix (12-09) finance first contact serialised, regression tests",
+      "owner": "TASK-205",
+      "blob": "f41e450c3593bc51e4433f682baf2f041e4288c4"
     },
     {
       "path": "modules/finance/test/identity-mismatch-http.test.ts",
@@ -2157,7 +2169,13 @@
       "path": "modules/publishing/src/http/guard.ts",
       "reason": "kernel-ahead of f2: StuRaOS#534 hardening: x-tenant-id must be a canonical lowercase UUID, refused 400 before any store access; x-tenant-slug guard uses the store canonical slug rule (no leading or trailing hyphen)",
       "owner": "TASK-205",
-      "blob": "21ea66037de13a6e73a450f527f61b3a662f5a39"
+      "blob": "8a1a77480975a9d9bbc47ea4339088399718e346"
+    },
+    {
+      "path": "modules/publishing/src/http/server.ts",
+      "reason": "kernel-ahead of f2: the per-tenant health route needs the internal secret and answers fixed error codes (the same change in the publishing and calendar leaves)",
+      "owner": "TASK-205",
+      "blob": "997da7e9b100ba4edb3ceebcfd38187881058b63"
     },
     {
       "path": "modules/publishing/test/api.integration.test.ts",
@@ -2230,6 +2248,12 @@
       "reason": "RELAY-ISOLATION: the relay tick isolates each tenant (a store that refuses, e.g. TenantIdentityMismatchError, is logged by tenant id and the tick moves on to the next tenant); the same change in the content, calendar and newsletter leaves",
       "owner": "TASK-205",
       "blob": "3fd251260c6e498a82cac60190b02c62e8fb809e"
+    },
+    {
+      "path": "modules/publishing/test/healthz-tenants.test.ts",
+      "reason": "added in the kernel after f2: the per-tenant health route needs the internal secret and answers fixed error codes (the same change in the publishing and calendar leaves)",
+      "owner": "TASK-205",
+      "blob": "b5aa84f82f472526eab1b0c3fe079fc7388cb80f"
     },
     {
       "path": "modules/elections/app/lib/components/elections-notice/ElectionsNotice.svelte",
@@ -2608,6 +2632,18 @@
       "reason": "fu7 calendar lifecycle database: copies the tenant store and its workspace dependencies into the build tree, like the board leaf",
       "owner": "TASK-152",
       "blob": "304cbbe978532c5df7dcc2844878de8c1221467d"
+    },
+    {
+      "path": "modules/calendar/src/http/server.ts",
+      "reason": "kernel-ahead of f2: the per-tenant health route needs the internal secret and answers fixed error codes (the same change in the publishing and calendar leaves)",
+      "owner": "TASK-205",
+      "blob": "bb79546db7226d08f9a79bd5a903d1809dc8b833"
+    },
+    {
+      "path": "modules/calendar/test/healthz-tenants.test.ts",
+      "reason": "added in the kernel after f2: the per-tenant health route needs the internal secret and answers fixed error codes (the same change in the publishing and calendar leaves)",
+      "owner": "TASK-205",
+      "blob": "51e0b217492fcf2a72ef45262d73de037d0634d9"
     },
     {
       "path": "modules/calendar/test/no-phantom-stura-db.test.ts",

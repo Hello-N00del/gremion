@@ -279,8 +279,12 @@ setup() {
     # timeout logs its argv, then runs the command: the cap of a call is visible, not enforced
     shim timeout 'if [ "$1" = -k ]; then shift 2; fi; shift; exec "$@"'
     # `systemctl show ... UNIT` answers from $DK/state.UNIT (see unit_state); a unit with no
-    # such file is a unit that does not exist (LoadState=not-found); anything else is the list
-    shim systemctl 'if [ "$1" = show ]; then u="${!#}"; if [ -f "$DK/state.$u" ]; then cat "$DK/state.$u"; else printf "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n"; fi; exit 0; fi; cat "$DK/timers.json" 2>/dev/null || exit 1; [ -f "$DK/timers.json" ] || exit 1'
+    # such file is a unit that does not exist (LoadState=not-found); anything else is the list.
+    # A file $DK/timers.next replaces the list after ONE read: the list as it is a moment later.
+    # A start time written as `@EPOCH` (svc_started) is printed as systemd prints it: in the zone
+    # of the ENVIRONMENT of the call, with the abbreviation of that zone (`Sun 2026-10-25 02:10:00
+    # CEST`), so a caller that does not pin the zone meets what the real tool would show it.
+    shim systemctl 'if [ "$1" = show ]; then u="${!#}"; if [ -f "$DK/state.$u" ]; then while IFS= read -r l; do case "$l" in InactiveExitTimestamp=@*) printf "InactiveExitTimestamp=%s\n" "$(date -d "@${l#InactiveExitTimestamp=@}" "+%a %Y-%m-%d %H:%M:%S %Z")" ;; *) printf "%s\n" "$l" ;; esac; done <"$DK/state.$u"; else printf "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n"; fi; exit 0; fi; cat "$DK/timers.json" 2>/dev/null || exit 1; if [ -f "$DK/timers.next" ]; then mv -f "$DK/timers.next" "$DK/timers.json"; fi; [ -f "$DK/timers.json" ] || exit 1'
     shim df 'printf "Filesystem 1024-blocks Used Available Capacity Mounted\nx 1 1 %s 1%% /\n" "$(cat "$DK/df" 2>/dev/null || echo 99999999)"'
     dump_prog_body >"${GREMION_ROOT}/bin/gremion-migration-dump"
     chmod +x "${GREMION_ROOT}/bin/gremion-migration-dump"
@@ -391,6 +395,32 @@ timers_json() { # BACKUP_EPOCH PURGE_EPOCH
 # unit_state UNIT LOAD UNITFILESTATE ACTIVE -- what `systemctl show` says about a unit
 unit_state() {
     printf 'LoadState=%s\nActiveState=%s\nUnitFileState=%s\n' "$2" "$4" "$3" >"$DK/state.$1"
+    # the sub-state is the fifth word, when given (a timer whose service runs is "running")
+    [[ -z "${5:-}" ]] || printf 'SubState=%s\n' "$5" >>"$DK/state.$1"
+}
+
+# svc_started SERVICE EPOCH -- a oneshot service that is activating and left the inactive state at
+# EPOCH. The shim prints that time the way systemd does (see setup): in the zone of the caller's
+# environment, with the abbreviation of that zone.
+svc_started() {
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=@%s\n' "$2" >"$DK/state.$1"
+}
+
+# svc_running SERVICE AGE_S -- a oneshot service that has been running for AGE_S seconds of the
+# fake clock (1700000000)
+svc_running() {
+    svc_started "$1" $((1700000000 - $2))
+}
+
+# timer_running UNIT [NOW] -- the timer list while that timer's service runs: no next elapse; the
+# timer itself is loaded, active and in the sub-state running. NOW is the fake clock of the case
+# (1700000000 when not given): the other timer is a day away from it.
+timer_running() {
+    local unit="$1" now="${2:-1700000000}"
+    timers_json $((now + 100000)) $((now + 100000))
+    jq -c --arg u "$unit" 'map(if .unit == $u then .next = null else (.) end)' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    unit_state "$unit" loaded enabled active running
 }
 
 # timers_json_without UNIT BACKUP_EPOCH PURGE_EPOCH -- the list as systemd gives it once a
@@ -1319,6 +1349,218 @@ EOF
     rm -f "${GREMION_ROOT}/data/cd/state.json"
     run bash -c '. "${HOST_SRC}/lib/common.sh"; . "${HOST_SRC}/lib/cd/core.sh"; . "${HOST_SRC}/lib/cd/data.sh"; cd_cfg_load; cd_data_timer_guard 30 >/dev/null; echo rc=$?'
     [[ "$output" == *"rc=0"* ]]
+}
+
+# A timer whose service is running has no next elapse (systemd drops it until the run ends). The
+# guard reads that as "a backup or purge is running now": waiting (3), not unknown (2), while the
+# run is no longer than its longest run. Guard: each case below was watched red first (code 2).
+
+@test "timer guard: a backup that is running (its timer is in the sub-state running, no next elapse) is code 3, named in CD_DATA_TIMER_RUNNING, and the host lock is not probed" {
+    local now=1700000000
+    : >"${GREMION_ROOT}/runtime/hostd.lock"
+    shim flock 'exit 0'
+    timer_running gremion-backup.timer
+    svc_running gremion-backup.service 71
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=3 running=backup"* ]]
+    [[ "$stderr" == *"run is in progress"* ]]
+    [ "$(grep -c '^flock -n 7$' "$SHIM_LOG")" -eq 0 ]
+    # the flag is reset by every call: the run has ended and the list is whole again
+    timers_json $((now + 100000)) $((now + 100000))
+    unit_state gremion-backup.timer loaded enabled active waiting
+    rm -f "$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30 >/dev/null; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=0 running="* ]]
+    [[ "$output" != *"running=backup"* ]]
+}
+
+@test "timer guard: a purge that is running is code 3 as well, named purge" {
+    timer_running gremion-purge.timer
+    svc_running gremion-purge.service 40
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=3 running=purge"* ]]
+}
+
+@test "timer guard: a run that outlasts its longest run stays unknown (code 2), so a hung backup or purge is still reported; the boundary itself is still a run" {
+    # CD_BACKUP_MAX_MIN is 90, CD_PURGE_MAX_MIN is 5
+    timer_running gremion-backup.timer
+    svc_running gremion-backup.service $((90 * 60))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=3"* ]]
+    svc_running gremion-backup.service $((90 * 60 + 1))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=2 running="* ]]
+    [[ "$output" != *"running=backup"* ]]
+    [[ "$stderr" == *"longer than"* ]]
+    timer_running gremion-purge.timer
+    svc_running gremion-purge.service $((5 * 60))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=3"* ]]
+    svc_running gremion-purge.service $((5 * 60 + 1))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+}
+
+@test "timer guard: a running timer whose service start time cannot be read is unknown (code 2): no state, an empty time, garbage, a time in the future, a service that is not running" {
+    local now=1700000000
+    timer_running gremion-backup.timer
+    # the service answers nothing (it does not exist)
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=\n' >"$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=yesterday-ish\n' >"$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    # a time in a local zone (the zone was not honoured): never read, whatever its age would be
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=Tue 2023-11-14 23:12:09 CET\n' >"$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    [[ "$stderr" == *"cannot be read"* ]]
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\n' >"$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    # a start an hour from now is no start
+    svc_running gremion-backup.service -3600
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    # a service that says it is not running while its timer says it is: unknown too, never a pass
+    printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nInactiveExitTimestamp=\n' >"$DK/state.gremion-backup.service"
+    timers_json $((now + 100000)) $((now + 100000))
+    jq -c 'map(if .unit == "gremion-backup.timer" then .next = null else (.) end)' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+}
+
+@test "timer guard: the service start gives the same age in any zone of the caller (the guard asks systemd for UTC, the zone is not read back)" {
+    local tz
+    timer_running gremion-backup.timer
+    for tz in UTC Asia/Tokyo America/Los_Angeles Europe/Berlin Australia/Lord_Howe; do
+        svc_running gremion-backup.service 71
+        run env TZ="$tz" bash -c "$(declare -f dat); dat 'cd_data_timer_guard 30; echo rc=\$?'"
+        [[ "$output" == *"rc=3"* ]] || { echo "zone '$tz', 71 s: $output" >&2; return 1; }
+        svc_running gremion-backup.service $((90 * 60 + 60))
+        run env TZ="$tz" bash -c "$(declare -f dat); dat 'cd_data_timer_guard 30; echo rc=\$?'"
+        [[ "$output" == *"rc=2"* ]] || { echo "zone '$tz', 91 min: $output" >&2; return 1; }
+    done
+}
+
+# In the hour a zone repeats (the clock goes back), a wall time such as 02:10 is two instants, and
+# a name such as CEST or CET is the only thing that tells them apart. A reader that drops the name
+# takes the later one: a run of ten minutes lies in the future (unknown, the original hold), and a
+# run of 95 minutes looks like one of 35 (waiting, a hung run reported an hour late).
+# dst_run_case WANT AGE_S -- a backup that started AGE_S seconds ago at each of the four instants
+# that print as one wall time in the repeated hour (two zones, both orders); the guard's answer is
+# WANT in every one of them. CD_BACKUP_MAX_MIN is 90.
+dst_run_case() {
+    local want="$1" age="$2" tz at epoch
+    for tz in Europe/Berlin America/New_York; do
+        if [[ "$tz" == Europe/Berlin ]]; then at="2026-10-25 00:10:00"; else at="2026-11-01 05:30:00"; fi
+        for epoch in "$(date -u -d "$at" +%s)" "$(date -u -d "$at + 1 hour" +%s)"; do
+            cd_fake_now $((epoch + age))
+            timer_running gremion-backup.timer $((epoch + age))
+            svc_started gremion-backup.service "$epoch"
+            run env TZ="$tz" bash -c "$(declare -f dat); dat 'cd_data_timer_guard 30; echo rc=\$?'"
+            [[ "$output" == *"rc=${want}"* ]] || { echo "zone '$tz', start ${epoch}, age ${age} s: wanted ${want}: $output" >&2; return 1; }
+        done
+    done
+}
+
+@test "timer guard: a run of ten minutes that started in the hour a zone repeats is waiting (code 3), never a start time in the future (code 2), in both orders of that hour" {
+    dst_run_case 3 600
+}
+
+@test "timer guard: a run of 95 minutes that started in the hour a zone repeats is over its longest run (code 2), never waiting (code 3), in both orders of that hour" {
+    dst_run_case 2 $((95 * 60))
+}
+
+@test "timer guard: only a timer that is loaded, active and running counts; a masked, failed, not-found, inactive or activating timer without a next elapse stays unknown (code 2), even in the sub-state running" {
+    local st
+    timer_running gremion-backup.timer
+    svc_running gremion-backup.service 71
+    # each state names the sub-state running, so that only the load and active checks can refuse it
+    for st in "not-found enabled inactive running" "masked masked inactive running" "loaded enabled failed running" "loaded enabled inactive running" "loaded enabled activating running" "loaded enabled deactivating running"; do
+        # shellcheck disable=SC2086  # the five words of one state
+        unit_state gremion-backup.timer $st
+        run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+        [[ "$output" == *"rc=2"* ]] || { echo "state '$st': $output" >&2; return 1; }
+    done
+}
+
+@test "timer guard: a timer that is active but not in the sub-state running (waiting) with no next elapse is unknown (code 2), though its service is starting and recent" {
+    timer_running gremion-backup.timer
+    unit_state gremion-backup.timer loaded enabled active waiting
+    svc_running gremion-backup.service 71
+    : >"$SHIM_LOG"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=2 running="* ]]
+    [[ "$output" != *"running=backup"* ]]
+    # the list was read once more before the answer, not more
+    [ "$(grep -c '^systemctl list-timers' "$SHIM_LOG")" -eq 2 ]
+}
+
+@test "timer guard: a timer that reads running while its service is already over (inactive, deactivating or failed, with a start time that is recent) is not a run in progress: the list is read once more, and without an elapse the answer is code 2" {
+    local st
+    timer_running gremion-backup.timer
+    for st in inactive deactivating failed; do
+        printf 'LoadState=loaded\nActiveState=%s\nSubState=dead\nInactiveExitTimestamp=@%s\n' "$st" $((1700000000 - 71)) >"$DK/state.gremion-backup.service"
+        : >"$SHIM_LOG"
+        run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+        [[ "$output" == *"rc=2 running="* ]] || { echo "service '$st': $output" >&2; return 1; }
+        [[ "$output" != *"running=backup"* ]]
+        [ "$(grep -c '^systemctl list-timers' "$SHIM_LOG")" -eq 2 ]
+    done
+}
+
+@test "timer guard: the service ended between the list and the state query (timer back to waiting): the list is read once more, once, and the span is judged on it; a list that still has no elapse is unknown" {
+    cd_need_flock
+    local now=1700000000
+    # first read: no next elapse for the backup (it was running); then it ended
+    timer_running gremion-backup.timer
+    unit_state gremion-backup.timer loaded enabled active waiting
+    timers_json $((now + 100000)) $((now + 100000))
+    cp "$DK/timers.json" "$DK/timers.next"
+    jq -c 'map(if .unit == "gremion-backup.timer" then .next = null else (.) end)' "$DK/timers.next" >"$DK/timers.json"
+    : >"$SHIM_LOG"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=0 running="* ]]
+    [ "$(grep -c '^systemctl list-timers' "$SHIM_LOG")" -eq 2 ]
+    # the second read has the backup inside the span: that is the overlap, code 3
+    timer_running gremion-backup.timer
+    unit_state gremion-backup.timer loaded enabled active waiting
+    timers_json $((now + 600)) $((now + 100000))
+    cp "$DK/timers.json" "$DK/timers.next"
+    timers_json $((now + 100000)) $((now + 100000))
+    jq -c 'map(if .unit == "gremion-backup.timer" then .next = null else (.) end)' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=3"* ]]
+    [[ "$stderr" == *"overlaps"* ]]
+    # no elapse on the second read either: unknown, and the list was read twice, not more
+    timer_running gremion-backup.timer
+    unit_state gremion-backup.timer loaded enabled active waiting
+    : >"$SHIM_LOG"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    [ "$(grep -c '^systemctl list-timers' "$SHIM_LOG")" -eq 2 ]
+}
+
+@test "timer guard: a run in progress does not hide the other timer: a purge that is unreadable is code 2, one that elapses inside the span is code 3" {
+    local now=1700000000
+    timer_running gremion-backup.timer
+    svc_running gremion-backup.service 71
+    jq -c 'map(select(.unit != "gremion-purge.timer"))' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    unit_state gremion-purge.timer loaded enabled active waiting
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=2"* ]]
+    timer_running gremion-backup.timer
+    jq -c --argjson p $(((now + 600) * 1000000)) 'map(if .unit == "gremion-purge.timer" then .next = $p else (.) end)' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo rc=$?'
+    [[ "$output" == *"rc=3"* ]]
 }
 
 # ---------------------------------------------------------------- migrate
