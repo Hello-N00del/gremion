@@ -466,7 +466,7 @@ by default (default deny: `SECONDARY_HOST_MODULES` in `infra/host/lib/common.sh`
 ### What a secondary customer gets per opted-in module
 
 `SECONDARY_TENANT_MODULES` is a space-separated list of catalogue ids from a
-**fixed set**: `files`, `votes`, `messaging`, `content`, `publishing`. An id
+**fixed set**: `files`, `votes`, `messaging`, `content`, `publishing`, `handover`. An id
 outside the set is refused by `gremion-validate-env` and never allowed, whatever
 the key says; so is a duplicate. `publishing` is the newsletter: the customer's
 switch and pin carry its manifest id `newsletter`. The
@@ -488,6 +488,7 @@ list. The create of the first customer never reads the list.
 | files | one group folder per org unit on the shared Nextcloud, named `<unit name> (<key>-<fragment>)` and with its own group `ou-<key>-<unit id>`, where `<key>` is the customer's namespace key (the first 10 hex digits of sha256 of its tenant id; `gremion-files-namespace --key-of <tenant id>` prints it) and `<fragment>` the first 8 hex digits of sha256 of the unit id (`--fragment-of <unit id>`), so two customers can each have a unit of the same name and so can two units of one customer; members are shown the plain unit name and never the suffix, a Files address is `/files/<unit id>/...` (it carries neither name nor key and survives a rename), and the app finds a folder by the folder id of the provisioning ledger, never by name; renaming a unit renames its folder's mount point (the ledger row goes back to pending in the same transaction as the name, the next provisioning pass renames the folder found by its recorded id, and a refused rename is retried by the worker); a folder is adopted on a retry only when it carries that unit's own group (the mount point alone proves nothing on a shared instance); folders made before the namespace (and those of the first namespace release, `<unit name> (<key>)`) keep their name and group, whatever a member sync or a resync does, until [the move](#moving-existing-group-folders-into-the-customer-namespace); only when their unit is renamed does the app rename such a folder, to the current form, keeping its group; the editor URL is built on the request's own host, which Nextcloud trusts and Collabora names; the retained-records folder and its groups are named per tenant | one Nextcloud, one Collabora, one `richdocuments` configuration; the Nextcloud accounts are the open point named in the operating limits |
 | votes | polls on the shared Nextcloud Polls: every poll is created by the install's one Nextcloud admin account and bound to the customer by a leading marker `[gt:<tenant id>]` in its title; every list and by-id read checks it, and another customer's poll answers 404; the poll pages and routes read and vote with the acting member's own bearer when the request has one (Karenz and retained copies use the admin account) | the Polls app and its database are shared; the binding is the app's marker, not a Nextcloud group |
 | messaging | its own Matrix accounts `<slug>.<escaped username>`, its own unit rooms (alias `#stura.<slug>.<unit>`), archive aliases (`#stura-archiv.<slug>.<unit>-<time>`) and meeting rooms (`#meeting.<slug>.<event>`); every room carries a tenant marker state event written by the admin bot, and a room found behind an alias is adopted only when that marker names the customer; video calls: the call frame's config names the requesting host's own token service, and the participants' names drop the customer prefix | one Synapse and one LiveKit; the alias directory is global; see the switch-over below, the three switches it needs, and the operating limits |
+| handover | its own database (`t_<hex32>__handover` on `handover-postgres`), opened by the leaf as the module's app role by tenant id; the pages and `/api/handover` are served by the app on whichever customer host the request names, and a request answers only for the customer that host resolves to; it is enabled for the customer after the create (it cannot be ticked on the create form), and its isolation test covers three customers' databases and, for one customer with several bodies, the isolation between those bodies (it does not exercise the host resolution or the module guard of a secondary host) | nothing shared: no chat, files or mail link; the module stays off for a customer until the operator enables it |
 | content, publishing | the e-mail links (the unsubscribe link included) are built from the sending customer's own host: the leaves ask the kernel for it on every send (`/api/internal/content/link-base`, `/api/internal/newsletter/link-base`); the news drafts are keyed per customer on the shared Nextcloud. List `publishing` only once the release that keys the newsletter drafts per customer is live | one Nextcloud and one Collabora hold the drafts; the mail goes out through the install's relay, so the sender address and the EHLO name are the install's |
 
 `messaging` needs three switches before the list is accepted, and the validator
@@ -520,7 +521,13 @@ customer, which recreates `gremion-ui`), and only then list `messaging`.
    it if it is to be the CD canary. A customer that exists already keeps the pins
    it was created with (there is no unpin verb): to give it a module that was
    outside the list at its creation, it is deleted and a new customer is created
-   under a new slug (a deleted slug stays reserved).
+   under a new slug (a deleted slug stays reserved). The one exception is
+   `handover`: the app lifts that single pin when the platform enables the module
+   for the customer, and no other pin; the enable itself is refused by the host
+   until the id is in `SECONDARY_TENANT_MODULES`. That host guard is the only check of the
+   list, and it does nothing while `SECONDARY_TENANT_HOSTS` is empty. Removing `handover`
+   from `SECONDARY_TENANT_MODULES` later does not re-pin a customer that already has the
+   module enabled.
 6. The first customer must be wired before the second: `gremion-services wire <primary
    slug>`, then `gremion-services wire <slug>` for the second (its secondary branch).
    The secondary wire reads the first customer's provider and the bot token the

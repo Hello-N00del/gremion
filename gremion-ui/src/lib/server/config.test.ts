@@ -766,6 +766,44 @@ describe('pilot held-off modules: elections off, board on, and a write cannot wi
       expect(written.pinned_off_modules).toEqual(PINNED)
     })
 
+    describe('releaseModulePin: the one way a single pin is freed (the module reconciler, on a platform enable)', () => {
+      const tenant = { id: 'default', configPath: '/tmp/test-config.json' }
+      const written = () => JSON.parse(mockFs.writeFileSync.mock.calls.at(-1)![1] as string) as { pinned_off_modules?: string[]; modules: Record<string, boolean> }
+
+      it('removes that id from the list and leaves the other pins and every switch as they are', async () => {
+        mockFs.existsSync.mockReturnValue(true)
+        mockFs.readFileSync.mockReturnValue(stored())
+        const { releaseModulePin } = await import('./config')
+        expect(releaseModulePin('files', tenant)).toBe(true)
+        expect(written().pinned_off_modules).toEqual(PINNED.filter((id) => id !== 'files'))
+        expect(mockFs.renameSync).toHaveBeenCalledTimes(1)
+      })
+
+      it('drops the list when its last id is freed, so the file pins nothing', async () => {
+        mockFs.existsSync.mockReturnValue(true)
+        mockFs.readFileSync.mockReturnValue(JSON.stringify({ pinned_off_modules: ['handover'], modules: { handover: false } }))
+        const { releaseModulePin, readConfig } = await import('./config')
+        expect(releaseModulePin('handover', tenant)).toBe(true)
+        expect('pinned_off_modules' in written()).toBe(false)
+        mockFs.readFileSync.mockReturnValue(JSON.stringify(written()))
+        expect(readConfig(tenant).pinned_off_modules).toBeUndefined()
+      })
+
+      it('an id that is not pinned, a config without a list, and a config that is missing or unreadable are not written', async () => {
+        const { releaseModulePin } = await import('./config')
+        mockFs.existsSync.mockReturnValue(true)
+        mockFs.readFileSync.mockReturnValue(stored())
+        expect(releaseModulePin('board', tenant)).toBe(false)
+        mockFs.readFileSync.mockReturnValue(JSON.stringify({ modules: { files: true } }))
+        expect(releaseModulePin('files', tenant)).toBe(false)
+        mockFs.readFileSync.mockReturnValue('{ "modules": { "files": ')
+        expect(releaseModulePin('files', tenant)).toBe(false)
+        mockFs.existsSync.mockReturnValue(false)
+        expect(releaseModulePin('files', tenant)).toBe(false)
+        expect(mockFs.writeFileSync).not.toHaveBeenCalled()
+      })
+    })
+
     it('materializing the create-time config (parseConfig) keeps the list and the switches', async () => {
       const { parseConfig } = await import('./config')
       const cfg = parseConfig(JSON.parse(stored()))

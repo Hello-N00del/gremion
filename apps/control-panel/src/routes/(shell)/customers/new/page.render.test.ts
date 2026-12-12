@@ -125,7 +125,7 @@ describe('Neuer Mandant host field: the secondary customer hosts', () => {
     expect(text).toContain('Zusätzlich erlaubt: canary.example.org, test.example.net')
     expect(text).toContain('jeder andere Host wird beim Anlegen abgelehnt')
     expect(text).toContain('hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz')
-    expect(text).toContain('Abstimmungen, Inhalte und Newsletter')
+    expect(text).toContain('Abstimmungen, Inhalte, Newsletter und Übergabe')
   })
 
   it('the note is described by the field (aria-describedby names every hint) and the host stays preset to the customer host', () => {
@@ -147,7 +147,7 @@ describe('Neuer Mandant host field: the opted-in modules of a secondary host', (
 
   it('no opt-in (key absent, empty, or an older page data): the note is the one it always was', () => {
     const base = hostHints(PRIMARY)
-    expect(base).toContain('Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte und Newsletter sind dort nicht verfügbar.')
+    expect(base).toContain('Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte, Newsletter und Übergabe sind dort nicht verfügbar.')
     expect(hostHints({ ...PRIMARY, secondaryModules: [] })).toBe(base)
     expect(base).not.toContain('freigegeben')
   })
@@ -155,7 +155,7 @@ describe('Neuer Mandant host field: the opted-in modules of a secondary host', (
   it('files and votes opted in: the note lists what the customer has and what it still lacks, and says existing customers keep their locks', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['files', 'votes'] })
     expect(text).toContain(`${NOTE_START} Anmeldung, Board und Kalender sowie, für diese Installation freigegeben: Dateien, Dokumentbearbeitung und Abstimmungen.`)
-    expect(text).toContain('Nicht verfügbar sind dort: Chat, Videokonferenz, Inhalte und Newsletter.')
+    expect(text).toContain('Nicht verfügbar sind dort: Chat, Videokonferenz, Inhalte, Newsletter und Übergabe.')
     expect(text).toContain('Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren')
     expect(text).not.toContain('keine Dateien')
     expect(text).not.toContain('keinen Chat')
@@ -165,37 +165,44 @@ describe('Neuer Mandant host field: the opted-in modules of a secondary host', (
   it('only votes opted in: files and office editing stay on the lacking side', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['votes'] })
     expect(text).toContain('freigegeben: Abstimmungen.')
-    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Inhalte und Newsletter.')
+    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Inhalte, Newsletter und Übergabe.')
   })
 
   it('messaging opted in: chat and video come together (the one messages manifest owns /api/video), so both move to the available side', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['messaging'] })
     expect(text).toContain('freigegeben: Chat und Videokonferenz.')
-    expect(text).toContain('Nicht verfügbar sind dort: Dateien, Dokumentbearbeitung, Abstimmungen, Inhalte und Newsletter.')
+    expect(text).toContain('Nicht verfügbar sind dort: Dateien, Dokumentbearbeitung, Abstimmungen, Inhalte, Newsletter und Übergabe.')
     expect(text).not.toMatch(/Nicht verfügbar sind dort:[^.]*Videokonferenz/)
   })
 
-  it('files, votes and messaging opted in: only content and newsletter remain unavailable', () => {
+  it('files, votes and messaging opted in: only content, newsletter and handover remain unavailable', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['files', 'votes', 'messaging'] })
     expect(text).toContain('freigegeben: Chat, Videokonferenz, Dateien, Dokumentbearbeitung und Abstimmungen.')
-    expect(text).toContain('Nicht verfügbar sind dort: Inhalte und Newsletter.')
+    expect(text).toContain('Nicht verfügbar sind dort: Inhalte, Newsletter und Übergabe.')
   })
 
   it('content opted in: Inhalte move to the available side, Newsletter stays unavailable', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['content'] })
     expect(text).toContain('freigegeben: Inhalte.')
-    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Abstimmungen und Newsletter.')
+    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Abstimmungen, Newsletter und Übergabe.')
   })
 
   it('publishing opted in: Newsletter move to the available side, Inhalte stay unavailable', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['publishing'] })
     expect(text).toContain('freigegeben: Newsletter.')
-    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Abstimmungen und Inhalte.')
+    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Abstimmungen, Inhalte und Übergabe.')
+  })
+
+  it('handover opted in: Übergabe moves to the available side, the others stay unavailable', () => {
+    const text = hostHints({ ...PRIMARY, secondaryModules: ['handover'] })
+    expect(text).toContain('freigegeben: Übergabe.')
+    expect(text).toContain('Nicht verfügbar sind dort: Chat, Dateien, Dokumentbearbeitung, Videokonferenz, Abstimmungen, Inhalte und Newsletter.')
+    expect(text).not.toMatch(/Nicht verfügbar sind dort:[^.]*Übergabe/)
   })
 
   it('every opt-in of the set: nothing is named as unavailable', () => {
-    const text = hostHints({ ...PRIMARY, secondaryModules: ['files', 'votes', 'messaging', 'content', 'publishing'] })
-    expect(text).toContain('freigegeben: Chat, Videokonferenz, Dateien, Dokumentbearbeitung, Abstimmungen, Inhalte und Newsletter.')
+    const text = hostHints({ ...PRIMARY, secondaryModules: ['files', 'votes', 'messaging', 'content', 'publishing', 'handover'] })
+    expect(text).toContain('freigegeben: Chat, Videokonferenz, Dateien, Dokumentbearbeitung, Abstimmungen, Inhalte, Newsletter und Übergabe.')
     expect(text).not.toContain('Nicht verfügbar')
     expect(text).toContain('Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren')
   })

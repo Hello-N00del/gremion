@@ -74,3 +74,82 @@ describe('the reconciler with a config file that cannot be read', () => {
     expect((readConfig(tenant).modules as Record<string, boolean>).board).toBe(false)
   })
 })
+
+// A customer on a secondary host is created with every module its install has not opted in pinned off
+// (pinned_off_modules, written once by the host's create). The handover is operator-enabled and follows the
+// platform row, and the host admits that row for such a customer only when the install opted the module in, so a
+// platform enable is the one signal that frees THAT module's pin: the module then reads on, and every other pin stays.
+describe('the handover of a customer that was created with it pinned off', () => {
+  const PINNED = ['content', 'files', 'handover', 'votes']
+  const writeStored = (): void =>
+    writeFileSync(configPath, JSON.stringify({ modules: { content: false, files: false, handover: false, votes: false }, pinned_off_modules: PINNED }))
+  const stored = (): { modules: Record<string, boolean>; pinned_off_modules?: string[] } => JSON.parse(readFileSync(configPath, 'utf-8'))
+  const modulesOf = (): Record<string, boolean> => readConfig(tenant).modules as Record<string, boolean>
+
+  it('a platform enable seen at the alignment turns the handover on and frees only its pin', async () => {
+    writeStored()
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'enabled', true) : st(k)))
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(true)
+    expect(stored().pinned_off_modules).toEqual(['content', 'files', 'votes'])
+    expect(modulesOf().files).toBe(false)
+    expect(modulesOf().votes).toBe(false)
+    expect(modulesOf().content).toBe(false)
+  })
+
+  it('a platform enable that appears after the alignment is followed the same way', async () => {
+    writeStored()
+    await runModuleSwitchPass(tenant, deps()) // boot: no row for the handover
+    expect(modulesOf().handover).toBe(false)
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'enabled', true) : st(k)))
+    clock += 60_000
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(true)
+    expect(stored().pinned_off_modules).toEqual(['content', 'files', 'votes'])
+  })
+
+  it('the pin stays while the platform says disabled or says nothing, and a later disable turns the module off again', async () => {
+    writeStored()
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'disabled', true) : st(k)))
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(false)
+    expect(stored().pinned_off_modules).toEqual(PINNED)
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'awaiting_isolation_test', true) : st(k)))
+    clock += 60_000
+    await runModuleSwitchPass(tenant, deps())
+    expect(stored().pinned_off_modules).toEqual(PINNED)
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'enabled', true) : st(k)))
+    clock += 60_000
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(true)
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'disabled', true) : st(k)))
+    clock += 60_000
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(false)
+  })
+
+  it('a platform enable of a module that is not platform-followed frees nothing', async () => {
+    writeStored()
+    platform = CATALOGUE.map((k) => (k === 'votes' || k === 'files' ? st(k, 'enabled', true) : st(k)))
+    await runModuleSwitchPass(tenant, deps())
+    expect(stored().pinned_off_modules).toEqual(PINNED)
+    expect(modulesOf().votes).toBe(false)
+    expect(modulesOf().files).toBe(false)
+  })
+
+  it('a platform enable of the board keeps its pin: only the handover pin is ever lifted', async () => {
+    writeFileSync(configPath, JSON.stringify({ modules: { board: false, handover: false }, pinned_off_modules: ['board', 'handover'] }))
+    platform = CATALOGUE.map((k) => (k === 'board' || k === 'handover' ? st(k, 'enabled', true) : st(k)))
+    await runModuleSwitchPass(tenant, deps())
+    expect(stored().pinned_off_modules).toEqual(['board'])
+    expect(modulesOf().handover).toBe(true)
+  })
+
+  it('a customer without any pin is untouched: the stored file gains no pinned list', async () => {
+    writeFileSync(configPath, JSON.stringify({ modules: { handover: false } }))
+    platform = CATALOGUE.map((k) => (k === 'handover' ? st(k, 'enabled', true) : st(k)))
+    await runModuleSwitchPass(tenant, deps())
+    expect(modulesOf().handover).toBe(true)
+    expect('pinned_off_modules' in stored()).toBe(false)
+  })
+})

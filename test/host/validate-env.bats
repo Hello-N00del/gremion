@@ -755,6 +755,31 @@ secondary_fixture() {
     [[ "$output" == *"SECONDARY_TENANT_MODULES: 2 module(s)"* ]] || { echo "$output"; return 1; }
 }
 
+@test "SECONDARY_TENANT_MODULES: handover validates alone and with the full opt-in list (state and app files), and twice is a duplicate" {
+    secondary_fixture
+    printf 'SECONDARY_TENANT_HOSTS=canary.example.org\n' >> "${ENV_DIR}/state.env"
+    printf 'SYNAPSE_JWT_LOGIN=off\n' >> "${ENV_DIR}/state.env"
+    printf 'MATRIX_IDENTITY=namespaced\n' >> "${ENV_DIR}/app-blue.env"
+    printf 'MATRIX_IDENTITY=namespaced\n' >> "${ENV_DIR}/app-green.env"
+    local ok
+    for ok in 'handover' 'handover content' 'files votes messaging content publishing handover'; do
+        sed -i '/^SECONDARY_TENANT_MODULES=/d' "${ENV_DIR}/state.env"
+        printf 'SECONDARY_TENANT_MODULES="%s"\n' "$ok" >> "${ENV_DIR}/state.env"
+        run "$VALIDATE" --env-file "${ENV_DIR}/state.env" --release "$RELEASE"
+        [ "$status" -eq 0 ] || { echo "refused '${ok}': ${output}"; return 1; }
+        [[ "$output" == *"SECONDARY_TENANT_MODULES: "* && "$output" == *"module(s)"* ]] || { echo "$output"; return 1; }
+    done
+    printf 'SECONDARY_TENANT_HOSTS=canary.example.org\nSECONDARY_TENANT_MODULES="handover"\n' >> "${ENV_DIR}/app-blue.env"
+    run "$VALIDATE" --env-file "${ENV_DIR}/app-blue.env" --release "$RELEASE"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"SECONDARY_TENANT_MODULES: 1 module(s)"* ]] || { echo "$output"; return 1; }
+    sed -i '/^SECONDARY_TENANT_MODULES=/d' "${ENV_DIR}/state.env"
+    printf 'SECONDARY_TENANT_MODULES="handover handover"\n' >> "${ENV_DIR}/state.env"
+    run "$VALIDATE" --env-file "${ENV_DIR}/state.env" --release "$RELEASE"
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"entry 2"* ]] || { echo "$output"; return 1; }
+}
+
 @test "SECONDARY_TENANT_MODULES: an unknown id, the newsletter manifest id and other ids not yet allowed, a duplicate, a comma list and upper case each fail the validation (exit 1) naming the key by position, without printing the value" {
     secondary_fixture
     printf 'SECONDARY_TENANT_HOSTS=canary.example.org\n' >> "${ENV_DIR}/state.env"

@@ -260,7 +260,7 @@ describe('enable_module', () => {
       delete ENV.SECONDARY_TENANT_HOSTS
       delete ENV.SECONDARY_TENANT_MODULES
     })
-    it.each(['content', 'publishing', 'votes', 'files'])('%s without the install opt-in: 409 with the reason, nothing queued, even when the list offers it', async (module) => {
+    it.each(['content', 'publishing', 'votes', 'files', 'handover'])('%s without the install opt-in: 409 with the reason, nothing queued, even when the list offers it', async (module) => {
       withHosts()
       modules = { ...modules, available: [{ id: module, name: module, denied: null }] }
       const res = await act('enable_module', { ...ENABLE, module })
@@ -273,6 +273,18 @@ describe('enable_module', () => {
       withHosts({ SECONDARY_TENANT_MODULES: 'votes' })
       await expect(act('enable_module', ENABLE)).rejects.toMatchObject({ status: 303 })
       expect(submits).toHaveLength(1)
+    })
+    it('handover with the install opt-in is queued, and with only the other ids opted in it is not', async () => {
+      withHosts({ SECONDARY_TENANT_MODULES: 'handover' })
+      modules = { ...modules, available: [{ id: 'handover', name: 'Uebergabe', denied: null }] }
+      await expect(act('enable_module', { ...ENABLE, module: 'handover' })).rejects.toMatchObject({ status: 303 })
+      expect(submits).toHaveLength(1)
+      expect((submits[0]![2] as { module: string }).module).toBe('handover')
+      submits.length = 0
+      ENV.SECONDARY_TENANT_MODULES = 'files votes content publishing'
+      const res = await act('enable_module', { ...ENABLE, module: 'handover' })
+      expect(res.status).toBe(409)
+      expect(submits).toHaveLength(0)
     })
     it('the page list is drawn for the customer host class: the loader is given the allowed ids', async () => {
       withHosts({ SECONDARY_TENANT_MODULES: 'files' })

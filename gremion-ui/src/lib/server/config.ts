@@ -823,9 +823,39 @@ export function writeConfig(update: ConfigUpdate, tenant: ConfigTenant = require
   // that subsequent reads can't parse. `renameSync` is atomic on the same
   // filesystem (POSIX rename(2) / NTFS MoveFileEx), so a reader either sees
   // the old file or the fully-written new one — never a partial.
+  persistConfig(next, tenant)
+  return next
+}
+
+/** The atomic write of a whole config (G-016): a sibling tmp file, then a rename. */
+function persistConfig(next: GremionConfig, tenant: ConfigTenant): void {
   const target = getConfigPath(tenant)
   const tmp = `${target}.tmp`
   writeFileSync(tmp, JSON.stringify(next, null, 2))
   renameSync(tmp, target)
-  return next
+}
+
+/**
+ * Frees ONE module id from the customer's stored pinned_off_modules and returns whether it was there. For the
+ * module reconciler only (module-switch/reconciler.ts), and only for a platform-followed module the platform has
+ * just enabled for this customer: the host admits that enable for a customer created core-only (a secondary host)
+ * only when its install opted the module in, so the platform row is the install's say-so. A config update cannot do
+ * this (configUpdateSchema leaves the list out) and no settings route calls it. A config that is missing or cannot
+ * be read is not written. The list is dropped when it becomes empty (absent pins nothing).
+ *
+ * What guards the enable: the host's guard is the only check of SECONDARY_TENANT_MODULES. It does nothing when
+ * SECONDARY_TENANT_HOSTS is empty, and this function itself checks neither list. Removing the module from
+ * SECONDARY_TENANT_MODULES later does not re-pin customers that already have it enabled: their pin is gone and stays gone.
+ */
+export function releaseModulePin(manifestId: string, tenant: ConfigTenant = requireTenant()): boolean {
+  const { config, state } = readConfigWithState(tenant)
+  if (state !== 'ok') return false
+  const pinned = config.pinned_off_modules ?? []
+  if (!pinned.includes(manifestId)) return false
+  const left = pinned.filter((id) => id !== manifestId)
+  const next: GremionConfig = { ...config }
+  if (left.length > 0) next.pinned_off_modules = left
+  else delete next.pinned_off_modules
+  persistConfig(next, tenant)
+  return true
 }

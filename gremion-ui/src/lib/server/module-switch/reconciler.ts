@@ -25,7 +25,7 @@
 import { manifestIdOf, PLATFORM_FOLLOWED_CATALOGUE_IDS, SWITCHABLE_CATALOGUE_IDS } from '$lib/modules/catalogue-map'
 import { isHeldOffModule } from '$lib/modules/held-off'
 import { MODULE_MANIFESTS } from '$lib/modules/manifests'
-import { readConfig, readConfigWithState, writeConfig, type ConfigReadState } from '$lib/server/config'
+import { readConfig, readConfigWithState, releaseModulePin, writeConfig, type ConfigReadState } from '$lib/server/config'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { notifyModuleSwitchListeners, type ModuleSwitchEvent } from './listeners'
 import { _clearPlatformHeldForTests, rememberPlatformHeld, rememberPlatformNotEnabled } from './platform-held'
@@ -149,6 +149,12 @@ export interface ReconcilerDeps {
    */
   configState?: (tenant: TenantContext) => ConfigReadState
   writeConfig: (update: { modules: Record<string, boolean> }, tenant: TenantContext) => unknown
+  /**
+   * Frees one module id from the customer's pinned_off_modules (config.ts releaseModulePin). Called only for a
+   * platform-followed module the platform enables, just before the write that turns it on: a customer created core-only
+   * has the handover pinned off, and the pin would drop that write. Optional so a state built by hand stays valid.
+   */
+  releasePin?: (manifestId: string, tenant: TenantContext) => boolean
   /** The module-migration catch-up of an enable (fleet.ts migrateTenant: never throws, the failure travels in the outcome). */
   migrate: (tenant: { id: string; slug: string }) => Promise<{ ok: boolean; error?: string }>
   now: () => number
@@ -215,6 +221,7 @@ function defaults(): ReconcilerDeps {
     readConfig: (tenant) => readConfig(tenant),
     configState: (tenant) => readConfigWithState(tenant).state,
     writeConfig: (update, tenant) => writeConfig(update, tenant),
+    releasePin: (manifestId, tenant) => releaseModulePin(manifestId, tenant),
     // Dynamic: fleet.ts pulls in the migration runner and the tenant registry; a pass that has nothing to migrate never loads them.
     migrate: async (ref) => (await import('$lib/server/tenant/fleet')).migrateTenant(ref),
     now: () => Date.now(),
@@ -251,6 +258,25 @@ function switchableNotEnabled(byKey: ReadonlyMap<string, CouncilStateRow>): stri
     if (row?.has_row && row.state !== 'enabled') out.push(manifestId)
   }
   return out
+}
+
+/** The catalogue ids whose pin a platform enable may lift: only the handover (the one module a secondary host opts in after the create). */
+const PIN_RELEASING_CATALOGUE_IDS: readonly string[] = Object.freeze(['handover'])
+
+/**
+ * The platform says a followed module is enabled for this customer: free its pin from the customer's own
+ * pinned_off_modules before the write that turns it on (a pin the host's create wrote for a customer on a secondary
+ * host, made before the install opted the module in). Only the modules in PIN_RELEASING_CATALOGUE_IDS (the handover),
+ * only this id, and only in the ON direction; any other pin stays (the board's too), and a module the platform does
+ * not enable is never freed.
+ */
+function releaseFollowedPins(d: ReconcilerDeps, tenant: TenantContext, manifestIds: readonly string[]): void {
+  if (!d.releasePin) return
+  const releasable = new Set(alignTargets().filter((t) => PIN_RELEASING_CATALOGUE_IDS.includes(t.catalogueId)).map((t) => t.manifestId))
+  for (const id of manifestIds) {
+    if (!releasable.has(id)) continue
+    if (d.releasePin(id, tenant)) console.info(`[module-switch] ${tenant.slug}: the platform enabled ${id}; its pin in pinned_off_modules is lifted`)
+  }
 }
 
 /**
@@ -332,6 +358,7 @@ async function alignOnce(tenant: TenantContext, d: ReconcilerDeps, council: Coun
       }
     }
     if (Object.keys(diff).length > 0) {
+      releaseFollowedPins(d, tenant, Object.keys(diff).filter((id) => diff[id]))
       d.writeConfig({ modules: diff }, tenant)
       console.info(`[module-switch] ${tenant.slug}: config.modules aligned to the platform state: ${JSON.stringify(diff)}`)
       if (Object.values(diff).some(Boolean)) d.state.migrateOwed.add(tenant.id)
@@ -428,6 +455,7 @@ async function followPlatform(tenant: TenantContext, d: ReconcilerDeps, council:
           await runPreApplyHooks({ requestId: 'alignment', tenantId: tenant.id, slug: tenant.slug, moduleId: catalogueId, manifestId, action: 'enable', actorUserId: 'system', detail: null })
         }
         if ((d.readConfig(tenant).modules ?? {})[manifestId] !== platformOn) {
+          if (platformOn) releaseFollowedPins(d, tenant, [manifestId])
           d.writeConfig({ modules: { [manifestId]: platformOn } }, tenant)
           if ((d.readConfig(tenant).modules ?? {})[manifestId] !== platformOn) {
             throw new Error(`config.modules.${manifestId} did not take the value ${platformOn} after the write`)

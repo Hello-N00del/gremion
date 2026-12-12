@@ -873,6 +873,29 @@ chat_switches() {
     [[ "$output" == *"tc phase-b alpha-rat"* ]] || { echo "$output"; return 1; }
 }
 
+@test "secondary opt-in: with handover opted in the create writes NO handover pin or switch, while the others stay pinned" {
+    secondary_install rat.pilot.example 'rat.alpha.example'
+    secondary_optin 'handover'
+    verdict_enable calendar
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    create_ran || { steps; return 1; }
+    run sed -n 2p "${GREMION_ROOT}/config-seen"
+    [ "$output" = '{"brand":{"product":"Ratsportal","org_short":"AR"},"modules":{"content":false,"elections":false,"files":false,"messages":false,"newsletter":false,"vault":false,"votes":false},"pinned_off_modules":["content","elections","files","messages","newsletter","vault","votes"]}' ] || { echo "$output"; return 1; }
+}
+
+@test "secondary opt-in: handover without its own opt-in stays refused before phase A, even when the other ids are opted in" {
+    secondary_install rat.pilot.example 'rat.alpha.example'
+    secondary_optin 'files votes content publishing'
+    verdict_enable calendar handover
+    : > "$ORDER"
+    queue create
+    run "$EXEC" --once
+    create_refused_before_phase_a || { echo "handover was not refused"; return 1; }
+    grep -q "^error .*handover.*secondary host" "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
 @test "secondary opt-in: content opted in frees content alone; publishing without its own opt-in stays refused before phase A, and the newsletter pin is kept" {
     secondary_install rat.pilot.example 'rat.alpha.example'
     secondary_optin 'content'
@@ -896,7 +919,7 @@ chat_switches() {
     queue create
     run "$EXEC" --once
     create_refused_before_phase_a
-    grep -q 'files, votes, messaging, content, publishing' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+    grep -q 'files, votes, messaging, content, publishing, handover' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
 }
 
 @test "secondary opt-in: a module that is not opted in stays refused before phase A, even when another one is (votes with only files opted in; messaging; publishing)" {
