@@ -35,6 +35,10 @@
  * that fails fails the run before any attempt is judged, so a leaf that is down or an attempt that fails for another
  * reason cannot read as isolation.
  *
+ * A last block adds what only a customer with several bodies shows (cross-body isolation, customer C): a member of one
+ * body of C sees nothing of another body's handover (list, read, event, snapshot, PDF, writes), and the other way round.
+ * The file does not exercise the request pipeline's host resolution or the module guard of a secondary host.
+ *
  * Why it can fail: route the leaf client to one customer's tenant for every call (the mutation this file is judged by)
  * and the controls and the 404 expectations all go red; point the leaf at one database for every customer and the
  * controls of the other customers go red.
@@ -319,5 +323,131 @@ describe('handover: three customers on real PostgreSQL, each in its own database
       expect(snapshot.status).toBe(200)
       expect(snapshot.body.data.verification).toEqual({ ok: true, badPaths: [] })
     }
+  })
+})
+
+describe('handover: the customer with several bodies (C)', () => {
+  describe('cross-body: two bodies of the same customer', () => {
+    interface Body {
+      unitId: string
+      unitName: string
+      member: Session
+      trackId: string
+      trackName: string
+      eventId: string
+      snapshotId: string
+    }
+    let second: Body
+    /** The sealed handover of C's first body (seeded with the three customers above), seen from the second body. */
+    const first = (): { trackId: string; eventId: string; snapshotId: string; trackName: string; unitName: string; sectionBody: string; sectionId: string; member: Session } => ({
+      trackId: seed.C.sealed.trackId,
+      eventId: seed.C.sealed.eventId,
+      snapshotId: seed.C.sealed.snapshotId,
+      trackName: seed.C.sealed.trackName,
+      unitName: seed.C.kernel.unitName,
+      sectionBody: seed.C.sealed.sectionBody,
+      sectionId: seed.C.sealed.sectionId,
+      member: seed.C.outgoing,
+    })
+    const firstCanaries = (): string[] => [first().trackName, first().sectionBody, first().unitName, seed.C.openTrackName, seed.C.sealed.contentHash]
+    const secondCanaries = (): string[] => [second.trackName, second.unitName]
+    const leaks = (body: unknown, canaries: string[]): string[] => canaries.filter((canary) => (JSON.stringify(body) ?? '').includes(canary))
+
+    beforeAll(async () => {
+      // the outgoing person of the second body is the member of it that the checks below speak as
+      const outgoing: Session = { id: uid('body2-outgoing-C'), roles: ['member'] }
+      const incoming: Session = { id: uid('body2-incoming-C'), roles: ['member'] }
+      const member = outgoing
+      const kernel = await seedKernel(cust.C, { unitName: 'Gremium C2', roleName: 'Rolle C2', members: [outgoing.id, incoming.id] })
+      const sealed = await sealedHandover(cust.C, {
+        admin: seed.C.admin,
+        outgoing,
+        incoming,
+        unitId: kernel.unitId,
+        trackName: 'canary-zweiter-track-c',
+        sectionBody: 'canary-zweiter-text-c-Schluessel im Tresor',
+      })
+      second = { unitId: kernel.unitId, unitName: kernel.unitName, member, trackId: sealed.trackId, trackName: sealed.trackName, eventId: sealed.eventId, snapshotId: sealed.snapshotId }
+    }, 120_000)
+
+    it('positive controls: each body reaches its own handover, the administrator of C reaches both', async () => {
+      const own2 = api(cust.C, second.member)
+      const list2 = await own2.listTracks()
+      expect(list2.status).toBe(200)
+      expect((list2.body.data as { name: string }[]).map((t) => t.name)).toEqual([second.trackName])
+      expect((await own2.readTrack(second.trackId)).status).toBe(200)
+      const own1 = api(cust.C, first().member)
+      expect((await own1.readTrack(first().trackId)).status).toBe(200)
+      const admin = await api(cust.C, seed.C.admin).listTracks()
+      expect((admin.body.data as { name: string }[]).map((t) => t.name)).toEqual(expect.arrayContaining([second.trackName, first().trackName, seed.C.openTrackName]))
+    })
+
+    it('a member of the second body sees nothing of the first body: the lists hold none of it, and its track, event, snapshot and PDF are 404', async () => {
+      const a = api(cust.C, second.member)
+      await unchanged(async () => {
+        const tracks = await a.listTracks()
+        expect(leaks(tracks.body, firstCanaries())).toEqual([])
+        const events = await a.listEvents()
+        expect(leaks(events.body, firstCanaries())).toEqual([])
+        for (const [what, reply] of [
+          ['sealed track', await a.readTrack(first().trackId)],
+          ['open track', await a.readTrack(seed.C.openTrackId)],
+          ['sealed event', await a.readEvent(first().eventId)],
+          ['open event', await a.readEvent(seed.C.openEventId)],
+          ['snapshot', await a.readSnapshot(first().snapshotId)],
+          ['pdf', await a.pdf(first().snapshotId)],
+        ] as const) {
+          expect(reply.status, what).toBe(404)
+          expect(leaks(reply.body, firstCanaries()), what).toEqual([])
+        }
+      })
+    })
+
+    it('and cannot write into it: the playbook, the contributions and the state of the first body are 404 and nothing changes', async () => {
+      const a = api(cust.C, second.member)
+      await unchanged(async () => {
+        const replies = [
+          await a.saveSection(first().trackId, { sectionId: first().sectionId, body: 'x' }),
+          await a.createSection(first().trackId, { sourceKind: 'guided', sectionType: 'contacts', title: 'Fremd', required: false }),
+          await a.refreshContributions(seed.C.openEventId),
+          await a.transition(seed.C.openEventId, 'READY'),
+          await a.finish(seed.C.openEventId),
+          await a.createEvent({ trackId: first().trackId, outgoingUserId: second.member.id, outgoingName: 'Carol Example', incomingUserId: uid('body2-guess'), incomingName: 'Dave Example', termEnd: '2027-09-30' }),
+        ]
+        for (const [i, reply] of replies.entries()) {
+          // creating an event is for administrators: a member is refused before the track is looked at (403), every other attempt is a 404
+          expect(reply.status, `write attempt ${i}`).toBe(i === replies.length - 1 ? 403 : 404)
+          expect(leaks(reply.body, firstCanaries()), `write attempt ${i}`).toEqual([])
+        }
+      })
+    })
+
+    it('the other way round: a member of the first body sees nothing of the second body', async () => {
+      const a = api(cust.C, first().member)
+      await unchanged(async () => {
+        const tracks = await a.listTracks()
+        expect(leaks(tracks.body, secondCanaries())).toEqual([])
+        for (const [what, reply] of [
+          ['track', await a.readTrack(second.trackId)],
+          ['event', await a.readEvent(second.eventId)],
+          ['snapshot', await a.readSnapshot(second.snapshotId)],
+          ['pdf', await a.pdf(second.snapshotId)],
+        ] as const) {
+          expect(reply.status, what).toBe(404)
+          expect(leaks(reply.body, secondCanaries()), what).toEqual([])
+        }
+      })
+    })
+
+    it('another customer sees neither body of C', async () => {
+      for (const who of ['A', 'B'] as const) {
+        const a = api(cust[who], seed[who].admin)
+        await unchanged(async () => {
+          const tracks = await a.listTracks()
+          expect(leaks(tracks.body, [...firstCanaries(), ...secondCanaries()])).toEqual([])
+          for (const reply of [await a.readTrack(second.trackId), await a.readEvent(second.eventId), await a.readSnapshot(second.snapshotId), await a.pdf(second.snapshotId)]) expect(reply.status).toBe(404)
+        })
+      }
+    })
   })
 })

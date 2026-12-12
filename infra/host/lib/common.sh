@@ -585,14 +585,16 @@ SECONDARY_HOST_MODULES_OFF="content elections files handover messages newsletter
 # OPT-IN (state.env SECONDARY_TENANT_MODULES, optional, space-separated catalogue ids): a module a customer on a
 # secondary host may have once the install names it. The set is FIXED here: an id outside it is never allowed,
 # whatever the key says. In it: files, votes and messaging (the shared Nextcloud and Synapse; messaging needs
-# three switches, secondary_tenant_modules_problem), and content and publishing. The mail links of content and
-# of the newsletter (the unsubscribe link) are built from the SENDING customer's own host, asked of the kernel
+# three switches, secondary_tenant_modules_problem), content and publishing, and handover. The mail links of content
+# and of the newsletter (the unsubscribe link) are built from the SENDING customer's own host, asked of the kernel
 # through the link-base callback, so they need no process-wide host. Their drafts live on the shared
 # Nextcloud: the news drafts are keyed per customer, and publishing is listed in the key only once its newsletter
-# drafts are keyed per customer too. Not in the set: elections and vault. The key
+# drafts are keyed per customer too. The handover reaches no shared service and writes no host into a link: its
+# leaf opens the customer's own database (t_<tenant>__handover) by tenant id, and the app resolves the customer by
+# the request host like every module. Not in the set: elections and vault. The key
 # absent or empty: exactly the default deny above.
 # shellcheck disable=SC2034  # read by scripts/check-panel-host-reserved.test.mjs, which pins it against the manifests
-SECONDARY_TENANT_MODULES_SET="files votes messaging content publishing"
+SECONDARY_TENANT_MODULES_SET="files votes messaging content publishing handover"
 
 # secondary_optin_manifest_id <catalogue id> -> prints the manifest id (the app's config.modules key) of an
 # opt-in id, the vocabulary of SECONDARY_HOST_MODULES_OFF (the catalogue ids messaging and publishing are the
@@ -604,6 +606,7 @@ secondary_optin_manifest_id() {
         messaging) printf '%s' messages ;;
         content)   printf '%s' content ;;
         publishing) printf '%s' newsletter ;;
+        handover)  printf '%s' handover ;;
         *) return 1 ;;
     esac
 }

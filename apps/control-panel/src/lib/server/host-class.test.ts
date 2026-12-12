@@ -34,6 +34,13 @@ describe('secondaryHostModulesFor', () => {
   it('with no customer host set on the install, every customer with a host counts as secondary (the guard refuses the same)', () => {
     expect(secondaryHostModulesFor({ SECONDARY_TENANT_HOSTS: OTHER }, OTHER)).toEqual(['board', 'calendar'])
   })
+  it('handover is an id of the fixed set: it joins only when the install lists it, and is unavailable on a secondary host until then', () => {
+    expect(secondaryHostModulesFor(env({ SECONDARY_TENANT_MODULES: 'handover' }), OTHER)).toEqual(['board', 'calendar', 'handover'])
+    expect(secondaryHostModulesFor(env({ SECONDARY_TENANT_MODULES: 'files votes' }), OTHER)).not.toContain('handover')
+    expect(moduleUnavailability('handover', secondaryHostModulesFor(env(), OTHER))).not.toBeNull()
+    expect(moduleUnavailability('handover', secondaryHostModulesFor(env({ SECONDARY_TENANT_MODULES: 'handover' }), OTHER))).toBeNull()
+    expect(moduleUnavailability('handover', secondaryHostModulesFor(env(), OWN))).toBeNull()
+  })
   it('feeds the helper: content is unavailable on a secondary host until the install opts it in, and not on the own host', () => {
     expect(moduleUnavailability('content', secondaryHostModulesFor(env(), OTHER))).not.toBeNull()
     expect(moduleUnavailability('content', secondaryHostModulesFor(env({ SECONDARY_TENANT_MODULES: 'content' }), OTHER))).toBeNull()

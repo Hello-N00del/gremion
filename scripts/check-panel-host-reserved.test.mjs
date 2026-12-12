@@ -124,11 +124,11 @@ test('SCRIPTS: the opt-in set of a secondary host is fixed and maps onto real ma
   const set = listOf('SECONDARY_TENANT_MODULES_SET')
   const allowed = listOf('SECONDARY_HOST_MODULES')
   const off = listOf('SECONDARY_HOST_MODULES_OFF')
-  assert.deepEqual([...set].sort(), ['content', 'files', 'messaging', 'publishing', 'votes'], 'the fixed opt-in set: files, votes, messaging, content, publishing')
+  assert.deepEqual([...set].sort(), ['content', 'files', 'handover', 'messaging', 'publishing', 'votes'], 'the fixed opt-in set: files, votes, messaging, content, publishing, handover')
   // the mapping of catalogue ids onto manifest ids, as the function spells it
   const fn = lib.match(/^secondary_optin_manifest_id\(\) \{[\s\S]*?^\}/m)?.[0] ?? ''
   const map = Object.fromEntries([...fn.matchAll(/^\s+([a-z]+)\)\s+printf '%s' ([a-z]+) ;;/gm)].map((m) => [m[1], m[2]]))
-  assert.deepEqual(map, { files: 'files', votes: 'votes', messaging: 'messages', content: 'content', publishing: 'newsletter' }, 'the map is exactly files->files, votes->votes, messaging->messages, content->content, publishing->newsletter')
+  assert.deepEqual(map, { files: 'files', votes: 'votes', messaging: 'messages', content: 'content', publishing: 'newsletter', handover: 'handover' }, 'the map is exactly files->files, votes->votes, messaging->messages, content->content, publishing->newsletter, handover->handover')
   const ids = manifestIds()
   for (const [cat, manifest] of Object.entries(map)) {
     assert.ok(set.includes(cat), `${cat} is in the set`)

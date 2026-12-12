@@ -715,7 +715,7 @@ CASES
 @test "secondary_host_module_allowed with SECONDARY_TENANT_MODULES: only the listed ids of the fixed opt-in set join board and calendar, and the key absent or empty changes nothing" {
     local m
     # the key absent and empty: exactly the two core modules (the test above), nothing else
-    for m in files votes messaging publishing content; do
+    for m in files votes messaging publishing content handover; do
         run_with 'secondary_host_module_allowed "$1"' "$m"
         [ "$status" -eq 1 ] || { echo "allowed without the key: ${m}"; return 1; }
         SECONDARY_TENANT_MODULES='' run_with 'secondary_host_module_allowed "$1"' "$m"
@@ -726,7 +726,7 @@ CASES
         SECONDARY_TENANT_MODULES='files votes' run_with 'secondary_host_module_allowed "$1"' "$m"
         [ "$status" -eq 0 ] || { echo "refused with the opt-in: ${m}"; return 1; }
     done
-    for m in messaging messages publishing newsletter content elections finance vault ''; do
+    for m in messaging messages publishing newsletter content handover elections finance vault ''; do
         SECONDARY_TENANT_MODULES='files votes' run_with 'secondary_host_module_allowed "$1"' "$m"
         [ "$status" -eq 1 ] || { echo "allowed beyond the opt-in: '${m}'"; return 1; }
     done
@@ -742,6 +742,13 @@ CASES
     # the manifest id of publishing (newsletter) is not a catalogue id: it is never allowed through the key
     SECONDARY_TENANT_MODULES='content publishing' run_with 'secondary_host_module_allowed "$1"' newsletter
     [ "$status" -eq 1 ] || { echo "newsletter allowed through the key"; return 1; }
+    # handover is an id of the opt-in set: allowed when listed, and only then; the key naming another id never lets it in
+    SECONDARY_TENANT_MODULES='handover' run_with 'secondary_host_module_allowed "$1"' handover
+    [ "$status" -eq 0 ] || { echo "handover refused with the opt-in"; return 1; }
+    SECONDARY_TENANT_MODULES='files votes messaging content publishing' run_with 'secondary_host_module_allowed "$1"' handover
+    [ "$status" -eq 1 ] || { echo "handover allowed with only the other ids opted in"; return 1; }
+    SECONDARY_TENANT_MODULES='handover' run_with 'secondary_host_module_allowed "$1"' files
+    [ "$status" -eq 1 ] || { echo "files allowed with only handover opted in"; return 1; }
     # a single id opts in that id only
     SECONDARY_TENANT_MODULES='votes' run_with 'secondary_host_module_allowed "$1"' files
     [ "$status" -eq 1 ]
@@ -751,13 +758,13 @@ CASES
 
 @test "secondary_host_module_allowed: an id outside the fixed opt-in set is never allowed, whatever the key says" {
     local m
-    for m in newsletter elections finance vault handover some-new-module 'files,votes' 'FILES'; do
+    for m in newsletter elections finance vault some-new-module 'files,votes' 'FILES'; do
         SECONDARY_TENANT_MODULES="${m} files" run_with 'secondary_host_module_allowed "$1"' "$m"
         [ "$status" -eq 1 ] || { echo "allowed through the key: '${m}'"; return 1; }
     done
 }
 
-@test "secondary_optin_manifest_id maps catalogue ids to manifest ids as the two secondary lists do: files, votes, messaging->messages, content, publishing->newsletter, nothing else" {
+@test "secondary_optin_manifest_id maps catalogue ids to manifest ids as the two secondary lists do: files, votes, messaging->messages, content, publishing->newsletter, handover, nothing else" {
     run_with 'secondary_optin_manifest_id files'
     [ "$status" -eq 0 ]; [ "$output" = files ]
     run_with 'secondary_optin_manifest_id votes'
@@ -768,6 +775,8 @@ CASES
     [ "$status" -eq 0 ]; [ "$output" = content ]
     run_with 'secondary_optin_manifest_id publishing'
     [ "$status" -eq 0 ]; [ "$output" = newsletter ]
+    run_with 'secondary_optin_manifest_id handover'
+    [ "$status" -eq 0 ]; [ "$output" = handover ]
     local m
     for m in messages newsletter board calendar elections vault finance '' unknown; do
         run_with 'secondary_optin_manifest_id "$1"' "$m"
@@ -797,6 +806,16 @@ CASES
     [ "$status" -eq 0 ]
     run_with 'secondary_tenant_modules_problem "publishing" "canary.example.org" "" "" ""'
     [ "$status" -eq 0 ]
+    # handover is an id of the opt-in set too: it needs no switch beyond SECONDARY_TENANT_HOSTS, and needs the hosts
+    run_with 'secondary_tenant_modules_problem "handover" "canary.example.org" "" "" ""'
+    [ "$status" -eq 0 ]; [ -z "$output" ] || { echo "$output"; return 1; }
+    run_with 'secondary_tenant_modules_problem "files votes content publishing handover" "canary.example.org" "" "" ""'
+    [ "$status" -eq 0 ]
+    run_with 'secondary_tenant_modules_problem "handover" "" "" "" ""'
+    [ "$status" -eq 1 ]
+    run_with 'secondary_tenant_modules_problem "handover files handover" "canary.example.org" "" "" ""'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"entry 3"* && "$output" == *"duplicate of entry 1"* ]] || { echo "$output"; return 1; }
     # a duplicate is still named by position, and the newsletter manifest id is not a catalogue id
     run_with 'secondary_tenant_modules_problem "content publishing content" "canary.example.org" "" "" ""'
     [ "$status" -eq 1 ]
@@ -888,4 +907,9 @@ CASES
     [ "$output" = 'elections files handover messages vault votes ' ] || { echo "[$output]"; return 1; }
     SECONDARY_TENANT_MODULES='files votes messaging content publishing' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
     [ "$output" = 'elections handover vault ' ] || { echo "[$output]"; return 1; }
+    # handover opts in the manifest id handover, which is its catalogue id
+    SECONDARY_TENANT_MODULES='handover' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
+    [ "$output" = 'content elections files messages newsletter vault votes ' ] || { echo "[$output]"; return 1; }
+    SECONDARY_TENANT_MODULES='files votes messaging content publishing handover' run_with 'secondary_host_modules_pinned_off | tr "\n" " "'
+    [ "$output" = 'elections vault ' ] || { echo "[$output]"; return 1; }
 }

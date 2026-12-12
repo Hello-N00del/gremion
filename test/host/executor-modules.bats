@@ -635,6 +635,36 @@ optin() { printf 'SECONDARY_TENANT_MODULES=%s\n' "$1" >> "${GREMION_ROOT}/etc/en
     if enable_ran; then echo "the container verb ran for newsletter"; return 1; fi
 }
 
+@test "secondary opt-in: handover passes the guard only when opted in, for itself alone; the other opted-in ids never carry it" {
+    secondary_state
+    registered rat.alpha.example
+    # no key: refused (default deny), and the refusal names the opt-in set with handover in it
+    : > "$ORDER"
+    module_args handover
+    drive handle_enable_module
+    [ "$status" -ne 0 ] || { echo "handover was enabled without the opt-in: ${output}"; return 1; }
+    [[ "$output" == *"secondary host"* && "$output" == *"handover"* ]] || { echo "$output"; return 1; }
+    if enable_ran; then echo "the container verb ran for handover"; return 1; fi
+    # every other id opted in: handover is still refused
+    optin 'files votes content publishing'
+    : > "$ORDER"
+    drive handle_enable_module
+    [ "$status" -ne 0 ] || { echo "handover was enabled through the other ids"; return 1; }
+    if enable_ran; then echo "the container verb ran for handover through the other ids"; return 1; fi
+    # handover named: it passes, and so only it
+    sed -i '/^SECONDARY_TENANT_MODULES=/d' "${GREMION_ROOT}/etc/env/state.env"
+    optin handover
+    : > "$ORDER"
+    drive handle_enable_module
+    [ "$status" -eq 0 ] || { echo "handover refused with the opt-in: ${output}"; return 1; }
+    enable_ran || { echo "the container verb did not run for handover"; return 1; }
+    : > "$ORDER"
+    module_args files
+    drive handle_enable_module
+    [ "$status" -ne 0 ] || { echo "files was enabled with only handover opted in"; return 1; }
+    if enable_ran; then echo "the container verb ran for files"; return 1; fi
+}
+
 @test "secondary opt-in: votes opted in passes for votes alone" {
     secondary_state
     registered rat.alpha.example

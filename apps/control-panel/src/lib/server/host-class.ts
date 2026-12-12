@@ -15,7 +15,7 @@ const HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/
  * of SECONDARY_TENANT_MODULES_SET in infra/host/lib/common.sh; scripts/check-panel-optin-list.test.mjs pins the two to
  * each other, so change both together.
  */
-export const SECONDARY_OPT_IN: readonly string[] = ['files', 'votes', 'messaging', 'content', 'publishing']
+export const SECONDARY_OPT_IN: readonly string[] = ['files', 'votes', 'messaging', 'content', 'publishing', 'handover']
 
 /**
  * The modules a secondary-host customer may have with no opt-in (the core modules). A copy of SECONDARY_HOST_MODULES in

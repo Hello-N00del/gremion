@@ -21,7 +21,8 @@
     ...(secondaryModules.includes('files') ? ['Dateien', 'Dokumentbearbeitung'] : []),
     ...(secondaryModules.includes('votes') ? ['Abstimmungen'] : []),
     ...(secondaryModules.includes('content') ? ['Inhalte'] : []),
-    ...(secondaryModules.includes('publishing') ? ['Newsletter'] : [])
+    ...(secondaryModules.includes('publishing') ? ['Newsletter'] : []),
+    ...(secondaryModules.includes('handover') ? ['Übergabe'] : [])
   ])
   const secondaryLacks = $derived([
     ...(secondaryModules.includes('messaging') ? [] : ['Chat']),
@@ -29,7 +30,8 @@
     ...(secondaryModules.includes('messaging') ? [] : ['Videokonferenz']),
     ...(secondaryModules.includes('votes') ? [] : ['Abstimmungen']),
     ...(secondaryModules.includes('content') ? [] : ['Inhalte']),
-    ...(secondaryModules.includes('publishing') ? [] : ['Newsletter'])
+    ...(secondaryModules.includes('publishing') ? [] : ['Newsletter']),
+    ...(secondaryModules.includes('handover') ? [] : ['Übergabe'])
   ])
   const listDe = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} und ${xs[xs.length - 1]}`)
   // the semester start months: October and April unless a failed submit kept the operator's choice
@@ -68,7 +70,7 @@
       <input name="host" required autocomplete="off" placeholder="rat.musterstadt.de" value={String(values.host ?? data.expectedHost ?? '')} aria-invalid={errors.host ? 'true' : undefined} aria-describedby={data.expectedHost ? (secondaryHosts.length ? 'host-expected host-secondary' : 'host-expected') : undefined} />
       {#if data.expectedHost && secondaryHosts.length}
         <span id="host-expected" class="muted">Diese Installation ist für den Host <code>{data.expectedHost}</code> eingerichtet.</span>
-        <span id="host-secondary" class="muted">Zusätzlich erlaubt: {#each secondaryHosts as h, i}{#if i > 0}{', '}{/if}<code>{h}</code>{/each}; jeder andere Host wird beim Anlegen abgelehnt. {#if secondaryHas.length}Ein Mandant auf einem dieser zusätzlichen Hosts hat Anmeldung, Board und Kalender sowie, für diese Installation freigegeben: {listDe(secondaryHas)}. {#if secondaryLacks.length}Nicht verfügbar sind dort: {listDe(secondaryLacks)}. {/if}Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren.{:else}Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte und Newsletter sind dort nicht verfügbar.{/if}</span>
+        <span id="host-secondary" class="muted">Zusätzlich erlaubt: {#each secondaryHosts as h, i}{#if i > 0}{', '}{/if}<code>{h}</code>{/each}; jeder andere Host wird beim Anlegen abgelehnt. {#if secondaryHas.length}Ein Mandant auf einem dieser zusätzlichen Hosts hat Anmeldung, Board und Kalender sowie, für diese Installation freigegeben: {listDe(secondaryHas)}. {#if secondaryLacks.length}Nicht verfügbar sind dort: {listDe(secondaryLacks)}. {/if}Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren.{:else}Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte, Newsletter und Übergabe sind dort nicht verfügbar.{/if}</span>
       {:else if data.expectedHost}<span id="host-expected" class="muted">Diese Installation ist für den Host <code>{data.expectedHost}</code> eingerichtet; jeder andere Host wird beim Anlegen abgelehnt.</span>{/if}
       {#if errors.host}<span class="err">{errors.host}</span>{/if}
     </label>
