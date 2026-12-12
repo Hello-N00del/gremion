@@ -99,6 +99,15 @@
         "revoke"
       ],
       "reason": "Seals the three snapshot tables of the handover leaf: the PUBLIC revoke on the four SECURITY DEFINER functions this same file creates is mandatory hardening (Postgres grants EXECUTE to PUBLIC by default), and the revoke of UPDATE and DELETE on the three tables this same file creates only tightens objects no colour has seen. The file creates every table it touches, so no lock on a live relation is taken, and it sets lock_timeout first."
+    },
+    {
+      "chain": "module-vault",
+      "file": "003_vault_e2e_schema.sql",
+      "sha256": "efe458b39ec1f9c5257ad3e09902642ded0da3417c045a246e7b918ed9e54066",
+      "rules": [
+        "revoke"
+      ],
+      "reason": "The PUBLIC revoke on the one SECURITY DEFINER function this same file creates (vault_erase_subject) is mandatory hardening: Postgres grants EXECUTE to PUBLIC by default, and without it any role that can connect could rewrite the actor and subject of the append-only log. The file creates every table it touches, so no lock on a live relation is taken, and it sets lock_timeout first."
     }
   ]
 }

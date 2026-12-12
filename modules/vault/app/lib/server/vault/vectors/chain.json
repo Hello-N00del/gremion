@@ -1,0 +1,9 @@
+{
+  "description": "Frozen chain vector (the same literals sit in the leaf tests): chainOf(tree, unitId) is the unit's id followed by its ancestors up to the council root.",
+  "tree": [
+    { "id": "00000000-0000-7000-8000-000000000002", "parentId": "00000000-0000-7000-8000-000000000001", "kind": "committee" },
+    { "id": "00000000-0000-7000-8000-000000000001", "parentId": null, "kind": "council" }
+  ],
+  "unitId": "00000000-0000-7000-8000-000000000002",
+  "chain": ["00000000-0000-7000-8000-000000000002", "00000000-0000-7000-8000-000000000001"]
+}

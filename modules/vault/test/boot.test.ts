@@ -1,33 +1,31 @@
-// services/vault/test/boot.test.ts
+// modules/vault/test/boot.test.ts
 //
-// Boot contract for the vault leaf entrypoint (src/index.ts).
+// Boot contract for the vault leaf (src/app.ts buildApp, src/index.ts entrypoint).
 //
-// The leaf encrypts secrets at rest with AES-256-GCM using VAULT_ENCRYPTION_KEY.
-// A missing or malformed key MUST fail closed: the process has to refuse to boot
-// (non-zero exit) rather than start listening with encryption unavailable — a
-// leaf that boots keyless would accept secret writes it cannot protect and only
-// surface the misconfiguration as per-request 503s much later.
+// The leaf opens t_<tenant>__vault on the module server named by GREMION_VAULT_PG_URL.
+// A missing or unusable url MUST fail closed: the process refuses to boot (exit 1,
+// one line naming the variable) rather than start healthy and fail every call later.
 //
-// This spawns the REAL entrypoint as a child process (via tsx) with a clean,
-// minimal env so the host's own VAULT_ENCRYPTION_KEY can never leak in and mask
-// the failure. PG-free: the key check runs before any store/PG contact, so this
-// lives in the unit suite (vitest.config.ts includes test/**/*.test.ts and
-// excludes only *.integration.test.ts).
+// PG-free: buildApp resolves the target and throws BEFORE any connection is opened, so
+// this lives in the unit suite (vitest.config.ts includes test/**/*.test.ts and
+// excludes only *.integration.test.ts). The same refusals are also exercised against a
+// real database in app.integration.test.ts and against the esbuild bundle in
+// bundle-smoke.mjs; neither of those runs in the unit gate.
 import { describe, it, expect } from 'vitest'
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { buildApp } from '../src/app.ts'
 
 const PKG_ROOT = fileURLToPath(new URL('..', import.meta.url))
 const ENTRY = path.join(PKG_ROOT, 'src', 'index.ts')
 const BOOT_TIMEOUT_MS = 20_000
+const SECRET = 'unit-test-secret'
 
-// Launch the entrypoint under tsx with a deliberately minimal env: inherit PATH
-// only (so node/tsx resolve) plus PORT=0. PORT=0 makes the *unfixed* code bind a
-// free ephemeral port and stay alive, so a regression manifests as the intended
-// "never exits" (killed by the timeout → null status) rather than a flaky
-// EADDRINUSE crash. A fixed entrypoint throws at resolveKey BEFORE server.listen,
-// so PORT is never consulted.
+// Minimal child env (PATH only, plus PORT=0) so the host's own GREMION_VAULT_PG_URL can
+// never leak in and mask the failure. PORT=0 makes an UNFIXED entrypoint bind an
+// ephemeral port and stay alive (killed by the timeout -> null status) instead of a
+// flaky EADDRINUSE crash.
 function runBoot(extraEnv: Record<string, string>): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, ['--import', 'tsx', ENTRY], {
     cwd: PKG_ROOT,
@@ -37,31 +35,30 @@ function runBoot(extraEnv: Record<string, string>): SpawnSyncReturns<string> {
   })
 }
 
-describe('vault boot — fail-closed on missing/invalid VAULT_ENCRYPTION_KEY', () => {
-  it('refuses to boot (exits non-zero) when VAULT_ENCRYPTION_KEY is unset', () => {
-    const res = runBoot({}) // key intentionally absent from the child env
-    // Exited on its own — NOT killed by the timeout for staying alive listening.
-    expect(res.signal).toBeNull()
-    // Non-zero exit (process.exit(1) from the fatal boot handler); null == killed.
-    expect(res.status).toBeGreaterThan(0)
-    // Single actionable diagnostic naming the var and its required format.
-    expect(res.stderr).toContain('VAULT_ENCRYPTION_KEY')
-    expect(res.stderr).toMatch(/64 hex chars|32 bytes/)
+describe('vault boot: fail-closed on a missing or unusable GREMION_VAULT_PG_URL', () => {
+  it('buildApp refuses without GREMION_VAULT_PG_URL, naming the variable', () => {
+    expect(() => buildApp({ INTERNAL_VAULT_SECRET: SECRET })).toThrow(/GREMION_VAULT_PG_URL is not set/)
+  })
+
+  it('buildApp refuses a module server url that does not resolve', () => {
+    expect(() => buildApp({ GREMION_VAULT_PG_URL: 'not a url', INTERNAL_VAULT_SECRET: SECRET })).toThrow(
+      /GREMION_VAULT_PG_URL is unusable/,
+    )
+  })
+
+  it('the entrypoint exits 1 without listening when GREMION_VAULT_PG_URL is unset', () => {
+    const res = runBoot({ INTERNAL_VAULT_SECRET: SECRET })
+    expect(res.signal).toBeNull() // exited on its own, not killed for staying alive
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain('GREMION_VAULT_PG_URL')
+    expect(res.stdout).not.toContain('listening')
   }, BOOT_TIMEOUT_MS + 10_000)
 
-  it('refuses to boot when VAULT_ENCRYPTION_KEY is the wrong length', () => {
-    const res = runBoot({ VAULT_ENCRYPTION_KEY: 'abcd' }) // valid hex, but 2 bytes
+  it('the entrypoint exits 1 without listening when GREMION_VAULT_PG_URL does not resolve', () => {
+    const res = runBoot({ GREMION_VAULT_PG_URL: 'not a url', INTERNAL_VAULT_SECRET: SECRET })
     expect(res.signal).toBeNull()
-    expect(res.status).toBeGreaterThan(0)
-    expect(res.stderr).toContain('VAULT_ENCRYPTION_KEY')
-    expect(res.stderr).toMatch(/32 bytes/)
-  }, BOOT_TIMEOUT_MS + 10_000)
-
-  it('refuses to boot when VAULT_ENCRYPTION_KEY is non-hex', () => {
-    const res = runBoot({ VAULT_ENCRYPTION_KEY: 'z'.repeat(64) }) // 64 chars, not hex
-    expect(res.signal).toBeNull()
-    expect(res.status).toBeGreaterThan(0)
-    expect(res.stderr).toContain('VAULT_ENCRYPTION_KEY')
-    expect(res.stderr).toMatch(/32 bytes/)
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain('GREMION_VAULT_PG_URL')
+    expect(res.stdout).not.toContain('listening')
   }, BOOT_TIMEOUT_MS + 10_000)
 })

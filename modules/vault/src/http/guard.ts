@@ -1,6 +1,6 @@
-// services/vault/src/http/guard.ts
+// modules/vault/src/http/guard.ts
 // Internal-only request guard for the vault leaf. Every route EXCEPT the health
-// probes requires:
+// probe requires:
 //   1. a correct `x-internal-auth` shared secret (constant-time compare via
 //      timingSafeEqual; env var INTERNAL_VAULT_SECRET) → else 403, and
 //   2. `x-tenant-id` + a grammar-valid `x-tenant-slug` (slug grammar mirrors
@@ -9,6 +9,7 @@
 // Order matters: the secret is checked FIRST so an unauthenticated caller never
 // learns anything about tenant-header validation (no 400-vs-403 oracle).
 import { timingSafeEqual } from 'node:crypto'
+import { isUuidV7 } from '@gremion/tenant-store'
 
 /** Mirror of SLUG_PATTERN in gremion-ui/src/lib/server/tenant/slug.ts. */
 export const SLUG_PATTERN = /^[a-z0-9-]{1,30}$/
@@ -28,16 +29,10 @@ export interface GuardInput {
   secret: string | undefined
 }
 
-/** /health and /healthz (and their subpaths) are guard-EXEMPT — liveness/readiness
- *  probes carry no secret/tenant context. Exact `/health`/`/healthz` or a
- *  `/health/<sub>` / `/healthz/<sub>` segment only (NOT `/healthzzz`). */
-export function isHealthPath(path: string): boolean {
-  return (
-    path === '/health' ||
-    path === '/healthz' ||
-    path.startsWith('/health/') ||
-    path.startsWith('/healthz/')
-  )
+/** /healthz and its subpaths are guard-EXEMPT (liveness/readiness probes have no
+ *  secret/tenant context). Exact `/healthz` or a `/healthz/<sub>` segment only. */
+export function isHealthzPath(path: string): boolean {
+  return path === '/healthz' || path.startsWith('/healthz/')
 }
 
 /** Constant-time secret compare (pads to equal length first so length is not
@@ -62,9 +57,13 @@ export function checkGuard(input: GuardInput): GuardResult {
     return { ok: false, status: 403, message: 'forbidden' }
   }
 
-  // 2. Tenant identity headers.
+  // 2. Tenant identity headers. The id is the storage key (one database per
+  //    (tenant, module), t_<hex32>__vault), so it must be a kernel tenant id: a
+  //    canonical lowercase UUIDv7. Refused here, before
+  //    any database work. The slug is validated and never used to pick storage.
   const id = headers['x-tenant-id']
   if (!id) return { ok: false, status: 400, message: 'missing x-tenant-id header' }
+  if (!isUuidV7(id)) return { ok: false, status: 400, message: 'x-tenant-id must be a canonical lowercase UUIDv7' }
   const slug = headers['x-tenant-slug']
   if (!slug) return { ok: false, status: 400, message: 'missing x-tenant-slug header' }
   if (!SLUG_PATTERN.test(slug)) {

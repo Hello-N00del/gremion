@@ -116,7 +116,19 @@ describe('validateModuleJson — one refusal per rule (fixtures/refusals/*.json)
     const withhold = (id: string) => (JSON.parse(readFileSync(join(root, id, 'module.json'), 'utf8')) as { runtime: { export: { withhold?: string[] } } }).runtime.export.withhold ?? []
     expect(withhold('publishing')).toEqual(expect.arrayContaining(['public.unsubscribes.token', 'public.send_tokens.token']))
     expect(withhold('content')).toEqual(expect.arrayContaining(['content.send_tokens.token']))
-    expect(withhold('vault')).toEqual(expect.arrayContaining(['public.vault_item.secret_ciphertext']))
+    expect([...withhold('vault')].sort()).toEqual(
+      [
+        // Old expand-only table: the contract migration that drops vault_item MUST remove this entry in the same change.
+        'public.vault_item.secret_ciphertext',
+        'public.vault_entry.overview',
+        'public.vault_entry.secret',
+        'public.vault_key_store.blob',
+        'public.vault_member_wrap.wrap',
+        'public.vault_parent_wrap.wrap',
+        'public.vault_recovery_wrap.wrap',
+        'public.vault_seed_wrap.wrap',
+      ].sort(),
+    )
     expect(withhold('finance')).toEqual(expect.arrayContaining(['finance.fints_config.password_encrypted']))
   })
 

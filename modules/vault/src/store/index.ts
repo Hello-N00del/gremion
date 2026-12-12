@@ -1,242 +1,76 @@
-// services/vault/src/store/index.ts
+// modules/vault/src/store/index.ts
 //
-// The vault leaf's Postgres store: domain types, the re-exported migration runner
-// (defined in ../migrations.ts), a single-DB connection accessor, and the
-// vault-item / secret-reveal / access-log query ops.
+// Domain types of the vault leaf's store. The leaf reaches a customer's database ONLY through
+// @gremion/tenant-store (openTenantDb behind one schema gate, wired once in ../app.ts); every store
+// function takes the customer's pool (or a transaction on it) as its first argument and opens no
+// connection, reads no url and migrates nothing. The database is created and migrated outside the
+// leaf.
 //
-// The ops take an explicit `sql` handle as their first argument so tests can inject
-// a pre-seeded pool (mirrors the services/board leaf store-op shape). This leaf owns
-// a SINGLE database (VAULT_PG_URL). Secrets are stored ONLY as AES-256-GCM
-// ciphertext (src/crypto.ts encrypts at the route layer); the metadata surface
-// (list/get/create responses) NEVER selects the ciphertext column, so a secret can
-// leave the process only through the explicit GET /items/:id/secret reveal path,
-// which also records an access_log row.
+// The query functions live in one file per area: reach.ts (who may reach and hold what), append-log.ts
+// (the one writer of the log), and one file for each of keys, units, recovery, entries, log, rotation,
+// reconcile and erase.
 
-import postgres from 'postgres'
-import { runMigrations, _resetMigrationCacheForTests } from '../migrations.js'
+import type postgres from 'postgres'
+import type { TenantStore } from '@gremion/tenant-store'
 
-// Re-export the migration runner (relocated to src/migrations.ts at depth 1 so its
-// MIGRATIONS_DIR resolves correctly from the depth-1 esbuild bundle as well as the
-// source tree) so existing `store/index` importers keep working.
-export { runMigrations }
+/** A customer's pool as @gremion/tenant-store hands it out (the package exports no Sql type). */
+export type Sql = Awaited<ReturnType<TenantStore['openTenantDb']>>
 
 /**
- * Resolve the runtime Postgres URL, failing closed. In production VAULT_PG_URL is
- * set; we deliberately DO NOT fall back to localhost:5432 — on the staging host
- * that port is the LIVE kernel Postgres (#394 require-explicit-env posture). Fires
- * only when neither an explicit pgUrl nor the env var is set (a misconfiguration).
+ * What every store function takes first: the customer's pool OR a transaction on it. Both extend the
+ * driver's ISql (tagged template, `sql(list)`, `sql.json`), and that is all a store function may use;
+ * a function that needs `begin` or `end` takes the pool (`Sql`) instead. Type-only import: the leaf
+ * never imports the driver as a value (store-seam.test.ts).
  */
-export function requireRuntimePgUrl(explicit: string | undefined, envName: string): string {
-  const url = explicit || process.env[envName]
-  if (!url) {
-    throw new Error(
-      `[vault] no Postgres URL configured — set ${envName} (or pass options.pgUrl). ` +
-        'Refusing to default to localhost:5432 (the LIVE kernel Postgres on the staging host).',
-    )
-  }
-  return url
-}
+export type Db = postgres.ISql<{}>
 
-// ── types ─────────────────────────────────────────────────────────────────────
-
-export type Sql = ReturnType<typeof postgres>
-
-/** Minimal tenant identity carried on guard-validated headers (kept for HTTP
- *  handler-signature parity with the other leaves; the single-DB store ignores
- *  it today). */
+/** Guard-validated tenant identity. The id (a canonical UUIDv7) is the storage key; the slug is
+ *  validated and never used to choose a database. */
 export interface TenantRef {
   readonly id: string
   readonly slug: string
 }
 
 /**
- * A vault item as returned on the METADATA surface — deliberately has NO
- * secret_ciphertext field. The secret only ever leaves via revealSecret().
+ * What the app half sends with every scoped call (x-vault-actor, x-vault-units) and, on
+ * POST /units/:id only, x-vault-chain. `units` are the units the actor is a DIRECT member of inside
+ * the council tree, as the kernel roster says right now. `chain` is the unit's id followed by its
+ * kernel ancestors up to the council root, or null when the call carries none.
  */
-export interface VaultItem {
-  readonly id: string
-  readonly org_unit_id: string
-  readonly name: string
-  readonly username: string | null
-  readonly url: string | null
-  readonly notes: string | null
-  readonly created_by: string | null
-  readonly created_at: Date
+export interface Scope {
+  readonly actor: string
+  readonly units: readonly string[]
+  readonly chain: readonly string[] | null
 }
 
-// Every metadata query below selects the EXPLICIT non-secret column list inline
-// (never `*` and never the secret_ciphertext column), so a secret can never
-// accidentally ride along on the list / get / create surface.
-
-// ── single-DB connection accessor ────────────────────────────────────────────
-
-let _pool: Sql | null = null
-
-export interface StoreOptions {
-  pgUrl?: string
-}
+/** How a unit is in reach of the actor: a direct member, or a member of one of its ancestors. */
+export type Reach = 'member' | 'ancestor'
 
 /**
- * Return the leaf's single ready postgres-js pool, creating it (and running the
- * manifest-verified migrations) on first contact. Identity guarantee: repeated
- * calls return the SAME pool until _resetStoreForTests() drains it.
+ * What the actor's keys cover for one unit. `own`: an active member wrap on the unit itself, and the
+ * unit is in scope.units. `above`: an active member wrap on a stored ancestor of the unit that is
+ * itself in scope.units.
  */
-export async function getStore(options: StoreOptions = {}): Promise<Sql> {
-  if (_pool) return _pool
-  const pgUrl = requireRuntimePgUrl(options.pgUrl, 'VAULT_PG_URL')
-  await runMigrations(pgUrl)
-  _pool = postgres(pgUrl, { max: 4, prepare: true, idle_timeout: 20, connect_timeout: 10 })
-  return _pool
+export interface Holding {
+  readonly own: boolean
+  readonly above: boolean
 }
 
-/** TEST-ONLY: drain the pool + clear the manifest cache. */
-export async function _resetStoreForTests(): Promise<void> {
-  if (_pool !== null) {
-    await _pool.end().catch(() => {})
-    _pool = null
-  }
-  _resetMigrationCacheForTests()
-}
-
-// ── store ops ─────────────────────────────────────────────────────────────────
-
-export async function createItem(
-  sql: Sql,
-  data: {
-    orgUnitId: string
-    name: string
-    secretCiphertext: string
-    username?: string | null
-    url?: string | null
-    notes?: string | null
-    createdBy?: string | null
-  },
-): Promise<VaultItem> {
-  const rows = await sql<VaultItem[]>`
-    INSERT INTO vault_item (org_unit_id, name, username, url, notes, secret_ciphertext, created_by)
-    VALUES (${data.orgUnitId}, ${data.name}, ${data.username ?? null}, ${data.url ?? null},
-            ${data.notes ?? null}, ${data.secretCiphertext}, ${data.createdBy ?? null})
-    RETURNING id, org_unit_id, name, username, url, notes, created_by, created_at`
-  return rows[0]!
-}
-
-export async function listItemsForOrgUnits(sql: Sql, orgUnitIds: readonly string[]): Promise<readonly VaultItem[]> {
-  if (orgUnitIds.length === 0) return []
-  return sql<VaultItem[]>`
-    SELECT id, org_unit_id, name, username, url, notes, created_by, created_at FROM vault_item
-    WHERE org_unit_id IN ${sql(orgUnitIds as string[])} ORDER BY name`
-}
-
-export async function getItem(sql: Sql, id: string): Promise<VaultItem | null> {
-  const rows = await sql<VaultItem[]>`
-    SELECT id, org_unit_id, name, username, url, notes, created_by, created_at FROM vault_item WHERE id = ${id}`
-  return rows[0] ?? null
-}
-
-/**
- * Reveal the stored ciphertext for an item AND record one access_log row. Returns
- * the raw ciphertext (the route layer decrypts it) or null when the item does not
- * exist — in which case NO access_log row is written. Exactly one row is written
- * per successful reveal.
- *
- * The audit row is complete: actor (accessedBy — a required caller user-id the
- * route layer enforces), item, collection (the item's org_unit_id, read here so
- * the caller cannot spoof it), tenant (from the guard-validated header), the
- * DB-default timestamp, AND the item name (snapshotted at reveal time, mig 002,
- * so the audit row stays readable after the item is deleted).
- */
-export async function revealSecret(
-  sql: Sql,
-  id: string,
-  accessedBy: string,
-  tenantId: string,
-): Promise<string | null> {
-  const rows = await sql<
-    { secret_ciphertext: string; org_unit_id: string; name: string }[]
-  >`SELECT secret_ciphertext, org_unit_id, name FROM vault_item WHERE id = ${id}`
-  const row = rows[0]
-  if (!row) return null
-  await sql`
-    INSERT INTO access_log (item_id, org_unit_id, tenant_id, accessed_by, item_name)
-    VALUES (${id}, ${row.org_unit_id}, ${tenantId}, ${accessedBy}, ${row.name})`
-  return row.secret_ciphertext
-}
-
-/**
- * Update an item's metadata (org_unit_id / name / username / url / notes) and —
- * when a new ciphertext is provided — its stored secret (#405 design v11: the
- * former "no edit route" runbook residual). Semantics per field: absent = keep,
- * null = clear (nullable columns only). Returns the updated item's METADATA (no
- * secret column, matching every other surface) or null when the id does not
- * exist. An empty patch is a no-op read.
- */
-export async function updateItem(
-  sql: Sql,
-  id: string,
-  patch: {
-    orgUnitId?: string
-    name?: string
-    username?: string | null
-    url?: string | null
-    notes?: string | null
-    secretCiphertext?: string
-  },
-): Promise<VaultItem | null> {
-  const cols: Record<string, string | null> = {}
-  if (patch.orgUnitId !== undefined) cols['org_unit_id'] = patch.orgUnitId
-  if (patch.name !== undefined) cols['name'] = patch.name
-  if (patch.username !== undefined) cols['username'] = patch.username
-  if (patch.url !== undefined) cols['url'] = patch.url
-  if (patch.notes !== undefined) cols['notes'] = patch.notes
-  if (patch.secretCiphertext !== undefined) cols['secret_ciphertext'] = patch.secretCiphertext
-  if (Object.keys(cols).length === 0) return getItem(sql, id)
-  const rows = await sql<VaultItem[]>`
-    UPDATE vault_item SET ${sql(cols)} WHERE id = ${id}
-    RETURNING id, org_unit_id, name, username, url, notes, created_by, created_at`
-  return rows[0] ?? null
-}
-
-/** One reveal-audit row (#405 design v11: the Zugriffsprotokoll read surface).
- *  item_name is SNAPSHOTTED onto the row at reveal time (mig 002) so the audit
- *  trail SURVIVES item deletion — the append-only promise the /vault surface
- *  makes; pre-002 rows fall back to the live item name via LEFT JOIN. */
-export interface AccessLogEntry {
-  readonly id: string
-  readonly item_id: string
-  readonly item_name: string
-  readonly org_unit_id: string
-  readonly accessed_by: string
-  readonly accessed_at: Date
-}
-
-/**
- * List reveal-audit rows for the given org-unit scope, newest first, paginated
- * by limit/offset. Empty scope → [] (mirrors listItemsForOrgUnits). The leaf
- * trusts the caller's orgUnitIds — the KERNEL enforces the org-unit scope gate
- * (resolveVaultOrgUnitScope) before calling this, exactly like the /items list.
- */
-export async function listAccessLog(
-  sql: Sql,
-  orgUnitIds: readonly string[],
-  opts: { limit: number; offset: number },
-): Promise<readonly AccessLogEntry[]> {
-  if (orgUnitIds.length === 0) return []
-  return sql<AccessLogEntry[]>`
-    SELECT al.id, al.item_id,
-           COALESCE(al.item_name, vi.name) AS item_name,
-           al.org_unit_id, al.accessed_by, al.accessed_at
-    FROM access_log al
-    LEFT JOIN vault_item vi ON vi.id = al.item_id
-    WHERE al.org_unit_id IN ${sql(orgUnitIds as string[])}
-    ORDER BY al.accessed_at DESC, al.id DESC
-    LIMIT ${opts.limit} OFFSET ${opts.offset}`
-}
-
-/** Delete an item. Its access_log rows SURVIVE (mig 002 dropped the CASCADE and
- *  snapshots item_name at reveal time) — deleting an item never erases the audit
- *  trail of its reveals. Returns true when a row was removed, false when the id
- *  did not exist. */
-export async function deleteItem(sql: Sql, id: string): Promise<boolean> {
-  const rows = await sql<{ id: string }[]>`DELETE FROM vault_item WHERE id = ${id} RETURNING id`
-  return rows.length > 0
-}
+/** Every kind of row the log takes. */
+export const LOG_KINDS = [
+  'key_register',
+  'key_replace',
+  'setup',
+  'grant',
+  'revoke',
+  'rotate_begin',
+  'rotate_read',
+  'rotate_finish',
+  'reveal',
+  'ancestor_open',
+  'recovery_use',
+  'recovery_replace',
+  'import',
+  'export',
+] as const
+export type LogKind = (typeof LOG_KINDS)[number]

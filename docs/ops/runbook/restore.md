@@ -114,12 +114,31 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
 - Its `/opt/gremion/current` is the release tree of the same tag.
 - The proof values were recorded on the production host at backup time. The
   proof row is a kernel database on the state project's `postgres`:
-  `gremion-restore-into` proves rows there only. A dump of a module's own
-  `<id>-postgres` server (or any other service server, staged as
-  `<service>__<database>.sql.gz`) is restored through
-  `scripts/backup/restore-module-db.sh` of the same release tree, into that
-  service of the target project. Before the first drop the program requires the
-  helper in the release tree and every needed service to be a running
+  `gremion-restore-into` proves rows there only. The release's `scripts/restore.sh`
+  has arms for `keycloak`, `gremion` and `control` only, and those three are
+  restored through it, in either staged name (`<database>.sql.gz`, as the
+  release's `scripts/backup.sh` writes them, or `postgres__<database>.sql.gz`).
+  Every other database is restored through `scripts/backup/restore-module-db.sh`
+  of the same release tree, into the service named in the staged name, of the
+  target project: a dump of a module's own `<id>-postgres` server (or any other
+  service server, staged as `<service>__<database>.sql.gz`), and, on the kernel
+  server `postgres`, `postgres__gremion_platform.sql.gz` and each customer's
+  `postgres__t_<hex32>__kernel.sql.gz`. A dump staged without `__` in its name that restore.sh has no
+  arm for stays `BLOCKED:`, and so does a database staged under both its bare and
+  its prefixed name. `gremion-backup` does that when it cannot read the service
+  out of the kernel dump script (it warns `BACKUP-WARN` and stages every
+  enumerated database again as `<service>__<database>` beside the kernel's bare
+  dumps); the two copies were taken at different moments and which one to put
+  back is not decided by the program. The program restores from its own temporary
+  copy of the snapshot, which it deletes when it exits, and takes no edited tree,
+  so such a snapshot cannot be restored by `gremion-restore-into` at all: fix
+  what `gremion-backup` could not read (its `BACKUP-WARN` names the script), take
+  a new backup and restore that one. If the
+  case arms of the release's `restore.sh` cannot be read at all, nothing of the
+  kernel server goes to the helper: every `postgres__<database>` dump is
+  `BLOCKED:`. Before the first drop the program requires the
+  helper in the release tree and every needed service (the kernel's `postgres`
+  among them, when a tenant or platform dump is staged) to be a running
   `org.gremion.postgres` container of the target compose project, else it stops
   with `BLOCKED:` (exit 3), names the helper or the service and restores nothing.
   The helper terminates the sessions, drops and recreates the database, loads
@@ -129,7 +148,12 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   the roles of row-level-security policies) must exist on that server. A module
   server creates only its own superuser at first start; the owner, app and purger
   roles of a tenant database come from provisioning that tenant and its modules,
-  so a stack that does not carry those tenants yet stops on `BLOCKED:`.
+  so a stack that does not carry those tenants yet stops on `BLOCKED:`. A
+  customer's kernel database on the kernel server owns objects of its own
+  `k_<hex32>_app` role (or `_owner`, depending on which role ran the migration
+  chain), grants to its `_purger` role, `pgbouncer_auth` and the public reader
+  role; none of those roles is in a dump (roles are cluster state, not database
+  state).
   The database itself must already exist on that server: the dump carries no
   `CREATE DATABASE`, so its owner, its encoding, collation, ctype and locale
   provider (the `synapse` database is created from template0 with locale C and
@@ -165,11 +189,74 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   ```
 
   Every `<service>__<database>` of the first list that the second does not show
-  has to be provisioned before the run; whatever gap is left, the run names the
-  first one (`BLOCKED:`, the service and the database or the role) and restores
-  nothing. This order, and whether the kernel dumps restored afterwards leave the
-  provisioned tenants intact, are part of the timed drill on the host, which is
-  still owed.
+  has to be provisioned before the run (on the kernel server: each customer's
+  `t_<hex32>__kernel` and `gremion_platform`); whatever gap is left, the run names
+  the first one (`BLOCKED:`, the service and the database or the role) and
+  restores nothing.
+
+  Order. A run restores the dumps in one pass, in file-name order (the bare kernel
+  dumps and the `<service>__<database>` ones interleave by name). The order does
+  not matter: PostgreSQL has no foreign key across databases (a `control` or
+  `gremion_platform` row that names a tenant holds a plain value), the pre-flight
+  has passed for every dump before the first drop, and a restore replaces its
+  target as a whole. The one inconsistency a restore can leave is a run that fails
+  after the pre-flight, say a load that errors half-way through the list: the
+  databases before it hold the snapshot, the ones after it still hold what the
+  target had, and the one that failed is empty (`gremion-restore-into` records
+  `ok:false` in `runtime/last-restore.json`). The remedy is to run the whole
+  restore again; nothing in it is incremental. The snapshot itself is not one
+  instant either: `gremion-backup` dumps the databases one after the other, so a
+  tenant dump and the `gremion_platform` ledger can differ by the minutes the
+  dumps took, whatever the restore order.
+
+  A target that carries a tenant the snapshot does not. The program replaces the
+  databases the snapshot holds and drops no other. A customer provisioned on the
+  target after the snapshot was taken keeps its `t_<hex32>__kernel` database
+  (and its module databases, and its roles), while the restored `control` and
+  `gremion_platform` no longer list it. That customer is then in the data but
+  unknown to the registry and the ledger. Restore into a target that carries
+  exactly the snapshot's tenants (arm B's preparation above); the program does
+  not compare the two and does not warn of a difference.
+
+  What the helper was run against. Once, on 2026-12-12, by hand, on a throwaway
+  PostgreSQL 17 server in a scratch compose project with one `postgres` service
+  (the host runs 18; no PgBouncer process was in front; the roles `pgbouncer_auth`
+  and `gremion_public_reader` were created as the kernel server's init script
+  does, and `uuidv7()`, which 17 lacks, was stood in for by a SQL function). A
+  customer's kernel database was created by `ensureKernelDatabase` of
+  `packages/tenant-store`, then filled by applying the files of
+  `gremion-ui/migrations` (seeds off) as the customer's owner role, so the
+  objects belong to `k_<hex32>_owner`; that is not gremion-ui's migration runner
+  and not its ledger, and one file (0008) grants on a database named `gremion`, so
+  an empty database of that name stood on the scratch server. 500 probe rows were
+  added. `gremion_platform` was created and migrated by `bootstrapPlatform` of
+  `packages/provisioning`. Both were dumped as `gremion-backup` dumps them (plain
+  `pg_dump` as the server's superuser, gzip) and restored through the real
+  `scripts/backup/restore-module-db.sh` with `docker compose exec`. The kernel
+  database read 50 tables and 509 rows before the dump (rows counted exactly,
+  table by table), 51 and 111 after the data was changed on purpose, and 50 and
+  509 after the restore, which ran with three sessions of the tenant's app role
+  open, each in a `pg_sleep` (the helper terminated all three). Read before and
+  after, these were identical: owner, database ACL (including the lock-down of
+  PUBLIC and the connect rights of the app, purger, public reader and
+  `pgbouncer_auth` roles), the `TimeZone=UTC` setting, extensions (`pgcrypto`),
+  the owner of every table, and `pgbouncer.get_auth` with its owner and ACL; the
+  app role could log in with its password afterwards and `pgbouncer_auth` could
+  call `get_auth` for it. `gremion_platform` read 17 tables and 40 rows before,
+  18 and 39 after a change, and 17 and 40 after the restore, with the same
+  owner, database ACL, schemas and schema owners and function count. The helper
+  needed no change. Two things the run showed about the design: the helper keeps
+  the database-level ACL and settings of the target database as it finds them (a
+  run in which they were changed before the restore ended with the changed values,
+  by design: the dump carries none), so a target provisioned wrongly stays wrong;
+  and only the restore of a database with sessions of its own app role was
+  tried, not clients that reconnect during the restore, so stop the target's own
+  services that hold a pool to the tenant databases before the run. Not run, and
+  still owed on the host: the timed drill, PostgreSQL 18 behind the real
+  PgBouncer, gremion-ui's own migration runner, the kernel database of a customer
+  whose objects belong to the app role, and a check that the tenant's app role
+  password on the target matches the secret file restored from the snapshot (a
+  role's password is in no dump).
   Before the first drop `gremion-restore-into` also asks the helper to check
   every such dump (`--check`: names, dump and roles against the live server,
   nothing changed), so a missing role refuses the whole run instead of stopping
@@ -180,7 +267,8 @@ by value (E12). It prints `RESTORE-PROOF:` and, with `--rto`, `RTO-SECONDS=`.
   of each server, and the empty database the Postgres image creates under the
   name of `POSTGRES_USER` on a server whose `POSTGRES_DB` is unset (for example
   `board`, `calendar`, `messaging`). The module servers keep their data in
-  per-tenant databases (`t_<hex>__<module>`) and Synapse in `synapse`. A dump of
+  per-tenant databases (`t_<hex>__<module>`) and Synapse in `synapse`; the kernel
+  server keeps each customer's in `t_<hex32>__kernel`. A dump of
   the maintenance database that holds content is `BLOCKED:` (it cannot be dropped
   and recreated), and so is a module dump that holds objects but no table. A staged
   dump that is not valid gzip is `BLOCKED:` whatever its name. All of these, and
@@ -336,6 +424,7 @@ export of its data, and both Beschluss texts say so.
 
 ## Changelog
 
+- 2.0.0 (2026-12-12, amended in place; the version is unchanged because the README table is edited separately): arm B restores the kernel server's per-customer databases (`t_<hex32>__kernel`) and `gremion_platform` through the per-module helper too, so a full snapshot no longer stops on `BLOCKED:`; `keycloak`, `gremion` and `control` stay with `restore.sh` in either staged name, a database staged under two names is `BLOCKED:`, and an unreadable arm list blocks the kernel server's dumps. The restore order, what was run against a throwaway server and what is still owed on the host are written down; a snapshot staged under two names cannot be restored by the program at all, and a target that carries a tenant the snapshot lacks keeps it.
 - 2.0.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): arm B's preconditions describe the per-module restore (`scripts/backup/restore-module-db.sh`) in place of the `BLOCKED:` on a module server's dump; the helper carries a database's owner, encoding, collation, locale, ACL and settings across the drop and recreate and refuses (`BLOCKED:`) a database that does not exist, and the fresh-target preparation is spelled out; the timed drill on the host is still owed.
 - 2.0.0 (2026-09-30): R29-MAIN-DEFECTS (R29-MD-A). Arm B's post-condition lists only the restored stack's (`staging-*`) containers, counts them, and prints one `SMTP_HOST` line per container with `EXEC-FAILED` for an exec that failed, instead of an unscoped loop whose silenced errors let an empty or failing list pass. Arm C's sign-in read passes the Keycloak admin password as `KC_CLI_PASSWORD` by name (no `--password` on a command line), uses `--server` with the `/auth` relative path and removes kcadm's cached token. Major: post-conditions and a step changed (Q9).
 - 1.0.0 (2026-09-27): first version (TASK-037).

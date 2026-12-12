@@ -717,26 +717,32 @@ restic_verbs() { awk '$1 == "restic" { print $2 }' "$SHIM_LOG" | sort -u; }
     [ "$status" -ne 0 ]
 }
 
-@test "the drill page says the restore half is BLOCKED today and names why, so steps 3 and 4 are not read as reachable" {
+@test "the drill page says the restore half needs a provisioned target and no longer calls the kernel server's tenant dumps blocked" {
     drill_lf
-    # every snapshot the verifier passes holds the maintenance database's dump
-    assert_present 'postgres__postgres\.sql\.gz' "$DRILL_LF" "the page names the dump that blocks the restore"
-    assert_present 'BLOCKED' "$DRILL_LF" "the page says the restore stops BLOCKED"
+    # a snapshot the verifier passes holds the kernel server's tenant and platform dumps
+    assert_present 'postgres__t_<hex32>__kernel\.sql\.gz' "$DRILL_LF" "the page names the tenant dump"
+    assert_present 'postgres__gremion_platform\.sql\.gz' "$DRILL_LF" "the page names the platform dump"
+    # a target that lacks the tenants still stops BLOCKED, and the page says what that leaves behind
+    assert_present 'BLOCKED' "$DRILL_LF" "the page says an unprepared target stops BLOCKED"
     assert_present 'exit 3' "$DRILL_LF" "the page gives the exit code"
-    assert_present '`ok` is `false`' "$DRILL_LF" "the page says what last-restore.json reads"
-    # the post-condition must not demand a passed restore of a snapshot that cannot be restored
+    assert_present '`ok` `false`' "$DRILL_LF" "the page says what last-restore.json reads"
+    # the stale claim is gone, and the post-condition demands a passed, timed restore
+    assert_absent 'BLOCKED today' "$DRILL_LF" "the page still calls the restore half blocked today"
+    assert_absent 'no snapshot that holds' "$DRILL_LF" "the page still says no snapshot can be restored"
     local post
     post="$(awk '/^## /{ s = ($0 == "## Post-condition"); next } s' "$DRILL_LF")"
-    [[ "$post" == *"BLOCKED"* ]] || { echo "the Post-condition section does not address the BLOCKED restore half" >&2; return 1; }
+    [[ "$post" == *".ok == true and .rtoSeconds != null"* ]] || { echo "the Post-condition section does not demand a passed, timed restore" >&2; return 1; }
+    [[ "$post" != *".exit == 3"* ]] || { echo "the Post-condition section still accepts exit 3 as the passing reading" >&2; return 1; }
 }
 
-@test "the claim that restore.sh has no arm for the maintenance database still holds" {
-    # The drill page's BLOCKED statement is true while the release tree's
-    # restore.sh addresses only the kernel's three databases. When it gains an
-    # arm for any other database this fails, and the page has to be revisited.
+@test "the claim that restore.sh has arms for the kernel's three databases only still holds" {
+    # gremion-restore-into sends every other database of the kernel server to the
+    # per-module helper (restore-into.bats) and the runbooks say so. When
+    # restore.sh gains an arm this fails: the routing and the pages have to be
+    # revisited (backup-drill.md, restore.md, backup.md).
     local arms
     arms="$(sed -n 's/^[[:space:]]*\([a-z|_-]*\))[[:space:]]*$/\1/p' "${PROJECT_ROOT}/scripts/restore.sh" | tr '|' '\n' | sort -u | tr '\n' ' ')"
-    [ "$arms" = "control gremion keycloak " ] || { echo "restore.sh arms are now: ${arms}; revisit backup-drill.md (BLOCKED section)" >&2; return 1; }
+    [ "$arms" = "control gremion keycloak " ] || { echo "restore.sh arms are now: ${arms}; revisit gremion-restore-into's routing and the runbooks" >&2; return 1; }
 }
 
 @test "the drill record template calls acme a boolean, and step 3 does not send the operator to arm B step 1" {

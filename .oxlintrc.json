@@ -192,8 +192,7 @@
         "modules/files/app/lib/server/files/webdav-path.test.ts",
         "modules/finance/test/fints.crypto.test.ts",
         "modules/publishing/test/dispatch.integration.test.ts",
-        "modules/publishing/test/origin.test.ts",
-        "modules/vault/test/crypto.test.ts"
+        "modules/publishing/test/origin.test.ts"
       ],
       "rules": { "vitest/require-to-throw-message": "off" }
     },
