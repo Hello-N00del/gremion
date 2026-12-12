@@ -181,3 +181,39 @@ export function verifyMarkers(text, markers) {
   }
   return { ok: /^::ci-local job-ok$/m.test(text), step: null }
 }
+
+// One Docker daemon per job, inside the job container (Docker-in-Docker), as a GitHub
+// runner has its own daemon: paths a test bind-mounts exist for that daemon, and ports
+// its containers publish are reachable on 127.0.0.1 from the job. The data root is a
+// volume per pool slot, so base images stay warm across runs while disk stays bounded
+// by the slot count; null means a throwaway volume (another run holds the slot).
+export function cacheVolumeFor(slot, busy) {
+  const v = `ci-local-dind-slot${slot}`
+  return busy.has(v) ? null : v
+}
+
+export function jobRunArgs({ name, image, srcVol, jobDir, cacheVol, storeVol }) {
+  const data = cacheVol ? `type=volume,src=${cacheVol},dst=/var/lib/docker` : 'type=volume,dst=/var/lib/docker'
+  // The job's own images are removed afterwards so a slot holds base layers, not builds.
+  const cmd = 'ci-local-dind && cp -a /src/w/. /w/ && { bash /ci/job.sh; rc=$?; }; '
+    + "docker ps -aq | xargs -r docker rm -f >/dev/null 2>&1; "
+    + "docker images -q --filter 'reference=gremion-ci/*' | xargs -r docker rmi -f >/dev/null 2>&1; "
+    + 'docker volume prune -af >/dev/null 2>&1; exit "$rc"'
+  return [
+    'run', '--rm', '--name', name, '--privileged',
+    '--mount', data,
+    '--mount', `type=volume,src=${srcVol},dst=/src,readonly`,
+    '--mount', `type=volume,src=${storeVol},dst=/pnpm-store`,
+    '--mount', `type=bind,src=${jobDir},dst=/ci,readonly`,
+    '-e', 'npm_config_store_dir=/pnpm-store',
+    image, 'bash', '-c', cmd,
+  ]
+}
+
+const SHA_RE = /^[0-9a-f]{40}$/
+// Like actions/checkout with fetch-depth 0: full history, the commit checked out
+// detached, and origin/main present (contracts-check resolves its base from it).
+export function cloneScript({ sha, originMain }) {
+  if (!SHA_RE.test(sha) || !SHA_RE.test(originMain)) throw new Error('cloneScript: sha and originMain must be full hex shas')
+  return `git clone -q --no-checkout /repo-git /src/w && git -C /src/w update-ref refs/remotes/origin/main ${originMain} && git -C /src/w checkout -q --detach ${sha}`
+}

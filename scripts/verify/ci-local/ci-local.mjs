@@ -3,7 +3,7 @@
 // an ubuntu-latest stand-in container, so a branch is green locally before CI sees it.
 //
 //   node scripts/verify/ci-local/ci-local.mjs [--sha <sha>] [--base <sha>] [--jobs a,b]
-//                                            [--parallel N] [--keep-images] [--job-timeout-min M]
+//                                            [--parallel N] [--job-timeout-min M]
 //
 // Prints progress on stderr and ONE JSON line on stdout:
 //   {"pass":bool,"sha","base","jobs":[{"job","pass","ms","failedStep"}],"skipped":[{"job","why"}],"logs"}
@@ -12,15 +12,18 @@
 // The commit is cloned once from the repository's git directory into a docker volume
 // (a real checkout at the real sha, with history for the gitleaks range); each job copies
 // it into its own workspace. Nothing in the Windows worktree (node_modules included) is
-// touched. The jobs' docker legs use the host daemon through the socket, on the host
-// network, so containers they start are reachable as in CI.
+// touched. Each job runs its own Docker daemon inside its container (Docker-in-Docker,
+// privileged), as a GitHub runner has its own: bind mounts of the workspace resolve, and
+// containers the job starts are reachable on 127.0.0.1. The daemon's data root is a
+// volume per pool slot (ci-local-dind-slot<N>), so base images stay cached between runs;
+// `docker volume rm ci-local-dind-slot0 ...` frees that disk.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers } from './lib.mjs'
+import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers, jobRunArgs, cloneScript, cacheVolumeFor } from './lib.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const log = (m) => process.stderr.write(`[ci-local] ${m}\n`)
@@ -36,7 +39,6 @@ function args(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) throw new Error(`unexpected argument ${argv[i]}`)
     const k = argv[i].slice(2)
-    if (k === 'keep-images') { o[k] = true; continue }
     o[k] = argv[++i]
   }
   return o
@@ -55,7 +57,7 @@ function ensureImage(repo) {
   return tag
 }
 
-function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs }) {
+function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   const jobDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-local-job-'))
   const script = jobScript(sub, { sha, base, workspace: '/w', temp: '/tmp/runner', stepsDir: '/ci/steps' })
   fs.mkdirSync(path.join(jobDir, 'steps'))
@@ -66,16 +68,12 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs }) {
   const logFile = path.join(logsDir, `${safe}.log`)
   const out = fs.openSync(logFile, 'w')
   const t0 = Date.now()
+  const want = cacheVolumeFor(slot, new Set())
+  const inUse = spawnSync('docker', ['ps', '-q', '--filter', `volume=${want}`], { encoding: 'utf8' }).stdout.trim()
+  const cacheVol = cacheVolumeFor(slot, inUse ? new Set([want]) : new Set())
+  if (!cacheVol) log(`${sub.id}: ${want} is in use by another run, using a throwaway data root`)
   return new Promise((resolve) => {
-    const c = spawn('docker', [
-      'run', '--rm', '--name', name, '--network', 'host',
-      '-v', '/var/run/docker.sock:/var/run/docker.sock',
-      '--mount', `type=volume,src=${vol},dst=/src,readonly`,
-      '--mount', 'type=volume,src=ci-local-pnpm-store,dst=/pnpm-store',
-      '--mount', `type=bind,src=${jobDir},dst=/ci,readonly`,
-      '-e', 'npm_config_store_dir=/pnpm-store',
-      image, 'bash', '-c', 'cp -a /src/w/. /w/ && bash /ci/job.sh',
-    ], { stdio: ['ignore', out, out] })
+    const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store' }), { stdio: ['ignore', out, out] })
     const timer = setTimeout(() => { log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
     c.on('exit', (code) => {
       clearTimeout(timer)
@@ -95,8 +93,8 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs }) {
 async function pool(items, n, fn) {
   const out = []
   let i = 0
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) { const k = i++; out[k] = await fn(items[k]) }
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async (_, slot) => {
+    while (i < items.length) { const k = i++; out[k] = await fn(items[k], slot) }
   }))
   return out
 }
@@ -126,22 +124,19 @@ async function main() {
   let results = []
   try {
     log(`cloning ${sha.slice(0, 12)} into ${vol}`)
+    const originMain = spawnSync('git', ['rev-parse', '--verify', '-q', 'origin/main'], { encoding: 'utf8' }).stdout.trim() || base
     sh('docker', ['run', '--rm', '--mount', `type=bind,src=${gitDir},dst=/repo-git,readonly`, '--mount', `type=volume,src=${vol},dst=/src`,
-      image, 'bash', '-c', `git clone -q --no-checkout /repo-git /src/w && git -C /src/w checkout -q --detach ${sha}`])
+      image, 'bash', '-c', cloneScript({ sha, originMain })])
     const timeoutMs = Number(o['job-timeout-min'] || 45) * 60000
     log(`running ${subs.length} job(s), ${o.parallel || 3} at a time; logs in ${logsDir}`)
-    results = await pool(subs, Number(o.parallel || 3), async (sub) => {
-      log(`start ${sub.id}`)
-      const r = await runJob(sub, { image, vol, sha, base, logsDir, timeoutMs })
+    results = await pool(subs, Number(o.parallel || 3), async (sub, slot) => {
+      log(`start ${sub.id} (slot ${slot})`)
+      const r = await runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot })
       log(`${r.pass ? 'ok  ' : 'FAIL'} ${sub.id} ${Math.round(r.ms / 1000)}s${r.pass ? '' : ' at ' + r.failedStep}`)
       return r
     })
   } finally {
     spawnSync('docker', ['volume', 'rm', '-f', vol], { stdio: 'ignore' })
-    if (!o['keep-images']) {
-      const imgs = spawnSync('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}', '--filter', 'reference=gremion-ci/*:ci'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)
-      if (imgs.length) spawnSync('docker', ['rmi', '-f', ...imgs], { stdio: 'ignore' })
-    }
   }
   const pass = results.length > 0 && results.every((r) => r.pass)
   process.stdout.write(JSON.stringify({ pass, sha, base, jobs: results, skipped, logs: logsDir }) + '\n')

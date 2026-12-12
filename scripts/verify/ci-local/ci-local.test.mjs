@@ -1,5 +1,5 @@
 // ci-local: the pure parts (workflow parsing, expressions, step scripts, the changes filter).
-// Docker-backed runs are exercised by ci-local.docker.test.mjs, which skips under CI.
+// Docker-backed runs are exercised by ci-local.docker.e2e.mjs, run by hand.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -8,6 +8,7 @@ import path from 'node:path'
 import {
   parseWorkflow, gateJobs, expandJob, substitute, shellFor, stepPlan, USES_MAP,
   changesPatterns, changesDecision, jobScript, verifyMarkers,
+  jobRunArgs, cloneScript, cacheVolumeFor,
 } from './lib.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -146,4 +147,43 @@ test('generated script: a failure skips normal steps, runs always() steps, and f
   const { existsSync } = await import('node:fs')
   assert.equal(existsSync(p('w/normal-ran')), false)
   assert.equal(existsSync(p('w/cleanup-ran')), true)
+})
+
+test('each job gets its own Docker daemon: privileged, no host socket, no host network, slot cache at /var/lib/docker', () => {
+  const a = jobRunArgs({ name: 'n', image: 'img', srcVol: 'src', jobDir: '/tmp/j', cacheVol: 'ci-local-dind-slot1', storeVol: 'store' })
+  const s = a.join(' ')
+  assert.ok(a.includes('--privileged'))
+  assert.doesNotMatch(s, /docker\.sock/)
+  assert.doesNotMatch(s, /--network host/)
+  assert.match(s, /type=volume,src=ci-local-dind-slot1,dst=\/var\/lib\/docker/)
+  const cmd = a[a.length - 1]
+  assert.ok(cmd.indexOf('ci-local-dind') >= 0 && cmd.indexOf('ci-local-dind') < cmd.indexOf('bash /ci/job.sh'), cmd)
+  assert.match(cmd, /exit "?\$rc"?/)
+})
+
+test('without a slot cache the daemon gets a throwaway data root, never the host one', () => {
+  const s = jobRunArgs({ name: 'n', image: 'img', srcVol: 'src', jobDir: '/tmp/j', cacheVol: null, storeVol: 'store' }).join(' ')
+  assert.doesNotMatch(s, /src=ci-local-dind/)
+  assert.match(s, /type=volume,dst=\/var\/lib\/docker/)
+})
+
+test('cacheVolumeFor reuses one data root per pool slot and refuses one another run is using', () => {
+  assert.equal(cacheVolumeFor(0, new Set()), 'ci-local-dind-slot0')
+  assert.equal(cacheVolumeFor(2, new Set()), 'ci-local-dind-slot2')
+  assert.equal(cacheVolumeFor(1, new Set(['ci-local-dind-slot1'])), null)
+})
+
+test('the clone has origin/main at the given sha and the commit checked out detached', () => {
+  const s = cloneScript({ sha: 'a'.repeat(40), originMain: 'c'.repeat(40) })
+  assert.match(s, new RegExp('update-ref refs/remotes/origin/main ' + 'c'.repeat(40)))
+  assert.match(s, new RegExp('checkout -q --detach ' + 'a'.repeat(40)))
+  assert.throws(() => cloneScript({ sha: 'a; rm -rf /', originMain: 'c'.repeat(40) }))
+})
+
+test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, iptables for dockerd, the dind starter', () => {
+  const d = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  assert.match(d, /KUBECTL_VERSION=v\d+\.\d+\.\d+/)
+  assert.match(d, /dl\.k8s\.io\/release\/\$\{KUBECTL_VERSION\}\/bin\/linux\/amd64\/kubectl/)
+  assert.match(d, /\biptables\b/)
+  assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
