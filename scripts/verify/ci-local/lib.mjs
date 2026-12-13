@@ -195,7 +195,13 @@ export function cacheVolumeFor(slot, busy) {
 export function jobRunArgs({ name, image, srcVol, jobDir, cacheVol, storeVol }) {
   const data = cacheVol ? `type=volume,src=${cacheVol},dst=/var/lib/docker` : 'type=volume,dst=/var/lib/docker'
   // The job's own images are removed afterwards so a slot holds base layers, not builds.
-  const cmd = 'ci-local-dind && cp -a /src/w/. /w/ && { bash /ci/job.sh; rc=$?; }; '
+  // The container starts as root (dind and the cleanup need it); only the workspace copy and the
+  // job drop to runner (uid 1001), as on ubuntu-latest. setpriv keeps the environment (su/sudo -u
+  // would reset PATH and npm_config_store_dir); HOME/USER/LOGNAME are set to runner's explicitly.
+  // rc starts at 1 so a dind that fails to start still exits non-zero.
+  const asRunner = 'setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/runner USER=runner LOGNAME=runner '
+    + "bash -c 'cp -a --no-preserve=ownership /src/w/. /w/ && bash /ci/job.sh'"
+  const cmd = `rc=1; ci-local-dind && { ${asRunner}; rc=$?; }; `
     + "docker ps -aq | xargs -r docker rm -f >/dev/null 2>&1; "
     + "docker images -q --filter 'reference=gremion-ci/*' | xargs -r docker rmi -f >/dev/null 2>&1; "
     + 'docker volume prune -af >/dev/null 2>&1; exit "$rc"'

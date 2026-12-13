@@ -4,7 +4,11 @@
 # corepack; git; docker with its own daemon per job, as a runner has; kubectl, which
 # ubuntu-latest ships; gitleaks for the gitleaks action). Everything the jobs install
 # themselves in `run:` steps (shellcheck, yamllint, bats, cosign, ...) is installed by
-# those steps, exactly as in CI.
+# those steps, exactly as in CI. Jobs run as the non-root user `runner` (uid 1001) with
+# passwordless sudo and the docker group, as on ubuntu-latest. The container itself starts as
+# root (dind and the cleanup need it) and drops to runner for the workspace copy and the job
+# (jobRunArgs in lib.mjs). There is deliberately no USER directive: the clone container in
+# ci-local.mjs uses this image too and must write as root.
 FROM ubuntu:24.04
 
 ARG NODE_VERSION=26.1.0
@@ -40,3 +44,17 @@ RUN chmod +x /usr/local/bin/ci-local-dind
 RUN git config --system --add safe.directory '*'
 
 WORKDIR /w
+
+# The ubuntu-latest user: runner, uid/gid 1001, passwordless sudo, member of docker (the group
+# docker.io created) so it can use the job container's own dockerd socket. Appended after the
+# heavy layers so the apt/node layer cache survives.
+RUN groupadd --gid 1001 runner \
+ && useradd --uid 1001 --gid 1001 --groups docker --create-home --home-dir /home/runner --shell /bin/bash runner \
+ && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner \
+ && echo 'Defaults:runner env_keep += "DEBIAN_FRONTEND"' >> /etc/sudoers.d/runner \
+ && chmod 0440 /etc/sudoers.d/runner \
+ && mkdir -p /pnpm-store \
+ && chown runner:runner /w /pnpm-store
+
+# `pip install` as the user (the yamllint step does) lands in ~/.local/bin.
+ENV PATH=/home/runner/.local/bin:$PATH

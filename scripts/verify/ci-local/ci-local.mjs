@@ -16,16 +16,16 @@
 // privileged), as a GitHub runner has its own: bind mounts of the workspace resolve, and
 // containers the job starts are reachable on 127.0.0.1. The daemon's data root is a
 // volume per pool slot (ci-local-dind-slot<N>), so base images stay cached between runs;
-// `docker volume rm ci-local-dind-slot0 ...` frees that disk.
+// `docker volume rm ci-local-dind-slot0 ...` frees that disk. Jobs run as `runner` (uid 1001) like
+// ubuntu-latest; the pnpm store volume ci-local-pnpm-store-runner inherits the image's
+// runner-owned /pnpm-store (the older ci-local-pnpm-store holds root-owned files; remove it).
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers, jobRunArgs, cloneScript, cacheVolumeFor } from './lib.mjs'
+import { ensureImage } from './image.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
 const log = (m) => process.stderr.write(`[ci-local] ${m}\n`)
 
 function sh(cmd, args, opts = {}) {
@@ -44,19 +44,6 @@ function args(argv) {
   return o
 }
 
-function ensureImage(repo) {
-  const pm = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).packageManager || ''
-  const pnpm = (pm.match(/^pnpm@([0-9.]+)/) || [])[1]
-  if (!pnpm) throw new Error('package.json has no pnpm packageManager')
-  const dockerfile = fs.readFileSync(path.join(HERE, 'Dockerfile'), 'utf8')
-  const tag = `gremion-ci-local:${createHash('sha256').update(dockerfile + pnpm).digest('hex').slice(0, 12)}`
-  if (spawnSync('docker', ['image', 'inspect', tag], { stdio: 'ignore' }).status !== 0) {
-    log(`building ${tag} (pnpm ${pnpm})`)
-    sh('docker', ['build', '-q', '-t', tag, '--build-arg', `PNPM_VERSION=${pnpm}`, '-f', path.join(HERE, 'Dockerfile'), HERE])
-  }
-  return tag
-}
-
 function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   const jobDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-local-job-'))
   const script = jobScript(sub, { sha, base, workspace: '/w', temp: '/tmp/runner', stepsDir: '/ci/steps' })
@@ -73,7 +60,7 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   const cacheVol = cacheVolumeFor(slot, inUse ? new Set([want]) : new Set())
   if (!cacheVol) log(`${sub.id}: ${want} is in use by another run, using a throwaway data root`)
   return new Promise((resolve) => {
-    const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store' }), { stdio: ['ignore', out, out] })
+    const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store-runner' }), { stdio: ['ignore', out, out] })
     const timer = setTimeout(() => { log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
     c.on('exit', (code) => {
       clearTimeout(timer)
@@ -117,7 +104,7 @@ async function main() {
     return true
   })
   const subs = jobs.flatMap((j) => expandJob(j, wf.jobs[j]))
-  const image = ensureImage(repo)
+  const image = ensureImage(repo, { log })
   const vol = `ci-local-src-${sha.slice(0, 12)}-${process.pid}`
   const logsDir = fs.mkdtempSync(path.join(os.tmpdir(), `ci-local-${sha.slice(0, 7)}-`))
   sh('docker', ['volume', 'create', vol])

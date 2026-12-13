@@ -187,3 +187,46 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
   assert.match(d, /\biptables\b/)
   assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
+
+test('the job runs as runner (uid 1001) like ubuntu-latest: dind and cleanup stay root, copy and job.sh drop via setpriv', () => {
+  const cmd = jobRunArgs({ name: 'n', image: 'img', srcVol: 'src', jobDir: '/tmp/j', cacheVol: null, storeVol: 'store' }).at(-1)
+  const drop = cmd.indexOf('setpriv --reuid=1001 --regid=1001 --init-groups')
+  assert.ok(drop > cmd.indexOf('ci-local-dind') && cmd.indexOf('ci-local-dind') >= 0, cmd)
+  // the dropped part: from setpriv to the rc capture; it holds the copy and the job, not the cleanup
+  const dropped = cmd.slice(drop, cmd.indexOf('rc=$?'))
+  assert.match(dropped, /cp -a[^;&]*\/src\/w\/\. \/w\//)
+  assert.match(dropped, /bash \/ci\/job\.sh/)
+  assert.match(dropped, /HOME=\/home\/runner/)
+  assert.match(dropped, /USER=runner/)
+  assert.match(dropped, /LOGNAME=runner/)
+  assert.doesNotMatch(dropped, /docker (ps|images|volume)/)
+  assert.ok(cmd.indexOf('docker ps -aq') > cmd.indexOf('rc=$?'), 'cleanup runs after the job, as root')
+  assert.doesNotMatch(cmd, /\b(su|sudo|runuser)\b/)
+  assert.match(cmd, /exit "\$rc"$/)
+})
+
+test('a failing dind start still ends in a non-zero exit, never an empty rc', () => {
+  const cmd = jobRunArgs({ name: 'n', image: 'img', srcVol: 'src', jobDir: '/tmp/j', cacheVol: null, storeVol: 'store' }).at(-1)
+  assert.match(cmd, /^rc=1; /)
+})
+
+test('the image has the runner user: uid 1001, docker group, passwordless sudo, user-local bin on PATH, owned /w and /pnpm-store, no USER directive', () => {
+  const d = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  assert.match(d, /useradd[^\n]*--uid 1001[^\n]*runner|useradd[^\n]*-u 1001[^\n]*runner/s)
+  assert.match(d, /groupadd[^\n]*--gid 1001 runner|groupadd[^\n]*-g 1001 runner/)
+  assert.match(d, /--groups docker|-G docker/)
+  assert.match(d, /runner ALL=\(ALL\) NOPASSWD:ALL/)
+  assert.match(d, /chmod 0440 \/etc\/sudoers\.d\/runner/)
+  assert.match(d, /env_keep \+= "DEBIAN_FRONTEND"/)
+  assert.match(d, /^ENV PATH=\/home\/runner\/\.local\/bin:/m)
+  assert.match(d, /chown[^\n]*runner:runner[^\n]*\/w\b/)
+  assert.match(d, /chown[^\n]*runner:runner[^\n]*\/pnpm-store/)
+  assert.doesNotMatch(d, /^USER\b/m)
+  assert.doesNotMatch(d, /\\n/, 'a literal backslash-n in a Dockerfile once broke this image')
+})
+
+test('ci-local.mjs uses the runner-owned pnpm store volume, not the old root-owned one', () => {
+  const m = readFileSync(new URL('./ci-local.mjs', import.meta.url), 'utf8')
+  assert.match(m, /storeVol: 'ci-local-pnpm-store-runner'/)
+  assert.doesNotMatch(m, /ci-local-pnpm-store'/)
+})
