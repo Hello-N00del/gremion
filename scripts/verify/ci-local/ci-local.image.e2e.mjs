@@ -36,6 +36,7 @@ touch /pnpm-store/probe-store 2>/dev/null; check write-pnpm-store $? 0
 check workspace-copy-owner "$(stat -c %U /w/marker 2>/dev/null)" runner
 case ":$PATH:" in *:/home/runner/.local/bin:*) check local-bin-on-path yes yes ;; *) check local-bin-on-path no yes ;; esac
 check docker-group "$(id -nG | tr ' ' '\n' | grep -cx docker)" 1
+command -v ssh-keygen >/dev/null; check ssh-keygen $? 0
 exit $fail
 `
 
@@ -57,7 +58,7 @@ test('a job runs as runner with sudo, docker, writable /w and /pnpm-store, store
     const out = `${run.stdout}${run.stderr}`
     process.stderr.write(out.split('\n').filter((l) => /^probe |ci-local dind/.test(l)).join('\n') + '\n')
     assert.doesNotMatch(out, /^probe .*FAIL/m, out.slice(-3000))
-    assert.equal((out.match(/^probe .* ok /gm) || []).length, 12, out.slice(-3000))
+    assert.equal((out.match(/^probe .* ok /gm) || []).length, 13, out.slice(-3000))
     assert.equal(run.status, 0, out.slice(-3000))
   } finally {
     docker(['volume', 'rm', '-f', srcVol, storeVol])

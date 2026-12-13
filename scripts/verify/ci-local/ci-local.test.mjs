@@ -185,6 +185,7 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
   assert.match(d, /KUBECTL_VERSION=v\d+\.\d+\.\d+/)
   assert.match(d, /dl\.k8s\.io\/release\/\$\{KUBECTL_VERSION\}\/bin\/linux\/amd64\/kubectl/)
   assert.match(d, /\biptables\b/)
+  assert.match(d, /\bopenssh-client\b/, "ubuntu-latest ships ssh-keygen; the host bats tests generate keys with it")
   assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
 

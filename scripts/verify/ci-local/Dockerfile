@@ -2,7 +2,7 @@
 # dev box. It carries only what the jobs' `uses:` actions provide on a GitHub runner
 # (node; pnpm, installed standalone as pnpm/action-setup does, since node 25+ ships no
 # corepack; git; docker with its own daemon per job, as a runner has; kubectl, which
-# ubuntu-latest ships; gitleaks for the gitleaks action). Everything the jobs install
+# ubuntu-latest ships; openssh-client, which it ships too; gitleaks for the gitleaks action). Everything the jobs install
 # themselves in `run:` steps (shellcheck, yamllint, bats, cosign, ...) is installed by
 # those steps, exactly as in CI. Jobs run as the non-root user `runner` (uid 1001) with
 # passwordless sudo and the docker group, as on ubuntu-latest. The container itself starts as
@@ -23,7 +23,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git sudo python3 python3-pip xz-utils jq gettext-base make unzip file libatomic1 \
-      docker.io docker-buildx docker-compose-v2 iptables \
+      docker.io docker-buildx docker-compose-v2 iptables openssh-client \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
