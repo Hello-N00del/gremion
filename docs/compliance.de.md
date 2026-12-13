@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=b9417a601b6fa89f0010502c8c9ffe9fdab1e77c7e049fe46957741b67c35947 -->
+<!-- i18n-sync: source=compliance.md sha256=7dc46b189eef792bf1cbeb28ce33193afc383a2e3be654c30a183bc928ff0684 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -213,7 +213,7 @@ ist ein No-Op, der den Endzustand respektiert. Der Slug bleibt für immer reserv
 ## 4. Datenisolation je Mandant
 
 Das Crypto-Shredding beim Löschen ist nur deshalb vollständig, weil die Daten jedes Mandanten
-von Anfang an physisch isoliert sind. Der Anlegepfad für Kunden (`gremion-tenant create`, die
+von Anfang an physisch isoliert sind. Der Anlegepfad für Kunden (im Control-Panel gestartet; die
 Schrittmaschine in [`packages/provisioning`](../packages/provisioning/src/customer.ts) mit ihren
 Adaptern in
 [`gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts))

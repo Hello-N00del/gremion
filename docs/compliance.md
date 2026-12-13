@@ -209,7 +209,7 @@ bootstrap tenant (TASK-042), so `deleteTenant` has no slug exception.
 ## 4. Per-tenant data isolation
 
 Crypto-shred-on-delete is only complete because each tenant's data is physically
-isolated up front. The customer create path (`gremion-tenant create`, the step
+isolated up front. The customer create path (started from the control panel; the step
 machine in [`packages/provisioning`](../packages/provisioning/src/customer.ts) with its
 adapters in
 [`gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts))
