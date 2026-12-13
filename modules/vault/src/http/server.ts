@@ -1,13 +1,13 @@
-// services/vault/src/http/server.ts
+// modules/vault/src/http/server.ts
 // The node:http server (NO web framework). It owns the request lifecycle:
-//   /health, /healthz → guard-EXEMPT, returns {"status":"ok"}
-//   everything else    → checkGuard() (403 bad secret / 400 bad tenant headers)
-//                        then the router (404 unknown path / 405 wrong method / dispatch)
+//   /healthz          → guard-EXEMPT, returns {"status":"ok"}
+//   everything else   → checkGuard() (403 bad secret / 400 bad tenant headers)
+//                       then the router (404 unknown path / 405 wrong method / dispatch)
 // Routes receive an extended RouteContext carrying req + res + tenant so handlers
-// in routes.ts can read the body and write the response directly.
+// in routes/ can read the body and write the response directly.
 import http from 'node:http'
 import { createRouter, type Route, type RouteContext } from './router.js'
-import { checkGuard, isHealthPath } from './guard.js'
+import { checkGuard, isHealthzPath } from './guard.js'
 
 export interface ServerOptions {
   /** Shared secret expected in x-internal-auth (INTERNAL_VAULT_SECRET). */
@@ -35,8 +35,8 @@ export function createServer(opts: ServerOptions): http.Server {
     const method = req.method ?? 'GET'
     const path = (req.url ?? '/').split('?')[0] ?? '/'
 
-    // Health probes: exempt from the guard, no tenant context (/health + /healthz).
-    if (isHealthPath(path)) {
+    // Health probe: exempt from the guard, no tenant context.
+    if (isHealthzPath(path)) {
       if (method !== 'GET') {
         return sendJson(res, 405, { success: false, error: 'method not allowed' }, { allow: 'GET' })
       }

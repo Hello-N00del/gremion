@@ -170,7 +170,7 @@
         "modules/vault/migrations"
       ],
       "padWidth": 3,
-      "highWater": 2,
+      "highWater": 3,
       "legacyFloor": 0,
       "legacy": []
     },

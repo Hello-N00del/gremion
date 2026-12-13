@@ -3,8 +3,11 @@
 # pnpm-lock.yaml and pnpm-workspace.yaml live OUTSIDE this directory, so a
 # modules/vault-only context cannot resolve the workspace. Build with:
 #   docker build -f modules/vault/Dockerfile -t gremion/vault:<tag> .
-# Mirrors modules/board/Dockerfile. The vault leaf is self-contained (postgres +
-# zod only — NO @gremion/ports), so no packages/* are copied.
+# Mirrors gremion-ui/Dockerfile. The vault leaf bundles @gremion/tenant-store (per-customer
+# vault store). The tenant store's own workspace dependencies (the kernel database package,
+# module-catalogue, generated-clients, retention) arrive transitively, and `pnpm install
+# --frozen-lockfile` needs every one of them in the tree, so they are copied here; the leaf
+# itself depends on none of them directly (test/no-phantom-stura-db.test.ts). NO @gremion/ports.
 FROM node:26-alpine AS builder
 WORKDIR /repo
 
@@ -17,13 +20,22 @@ RUN npm install -g corepack && corepack enable pnpm
 
 # Install workspace deps (cache-friendly: package manifests first).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/db/package.json ./packages/db/
+COPY packages/generated-clients/package.json ./packages/generated-clients/
+COPY packages/module-catalogue/package.json ./packages/module-catalogue/
+COPY packages/tenant-store/package.json ./packages/tenant-store/
+COPY packages/storage/package.json ./packages/storage/
+COPY packages/retention/package.json ./packages/retention/
 COPY modules/vault/package.json ./modules/vault/
-# Retry to ride out corepack's pnpm bootstrap (its own 10s connect timeout, not
-# governed by pnpm config) + any registry hiccups on a constrained uplink. Fails hard
-# after 5 attempts (the `until` loop exits 1) so a broken install never ships.
-RUN i=0; until pnpm install --frozen-lockfile; do i=$((i+1)); [ $i -ge 5 ] && exit 1; echo "pnpm install failed, retry $i in 20s"; sleep 20; done
+RUN pnpm install --frozen-lockfile
 
-# Copy the service sources.
+# Copy workspace package sources + the service sources.
+COPY packages/db ./packages/db/
+COPY packages/generated-clients ./packages/generated-clients/
+COPY packages/module-catalogue ./packages/module-catalogue/
+COPY packages/tenant-store ./packages/tenant-store/
+COPY packages/storage ./packages/storage/
+COPY packages/retention ./packages/retention/
 COPY modules/vault ./modules/vault/
 
 # Compile TypeScript → modules/vault/dist

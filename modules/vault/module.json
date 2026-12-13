@@ -5,7 +5,20 @@
   "runtime": {
     "version": "1.0.0",
     "database": { "postgresService": "vault-postgres", "migrations": "migrations" },
-    "export": { "kind": "pg_dump", "retentionProfile": "rp-pwd-module-data", "withhold": ["public.vault_item.secret_ciphertext"] },
+    "export": {
+      "kind": "pg_dump",
+      "retentionProfile": "rp-pwd-module-data",
+      "withhold": [
+        "public.vault_item.secret_ciphertext",
+        "public.vault_entry.overview",
+        "public.vault_entry.secret",
+        "public.vault_member_wrap.wrap",
+        "public.vault_parent_wrap.wrap",
+        "public.vault_recovery_wrap.wrap",
+        "public.vault_seed_wrap.wrap",
+        "public.vault_key_store.blob"
+      ]
+    },
     "timedJobs": [],
     "platformServer": null
   }

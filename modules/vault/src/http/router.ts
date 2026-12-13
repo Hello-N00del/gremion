@@ -1,6 +1,6 @@
-// services/vault/src/http/router.ts
+// modules/vault/src/http/router.ts
 // Tiny regex route table — NO web framework. A path pattern like
-// `/items/:id` compiles to a single-segment-capturing regex. match()
+// `/api/v1/units/:id` compiles to a single-segment-capturing regex. match()
 // distinguishes matched / method-not-allowed / not-found so the server answers
 // 200/404/405 consistently.
 
@@ -35,7 +35,7 @@ interface CompiledRoute {
   handler: RouteHandler
 }
 
-/** Compile `/items/:id/secret` → /^\/items\/([^/]+)\/secret$/
+/** Compile `/api/v1/units/:id/wrap` -> /^/api/v1/units/([^/]+)/wrap$/
  *  with paramNames = ['id']. `:param` captures exactly ONE path segment. */
 function compile(path: string): { regex: RegExp; paramNames: string[] } {
   const paramNames: string[] = []

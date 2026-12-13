@@ -771,6 +771,220 @@ esac'
         "${GREMION_ROOT}/runtime/helper.log"
 }
 
+# A full pilot snapshot, in the shape gremion-backup stages the kernel server
+# (service `postgres`): the three kernel databases under their bare names (the
+# release's scripts/backup.sh), the maintenance database, and every other
+# database the server reports under <service>__<database>: gremion_platform and
+# one t_<hex32>__kernel per customer. restore.sh has arms for the first three
+# only, so the rest used to stop the whole restore with BLOCKED (exit 3).
+# WATCH IT FAIL on the base: exit 3, "restore.sh cannot target 'gremion_platform'".
+@test "gremion-restore-into routes the kernel server's tenant and platform databases to the helper" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control gremion keycloak postgres__postgres \
+        postgres__gremion_platform postgres__t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"postgres__t_0a1b__kernel.sql.gz -> service postgres database t_0a1b__kernel"* ]]
+    [[ "$output" == *"databases restored: 5"* ]]
+    grep -qx "helper svc=postgres db=t_0a1b__kernel dump=postgres__t_0a1b__kernel.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
+    grep -qx "helper svc=postgres db=gremion_platform dump=postgres__gremion_platform.sql.gz confirm=yes" \
+        "${GREMION_ROOT}/runtime/helper.log"
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/helper.log")" -eq 2 ]
+    grep -qx "check svc=postgres db=t_0a1b__kernel dump=postgres__t_0a1b__kernel.sql.gz" "${GREMION_ROOT}/runtime/helper-check.log"
+    # the kernel databases stay restore.sh's, and restore.sh never sees a tenant
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/restore-sh.log")" -eq 3 ]
+    run grep -c "restored t_0a1b\|restored gremion_platform" "${GREMION_ROOT}/runtime/restore-sh.log"
+    [ "$status" -ne 0 ]
+    # the kernel server is asked of the TARGET project, by label
+    assert_recorded docker "label=com.docker.compose.project=stg-state"
+}
+
+# keycloak, gremion and control are restore.sh's in either naming form, and are
+# never sent to the helper (which would bypass restore.sh's own post-condition).
+@test "gremion-restore-into keeps keycloak, gremion and control on restore.sh in the prefixed form too" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps postgres__control postgres__gremion postgres__keycloak
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/restore-sh.log")" -eq 3 ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper-check.log" ]
+}
+
+# A release whose restore.sh has no arm for one of the three names does not turn
+# it into a helper dump: the name decides, so it stays BLOCKED.
+@test "gremion-restore-into never hands a kernel database to the helper, even when restore.sh has no arm for it" {
+    write_release_helper
+    set_pg_running postgres
+    sed -i 's/keycloak|gremion|control)/keycloak|control)/' "${GREMION_ROOT}/current/scripts/restore.sh"
+    shim_restic_dumps control postgres__gremion
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: restore.sh cannot target 'gremion'"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+# The tenant dump goes through the same pre-flight as a module-server dump: the
+# helper's check (a role the dump names that the server lacks) refuses the whole
+# run before the kernel dumps sorted ahead of it are touched.
+@test "gremion-restore-into blocks a tenant dump the helper's check refuses and restores nothing" {
+    write_release_helper
+    set_pg_running postgres
+    printf 't_0a1b__kernel\n' >"${GREMION_ROOT}/runtime/check-fail"
+    shim_restic_dumps control keycloak postgres__t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"postgres__t_0a1b__kernel.sql.gz"* ]]
+    [[ "$output" == *"tenant_owner"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+@test "gremion-restore-into blocks a kernel-server tenant dump when the release tree has no helper" {
+    set_pg_running postgres
+    shim_restic_dumps control postgres__t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: the snapshot carries dumps of module or service Postgres servers (postgres)"* ]]
+    [[ "$output" == *"no scripts/backup/restore-module-db.sh"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+@test "gremion-restore-into blocks a kernel-server tenant dump when the kernel server is not running" {
+    write_release_helper
+    set_pg_running analytics
+    shim_restic_dumps control postgres__t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"compose service 'postgres' is not a running PostgreSQL server"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+# The helper's content rules apply to a kernel-server tenant dump as to any
+# other: an empty database is skipped and announced, one with objects but no
+# table is refused, and a template database is refused, all before the first drop.
+@test "gremion-restore-into applies the content and identifier rules to a kernel-server tenant dump" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control postgres__t_0a1b__kernel:empty postgres__t_0c2d__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"SKIP dump postgres__t_0a1b__kernel.sql.gz"* ]]
+    [[ "$output" == *"databases restored: 2"* ]]
+    [ "$(grep -c . "${GREMION_ROOT}/runtime/helper.log")" -eq 1 ]
+
+    rm -f "${GREMION_ROOT}/runtime/helper.log" "${GREMION_ROOT}/runtime/restore-sh.log"
+    shim_restic_dumps control postgres__t_0a1b__kernel:objects
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"holds no CREATE TABLE statement but other objects or rows"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+
+    shim_restic_dumps control postgres__template1
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"outside the identifier pattern"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+# A name without '__' is unprefixed: it is never a <service>__<database> dump, so
+# it never reaches the helper. Without an arm in restore.sh it is BLOCKED even
+# when the helper is there and the kernel server runs.
+@test "gremion-restore-into keeps an unprefixed dump without an arm BLOCKED when a helper is present" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control gremion_platform
+    run "$RESTORE_INTO" --stack stg --snapshot latest         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: restore.sh cannot target 'gremion_platform'"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+# A bare name that contains '__' is NOT unprefixed: it is read as
+# <service>__<database>, here service t_0a1b and database kernel. That service is
+# not a running compose service, so the running-server pre-flight blocks it
+# (not the restore.sh arm check) and nothing is restored.
+@test "gremion-restore-into reads a bare name containing '__' as service and database and blocks it in the pre-flight" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest         --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED:"* ]]
+    [[ "$output" == *"t_0a1b"* ]]
+    [[ "$output" != *"restore.sh cannot target"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+}
+
+# An arm list that cannot be read is not "restore.sh has no arm for it": nothing
+# of the kernel server goes to the helper then, tenant dumps included.
+@test "gremion-restore-into blocks a kernel-server tenant dump when restore.sh's arm list is unreadable" {
+    write_release_helper
+    set_pg_running postgres
+    sed -i '/keycloak|gremion|control)/d' "${GREMION_ROOT}/current/scripts/restore.sh"
+    shim_restic_dumps postgres__t_0a1b__kernel
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"RESTORE-WARN: cannot read the case arms"* ]]
+    [[ "$output" == *"BLOCKED: restore.sh cannot target 't_0a1b__kernel'"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper-check.log" ]
+}
+
+# gremion-backup writes one artefact per (service, database) pair, except when
+# it cannot read the kernel script's service name: then the kernel's dumps stay
+# under their bare names AND every enumerated database is staged again as
+# <service>__<database> (its BACKUP-WARN calls that duplicated work). Restoring
+# both would replace the database twice, silently, the later one winning, and
+# they were taken at different moments: refused. The program restores from a
+# temporary copy of the snapshot that it deletes on exit and takes no edited
+# tree, so the message must not send the operator to edit the staged tree: it
+# says the snapshot cannot be restored by this program and what to do instead.
+@test "gremion-restore-into blocks a database staged under both its bare and its prefixed name" {
+    write_release_helper
+    set_pg_running postgres
+    shim_restic_dumps control postgres__control keycloak
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"BLOCKED: database control of service postgres is staged under two names (control.sql.gz and postgres__control.sql.gz)"* ]]
+    [[ "$output" == *"this snapshot cannot be restored by gremion-restore-into"* ]]
+    [[ "$output" == *"take a new backup"* ]]
+    [[ "$output" != *"remove one"* ]]
+    [[ "$output" != *"staged tree"* ]]
+    [ ! -f "${GREMION_ROOT}/runtime/restore-sh.log" ]
+    [ ! -f "${GREMION_ROOT}/runtime/helper.log" ]
+}
+
+@test "gremion-restore-into does not mistake a module database of the same name for a double staging" {
+    write_release_helper
+    set_pg_running postgres analytics
+    shim_restic_dumps control analytics__control
+    run "$RESTORE_INTO" --stack stg --snapshot latest \
+        --proof-file "$PROOF_FILE" --proof-row "$PROOF_ROW"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"databases restored: 2"* ]]
+}
+
 # WATCH IT FAIL: every dump name is resolved and checked BEFORE the first one is
 # restored, so a snapshot that cannot be fully restored leaves the target
 # untouched rather than half-restored.

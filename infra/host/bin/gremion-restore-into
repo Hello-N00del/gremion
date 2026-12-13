@@ -4,10 +4,12 @@
 # and prove it by content (§J).
 #
 # It restores databases and data volumes (a snapshot carrying object-storage
-# buckets/ is refused, TRD-066/354). A database of the kernel's own Postgres goes
-# through the release tree's scripts/restore.sh; a <service>__<database> dump of
-# a module or service Postgres server goes through scripts/backup/
-# restore-module-db.sh of the same tree. It NEVER restores
+# buckets/ is refused, TRD-066/354). keycloak, gremion and control of the kernel's
+# own Postgres go through the release tree's scripts/restore.sh; every other
+# database goes through scripts/backup/restore-module-db.sh of the same tree: a
+# <service>__<database> dump of a module or service Postgres server, and a
+# per-customer or platform database of the kernel server itself
+# (postgres__t_<hex>__kernel, postgres__gremion_platform). It NEVER restores
 # /opt/gremion/etc — that path is in the backup set for disaster recovery of the
 # same host only, and a digest taken before the restore is re-read after it.
 # Then it neuters the instance and asserts, from the running system, one file
@@ -349,6 +351,12 @@ build_shadow_root() {
     chmod 600 "${SHADOW_ROOT}/.env"
 }
 
+# The databases of the kernel server that ONLY restore.sh restores, whatever its
+# arm list says: a dump of one of them is never handed to the per-module helper
+# (which would bypass restore.sh's own role and post-condition handling). If the
+# release tree's restore.sh has no arm for one, the dump is BLOCKED.
+KERNEL_ARM_DATABASES="keycloak gremion control"
+
 # The set of targets the release tree's restore.sh can actually address, read
 # from its own case arms — so a widened restore.sh (spec B) needs no change here.
 restore_sh_arm_list() {   # <script>
@@ -422,6 +430,20 @@ resolve_dump() {   # <staged basename without .sql.gz>; sets DUMP_SVC and DUMP_D
         DUMP_SVC="${RESTORE_PG_SERVICE:-<unread>}"
         DUMP_DB="$name"
     fi
+}
+
+# Whether a dump of the kernel server (the service restore.sh restores into) is
+# restore.sh's. True for a database restore.sh has an arm for and for the three
+# kernel databases by name; false for every other database of that server (the
+# per-customer t_<hex>__kernel databases, gremion_platform), which the per-module
+# helper restores. An arm list that cannot be read is empty, so nothing is
+# restore.sh's by arm and the caller blocks it rather than guessing.
+kernel_db_is_restore_sh() {   # <database>
+    local d
+    for d in $KERNEL_ARM_DATABASES; do
+        [[ "$1" != "$d" ]] || return 0
+    done
+    restore_sh_supports "${SHADOW_ROOT}/scripts/restore.sh" "$1"
 }
 
 # What a staged dump holds, read offline: `tables` (at least one CREATE TABLE),
@@ -508,12 +530,20 @@ preflight_helper_checks() {
 
 restore_databases() {
     local f name i blocked="" dumps=() targets=() services=() via_helper=()
-    local helper_svcs=() s seen content DUMP_SVC="" DUMP_DB=""
+    local helper_svcs=() s seen content DUMP_SVC="" DUMP_DB="" seen_pairs=() helper_bound arms_readable=false
     while IFS= read -r f; do dumps+=("$f"); done \
         < <(find "$DUMP_DIR" -maxdepth 1 -type f -name '*.sql.gz' | sort)
     [[ ${#dumps[@]} -gt 0 ]] || die "snapshot ${SNAPSHOT} carries no *.sql.gz dump in ${DUMP_DIR}" 1
     build_shadow_root
     resolve_restore_pg_service "${SHADOW_ROOT}/scripts/restore.sh"
+    # An arm list that reads as empty is an unreadable one: restore.sh always has
+    # arms, and "restore.sh has no arm for it" must not be concluded from a
+    # failed read (it would send every kernel-server database to the helper).
+    if [[ -n "$(restore_sh_arm_list "${SHADOW_ROOT}/scripts/restore.sh" || true)" ]]; then
+        arms_readable=true
+    else
+        bad "RESTORE-WARN: cannot read the case arms of ${SHADOW_ROOT}/scripts/restore.sh; no kernel-server database is handed to the per-module helper"
+    fi
 
     # PRE-FLIGHT. Every staged name is resolved to its (service, database) pair
     # and announced, and every pair is checked, BEFORE the first database is
@@ -522,9 +552,13 @@ restore_databases() {
     # half-restored. The loop never breaks early — the resolution of every dump
     # is part of the evidence that two same-named databases stayed distinct.
     #
-    # A <service>__<database> dump whose service is not the one restore.sh
-    # restores into is the helper's (a module or service server); every other
-    # dump is restore.sh's, under the arms it has.
+    # A <service>__<database> dump is the helper's when its service is not the
+    # one restore.sh restores into (a module or service server), and also when it
+    # is that service's but restore.sh has no arm for the database (the kernel
+    # server's per-customer t_<hex>__kernel databases and gremion_platform);
+    # keycloak, gremion and control stay restore.sh's in either naming form. Every
+    # other dump is restore.sh's, under the arms it has: an unprefixed dump
+    # without an arm is BLOCKED.
     for f in "${dumps[@]}"; do
         name="$(basename "$f" .sql.gz)"
         resolve_dump "$name"
@@ -538,8 +572,39 @@ restore_databases() {
             [[ -n "$blocked" ]] || blocked="BLOCKED: staged dump ${name}.sql.gz is not a valid gzip file (corrupt or truncated) - nothing restored"
             continue
         fi
+        # Two names that resolve to one (service, database) pair - the bare
+        # <database>.sql.gz of the kernel zone and <service>__<database>.sql.gz of
+        # the same server - would restore that database twice, the second over
+        # the first, whichever sorts last winning. gremion-backup writes one
+        # artefact per pair (staged_dump_path), but when it cannot read the kernel
+        # script's service name (BACKUP-WARN) it stages the kernel's own dumps
+        # under their bare names AND every enumerated database under its prefixed
+        # name: duplicated, taken at different moments. Which copy to put back is
+        # not this program's call, so the run refuses. It restores from a
+        # temporary copy of the snapshot that it deletes on exit and takes no
+        # edited tree, so the message must not send the operator to edit one.
+        for s in ${seen_pairs[@]+"${seen_pairs[@]}"}; do
+            if [[ "$s" == "${DUMP_SVC}/${DUMP_DB}" ]]; then
+                [[ -n "$blocked" ]] || blocked="BLOCKED: database ${DUMP_DB} of service ${DUMP_SVC} is staged under two names (${DUMP_DB}.sql.gz and ${DUMP_SVC}__${DUMP_DB}.sql.gz); gremion-backup stages both only when it could not read the kernel dump script's service (BACKUP-WARN); they are dumps of one database taken at different moments and which one to restore is not decided here, and this program restores from its own temporary copy of the snapshot and takes no edited tree; this snapshot cannot be restored by gremion-restore-into: take a new backup once the kernel dump script's service name is readable again (no BACKUP-WARN), and restore that one - nothing restored"
+            fi
+        done
+        seen_pairs+=("${DUMP_SVC}/${DUMP_DB}")
+        # Which dumps the per-module helper restores: every <service>__<database>
+        # dump of another server, and - when restore.sh's arm list could be read -
+        # every database of the kernel server's own service that restore.sh has no
+        # arm for (the per-customer and the platform database). An arm list that
+        # cannot be read sends nothing to the helper: those dumps fall through to
+        # the restore.sh branch below and are BLOCKED there.
+        helper_bound=false
+        if [[ "$DUMP_DB" != postgres && "$name" == *__* && -n "${RESTORE_PG_SERVICE:-}" ]]; then
+            if [[ "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ]]; then
+                helper_bound=true
+            elif [[ "$arms_readable" == true ]] && ! kernel_db_is_restore_sh "$DUMP_DB"; then
+                helper_bound=true
+            fi
+        fi
         content=""
-        if [[ "$DUMP_DB" == postgres || ( "$name" == *__* && -n "${RESTORE_PG_SERVICE:-}" && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ) ]]; then
+        if [[ "$DUMP_DB" == postgres || "$helper_bound" == true ]]; then
             content="$(dump_content "$f")"
         fi
         if [[ "$DUMP_DB" == postgres ]]; then
@@ -556,7 +621,7 @@ restore_databases() {
         elif [[ "$name" == *__* && -z "${RESTORE_PG_SERVICE:-}" ]]; then
             via_helper+=(skip)
             [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh names no readable compose service in ${RELEASE_DIR}/scripts/restore.sh, so dump ${name}.sql.gz (compose service '${DUMP_SVC}') cannot be assigned to restore.sh or to the per-module helper - nothing restored"
-        elif [[ "$name" == *__* && "$DUMP_SVC" != "$RESTORE_PG_SERVICE" ]]; then
+        elif [[ "$helper_bound" == true ]]; then
             if ! [[ "$DUMP_SVC" =~ $SERVICE_RE && "$DUMP_SVC" != *__* && "$DUMP_DB" =~ $DATABASE_RE ]] \
                 || [[ "$DUMP_DB" == template0 || "$DUMP_DB" == template1 ]]; then
                 [[ -n "$blocked" ]] || blocked="BLOCKED: dump ${name}.sql.gz names a service or database outside the identifier pattern the per-module restore accepts (letters, digits, '_', '.', '-'; a template database is never restored) - nothing restored"
@@ -585,7 +650,7 @@ restore_databases() {
         else
             via_helper+=(false)
             if ! restore_sh_supports "${SHADOW_ROOT}/scripts/restore.sh" "$DUMP_DB"; then
-                [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh cannot target '${DUMP_DB}' (dump ${name}.sql.gz): its case arms are [$(restore_sh_arm_list "${SHADOW_ROOT}/scripts/restore.sh" | tr '\n' ' ')] (spec B: restore.sh gains arms for per-tenant databases, buckets and volumes)"
+                [[ -n "$blocked" ]] || blocked="BLOCKED: restore.sh cannot target '${DUMP_DB}' (dump ${name}.sql.gz): its case arms are [$(restore_sh_arm_list "${SHADOW_ROOT}/scripts/restore.sh" | tr '\n' ' ')] (only a dump whose staged name contains '__', read as <service>__<database>, goes to the per-module restore for a database without an arm; a name without '__' never does)"
             fi
         fi
     done

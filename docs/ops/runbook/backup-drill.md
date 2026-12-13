@@ -4,7 +4,7 @@
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-170 and TRD-174 in their pilot form (R15-1), TASK-089b; it joins [backup.md](backup.md) step 3 and [restore.md](restore.md) arm B into one dated record
 - First run: owed. The drill runs on the host, on the rebuilt installation before any council data exists, and **has not been run**: this page holds the procedure and an empty record template, never a dated record
-- Restore half: **BLOCKED today**, see [The restore half stops at BLOCKED today](#the-restore-half-stops-at-blocked-today). Steps 1 and 2 (verify) can run now; steps 3 and 4 record the stop until the tenant databases on the kernel server have a restore path (owed under TASK-089)
+- Restore half: `gremion-restore-into` has a restore path for every database a snapshot holds (the kernel server's per-customer and platform databases go through the per-module helper), but nothing here has been run on the host. A target without the tenants provisioned still stops with `BLOCKED:`, see [What the restore half needs](#what-the-restore-half-needs). Steps 1 and 2 (verify) and steps 3 and 4 (restore) can run once the target is prepared
 
 backup.md step 3 used to be a look at `restic ls latest | grep sql.gz`, and
 `gremion-backup` checks coverage only inside its own run, from the staging tree
@@ -62,9 +62,10 @@ jq '{expected: (.expected | length), found: (.found | length)}' /opt/gremion/run
 3. **Restore that snapshot, timed, into the non-production unit.** On that unit,
    confirm it is not the production stack, then run [restore.md](restore.md),
    arm B, step 2, with `--snapshot "$snap"` instead of `latest` and the proof
-   values recorded in arm B, step 1. **Today this ends in `BLOCKED:` (exit 3)
-   before anything is restored**, see the section after the post-condition; keep
-   the `BLOCKED:` line for the record.
+   values recorded in arm B, step 1. On a target that does not carry the
+   snapshot's tenants and their roles yet, it ends in `BLOCKED:` (exit 3) before
+   anything is restored, see the section after the post-condition; keep the
+   `BLOCKED:` line for the record.
 
 ```bash
 grep -E '^(STACK|TRAEFIK_CERT_RESOLVER)=' /opt/gremion/etc/env/state.env
@@ -76,8 +77,8 @@ sudo -u gremion /opt/gremion/bin/gremion-restore-into --stack staging --snapshot
 4. **Read the restore record.** `gremion-restore-into` writes
    `runtime/last-restore.json` on every outcome; its `rtoSeconds` is the timed
    restore and its `proofs` are the file, row and certificate proofs by content.
-   While the restore is BLOCKED, `ok` is `false`, `exit` is `3` and the proofs
-   are zero: that is the finding to record, not a fault of the unit.
+   A restore that stops on `BLOCKED:` leaves `ok` `false`, `exit` `3` and the
+   proofs at zero: that is the finding to record, not a fault of the unit.
 
 ```bash
 jq '{ts, ok, exit, stack, snapshot, rtoSeconds, artefacts, proofs}' /opt/gremion/runtime/last-restore.json
@@ -92,9 +93,8 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 ## Post-condition
 
-The verify half is reachable today; the restore half is not, and says so. On the
-host that holds the repository, the stored snapshot is complete and was verified
-against the running system:
+On the host that holds the repository, the stored snapshot is complete and was
+verified against the running system:
 
 ```bash
 jq -e '.ok == true and (.missing | length) == 0 and (.unexpected | length) == 0 and (.failures | length) == 0' \
@@ -102,42 +102,33 @@ jq -e '.ok == true and (.missing | length) == 0 and (.unexpected | length) == 0 
 jq -e '.ok == true and .artefacts.databases > 0' /opt/gremion/runtime/last-backup.json
 ```
 
-On the non-production unit, while the restore is BLOCKED, the record says
-exactly that and nothing was restored (this is the passing reading of the
-restore half today; it is **not** a passed restore, and no RTO exists):
-
-```bash
-jq -e '.ok == false and .exit == 3 and .artefacts.databases == 0 and .rtoSeconds != null' \
-  /opt/gremion/runtime/last-restore.json
-```
-
-Once those tenant databases have a restore path, the restore of that same snapshot
-must prove itself by content and be timed, and this replaces the reading above:
+On the non-production unit, the restore of that same snapshot must prove itself
+by content and be timed:
 
 ```bash
 jq -e '.ok == true and .rtoSeconds != null and .proofs.files >= 1 and .proofs.rows >= 1 and .proofs.acme == true' \
   /opt/gremion/runtime/last-restore.json
 ```
 
-## The restore half stops at BLOCKED today
+## What the restore half needs
 
 `gremion-backup` stages a dump for every database of every running PostgreSQL
 server, so a snapshot the verifier passes always holds `postgres__postgres.sql.gz`
-(the kernel server's maintenance database), one `postgres__<database>.sql.gz` per
-tenant database on that server, and one `<service>__<database>.sql.gz` per module
-server database, next to the kernel's `keycloak`, `gremion` and `control` dumps.
-`gremion-restore-into` skips and announces the empty maintenance databases, and it
-restores a module or service server's dump through
-`scripts/backup/restore-module-db.sh`. A dump of the kernel server goes through the
-release's `scripts/restore.sh`, which has arms for the three kernel databases only.
-`gremion-restore-into` resolves every dump before it drops the first database and
-stops with `BLOCKED:` (exit 3), naming the first dump it cannot target, so **no
-snapshot that holds a `postgres__<database>.sql.gz` of a tenant can be restored
-through arm B today**: arm B's proofs and the post-condition `.ok == true` of
-[restore.md](restore.md) are out of reach, and so is an RTO. Nothing is restored
-or dropped when it stops. The restore half becomes reachable when the release's
-restore path can address every database a snapshot holds (owed under TASK-089,
-`scripts/backup/`); this page, its post-condition and its test change then.
+(the kernel server's maintenance database), `postgres__gremion_platform.sql.gz`,
+one `postgres__t_<hex32>__kernel.sql.gz` per customer on that server, and one
+`<service>__<database>.sql.gz` per module server database, next to the kernel's
+`keycloak`, `gremion` and `control` dumps. `gremion-restore-into` skips and
+announces the empty maintenance databases, restores the three kernel databases
+through the release's `scripts/restore.sh` (which has arms for those three only),
+and restores every other dump through `scripts/backup/restore-module-db.sh`.
+It resolves and checks every dump before it drops the first database. The helper
+never creates a database or a role, so the target must already carry every
+tenant and module database of the snapshot, with the roles the dumps name
+([restore.md](restore.md), arm B, preconditions); where one is missing the run
+stops with `BLOCKED:` (exit 3), names the first, and nothing is restored or
+dropped. A snapshot cannot be restored onto a bare stack in one run. The helper
+was run once by hand on a throwaway server ([restore.md](restore.md) says what
+that covered); the drill on the host is the first timed run.
 
 ## The drill record
 
@@ -148,7 +139,7 @@ filled one is never committed here.
 drill date (UTC):
 snapshot id (the full id from step 2):
 verify result: ok, expected / found / missing / unexpected counts, bytes
-restore: ok, stack restored into, RTO seconds (rtoSeconds in last-restore.json); while BLOCKED, the BLOCKED line verbatim and exit 3
+restore: ok, stack restored into, RTO seconds (rtoSeconds in last-restore.json); if it stopped, the BLOCKED line verbatim and exit 3
 proofs (from last-restore.json): files (count), rows (count), acme (true or false)
 done by (a pseudonymous id, never a name, R12-11):
 what was NOT covered (see below, plus anything this run skipped):
@@ -164,12 +155,13 @@ Say so in the record. None of these is proven by a passing drill:
   [backup.md](backup.md) step 5, a step at the provider's panel;
 - the off-site copy: `gremion-backup-verify` reads the repository named by
   `RESTIC_REPOSITORY`, not the mirror at the remote;
-- any database restored by `gremion-restore-into` while the snapshot holds a tenant
-  database of the kernel server: it stops with `BLOCKED:` before the first restore,
-  because `scripts/restore.sh` has no arm for that dump, so the kernel's three and
-  the module servers' databases are not restored either, and for all of them the
-  drill proves the dump is stored and a complete gzip stream, not that it restores
-  (owed under TASK-089, `scripts/backup/`);
+- a restore onto a bare stack: the helper restores into databases that already
+  exist, so a target without the snapshot's tenants provisioned stops on
+  `BLOCKED:` before the first restore and the drill then proves only that the
+  dumps are stored and complete gzip streams, not that they restore;
+- a tenant's login after the restore: a role's password is in no dump, so whether
+  the app role's password on the target matches the secret file restored from the
+  snapshot is not proven by arm B's proofs;
 - the contents of a dump beyond its gzip stream: a stream can decompress and
   still hold the wrong rows; arm B's proof row is the only content check;
 - the app tier's external volumes (for example the Traefik certificate volume
@@ -181,4 +173,5 @@ Say so in the record. None of these is proven by a passing drill:
 
 ## Changelog
 
+- 1.0.0 (2026-12-12, amended in place; the version is unchanged because the README table is edited separately): the restore half is no longer documented as blocked on the kernel server's tenant databases: `gremion-restore-into` restores them and `gremion_platform` through the per-module helper. The drill is still owed on the host.
 - 1.0.0 (2026-12-06): first version (TASK-089b). The drill is owed; no run is recorded. The restore half is documented as BLOCKED until the release restore path addresses every dumped database.

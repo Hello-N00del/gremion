@@ -529,28 +529,12 @@
       "reason": "test of the publishing leaf's first contact under concurrency against a scratch Postgres (direct admin/test connections, fixture databases with a test-only prefix created and dropped); retires with the code it tests when TASK-021 moves the module onto openTenantDb"
     },
     {
-      "path": "modules/vault/src/migrations.ts",
-      "calls": 1,
-      "imports": 1,
-      "adoptedBy": "TASK-021",
-      "since": "2026-09-27",
-      "reason": "the vault module's hand-written migration ledger/runner; replaced by the one tenant-store runner (TASK-020 B22 note) when TASK-021 migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
-    },
-    {
-      "path": "modules/vault/src/store/index.ts",
-      "calls": 1,
-      "imports": 1,
-      "adoptedBy": "TASK-021",
-      "since": "2026-09-27",
-      "reason": "the vault module's own per-tenant pool (one database per tenant, opened with postgres()); replaced by openTenantDb when TASK-021 creates and migrates one database per (tenant, module); frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
-    },
-    {
-      "path": "modules/vault/test/api.integration.test.ts",
+      "path": "modules/vault/test/support/scratch-pg.ts",
       "calls": 2,
       "imports": 1,
-      "adoptedBy": "TASK-021",
-      "since": "2026-09-27",
-      "reason": "test of the vault module's own store/runner against a scratch Postgres (direct admin/test connection); retires with the code it tests when TASK-021 moves the module onto openTenantDb and the one runner; frozen StuRa copy moved in-tree by TASK-200 (byte-equal to extraction-source-f2 or listed in modules/EXTRACTION-DELTA.json)"
+      "adoptedBy": "TASK-205",
+      "since": "2026-12-12",
+      "reason": "destructive scratch-server helper, not a tenant connection: the vault suites' one place that CREATEs and DROPs vault_test_* databases and the three fixture tenant databases, creates the module's two roles and migrates with the tenant-store runner the way enableModule does (the leaf never creates a database); the lifecycle's grant order is modelled so the append-only log guard is proven in the state the lifecycle leaves"
     },
     {
       "path": "gremion-ui/scripts/tenant-provision-requests.ts",
