@@ -7,8 +7,9 @@
 //
 // The portal shows only its own images: an `<img>` survives only when its
 // `src` is a same-site relative path; every other address is dropped with
-// the element (see the "own images only" block at the end of this file).
+// the element (see the "sanitizeHtml — the portal shows only its own images" block at the end of this file).
 import { describe, it, expect } from 'vitest';
+import DOMPurify from 'isomorphic-dompurify';
 import { sanitizeHtml } from './sanitize';
 
 describe('sanitizeHtml — active content is removed', () => {
@@ -185,5 +186,29 @@ describe('sanitizeHtml — the portal shows only its own images', () => {
     expect(out).not.toMatch(/srcset|style=|background|poster|ping/i);
     // the one same-site image above is still there
     expect(out).toContain('src="/ok.png"');
+  });
+});
+
+describe('sanitizeHtml — the image policy stays inside sanitizeHtml', () => {
+  // The policy is a hook. Hooks live on the DOMPurify instance, which is shared by everything in the process
+  // that imports it; a later caller with its own rules must not inherit this one.
+  it('another DOMPurify user in the same process keeps its own images', () => {
+    sanitizeHtml('<img src="https://tracker.example/p.gif">');
+    const out = DOMPurify.sanitize('<img src="https://cdn.example/p.gif">', { ALLOWED_TAGS: ['img'], ALLOWED_ATTR: ['src'] });
+    expect(out).toContain('<img');
+    expect(out).toContain('https://cdn.example/p.gif');
+  });
+
+  it('merely importing the module changes nothing for another user', async () => {
+    const fresh = await import('./sanitize');
+    expect(typeof fresh.sanitizeHtml).toBe('function');
+    const out = DOMPurify.sanitize('<img src="https://cdn.example/p.gif">', { ALLOWED_TAGS: ['img'], ALLOWED_ATTR: ['src'] });
+    expect(out).toContain('https://cdn.example/p.gif');
+  });
+
+  it('the policy still applies on every call, the first and the hundredth alike', () => {
+    for (let i = 0; i < 100; i++) {
+      expect(sanitizeHtml('<img src="https://tracker.example/p.gif"><img src="/own.png">')).toBe('<img src="/own.png">');
+    }
   });
 });

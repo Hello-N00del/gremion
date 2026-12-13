@@ -66,7 +66,7 @@
 </script>
 
 <div class="dfd">
-  <div class="row">
+  <div class="dfd-row">
     <input
       {id}
       class="text"
@@ -92,7 +92,8 @@
   .dfd {
     min-width: 0;
   }
-  .row {
+  /* Not ".row": that name is the global list-row (centred, padded, bordered). */
+  .dfd-row {
     position: relative;
     display: flex;
     align-items: stretch;

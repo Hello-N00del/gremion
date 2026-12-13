@@ -36,7 +36,7 @@ describe('module-disabled 403 surface', () => {
     const { container } = mount(['member'])
     const text = container.textContent ?? ''
     expect(text).toContain('Modul nicht aktiv')
-    expect(text).toContain("Das Modul Dateien")
+    expect(text).toContain("Das Modul Dokumente")
     expect(text).not.toContain('module-disabled')
     expect(container.querySelector('[data-testid="module-off"]')).toBeTruthy()
     // The kernel has no /dashboard route: its home is '/'. The notice's own escape link must point there.

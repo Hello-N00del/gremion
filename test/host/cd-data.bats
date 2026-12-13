@@ -1401,6 +1401,73 @@ EOF
     [[ "$output" == *"rc=2"* ]]
 }
 
+# A caller that has to tell a hung run from a timer that is missing reads CD_DATA_TIMER_HUNG: the
+# timers whose run is older than its longest run ("backup", "purge"). Reset by every call.
+@test "timer guard: a run older than its longest run is named in CD_DATA_TIMER_HUNG; every other unknown leaves it empty, and each call resets it" {
+    timer_running gremion-backup.timer
+    svc_running gremion-backup.service $((90 * 60 + 1))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? hung=${CD_DATA_TIMER_HUNG:-} running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=2 hung=backup running="* ]] || { echo "$output" >&2; return 1; }
+    # an unreadable start time is unknown, but nobody says it ran too long
+    printf 'LoadState=loaded\nActiveState=activating\nSubState=start\nInactiveExitTimestamp=yesterday-ish\n' >"$DK/state.gremion-backup.service"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? hung=${CD_DATA_TIMER_HUNG:-}"'
+    [[ "$output" == *"rc=2 hung="* ]]
+    [[ "$output" != *"hung=backup"* ]]
+    # the purge run that is too old is named purge; a call that succeeds leaves nothing behind
+    timer_running gremion-purge.timer
+    svc_running gremion-purge.service $((5 * 60 + 1))
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? hung=${CD_DATA_TIMER_HUNG:-}"'
+    [[ "$output" == *"rc=2 hung=purge"* ]]
+    svc_running gremion-purge.service 71
+    run --separate-stderr dat 'CD_DATA_TIMER_HUNG=stale; cd_data_timer_guard 30; echo "rc=$? hung=${CD_DATA_TIMER_HUNG:-}"'
+    [[ "$output" == *"rc=3 hung="* ]]
+    [[ "$output" != *"hung=stale"* ]]
+}
+
+@test "timer guard: both the backup and the purge running is code 3 and the message names both timers, not 'a backup purge run'" {
+    local now=1700000000
+    timers_json $((now + 100000)) $((now + 100000))
+    jq -c 'map(if .unit == "gremion-backup.timer" or .unit == "gremion-purge.timer" then .next = null else (.) end)' "$DK/timers.json" >"$DK/timers.tmp"
+    mv "$DK/timers.tmp" "$DK/timers.json"
+    unit_state gremion-backup.timer loaded enabled active running
+    unit_state gremion-purge.timer loaded enabled active running
+    svc_running gremion-backup.service 71
+    svc_running gremion-purge.service 40
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=3 running=backup purge"* ]]
+    [[ "$stderr" == *"a backup and a purge run are in progress"* ]] || { echo "$stderr" >&2; return 1; }
+    [[ "$stderr" != *"a backup purge run"* ]]
+    # one of them keeps the singular
+    timer_running gremion-purge.timer
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$?"'
+    [[ "$stderr" == *"a purge run is in progress"* ]]
+}
+
+# The list is read once more per timer whose service ended between the list and the question, not
+# once per call: the backup's re-read must not use up the purge's.
+@test "timer guard: each timer whose run ended between the list and the question has its own re-read of the list" {
+    cd_need_flock
+    local now=1700000000
+    timer_running gremion-backup.timer
+    unit_state gremion-purge.timer loaded enabled active running
+    local u
+    for u in backup purge; do
+        printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nInactiveExitTimestamp=@%s\n' $((now - 71)) >"$DK/state.gremion-${u}.service"
+    done
+    # list 1: no elapse for either; list 2: the backup's is back; list 3 (and after): both are
+    jq -c 'map(if .unit == "gremion-purge.timer" then .next = null else (.) end)' "$DK/timers.json" >"$DK/list.1"
+    timers_json $((now + 100000)) $((now + 100000))
+    cp "$DK/timers.json" "$DK/list.3"
+    jq -c 'map(if .unit == "gremion-purge.timer" then .next = null else (.) end)' "$DK/timers.json" >"$DK/list.2"
+    cp "$DK/list.3" "$DK/list.last"
+    rm -f "$DK/n"
+    shim systemctl 'if [ "$1" = show ]; then u="${!#}"; cat "$DK/state.$u" 2>/dev/null || printf "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n"; exit 0; fi; n=$(cat "$DK/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$DK/n"; f="$DK/list.$n"; [ -f "$f" ] || f="$DK/list.last"; cat "$f"'
+    : >"$SHIM_LOG"
+    run --separate-stderr dat 'cd_data_timer_guard 30; echo "rc=$? running=${CD_DATA_TIMER_RUNNING:-}"'
+    [[ "$output" == *"rc=0 running="* ]] || { echo "$output / $stderr" >&2; return 1; }
+    [ "$(grep -c '^systemctl list-timers' "$SHIM_LOG")" -eq 3 ]
+}
+
 @test "timer guard: a running timer whose service start time cannot be read is unknown (code 2): no state, an empty time, garbage, a time in the future, a service that is not running" {
     local now=1700000000
     timer_running gremion-backup.timer

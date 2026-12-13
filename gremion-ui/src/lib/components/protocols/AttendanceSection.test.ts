@@ -164,3 +164,26 @@ describe('AttendanceSection: locked', () => {
     expect(queryByText(/gesperrt/)).toBeNull()
   })
 })
+
+// A click on a chip cycles anwesend, abwesend, entschuldigt, and nothing on the page said so.
+describe('AttendanceSection cycle hint', () => {
+  const HINT = 'Ein Klick auf einen Namen wechselt den Status: anwesend, abwesend, entschuldigt.'
+
+  test('an admin who can change the roster sees the hint once, and each chip is described by it', () => {
+    const { getAllByText, getAllByRole } = render(AttendanceSection, { props: props() })
+    const hints = getAllByText(HINT)
+    expect(hints).toHaveLength(1)
+    const chips = getAllByRole('button')
+    expect(chips).toHaveLength(4)
+    for (const chip of chips) expect(chip.getAttribute('aria-describedby')).toBe(hints[0].id)
+  })
+
+  test('no hint when the roster is locked or the viewer is not an admin', () => {
+    const locked = render(AttendanceSection, { props: { ...props(), lockedReason: 'Das Protokoll ist eingereicht.' } })
+    expect(locked.queryByText(HINT)).toBeNull()
+    for (const chip of locked.getAllByRole('button')) expect(chip.getAttribute('aria-describedby')).toBeNull()
+    cleanup()
+    const reader = render(AttendanceSection, { props: { ...props(), isAdmin: false } })
+    expect(reader.queryByText(HINT)).toBeNull()
+  })
+})

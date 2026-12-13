@@ -102,7 +102,7 @@
         <span class="pill committee-affordance"><Icon name="chat" size={12} /> {$t('committee.room')}</span>
       {/if}
       {#if card.wantsFiles}
-        <span class="pill committee-affordance"><Icon name="folder" size={12} /> {$t('nav.files')}</span>
+        <span class="pill committee-affordance"><Icon name="folder" size={12} /> {$t('nav.item.documents')}</span>
       {/if}
     </div>
   {/if}

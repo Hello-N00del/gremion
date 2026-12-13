@@ -17,6 +17,7 @@
 // segment encoded once: K5#2 / S4#24).
 import { DOMParser } from '@xmldom/xmldom'
 import { encodeRelPath, sanitizeRelPath, toUpstreamDavPath } from './webdav-path.js'
+import { isOwnHref } from './dav-own-href.js'
 
 /** Body payloads the leaf forwards to Nextcloud. The leaf buffers request bodies
  *  (server.ts readBody → Buffer) and builds XML strings; a broad `BodyInit`
@@ -60,15 +61,6 @@ export class WebdavAuthError extends Error {
   constructor() {
     super('missing x-webdav-bearer: browser ops run as the user, never as the Nextcloud admin')
     this.name = 'WebdavAuthError'
-  }
-}
-
-/** Decode for comparison only; a malformed escape compares as itself. */
-function decodeForCompare(p: string): string {
-  try {
-    return decodeURIComponent(p).replace(/\/+$/, '')
-  } catch {
-    return p.replace(/\/+$/, '')
   }
 }
 
@@ -148,12 +140,11 @@ export class WebdavClient {
     const responses = Array.from(doc.getElementsByTagNameNS('DAV:', 'response'))
     const entries: DavEntry[] = []
     // Skip the collection's own entry. Nextcloud returns hrefs percent-encoded
-    // (its own encoding rules), so compare decoded forms, trailing '/' ignored.
-    const self = decodeForCompare(toUpstreamDavPath(path))
+    // (its own encoding rules), so compare decoded, normalised forms.
+    const self = toUpstreamDavPath(path)
     for (const resp of responses) {
       const href = resp.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent ?? ''
-      const hrefDecoded = decodeForCompare(href)
-      if (hrefDecoded === self || hrefDecoded.endsWith(self)) continue
+      if (isOwnHref(href, self)) continue
       const propstat = resp.getElementsByTagNameNS('DAV:', 'propstat')[0]
       const prop = propstat?.getElementsByTagNameNS('DAV:', 'prop')[0]
       const resourcetype = prop?.getElementsByTagNameNS('DAV:', 'resourcetype')[0]

@@ -59,6 +59,13 @@ $CONFIG = [
     'updatechecker'      => false,
     'updater.server.url' => '',
 
+    // The apps are pinned by version in docker/nextcloud/apps.lock and baked into the
+    // image: no download from the app store, so no update from the admin page can move
+    // one. A before-starting hook (disable-appstore.sh) re-asserts this on every start,
+    // because this file reaches a persistent volume only on the first install. It has to
+    // be the boolean false: the string "false" reads as true.
+    'appstoreenabled' => false,
+
     // Sign-in is the user_oidc app, registered per customer realm by
     // `gremion-services wire <slug>` (infra/host/bin/gremion-services); its
     // provider lives in the database, not here.

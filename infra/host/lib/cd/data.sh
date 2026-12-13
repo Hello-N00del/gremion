@@ -313,6 +313,7 @@ _cd_data_timer_off() {
 _cd_data_timer_running() {
     local unit="$1" svc="$2" max="$3" now="$4" out line load="" active="" sub="" sactive="" stamp=""
     local start age re
+    _CD_DATA_RUN_TOO_OLD=0
     out="$(timeout -k 5 15 systemctl show --property=LoadState --property=ActiveState --property=SubState --no-pager "$unit" </dev/null 2>/dev/null)" || return 2
     while IFS= read -r line; do
         case "$line" in
@@ -353,6 +354,7 @@ _cd_data_timer_running() {
         return 2
     fi
     if ((age > 10#$max * 60)); then
+        _CD_DATA_RUN_TOO_OLD=1
         _cd_data_err "timer guard: ${svc} has been running for longer than its longest run of ${max} minutes (unknown is not a pass)"
         return 2
     fi
@@ -374,7 +376,10 @@ _cd_data_timer_running() {
 # is loaded, active and in the sub-state "running" and the run is not older than its longest run
 # (CD_BACKUP_MAX_MIN, CD_PURGE_MAX_MIN), the answer is 3: waiting, like a held host lock. A run
 # that is older stays unknown, so a hung backup is still reported; so does an unreadable start
-# time. If the service ended between the list and that question, the list is read once more, once.
+# time. If the service ended between the list and that question, the list is read once more, once
+# for each timer. A run that is older than its longest run names its timer in CD_DATA_TIMER_HUNG
+# ("backup" or "purge"; reset by every call), so that a caller can tell a hung run from a timer
+# that is missing from the list.
 # On a 3 the timers named so ("backup", "purge") are left in CD_DATA_TIMER_RUNNING (reset by every
 # call), so that a caller can tell a run in progress, which ends by itself, from a span that
 # overlaps a timer.
@@ -392,6 +397,7 @@ cd_data_timer_guard() {
     local -A nexts=() off=() running=()
     CD_DATA_TIMERS_OFF=""
     CD_DATA_TIMER_RUNNING=""
+    CD_DATA_TIMER_HUNG=""
     if ! _cd_data_int "$span" || ((10#$span < 1)); then
         _cd_data_err "timer guard: the span is not a whole number of minutes"
         return 2
@@ -423,10 +429,12 @@ cd_data_timer_guard() {
         # No next elapse and not switched off: a timer whose service runs has none until the run
         # ends. A run that is not older than its longest run is waiting (3), like a held host lock.
         rc=0
+        relisted=0
         _cd_data_timer_running "$unit" "$svc" "$max" "$now" || rc=$?
         if ((rc == 1 && relisted == 0)); then
             # The service may have ended between the list and the question (the timer is back to
-            # waiting and has an elapse again): read the list once more, once, and judge on it.
+            # waiting and has an elapse again): read the list once more, once for each timer, and
+            # judge on it.
             relisted=1
             json="$(timeout -k 5 30 systemctl list-timers --all --output json --no-pager </dev/null 2>/dev/null)" || {
                 _cd_data_err "timer guard: the timer list cannot be read"
@@ -444,6 +452,10 @@ cd_data_timer_guard() {
             printf 'lock span: the %s is running now; waiting for it to end\n' "$word"
             continue
         fi
+        # a run older than its longest run is named, so that a caller can say "hung" and not
+        # "timer missing"
+        # shellcheck disable=SC2034  # read by the selftest
+        if ((_CD_DATA_RUN_TOO_OLD == 1 && rc == 2)); then CD_DATA_TIMER_HUNG="$word"; fi
         _cd_data_err "timer guard: no usable next elapse for ${unit} (unknown is not a pass)"
         return 2
     done
@@ -467,7 +479,11 @@ cd_data_timer_guard() {
     # A backup or purge that is running now is waiting (3), and the host lock is not probed: the
     # run holds it, and the answer is 3 either way.
     if [[ -n "$running_words" ]]; then
-        _cd_data_err "timer guard: a ${running_words} run is in progress (waiting for it to end)"
+        if [[ "$running_words" == *" "* ]]; then
+            _cd_data_err "timer guard: a ${running_words% *} and a ${running_words##* } run are in progress (waiting for them to end)"
+        else
+            _cd_data_err "timer guard: a ${running_words} run is in progress (waiting for it to end)"
+        fi
         # shellcheck disable=SC2034  # read by the callers (driver, reconcile, selftest)
         CD_DATA_TIMER_RUNNING="$running_words"
         return 3

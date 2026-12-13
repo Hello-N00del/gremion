@@ -32,6 +32,7 @@
   let noAccess = $state(false)
   // Name of the file whose single PUT is in flight (a large file can take minutes).
   let uploadingName = $state<string | null>(null)
+  let fileInput = $state<HTMLInputElement | null>(null)
 
   let showNewFolderDialog = $state(false)
   let newFolderName = $state('')
@@ -145,7 +146,7 @@
 
   function breadcrumbs(): { label: string; path: string }[] {
     const parts = rootPath.split('/').filter(Boolean)
-    const crumbs: { label: string; path: string }[] = [{ label: $t('nav.files'), path: '' }]
+    const crumbs: { label: string; path: string }[] = [{ label: $t('nav.item.documents'), path: '' }]
     let accumulated = ''
     for (const p of parts) {
       // the first segment can be a unit's id: shown by the unit's name, navigated by its address
@@ -374,11 +375,27 @@
   <!-- Toolbar: not offered where there is nothing to act on (a folder that is not shown to this member, or not there) -->
   {#if !readonly && !folderDenied && !notFound}
     <div class="fb-toolbar">
-      <label class="btn btn-sm fb-upload-label">
+      <!-- A button, not a label around a hidden input: a keyboard reaches it, and a screen reader names it. The
+           native input is only the picker it opens, out of the tab order and the accessibility tree. -->
+      <button
+        type="button"
+        class="btn btn-sm"
+        disabled={uploadingName !== null}
+        onclick={() => fileInput?.click()}
+      >
         <Icon name="upload" size={14} />
         {$t('files.upload')}
-        <input type="file" multiple class="fb-file-input" disabled={uploadingName !== null} onchange={handleFileInput} />
-      </label>
+      </button>
+      <input
+        bind:this={fileInput}
+        type="file"
+        multiple
+        class="fb-file-input"
+        tabindex="-1"
+        aria-hidden="true"
+        disabled={uploadingName !== null}
+        onchange={handleFileInput}
+      />
       <button class="btn btn-primary btn-sm" onclick={openNewFolderDialog}>
         <Icon name="plus" size={14} />
         {$t('files.newFolder')}
@@ -544,9 +561,6 @@
   .fb-toolbar {
     display: flex;
     gap: 8px;
-  }
-  .fb-upload-label {
-    cursor: pointer;
   }
   .fb-file-input {
     display: none;
@@ -794,9 +808,11 @@
   <DialogHeader>
     <DialogTitle>{$t('files.deleteConfirm')}</DialogTitle>
   </DialogHeader>
-  <p class="py-4 text-sm">
-    {$t('files.deleteBody')} <strong lang="">{deleteTarget?.displayName}</strong>?
-  </p>
+  <div class="py-4 text-sm space-y-2">
+    <p>{deleteTarget?.isCollection ? $t('files.deleteBodyFolder') : $t('files.deleteBodyFile')}</p>
+    <p><strong lang="">{deleteTarget?.displayName}</strong></p>
+    {#if deleteTarget?.isCollection}<p>{$t('files.deleteFolderContents')}</p>{/if}
+  </div>
   <DialogFooter>
     <Button variant="outline" onclick={() => (showDeleteDialog = false)}>{$t('files.cancel')}</Button>
     <Button variant="destructive" onclick={handleDelete}>{$t('files.delete')}</Button>

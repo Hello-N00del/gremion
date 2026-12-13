@@ -1319,6 +1319,9 @@ ad_one_failure() {
     ad_service_running gremion-backup.service $((90 * 60 + 60))
     run ad_selftest
     ad_one_failure timers
+    # and the line says what is wrong: a run that is too old, not a timer missing from the list
+    [[ "$output" == *"FAIL  timers: the backup has been running for longer than its longest run"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" != *"missing from systemctl list-timers"* ]]
 }
 
 @test "selftest: a ping that fails once is a warning, not a failure" {

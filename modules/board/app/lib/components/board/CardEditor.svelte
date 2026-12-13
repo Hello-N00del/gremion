@@ -212,7 +212,7 @@
         <span class="lbl">{$t('members.new.description')}</span>
         <textarea rows="4" maxlength="2000" bind:value={description}></textarea>
       </label>
-      <div class="row">
+      <div class="pair">
         <label class="field">
           <span class="lbl">{$t('protocols.responsible')}</span>
           <select bind:value={assignee}>
@@ -331,12 +331,13 @@
   .field textarea {
     resize: vertical;
   }
-  .row {
+  /* Not ".row": that name is the global list-row (centred, padded, bordered) and would pull the two fields apart. */
+  .pair {
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
   }
-  .row .field {
+  .pair .field {
     min-width: 160px;
   }
   .actions {

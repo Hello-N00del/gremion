@@ -13,6 +13,8 @@ setup() {
     write_state_env
     write_app_env
     write_release_tree
+    # What the env files hold before the program runs: a refused address must leave exactly this.
+    ENV_FILES_BEFORE="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env"; sha256sum <"${GREMION_ROOT}/etc/env/app-blue.env")"
     # Every test runs from a cwd that carries NO docker-compose.yml. The bats
     # runner's own cwd is the kernel repo root, which DOES carry one, and that
     # is exactly what hid the cwd dependency of the recreate call from this
@@ -134,6 +136,18 @@ esac'
     [[ "$output" == *"--release DIR"* ]]
 }
 
+# The sink port and its limits are part of the usage text: the environment names that are read
+# (NULL_SINK_HOST, NULL_SINK_PORT, NULL_SINK_IMAGE) and what a refused address is.
+@test "gremion-neuter usage names the sink environment and the limits of a sink host and port" {
+    run "$NEUTER" --help
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"NULL_SINK_HOST"* ]]
+    [[ "$output" == *"NULL_SINK_PORT"* ]]
+    [[ "$output" == *"NULL_SINK_IMAGE"* ]]
+    [[ "$output" == *"253 characters"* ]]
+    [[ "$output" == *"1 to 65535"* ]]
+}
+
 @test "gremion-neuter refuses a --stack that does not match STACK in state.env" {
     shim_docker_empty
     run "$NEUTER" --stack other
@@ -146,12 +160,12 @@ esac'
 # a host name or address (letters, digits, dots, hyphens) and a port of 1 to 65535.
 # A refusal names the offending value, exits 2 and leaves the instance as it was.
 assert_sink_refused() {
-    local what="$1" before after
-    before="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env")"
+    local what="$1" after
     [ "$status" -eq 2 ]
     [[ "$output" == *"${what}"* ]]
-    after="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env")"
-    [ "$before" = "$after" ]
+    # compared with the hashes taken in setup, before the program ran
+    after="$(sha256sum <"${GREMION_ROOT}/etc/env/state.env"; sha256sum <"${GREMION_ROOT}/etc/env/app-blue.env")"
+    [ "$ENV_FILES_BEFORE" = "$after" ]
     refute_recorded docker ""
 }
 
@@ -166,8 +180,28 @@ assert_sink_refused() {
 
 @test "gremion-neuter refuses a null sink host longer than a DNS name" {
     shim_docker_empty
-    run "$NEUTER" --stack stg --null-sink-host "$(printf 'a%.0s' $(seq 1 254))"
+    # Five valid labels of 63 characters: 319 characters in all, so only the length limit of the
+    # whole name can refuse it (one label of 254 letters would fail the 63 limit of a label first).
+    local label long
+    label="$(printf 'a%.0s' $(seq 1 63))"
+    long="${label}.${label}.${label}.${label}.${label}"
+    run "$NEUTER" --stack stg --null-sink-host "$long"
     assert_sink_refused "null sink host"
+    # a single label over its limit is refused too
+    run "$NEUTER" --stack stg --null-sink-host "${label}a"
+    assert_sink_refused "null sink host"
+}
+
+@test "gremion-neuter accepts a null sink host of exactly 253 characters made of valid labels" {
+    local label long
+    label="$(printf 'a%.0s' $(seq 1 63))"
+    # 63 + 1 + 63 + 1 + 63 + 1 + 61 = 253
+    long="${label}.${label}.${label}.$(printf 'a%.0s' $(seq 1 61))"
+    [ "${#long}" -eq 253 ]
+    shim_docker_empty
+    run "$NEUTER" --stack stg --null-sink-host "$long"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    assert_recorded docker "--network-alias ${long}"
 }
 
 @test "gremion-neuter refuses a NULL_SINK_HOST from the environment that is not a host name" {

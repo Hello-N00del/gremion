@@ -91,6 +91,17 @@
   let uuidError = $state('')
   let uuidSaving = $state(false)
 
+  // A save the server refused because the config file cannot be read carries its own explanation; any other refusal reads generically.
+  async function saveFailure(res: Response): Promise<string> {
+    try {
+      const body = await res.json()
+      if (body?.code === 'CONFIG_UNREADABLE' && typeof body.error === 'string' && body.error) return body.error
+    } catch {
+      /* no readable body: the generic text */
+    }
+    return $t('elections.errorWhileSaving')
+  }
+
   async function addTrackedUuid() {
     const trimmed = newUuid.trim()
     if (!trimmed || trackedUuids.includes(trimmed)) {
@@ -109,7 +120,7 @@
         trackedUuids = [...trackedUuids, trimmed]
         newUuid = ''
       } else {
-        uuidError = $t('elections.errorWhileSaving')
+        uuidError = await saveFailure(res)
       }
     } catch {
       uuidError = $t('settings.connectionError')
@@ -119,6 +130,7 @@
   }
 
   async function removeTrackedUuid(uuid: string) {
+    uuidError = ''
     uuidSaving = true
     try {
       const updated = trackedUuids.filter((u) => u !== uuid)
@@ -129,7 +141,11 @@
       })
       if (res.ok) {
         trackedUuids = updated
+      } else {
+        uuidError = await saveFailure(res)
       }
+    } catch {
+      uuidError = $t('settings.connectionError')
     } finally {
       uuidSaving = false
     }

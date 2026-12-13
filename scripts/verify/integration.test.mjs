@@ -2,7 +2,9 @@
 // judged by exit code AND the target's own printed post-condition, and their
 // counts come from what the target says it proved, not a fixed 1.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
@@ -174,7 +176,30 @@ const governancePart = (over = {}) => ({
 test('the governance-db part is registered, and every spec file of the suite is on the pinned list', () => {
   assert.equal(typeof INTEGRATION_PARTS['governance-db'], 'function')
   assert.ok(GOVERNANCE_FILES.length >= 5, GOVERNANCE_FILES.join(', '))
-  for (const f of GOVERNANCE_FILES) assert.match(f, /^packages\/tenant-store\/test\/t084\/[\w-]+\.test\.ts$/)
+  for (const f of GOVERNANCE_FILES) assert.match(f, /^packages\/tenant-store\/test\/t084\/([\w-]+\/)*[\w-]+\.test\.ts$/)
+})
+
+// vitest.t084.config.ts includes test/t084/**, so a spec file in a sub-folder runs too and has to be pinned too.
+test('governance-db: the pinned spec files include those in sub-folders, as repo-relative paths with forward slashes', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gov-specs-'))
+  try {
+    const dir = path.join(root, 'packages', 'tenant-store', 'test', 't084')
+    mkdirSync(path.join(dir, 'nested', 'deeper'), { recursive: true })
+    for (const f of ['a.test.ts', 'helper.ts', 'nested/b.test.ts', 'nested/deeper/c.test.ts', 'nested/notes.md']) {
+      writeFileSync(path.join(dir, ...f.split('/')), '')
+    }
+    assert.deepEqual(governanceDbSpecFiles(root), [
+      'packages/tenant-store/test/t084/a.test.ts',
+      'packages/tenant-store/test/t084/nested/b.test.ts',
+      'packages/tenant-store/test/t084/nested/deeper/c.test.ts',
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('governance-db: a missing spec directory lists no file', () => {
+  assert.deepEqual(governanceDbSpecFiles(path.join(tmpdir(), 'gov-specs-does-not-exist')), [])
 })
 
 test('governance-db: every spec file collected, at or above the floor, none skipped or failed is a pass', () => {
@@ -215,6 +240,13 @@ test('governance-db: a real failure keeps its own detail and is not counted twic
   assert.match(failed.detail, /^boom/)
   assert.equal(judgeGovernanceDb({ label: 'x', toolMissing: 'docker' }, { files: GOVERNANCE_FILES }).toolMissing, 'docker')
   assert.equal(judgeGovernanceDb(governancePart({ unparseable: true }), { files: GOVERNANCE_FILES }).unparseable, true)
+})
+
+test('governance-db: a real failure next to a spec file that never ran keeps both: the failure count and the named missing file', () => {
+  const p = judgeGovernanceDb(governancePart({ failed: 2, passed: 30, detail: 'boom', collectedFiles: GOVERNANCE_FILES.slice(1) }), { files: GOVERNANCE_FILES })
+  assert.equal(p.failed, 2, 'the real failures are not counted twice')
+  assert.match(p.detail, /^boom/)
+  assert.ok(p.detail.includes(`${GOVERNANCE_FILES[0]} was not among the files vitest reported running`), p.detail)
 })
 
 // TASK-079, live half: make test-events-live -- the unit suite, four live groups, the image check.

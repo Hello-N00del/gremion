@@ -744,6 +744,18 @@ plant_etc_tree() {
     echo 'nested-key'      >"${GREMION_ROOT}/etc/secrets/tenants/pilot/rotated.backup-key"
 }
 
+# assert_rsync_excludes PATTERN -- some recorded rsync call has PATTERN as the word right after an
+# --exclude, whole. A substring test is not enough here: '*_backup_key' is a prefix of
+# '*_backup_key.tmp-*', so it would pass with the shorter pattern gone.
+assert_rsync_excludes() {
+    if grep '^rsync ' "$SHIM_LOG" 2>/dev/null | awk -v p="$1" '{ for (i = 1; i < NF; i++) if ($i == "--exclude" && $(i + 1) == p) found = 1 } END { exit !found }'; then
+        return 0
+    fi
+    echo "FAIL: no recorded rsync call excludes exactly: $1" >&2
+    grep '^rsync ' "$SHIM_LOG" >&2 || true
+    return 1
+}
+
 # An rsync that ignores every --exclude: the guard, not rsync, is under test.
 # `*backup-key*` is skipped with the flags because the EXCLUDE PATTERNS are
 # passed as their own argv words; without that this shim would mistake the
@@ -784,8 +796,8 @@ mkdir -p "$dst"
     # `--exclude 'secrets/tenants/*.backup-key'` alone leaves nested keys in;
     # both patterns must be passed.
     run "$BACKUP"
-    assert_recorded rsync "--exclude secrets/tenants/*.backup-key"
-    assert_recorded rsync "--exclude *.backup-key"
+    assert_rsync_excludes 'secrets/tenants/*.backup-key'
+    assert_rsync_excludes '*.backup-key'
 }
 
 # The key files the provisioner writes are tenant_<slug>_backup_key (secretName in
@@ -811,7 +823,7 @@ plant_provisioner_key() {
 @test "the etc copy excludes the provisioner-named tenant key files" {
     shim_baseline; shim_docker_full
     run "$BACKUP"
-    assert_recorded rsync "--exclude *_backup_key"
+    assert_rsync_excludes '*_backup_key'
 }
 
 @test "a tenant key outside etc/ that reaches the staged tree fails the run (the guard reads the whole tree)" {
@@ -855,8 +867,35 @@ plant_provisioner_key() {
 @test "the etc copy excludes the temp files of both tenant key spellings" {
     shim_baseline; shim_docker_full
     run "$BACKUP"
-    assert_recorded rsync "--exclude *_backup_key.tmp-*"
-    assert_recorded rsync "--exclude *.backup-key.tmp-*"
+    assert_rsync_excludes '*_backup_key.tmp-*'
+    assert_rsync_excludes '*.backup-key.tmp-*'
+}
+
+@test "the exclude assertion matches a whole pattern, not a pattern that only starts with it" {
+    printf 'rsync -a --exclude *_backup_key.tmp-* /a /b\n' >"$SHIM_LOG"
+    run assert_rsync_excludes '*_backup_key'
+    [ "$status" -eq 1 ]
+    run assert_rsync_excludes '*_backup_key.tmp-*'
+    [ "$status" -eq 0 ]
+}
+
+# A run that finds a great many key files names five of them and refuses: the listing must not
+# end the run early (a pipe closed by the reader is a failed pipeline under pipefail).
+@test "a staged tree with a great many tenant key files is refused with the guard's own message, not a signal exit" {
+    shim_baseline; shim_docker_full
+    mkdir -p "${GREMION_ROOT}/etc/secrets/tenants"
+    echo 'platform-secret' >"${GREMION_ROOT}/etc/secrets/platform.env"
+    local i pad
+    pad="$(printf 'k%.0s' $(seq 1 120))"
+    for i in $(seq 1 900); do
+        echo 'KEYMATERIAL-9f3a' >"${GREMION_ROOT}/etc/secrets/tenants/tenant_${pad}_${i}_backup_key"
+    done
+    shim_rsync_ignoring_excludes
+    run "$BACKUP"
+    [ "$status" -eq 1 ] || { echo "status $status" >&2; return 1; }
+    [[ "$output" == *"per-tenant backup keys must never enter a backup (N21)"* ]]
+    [[ "$output" != *"KEYMATERIAL-9f3a"* ]]
+    [ "$(printf '%s\n' "$output" | grep -c '_backup_key$')" -le 5 ]
 }
 
 @test "a tenant key check whose own find fails refuses the run instead of reporting a clean tree" {

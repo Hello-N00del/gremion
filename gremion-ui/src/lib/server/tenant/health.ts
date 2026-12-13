@@ -108,14 +108,29 @@ interface LeafHealthBody {
   data?: Array<{ tenant_slug: string; db_ok: boolean; subscribers?: number; newsletters?: number; error?: string }>
 }
 
+/** How long one leaf health request may take before the probe gives up on it. The leaf bounds each of
+ *  its two stages (catalog listing, then every tenant) at 8 s (modules/publishing
+ *  HEALTHZ_STAGE_DEADLINE_MS), so it always answers within 16 s, even when one tenant database hangs;
+ *  this stays above that, or one hung tenant would fail the leaf check of every tenant. */
+export const LEAF_HEALTH_TIMEOUT_MS = 20_000
+
 /** Probe the newsletter leaf for one tenant: GET <NEWSLETTER_SERVICE_URL>/healthz/tenants with
  *  the leaf's shared secret (INTERNAL_NEWSLETTER_SECRET) as `x-internal-auth`, then pick the
  *  entry for the tenant's slug. NEWSLETTER_SERVICE_URL unset = leaf not configured: ok (non-fatal).
- *  URL set but secret unset: not ok, and the request is not sent (it would only be refused). */
+ *  URL set but secret unset: not ok, and the request is not sent (it would only be refused).
+ *
+ *  The leaf answers 503 as soon as ONE tenant's database is down, and still lists every tenant. So a
+ *  503 with rows is read like a 200: this tenant's own row decides, not the status. Any other
+ *  refusal, or a 503 without rows, fails the check with its status. The request is bounded by
+ *  `timeoutMs`: the CLI asks once per tenant, so a leaf that never answers must not stall the walk. */
 export async function probeLeafHealth(
   slug: string,
   env: Readonly<Record<string, string | undefined>>,
-  fetchImpl: (url: string, init: { method: string; headers: Record<string, string> }) => Promise<Response>,
+  fetchImpl: (
+    url: string,
+    init: { method: string; headers: Record<string, string>; signal?: AbortSignal },
+  ) => Promise<Response>,
+  timeoutMs: number = LEAF_HEALTH_TIMEOUT_MS,
 ): Promise<LeafProbe> {
   const serviceUrl = env.NEWSLETTER_SERVICE_URL
   if (!serviceUrl) return { ok: true }
@@ -123,13 +138,23 @@ export async function probeLeafHealth(
   if (!secret) return { ok: false, error: 'INTERNAL_NEWSLETTER_SECRET is not set: the leaf health route needs it' }
   const url = `${serviceUrl.replace(/\/$/, '')}/healthz/tenants`
   try {
-    const res = await fetchImpl(url, { method: 'GET', headers: { 'x-internal-auth': secret } })
-    if (!res.ok) return { ok: false, error: `leaf /healthz/tenants returned ${res.status}` }
-    const body = (await res.json()) as LeafHealthBody
-    const entry = body.data?.find((e) => e.tenant_slug === slug)
+    const signal = AbortSignal.timeout(timeoutMs)
+    const res = await fetchImpl(url, { method: 'GET', headers: { 'x-internal-auth': secret }, signal })
+    if (!res.ok && res.status !== 503) return { ok: false, error: `leaf /healthz/tenants returned ${res.status}` }
+    // a 200 that is not JSON is a failure caught below; an unreadable 503 is just a 503 without rows
+    const body = (res.ok ? await res.json() : await res.json().catch(() => null)) as LeafHealthBody | null
+    if (!res.ok && !Array.isArray(body?.data)) {
+      // a body that stopped arriving when the deadline fired is the leaf not answering, not a bare status
+      if (signal.aborted) return { ok: false, error: `the leaf did not answer within ${timeoutMs} ms (${url})` }
+      return { ok: false, error: `leaf /healthz/tenants returned ${res.status}` }
+    }
+    const entry = body?.data?.find((e) => e.tenant_slug === slug)
     if (!entry) return { ok: false, error: `tenant slug "${slug}" not found in leaf catalog` }
     return { ok: entry.db_ok, subscribers: entry.subscribers, newsletters: entry.newsletters, error: entry.error }
   } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      return { ok: false, error: `the leaf did not answer within ${timeoutMs} ms (${url})` }
+    }
     return { ok: false, error: `${err instanceof Error ? err.message : 'request failed'} (${url})` }
   }
 }

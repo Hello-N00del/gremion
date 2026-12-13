@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit'
 import { readConfig, writeConfig } from '$lib/server/config'
+import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { generateLoeschkonzept } from '$lib/server/loeschkonzept'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
@@ -37,7 +38,13 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 })
   }
-  const updated = writeConfig({ compliance: parsed.data })
-  const document = generateLoeschkonzept(updated)
-  return json({ success: true, data: { document } })
+  try {
+    const updated = writeConfig({ compliance: parsed.data })
+    const document = generateLoeschkonzept(updated)
+    return json({ success: true, data: { document } })
+  } catch (err) {
+    const refused = configUnreadableResponse(err)
+    if (refused) return refused
+    throw err
+  }
 }

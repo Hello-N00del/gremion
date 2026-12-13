@@ -1006,7 +1006,9 @@ services:
       - ${SECONDARY_TENANT_HOSTS:+gremion_unset_}server_name=${PILOT_TENANT_HOST:-}
       - DONT_GEN_SSL_CERT=YES
       - dictionaries=de_DE en_GB en_US
-      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office
+      # logging.disable_server_audit: the admin's "check your server warnings" bar and dialog in the
+      # editor. Only the UI is switched off: the same findings stay in the container log.
+      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true
     healthcheck:
       test: ["CMD", "/usr/bin/coolwsd", "--probe", "--use-env-vars"]
       interval: 30s

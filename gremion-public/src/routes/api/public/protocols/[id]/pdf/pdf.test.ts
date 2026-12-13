@@ -45,3 +45,28 @@ describe('GET /api/public/protocols/[id]/pdf (#241 — gremion-public redirects,
     });
   });
 });
+
+// The error bodies are API text a visitor or a crawler can read: German, the same words as the main app's route.
+describe('GET /api/public/protocols/[id]/pdf: answers in German', () => {
+  beforeEach(() => mockGetById.mockReset());
+
+  const messageOf = async (p: unknown): Promise<string> => {
+    try {
+      await p;
+      return '';
+    } catch (e: unknown) {
+      return (e as { body?: { message?: string } })?.body?.message ?? '';
+    }
+  };
+
+  it('names an unknown protocol and a malformed id in German', async () => {
+    mockGetById.mockResolvedValue(null);
+    expect(await messageOf(call(VALID_ID))).toBe('Protokoll nicht gefunden');
+    expect(await messageOf(call('not-a-uuid'))).toBe('Protokoll nicht gefunden');
+  });
+
+  it('names a protocol without a stored PDF in German', async () => {
+    mockGetById.mockResolvedValue({ id: VALID_ID, pdf_nextcloud_path: null });
+    expect(await messageOf(call(VALID_ID))).toBe('PDF nicht verfügbar');
+  });
+});

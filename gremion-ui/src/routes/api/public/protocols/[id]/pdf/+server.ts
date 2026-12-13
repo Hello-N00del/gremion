@@ -19,10 +19,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   // Reject non-UUID ids up front (the column is a UUID; a bad cast would 500).
-  if (!UUID_RE.test(params.id)) throw error(404, 'Not found')
+  if (!UUID_RE.test(params.id)) throw error(404, m['api.minutesNotFound']())
 
   const pdfPath = await getPublishedProtocolPdfPath(params.id)
-  if (!pdfPath) throw error(404, 'PDF not available')
+  if (!pdfPath) throw error(404, m['api.pdfNotAvailable']())
 
   // A3a-2: the published-PDF download comes from the files module's document port.
   const docState = await resolveTenantProtocolDocumentPort(locals)
@@ -39,10 +39,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     })
   }
   // F1: files module off -> no NC document exists to serve: clean 404, no 503.
-  if (docState.kind === 'off') throw error(404, 'PDF not available')
+  if (docState.kind === 'off') throw error(404, m['api.pdfNotAvailable']())
 
   const res = await docState.port.downloadPublishedPdf(pdfPath)
-  if (!res.ok) throw error(502, 'PDF not available from storage')
+  if (!res.ok) throw error(502, m['api.pdfNotAvailableFromStorage']())
 
   return new Response(res.body, {
     headers: {

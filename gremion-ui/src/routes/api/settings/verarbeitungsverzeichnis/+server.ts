@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit'
 import { readConfig, writeConfig, processingOverrideSchema } from '$lib/server/config'
+import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { buildProcessingActivities, generateVerarbeitungsverzeichnis } from '$lib/server/verarbeitungsverzeichnis'
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
 import { hasRole, Role } from '$lib/auth'
@@ -44,6 +45,12 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 })
   }
-  const updated = writeConfig({ compliance: { processing_overrides: parsed.data.overrides } })
-  return json({ success: true, data: view(updated) })
+  try {
+    const updated = writeConfig({ compliance: { processing_overrides: parsed.data.overrides } })
+    return json({ success: true, data: view(updated) })
+  } catch (err) {
+    const refused = configUnreadableResponse(err)
+    if (refused) return refused
+    throw err
+  }
 }

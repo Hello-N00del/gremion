@@ -8,14 +8,15 @@
 > and 4). The finding therefore stays open for those parts; the rest of this record describes the
 > state before this update.
 
-> ## STATUS: **OPEN** — #459-4 is **NOT FIXED**
+> ## STATUS: **PARTLY CLOSED** — #459-4 stays open for the write side, the app CSP and email
 >
 > Audit finding **#459-4** (`audit:security — injection/img-src-external`,
-> "off-allowlist `<img src>` in the public portal / tracking pixels") remains **OPEN**. No code in
-> this repository closes it. The write-side sanitiser still stores an absolute `http(s)` `<img src>`
-> verbatim, and both application CSPs still grant a bare `https:` — see facts 3 and 4. Nothing below
-> should be read as a mitigation; this document exists so the finding stays visible until an
-> operator picks one of the three options.
+> "off-allowlist `<img src>` in the public portal / tracking pixels"): the public portal part is
+> decided and closed (see the update above: `img-src 'self'` and a sanitiser that drops foreign
+> images). The rest remains **OPEN**: the write-side sanitiser still stores an absolute `http(s)`
+> `<img src>` verbatim, and the `gremion-ui` CSP still grants a bare `https:` — see facts 3 and 4.
+> The email channel is not covered. This document stays so the open parts stay visible until an
+> operator picks one of the three options for them.
 
 Two review rounds established that this is not a patch-sized problem: what a portal `<img>` is
 *allowed* to be is a product decision nobody has made, and every code-level allowlist proposed so far
@@ -55,9 +56,9 @@ Fact 1 holds in the kernel: its portal serves no image and no `.svelte`
 template of it renders an `<img>`.
 
 The guards the kernel keeps are the NON-image ones: `gremion-public/src/hooks.server.test.ts`
-(settled CSP directives and header attachment; `img-src` deliberately
-unasserted) and `gremion-public/src/lib/sanitize.test.ts` (active content
-removed; no image case). Owner of the decision: the operator (ledger item,
+(settled CSP directives and header attachment; since the 2026-12-09 update it
+also asserts `img-src 'self'`) and `gremion-public/src/lib/sanitize.test.ts`
+(active content removed; since the same update the own-images-only cases). Owner of the decision: the operator (ledger item,
 TASK-011 or an operator item).
 
 ---
@@ -249,7 +250,8 @@ with the image batch and have since been **restored with their image cases remov
 only the settled contracts — script / `on*` / `javascript:` stripping, external `<a href>` kept,
 security headers attached to `text/html` and withheld from JSON and PDF responses — and both files
 carry a scope note pointing back here. Nothing in either file asserts an `img-src` value or an
-`<img src>` outcome, so restoring them does not pre-empt this decision.
+`<img src>` outcome, so restoring them does not pre-empt this decision. (Superseded for the portal by
+the update at the top: both files now assert the own-images-only model.)
 
 Kept, with their guards, from the same batch:
 
