@@ -194,7 +194,7 @@ export function cacheVolumeFor(slot, busy) {
   return busy.has(v) ? null : v
 }
 
-export function jobRunArgs({ name, image, srcVol, jobDir, cacheVol, storeVol }) {
+export function jobRunArgs({ name, image, srcVol, jobDir, cacheVol, storeVol, pid }) {
   const data = cacheVol ? `type=volume,src=${cacheVol},dst=/var/lib/docker` : 'type=volume,dst=/var/lib/docker'
   // The job's own images are removed afterwards so a slot holds base layers, not builds.
   // The container starts as root (dind and the cleanup need it); only the workspace copy and the
@@ -208,7 +208,7 @@ export function jobRunArgs({ name, image, srcVol, jobDir, cacheVol, storeVol }) 
     + "docker images -q --filter 'reference=gremion-ci/*' | xargs -r docker rmi -f >/dev/null 2>&1; "
     + 'docker volume prune -af >/dev/null 2>&1; exit "$rc"'
   return [
-    'run', '--rm', '--name', name, '--privileged',
+    'run', '--rm', '--name', name, '--privileged', '--label', `${RUN_LABEL}=${pid}`,
     '--mount', data,
     '--mount', `type=volume,src=${srcVol},dst=/src,readonly`,
     '--mount', `type=volume,src=${storeVol},dst=/pnpm-store`,
@@ -224,4 +224,30 @@ const SHA_RE = /^[0-9a-f]{40}$/
 export function cloneScript({ sha, originMain }) {
   if (!SHA_RE.test(sha) || !SHA_RE.test(originMain)) throw new Error('cloneScript: sha and originMain must be full hex shas')
   return `git clone -q --no-checkout /repo-git /src/w && git -C /src/w update-ref refs/remotes/origin/main ${originMain} && git -C /src/w checkout -q --detach ${sha}`
+}
+
+// Every container and volume a run creates carries its pid, so the next run can remove what a
+// killed run left behind (a kill on Windows skips the process's own cleanup).
+export const RUN_LABEL = 'ci-local.pid'
+
+const FLAGS = { sha: 'str', base: 'str', jobs: 'str', parallel: 'posint', 'job-timeout-min': 'posint' }
+export function parseArgs(argv) {
+  const o = {}
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`)
+    const k = a.slice(2)
+    if (!(k in FLAGS)) throw new Error(`unknown flag --${k} (known: ${Object.keys(FLAGS).map((f) => '--' + f).join(' ')})`)
+    const v = argv[i + 1]
+    if (v === undefined || v.startsWith('--')) throw new Error(`--${k} needs a value`)
+    if (FLAGS[k] === 'posint' && !/^[1-9][0-9]*$/.test(v)) throw new Error(`--${k} must be a positive integer, got ${v}`)
+    o[k] = v
+    i++
+  }
+  return o
+}
+
+// rows: [{name, pid}] from docker ps/volume ls with the RUN_LABEL value; isAlive(pidNumber) -> bool.
+export function staleRuns(rows, isAlive) {
+  return rows.filter((r) => /^[0-9]+$/.test(r.pid || '') && !isAlive(Number(r.pid))).map((r) => r.name)
 }

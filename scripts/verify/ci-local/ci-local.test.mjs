@@ -265,3 +265,30 @@ test('fail closed without false reds: a step whose output lacks a final newline 
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(verifyMarkers(r.stdout, sh.markers), { ok: true, step: null }, r.stdout)
 })
+
+test('parseArgs rejects unknown flags, flags without a value, and a bad --parallel', async () => {
+  const { parseArgs } = await import('./lib.mjs')
+  assert.deepEqual(parseArgs(['--sha', 'abc', '--jobs', 'lint', '--parallel', '2']), { sha: 'abc', jobs: 'lint', parallel: '2' })
+  assert.throws(() => parseArgs(['--help']), /unknown flag --help/)
+  assert.throws(() => parseArgs(['--sha']), /--sha needs a value/)
+  assert.throws(() => parseArgs(['--sha', '--jobs', 'lint']), /--sha needs a value/)
+  assert.throws(() => parseArgs(['--parallel', '0']), /--parallel/)
+  assert.throws(() => parseArgs(['--parallel', 'x']), /--parallel/)
+  assert.throws(() => parseArgs(['--job-timeout-min', '-1']), /--job-timeout-min/)
+})
+
+test('job containers carry the run pid label so a killed run can be swept', async () => {
+  const { RUN_LABEL } = await import('./lib.mjs')
+  const a = jobRunArgs({ name: 'n', image: 'i', srcVol: 's', jobDir: '/j', cacheVol: null, storeVol: 'p', pid: 4242 })
+  const i = a.indexOf('--label')
+  assert.ok(i > 0, 'no --label')
+  assert.equal(a[i + 1], `${RUN_LABEL}=4242`)
+})
+
+test('staleRuns picks only resources whose run pid is dead', async () => {
+  const { staleRuns } = await import('./lib.mjs')
+  const rows = [
+    { name: 'c-dead', pid: '11' }, { name: 'c-live', pid: '22' }, { name: 'c-nolabel', pid: '' }, { name: 'c-junk', pid: 'x' },
+  ]
+  assert.deepEqual(staleRuns(rows, (p) => p === 22), ['c-dead'])
+})

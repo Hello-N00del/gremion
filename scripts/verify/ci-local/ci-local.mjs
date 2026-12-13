@@ -23,7 +23,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers, jobRunArgs, cloneScript, cacheVolumeFor } from './lib.mjs'
+import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers, jobRunArgs, cloneScript, cacheVolumeFor, parseArgs, staleRuns, RUN_LABEL } from './lib.mjs'
 import { ensureImage } from './image.mjs'
 
 const log = (m) => process.stderr.write(`[ci-local] ${m}\n`)
@@ -32,16 +32,6 @@ function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts })
   if (r.status !== 0) throw new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${(r.stderr || r.error || '').toString().trim().slice(-800)}`)
   return (r.stdout || '').trim()
-}
-
-function args(argv) {
-  const o = {}
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) throw new Error(`unexpected argument ${argv[i]}`)
-    const k = argv[i].slice(2)
-    o[k] = argv[++i]
-  }
-  return o
 }
 
 function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
@@ -60,7 +50,7 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   const cacheVol = cacheVolumeFor(slot, inUse ? new Set([want]) : new Set())
   if (!cacheVol) log(`${sub.id}: ${want} is in use by another run, using a throwaway data root`)
   return new Promise((resolve) => {
-    const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store-runner' }), { stdio: ['ignore', out, out] })
+    const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store-runner', pid: process.pid }), { stdio: ['ignore', out, out] })
     const timer = setTimeout(() => { log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
     c.on('exit', (code) => {
       clearTimeout(timer)
@@ -77,6 +67,34 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   })
 }
 
+function labelled(kind, filterPid) {
+  const fmt = kind === 'container' ? '{{.Names}}\t{{.Label "' + RUN_LABEL + '"}}' : '{{.Name}}\t{{.Label "' + RUN_LABEL + '"}}'
+  const args = kind === 'container' ? ['ps', '-a'] : ['volume', 'ls']
+  const f = filterPid ? `label=${RUN_LABEL}=${filterPid}` : `label=${RUN_LABEL}`
+  const r = spawnSync('docker', [...args, '--filter', f, '--format', fmt], { encoding: 'utf8' })
+  if (r.status !== 0) { log(`could not list ${kind}s for cleanup: ${(r.stderr || '').trim().slice(-300)}`); return [] }
+  return r.stdout.split('\n').filter(Boolean).map((l) => { const [name, pid] = l.split('\t'); return { name, pid } })
+}
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }
+}
+
+function removeRun(pid) {
+  const cs = labelled('container', pid).map((r) => r.name)
+  if (cs.length) spawnSync('docker', ['rm', '-f', ...cs], { stdio: 'ignore' })
+  const vs = labelled('volume', pid).map((r) => r.name)
+  if (vs.length) spawnSync('docker', ['volume', 'rm', '-f', ...vs], { stdio: 'ignore' })
+}
+
+// A killed earlier run (TaskStop, a closed terminal) never reached its finally block.
+function sweepStale() {
+  const cs = staleRuns(labelled('container'), isAlive)
+  const vs = staleRuns(labelled('volume'), isAlive)
+  if (cs.length) { log(`removing ${cs.length} container(s) left by a killed run: ${cs.join(' ')}`); spawnSync('docker', ['rm', '-f', ...cs], { stdio: 'ignore' }) }
+  if (vs.length) { log(`removing ${vs.length} volume(s) left by a killed run: ${vs.join(' ')}`); spawnSync('docker', ['volume', 'rm', '-f', ...vs], { stdio: 'ignore' }) }
+}
+
 async function pool(items, n, fn) {
   const out = []
   let i = 0
@@ -87,7 +105,8 @@ async function pool(items, n, fn) {
 }
 
 async function main() {
-  const o = args(process.argv.slice(2))
+  const o = parseArgs(process.argv.slice(2))
+  sweepStale()
   const repo = sh('git', ['rev-parse', '--show-toplevel'])
   const gitDir = sh('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   const sha = sh('git', ['rev-parse', o.sha || 'HEAD'])
@@ -107,7 +126,14 @@ async function main() {
   const image = ensureImage(repo, { log })
   const vol = `ci-local-src-${sha.slice(0, 12)}-${process.pid}`
   const logsDir = fs.mkdtempSync(path.join(os.tmpdir(), `ci-local-${sha.slice(0, 7)}-`))
-  sh('docker', ['volume', 'create', vol])
+  sh('docker', ['volume', 'create', '--label', `${RUN_LABEL}=${process.pid}`, vol])
+  const onSignal = (sig) => {
+    log(`${sig}: removing this run's containers and source volume`)
+    removeRun(process.pid)
+    process.exit(130)
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
   let results = []
   try {
     log(`cloning ${sha.slice(0, 12)} into ${vol}`)
