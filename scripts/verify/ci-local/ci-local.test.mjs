@@ -292,3 +292,14 @@ test('staleRuns picks only resources whose run pid is dead', async () => {
   ]
   assert.deepEqual(staleRuns(rows, (p) => p === 22), ['c-dead'])
 })
+
+test('the image tag covers every file of the build context, not only the Dockerfile', async () => {
+  const { imageTag } = await import('./image.mjs')
+  const base = [['Dockerfile', 'FROM x\nCOPY dind-start.sh /usr/local/bin/ci-local-dind\n'], ['dind-start.sh', 'seq 1 60\n']]
+  const t1 = imageTag(base, '10.0.0')
+  assert.match(t1, /^gremion-ci-local:[0-9a-f]{12}$/)
+  assert.notEqual(imageTag([base[0], ['dind-start.sh', 'seq 1 5\n']], '10.0.0'), t1, 'a dind-start.sh edit must change the tag')
+  assert.notEqual(imageTag(base, '10.0.1'), t1, 'the pnpm version must change the tag')
+  assert.equal(imageTag([...base].reverse(), '10.0.0'), t1, 'file order must not change the tag')
+  assert.notEqual(imageTag([['Dockerfile', 'FROM x\nCOPY dind-start.sh /usr/local/bin/ci-local-dind\nseq 1 60\n'], ['dind-start.sh', '']], '10.0.0'), t1, 'moving bytes between files must change the tag')
+})

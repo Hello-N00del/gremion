@@ -52,7 +52,18 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   return new Promise((resolve) => {
     const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store-runner', pid: process.pid }), { stdio: ['ignore', out, out] })
     const timer = setTimeout(() => { log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
+    let done = false
+    c.on('error', (e) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try { fs.closeSync(out) } catch {}
+      fs.rmSync(jobDir, { recursive: true, force: true })
+      resolve({ job: sub.id, pass: false, ms: Date.now() - t0, failedStep: `spawn failed: ${e.message}`, log: logFile })
+    })
     c.on('exit', (code) => {
+      if (done) return
+      done = true
       clearTimeout(timer)
       fs.closeSync(out)
       fs.rmSync(jobDir, { recursive: true, force: true })
