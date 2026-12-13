@@ -691,8 +691,8 @@ docker compose --env-file /opt/gremion/etc/env/state.env exec -T postgres psql -
 
     The new server must also join `BACKUP_POSTGRES_SERVICES` in `state.env`, in the same sitting. That list is
     kept by hand (see `backup.md`), and from the first night the server runs, `gremion-backup` refuses the whole
-    backup with "running PostgreSQL server(s) of gremion-state missing from BACKUP_POSTGRES_SERVICES:
-    handover-postgres" until it is listed. The edit adds the name once, keeps any quotes around the value, and
+    backup (a running PostgreSQL server of the state project is "missing from BACKUP_POSTGRES_SERVICES:
+    handover-postgres") until it is listed. The edit adds the name once, keeps any quotes around the value, and
     changes nothing where the name is already there. A `state.env` without that line backs up `postgres` alone
     and is refused the same way: set the full list as `install.md` step 13 describes. Afterwards run
     `gremion-backup --class daily` once (as the backup unit does) and read its `BACKUP:` line: `ok=true`.
