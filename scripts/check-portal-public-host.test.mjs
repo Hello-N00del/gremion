@@ -1,4 +1,4 @@
-// The public portal on a customer's own host (docs/runbooks/public-portal-host.md).
+// The public portal on a customer's own host (wiki page Public-portal-host <https://github.com/Hello-N00del/gremion/wiki/Public-portal-host>).
 //
 //   node --test scripts/check-portal-public-host.test.mjs
 //

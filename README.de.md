@@ -1,11 +1,11 @@
-<!-- i18n-sync: source=README.md sha256=6f112856ff8eed2a3308916d09e1883cc759b9e88a07ba8cebd53dbab4ffb566 -->
+<!-- i18n-sync: source=README.md sha256=c48911f5250dbecdc5c6dc01f3c7b7531fb52b2436ee922baab86bce4f5a4169 -->
 [English](./README.md) | **Deutsch**
 
 # Gremion
 
 **Gremion** ist ein offener, selbst betreibbarer **Kernel für digitale Governance** für Räte, Studierendenparlamente (*Studierendenräte*), Vereine und ähnliche beratende Gremien. Er liefert die Grundlage, die jedes solche Gremium braucht: Identität, Mandantenfähigkeit, ein Organisations- und Gremienmodell, Protokolle und Beschlüsse mit hash-verkettetem Audit-Trail sowie eine Entscheidungs-Engine, die das Quorum berücksichtigt. Darauf setzt ein **Modul-SDK** auf, in das sich optionale Funktionen einklinken, ohne dass der Kernel jemals von ihnen abhängt.
 
-> Gremion ist der offene Kern einer größeren Produktfamilie. Funktionsmodule (Aufgabenboard, Kalender, Inhalte, Wahlen, Dateien, Finanzen, Übergabe, Nachrichten, Veröffentlichung (der Newsletter), Tresor, Abstimmungen) liegen unter [`modules/`](./modules), ein Verzeichnis pro Modul, und docken über das Modul-SDK an; [docs/modules.de.md](./docs/modules.de.md) nennt, welche unterstützt werden und welche standardmäßig deaktiviert sind. Der Kernel **baut und startet eigenständig, ohne dass ein Modul vorhanden ist**.
+> Gremion ist der offene Kern einer größeren Produktfamilie. Funktionsmodule (Aufgabenboard, Kalender, Inhalte, Wahlen, Dateien, Finanzen, Übergabe, Nachrichten, Veröffentlichung (der Newsletter), Tresor, Abstimmungen) liegen unter [`modules/`](./modules), ein Verzeichnis pro Modul, und docken über das Modul-SDK an; [docs/modules.de.md](./docs/modules.de.md) nennt, welche unterstützt werden und welche standardmäßig deaktiviert sind. Die Übergabe ist Opt-in: Sie ist gebaut und bereitgestellt, ein Kunde startet aber ohne sie, und die Betreiber:in schaltet sie pro Kunde ein. Der Kernel **baut und startet eigenständig, ohne dass ein Modul vorhanden ist**.
 
 ## Lizenz
 
@@ -27,7 +27,7 @@ Ein Funktionsmodul ist alles, was der Kernel über dieses SDK entdeckt; der Kern
 
 Das sollte man wissen, bevor man Planungen auf dieses Repository stützt, nicht erst danach:
 
-- **Nicht das vollständige Schema des Produkts.** Hier werden 40 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Referenzprodukt sowie die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` und `0067`; **27 fehlen** somit. Jede davon gehört einem Modul (Finanzen, Inhalte) oder wird nicht ausgeliefert (Übergabe). Die Lücken in den Dateinamen stammen aus dieser größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch), das auflistet, was hier vorhanden ist, und benennt, was nicht.
+- **Nicht das vollständige Schema des Produkts.** Hier werden 40 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Referenzprodukt sowie die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` und `0067`; **27 fehlen** somit. Jede davon gehört einem Modul (Finanzen, Inhalte, Übergabe). Die Lücken in den Dateinamen stammen aus dieser größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch), das auflistet, was hier vorhanden ist, und benennt, was nicht.
 - **Nicht der volle Funktionsumfang der Governance.** Das **Schema** für Anfechtbarkeit und Abberufung (Contestability / Recall) wird hier ausgeliefert (`055`, `056`); seine Anwendungshälfte (Routen, Services, Oberfläche) und das Second-Locus-Modell sind im Produkt umgesetzt und **fehlen hier**, obwohl die Charta Rechenschaft und Anfechtbarkeit als gleichrangige Grundbestandteile behandelt.
 - **Der Vertrag des Laufzeit-Registers im Modul-SDK ist nicht eingefroren.** Die Form des Manifests und `runtime-registry.ts` können sich weiterhin ohne Auslauffrist ändern. Statt `main` zu verfolgen, sollte ein SHA fixiert werden.
 - **`gremion-ui` und `gremion-public` sind eine nicht normative Referenz-Shell.** Sie sind die Shell, mit der der Kernel herausgelöst wurde, kein ratifizierter UI-Vertrag. Wer sie ersetzt, verletzt keine Garantie des Kernels.
@@ -44,7 +44,7 @@ make logs
 
 `setup.sh` schreibt `.env` selbst (aus `.env.example`, danach `chmod 600`) und erzeugt jedes darin enthaltene Secret, einschließlich des vorbelegten Fixture-Passworts. Die `.env` **nicht** vorher von Hand anlegen: Das Skript überspringt die Erzeugung, wenn die Datei bereits existiert, und es blieben die `CHANGE_ME_*`-Platzhalter stehen.
 
-Der erste Lauf bricht ab, weil `docker-compose.app.yml` `TENANT_PROXY_SHARED_SECRET` verlangt und `setup.sh` den Wert nicht erzeugt; der zweite Lauf behält die `.env` und läuft weiter. Ist der Wert gesetzt, beantwortet die App auf Port 3001 nur Anfragen, die die Header des Mandanten-Resolvers tragen (ausgenommen `/healthz`); im lokalen Stack ist sie daher mit `curl` erreichbar, nicht aus einem Browser: siehe [`docs/LOCAL_TESTING.md`](./docs/LOCAL_TESTING.md#quick-start) (englisch).
+Der erste Lauf bricht ab, weil `docker-compose.app.yml` `TENANT_PROXY_SHARED_SECRET` verlangt und `setup.sh` den Wert nicht erzeugt; der zweite Lauf behält die `.env` und läuft weiter. Ist der Wert gesetzt, beantwortet die App auf Port 3001 nur Anfragen, die die Header des Mandanten-Resolvers tragen (ausgenommen `/healthz`); im lokalen Stack ist sie daher mit `curl` erreichbar, nicht aus einem Browser: siehe [Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start) (englisch).
 
 `setup.sh` lässt in `legal/legal.env` Platzhalter für das Impressum stehen; sie sind vor dem Livegang auszufüllen. Ein Keycloak-Realm entsteht erst beim Anlegen eines Mandanten, nicht beim Start.
 
@@ -70,7 +70,7 @@ make verify                  # the local gate: typecheck, unit, integration and 
 - **[KNOWN_ISSUES.md](./KNOWN_ISSUES.md)** (englisch): die ehrliche Restpostenliste mit Überbleibseln aus dem Herauslösen, Abweichungen vom Entwurf, nach 0.1.0 mitgeschleppten Namensschulden und der offenen Einschränkung bei den Governance-Invarianten (Abschneiden am Ende der Audit-Kette).
 - **[SECURITY.md](./SECURITY.md)** (englisch): unterstützte Versionen und wie man eine Schwachstelle vertraulich meldet.
 - **[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)** (englisch): Contributor Covenant 2.1 und die Kontaktstelle für die Durchsetzung.
-- **[docs/TRADEMARK.md](./docs/TRADEMARK.md)** (englisch): der Projektname und sein Status.
+- **[Name and trademark](https://github.com/Hello-N00del/gremion/wiki/Name-and-trademark)** (englisch): der Projektname und sein Status.
 
 ## Status
 

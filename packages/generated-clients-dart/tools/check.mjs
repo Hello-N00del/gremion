@@ -6,7 +6,7 @@
 // (TASK-045) can register it. A thin shim: it resolves the pinned tools
 // (failing closed without them) and hands the real pipeline to runCheck()
 // (src/check-cli.ts), which does and is tested for everything else. See the
-// README "What codegen:check fails on".
+// wiki page Dart-clients <https://github.com/Hello-N00del/gremion/wiki/Dart-clients>, "What codegen:check fails on".
 import { runCheck } from '../src/check-cli.ts'
 import { realGenerate } from '../src/pipeline.ts'
 import { REPO_ROOT } from '../src/repo-root.ts'

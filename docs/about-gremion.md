@@ -4,7 +4,7 @@
 
 > **Status:** Public, AGPL-3.0-only, version 0.1.0. No stable release line has been cut: fixes land on `main` and consumers pin a SHA. This document is the kernel's own source of truth for what Gremion is and how it is governed; the rest of `docs/` is partly inherited from the StuRaOS reference deployment and is still being revised (see [INDEX.md](./INDEX.md)).
 >
-> **Internal alias.** During development this project was worked on under the internal name **Civitas**. That name is not used outwardly and is not the project's name; it survives only in commit history and in the header comment text of four applied migrations, listed as naming debt in [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md). The project is **Gremion**. The alias is named here and, with the reasons it was dropped, in [`TRADEMARK.md`](./TRADEMARK.md); nowhere else in the documentation does it appear as a name for this project.
+> **Internal alias.** During development this project was worked on under the internal name **Civitas**. That name is not used outwardly and is not the project's name; it survives only in commit history and in the header comment text of four applied migrations, listed as naming debt in [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md). The project is **Gremion**. The alias is named here and, with the reasons it was dropped, in [Name and trademark](https://github.com/Hello-N00del/gremion/wiki/Name-and-trademark); nowhere else in the documentation does it appear as a name for this project.
 
 ## What Gremion is
 
@@ -68,12 +68,12 @@ The kernel ships in-tree:
 - **Governance domain** (the flagship governance module) — committees/members, the org-unit tree, protocols, resolutions/*Beschlüsse*, the public portal.
 - **Governance invariants** (kernel hooks, behind no flag) — **INV-1** the hash-chained audit log and **INV-5** the quorum / decision-rule engine; tenant isolation is also a kernel invariant hook.
 - **Module SDK** — manifest-driven registration plus runtime registries and the boundary enforcer (see below).
-- **Shared packages** — `@gremion/db` (the Postgres client factory and shared row types, zero feature references) and `@gremion/ports` (`BrokerPort` over NATS/JetStream, `TracerPort`, the erasure-hook contract), plus the tenancy, provisioning, event (outbox, inbox, relay, dead letters) and broker-auth packages listed in [architecture.md](./architecture.md).
+- **Shared packages** — `@gremion/db` (the Postgres client factory and shared row types, zero feature references) and `@gremion/ports` (`BrokerPort` over NATS/JetStream, `TracerPort`, the erasure-hook contract), plus the tenancy, provisioning, event (outbox, inbox, relay, dead letters) and broker-auth packages listed in [Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture).
 - **Config / brand** and the **admin shell**.
 
 **Kernel manifests:** exactly two. `coreManifest` (id `core`, `toggleable: false`; the minimal kernel shell: dashboard, settings, systemstatus) and `governanceManifest` (id `governance`, `toggleable: false`, because *the Gremion kernel is a governance product*: members, committees, portal, protokolle, beschlüsse). The feature modules under `modules/` keep their manifests in their own trees; the build overlays the enabled ones onto `gremion-ui/src`, and in the default build `index.generated.ts` registers ten manifests (`core`, `governance`, `elections`, `votes`, `content`, `newsletter`, `calendar`, `files`, `messages`, `board`), codegen-built and byte-pinned by `registry.test.ts`. `finance` and `vault` are listed in `modules/disabled.json` and contribute none.
 
-**Stack:** two tiers (see [architecture.md](./architecture.md) and [ops/pooled-stack-layout.md](./ops/pooled-stack-layout.md)). The state project runs `postgres`, `governance-postgres`, `nats`, `keycloak`, `legal` and `vector`, a PostgreSQL server per module and per collaboration service under their compose profiles, and, under the `production` profile, `traefik`, `docker-socket-proxy` and `fallback`, with `pgbouncer` from `docker-compose.prod.yml`; `mailpit` is dev-only. The app tier runs `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api` and the module leaf services in two colours. Traefik's `x-forwarded-host` resolver is load-bearing for tenancy.
+**Stack:** two tiers (see [Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture) and [ops/pooled-stack-layout.md](./ops/pooled-stack-layout.md)). The state project runs `postgres`, `governance-postgres`, `nats`, `keycloak`, `legal` and `vector`, a PostgreSQL server per module and per collaboration service under their compose profiles, and, under the `production` profile, `traefik`, `docker-socket-proxy` and `fallback`, with `pgbouncer` from `docker-compose.prod.yml`; `mailpit` is dev-only. The app tier runs `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api` and the module leaf services in two colours. Traefik's `x-forwarded-host` resolver is load-bearing for tenancy.
 
 ## Governance charter & invariants
 
@@ -112,7 +112,7 @@ A **module** = an in-kernel **manifest** (pages, route-gates, capabilities, a re
 - **Auto-discovery is the open-core hinge.** A private module's manifest cannot be hardcoded in the public kernel — that would leak the module's existence and shape. So the kernel ships the SDK plus a discovery seam and private modules bring their own manifest.
 - **The boundary enforcer.** A comprehensive `boundary/kernel-clean.test.ts` walks every kernel file, resolves `$lib/*` and relative specifiers to canonical paths, skips module-owned and generated dirs, and asserts every import is a subset of a documented ALLOW map — proven non-vacuous by injecting a kernel→module import. The ALLOW set *is* the remaining-work list.
 
-See the [module playbook](./playbooks/add-a-module.md) and the [service-extraction playbook](./playbooks/extract-a-service.md) (both inherited StuRaOS-first and being rewritten).
+See the [module playbook](https://github.com/Hello-N00del/gremion/wiki/Add-a-module) and the [service-extraction playbook](https://github.com/Hello-N00del/gremion/wiki/Extract-a-service) (both inherited StuRaOS-first and being rewritten).
 
 ## Licensing & contribution
 

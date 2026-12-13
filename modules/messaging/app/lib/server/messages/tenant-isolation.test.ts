@@ -29,7 +29,7 @@
  *
  * It shows app-layer scoping against ONE shared Synapse. It does NOT show that a
  * second customer can be added to a running installation, and it does not
- * exercise Synapse itself (docs/ops/isolation-evidence.md says so; a live
+ * exercise Synapse itself (wiki page Isolation-evidence <https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence> says so; a live
  * two-customer probe is owed). Not attacked here: the SSE sync route (same
  * token path as the others), the video and LiveKit routes
  * (livekit.tenant.test.ts covers the room namespace).

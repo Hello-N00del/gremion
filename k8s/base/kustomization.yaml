@@ -58,7 +58,7 @@
 #            newName: registry.example.org/<your-namespace>/gremion-ui
 #            digest: sha256:<digest of the image you pushed>
 #
-#   2. Edit the `image:` lines in base directly (docs/deployment.md, Step 2).
+#   2. Edit the `image:` lines in base directly (wiki page Deployment <https://github.com/Hello-N00del/gremion/wiki/Deployment>, Step 2).
 #
 # Digest-pinning is the stronger choice and `images:` supports it via `digest:`.
 # We do NOT ship a placeholder digest here: an unresolvable reference renders

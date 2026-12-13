@@ -1,5 +1,5 @@
 // T3.1 (G-010) — verify the rate-limit tiers documented in
-// `gremion-ui/docs/rate-limit.md` actually enforce their advertised ceilings.
+// wiki page Rate-limits <https://github.com/Hello-N00del/gremion/wiki/Rate-limits> actually enforce their advertised ceilings.
 //
 // Scope: this file exercises the rate-limit *gate* contract (the helper that
 // every guarded route ultimately funnels through), not the route handlers
@@ -63,7 +63,7 @@ function drain(fn: () => Response | null, n: number): Array<Response | null> {
 describe('T3.1 rate-limit tiers', () => {
   describe('config table', () => {
     it('publishes the documented tiers with matching limits', () => {
-      // The table in docs/rate-limit.md is the contract; if these change,
+      // The table in wiki page Rate-limits <https://github.com/Hello-N00del/gremion/wiki/Rate-limits> is the contract; if these change,
       // the doc must change too. The numeric values are intentionally
       // hard-coded here rather than re-imported from RATE_LIMITS — that
       // makes a silent rewrite of the constants louder in code review.

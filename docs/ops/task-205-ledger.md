@@ -18,7 +18,7 @@ Each edit is needed for the unit's acceptance. None changes behaviour outside wh
 | `gremion-ui/src/lib/modules/layout-slot.ts` | new shell file | Same seam: the `ModuleLayoutSlot` type (chips / liveCall / bell / overlay). Replaced by TASK-125 composition. |
 | `gremion-ui/src/lib/server/env/service-env.ts` (+ test), `service-endpoint-names.js` | new shell files | Q5: the service-endpoint fallback the module halves read while TASK-042 refuses those names in `platformEnv`. Restricted to an explicit frozen list of 16 names (15 in round 2, `SYNAPSE_ADMIN_TOKEN` added later). |
 | `gremion-ui/scripts/check-tenant-env-guard.mjs` (+ `tests/unit/check-tenant-env-guard.test.ts`, `scripts/__fixtures__/env-guard/service-env-calls.ts`) | not owned | Round 2: the guard reads `serviceEnv('X')` call sites (non-endpoint literal or computed name fails `--enforce`) and names `lib/server/env/service-env.ts` in its default allowlist. |
-| `.oxlintrc.json`, `docs/lint.md` | not owned | Frozen-copy lint overrides for the byte-equal module halves; the ratchet stays at its baseline of 70 (e7d7589c, 845dac1b). |
+| `.oxlintrc.json`, [Lint rules](https://github.com/Hello-N00del/gremion/wiki/Lint-rules) | not owned | Frozen-copy lint overrides for the byte-equal module halves; the ratchet stays at its baseline of 70 (e7d7589c, 845dac1b). |
 | `scripts/ci-local/suites.json` | Do-NOT-touch (TASK-012) | Round 2, reviewer HIGH: after main 9d8537a1 (TASK-012-fu2) the tree-claim tripwire was RED on 103 unclaimed TASK-205 test files. Claim-only edit; the maintainer grants it or carries it in the merge commit. |
 | `.dockerignore` (repo root) | lane note owns `gremion-ui/.dockerignore` | Round 2: the build context is the repo root, so the disabled-module lane dir (`gremion-ui/_module-lane/`) is excluded there. |
 
@@ -94,7 +94,7 @@ and calendar 14 passed, content 7 passed). Neutral sender and issuer hosts for h
 | `gremion-ui/Dockerfile`, `gremion-ui/.gitignore` | One COPY line and the publishing overlay patterns. |
 | `scripts/ci-local/suites.json` | Publishing joins the unit and integration claims; the content overlay suite (was `unrunnable`) becomes the module-lane runner and covers vault; content's integration tests are claimed by an explicit `unrunnable` suite (the integration config collects enabled halves only). |
 | `scripts/verify/suites/unit.mjs` (+ test) | `unit:module-lane` part. |
-| `.oxlintrc.json`, `docs/lint.md` | Frozen-copy overrides for 6 files, 7 findings; the ratchet stays at 70. |
+| `.oxlintrc.json`, [Lint rules](https://github.com/Hello-N00del/gremion/wiki/Lint-rules) | Frozen-copy overrides for 6 files, 7 findings; the ratchet stays at 70. |
 
 **Content against StuRaOS master (the 14 files changed since f2).** All 14 already carry blob-pinned
 `kernel-ahead` deltas (owner TASK-205) from the F1-FIX-07 / R29-LOW-07 round the kernel fixed on 2026-10-01 in

@@ -17,7 +17,7 @@
  * tests/integration/**:
  *     pnpm -C gremion-ui test:deselection
  *   (= vitest run --config vitest.deselection.config.ts)
- * See tests/integration/README.md for the full runbook + env.
+ * See wiki page Integration-test-lane <https://github.com/Hello-N00del/gremion/wiki/Integration-test-lane> for the full runbook + env.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * HOW TO RUN (DB criteria 1–3 + structural 4–6):
@@ -29,7 +29,7 @@
  *      fixture this pointed at was removed with the demo-verticals carve and
  *      no longer exists. It is not load-bearing here either: finance is
  *      carved out of this kernel unconditionally, so runMigrations() never
- *      reads a modules.finance flag. See tests/integration/README.md.
+ *      reads a modules.finance flag. See wiki page Integration-test-lane <https://github.com/Hello-N00del/gremion/wiki/Integration-test-lane>.
  *   3. pnpm -C gremion-ui test:deselection
  *      (this is the only file in that lane — deselection-boot.integration.test.ts
  *      was deleted (gremion#22): its DB criteria were already subsumed here, and
@@ -135,7 +135,7 @@ describe('P2.3 municipal-vertical acceptance (finance OFF)', () => {
   beforeAll(async () => {
     // (1) boot: finance is carved out of this kernel unconditionally (gremion#22)
     // — there is no finance.ts module manifest and no finance migrations exist
-    // to run, regardless of CONFIG_PATH. See tests/integration/README.md.
+    // to run, regardless of CONFIG_PATH. See wiki page Integration-test-lane <https://github.com/Hello-N00del/gremion/wiki/Integration-test-lane>.
     await runMigrations()
     // (2)/(3) seed the municipal blueprint (its OWN kind catalog, org units,
     // Fraktionen) into the fresh finance-OFF DB. fakeKc/fakeAdapters per

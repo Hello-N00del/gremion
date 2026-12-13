@@ -16,7 +16,7 @@ Addresses here are documentation values (`example.org`, `203.0.113.0/24`,
 | Project | Compose project name | Holds |
 |---|---|---|
 | state | `${STACK}-state` | every Postgres server (the kernel's, the governance one, each module's and each service's), Keycloak, Traefik, socket proxy, pgbouncer, NATS, Redis (Nextcloud's), vector, legal, fallback, and the pilot's services (Nextcloud, Collabora, Synapse, LiveKit, Element Call), each behind its own compose profile |
-| app (blue) | `${STACK}-app-blue` | `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api`, the leaf services the install enables (`calendar-service`, `content-service`, `newsletter-service`), and the `migrate`, `tenant-create` and `kernel-api-migrate` one-shots |
+| app (blue) | `${STACK}-app-blue` | `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api`, the leaf services the install enables (`calendar-service`, `content-service`, `newsletter-service`, `board-service`, `handover-service`), and the `migrate`, `tenant-create` and `kernel-api-migrate` one-shots |
 | app (green) | `${STACK}-app-green` | the same set, the other colour |
 
 "State project" is a **deploy-time placement**, never repo ownership: a module's
@@ -98,6 +98,13 @@ migrate job, brings up the inactive colour and verifies it through the loopback
 and requires a `204` from every evicting process. `gremion-rollback` redeploys
 `previous-tag`. `runtime/active-colour` and `runtime/previous-tag` are the
 record of each transition.
+
+On a host that runs continuous deployment, `gremion-cd` drives the same sequence
+from the newest merged main commit with a successful CI run: it builds the release
+on the host under the tag `pilot-<sha12>` for the idle colour, migrates, verifies,
+switches, watches the new colour and rolls back by itself on a failure; changes it
+does not release by itself it holds and asks about
+([continuous deployment](ops/continuous-deployment.md)).
 
 ## Verification
 

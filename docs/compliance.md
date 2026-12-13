@@ -140,7 +140,10 @@ above, and the application role can only append to it.
 
 The kernel does not own the data of feature modules. A module that persists
 personal data ships its own retention windows and purge jobs alongside its
-schema, and registers its teardown hook so a tenant delete reaches it (§3).
+schema, and a tenant delete reaches it through the paths in §3. Each module's windows
+are rows of [`compliance/retention-catalogue.md`](compliance/retention-catalogue.md)
+(handover, which keeps its data in its own database `t_<hex32>__handover`:
+RC-HND-TRACK and RC-HND-SNAP).
 The kernel only guarantees the windows in the table above and the
 tenant-delete crypto-shred contract.
 
@@ -155,9 +158,9 @@ this with **crypto-shred-first** ordering rather than a soft status flip.
 - **Implementation:**
   [`gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts`](../gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts)
   (`deleteTenant`). It is pure orchestration over injected dependencies (a
-  secret shredder, a DB-drop executor, the Keycloak realm-delete, registry
-  functions, and an optional per-module / leaf shred hook); the operator CLI
-  (`scripts/tenant-provision.ts`) supplies the live dependencies.
+  secret shredder, DB-drop executors for the kernel and governance databases, one
+  shred plan per leaf module, the Keycloak realm-delete and registry functions); the
+  operator CLI (`scripts/tenant-provision.ts`) supplies the live dependencies.
 
 The ordering is fail-closed and each step is idempotent and terminal-safe:
 
@@ -171,37 +174,50 @@ The ordering is fail-closed and each step is idempotent and terminal-safe:
    every live per-tenant credential file (the data-plane DB connection secret
    and every confidential-client secret). Shredding an already-gone file is a
    no-op, so a re-run is safe.
-3. **Drop the data-plane DB + role** (`DROP DATABASE … IF EXISTS`).
-4. **Run registered module / leaf shred hooks** (optional dependency). A module
-   that owns per-tenant storage supplies a hook that drops its per-tenant
-   database and removes its catalog row; both are idempotent. If the hook is
-   not configured the delete still succeeds. When it *is* configured, a real
-   error propagates and aborts the delete **before** the tombstone is written,
-   leaving the tenant in `deleting` and the delete retryable.
+3. **Drop the databases.** The kernel database `t_<hex32>__kernel` with its three
+   roles, then the governance database `t_<hex32>__governance` with its three roles
+   (`DROP DATABASE … WITH (FORCE)`, idempotent; the names follow the tenant id, never
+   the slug).
+4. **Run the leaf shred plans.** For each leaf module deployed on the install
+   (content, publishing, finance) the delete removes the tenant's catalog row and
+   then drops its slug database; both are idempotent. A leaf that is not part of the
+   install is named in the result as not deployed. A deployed leaf whose server has no
+   usable admin credential refuses the delete before anything is changed, and a real
+   error propagates and aborts the delete **before** the tombstone is written, leaving
+   the tenant in `deleting` and the delete retryable. The operator CLI also refuses
+   while the tenant still has a module database that is not yet dropped (a blocked
+   one inside its Karenz included); the Karenz job drops those (retention catalogue,
+   RC-MOD-EXPORT).
 5. **Delete the Keycloak realm** (`DELETE /admin/realms/<realm>`; a 404 is a
    no-op), removing the tenant's identities, sessions and event tables.
-6. **Tombstone:** status → `deleted` (terminal) and the runtime is evicted.
+6. **Flag the shared subsystems.** Nextcloud and Matrix are shared by the install and
+   cannot be torn down by this script; the delete records them in the provisioning
+   ledger as needing manual teardown and names them in its result.
+7. **Tombstone:** status → `deleted` (terminal) and the runtime is evicted.
 
 **Identifier reuse is forbidden (subdomain-takeover defence).** The tombstone is
 terminal: re-provisioning a deleted slug is refused (guarded in
-`pipeline.provisionTenant`), and re-running delete on a tombstoned row is a
+[`packages/provisioning/src/customer.ts`](../packages/provisioning/src/customer.ts)),
+and re-running delete on a tombstoned row is a
 terminal-safe no-op. The slug stays reserved forever.
 
-**The default (bootstrap) tenant is never deletable** — it is the global stack
-root and is not tenant-lifecycle-managed. `deleteTenant` hard-refuses both the
-input slug `default` and any resolved row whose slug is `default`.
+**Every tenant is deletable, a slug spelled `default` included:** there is no
+bootstrap tenant (TASK-042), so `deleteTenant` has no slug exception.
 
 ---
 
 ## 4. Per-tenant data isolation
 
 Crypto-shred-on-delete is only complete because each tenant's data is physically
-isolated up front. The provision pipeline
-([`gremion-ui/src/lib/server/tenant/provisioner/pipeline.ts`](../gremion-ui/src/lib/server/tenant/provisioner/pipeline.ts),
-`provisionTenant`) gives every tenant:
+isolated up front. The customer create path (`gremion-tenant create`, the step
+machine in [`packages/provisioning`](../packages/provisioning/src/customer.ts) with its
+adapters in
+[`gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts))
+gives every tenant:
 
-- its **own Postgres database + role** (`t_<slug>`), with the full connection
-  URL written to a per-tenant secret file (never the shared control-plane DB);
+- its **own Postgres kernel database** (`t_<hex32>__kernel`, three roles) and its own
+  governance database (`t_<hex32>__governance`), named after the tenant id, with the
+  connection credential in a per-tenant secret file (never the shared control-plane DB);
 - its **own Keycloak realm** (identities, sessions, OIDC clients, event tables),
   stamped `sslRequired:'all'`;
 - its **own backup encryption key** — the §3 crypto-shred target;
@@ -270,7 +286,7 @@ Additional non-retention hard limits enforced in the same function:
   module is forced on by the kernel; a feature module contributes its own
   required ids when present.
 - `setup_complete` is append-only (`current.setup_complete || update === true`)
-  — once setup is finished, the wizard cannot be re-entered via a config write.
+  — once it is set, no config write clears it.
 
 There is no UI surface for raising a cap. To change a cap, edit
 `gremion-ui/src/lib/retention-tiers.ts` (the settings API, the Settings tab and

@@ -9,7 +9,7 @@
 // ghcr.io/hello-n00del/gremion-* simply stops matching and drops out of the set —
 // injecting `image: docker.io/gremion/ui:0.1.0` into a base deployment left the
 // whole run at "OK". Nor did anything read the docs: when every manifest was
-// renamed to ghcr.io/hello-n00del/gremion-*, docs/deployment.md's deploy table
+// renamed to ghcr.io/hello-n00del/gremion-*, wiki page Deployment <https://github.com/Hello-N00del/gremion/wiki/Deployment>'s deploy table
 // and docs/OPERATIONS.md's "Update services" section kept the old names for the
 // entire range, so a self-hoster copying them pulled from a stranger's registry.
 //

@@ -684,7 +684,7 @@ export const authGuard: Handle = async ({ event, resolve }) => {
   // load, +page.server loads, handleFetch sub-requests) after the access token
   // expired would run a second refresh with the refresh token the first one
   // already used. Harmless while refresh tokens are reusable; fatal the day
-  // rotation is switched on (see docs/auth.md, refresh-token rotation residual).
+  // rotation is switched on (see wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights>, refresh-token rotation residual).
   event.locals.auth = async () => session
 
   // All other routes require authentication

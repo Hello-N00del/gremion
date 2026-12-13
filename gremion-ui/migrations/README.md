@@ -6,8 +6,8 @@ When the runner, the manifest, or the file convention changes in code, this
 file changes with it.
 
 Related: the database-client lifecycle (`getDb()` lazy singleton) and the boot
-gate are documented in [`../../docs/architecture.md`](../../docs/architecture.md)
-("Database client lifecycle") and [`../../docs/auth.md`](../../docs/auth.md)
+gate are documented in [Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture)
+("Database client lifecycle") and [Sign-in and rights](https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights)
 ("Boot-503 short-circuit").
 
 ---

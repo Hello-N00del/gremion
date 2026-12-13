@@ -40,7 +40,7 @@ const SURFACE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
  *  top-level entry there must be a registered surface. */
 export const NODE_SIDE = new Set(['.gitignore', 'README.md', 'package.json', 'tsconfig.json', 'vitest.config.ts', 'src', 'tools', 'node_modules', '.gen-work'])
 
-/** No vocabulary is defined upstream (contracts/README.md, TASK-030's
+/** No vocabulary is defined upstream (wiki page API-contracts <https://github.com/Hello-N00del/gremion/wiki/API-contracts>, TASK-030's
  *  validator only requires a non-empty string), so this one is closed: an
  *  unknown or mistyped status ("Active", "beta") throws rather than silently
  *  dropping an OpenAPI surface from codegen. Only `active` gets a client. */

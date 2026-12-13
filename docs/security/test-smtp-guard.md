@@ -101,12 +101,15 @@ and the resolve-once path still applies.
 **It has to be settable in the shipped deployment.** The value is read from the
 `gremion-ui` process environment, and a compose service only sees what its own
 `environment:` mapping passes through — a value in `.env` alone never reaches
-the container. `docker-compose.yml` therefore maps
+the container. `docker-compose.app.yml` (the app tier) therefore maps
 `SMTP_TEST_ALLOW_PRIVATE: ${SMTP_TEST_ALLOW_PRIVATE:-}` (default **off**), and
-`.env.example` documents it. Compose reads `.env` at container *create* time, so
-a change needs `docker compose up -d --force-recreate gremion-ui`;
-`docker compose restart` does not re-read it. The refusal hint names the
-variable, the file and the recreate, so following the hint actually works.
+`.env.example` documents it for the local development stack. Compose reads the
+environment at container *create* time, so a change needs the app container
+recreated (in the local stack, the app project the Makefile's `DEV_APP` variable
+names: `make up` starts it, and `$(DEV_APP) up -d --force-recreate gremion-ui` applies a
+change); `docker compose restart` does not re-read it. On a host the per-colour app env files
+do not set the variable, so it is off. The refusal hint names the variable, the file
+and the recreate.
 
 **Two prefixes inside the waived ranges are never waived**, because a cloud
 instance-metadata endpoint lives in each:
@@ -132,20 +135,20 @@ name states, so mutating either boundary fails a test.
 
 A refusal answers `400` with `error` plus a `hint` naming the opt-in and the
 exact ranges it waives. The in-repo consumer renders that hint (the first-run
-wizard's `Step4Smtp.svelte` was the second, deleted in TASK-042):
+wizard's `Step4Smtp.svelte` was a second one and was deleted in TASK-042):
 
 - `gremion-ui/src/routes/settings/tabs/TabEmail.svelte` (Settings → E-Mail)
 
 It renders it as **plain text**, never `{@html}` — the string arrives in a
-server response body — and both place it **inside** the refusal's
+server response body — and places it **inside** the refusal's
 `role="alert"` region, so assistive technology announces the remediation
-together with the refusal instead of staying silent about it. Each component's
+together with the refusal instead of staying silent about it. The component's
 test asserts this against a fixture that *contains markup*: against a plain
 string `{text}` and `{@html text}` render the same single text node, so a
 markup-free fixture cannot tell them apart and the guard would pass with the
 component mutated.
 
-The DNS-failure hint is rendered the same way, by the same two components.
+The DNS-failure hint is rendered the same way, by the same component.
 
 ## Caller scope: every tenant's IT admins (decision, TASK-042 R28)
 

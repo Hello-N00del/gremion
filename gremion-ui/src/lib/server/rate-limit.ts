@@ -33,7 +33,7 @@ function sweepExpired(now: number): void {
 }
 
 /**
- * Per-tier limits — see `gremion-ui/docs/rate-limit.md` for the policy table.
+ * Per-tier limits — see wiki page Rate-limits <https://github.com/Hello-N00del/gremion/wiki/Rate-limits> for the policy table.
  *
  * Exposed as named constants so tests and handlers stay in lockstep when a
  * limit is tuned: there is exactly one source of truth.

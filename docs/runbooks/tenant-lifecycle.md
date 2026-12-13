@@ -65,7 +65,7 @@ on the kernel's `postgres` server, a dedicated governance database
 `t_<tenant id hex>__governance` on `governance-postgres`, one database per enabled
 module on that module's own server, plus a dedicated Keycloak realm. There is no
 `default` tenant: a fresh platform has no tenant row and serves none
-([tenant-edge.md](./tenant-edge.md)). Per-tenant secrets (DB connection URL,
+([Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names)). Per-tenant secrets (DB connection URL,
 confidential-client secrets, the backup key) live as host files under
 `TENANT_SECRETS_DIR` (default `./secrets/tenants`), bind-mounted read-only into
 `gremion-ui` at `/run/secrets/tenants`.

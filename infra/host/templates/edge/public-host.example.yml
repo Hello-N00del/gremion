@@ -1,5 +1,5 @@
 # public-host.yml — the public portal on ONE extra host name. PLACED BY HAND.
-# Runbook: docs/runbooks/public-portal-host.md.
+# Runbook: wiki page Public-portal-host <https://github.com/Hello-N00del/gremion/wiki/Public-portal-host>.
 #
 # Copy this file to etc/edge/public-host.yml under the Gremion root (exactly that
 # name, mode 0644), replace the placeholder host with the customer's portal host

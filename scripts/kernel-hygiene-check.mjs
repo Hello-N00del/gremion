@@ -1562,8 +1562,6 @@ check('t6 the CI integration job creates the realm under test and never derives 
 const IMPORT_REALM_CARRIERS = new Set([
   'test/integration/health.bats',        // asserts the rendered compose has none
   'scripts/kernel-hygiene-check.mjs',    // this file
-  'docker/keycloak/README.md',           // states the boot import is gone
-  'docs/deployment.md',                  // same, as the B-01 note
   // The kernel-api test harness starts REAL Keycloak containers in `start-dev`
   // and feeds them realm files with --import-realm: that is how a throwaway
   // test container gets its realms, not a deployment instruction (compose, k8s

@@ -42,7 +42,7 @@ const MARKUP_HINT =
   'Für einen internen Relay <b>SMTP_TEST_ALLOW_PRIVATE=1</b> setzen <img src="x">.'
 
 // F1-FIX-10-K / K2#8: the notice told admins to set EMAIL_HOST_PASSWORD, which no
-// kernel code path reads (docs/runbooks/email-smtp.md: the credential comes only
+// kernel code path reads (wiki page E-mail <https://github.com/Hello-N00del/gremion/wiki/E-mail>: the credential comes only
 // from the registry row's passwordRef). An instruction that has no effect is a
 // facade: the notice must name the mechanism that is really read.
 describe('TabEmail.svelte — password notice (K2#8)', () => {

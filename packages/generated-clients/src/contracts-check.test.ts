@@ -44,7 +44,7 @@ let discoverBaseRef: DiscoverBaseRef
  *  inherited env (automatic discovery). On trunk itself (HEAD === main, e.g.
  *  CI after a merge) discovery correctly fails closed (TASK-018-FU), so the
  *  real-tree run pins CONTRACTS_BASE_REF=HEAD~1 — gating the last commit, the
- *  same invocation contracts/README.md documents for trunk. */
+ *  same invocation wiki page API-contracts <https://github.com/Hello-N00del/gremion/wiki/API-contracts> documents for trunk. */
 function realTreeEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env }
   // An inherited override (e.g. CONTRACTS_BASE_REF=HEAD left exported from

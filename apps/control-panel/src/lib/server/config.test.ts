@@ -1,4 +1,4 @@
-// The panel's environment contract (README.md, section 11 (c)): a customer
+// The panel's environment contract (wiki page Control-panel <https://github.com/Hello-N00del/gremion/wiki/Control-panel>, section 11 (c)): a customer
 // realm is never its issuer, loa2 is the only acr, secrets come from files,
 // and "Neuer Mandant" says why it is disabled.
 import { dirname, join } from 'node:path'
