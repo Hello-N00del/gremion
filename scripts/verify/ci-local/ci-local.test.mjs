@@ -189,6 +189,23 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
   assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
 
+test('the image pins the Docker ubuntu-latest has (28.0.4, compose 2.38.2, buildx 0.39.1) from Docker\'s signed apt repo, not Ubuntu\'s docker.io', () => {
+  const d = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  // Ubuntu's docker.io (29.1.3) fails a digest-pinned type=image mount with "file name too long",
+  // which ubuntu-latest's 28.0.4 handles; the observability stack's tempo probe mount needs it.
+  const code = d.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n')
+  assert.doesNotMatch(code, /\bdocker\.io\b/, 'no Ubuntu docker.io package')
+  assert.match(d, /DOCKER_VERSION=28\.0\.4\b/)
+  assert.match(d, /COMPOSE_VERSION=2\.38\.2\b/)
+  assert.match(d, /BUILDX_VERSION=0\.39\.1\b/)
+  assert.match(d, /download\.docker\.com\/linux\/ubuntu/)
+  assert.match(d, /signed-by=/)
+  assert.match(d, /docker-ce=5:\$\{DOCKER_VERSION\}/)
+  assert.match(d, /docker-ce-cli=5:\$\{DOCKER_VERSION\}/)
+  assert.match(d, /docker-compose-plugin=\$\{COMPOSE_VERSION\}/)
+  assert.match(d, /docker-buildx-plugin=\$\{BUILDX_VERSION\}/)
+})
+
 test('the job runs as runner (uid 1001) like ubuntu-latest: dind and cleanup stay root, copy and job.sh drop via setpriv', () => {
   const cmd = jobRunArgs({ name: 'n', image: 'img', srcVol: 'src', jobDir: '/tmp/j', cacheVol: null, storeVol: 'store' }).at(-1)
   const drop = cmd.indexOf('setpriv --reuid=1001 --regid=1001 --init-groups')
