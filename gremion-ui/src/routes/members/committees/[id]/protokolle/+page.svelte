@@ -38,6 +38,9 @@
               {new Date(protocol.meeting_date).toLocaleDateString(currentIntlTag())}
               {#if protocol.location} · {protocol.location}{/if}
             </div>
+            {#if protocol.status === 'published' && !data.publicCopyServed}
+              <div class="text-ink-muted text-xs">{$t('protocols.publicCopyNotServed')}</div>
+            {/if}
           </div>
           <Pill tone={view.tone} icon={view.icon}>{view.label}</Pill>
         </a>

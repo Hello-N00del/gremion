@@ -30,3 +30,10 @@ describe('ModuleOffNotice: operator-enabled modules', () => {
     expect(screen.queryByText(text['handover.common.operatorEnabled']!)).toBeNull()
   })
 })
+
+describe('ModuleOffNotice: the files area name', () => {
+  it('names the switched-off files module by the area name the rail shows', () => {
+    const { container } = render(ModuleOffNotice, { moduleId: 'files', isItAdmin: false })
+    expect(container.querySelector('strong')?.textContent).toBe(text['nav.item.documents'])
+  })
+})

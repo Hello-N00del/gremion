@@ -1,5 +1,6 @@
 import { DOMParser } from '@xmldom/xmldom'
 import { serviceEnv } from '$lib/server/env/service-env'
+import { isOwnHref } from './dav-own-href'
 
 export interface DavEntry {
   href: string
@@ -237,9 +238,9 @@ export class NextcloudClient {
     const entries: DavEntry[] = []
     for (const resp of responses) {
       const href = resp.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent ?? ''
-      // Skip the root entry. Nextcloud may prefix hrefs with the configured
-      // webroot (e.g. /cloud), so match on suffix as well as the exact path.
-      if (href === path || href === path + '/' || href.endsWith(path)) continue
+      // Skip the collection's own entry. Nextcloud may prefix hrefs with the configured
+      // webroot (e.g. /cloud) and writes its own percent-encoding, so compare decoded paths.
+      if (isOwnHref(href, path)) continue
       const propstat = resp.getElementsByTagNameNS('DAV:', 'propstat')[0]
       const prop = propstat?.getElementsByTagNameNS('DAV:', 'prop')[0]
       const resourcetype = prop?.getElementsByTagNameNS('DAV:', 'resourcetype')[0]

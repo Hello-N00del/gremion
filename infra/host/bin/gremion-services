@@ -5,6 +5,17 @@ set -euo pipefail
 # gremion-ui to the customer's realm, once the create request has succeeded.
 #
 #   gremion-services wire <slug>
+#   gremion-services align-apps [--allow-downgrade]
+#
+# align-apps is the explicit way back for a pinned Nextcloud app that drifted (an image
+# bump over a data volume that kept the older copy, or an app moved by hand): `wire` only
+# REFUSES such drift, and never changes an app. align-apps reads occ app:list against the
+# pins of the running image, and for each app that is not enabled at its pin runs the
+# image's gremion-align-app (the baked copy replaces the directory on the volume; the app
+# store is off and is never used), then occ upgrade, then reads occ app:list back. An app
+# newer than its pin is moved back only with --allow-downgrade. It takes the host lock,
+# logs each move (stdout and the system log), and changes nothing when every app is at its
+# pin. Exit codes as for wire.
 #
 # Order of the install it belongs to (docs/ops/pilot-services.md):
 #   bootstrap.sh, gremion-init-secrets, the operator's keys, gremion-render,
@@ -112,12 +123,22 @@ BOT_LOCALPART="gremion-admin-bot"
 usage() {
     cat >&2 <<'EOF'
 usage: gremion-services wire <slug>
+       gremion-services align-apps [--allow-downgrade]
 
   wire <slug>   connect Synapse, Nextcloud and gremion-ui to the realm of the
                 customer <slug>; run after the create request succeeded.
                 Idempotent. See the header of this file for the steps.
+  align-apps    put every pinned Nextcloud app that drifted (older, newer,
+                disabled or absent) back at exactly the version the image
+                pins, from the copy baked into the image; then occ upgrade
+                and a read-back. wire never does this: it refuses drift.
+                An app NEWER than its pin is moved back only with
+                --allow-downgrade (its database changes stay).
 EOF
 }
+
+# the Nextcloud apps the pilot pins (docker/nextcloud/apps.lock): wire requires them, align-apps puts them back
+NC_PINNED_APPS=(polls user_oidc richdocuments groupfolders)
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -515,15 +536,15 @@ wire_nc_app_checks() {
     # the pins the running image was built with (docker/nextcloud/apps.lock): <app> <version> <sha256> <url>
     pins="$(docker exec "$nc_c" cat /usr/local/share/gremion/nextcloud-apps.lock)" \
         || die "the Nextcloud image carries no /usr/local/share/gremion/nextcloud-apps.lock (an image from before the app pins: rebuild and redeploy it)" "$GREMION_EXIT_ASSERT"
-    for app in polls user_oidc richdocuments groupfolders; do
+    for app in "${NC_PINNED_APPS[@]}"; do
         jq -e --arg a "$app" '.enabled | has($a)' <<< "$apps" >/dev/null 2>&1 \
-            || die "Nextcloud app ${app} is not enabled (the install hooks end in a warning: docker logs ${nc_c}; the app is baked into the image, so enable it with occ app:enable ${app}, never occ app:install)" "$GREMION_EXIT_ASSERT"
+            || die "Nextcloud app ${app} is not enabled (the install hooks end in a warning: docker logs ${nc_c}; the app is baked into the image: gremion-services align-apps enables it from that copy, never occ app:install)" "$GREMION_EXIT_ASSERT"
         want="$(awk -v a="$app" '$1 == a { print $2; exit }' <<< "$pins")"
         [[ -n "$want" ]] \
             || die "Nextcloud app ${app} has no pin in the image's nextcloud-apps.lock" "$GREMION_EXIT_ASSERT"
         have="$(jq -r --arg a "$app" '.enabled[$a]' <<< "$apps")"
         [[ "$have" == "$want" ]] \
-            || die "Nextcloud app ${app} is at version ${have} but the image pins ${want}: the data volume keeps the app it already had. Move the app back to the pin or bump apps.lock and the volume together (docker/nextcloud/Dockerfile explains)" "$GREMION_EXIT_ASSERT"
+            || die "Nextcloud app ${app} is at version ${have} but the image pins ${want}: the data volume keeps the app it already had. Run gremion-services align-apps to put the app back at the pin (it never happens inside wire), or bump apps.lock and the image together (docker/nextcloud/Dockerfile explains)" "$GREMION_EXIT_ASSERT"
     done
     # the install hook sets both URLs (and warns on a failure); a missing one surfaces only when a browser opens an editor
     local wopi_key
@@ -939,10 +960,104 @@ cmd_wire() {
     printf 'WIRE: ok %s\n' "$slug"
 }
 
+# ver_newer <a> <b> -- a is a higher x.y.z than b; false for an empty or non-numeric a (an app that is absent has no version)
+ver_newer() {
+    [[ "$1" =~ ^[0-9]+(\.[0-9]+)*$ && "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]
+}
+
+# align_log <message> -- the line on stdout and, when the host has logger, in the system log
+align_log() {
+    printf '%s\n' "$*"
+    if command -v logger >/dev/null 2>&1; then logger -t gremion-services -- "$*" 2>/dev/null || true; fi
+}
+
+# cmd_align_apps -- put every pinned Nextcloud app back at exactly the pin of the running image.
+#   1. reads occ app:list and the image's apps.lock; an app that is enabled at its pin is done;
+#   2. before anything is written, refuses an app NEWER than its pin unless --allow-downgrade (the newer release
+#      has already changed the database and that stays);
+#   3. per drifted app runs the image's gremion-align-app (as the web server's user): the baked copy replaces the
+#      directory on the data volume, the app is enabled from it, never from the app store;
+#   4. occ upgrade, then reads occ app:list back: every pinned app must be enabled at its pin.
+# It is explicit and logged (stdout and the system log); wire never calls it. Idempotent.
+cmd_align_apps() {
+    local allow=0
+    while (( $# > 0 )); do
+        case "$1" in
+            --allow-downgrade) allow=1 ;;
+            *) usage; die "unknown option for align-apps: $1" "$GREMION_EXIT_USAGE" ;;
+        esac
+        shift
+    done
+    need_cmd docker jq awk sort
+    setup_paths
+    acquire_host_lock
+    STATE_ENV="${ROOT}/etc/env/state.env"
+    [[ -f "$STATE_ENV" ]] || die "env file absent: ${STATE_ENV} (run gremion-init-secrets)" "$GREMION_EXIT_USAGE"
+    STACK="$(env_key "$STATE_ENV" STACK)"
+    [[ -n "$STACK" ]] || die "STACK is empty in ${STATE_ENV}" "$GREMION_EXIT_USAGE"
+
+    local nc_c apps pins app want have off drifted=() newer_apps=() note
+    nc_c="$(container_of "${STACK}-state" nextcloud)"
+    wait_healthy "$nc_c" nextcloud
+    apps="$(docker exec -u www-data "$nc_c" php occ app:list --output=json)" \
+        || die "occ app:list failed" "$GREMION_EXIT_ASSERT"
+    pins="$(docker exec "$nc_c" cat /usr/local/share/gremion/nextcloud-apps.lock)" \
+        || die "the Nextcloud image carries no /usr/local/share/gremion/nextcloud-apps.lock (an image from before the app pins: rebuild and redeploy it). Nothing was changed" "$GREMION_EXIT_ASSERT"
+
+    for app in "${NC_PINNED_APPS[@]}"; do
+        want="$(awk -v a="$app" '$1 == a { print $2; exit }' <<< "$pins")"
+        [[ -n "$want" ]] || die "Nextcloud app ${app} has no pin in the image's nextcloud-apps.lock. Nothing was changed" "$GREMION_EXIT_ASSERT"
+        have="$(jq -r --arg a "$app" '.enabled[$a] // empty' <<< "$apps")"
+        # occ prints a disabled app as "<version on disk>" or, once it was installed, "<version on disk> (installed <version in the database>)":
+        # the version of the copy on disk is the first word
+        off="$(jq -r --arg a "$app" '(.disabled[$a] // empty) | split(" ")[0]' <<< "$apps")"
+        [[ "$have" == "$want" ]] && continue
+        drifted+=("${app}|${want}|${have:-${off:+${off} (disabled)}}")
+        if ver_newer "${have:-$off}" "$want" && [[ "$allow" -eq 0 ]]; then
+            newer_apps+=("${app} is at ${have:-$off}, the pin is ${want}")
+        fi
+    done
+
+    if (( ${#drifted[@]} == 0 )); then
+        align_log "ALIGN: nothing to align: ${NC_PINNED_APPS[*]} are enabled at their pins"
+        return 0
+    fi
+    if (( ${#newer_apps[@]} > 0 )); then
+        die "$(printf '%s; ' "${newer_apps[@]}")newer than the pin means its release already changed the database, and moving the code back keeps those changes. Run gremion-services align-apps --allow-downgrade to do it anyway. Nothing was changed" "$GREMION_EXIT_ASSERT"
+    fi
+
+    local row flag=()
+    (( allow == 0 )) || flag=(--allow-downgrade)
+    for row in "${drifted[@]}"; do
+        app="${row%%|*}"; want="${row#*|}"; want="${want%%|*}"; have="${row##*|}"
+        align_log "ALIGN: ${app} ${have:-absent} -> ${want}"
+        if [[ -n "$have" && "$have" != *" (disabled)" ]] && ver_newer "$have" "$want"; then
+            align_log "WARNING: ${app} goes back from ${have} to ${want}; the database changes of ${have} are not undone"
+        fi
+        docker exec -u www-data "$nc_c" gremion-align-app "${flag[@]}" "$app" \
+            || die "gremion-align-app ${app} failed (read its output above; docker logs ${nc_c}). Later apps were not touched and occ upgrade did not run" "$GREMION_EXIT_ASSERT"
+    done
+    docker exec -u www-data "$nc_c" php occ upgrade \
+        || die "occ upgrade failed after the apps were aligned (docker logs ${nc_c}; run it again by hand: docker exec -u www-data ${nc_c} php occ upgrade)" "$GREMION_EXIT_ASSERT"
+
+    # the result is read from the running Nextcloud, never from the exit codes above
+    apps="$(docker exec -u www-data "$nc_c" php occ app:list --output=json)" \
+        || die "occ app:list failed (read-back)" "$GREMION_EXIT_ASSERT"
+    for row in "${drifted[@]}"; do
+        app="${row%%|*}"; want="${row#*|}"; want="${want%%|*}"
+        have="$(jq -r --arg a "$app" '.enabled[$a] // empty' <<< "$apps")"
+        [[ "$have" == "$want" ]] \
+            || die "after the alignment Nextcloud app ${app} is $([[ -n "$have" ]] && printf 'at version %s' "$have" || printf 'not enabled'), the image pins ${want} (docker logs ${nc_c})" "$GREMION_EXIT_ASSERT"
+    done
+    note="$(printf '%s ' "${NC_PINNED_APPS[@]}")"
+    align_log "ALIGN: ok ${note}are enabled at their pins; gremion-services wire passes the app check again"
+}
+
 main() {
     local verb="${1:-}"
     case "$verb" in
         wire) shift; cmd_wire "$@" ;;
+        align-apps) shift; cmd_align_apps "$@" ;;
         -h|--help) usage; exit "$GREMION_EXIT_OK" ;;
         '') usage; die "missing verb" "$GREMION_EXIT_USAGE" ;;
         *) usage; die "unknown verb: ${verb}" "$GREMION_EXIT_USAGE" ;;

@@ -112,7 +112,7 @@
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const body = (await res.json()) as { options?: { label: string; votes: number }[] }
-        if (!Array.isArray(body.options)) throw new Error('Unerwartete Antwort')
+        if (!Array.isArray(body.options)) throw new Error($t('votes.unexpectedAnswer'))
         pollOptionsCache = { ...pollOptionsCache, [id]: body.options }
       })
       .catch(() => {
@@ -202,12 +202,7 @@
       <div class="eyebrow">{data.electionsEnabled ? $t('nav.item.votesElections') : $t('nav.item.votes')}</div>
       <h1 class="page-title">{data.electionsEnabled ? $t('votes.electionsOpinionPolls') : $t('votes.opinionPolls')}</h1>
       <div class="page-sub">
-        {#if data.electionsEnabled}
-          {$t('votes.twoKindsVotes')} <b>Helios</b> {$t('votes.anonymousVerifiableElections')}
-          <b>Nextcloud Polls</b> {$t('votes.quickOpinionPolls')}
-        {:else}
-          <b>Nextcloud Polls</b> {$t('votes.quickOpinionPolls')}
-        {/if}
+        {data.electionsEnabled ? $t('votes.subtitleBoth') : $t('votes.subtitlePolls')}
       </div>
     </div>
     <div class="head-actions">
@@ -238,6 +233,7 @@
           class="seg-btn"
           class:on={activeFilter === tab.key}
           aria-pressed={activeFilter === tab.key}
+          aria-label={$t('votes.tileName', { label: tab.label, n: counts[tab.key] })}
           onclick={() => selectFilter(tab.key)}
         >
           <span>{tab.label}</span>

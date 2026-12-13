@@ -167,13 +167,16 @@ cd_cmd_status() {
     local alert=false
     [[ -e "$CD_ALERT_FILE" ]] && alert=true
 
-    # lock span against the backup and purge timers
+    # lock span against the backup and purge timers. The guard answers 3 both for a timer that
+    # elapses inside the span and for a backup or purge that is running now (named in
+    # CD_DATA_TIMER_RUNNING): the second ends by itself and is shown as waiting, not as overlap.
     local span=unknown
     if declare -F cd_data_timer_guard >/dev/null 2>&1; then
+        CD_DATA_TIMER_RUNNING=""
         if cd_data_timer_guard "$(cd_cfg CD_LOCK_SPAN_MAX_MIN)" </dev/null >/dev/null 2>&1; then rc=0; else rc=$?; fi
         case "$rc" in
             0) span=fits ;;
-            3) span=overlap ;;
+            3) if [[ -n "${CD_DATA_TIMER_RUNNING:-}" ]]; then span=waiting; else span=overlap; fi ;;
             *) span=unknown ;;
         esac
     fi
@@ -333,6 +336,7 @@ cd_cmd_status() {
     fi
     case "$span" in
         fits) printf 'lock span: fits before the next backup and purge\n' ;;
+        waiting) printf 'lock span: waiting for a running backup or purge to end\n' ;;
         overlap) printf 'lock span: overlaps a backup or purge timer\n' ;;
         *) printf 'lock span: unknown (no timer data)\n' ;;
     esac

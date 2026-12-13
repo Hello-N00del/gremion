@@ -23,14 +23,17 @@ function isOwnImagePath(src: string | null): boolean {
 }
 
 // An <img> that does not point at one of the portal's own paths is removed
-// together with its element. Registered once, at module load.
-DOMPurify.addHook('uponSanitizeElement', (node) => {
+// together with its element. The hook lives on DOMPurify's shared instance, so
+// sanitizeHtml adds it for the one call and takes it off again: nothing else in
+// the process that sanitises with DOMPurify inherits this policy, and importing
+// this module (or evaluating it again) registers nothing.
+function dropForeignImage(node: Node): void {
   if (node.nodeType === 1 && node.nodeName.toLowerCase() === 'img') {
     // not `instanceof Element`: under SSR the node is a jsdom one, not the global class
     const img = node as Element;
     if (!isOwnImagePath(img.getAttribute('src'))) img.remove();
   }
-});
+}
 
 /**
  * Sanitises Collabora-generated HTML before rendering in the public portal.
@@ -40,25 +43,30 @@ DOMPurify.addHook('uponSanitizeElement', (node) => {
  * same-site relative src. Links are not touched.
  */
 export function sanitizeHtml(dirty: string): string {
-  return DOMPurify.sanitize(dirty, {
-    ALLOWED_TAGS: [
-      'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike',
-      'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-      'ul', 'ol', 'li',
-      'blockquote', 'pre', 'code',
-      'a', 'img',
-      'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
-      'hr', 'span', 'div', 'section', 'article',
-      'sup', 'sub',
-    ],
-    ALLOWED_ATTR: [
-      'href', 'title', 'alt', 'src', 'width', 'height',
-      'class', 'id', 'colspan', 'rowspan',
-      'target', 'rel',
-    ],
-    // Force all links to be safe (no javascript: URIs)
-    FORCE_BODY: true,
-    // Prevent DOM clobbering
-    SANITIZE_DOM: true,
-  });
+  DOMPurify.addHook('uponSanitizeElement', dropForeignImage);
+  try {
+    return DOMPurify.sanitize(dirty, {
+      ALLOWED_TAGS: [
+        'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike',
+        'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'ul', 'ol', 'li',
+        'blockquote', 'pre', 'code',
+        'a', 'img',
+        'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+        'hr', 'span', 'div', 'section', 'article',
+        'sup', 'sub',
+      ],
+      ALLOWED_ATTR: [
+        'href', 'title', 'alt', 'src', 'width', 'height',
+        'class', 'id', 'colspan', 'rowspan',
+        'target', 'rel',
+      ],
+      // Force all links to be safe (no javascript: URIs)
+      FORCE_BODY: true,
+      // Prevent DOM clobbering
+      SANITIZE_DOM: true,
+    });
+  } finally {
+    DOMPurify.removeHook('uponSanitizeElement', dropForeignImage);
+  }
 }

@@ -805,7 +805,9 @@ assert_no_backup_keys() {
         || die "cannot inspect ${2:-the staged tree} for tenant backup keys: ${1}" 1
     if [ -n "$found" ]; then
         bad "backup-key present in staged tree:"
-        printf '%s\n' "$found" | head -n 5 >&2
+        # a here-string, not a pipe: head closing a pipe early would fail the writer (SIGPIPE,
+        # exit 141 under pipefail) before the die below can say why
+        head -n 5 >&2 <<<"$found"
         die "per-tenant backup keys must never enter a backup (N21)" 1
     fi
     ok "no per-tenant backup key file in ${2:-the staged tree}"

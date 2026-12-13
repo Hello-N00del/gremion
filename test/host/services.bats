@@ -126,11 +126,34 @@ case " $* " in
         printf "%s %064d https://example.org/%s.tar.gz\n" "$a" 0 "${a%% *}"
     done
     exit 0 ;;
+  *" exec "*"gremion-align-app"*)
+    # the image-side helper of align-apps: what it was told, and (unless the switch says it fails) the app is back at its pin
+    al="$*"; printf "align %s\n" "${al#*gremion-align-app }" >> "$ORDER"
+    if [ -f "$GREMION_ROOT/align-fails" ]; then echo "gremion-align-app: cannot copy the baked polls" >&2; exit 1; fi
+    : > "$GREMION_ROOT/aligned"; exit 0 ;;
+  *" exec "*"occ upgrade"*)
+    printf "occ upgrade\n" >> "$ORDER"
+    if [ -f "$GREMION_ROOT/upgrade-fails" ]; then echo "upgrade refused" >&2; exit 1; fi
+    exit 0 ;;
   *" exec "*"app:list"*)
     printf "occ app:list\n" >> "$ORDER"
-    pv="8.0.1"; if [ -f "$GREMION_ROOT/polls-drift" ]; then pv="8.1.0"; fi
-    if [ -f "$GREMION_ROOT/polls-missing" ]; then
-      echo "{\"enabled\":{\"user_oidc\":\"8.0.3\",\"richdocuments\":\"9.0.2\",\"groupfolders\":\"20.0.1\"},\"disabled\":{\"polls\":\"8.0.1\"}}"
+    pv="8.0.1"
+    # polls-drift: newer than the pin; polls-older: older than the pin; both end when the align helper has run
+    if [ ! -f "$GREMION_ROOT/aligned" ] || [ -f "$GREMION_ROOT/align-noop" ]; then
+      if [ -f "$GREMION_ROOT/polls-drift" ]; then pv="8.1.0"; fi
+      if [ -f "$GREMION_ROOT/polls-older" ]; then pv="7.9.0"; fi
+    fi
+    # what real occ prints for an app that is not enabled: a disabled entry is "<version on disk> (installed <version in the database>)"
+    # once it was installed, a bare version when it never was; an app that is gone from the disk is in neither list.
+    # polls-disabled / polls-disabled-fresh / polls-missing: until the align helper has run
+    en="\"user_oidc\":\"8.0.3\",\"richdocuments\":\"9.0.2\",\"groupfolders\":\"20.0.1\""
+    if [ ! -f "$GREMION_ROOT/aligned" ] && [ -f "$GREMION_ROOT/polls-disabled" ]; then
+      dv=8.0.1; if [ -f "$GREMION_ROOT/polls-disabled-newer" ]; then dv=8.1.0; fi
+      echo "{\"enabled\":{${en}},\"disabled\":{\"polls\":\"${dv} (installed 8.0.1)\"}}"
+    elif [ ! -f "$GREMION_ROOT/aligned" ] && [ -f "$GREMION_ROOT/polls-disabled-fresh" ]; then
+      echo "{\"enabled\":{${en}},\"disabled\":{\"polls\":\"8.0.1\"}}"
+    elif [ ! -f "$GREMION_ROOT/aligned" ] && [ -f "$GREMION_ROOT/polls-missing" ]; then
+      echo "{\"enabled\":{${en}},\"disabled\":{}}"
     else
       echo "{\"enabled\":{\"user_oidc\":\"8.0.3\",\"richdocuments\":\"9.0.2\",\"groupfolders\":\"20.0.1\",\"polls\":\"${pv}\"},\"disabled\":{}}"
     fi
@@ -488,6 +511,14 @@ wire() { run "$SVC" wire "${1:-$SLUG}"; }
     wire
     [ "$status" -eq 1 ]
     [[ "$output" == *"polls"* ]]
+}
+
+@test "a Nextcloud app that is disabled (installed before) fails the wire naming the app and align-apps" {
+    : > "${GREMION_ROOT}/polls-disabled"
+    wire
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"polls"* ]]
+    [[ "$output" == *"align-apps"* ]]
 }
 
 @test "a Nextcloud app at another version than the image pins fails the wire naming the app, both versions and what to do" {
@@ -1171,12 +1202,12 @@ env_files_untouched() {
 
 @test "wire, secondary host: the Nextcloud apps of the pilot are checked (a disabled one fails the wire before the collection is created)" {
     secondary_customer
-    : > "${GREMION_ROOT}/polls-missing"
+    : > "${GREMION_ROOT}/polls-disabled"
     wire
     [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
     [[ "$output" == *"polls"* ]] || { echo "$output"; return 1; }
     assert_absent 'dav:create-calendar' "$SHIM_LOG" "the collection was created after a failed app check"
-    rm -f "${GREMION_ROOT}/polls-missing"
+    rm -f "${GREMION_ROOT}/polls-disabled"
     : > "${GREMION_ROOT}/wopi-missing"
     wire
     [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
@@ -1564,4 +1595,154 @@ edge_reads() { grep -c -- " -w .*$1" "$SHIM_LOG" || true; }
     [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
     [ "$(edge_reads _matrix/client/versions)" -le 3 ] || { cat "$SHIM_LOG"; return 1; }
     [ "$(edge_reads _matrix/client/versions)" -ge 2 ] || { cat "$SHIM_LOG"; return 1; }
+}
+
+# ---------------------------------------------------------------------------
+# align-apps: the explicit, logged way back for a pinned Nextcloud app that drifted
+# ---------------------------------------------------------------------------
+
+align() { run "$SVC" align-apps "$@"; }
+
+@test "align-apps: every pinned app at its pin changes nothing: no helper call, no upgrade" {
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"ALIGN"*"nothing"* ]]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+    ! grep -q '^occ upgrade$' "$ORDER" || { echo "unexpected: '^occ upgrade$'"; return 1; }
+}
+
+@test "align-apps: an app OLDER than the pin goes back through the image helper, then occ upgrade, then it is read back" {
+    : > "${GREMION_ROOT}/polls-older"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"ALIGN"*"polls"*"7.9.0"*"8.0.1"* ]]
+    # exactly the one drifted app, without the downgrade flag, as the web server's user
+    [ "$(grep -c '^align ' "$ORDER")" -eq 1 ]
+    grep -qxF 'align polls' "$ORDER"
+    grep -q 'exec -u www-data c-nextcloud gremion-align-app polls' "$SHIM_LOG"
+    # order: the list that found the drift, the helper, the upgrade, the list that proves the result
+    local seq
+    seq="$(grep -E '^(occ app:list|align |occ upgrade)' "$ORDER" | tr '\n' '|')"
+    [[ "$seq" == "occ app:list|align polls|occ upgrade|occ app:list|" ]] || { echo "$seq"; return 1; }
+    [[ "$output" == *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: an app that is installed, disabled and at its pin is enabled again WITHOUT --allow-downgrade (real occ prints '<version> (installed <version>)')" {
+    : > "${GREMION_ROOT}/polls-disabled"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    # the flag stays off: the app is at the pin, not newer
+    grep -qxF 'align polls' "$ORDER"
+    [[ "$output" != *"newer"* ]]
+    [[ "$output" == *"ALIGN"*"polls"*"8.0.1"*"disabled"* ]]
+    [[ "$output" != *"installed"* ]]
+    [[ "$output" == *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: a disabled app that never was installed (bare version in the list) is enabled from the baked copy" {
+    : > "${GREMION_ROOT}/polls-disabled-fresh"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    grep -qxF 'align polls' "$ORDER"
+    [[ "$output" == *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: an app that is in neither list (gone from the disk) is put back from the baked copy" {
+    : > "${GREMION_ROOT}/polls-missing"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    grep -qxF 'align polls' "$ORDER"
+    [[ "$output" == *"ALIGN"*"polls"*"absent"*"8.0.1"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: a disabled app whose copy on disk is NEWER than the pin is refused without --allow-downgrade" {
+    : > "${GREMION_ROOT}/polls-disabled"
+    : > "${GREMION_ROOT}/polls-disabled-newer"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"polls"*"8.1.0"*"8.0.1"* ]]
+    [[ "$output" != *"installed"* ]]
+    [[ "$output" == *"--allow-downgrade"* ]]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+}
+
+@test "align-apps: an app NEWER than the pin is refused without --allow-downgrade, before anything is changed" {
+    : > "${GREMION_ROOT}/polls-drift"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"polls"* ]]
+    [[ "$output" == *"8.1.0"* ]]
+    [[ "$output" == *"--allow-downgrade"* ]]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+    ! grep -q '^occ upgrade$' "$ORDER" || { echo "unexpected: '^occ upgrade$'"; return 1; }
+}
+
+@test "align-apps: --allow-downgrade hands the flag to the helper and warns that database changes stay" {
+    : > "${GREMION_ROOT}/polls-drift"
+    align --allow-downgrade
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    grep -qxF 'align --allow-downgrade polls' "$ORDER"
+    [[ "$output" == *"WARNING"*"database"* ]]
+}
+
+@test "align-apps: a helper that fails stops the verb naming the app, with no upgrade after it" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/align-fails"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"polls"* ]]
+    ! grep -q '^occ upgrade$' "$ORDER" || { echo "unexpected: '^occ upgrade$'"; return 1; }
+    [[ "$output" != *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: an occ upgrade that fails is a failure" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/upgrade-fails"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"occ upgrade"* ]]
+}
+
+@test "align-apps: success is read from the running Nextcloud, not from the helper's exit code" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/align-noop"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"polls"* ]]
+    [[ "$output" == *"7.9.0"* ]]
+    [[ "$output" != *"ALIGN: ok"* ]]
+}
+
+@test "align-apps: an image without the pin file is refused before any change" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/pins-unreadable"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"nextcloud-apps.lock"* ]]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+}
+
+@test "align-apps: it takes the host lock like the other mutating verbs" {
+    : > "${GREMION_ROOT}/polls-older"
+    mkdir -p "${GREMION_ROOT}/runtime"
+    # hold the lock the way hostd does: fd 9 on runtime/hostd.lock
+    ( exec 9>>"${GREMION_ROOT}/runtime/hostd.lock"; flock -n 9; "$SVC" align-apps >/dev/null 2>&1; echo "$?" >"${GREMION_ROOT}/lock-status" ) || true
+    [ "$(cat "${GREMION_ROOT}/lock-status")" = 3 ]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+}
+
+@test "align-apps: an unknown option is a usage error and touches nothing" {
+    align --everything
+    [ "$status" -eq 2 ] || { echo "status=$status $output"; return 1; }
+    [ ! -s "$SHIM_LOG" ] || { cat "$SHIM_LOG"; return 1; }
+}
+
+@test "wire stays strict: a drifted app still fails the wire, the message names align-apps, and wire itself never aligns" {
+    : > "${GREMION_ROOT}/polls-older"
+    wire
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"align-apps"* ]]
+    ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
+    ! grep -q '^occ upgrade$' "$ORDER" || { echo "unexpected: '^occ upgrade$'"; return 1; }
 }

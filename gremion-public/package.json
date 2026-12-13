@@ -17,8 +17,8 @@
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@gremion/db": "workspace:*",
-    "@sveltejs/adapter-node": "^5.5.7",
-    "@sveltejs/kit": "^2.70.2",
+    "@sveltejs/adapter-node": "^5.5.8",
+    "@sveltejs/kit": "^2.70.4",
     "svelte": "^5.57.1",
     "isomorphic-dompurify": "^3.19.0",
     "postgres": "^3.4.4"

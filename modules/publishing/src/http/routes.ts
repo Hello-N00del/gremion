@@ -528,14 +528,37 @@ export interface TenantHealth {
 
 export type TenantLister = () => Promise<TenantRef[]>
 
+/** How long one stage of the answer (the catalog listing, then every tenant probe side by side) may take.
+ *  A database that accepts the connection and never answers would otherwise hold the whole answer back,
+ *  and the fleet health command that reads this route fails every tenant's leaf check when it does not
+ *  hear in time. Worst case for the whole answer: two stages. Keep twice this below the command's
+ *  LEAF_HEALTH_TIMEOUT_MS (gremion-ui/src/lib/server/tenant/health.ts). */
+export const HEALTHZ_STAGE_DEADLINE_MS = 8_000
+
+class HealthzDeadlineError extends Error {}
+
+/** `work`, or a HealthzDeadlineError after `ms`. A late settle of `work` is ignored; the timer is always cleared. */
+async function withinHealthzDeadline<R>(work: PromiseLike<R>, ms: number): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new HealthzDeadlineError(`no answer within ${ms} ms`)), ms)
+  })
+  try {
+    return await Promise.race([work, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function tenantHealthHandler(
   res: http.ServerResponse,
   listTenants: TenantLister,
   storeFn: StoreFn,
+  stageDeadlineMs: number = HEALTHZ_STAGE_DEADLINE_MS,
 ): Promise<void> {
   let tenants: TenantRef[]
   try {
-    tenants = await listTenants()
+    tenants = await withinHealthzDeadline(listTenants(), stageDeadlineMs)
   } catch (err) {
     console.error('[newsletter] /healthz/tenants: tenant listing failed', err)
     res.writeHead(503, { 'content-type': 'application/json' })
@@ -546,11 +569,16 @@ export async function tenantHealthHandler(
   const results: TenantHealth[] = await Promise.all(
     tenants.map(async (t): Promise<TenantHealth> => {
       try {
-        const sql = await storeFn(t)
-        const [subRows, nlRows] = await Promise.all([
-          sql<{ c: string }[]>`SELECT COUNT(DISTINCT email) AS c FROM mailing_list_members`,
-          sql<{ c: string }[]>`SELECT COUNT(*) AS c FROM newsletters`,
-        ])
+        const [subRows, nlRows] = await withinHealthzDeadline(
+          (async () => {
+            const sql = await storeFn(t)
+            return Promise.all([
+              sql<{ c: string }[]>`SELECT COUNT(DISTINCT email) AS c FROM mailing_list_members`,
+              sql<{ c: string }[]>`SELECT COUNT(*) AS c FROM newsletters`,
+            ])
+          })(),
+          stageDeadlineMs,
+        )
         return {
           tenant_id: t.id,
           tenant_slug: t.slug,

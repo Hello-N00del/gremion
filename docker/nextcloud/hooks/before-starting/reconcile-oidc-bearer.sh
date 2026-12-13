@@ -27,8 +27,11 @@ OCC="${OCC:-php /var/www/html/occ}"
 $OCC status 2>/dev/null | grep -q "installed: true" || exit 0
 
 # Group Folders backs the per-committee workspace mounts; re-enable it as a
-# per-start safety net (a no-op when it is absent or already enabled).
-$OCC app:enable groupfolders >/dev/null 2>&1 || true
+# per-start safety net (a no-op when it is already enabled). The pinned helper enables the copy
+# on disk and never reaches the app store; an app that is missing is a warning, not a failure
+# (gremion-services wire refuses until it is back).
+OCC="$OCC" "${GREMION_ENABLE_APP:-gremion-enable-app}" groupfolders >/dev/null \
+  || echo "reconcile-oidc-bearer: WARNING groupfolders could not be enabled (not on disk, or occ failed; non-fatal): gremion-services wire refuses until it is"
 
 # Re-assert bearer validation on every provider. Passing only these flags is an update that
 # keeps client id, secret and discovery URI.

@@ -499,13 +499,17 @@ function keycloakStepupPart({ root }) {
 export const GOVERNANCE_DB_DIR = 'packages/tenant-store/test/t084'
 export const GOVERNANCE_DB_MIN_TESTS = 46
 
-/** The repo-relative spec files of the suite as they stand on disk, sorted. */
+/**
+ * The repo-relative spec files of the suite as they stand on disk, sorted: every *.test.ts under the
+ * folder at any depth, because the suite's vitest config includes test/t084/** and so runs a nested file too.
+ */
 export function governanceDbSpecFiles(root) {
   const dir = path.join(root, ...GOVERNANCE_DB_DIR.split('/'))
   try {
-    return readdirSync(dir)
+    return readdirSync(dir, { recursive: true })
+      .map((f) => f.replaceAll('\\', '/'))
       .filter((f) => f.endsWith('.test.ts'))
-      .toSorted()
+      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((f) => `${GOVERNANCE_DB_DIR}/${f}`)
   } catch {
     return []

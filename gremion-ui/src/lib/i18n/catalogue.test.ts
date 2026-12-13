@@ -150,7 +150,6 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
     'LiveKit · Element Call',
     'PiP',
     'CALL · LIVE',
-    'live',
     '✓ OK',
     'Collabora Editor',
     'Name (optional)',

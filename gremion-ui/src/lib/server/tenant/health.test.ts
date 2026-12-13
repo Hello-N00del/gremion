@@ -19,6 +19,7 @@ import {
   type TenantHealthRow,
   type LeafProbe,
   probeLeafHealth,
+  LEAF_HEALTH_TIMEOUT_MS,
 } from './health'
 import type { Tenant } from './registry'
 
@@ -403,8 +404,121 @@ describe('probeLeafHealth (newsletter leaf /healthz/tenants)', () => {
     expect(probe.error).toContain('other')
   })
 
-  it('the fleet CLI delegates the leaf probe to it', () => {
+  // The leaf answers 503 as soon as ONE tenant's database is down, and still sends every tenant's own row.
+  describe('a 503 that carries the per-tenant rows', () => {
+    const broken = { tenant_id: 'id-t9', tenant_slug: 't9', db_ok: false, error: 'db_unreachable' }
+    const partial = () =>
+      vi.fn(
+        async (_url: string, _init?: { headers?: Record<string, string> }) =>
+          new Response(JSON.stringify({ success: false, data: [entry, broken] }), { status: 503 }),
+      )
+
+    it('a healthy tenant stays healthy while another tenant of the leaf is broken', async () => {
+      const probe = await probeLeafHealth('t2', configured, partial())
+      expect(probe).toEqual({ ok: true, subscribers: 3, newsletters: 2, error: undefined })
+    })
+
+    it('the broken tenant is the one reported, with the reason the leaf gave', async () => {
+      const probe = await probeLeafHealth('t9', configured, partial())
+      expect(probe.ok).toBe(false)
+      expect(probe.error).toBe('db_unreachable')
+    })
+
+    it('a slug the rows do not name is still not ok', async () => {
+      const probe = await probeLeafHealth('other', configured, partial())
+      expect(probe.ok).toBe(false)
+      expect(probe.error).toContain('other')
+    })
+
+    it('a 503 without usable rows is a named failure with the status', async () => {
+      for (const body of ['{"success":false,"db_ok":false}', 'upstream down', '']) {
+        const fetchImpl = vi.fn(async (_url: string, _init?: unknown) => new Response(body, { status: 503 }))
+        const probe = await probeLeafHealth('t2', configured, fetchImpl)
+        expect(probe.ok).toBe(false)
+        expect(probe.error).toContain('503')
+      }
+    })
+
+    it('rows on any other refused status are not trusted', async () => {
+      const fetchImpl = vi.fn(
+        async (_url: string, _init?: unknown) => new Response(JSON.stringify({ data: [entry] }), { status: 401 }),
+      )
+      const probe = await probeLeafHealth('t2', configured, fetchImpl)
+      expect(probe.ok).toBe(false)
+      expect(probe.error).toContain('401')
+    })
+  })
+
+  it('a network error is a named leaf failure that says where it happened', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: unknown): Promise<Response> => {
+      throw new TypeError('fetch failed: ECONNREFUSED')
+    })
+    const probe = await probeLeafHealth('t2', configured, fetchImpl)
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toContain('ECONNREFUSED')
+    expect(probe.error).toContain('http://leaf.example.org:8080/healthz/tenants')
+  })
+
+  it('a leaf that accepts the connection and never answers is given up on, not waited for', async () => {
+    let signal: AbortSignal | undefined
+    const hanging = vi.fn(
+      (_url: string, init: { signal?: AbortSignal }) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+        }),
+    )
+    const started = Date.now()
+    const probe = await probeLeafHealth('t2', configured, hanging, 25)
+    expect(signal).toBeDefined()
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toMatch(/did not answer/)
+    expect(probe.error).toContain('http://leaf.example.org:8080/healthz/tenants')
+  })
+
+  it('a 503 whose body never finishes arriving is reported as the leaf not answering, not as a bare 503', async () => {
+    const stalled = vi.fn(async (_url: string, init: { signal?: AbortSignal }) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init.signal?.addEventListener('abort', () => controller.error(init.signal!.reason))
+        },
+      })
+      return new Response(body, { status: 503 })
+    })
+    const probe = await probeLeafHealth('t2', configured, stalled, 25)
+    expect(probe.ok).toBe(false)
+    expect(probe.error).toMatch(/did not answer/)
+  })
+
+  it('every request carries a deadline', async () => {
+    const fetchImpl = okFetch()
+    await probeLeafHealth('t2', configured, fetchImpl)
+    const init = fetchImpl.mock.calls[0]![1] as { signal?: AbortSignal } | undefined
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('the default wait is longer than the leaf takes to answer when one tenant database hangs', async () => {
+    // the leaf bounds each of its two stages (listing, then the tenants) at 8000 ms
+    // (modules/publishing HEALTHZ_STAGE_DEADLINE_MS) and then answers 503 with every row: a wait
+    // shorter than that turns one hung tenant database into a failed leaf check for every tenant
+    const LEAF_WORST_CASE_MS = 2 * 8_000
+    expect(LEAF_HEALTH_TIMEOUT_MS).toBeGreaterThan(LEAF_WORST_CASE_MS)
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      await probeLeafHealth('t2', configured, okFetch())
+      expect(timeout).toHaveBeenCalledWith(LEAF_HEALTH_TIMEOUT_MS)
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
+  it('the fleet CLI delegates the leaf probe to it, with its environment and the global fetch', () => {
     const src = readFileSync(resolve(__dirname, '../../../../scripts/tenant-health.ts'), 'utf-8')
-    expect(src).toMatch(/probeLeafHealth\(/)
+    // a comment that mentions the call must not satisfy the guard
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    expect(code).toMatch(
+      /async function probeLeaf\(tenant: Tenant\)[^{]*\{\s*return probeLeafHealth\(tenant\.slug,\s*process\.env,\s*fetch\)/,
+    )
   })
 })

@@ -178,8 +178,10 @@
   onMount(async () => {
     if (isEdit) void loadStored()
     try {
+      // The list leaves out the type "Wahl" while elections is off; an event that already has it keeps it in the list.
+      const keepType = untrack(() => event?.eventTypeId ?? null)
       const [typesRes, committeesRes] = await Promise.all([
-        fetch('/api/calendar/event-types'),
+        fetch(keepType ? `/api/calendar/event-types?keep=${encodeURIComponent(keepType)}` : '/api/calendar/event-types'),
         fetch('/api/governance/committees'),
       ])
       const typesJson = await typesRes.json()

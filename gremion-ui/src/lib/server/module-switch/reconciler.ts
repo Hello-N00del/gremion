@@ -26,6 +26,7 @@ import { manifestIdOf, PLATFORM_FOLLOWED_CATALOGUE_IDS, SWITCHABLE_CATALOGUE_IDS
 import { isHeldOffModule } from '$lib/modules/held-off'
 import { MODULE_MANIFESTS } from '$lib/modules/manifests'
 import { readConfig, readConfigWithState, releaseModulePin, writeConfig, type ConfigReadState } from '$lib/server/config'
+import { CONFIG_UNREADABLE_DEFERRAL, isConfigUnreadable } from '$lib/server/config-unreadable'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { notifyModuleSwitchListeners, type ModuleSwitchEvent } from './listeners'
 import { _clearPlatformHeldForTests, rememberPlatformHeld, rememberPlatformNotEnabled } from './platform-held'
@@ -608,10 +609,27 @@ async function apply(
   out: { applied: number; failed: number; adopted: number },
 ): Promise<void> {
   const db = tenant.db
+  const unreadable = (d.configState?.(tenant) ?? 'ok') === 'unreadable'
+  // The fallback of a config file that cannot be read lists every module as on. A module whose enable is waiting
+  // for that file has not had its pre-apply work yet, so it is held off until the apply completes (below), and
+  // the hold is published before the claim: a claim that is not ours yet (an earlier lease) must not leave the
+  // module reading as on from the fallback.
+  if (unreadable && row.action === 'enable') rememberPlatformHeld(tenant.id, manifestId, true)
   // queued -> applying directly: the row may not have been moved to `succeeded` yet. An `applying` row is taken
   // over only when its lease expired (claimTransition). null = another reconciler holds it.
   const claimed = await d.store.claimTransition(db, row.requestId, ['queued', 'succeeded'], 'applying')
   if (!claimed) return
+
+  // A config file that cannot be read is not written over, and what readConfig says for it is only a fallback, so
+  // neither a write nor "the value is already there" can be trusted. The request stays `applying` with the reason
+  // visible; the lease expires and a later pass retries it once the file reads again. The pre-apply work waits too.
+  if (unreadable) {
+    console.error(`[module-switch] ${tenant.slug}: request ${row.requestId} (${row.action} ${row.moduleId}) is deferred: the config file cannot be read (retried after the lease)`)
+    const recorded = await d.store.updateSwitch(db, row.requestId, { configError: CONFIG_UNREADABLE_DEFERRAL })
+    if (!recorded) console.error(`[module-switch] ${tenant.slug}: the deferral of request ${row.requestId} could not be recorded (its record vanished)`)
+    out.failed++
+    return
+  }
 
   const enable = row.action === 'enable'
   try {
@@ -641,14 +659,20 @@ async function apply(
     }
   } catch (err) {
     // Stay `applying` with the error visible; the lease expires and the next pass retries. Never "switched".
-    const message = clip(errText(err))
-    console.error(`[module-switch] ${tenant.slug}: applying request ${row.requestId} (${row.action} ${row.moduleId}) failed, retried after the lease:`, message)
+    // A file that broke between the check above and the write is the same deferral: the marker, not the error text
+    // (it names the file path).
+    const broke = isConfigUnreadable(err)
+    if (broke && enable) rememberPlatformHeld(tenant.id, manifestId, true)
+    const message = broke ? CONFIG_UNREADABLE_DEFERRAL : clip(errText(err))
+    console.error(`[module-switch] ${tenant.slug}: applying request ${row.requestId} (${row.action} ${row.moduleId}) failed, retried after the lease:`, broke ? clip(errText(err)) : message)
     const recorded = await d.store.updateSwitch(db, row.requestId, { configError: message })
     if (!recorded) console.error(`[module-switch] ${tenant.slug}: the error of request ${row.requestId} could not be recorded (its record vanished)`)
     out.failed++
     return
   }
 
+  // Applied: the value stands in config.modules, so the hold of a deferred enable is no longer needed.
+  rememberPlatformHeld(tenant.id, manifestId, false)
   const appliedAt = new Date(d.now())
   const finishedAt = p.finished_at ?? appliedAt
   const written = await d.store.updateSwitch(db, row.requestId, {

@@ -220,7 +220,12 @@ sorted_rendered() { rendered_env | LC_ALL=C sort; }
     [ "$(grep -c '^collabora\.server_name=' <<<"$output" || true)" = "0" ]
     # the WOPI host stays the one literal in-network name, and the rest of the service is unchanged
     grep -qxF 'collabora.aliasgroup1=http://nextcloud:80' <<<"$output"
-    grep -qxF 'collabora.extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office' <<<"$output"
+    grep -qxF 'collabora.extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true' <<<"$output"
+}
+
+@test "Collabora: the admin's server-warnings bar and dialog are switched off in the config the stack ships" {
+    run grep -E '^[[:space:]]*- extra_params=.*--o:logging\.disable_server_audit=true' "$COMPOSE"
+    [ "$status" -eq 0 ]
 }
 
 @test "multihost compose: Collabora keeps server_name = the customer host without secondary hosts" {

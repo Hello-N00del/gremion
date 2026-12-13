@@ -34,6 +34,7 @@ import { isHeldOffModule } from '$lib/modules/held-off'
 import type { KarenzView, ModuleOverview, ModuleOverviewItem, UnavailableModuleItem } from '$lib/modules/switch-preview'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { readConfig } from '$lib/server/config'
+import { CONFIG_UNREADABLE_DEFERRAL } from '$lib/server/config-unreadable'
 import { listKarenz as realListKarenz, type KarenzRowView } from '$lib/server/module-karenz/platform'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { encodeEvidence, EVIDENCE_SKEW_SECONDS, EVIDENCE_WINDOW_SECONDS, idTokenSignInTime } from '$lib/server/tenant/provisioner/request-verify'
@@ -327,7 +328,10 @@ function lastFailureOf(rows: readonly SwitchRow[]): string | null {
   if (!newest) return null
   if (FAILED_STATES.has(newest.state)) return newest.outcome ?? m['settings.modules.notice.failedNoReason']()
   // The platform step succeeded but config.json could not be written: still applying, with the error visible.
-  if (PENDING_STATES.has(newest.state) && newest.configError) return newest.configError
+  if (PENDING_STATES.has(newest.state) && newest.configError) {
+    // The reason of a request that waits for a config file that cannot be read is stored as a marker and worded here.
+    return newest.configError === CONFIG_UNREADABLE_DEFERRAL ? m['settings.modules.notice.configUnreadable']() : newest.configError
+  }
   return null
 }
 

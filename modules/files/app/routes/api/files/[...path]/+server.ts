@@ -4,6 +4,7 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
+import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
@@ -165,6 +166,9 @@ export const GET: RequestHandler = async (event) => {
     // This prevents path doubling when the client appends the path back to the API URL.
     const baseDavPath = `/remote.php/dav/files/${encodeURIComponent(uname)}/`
     const files = entries
+      // The folder itself is never one of its entries. The backend skips it; this compares decoded,
+      // normalised paths again, so the listing does not depend on how the backend spelled the name.
+      .filter((e) => !isOwnHref(e.href, webdavPath))
       .map((e) => {
         // Nextcloud emits hrefs with the configured webroot prefix
         // (overwritewebroot=/cloud → "/cloud/remote.php/dav/files/<user>/…"),

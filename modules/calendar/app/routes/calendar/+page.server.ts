@@ -3,6 +3,7 @@ import type { SessionUser } from '$lib/auth'
 import { listOrgUnits, getOrgUnitIdsWithOfficesForUser } from '$lib/server/governance/org-units-db'
 import { resolveCalendarBackendForPage } from '$lib/server/calendar/backend/resolve'
 import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
+import { electionsServed, offeredEventTypes } from '$lib/server/calendar/offered-event-types'
 
 export interface CalendarCommittee {
   key: string
@@ -25,11 +26,14 @@ export const load: PageServerLoad = async ({ locals }) => {
   // DB unavailability shouldn't blank the calendar — fall back to empty list.
   // "mine" is a display flag ("Dein Gremium", "Nur meine"): roster rows plus live offices, the
   // same set the dashboard counts. Authorisation (event-authz) keeps reading the roster alone.
-  const [committees, myIds, eventTypes] = await Promise.all([
+  const [committees, myIds, allEventTypes, withElections] = await Promise.all([
     listOrgUnits().catch(() => []),
     user ? getOrgUnitIdsWithOfficesForUser(user.id).catch(() => [] as readonly string[]) : Promise.resolve([] as readonly string[]),
     backend.listEventTypes().catch(() => []),
+    electionsServed(locals),
   ])
+  // The legend names the types the form offers: "Wahl" only while the elections module is served.
+  const eventTypes = offeredEventTypes(allEventTypes, withElections)
 
   const myIdSet = new Set(myIds)
   const calendarCommittees: CalendarCommittee[] = committees.map((c) => ({

@@ -16,13 +16,15 @@
   // same list, so a saved click must reach the parent. A parent that does not
   // bind still gets correct chips (the assignment is then local to this
   // component).
-  let { entries = $bindable(), isAdmin, protocolId, lockedReason = null }: {
+  let { entries = $bindable(), isAdmin, protocolId, lockedReason = null, hintId = undefined }: {
     entries: AttendanceEntry[]
     isAdmin: boolean
     protocolId: string
     // Why nobody may change the roster now (a submitted or published record). A locked chip is
     // disabled and carries this as its tooltip; the section shows the same text beside the chips.
     lockedReason?: string | null
+    // The element that says what a click does; an open chip points at it, a locked one has no click to explain.
+    hintId?: string
   } = $props()
 
   const NOT_ADMIN_REASON = $t('protocols.onlyAdminsCanRecord')
@@ -89,6 +91,7 @@
       onclick={() => cycle(entry)}
       disabled={locked}
       title={lockTitle}
+      aria-describedby={locked ? undefined : hintId}
       class="cursor-default"
       class:cursor-pointer={!locked}
       aria-label="{entry.displayName ?? entry.user_id}: {STATUS_LABEL[entry.status]}"

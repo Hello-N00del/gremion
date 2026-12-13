@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { getOrgUnitIdsWithOfficesForUser } from '$lib/server/governance/org-units-db'
 import { deriveHue } from '$lib/governance/committee-color'
 import { getDataProvider, type DashBudgetSummary } from '$lib/server/modules/runtime-registry'
+import { weekWindowEnd } from '$lib/components/dashboard/week-window'
 
 // Dashboard "Auf deine Freigabe" card data. The sidebar/KPI `counts.approvals`
 // (root +layout.server.ts) is the GLOBAL pending count; this card instead
@@ -32,6 +33,8 @@ export interface DashUpcoming {
 export type { DashBudgetSummary }
 interface DashCommon {
   upcomingEvents: DashUpcoming[]
+  /** The first six events of the next seven days (the card "Deine Woche"); see weekWindowEnd. */
+  weekEvents: DashUpcoming[]
   /** Every event in the 30-day window; upcomingEvents is only the first six. */
   upcomingCount: number
   /** Events in the window that sit in a body the user belongs to (roster or office). */
@@ -70,18 +73,23 @@ async function loadCommon(
   const upcomingCount = future.length
   const myEventCount = future.filter(isMine).length
 
-  const upcomingEvents: DashUpcoming[] = future
+  const toDashUpcoming = (e: (typeof future)[number]): DashUpcoming => ({
+    id: e.id,
+    startIso: e.startAt.toISOString(),
+    title: e.title,
+    where: e.location ?? '',
+    mine: isMine(e),
+    // Stable committee hue (calendar/committee mechanism); falls back to the
+    // accent hue when the event is untagged.
+    hue: e.committeeIds[0] ? deriveHue(e.committeeIds[0]) : 252,
+  })
+  const upcomingEvents: DashUpcoming[] = future.slice(0, 6).map(toDashUpcoming)
+  // "Deine Woche" lists the next seven days only, cut at the Berlin midnight (week-window.ts), not the 30-day window.
+  const weekEnd = weekWindowEnd(now).getTime()
+  const weekEvents: DashUpcoming[] = future
+    .filter((e) => e.startAt.getTime() < weekEnd)
     .slice(0, 6)
-    .map((e) => ({
-      id: e.id,
-      startIso: e.startAt.toISOString(),
-      title: e.title,
-      where: e.location ?? '',
-      mine: isMine(e),
-      // Stable committee hue (calendar/committee mechanism); falls back to the
-      // accent hue when the event is untagged.
-      hue: e.committeeIds[0] ? deriveHue(e.committeeIds[0]) : 252,
-    }))
+    .map(toDashUpcoming)
 
   const nextMeeting = upcomingEvents[0] ?? null
 
@@ -96,7 +104,7 @@ async function loadCommon(
     getDataProvider('finance:dashboard-summary')?.({ fetch: fetchFn }) ?? Promise.resolve(null)
   ).catch(() => null)
 
-  return { upcomingEvents, upcomingCount, myEventCount, nextMeeting, budgetSummary }
+  return { upcomingEvents, weekEvents, upcomingCount, myEventCount, nextMeeting, budgetSummary }
 }
 
 export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
@@ -124,6 +132,7 @@ export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
         myApprovals: [],
         myApprovalsCount: 0,
         upcomingEvents: [],
+        weekEvents: [],
         upcomingCount: 0,
         myEventCount: 0,
         nextMeeting: null,

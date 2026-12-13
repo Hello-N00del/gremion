@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import { createServer } from '../src/http/server.ts'
+import { tenantHealthHandler, HEALTHZ_STAGE_DEADLINE_MS } from '../src/http/routes.ts'
 import type { Sql, TenantRef } from '../src/tenant-store.ts'
 
 const SECRET = 'healthz-secret'
@@ -131,5 +132,76 @@ describe('/healthz/tenants', () => {
     } finally {
       await new Promise<void>((resolve) => bare.close(() => resolve()))
     }
+  })
+})
+
+// A tenant database that hangs (accepts the connection, never answers) must not hold the whole
+// answer back: the CLI that reads this route asks once per tenant and gives up after its own
+// limit, so one hung database would otherwise fail the leaf check of every tenant.
+describe('/healthz/tenants answers within a bound when a tenant database hangs', () => {
+  const NEVER = new Promise<never>(() => {})
+
+  function fakeRes() {
+    const out: { status?: number; body?: string } = {}
+    const res = {
+      writeHead: (status: number) => {
+        out.status = status
+      },
+      end: (body: string) => {
+        out.body = body
+      },
+    }
+    return { res: res as unknown as import('node:http').ServerResponse, out }
+  }
+
+  it('a hung connect: that tenant is reported unreachable, the others keep their rows', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { res, out } = fakeRes()
+      const started = Date.now()
+      await tenantHealthHandler(
+        res,
+        async () => [T_OK, T_BAD],
+        async (t) => (t.id === T_BAD.id ? NEVER : okSql()),
+        40,
+      )
+      expect(Date.now() - started).toBeLessThan(2000)
+      expect(out.status).toBe(503)
+      const body = JSON.parse(out.body!) as { data: Array<{ tenant_slug: string; db_ok: boolean; error?: string }> }
+      expect(body.data.find((e) => e.tenant_slug === T_OK.slug)).toMatchObject({ db_ok: true })
+      expect(body.data.find((e) => e.tenant_slug === T_BAD.slug)).toMatchObject({ db_ok: false, error: 'db_unreachable' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('a hung count query is bounded the same way', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const hungSql = (() => NEVER) as unknown as Sql
+      const { res, out } = fakeRes()
+      await tenantHealthHandler(res, async () => [T_BAD], async () => hungSql, 40)
+      expect(out.status).toBe(503)
+      expect(JSON.parse(out.body!)).toMatchObject({ data: [{ tenant_slug: T_BAD.slug, db_ok: false, error: 'db_unreachable' }] })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('a hung catalog listing is answered as a failed listing', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { res, out } = fakeRes()
+      await tenantHealthHandler(res, () => NEVER, async () => okSql(), 40)
+      expect(out.status).toBe(503)
+      expect(JSON.parse(out.body!)).toEqual({ success: false, error: 'tenant_listing_failed' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('the longest the leaf can take (listing, then the tenants) stays below the limit the CLI waits', () => {
+    // gremion-ui/src/lib/server/tenant/health.ts LEAF_HEALTH_TIMEOUT_MS is 20000: keep the two in step
+    expect(2 * HEALTHZ_STAGE_DEADLINE_MS).toBeLessThan(20_000)
   })
 })

@@ -112,6 +112,11 @@ run_bake() {
     grep -qF '/usr/local/share/gremion/nextcloud-apps.lock' "$DOCKERFILE"
 }
 
+@test "the Dockerfile installs the align helper next to the enable helper, executable" {
+    grep -qE '^COPY align-pinned-app\.sh /usr/local/bin/gremion-align-app' "$DOCKERFILE"
+    grep -E '^RUN chmod 0755 ' "$DOCKERFILE" | grep -qF '/usr/local/bin/gremion-align-app'
+}
+
 @test "no install hook downloads an app from the store: occ app:install is gone from the post-installation hooks" {
     run grep -rn 'app:install' "$NC_DIR/hooks"
     [ "$status" -ne 0 ]
@@ -276,4 +281,247 @@ run_enable() {
         grep -rqE "enable-pinned-app\.sh|gremion-enable-app" "$NC_DIR/hooks/post-installation" || false
         grep -rlE "(enable-pinned-app\.sh|gremion-enable-app) $app" "$NC_DIR/hooks/post-installation" | grep -q .
     done
+}
+
+@test "no hook or helper enables an app by a bare occ app:enable (the pinned helper is the one way)" {
+    run grep -rnE 'app:enable' "$NC_DIR/hooks"
+    # the only mention allowed is a comment
+    [ -z "$(grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' <<<"$output" || true)" ]
+}
+
+# ---------------------------------------------------------------------------
+# align-pinned-app.sh: a drifted app goes back to exactly its pin, from the copy baked into the image
+# ---------------------------------------------------------------------------
+
+ALIGN="$NC_DIR/align-pinned-app.sh"
+
+# baked_app <id> <version> -- the image's copy (<WORK>/baked/<id>), with a file only this version has
+baked_app() {
+    mkdir -p "$WORK/baked/$1/appinfo" "$WORK/baked/$1/lib"
+    printf '<info><id>%s</id><version>%s</version></info>\n' "$1" "$2" >"$WORK/baked/$1/appinfo/info.xml"
+    printf '%s\n' "$2" >"$WORK/baked/$1/lib/from-$2.php"
+}
+
+# volume_app <id> <version> -- the data volume's copy, with a file only this version has
+volume_app() {
+    install_on_volume "$1" "$2"
+    mkdir -p "$WORK/html/custom_apps/$1/lib"
+    printf '%s\n' "$2" >"$WORK/html/custom_apps/$1/lib/from-$2.php"
+}
+
+# gremion-enable-app stub: records the call next to the occ calls, so the order is visible
+install_enable_stub() {
+    cat >"$STUB_DIR/gremion-enable-app" <<'STUB'
+#!/bin/sh
+printf 'enable-app %s\n' "$*" >>"$PHP_LOG"
+exit "${ENABLE_RC:-0}"
+STUB
+    chmod +x "$STUB_DIR/gremion-enable-app"
+}
+
+run_align() {
+    install_enable_stub
+    GREMION_NC_ROOT="$WORK/html" GREMION_NC_APPS_LOCK="$WORK/apps.lock" GREMION_NC_BAKED="$WORK/baked" \
+        GREMION_ENABLE_APP="$STUB_DIR/gremion-enable-app" OCC="php /var/www/html/occ" \
+        PATH="$STUB_DIR:$PATH" run sh "$ALIGN" "$@"
+}
+
+@test "align: an app older than the pin is replaced wholesale by the baked copy, then enabled" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.1.0
+    run_align polls
+    [ "$status" -eq 0 ]
+    grep -q '<version>9.3.0</version>' "$WORK/html/custom_apps/polls/appinfo/info.xml"
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.3.0.php" ]
+    # a file only the old version had does not survive
+    [ ! -e "$WORK/html/custom_apps/polls/lib/from-9.1.0.php" ]
+    [[ "$output" == *"polls"*"9.1.0"*"9.3.0"* ]]
+    # disabled before the swap, enabled by the pinned helper after it
+    [ "$(cat "$PHP_LOG")" = "$(printf 'app:disable polls\nenable-app polls')" ]
+}
+
+@test "align: no staging or backup directory is left inside custom_apps or beside it" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.1.0
+    run_align polls
+    [ "$status" -eq 0 ]
+    [ "$(ls -A "$WORK/html/custom_apps")" = "polls" ]
+    [ "$(ls -A "$WORK/html")" = "custom_apps" ]
+}
+
+@test "align: an app NEWER than the pin is refused without --allow-downgrade, naming the flag; nothing is touched" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.4.0
+    run_align polls
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"--allow-downgrade"* ]]
+    [[ "$output" == *"9.4.0"* ]]
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.4.0.php" ]
+    [ ! -s "$PHP_LOG" ]
+}
+
+@test "align: with --allow-downgrade a newer app goes back to the pin, and the warning says its database changes stay" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.4.0
+    run_align --allow-downgrade polls
+    [ "$status" -eq 0 ]
+    grep -q '<version>9.3.0</version>' "$WORK/html/custom_apps/polls/appinfo/info.xml"
+    [ ! -e "$WORK/html/custom_apps/polls/lib/from-9.4.0.php" ]
+    [[ "$output" == *"WARNING"*"database"* ]]
+}
+
+@test "align: an app already at the pin on disk is not touched, only enabled" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.3.0
+    printf keep >"$WORK/html/custom_apps/polls/local-marker"
+    run_align polls
+    [ "$status" -eq 0 ]
+    [ -f "$WORK/html/custom_apps/polls/local-marker" ]
+    [ "$(cat "$PHP_LOG")" = "enable-app polls" ]
+}
+
+@test "align: an app that is not on the volume is put there from the baked copy" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    run_align polls
+    [ "$status" -eq 0 ]
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.3.0.php" ]
+    [ "$(cat "$PHP_LOG")" = "enable-app polls" ]
+}
+
+@test "align: a baked copy at another version than the pin fails and leaves the volume as it was" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.2.0
+    volume_app polls 9.1.0
+    run_align polls
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"9.2.0"* ]]
+    [[ "$output" == *"9.3.0"* ]]
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.1.0.php" ]
+    [ ! -s "$PHP_LOG" ]
+}
+
+@test "align: an image without the baked copy fails and leaves the volume as it was" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    volume_app polls 9.1.0
+    run_align polls
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"polls"* ]]
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.1.0.php" ]
+}
+
+@test "align: an app without a pin and an id that is no plain name are refused before any file or occ access" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app circles 1.0.0
+    run_align circles
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no pin"* ]]
+    run_align '../polls'
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not a plain app id"* ]]
+    [ ! -s "$PHP_LOG" ]
+}
+
+@test "align: a copy that fails leaves the live app enabled and untouched (it is never disabled first)" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.1.0
+    printf '#!/bin/sh\nexit 1\n' >"$STUB_DIR/cp"
+    chmod +x "$STUB_DIR/cp"
+    run_align polls
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"polls"* ]]
+    ! grep -q 'app:disable' "$PHP_LOG" || { echo "unexpected: 'app:disable'"; return 1; }
+    [ -f "$WORK/html/custom_apps/polls/lib/from-9.1.0.php" ]
+    [ "$(ls -A "$WORK/html")" = "custom_apps" ]
+}
+
+@test "align: an enable that fails after the swap is a failure (the app is not live at its pin)" {
+    write_lock polls 9.3.0 "$(printf 'a%.0s' $(seq 1 64))"
+    baked_app polls 9.3.0
+    volume_app polls 9.1.0
+    ENABLE_RC=1 run_align polls
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"polls"* ]]
+}
+
+# ---------------------------------------------------------------------------
+# the app store is off: an update from the admin page cannot move a pinned app
+# ---------------------------------------------------------------------------
+
+APPSTORE_HOOK="$NC_DIR/hooks/before-starting/disable-appstore.sh"
+CUSTOM_CONFIG="$NC_DIR/config/custom.config.php"
+
+# a php stub that answers `status` and `config:system:get appstoreenabled`; what a set stores depends on --type
+install_occ_stub() {
+    cat >"$STUB_DIR/php" <<'STUB'
+#!/bin/sh
+shift
+printf '%s\n' "$*" >>"$PHP_LOG"
+case "$1" in
+    status) echo "  - installed: ${NC_INSTALLED:-true}" ;;
+    config:system:set)
+        [ -n "${SET_FAILS:-}" ] && { echo "refused" >&2; exit 1; }
+        case " $* " in *" --type=boolean "*) printf 'false\n' >"$WORK/appstore.value" ;; *) printf '"false"\n' >"$WORK/appstore.value" ;; esac ;;
+    config:system:get) cat "$WORK/appstore.value" 2>/dev/null || exit 1 ;;
+esac
+exit 0
+STUB
+    chmod +x "$STUB_DIR/php"
+    export WORK
+}
+
+run_appstore_hook() {
+    PATH="$STUB_DIR:$PATH" run sh "$APPSTORE_HOOK"
+}
+
+@test "appstore: a fresh install carries appstoreenabled=false in the shipped config (a boolean, not a string)" {
+    grep -qE "'appstoreenabled'[[:space:]]*=>[[:space:]]*false," "$CUSTOM_CONFIG"
+}
+
+@test "appstore: the before-starting hook sets appstoreenabled to the boolean false, with the exact occ call" {
+    install_occ_stub
+    run_appstore_hook
+    [ "$status" -eq 0 ]
+    grep -qxF 'config:system:set appstoreenabled --value=false --type=boolean' "$PHP_LOG"
+    [[ "$output" == *"appstoreenabled=false"* ]]
+    [[ "$output" != *"WARNING"* ]]
+}
+
+@test "appstore: a value that reads back as anything but the boolean false is a warning (the string trap)" {
+    install_occ_stub
+    # the volume holds the string "false" and the set is silently ignored: the read-back must not pass it
+    printf '"false"\n' >"$WORK/appstore.value"
+    cat >"$STUB_DIR/php" <<'STUB'
+#!/bin/sh
+shift
+printf '%s\n' "$*" >>"$PHP_LOG"
+case "$1" in
+    status) echo "  - installed: true" ;;
+    config:system:get) cat "$WORK/appstore.value" ;;
+esac
+exit 0
+STUB
+    run_appstore_hook
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING"* ]]
+}
+
+@test "appstore: before Nextcloud is installed the hook changes nothing" {
+    install_occ_stub
+    NC_INSTALLED=false run_appstore_hook
+    [ "$status" -eq 0 ]
+    ! grep -q 'config:system:set' "$PHP_LOG" || { echo "unexpected: 'config:system:set'"; return 1; }
+}
+
+@test "appstore: an occ that cannot set the key is a warning, never a failure of the start" {
+    install_occ_stub
+    SET_FAILS=1 run_appstore_hook
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING"* ]]
 }

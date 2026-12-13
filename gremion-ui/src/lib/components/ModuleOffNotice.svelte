@@ -12,7 +12,7 @@
   // Display names for every module the layout gate can name (PLUGGABLE_MODULES only covers four of them): the
   // catalogue key of each, read in the person's language when the page renders.
   const LABEL_KEYS: Record<string, string> = {
-    files: 'nav.files',
+    files: 'nav.item.documents',
     messages: 'nav.messages',
     calendar: 'nav.calendar',
     users: 'nav.users',

@@ -95,7 +95,10 @@ overrides:
   # (2.70.0 already satisfies >=2.69.1, so pnpm had no reason to move) and the
   # manifests silently claimed a floor the installed tree did not honour. Any
   # future kit bump must raise this line too, or it is inert.
-  '@sveltejs/kit': '>=2.70.2 <3'
+  #
+  # Raised to 2.70.4 (GHSA-mw6w-2fmv-pvw3, GHSA-rqp5-r3wg-vg35, moderate). Bounded to 2.x:
+  # 3 would be a major.
+  '@sveltejs/kit': '>=2.70.4 <3'
   # GHSA — nanoid <3.3.18 (Dependabot #61, HIGH): predictable IDs from a biased
   # random source. Only the 3.x line is affected and it arrives transitively via
   # postcss's `nanoid: ^3.3.11`, so the selector is scoped to <3.3.18 — an
@@ -111,7 +114,10 @@ overrides:
   # (<10.0.2). 9.x never receives those fixes, so the floor is the first release past all of
   # them: 10.0.9. Direct dependency of gremion-ui; the floor is held here so
   # scripts/check-cve-floors.mjs can watch it. Bounded to 10.x: 11 would be a major.
-  nodemailer: '>=10.0.9 <11'
+  # Raised to 10.1.4: three moderate addressparser advisories (GHSA-8c8m-p3m8-cjg8,
+  # GHSA-m943-m63m-w62w, GHSA-85x2-q946-cp5h) where a quoted or commented address part
+  # ends early and the remainder is read as a recipient.
+  nodemailer: '>=10.1.4 <11'
   # GHSA-82fw-gwwq-j7x9 — vitest >=2.1.0 <4.1.11; the advisory lives in @vitest/mocker, which
   # vitest pins exactly, so both are floored and both stay on the 5.x line (vitest 5.0.1 supersedes #25/#26).
   vitest: '>=5.0.1 <6'
@@ -139,3 +145,21 @@ overrides:
   # gremion-ui, packages/generated-clients, packages/member-import and five modules (^4.4.3 /
   # ^4.6.5), all resolving one lock entry; the floor lifts every one of them. Bounded to 4.x.
   zod: '>=4.6.6 <5'
+  # GHSA-37g9-w4hg-h9qr (HIGH) - ws >=8.0.0 <8.23.0: memory exhaustion through unbounded
+  # automatic pong responses, first patched 8.23.0. Dev/test tree only (gremion-ui >
+  # @vitest/browser-playwright > @vitest/browser > ws); nothing in the shipped images
+  # loads it, but the audit counts it and the floor keeps it from coming back. Scoped
+  # selector, bounded to 8.x.
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
+  # GHSA-2756-j7rr-9464 (HIGH) - unzipper <=0.12.4: zip-slip through a sibling-prefix path
+  # validation bypass, first patched 0.12.5. It arrives with the in-tree finance module
+  # through exceljs, which declares `unzipper: ^0.10.11`, so only an override moves it.
+  # exceljs uses unzipper for reading and streaming workbooks; the finance module only
+  # writes them, and its export test parses the written file back. Scoped selector, bounded
+  # to the 0.12 line (0.x minors are breaking, so the ceiling is the next minor).
+  unzipper@<0.12.5: '>=0.12.5 <0.13'
+  # GHSA-px8p-9vwx-vf98 - fflate >=0.7.0 <0.7.5: unzipSync can enter an infinite loop on a
+  # malformed ZIP64 archive, first patched 0.7.5. satori 0.33.5 (the release that fixes its own
+  # SVG-escaping advisory, bumped in gremion-ui) pins fflate 0.7.3 exactly, so only an override
+  # moves it. Scoped selector, bounded to the 0.7 line (0.x minors are breaking).
+  fflate@<0.7.5: '>=0.7.5 <0.8'

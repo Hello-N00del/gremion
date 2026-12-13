@@ -24,26 +24,25 @@
   let activeWorkspace = $state(data.initialWorkspace ?? '')
 </script>
 
-<PageTitle title={$t('files.meetingDocuments')} />
+<PageTitle title={$t('nav.item.documents')} />
 
 <div class="files-page">
   <div class="page-head">
     <div>
-      <div class="eyebrow">{$t('files.documentsNextcloud')}</div>
-      <!-- Page title is "Sitzungsunterlagen" (v4); the sidebar nav stays "Dateien". -->
-      <h1 class="page-title">{$t('files.meetingDocuments')}</h1>
+      <div class="eyebrow">{$t('files.kicker')}</div>
+      <!-- One name for the area: the rail entry, this title and the first crumb of the browser all say "Dokumente". -->
+      <h1 class="page-title">{$t('nav.item.documents')}</h1>
     </div>
   </div>
 
-  <!-- Collabora handoff: editing happens in the real Collabora Online editor
-       (opened from the file row's "Öffnen" action → /files/edit/...). This card
-       documents that the editing surface is an external module. -->
+  <!-- Editing happens in the online editor (opened from the file row's "Öffnen" action → /files/edit/...).
+       The card says so in the member's words: no product names on this page. -->
   <div class="handoff-card">
     <div class="handoff-icon"><Icon name="edit" size={26} /></div>
     <div>
-      <div class="handoff-title">{$t('files.editingCollaboraOnline')}</div>
+      <div class="handoff-title">{$t('files.editTogetherTitle')}</div>
       <div class="handoff-sub">
-        {$t('files.odtDocxXlsxOds')}
+        {$t('files.editTogetherBody')}
       </div>
     </div>
   </div>

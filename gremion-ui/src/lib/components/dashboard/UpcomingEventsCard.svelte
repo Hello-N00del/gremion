@@ -3,7 +3,9 @@
   import { fmtEventWhen } from './format'
   import type { Upcoming } from './types'
 
-  let { isMember, upcoming }: { isMember: boolean; upcoming: Upcoming[] } = $props()
+  // Members see "Deine Woche": the events of the next seven days (cut by the loader). Staff see the 30-day preview.
+  let { isMember, upcoming, week }: { isMember: boolean; upcoming: Upcoming[]; week: Upcoming[] } = $props()
+  let shown = $derived(isMember ? week : upcoming)
 </script>
 
 <div class="card">
@@ -11,7 +13,7 @@
     <h3>{isMember ? $t('dashboard.upcoming.yourWeek') : $t('dashboard.upcoming.upcoming')}</h3>
   </div>
   <div class="card-body">
-    {#each upcoming.slice(0, 5) as ev (ev.id)}
+    {#each shown.slice(0, 5) as ev (ev.id)}
       <div class="row">
         <div class="row-date mono">{fmtEventWhen(ev.startIso)}</div>
         <div class="row-main" style:opacity={ev.mine ? 1 : 0.7}>
@@ -24,7 +26,7 @@
         <span class="row-bar" style="background: oklch(55% 0.13 {ev.hue});" aria-hidden="true"></span>
       </div>
     {:else}
-      <div class="empty-row">{$t('dashboard.noUpcomingMeetingsNext')}</div>
+      <div class="empty-row">{isMember ? $t('dashboard.noUpcomingMeetingsWeek') : $t('dashboard.noUpcomingMeetingsNext')}</div>
     {/each}
   </div>
 </div>

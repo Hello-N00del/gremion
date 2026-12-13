@@ -27,6 +27,10 @@
     onQuorum?: (q: { eligibleVotingCount: number; presentVotingCount: number; quorate: boolean }) => void
   } = $props()
 
+  // A click on a chip cycles the status; the line under the heading says so while the roster can change.
+  const hintId = $props.id()
+  const canCycle = $derived(isAdmin && !lockedReason)
+
   // `attendance` / `advisoryAttendance` seed the local lists (so the first and
   // the server render already carry the roster). SvelteKit reuses this component
   // when the route stays the same and only the load data changes (another
@@ -71,9 +75,12 @@
   {#if lockedReason}
     <p class="text-xs text-ink-muted">{lockedReason}</p>
   {/if}
-  <AttendanceChips bind:entries={voting} {isAdmin} {protocolId} {lockedReason} />
+  {#if canCycle}
+    <p id={hintId} class="text-xs text-ink-muted">{$t('protocols.attendanceCycleHint')}</p>
+  {/if}
+  <AttendanceChips bind:entries={voting} {isAdmin} {protocolId} {lockedReason} {hintId} />
   {#if advisory.length > 0}
     <div class="text-xs text-ink-muted pt-1">{$t('protocols.advisoryNoVotingRight')}</div>
-    <AttendanceChips bind:entries={advisory} {isAdmin} {protocolId} {lockedReason} />
+    <AttendanceChips bind:entries={advisory} {isAdmin} {protocolId} {lockedReason} {hintId} />
   {/if}
 </section>
