@@ -230,3 +230,20 @@ test('ci-local.mjs uses the runner-owned pnpm store volume, not the old root-own
   assert.match(m, /storeVol: 'ci-local-pnpm-store-runner'/)
   assert.doesNotMatch(m, /ci-local-pnpm-store'/)
 })
+
+test('fail closed without false reds: a step whose output lacks a final newline still gets its own end-marker line', async () => {
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { spawnSync } = await import('node:child_process')
+  const dir = mkdtempSync(path.join(tmpdir(), 'ci-local-'))
+  const p = (x) => path.join(dir, x).split(path.sep).join('/')
+  mkdirSync(p('w')); mkdirSync(p('steps'))
+  // svelte-check ends its summary with an ANSI reset and no newline; that once glued the marker onto it.
+  const sh = jobScript({ id: 't', matrix: {}, job: { steps: [{ name: 'colour', run: "printf 'found 0 errors\\033[39m'" }] } },
+    { ...ctx, workspace: p('w'), temp: p('tmp'), stepsDir: p('steps') })
+  for (const [f, body] of Object.entries(sh.steps)) writeFileSync(p(`steps/${f}`), body)
+  writeFileSync(p('job.sh'), sh.main)
+  const r = spawnSync('bash', [p('job.sh')], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(verifyMarkers(r.stdout, sh.markers), { ok: true, step: null }, r.stdout)
+})

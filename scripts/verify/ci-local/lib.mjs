@@ -161,14 +161,16 @@ export function jobScript(sub, c) {
       '  )',
       '  rc=$?',
       ...(p.id ? [`  ${varOf(p.id)}=1`] : []),
-      `  echo "::ci-local end ${n} rc=$rc"`,
+      // Leading newline: a step whose output lacks a final one (svelte-check ends on an ANSI
+      // reset) must not glue the marker onto its last line, or the host reads a false red.
+      `  printf '\\n::ci-local end %s rc=%s\\n' ${n} "$rc"`,
       `  if [ $rc -ne 0 ] && [ "$failed" = 0 ]; then failed=${n}; fi`,
       'else',
       `  ${say(`::ci-local skip ${n} after-failure: ${label}`)}`,
       'fi',
     )
   })
-  lines.push('if [ "$failed" != 0 ]; then echo "::ci-local job-failed step=$failed"; exit 1; fi', 'echo "::ci-local job-ok"')
+  lines.push('if [ "$failed" != 0 ]; then printf \'\\n::ci-local job-failed step=%s\\n\' "$failed"; exit 1; fi', "printf '\\n::ci-local job-ok\\n'")
   return { main: lines.join('\n') + '\n', steps, markers }
 }
 
