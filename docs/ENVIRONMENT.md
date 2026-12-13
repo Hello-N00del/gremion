@@ -4,7 +4,7 @@ Reference for the keys of the local `.env` (template: [`.env.example`](../.env.e
 and for the mail-transport and pilot-service keys of a host's env files. Do not
 copy `.env.example` to `.env` by hand for a local stack: `./scripts/setup.sh`
 writes the file and generates every secret, and it skips that step when the file
-already exists ([LOCAL_TESTING.md](LOCAL_TESTING.md#quick-start)). A production
+already exists ([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start)). A production
 host does not use this `.env` at all; its env files are rendered by
 `gremion-init-secrets` from `infra/host/templates/env/`.
 
@@ -64,7 +64,7 @@ DOMAIN=gremion.example.org
 > (a `tenant_domain` row) and every tenant host has its own `Host(...)`-literal
 > router, so there is no regexp-escaped domain variable any more. `DOMAIN` names
 > only the apex, which binds no tenant (TRD-075). See
-> [runbooks/tenant-edge.md](runbooks/tenant-edge.md) STEP 0a.
+> [Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names) STEP 0a.
 
 ### PLATFORM_DOMAIN
 
@@ -98,7 +98,7 @@ DOMAIN=gremion.example.org
 - **Default:** unset in `.env.example` (commented out), and `setup.sh` does not
   generate it. `docker-compose.app.yml` nevertheless **requires** a value for
   `kernel-api`, so the app project does not render without one, in local dev
-  too ([LOCAL_TESTING.md](LOCAL_TESTING.md#quick-start), step 3).
+  too ([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start), step 3).
 - **Used by:** Traefik (injects `x-proxy-trust` on the `gremion-ui` routers),
   the tenant resolver (`resolve.ts isProxyTrusted`), which 403s any request
   lacking a constant-time match, and `kernel-api`.
@@ -106,7 +106,7 @@ DOMAIN=gremion.example.org
   topology alone. On a host, set the env var **and** the Traefik label together
   at deploy. In local dev there is no Traefik to inject the header, so a request
   to port 3001 must carry it itself
-  ([LOCAL_TESTING.md](LOCAL_TESTING.md#probing-gremion-ui-by-hand)). In
+  ([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#probing-gremion-ui-by-hand)). In
   `gremion-ui` alone an unset value makes the gate a no-op.
 
 ### TENANT_RATE_LIMIT_RPS / TENANT_RATE_LIMIT_BURST
@@ -403,7 +403,7 @@ The read-only, unauthenticated public portal. It publishes governance content
 `http://localhost:3002`. Its configured origin is `public.${PLATFORM_DOMAIN}`
 unless `PUBLIC_PORTAL_HOST` names another host (below); a public host reaches the
 portal only through the hand-placed router file of
-[runbooks/public-portal-host.md](runbooks/public-portal-host.md). Beyond
+[Public portal host](https://github.com/Hello-N00del/gremion/wiki/Public-portal-host). Beyond
 `PUBLIC_DB_PASSWORD` (see PostgreSQL above), it takes Impressum/contact metadata
 for TMG §5 compliance:
 
@@ -430,7 +430,7 @@ the value the service had before the key existed; the main-app link now defaults
 | `PUBLIC_MAIN_APP_URL` | (empty: `https://${PILOT_TENANT_HOST}`, then `https://${PLATFORM_DOMAIN}`) | The origin the portal's Login and protocol-PDF links point at |
 
 Serving the portal under a customer's own host also needs one hand-placed edge
-router file: see [runbooks/public-portal-host.md](runbooks/public-portal-host.md).
+router file: see [Public portal host](https://github.com/Hello-N00del/gremion/wiki/Public-portal-host).
 The local dev layer (`docker-compose.app.dev.yml`) sets `ORIGIN` to
 `http://localhost:3002` and `PUBLIC_MAIN_APP_URL` to `http://localhost:3001`.
 
@@ -452,12 +452,12 @@ receives never leaves the host. No compose default points the app at it:
 `gremion-ui`'s SMTP host/port/from come from the in-app **Settings → E-Mail**
 form (stored in the tenant's config), **not** from env, and on the local stack
 a tenant starts with SMTP unconfigured (on a host with `MAIL_TRANSPORT=relay`,
-`gremion-services wire` writes the tenant's settings for the relay). Activation steps: [runbooks/email-smtp.md](runbooks/email-smtp.md).
+`gremion-services wire` writes the tenant's settings for the relay). Activation steps: [E-mail](https://github.com/Hello-N00del/gremion/wiki/E-mail).
 
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `SMTP_TEST_ALLOW_PRIVATE` | unset | `1` lets the SMTP target guard accept a private (RFC1918 / IPv6 unique-local) target and port `1025`, which is what the Mailpit catcher on the container network is. The guard applies to the SMTP test, to saving the settings and to sending. Loopback, link-local, CGNAT and metadata addresses stay refused with it set. Leave it empty in production. Read at container create time (`up -d --force-recreate gremion-ui`). Details: [security/test-smtp-guard.md](security/test-smtp-guard.md) |
-| `EMAIL_HOST_PASSWORD` | unset (commented out in the template) | Not read by any kernel code path: `gremion-ui` resolves a tenant's SMTP credential only from the registry `passwordRef` ([runbooks/email-smtp.md](runbooks/email-smtp.md#per-tenant-smtp-resolution)) |
+| `EMAIL_HOST_PASSWORD` | unset (commented out in the template) | Not read by any kernel code path: `gremion-ui` resolves a tenant's SMTP credential only from the registry `passwordRef` ([E-mail](https://github.com/Hello-N00del/gremion/wiki/E-mail#per-tenant-smtp-resolution)) |
 
 ### Platform mail transport (Keycloak realms)
 
@@ -481,7 +481,7 @@ working sender is refused (`assertSmtpConfiguredForEmailLogin`).
 
 An inline `RELAY_SMTP_PASSWORD` is **ignored**; the password is only ever read
 through its `_REF`. See
-[runbooks/email-smtp.md](runbooks/email-smtp.md#platform-mail-transport-relay-or-bundled-stalwart).
+[E-mail](https://github.com/Hello-N00del/gremion/wiki/E-mail#platform-mail-transport-relay-or-bundled-stalwart).
 
 ---
 
@@ -645,7 +645,7 @@ required keys on every render (the edge keys, `STACK`, `PLATFORM_DOMAIN`, the ap
 subnets, the platform role passwords and `TENANT_PROXY_SHARED_SECRET` among
 them), so a file with only the application keys does not render. Let `scripts/setup.sh` write
 the file from `.env.example`, then add `TENANT_PROXY_SHARED_SECRET`
-([LOCAL_TESTING.md](LOCAL_TESTING.md#quick-start)).
+([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start)).
 
 ---
 
@@ -666,7 +666,7 @@ grep 'CHANGE_ME' .env
 
 A bare `docker compose` in the repository addresses neither dev project. Use the
 two command prefixes from
-[TROUBLESHOOTING.md](TROUBLESHOOTING.md#default-services--host-ports-local-dev)
+[Troubleshooting](https://github.com/Hello-N00del/gremion/wiki/Troubleshooting#default-services--host-ports-local-dev)
 to see the rendered value:
 
 ```bash
@@ -692,4 +692,4 @@ grep -cE '^GREMION_(UI|ADMIN)_OIDC_CLIENT_SECRET=.+' .env    # expect 2
 
 The host needs both a `tenant_domain` row and its own `Host(...)`-literal
 router. An app 404 logs one `tenant.host.rejected` line whose `reason` names the
-cause. See [runbooks/tenant-edge.md](runbooks/tenant-edge.md).
+cause. See [Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names).

@@ -13,7 +13,7 @@ set -euo pipefail
 # This is where that result comes from on a host built from one pinned commit:
 # verify's own suite part `isolation:tenant` (scripts/verify/suites/
 # isolation-tenant.mjs), run here, against a clean clone of the release commit,
-# with a throwaway Postgres. docs/ops/isolation-evidence.md says what it proves
+# with a throwaway Postgres. wiki page Isolation-evidence <https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence> says what it proves
 # and what it does not (single-customer installs only).
 #
 # run

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=module-defaults.md sha256=bdb79c553d818091343d4ab6d7739c6c5acc38d27850ce34337559beed042d3a -->
+<!-- i18n-sync: source=module-defaults.md sha256=f9d07541ce03489c89e9408921f05405c40a91583968d6254c9461bedc78e6e5 -->
 [English](./module-defaults.md) | **Deutsch**
 
 # Modul-Standards im Pilot: was das Repository festhält, was gemessen ist, was übergeben wird
@@ -16,7 +16,7 @@ keines (`packages/provisioning/test/code-default-off.test.ts`).
 
 | Modul | Anlageanfrage im Pilot | Grund |
 |---|---|---|
-| votes | aktiviert | Die zwei offenen Umfrageformen des Pilots ([poll-usage](./poll-usage/README.md)) |
+| votes | aktiviert | Die zwei offenen Umfrageformen des Pilots ([poll-usage](https://github.com/Hello-N00del/gremion/wiki/Open-polls)) |
 | calendar | aktiviert | Kalender des Gremiums |
 | content | aktiviert | Beiträge und Redaktion; seit 2026-11-09 im Standard-Build (`modules/disabled.json` führt nur noch finance und vault) |
 | publishing | aktiviert | Newsletter |

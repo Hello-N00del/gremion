@@ -13,7 +13,7 @@
     // signIn's 3rd arg (authorizationParams) is forwarded to the Keycloak
     // authorize URL as query params. acr_values=loa2 requests LoA-2 (the OTP
     // step-up). The realm flow is OTP-or-deny: a user WITHOUT an OTP credential
-    // is refused, nothing is enrolled here (docs/auth.md). max_age=300 forces
+    // is refused, nothing is enrolled here (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights>). max_age=300 forces
     // a fresh KC interaction even if the SSO session is recent.
     // FALLBACK (only if dress-rehearsal shows params are NOT forwarded):
     // replace with a redirect to a +server.ts that hand-builds the KC URL.

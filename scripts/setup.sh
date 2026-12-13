@@ -280,5 +280,5 @@ else
     echo -e "    Seeded fixture users share the password already in your .env; read it with"
     echo -e "                  ${YELLOW}grep '^SEED_USER_PASSWORD=' .env${NC}"
 fi
-echo -e "    Full guide:   ${YELLOW}docs/LOCAL_TESTING.md${NC}"
+echo -e "    Full guide:   ${YELLOW}https://github.com/Hello-N00del/gremion/wiki/Local-testing${NC}"
 echo ""

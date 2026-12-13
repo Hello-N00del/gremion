@@ -3,7 +3,7 @@
   "info": {
     "title": "Gremion kernel — governance surface",
     "version": "1.2.0",
-    "description": "Documents the governance/groups/health HTTP surface of the Gremion governance kernel. v0.2.0 (breaking): the users-admin API (/api/users*) left the kernel with the users-admin module during the open-core carve. v1.2.0 (additive): GET /api/users is back as the committee add-member search only (no user administration). Contract-first: edit this spec in the same change as the route. Error envelope: {success:false, error:string}. Coverage and breaking-change gates: see contracts/README.md."
+    "description": "Documents the governance/groups/health HTTP surface of the Gremion governance kernel. v0.2.0 (breaking): the users-admin API (/api/users*) left the kernel with the users-admin module during the open-core carve. v1.2.0 (additive): GET /api/users is back as the committee add-member search only (no user administration). Contract-first: edit this spec in the same change as the route. Error envelope: {success:false, error:string}. Coverage and breaking-change gates: see the wiki page API-contracts (https://github.com/Hello-N00del/gremion/wiki/API-contracts)."
   },
   "servers": [
     {

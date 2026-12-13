@@ -100,7 +100,7 @@ x-module-postgres: &module-postgres
 # is declared in infra/host/templates/env/state.env.tmpl and in .env.example
 # (test/host/edge-env.bats). Intended consequence: this binds EVERY profile and
 # verb, dev and `make lint-compose` included, so a local .env that predates the
-# edge must gain the Edge block from .env.example (docs/deployment.md).
+# edge must gain the Edge block from .env.example (wiki page Deployment <https://github.com/Hello-N00del/gremion/wiki/Deployment>).
 x-required-env:
   stack: "${STACK:?STACK required}"
   gremion-root: "${GREMION_ROOT:?GREMION_ROOT required}"
@@ -376,7 +376,7 @@ services:
   #   host=mailpit port=1025 no-auth TLS-off
   # via the ${VAR:-default} indirection below, so flipping the stack to a
   # real outbound relay is a pure .env change — no compose edit. See
-  # docs/runbooks/email-smtp.md for the activation steps.
+  # wiki page E-mail <https://github.com/Hello-N00del/gremion/wiki/E-mail> for the activation steps.
   mailpit:
     # Dev only (TRD topology "mailpit: not deployed", TRD-251): a host renders
     # with COMPOSE_PROFILES=production, so no mail catcher exists there. Local

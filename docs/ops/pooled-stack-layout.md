@@ -258,8 +258,8 @@ Left open by TASK-040, each with its owner:
 
 - **Docs sweep (docs owners).** Several operator and developer pages still show
   single-project commands against `gremion-ui` (`docker compose build|up|logs|
-  restart|exec gremion-ui`): `docs/DEVELOPMENT.md`, `docs/LOCAL_TESTING.md`,
-  `docs/OPERATIONS.md`, `docs/TROUBLESHOOTING.md`,
+  restart|exec gremion-ui`): `docs/DEVELOPMENT.md`, [Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing),
+  `docs/OPERATIONS.md`, [Troubleshooting](https://github.com/Hello-N00del/gremion/wiki/Troubleshooting),
   `docs/security/test-smtp-guard.md`. The app services now live in
   `docker-compose.app.yml` under the `<stack>-app-<colour>` project (dev: `make
   up`, project `dev-app-blue`).

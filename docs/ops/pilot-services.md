@@ -539,7 +539,7 @@ customer, which recreates `gremion-ui`), and only then list `messaging`.
    `isoprobe-<slug>`.
 8. `gremion-isolation-live <slugA> <slugB>`, and read every section. It is
    report-only and does not feed the enable gate; what its verdicts prove is on
-   [isolation-evidence.md](isolation-evidence.md). A customer that opted in only to
+   [Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence). A customer that opted in only to
    files and votes has no chat: the chat and call sections read NOT-ENABLED and the
    run exits 3, which is not a pass.
 
@@ -738,7 +738,7 @@ stops with the old group untouched.
 What exists: the recorded cross-customer cases at the app layer against recording
 fakes of one shared Nextcloud and one shared Synapse, including two customers on
 one homeserver in the namespaced identity (see
-[isolation-evidence.md](isolation-evidence.md)); and `gremion-isolation-live`, the
+[Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence)); and `gremion-isolation-live`, the
 host program that probes the running stack in both directions. What is owed:
 one host run of that program on the install that uses this, with its output kept
 beside the run; nothing in this repository records one. Do not cite the app-layer
@@ -898,7 +898,7 @@ not.
   cases are not enough: `gremion-isolation-live` probes the running stack, and one
   host run of it, kept with the install's records, is owed (nothing in this
   repository records one). See "Evidence for two customers" and
-  [isolation-evidence.md](isolation-evidence.md).
+  [Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence).
 - **Office router.** The `.office` router is emitted for every routed host
   whether or not Collabora runs; on a host without it traefik lists that router
   as not enabled, and `gremion-verify` reports it as not live. Making it

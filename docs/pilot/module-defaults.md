@@ -15,7 +15,7 @@ none (`packages/provisioning/test/code-default-off.test.ts`).
 
 | Module | Pilot create request | Why |
 |---|---|---|
-| votes | enabled | The two open-poll forms of the pilot ([poll-usage](./poll-usage/README.md)) |
+| votes | enabled | The two open-poll forms of the pilot ([poll-usage](https://github.com/Hello-N00del/gremion/wiki/Open-polls)) |
 | calendar | enabled | Council calendar |
 | content | enabled | News and content authoring; in the default build since 2026-11-09 (`modules/disabled.json` lists finance and vault only) |
 | publishing | enabled | Newsletter |

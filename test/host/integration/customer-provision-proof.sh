@@ -693,7 +693,7 @@ edge_status() { # <host> -- the tenant host through the edge Traefik
     printf '%s' "$c"
 }
 # The POSITIVE shape of a host gremion-ui serves (review C-HIGH, r2;
-# docs/runbooks/tenant-edge.md: "a bare Traefik 404 is a FALSE GREEN"): an
+# wiki page Customer-host-names <https://github.com/Hello-N00del/gremion/wiki/Customer-host-names>: "a bare Traefik 404 is a FALSE GREEN"): an
 # anonymous GET / is redirected (302/303) into the app's sign-in
 # (/auth/login?callbackUrl=..., relative or on the same host), or answers 200
 # carrying gremion-ui's Content-Security-Policy. 404 (router not loaded, host

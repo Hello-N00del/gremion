@@ -1009,7 +1009,7 @@ edge_file_tokens() {
     ' "$1"
 }
 
-# ── the public portal's own host (docs/runbooks/public-portal-host.md) ───────
+# ── the public portal's own host (wiki page Public-portal-host <https://github.com/Hello-N00del/gremion/wiki/Public-portal-host>) ───────
 # etc/edge/public-host.yml is the ONE router file a person places by hand: one
 # extra host name that carries the read-only portal and nothing else
 # (infra/host/templates/edge/public-host.example.yml). The router universal

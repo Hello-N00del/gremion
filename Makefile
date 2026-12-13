@@ -598,7 +598,7 @@ test-edge-static:
 # R25-2: standalone Oxlint (root .oxlintrc.json), as a RATCHET: fails when the
 # error count rises above scripts/lint-js-baseline.json and asks for the
 # baseline to be lowered when it falls (scripts/check-lint-js.mjs). Rule-
-# specific reasons live in docs/lint.md (JSON has no comments). The verify
+# specific reasons live in wiki page Lint-rules <https://github.com/Hello-N00del/gremion/wiki/Lint-rules> (JSON has no comments). The verify
 # gate runs it (TASK-045 carve-lint). NOT in the `lint` aggregate yet; at
 # baseline 0 it becomes a plain zero-error gate and joins it.
 lint-js:

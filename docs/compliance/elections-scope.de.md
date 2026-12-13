@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=elections-scope.md sha256=a552c346d1c8441b53eb7306470545092081c49608c530fdeaa0745de1e6e921 -->
+<!-- i18n-sync: source=elections-scope.md sha256=78336e16dc249c13ca3aed596fd6317c3d5f9c425ee6d1134c1d8923de8f98a2 -->
 [English](./elections-scope.md) | **Deutsch**
 
 # Wahlmodul: zulässiger Einsatzbereich und Formulierungsregeln
@@ -18,24 +18,25 @@
   nicht in Konkurrenz dazu.
 - **Im Pilot aus.** Es ist nicht geplant, dass ein Rat eine echte Wahl über Helios abhält; das
   Modul bleibt für den Pilot-Rat ausgeschaltet.
-- **Überall sonst standardmäßig aus.** Für jeden neu bereitgestellten Rat ist das Modul
-  deaktiviert, bis ein:e Administrator:in es ausdrücklich aktiviert
-  (PRD-ELE-001; das Bereitstellungsverhalten und sein Test gehören zu TRD-030, nicht zu dieser
-  Seite).
-- **Hinweis auf den tatsächlichen Einsatzbereich.** Wo immer das Modul aktiviert ist, soll es einen
-  Hinweis anzeigen, dass es nicht die satzungsgemäße Wahl der Hochschule durchführt und dass es
-  optional und abschaltbar ist (PRD-ELE-002; keine Aussage über den Standardzustand, bis TASK-044-b
-  den Standard umstellt). Vorgeschlagener Wortlaut:
+- **Überall sonst standardmäßig aus.** Für jeden neu bereitgestellten Rat startet das Modul
+  ausgeschaltet (`defaultEnabled: false` im Manifest; PRD-ELE-001; das Bereitstellungsverhalten
+  und sein Test gehören zu TRD-030, nicht zu dieser Seite). Im aktuellen Build wird es zudem
+  ausgeschaltet gehalten: Die App-Konfiguration setzt es bei jedem Lesen und Schreiben der
+  Moduleinstellungen auf aus, und der Modulschalter des Rats bietet für es keine Aktivierung an
+  und nimmt keine an (`gremion-ui/src/lib/modules/held-off.ts`). Diese Sperre aufzuheben ist
+  eine Codeänderung.
+- **Hinweis auf den tatsächlichen Einsatzbereich.** Wo immer das Modul aktiviert ist, zeigt es einen
+  Hinweis, dass es nicht die satzungsgemäße Wahl der Hochschule durchführt und dass es
+  optional und abschaltbar ist (PRD-ELE-002; der Wortlaut steht in
+  `modules/elections/src/notice/notice.ts`, und der Hinweis ist auf jeder `/elections`-Seite
+  eingebunden). Vorgeschlagener Wortlaut:
   - DE: „Dieses Modul führt keine satzungsgemäßen Wahlen der Hochschule durch. Es ist
     optional und kann von der Verwaltung des Gremiums ausgeschaltet werden."
   - EN: "This module does not run the university's statutory elections. It is optional
     and can be switched off by the council's administration."
-- **Gefordert, noch nicht gebaut.** Die Regel „standardmäßig aus“ und der Hinweis sind
-  Anforderungen, keine Beschreibung des heutigen Builds: Das PRD hält fest, dass das Modul
-  derzeit standardmäßig aktiviert ist (PRD Abschnitt 15, Block C12), und in der
-  Produktoberfläche gibt es noch keinen Hinweistext. Die Änderung an der
-  Bereitstellung gehört zu TRD-030, der Hinweis zur Überarbeitung des Wortlauts von
-  PRD-ELE-002. Die Formulierungsregeln in Abschnitt 2 gelten unabhängig davon schon heute.
+- **Gebaut.** Die Regel „standardmäßig aus“ und der Hinweis sind Teil des Builds (der
+  Manifest-Standard, die Sperre und die oben genannte Hinweis-Komponente). Die
+  Formulierungsregeln in Abschnitt 2 gelten unabhängig vom Zustand des Moduls.
 
 ## 2. Was kein Material sagen darf
 

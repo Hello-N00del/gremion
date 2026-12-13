@@ -1,5 +1,5 @@
 {
-  "$comment": "DB-PLT-API-CONTRACT / DB-PLT-EVENT-TYPE registry (TASK-030, PRD-PLAT-002b/008, TRD-403/404/405). Every first-party HTTP or event surface's spec MUST have an entry here, file MUST exist, and discovery (contracts/**/{openapi,asyncapi}.*.json plus services/*/{openapi,asyncapi}/**/*.json) MUST find no spec that isn't registered. See contracts/README.md §1 and §6 for scope and the per-lane registration protocol.",
+  "$comment": "DB-PLT-API-CONTRACT / DB-PLT-EVENT-TYPE registry (TASK-030, PRD-PLAT-002b/008, TRD-403/404/405). Every first-party HTTP or event surface's spec MUST have an entry here, file MUST exist, and discovery (contracts/**/{openapi,asyncapi}.*.json plus services/*/{openapi,asyncapi}/**/*.json) MUST find no spec that isn't registered. See wiki page API-contracts <https://github.com/Hello-N00del/gremion/wiki/API-contracts> §1 and §6 for scope and the per-lane registration protocol.",
   "specs": [
     {
       "name": "kernel-governance",

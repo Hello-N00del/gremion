@@ -156,7 +156,7 @@ guessed:
   snapshot.
 - `docs/ops/go-live-gate.md` — the gate an instance passes before real users.
 - `docs/ops/release-1-waivers.md` — what release 1 waived from that gate.
-- `docs/architecture/decision-log.md` — DL-002, the dump-before-migration rule.
+- [Decision log](https://github.com/Hello-N00del/gremion/wiki/Decision-log) — DL-002, the dump-before-migration rule.
 - `SECURITY.md` — how security issues are reported.
 
 ## Sources and decisions

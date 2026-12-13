@@ -319,7 +319,7 @@ services:
       # and caches no tenant, so the switch has nothing to evict here.
     environment:
       COLOUR: ${COLOUR:?COLOUR required}
-      # The portal on a customer's own host (docs/runbooks/public-portal-host.md).
+      # The portal on a customer's own host (wiki page Public-portal-host <https://github.com/Hello-N00del/gremion/wiki/Public-portal-host>).
       # Three keys of app-<colour>.env (scripts/check-portal-public-host.test.mjs).
       # Unset, the host and the database keep the values this block had before
       # the keys existed; the main-app link then follows PILOT_TENANT_HOST when

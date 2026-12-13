@@ -1,6 +1,6 @@
 // THE invariant: the enforcing contracts gate can actually RUN.
 //
-// `boundary-lint --contracts` is documented in contracts/README.md as the
+// `boundary-lint --contracts` is documented in wiki page API-contracts <https://github.com/Hello-N00del/gremion/wiki/API-contracts> as the
 // enforcing pass, but nothing in the suite executed it — so when the carve
 // removed contracts/kernel/openapi.finance.json with the finance module, the
 // mode's hardcoded document list kept naming it and every invocation died on an

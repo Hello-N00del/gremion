@@ -113,7 +113,7 @@ export function parsePlaywright(output) {
 /**
  * bats' TAP output: a `1..N` plan line, then `ok`/`not ok` lines. bats prints
  * the plan line whether or not gathering succeeded — a failed
- * `bats-gather-tests` step (the known Windows-path failure, see README) still
+ * `bats-gather-tests` step (the known Windows-path failure, see wiki page Local-CI <https://github.com/Hello-N00del/gremion/wiki/Local-CI>) still
  * emits `1..1` / `not ok 1 bats-gather-tests`, which this correctly reports
  * as 1 collected, 0 passed, 1 failed, rather than 0 collected — the suite DID
  * run, it just found nothing to gather, and that is a real failure to record.

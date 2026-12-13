@@ -6,7 +6,7 @@ import type { NavItem } from '$lib/components/layout/nav-schema'
 // ─────────────────────────────────────────────────────────────────────────────
 // Pillar-3 (#203) WP4 — PLUG-IN PROOF (the D1+D2+D4 capstone).
 //
-// This is the executable companion to docs/playbooks/add-a-module.md. It proves
+// This is the executable companion to wiki page Add-a-module <https://github.com/Hello-N00del/gremion/wiki/Add-a-module>. It proves
 // the contract the playbook documents: a NET-NEW vertical module plugs into every
 // composition seam — page-access, route-prefixes, capabilities, nav, realm,
 // default config toggle, migration gating, and OFF→ON runtime catch-up — PURELY

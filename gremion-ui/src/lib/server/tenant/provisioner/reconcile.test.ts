@@ -374,7 +374,7 @@ describe('reconcileRealm — each single drift fails EXACTLY that named check', 
     ['revokeRefreshToken off', { revokeRefreshToken: false }],
     ['revokeRefreshToken absent', { revokeRefreshToken: undefined }],
     ['refreshTokenMaxReuse 2', { refreshTokenMaxReuse: 2 }],
-  ])('%s -> no check fails: refresh-token rotation is deliberately NOT reconciled (docs/auth.md residual)', async (_w, patch) => {
+  ])('%s -> no check fails: refresh-token rotation is deliberately NOT reconciled (wiki page Sign-in-and-rights, refresh-token rotation residual)', async (_w, patch) => {
     const failed = await failedNames((r) => {
       Object.assign(r[`GET /admin/realms/${REALM}`] as object, patch)
     })

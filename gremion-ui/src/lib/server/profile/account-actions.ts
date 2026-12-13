@@ -37,7 +37,7 @@
 //
 // THE ROUND TRIP DOES NOT RAISE THE SESSION BY ITSELF (measured acr of the exchanged token):
 //   user WITH an OTP, any of the three actions:  loa2, because they typed the code a moment
-//     ago (earned; the realm has no REQUIRED OTP form, see docs/auth.md);
+//     ago (earned; the realm has no REQUIRED OTP form, see wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights>);
 //   user WITHOUT an OTP, CONFIGURE_TOTP:         loa1, although a second factor was enrolled
 //     in that very round trip (enrolling through kc_action does not mint loa2);
 //   cancelled setup form:                        the callback still carries a code, the

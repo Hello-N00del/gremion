@@ -6,7 +6,7 @@ Gremion is an open, self-hostable digital-governance kernel (AGPL-3.0-only). Thi
 
 > The kernel is the governance domain — identity & auth, multi-tenancy, the org/committee model, protocols & resolutions (*Beschlüsse*) with a hash-chained audit trail, and the quorum-aware decision engine. Its own manifests are `core` and `governance`. The feature modules (board, calendar, content, elections, files, finance, handover, messaging, publishing, vault, votes) live under `modules/` in this tree ([modules.md](modules.md)) and the verticals under `verticals/`; modules are switched on per customer and bring their own services only when enabled, so the default local stack runs none of them.
 >
-> For testing see [TESTING.md](TESTING.md) (infrastructure / shell) and [TESTING-UI.md](TESTING-UI.md) (gremion-ui Vitest).
+> For testing see [TESTING.md](TESTING.md) (infrastructure / shell) and [UI testing](https://github.com/Hello-N00del/gremion/wiki/UI-testing) (gremion-ui Vitest).
 
 The reference shell is two apps, `gremion-ui` (the authenticated admin shell) and `gremion-public` (the read-only public portal). Both are a **non-normative reference shell**: they are what the kernel was extracted with, not a ratified UI contract. The tree also holds the operator's `apps/control-panel` and the services under `services/` (`kernel-api`, `governance`).
 
@@ -39,7 +39,7 @@ The reference shell is two apps, `gremion-ui` (the authenticated admin shell) an
 
 The `production` profile adds `traefik` + `docker-socket-proxy` (`docker-compose.yml`, `profiles: [production]`), and `docker-compose.prod.yml` adds `pgbouncer` and `fallback`. Those are not started in local dev.
 
-A bare `docker compose` in the repository addresses neither dev project. Where this guide needs compose directly it uses the two command prefixes `$DS` (state project) and `$DA` (app colour) defined in [TROUBLESHOOTING.md](TROUBLESHOOTING.md#default-services--host-ports-local-dev).
+A bare `docker compose` in the repository addresses neither dev project. Where this guide needs compose directly it uses the two command prefixes `$DS` (state project) and `$DA` (app colour) defined in [Troubleshooting](https://github.com/Hello-N00del/gremion/wiki/Troubleshooting#default-services--host-ports-local-dev).
 
 ## Quick start (5–10 minutes)
 
@@ -54,7 +54,7 @@ echo "TENANT_PROXY_SHARED_SECRET=$(openssl rand -hex 32)" >> .env
 Do not copy `.env.example` to `.env` first: `setup.sh` skips secret generation when
 the file exists. Why two runs, and how the app on port 3001 is reached afterwards
 (with `curl` and the tenant resolver's headers, not from a browser), is in
-[LOCAL_TESTING.md](./LOCAL_TESTING.md#quick-start).
+[Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start).
 
 `./scripts/setup.sh` (it won't overwrite an existing `.env`):
 
@@ -79,7 +79,7 @@ Keycloak:  http://localhost:8082/auth
 The Keycloak URL opens in a browser. The app URL does not: on the stack as shipped
 a browser gets `403` there, and a freshly initialised kernel has no tenant, so a
 request that does carry the resolver headers gets `404` until a tenant exists
-([LOCAL_TESTING.md](./LOCAL_TESTING.md#quick-start)). `curl -sf http://localhost:3001/healthz`
+([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start)). `curl -sf http://localhost:3001/healthz`
 answers without headers.
 
 All credentials live in `.env` — keep it safe.
@@ -96,7 +96,7 @@ curl -X POST -H "X-Seed-Token: $SEED_TOKEN" \
 ```
 
 The seed runs in the tenant named by the request, so it needs a bound tenant host
-and the resolver headers ([LOCAL_TESTING.md](./LOCAL_TESTING.md#the-seed-endpoint-test-fixtures)).
+and the resolver headers ([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#the-seed-endpoint-test-fixtures)).
 
 Seeded users get the password in `SEED_USER_PASSWORD`, which `setup.sh` generates into `.env`; read it with `grep '^SEED_USER_PASSWORD=' .env`. `docker-compose.app.yml` sets `GREMION_DISABLE_SEEDS=true`, which keeps the migration runner from applying the `*_seed.sql` files; the endpoint is the explicit seeding path.
 
@@ -168,7 +168,7 @@ make dev-ui              # starts Vite (cd gremion-ui && npm run dev)
 
 `make dev-configure` runs `scripts/dev-configure.sh`. It creates `gremion-ui/.env.local` from the root `.env` if it is missing (mode `600`) and points the Keycloak URLs at `http://localhost:8082/auth`, sets `ORIGIN` and `PUBLIC_BASE_URL` to `http://localhost:4001`, and `DATABASE_URL` to the host-mapped Postgres port `5433`. Once Keycloak answers, it adds `http://localhost:4001/auth/callback/keycloak` to the redirect URIs of the `gremion-ui` client in the realm `KEYCLOAK_REALM` names. `make dev-ui` then serves on http://localhost:4001 (`gremion-ui/vite.config.ts`, `strictPort`).
 
-The realm has to exist for the second step, and a request to the dev server goes through the same tenant resolver as the container, so it needs a host bound to a tenant. The local stack creates neither ([LOCAL_TESTING.md](./LOCAL_TESTING.md#setting-up-a-tenant)); this guide carries no verified end-to-end login through the dev server.
+The realm has to exist for the second step, and a request to the dev server goes through the same tenant resolver as the container, so it needs a host bound to a tenant. The local stack creates neither ([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#setting-up-a-tenant)); this guide carries no verified end-to-end login through the dev server.
 
 > **All app env vars are read via `$env/dynamic/private`** — they are resolved at server startup, not baked in at build time. Never switch to `$env/static/private`.
 
@@ -189,7 +189,7 @@ pnpm -C gremion-ui build                 # adapter-node production build
 
 The open-core boundary is a unit test, so it runs with `vitest`, not with `check`: `gremion-ui/src/lib/server/boundary/kernel-clean.test.ts` fails if a kernel source file imports feature-module code. The dependency direction is **kernel → never a module**.
 
-For shell/infra tests (`make test-unit`, `make test-integration`) and the full UI test reference, see [TESTING.md](TESTING.md) and [TESTING-UI.md](TESTING-UI.md).
+For shell/infra tests (`make test-unit`, `make test-integration`) and the full UI test reference, see [TESTING.md](TESTING.md) and [UI testing](https://github.com/Hello-N00del/gremion/wiki/UI-testing).
 
 ## Keycloak
 
@@ -247,7 +247,7 @@ All configuration lives in `.env`. [ENVIRONMENT.md](ENVIRONMENT.md) is the refer
 
 ### Outgoing email
 
-The `dev` profile runs the **Mailpit** catcher (`mailpit:1025` on the state network, no auth, TLS off; web UI at http://localhost:8026). Nothing sends to it by default: a tenant's SMTP host, port and sender are set in the app's Settings → E-Mail and start out unconfigured, and the app accepts `mailpit` and port `1025` there only while `gremion-ui` runs with `SMTP_TEST_ALLOW_PRIVATE=1`. See `docs/runbooks/email-smtp.md`.
+The `dev` profile runs the **Mailpit** catcher (`mailpit:1025` on the state network, no auth, TLS off; web UI at http://localhost:8026). Nothing sends to it by default: a tenant's SMTP host, port and sender are set in the app's Settings → E-Mail and start out unconfigured, and the app accepts `mailpit` and port `1025` there only while `gremion-ui` runs with `SMTP_TEST_ALLOW_PRIVATE=1`. See [E-mail](https://github.com/Hello-N00del/gremion/wiki/E-mail).
 
 ## Common tasks
 
@@ -260,7 +260,7 @@ rm .env                                    # regenerate secrets on next setup
 ```
 
 The external volumes and networks `make dev-networks` created stay; see
-[LOCAL_TESTING.md](./LOCAL_TESTING.md#cleanup).
+[Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#cleanup).
 
 ### Rebuild after code changes
 
@@ -302,7 +302,7 @@ make shell-db
 \l            # should list: postgres, keycloak, gremion, control
 ```
 
-If the control-plane database is missing on an existing volume, see `docs/runbooks/tenant-edge.md` (the init script only creates it on first init).
+If the control-plane database is missing on an existing volume, see [Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names) (the init script only creates it on first init).
 
 ### Keycloak won't start
 
@@ -342,7 +342,7 @@ Verify, in the Keycloak admin console (Clients → `gremion-ui`), that the redir
 
 1. **[docs/about-gremion.md](about-gremion.md)** — the full overview: open-core architecture, the governance charter & invariants, the module SDK, licensing & contribution, the repo/product family, and the microservice roadmap.
 2. **[docs/INDEX.md](INDEX.md)** — the documentation index. Open residuals are tracked in [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md).
-3. **[docs/TESTING.md](TESTING.md)** / **[docs/TESTING-UI.md](TESTING-UI.md)** — the test references.
+3. **[docs/TESTING.md](TESTING.md)** / **[UI testing](https://github.com/Hello-N00del/gremion/wiki/UI-testing)** — the test references.
 4. **[CONTRIBUTING.md](../CONTRIBUTING.md)** — DCO sign-off, inbound = outbound under AGPL-3.0-only, no CLA.
 
 ## Questions?

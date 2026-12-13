@@ -2,7 +2,7 @@
 // Module Karenz (phase 2, Task 14): the one seam through which the elections participant pauses and
 // resumes a Helios election.
 //
-// The Helios source is not part of this repository (docs/ops/vendor-patch-notice.md), so whether and how
+// The Helios source is not part of this repository (wiki page Vendor-security-notices <https://github.com/Hello-N00del/gremion/wiki/Vendor-security-notices>), so whether and how
 // an election can be paused is a fact of the deployed instance, not something this file may assume. The
 // mode below records what the probe on the running test stack found; it ships `unsupported`, and an
 // unsupported port refuses every lock and unlock. The participant then marks the election lock_failed and

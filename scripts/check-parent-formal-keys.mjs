@@ -20,7 +20,7 @@
  *
  * --print writes the derived key lists as JSON (the format of parent-formal-keys.json, with the pinned
  * Keycloak version in its `keycloak` field) instead of comparing: the regeneration step of the Keycloak bump
- * checklist in docker/keycloak/README.md. It does not compare the file's version with the compose version
+ * checklist in wiki page Keycloak-realm-template <https://github.com/Hello-N00del/gremion/wiki/Keycloak-realm-template>. It does not compare the file's version with the compose version
  * (the file is out of date at that point by definition), and without docker or the image it fails rather
  * than skips, so its output is never a SKIP line.
  */
@@ -220,7 +220,7 @@ export function main(args, io = {}) {
   if (!print) {
     pinnedFile = JSON.parse(read('docker/keycloak/parent-formal-keys.json'))
     if (pinnedFile.keycloak !== image.version) {
-      say(`FAIL: parent-formal-keys.json is for Keycloak ${pinnedFile.keycloak} but docker-compose.yml pins ${image.version}: regenerate it (docker/keycloak/README.md)`)
+      say(`FAIL: parent-formal-keys.json is for Keycloak ${pinnedFile.keycloak} but docker-compose.yml pins ${image.version}: regenerate it (wiki page Keycloak-realm-template <https://github.com/Hello-N00del/gremion/wiki/Keycloak-realm-template>)`)
       return 1
     }
   }

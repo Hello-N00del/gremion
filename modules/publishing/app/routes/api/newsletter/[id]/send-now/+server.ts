@@ -18,7 +18,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
   const id = parseRouteId(params.id)
   if (id === null) return json({ success: false, error: 'Not found' }, { status: 404 })
 
-  // T3.1: 3/hour ceiling — see gremion-ui/docs/rate-limit.md.
+  // T3.1: 3/hour ceiling — see wiki page Rate-limits <https://github.com/Hello-N00del/gremion/wiki/Rate-limits>.
   const limited = requireNewsletterSendNowRateLimit(locals.user.id)
   if (limited) return limited
 

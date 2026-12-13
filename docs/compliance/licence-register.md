@@ -3,6 +3,9 @@
 > **Status: standing register (TASK-005).** Last read: **2026-09-25**.
 > Every licence below was read directly from the project's own licence file at the
 > commit linked in the table, not from a package index, a badge or a README summary.
+> The "Deployed as" pins were last compared with the compose files and Dockerfiles on
+> **2026-12-12**; the licence files were not re-read then (section 3 lists where the
+> shipped version is newer than the version read).
 > Nothing here is legal advice; it records what each project's licence file says.
 
 ## 1. The rule
@@ -26,16 +29,16 @@
 release relates to what the distribution actually runs; where they are not the same
 commit, the gap is stated rather than hidden.
 
-| System | Upstream repository | Version read | Deployed as (2026-09-25) | Commit read (linked) | Licence file | What the file states | SPDX expression | Plain wording for copy |
+| System | Upstream repository | Version read | Deployed as (pins checked 2026-12-12) | Commit read (linked) | Licence file | What the file states | SPDX expression | Plain wording for copy |
 |---|---|---|---|---|---|---|---|---|
-| Nextcloud (server) | nextcloud/server | tag `v33.0.9` | the upstream Nextcloud 33 image line, extended by the distribution; the 33.x patch level floats with that line | [`4d7d05e`](https://github.com/nextcloud/server/blob/4d7d05e778398cdce1428b20d8687386edbc8268/COPYING) | `COPYING` (full AGPL v3 text) + `COPYING-README` | GNU Affero General Public License v3; `COPYING-README` carries `SPDX-License-Identifier: AGPL-3.0-or-later` and says "or any later version of the AGPL, unless otherwise noted". The root `LICENSES/` directory holds per-file REUSE texts for bundled components; it is not the project licence | `AGPL-3.0-or-later` | "GNU AGPL v3 or later" |
-| Collabora Online | CollaboraOnline/online | tag `cp-24.04.10-1` | the Collabora Online Development Edition (CODE) image, release 24.04.10.1.1; the source repository does not tag CODE 24.04 builds, so the tag was matched by version number | [`3799c09`](https://github.com/CollaboraOnline/online/blob/3799c094dabf7528da564b50db3e91df9007e35f/COPYING) | `COPYING` | "subject to the terms of the Mozilla Public License, v. 2.0" | `MPL-2.0` | "Mozilla Public License 2.0" |
-| Matrix homeserver (Synapse) | element-hq/synapse | tag `v1.124.0` | the upstream Synapse image, release v1.124.0, which the messages module's image build pins (the pin lives in the module repository, not in this one) | [`c1b7c6b`](https://github.com/element-hq/synapse/blob/c1b7c6b12e7b9b2cf586a3210145f70a5e30ed67/LICENSE) | `LICENSE` (full AGPL v3 text) | GNU Affero General Public License v3; the same commit's `pyproject.toml` declares `license = "AGPL-3.0-or-later"` | `AGPL-3.0-or-later` | "GNU AGPL v3 or later" |
-| LiveKit (server) | livekit/livekit | tag `v1.7.2` | **not deployed today**; the target is the upstream LiveKit server image v1.7.2, to be digest-pinned at re-initialisation (docs/ops/topology.md, section 2) | [`28f7977`](https://github.com/livekit/livekit/blob/28f797786b4537dbd12feec25c9f50e8270871ba/LICENSE) | `LICENSE` (+ `NOTICE`) | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
-| Element Call | element-hq/element-call | tag `v0.26.0` (latest release on 2026-09-25) | **no pin in this repository** and not observed in the 2026-09-24 container census (docs/ops/topology.md); the release read is the latest, not a deployed version (see section 3) | [`71593f1`](https://github.com/element-hq/element-call/blob/71593f1a245b1afa971e3940596e1c500edf9548/LICENSE-AGPL-3.0) | `LICENSE-AGPL-3.0` + `LICENSE-COMMERCIAL` | GNU Affero General Public License v3; the file does not state "only" or "or later", the same commit's source headers declare `SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial` (e.g. `src/main.tsx`), while its `README.md` says "or (at your option) any later version". `LICENSE-COMMERCIAL` offers a separate commercial licence from the vendor as an alternative | `AGPL-3.0-only OR LicenseRef-Element-Commercial` (the narrower, per-file declared reading) | "GNU AGPL v3 (dual-licensed; a commercial licence is available from the vendor)" |
-| Keycloak | keycloak/keycloak | tag `26.6.1` | the upstream Keycloak image, release 26.6.1 (pinned in this repository's compose files) | [`5bebfac`](https://github.com/keycloak/keycloak/blob/5bebfac09dd9abc5fe8b43f00ac596f0a5c998d1/LICENSE.txt) | `LICENSE.txt` | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
-| Vaultwarden | dani-garcia/vaultwarden | tag `1.36.0` | **not bundled**: the council's own externally operated instance, version not known to the distribution; 1.36.0 is the release read, not a deployed pin (docs/ops/topology.md, section 2) | [`f21a3ad`](https://github.com/dani-garcia/vaultwarden/blob/f21a3adae2fbb8582b60b121783c597fe6895ff4/LICENSE.txt) | `LICENSE.txt` (full AGPL v3 text) | GNU Affero General Public License v3; the same commit's `Cargo.toml` declares `license = "AGPL-3.0-only"` | `AGPL-3.0-only` | "GNU AGPL v3" |
-| Helios (elections overlay) | benadida/helios-server | the commit the distribution pins as its `helios-src` submodule | that submodule commit, checked at every bump by `ops/scripts/helios-submodule-check.sh` | [`c7d5e60`](https://github.com/benadida/helios-server/blob/c7d5e60fbf9123be13d250a2ad9dae9efd8978e3/LICENSE) | `LICENSE` | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
+| Nextcloud (server) | nextcloud/server | tag `v33.0.9` | the upstream `nextcloud:33-apache` image pinned by digest (`docker/nextcloud/Dockerfile`), extended by the distribution and built as `gremion-nextcloud`; the tag names the major only, the digest fixes the 33.x patch level that runs (not recorded in this repository, so the licence files were read at the newest 33.x release on 2026-09-25) | [`4d7d05e`](https://github.com/nextcloud/server/blob/4d7d05e778398cdce1428b20d8687386edbc8268/COPYING) | `COPYING` (full AGPL v3 text) + `COPYING-README` | GNU Affero General Public License v3; `COPYING-README` carries `SPDX-License-Identifier: AGPL-3.0-or-later` and says "or any later version of the AGPL, unless otherwise noted". The root `LICENSES/` directory holds per-file REUSE texts for bundled components; it is not the project licence | `AGPL-3.0-or-later` | "GNU AGPL v3 or later" |
+| Collabora Online | CollaboraOnline/online | tag `cp-24.04.10-1` | the Collabora Online Development Edition (CODE) image `collabora/code:26.04.6.2.1`, pinned by digest in `docker/collabora/Dockerfile` and built as `gremion-collabora`; the licence file was read at the 24.04.10 release (the source repository does not tag CODE builds, so the tag was matched by version number), a re-read at the 26.04 line is owed (section 3) | [`3799c09`](https://github.com/CollaboraOnline/online/blob/3799c094dabf7528da564b50db3e91df9007e35f/COPYING) | `COPYING` | "subject to the terms of the Mozilla Public License, v. 2.0" | `MPL-2.0` | "Mozilla Public License 2.0" |
+| Matrix homeserver (Synapse) | element-hq/synapse | tag `v1.124.0` | the upstream image `matrixdotorg/synapse:v1.166.0`, pinned by tag and digest in `modules/messaging/synapse/Dockerfile` (built in this repository as `gremion-synapse`); the licence file was read at v1.124.0, a re-read at v1.166.0 is owed (section 3) | [`c1b7c6b`](https://github.com/element-hq/synapse/blob/c1b7c6b12e7b9b2cf586a3210145f70a5e30ed67/LICENSE) | `LICENSE` (full AGPL v3 text) | GNU Affero General Public License v3; the same commit's `pyproject.toml` declares `license = "AGPL-3.0-or-later"` | `AGPL-3.0-or-later` | "GNU AGPL v3 or later" |
+| LiveKit (server) | livekit/livekit | tag `v1.7.2` | the upstream image `livekit/livekit-server:v1.7.2`, pinned by tag and digest in `docker-compose.yml` (service `livekit`, profile `video`, so deployed only where that profile is enabled) | [`28f7977`](https://github.com/livekit/livekit/blob/28f797786b4537dbd12feec25c9f50e8270871ba/LICENSE) | `LICENSE` (+ `NOTICE`) | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
+| Element Call | element-hq/element-call | tag `v0.26.0` (latest release on 2026-09-25) | the upstream web app image `ghcr.io/element-hq/element-call`, pinned by digest only (no tag is named) in `docker/element-call/Dockerfile` and built as `gremion-element-call` (service `element-call`, profile `video`); the release read is the latest on 2026-09-25, not mapped to the pinned digest from this repository (see section 3) | [`71593f1`](https://github.com/element-hq/element-call/blob/71593f1a245b1afa971e3940596e1c500edf9548/LICENSE-AGPL-3.0) | `LICENSE-AGPL-3.0` + `LICENSE-COMMERCIAL` | GNU Affero General Public License v3; the file does not state "only" or "or later", the same commit's source headers declare `SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial` (e.g. `src/main.tsx`), while its `README.md` says "or (at your option) any later version". `LICENSE-COMMERCIAL` offers a separate commercial licence from the vendor as an alternative | `AGPL-3.0-only OR LicenseRef-Element-Commercial` (the narrower, per-file declared reading) | "GNU AGPL v3 (dual-licensed; a commercial licence is available from the vendor)" |
+| Keycloak | keycloak/keycloak | tag `26.6.1` | the upstream Keycloak image `quay.io/keycloak/keycloak:26.6.1`, pinned by tag and digest in `docker-compose.yml` | [`5bebfac`](https://github.com/keycloak/keycloak/blob/5bebfac09dd9abc5fe8b43f00ac596f0a5c998d1/LICENSE.txt) | `LICENSE.txt` | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
+| Vaultwarden | dani-garcia/vaultwarden | tag `1.36.0` | **not bundled**: the council's own externally operated instance, version not known to the distribution; 1.36.0 is the release read, not a deployed pin (wiki page [What runs on a host](https://github.com/Hello-N00del/gremion/wiki/What-runs-on-a-host#what-does-not-run-here), section "What does not run here") | [`f21a3ad`](https://github.com/dani-garcia/vaultwarden/blob/f21a3adae2fbb8582b60b121783c597fe6895ff4/LICENSE.txt) | `LICENSE.txt` (full AGPL v3 text) | GNU Affero General Public License v3; the same commit's `Cargo.toml` declares `license = "AGPL-3.0-only"` | `AGPL-3.0-only` | "GNU AGPL v3" |
+| Helios (elections overlay) | benadida/helios-server | the commit recorded at the last bump check (below) | **not deployed and not pinned from this repository**: it carries no `helios-src` submodule and no Helios image, and the elections module is held off (elections-scope.md, section 1). The commit read is the pin the repository that carries the submodule recorded at its last bump check, which `ops/scripts/helios-submodule-check.sh` verifies there at every bump | [`c7d5e60`](https://github.com/benadida/helios-server/blob/c7d5e60fbf9123be13d250a2ad9dae9efd8978e3/LICENSE) | `LICENSE` | Apache License, Version 2.0 | `Apache-2.0` | "Apache License 2.0" |
 | Stalwart (vendor mail server) | stalwartlabs/stalwart | `v0.15.5` (the Community Edition image `v0.15-alpine`, 2026-09-28) | the upstream image `docker.io/stalwartlabs/stalwart@sha256:0620ceba9165c104789d5cacb0aa209e7f16295f54edead631b1925b1ccc1ccf` (`STALWART_IMAGE`, infra/host/templates/env/mail.env.tmpl), configuration only, unmodified ([vendor-mail-licence.md](vendor-mail-licence.md)); the commit is the image's own `org.opencontainers.image.revision` label | [`9aecfc1`](https://github.com/stalwartlabs/stalwart/blob/9aecfc1dfd53a87c8918a6a98123c50af2001998/LICENSES/AGPL-3.0-only.txt) | `LICENSES/AGPL-3.0-only.txt` + `LICENSES/LicenseRef-SEL.txt` (REUSE layout; no root `LICENSE` file) | GNU Affero General Public License v3 and the "Stalwart Enterprise License 1.0 (SELv1)" (last updated April 29, 2025); the same commit's `README.md` says "dual-licensed under the GNU Affero General Public License v3.0 ... and the Stalwart Enterprise License v1 (SELv1)" with a per-file REUSE notice, and `crates/main/Cargo.toml` (version `0.15.5`) declares `license = "AGPL-3.0-only OR LicenseRef-SEL"` | `AGPL-3.0-only OR LicenseRef-SEL` (as declared); the distribution runs it under `AGPL-3.0-only` and holds no SEL licence | "GNU AGPL v3 (dual-licensed; a commercial licence is available from the vendor)" |
 
 Full commit SHAs and the SHA-256 of each licence file as read, so a later reader can
@@ -119,23 +122,34 @@ Keycloak's (the unmodified Apache 2.0 text). As deployed, the three AGPL compone
 from the unmodified upstream images, as the vendor's own operations tooling reached only
 by the operator through an SSH tunnel; no council user reaches them. Prometheus and the blackbox
 exporter (Apache-2.0) were already part of the ops project before TASK-039 and carry no
-row yet: a gap under rule 2, stated here.
+row yet: a gap under rule 2, stated here and in section 3.
 
 ## 3. Known gaps, stated openly
 
-- **Element Call:** this repository pins no Element Call image and the 2026-09-24 census
-  shows no such container, so no deployed version exists to read at. The licence was read
-  at the latest release instead. The upstream declarations also disagree on "only" versus
-  "or later" (see the row); the register records the narrower reading. Before any copy
-  names Element Call's licence, the deployed release is fixed and the row re-read at that
-  tag, or the copy cites this row together with this gap.
-- **LiveKit and Vaultwarden:** neither runs as a pinned component of the distribution
-  today (LiveKit is a re-initialisation target; Vaultwarden is the council's external
-  instance). Each row records the licence of the release read; when a version is
-  deployed or bundled, the row is re-read at that version under rule 3.
-- **Nextcloud:** the image line floats within major version 33. The licence was read at
-  the newest 33.x release on the date above; a new 33.x release is a bump under rule 3
-  only if it changes `COPYING` or `COPYING-README`.
+- **Licence files read at an older version than the one shipped.** Rule 3 asks for a
+  re-read at every bump, and the pins have moved since the rows were read:
+  Collabora (read at the 24.04.10 release, `docker/collabora/Dockerfile` ships
+  26.04.6.2.1), Synapse (read at v1.124.0, `modules/messaging/synapse/Dockerfile` ships
+  v1.166.0) and Nextcloud (read at the newest 33.x release on 2026-09-25; the digest in
+  `docker/nextcloud/Dockerfile` fixes the patch level that runs). Until each row is
+  re-read at its shipped version and the commit and hashes are replaced, copy cites the
+  row together with this gap.
+- **Element Call:** the image is pinned by digest only
+  (`docker/element-call/Dockerfile`), and the digest does not name a release, so the
+  licence was read at the latest release (v0.26.0) instead of a provably deployed one.
+  The upstream declarations also disagree on "only" versus "or later" (see the row); the
+  register records the narrower reading. Before any copy names Element Call's licence,
+  the release behind the pinned digest is established and the row re-read at that tag,
+  or the copy cites this row together with this gap.
+- **LiveKit:** pinned (tag and digest, `docker-compose.yml`) and read at the pinned
+  release v1.7.2; it runs only where the `video` profile is enabled. A re-pin is a bump
+  under rule 3.
+- **Vaultwarden:** not bundled; it is the council's external instance. The row records
+  the licence of the release read; when a version is bundled, the row is re-read at that
+  version under rule 3.
+- **Prometheus and the blackbox exporter:** both run in the ops project
+  (`compose/observability/docker-compose.yml`, Prometheus v3.1.0 and blackbox exporter
+  v0.26.0, digest-pinned) and carry no row yet: a gap under rule 2.
 - **Container images bundle more than the one repository.** Each row records the licence
   of the named upstream repository. It says nothing about the operating-system packages,
   fonts, office core or other components an image also contains, and no copy may extend

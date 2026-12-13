@@ -16,7 +16,7 @@
  * Both setup files must wire a tenant ALS context (P2.1a): getDb()
  * and runMigrations() are fail-closed and throw "No tenant context" when called
  * outside runWithTenant(). municipal-acceptance.integration.test.ts (the
- * remaining consumer of this lane — see tests/integration/README.md) calls
+ * remaining consumer of this lane — see wiki page Integration-test-lane <https://github.com/Hello-N00del/gremion/wiki/Integration-test-lane>) calls
  * both in its own beforeAll.
  */
 import { assertNonProductionDbUrl } from './assert-safe-test-db-url'

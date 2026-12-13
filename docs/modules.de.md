@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=modules.md sha256=08ad3b45ff186479ccb6c319d78d85a744ee045997eb6b2554f5a724ee7023dd -->
+<!-- i18n-sync: source=modules.md sha256=8044bd67eeebb2711526d34eff94e02a48aedd00bd122b4ae725079d10cbdb0e -->
 [English](./modules.md) | **Deutsch**
 
 # Unterstützte Module
@@ -8,7 +8,7 @@ sie jeweils da sind, ob sie unterstützt werden und welche externen Dienste sie 
 Jedes Modulverzeichnis enthält ein eigenes `README.md` mit Routen, Migrationen, Konfiguration
 und Tests.
 
-Ein Modul dockt über das Modul-SDK ([add-a-module.md](./playbooks/add-a-module.md), englisch)
+Ein Modul dockt über das Modul-SDK ([Add a module](https://github.com/Hello-N00del/gremion/wiki/Add-a-module), englisch)
 an den Governance-Kernel an; der Kernel baut und startet ohne jedes davon. Alles in dieser
 Tabelle ist aus den Dateien der Modulverzeichnisse (`module.json`, dem Manifest unter
 `app/lib/modules/manifests/`, `migrations/`, den Route-Dateien) und aus `modules/disabled.json`
@@ -81,7 +81,7 @@ Es gibt drei getrennte Schalter; im README jedes Moduls steht, welche davon zutr
 3. **Einstellung pro Instanz.** `config.modules.<manifest id> = false` lässt die Routen des
    Moduls mit der Oberfläche für deaktivierte Module antworten und blendet seinen
    Navigationseintrag aus; die Daten bleiben erhalten
-   ([playbooks/add-a-module.md](./playbooks/add-a-module.md), Abschnitt zur Abwahl; englisch).
+   ([Add a module](https://github.com/Hello-N00del/gremion/wiki/Add-a-module), Abschnitt zur Abwahl; englisch).
    Ein Modul kann außerdem **zurückgehalten** werden: `HELD_OFF_MODULE_IDS`
    (`gremion-ui/src/lib/modules/held-off.ts`, derzeit `elections`) setzt es bei jedem Lesen
    und jedem Schreiben von `config.modules` auf `false`, und der Modulschalter des Gremiums

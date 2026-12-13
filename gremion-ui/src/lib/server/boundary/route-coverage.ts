@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 /** Kernel surface enumeration — design §1.3 kernel = governance + finance.
- *  Keep in sync with contracts/README.md §Scope. */
+ *  Keep in sync with wiki page API-contracts <https://github.com/Hello-N00del/gremion/wiki/API-contracts> §Scope. */
 export const KERNEL_PREFIXES = ['api/governance', 'api/groups', 'api/users', 'api/health', 'api/finance']
 export const KERNEL_EXTRA_ROUTES = ['api/committees/[id]/child-term']
 

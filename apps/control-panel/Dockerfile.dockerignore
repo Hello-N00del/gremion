@@ -22,7 +22,7 @@
 # keystore, ssh key, kubeconfig or backups rules, for example), so such a file can land in a discarded builder layer
 # (the COPY layer of the builder stage), never in the runner stage, which copies only the build output and the
 # status file. The code map then also reads its commit as "unknown" and has fewer L0 files, and nothing fails
-# (apps/control-panel/codemap/README.md).
+# (wiki page Code-map <https://github.com/Hello-N00del/gremion/wiki/Code-map>).
 *
 
 !apps
