@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=acc98b82e91f711396c96fc34d1bff3f506caaf6274c6c5f6c47e7deb0d8a819 -->
+<!-- i18n-sync: source=compliance.md sha256=7dc46b189eef792bf1cbeb28ce33193afc383a2e3be654c30a183bc928ff0684 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -146,9 +146,11 @@ und die Anwendungsrolle kann ausschließlich anhängen.
 
 Der Kernel besitzt die Daten der Feature-Module nicht. Ein Modul, das personenbezogene Daten
 speichert, bringt seine eigenen Aufbewahrungsfenster und Purge-Jobs zusammen mit seinem Schema
-mit und registriert seinen Teardown-Hook, damit eine Mandantenlöschung es erreicht (§3). Der
-Kernel garantiert nur die Fenster der obigen Tabelle und den Crypto-Shredding-Vertrag bei
-Mandantenlöschung.
+mit; eine Mandantenlöschung erreicht es über die Wege aus §3. Die Fenster jedes Moduls sind
+Zeilen von [`compliance/retention-catalogue.md`](compliance/retention-catalogue.md) (Übergabe,
+das seine Daten in einer eigenen Datenbank `t_<hex32>__handover` hält: RC-HND-TRACK und
+RC-HND-SNAP). Der Kernel garantiert nur die Fenster der obigen Tabelle und den
+Crypto-Shredding-Vertrag bei Mandantenlöschung.
 
 ---
 
@@ -161,8 +163,8 @@ der Reihenfolge **Crypto-Shredding zuerst** statt mit einem weichen Statuswechse
 - **Umsetzung:**
   [`gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts`](../gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts)
   (`deleteTenant`). Es ist reine Orchestrierung über injizierte Abhängigkeiten (ein
-  Secret-Shredder, ein Executor zum Löschen der Datenbank, das Löschen des Keycloak-Realms,
-  Registerfunktionen und ein optionaler Shred-Hook je Modul bzw. Leaf-Service); die
+  Secret-Shredder, Executoren zum Löschen der Kernel- und der Governance-Datenbank, ein
+  Shred-Plan je Leaf-Modul, das Löschen des Keycloak-Realms und Registerfunktionen); die
   Betreiber-CLI (`scripts/tenant-provision.ts`) liefert die echten Abhängigkeiten.
 
 Die Reihenfolge ist fail-closed, und jeder Schritt ist idempotent und auch auf einen Mandanten im Endzustand
@@ -178,38 +180,49 @@ gefahrlos anwendbar:
    Schritt vernichtet jede aktive Credential-Datei des Mandanten (das
    Verbindungs-Secret der Datenebenen-DB und jedes Secret eines Confidential Clients). Das
    Vernichten einer bereits fehlenden Datei ist ein No-Op, ein erneuter Lauf ist also sicher.
-3. **Datenebenen-DB und Rolle löschen** (`DROP DATABASE … IF EXISTS`).
-4. **Registrierte Shred-Hooks der Module bzw. Leaf-Services ausführen** (optionale
-   Abhängigkeit). Ein Modul mit mandantenspezifischem Speicher liefert einen Hook, der seine
-   mandantenspezifische Datenbank löscht und seine Katalogzeile entfernt; beides ist
-   idempotent. Ist der Hook nicht konfiguriert, gelingt das Löschen trotzdem. Ist er
-   konfiguriert, bricht ein echter Fehler das Löschen ab, **bevor** der Tombstone geschrieben
-   wird; der Mandant bleibt dann in `deleting`, und das Löschen lässt sich wiederholen.
+3. **Datenbanken löschen.** Die Kernel-Datenbank `t_<hex32>__kernel` mit ihren drei Rollen,
+   dann die Governance-Datenbank `t_<hex32>__governance` mit ihren drei Rollen
+   (`DROP DATABASE … WITH (FORCE)`, idempotent; die Namen folgen der Mandanten-ID, nie dem Slug).
+4. **Die Shred-Pläne der Leaf-Module ausführen.** Für jedes auf der Installation bereitgestellte
+   Leaf-Modul (content, publishing, finance) entfernt das Löschen die Katalogzeile des Mandanten und
+   löscht dann seine Slug-Datenbank; beides ist idempotent. Ein Leaf, das nicht Teil der
+   Installation ist, wird im Ergebnis als nicht bereitgestellt genannt. Ein bereitgestelltes Leaf,
+   dessen Server keine nutzbaren Admin-Zugangsdaten hat, lehnt das Löschen ab, bevor etwas
+   geändert wird, und ein echter Fehler bricht das Löschen ab, **bevor** der Tombstone
+   geschrieben wird; der Mandant bleibt dann in `deleting`, und das Löschen lässt sich
+   wiederholen. Die Betreiber-CLI lehnt das Löschen außerdem ab, solange der Mandant noch eine
+   Moduldatenbank hat, die noch nicht gelöscht ist (auch eine gesperrte innerhalb ihrer Karenz);
+   diese Datenbanken löscht der Karenz-Job (Aufbewahrungskatalog, RC-MOD-EXPORT).
 5. **Keycloak-Realm löschen** (`DELETE /admin/realms/<realm>`; ein 404 ist ein No-Op). Damit
    verschwinden die Identitäten, Sitzungen und Event-Tabellen des Mandanten.
-6. **Tombstone:** Status -> `deleted` (Endzustand), und die Laufzeitinstanz wird verdrängt.
+6. **Gemeinsame Subsysteme markieren.** Nextcloud und Matrix teilen sich alle Mandanten der
+   Installation und lassen sich von diesem Skript nicht abbauen; das Löschen vermerkt sie im
+   Provisionierungs-Ledger als manuell abzubauen und nennt sie in seinem Ergebnis.
+7. **Tombstone:** Status -> `deleted` (Endzustand), und die Laufzeitinstanz wird verdrängt.
 
 **Die Wiederverwendung von Bezeichnern ist verboten (Schutz gegen Subdomain-Takeover).** Der
 Tombstone ist endgültig: Die erneute Bereitstellung eines gelöschten Slugs wird abgelehnt
-(abgesichert in `pipeline.provisionTenant`), und ein erneutes Löschen einer Tombstone-Zeile
+(abgesichert in [`packages/provisioning/src/customer.ts`](../packages/provisioning/src/customer.ts)), und ein erneutes Löschen einer Tombstone-Zeile
 ist ein No-Op, der den Endzustand respektiert. Der Slug bleibt für immer reserviert.
 
-**Der Standard-Mandant (Bootstrap-Mandant) ist nie löschbar.** Er ist die Wurzel des globalen
-Stacks und wird nicht über den Mandanten-Lebenszyklus verwaltet. `deleteTenant` lehnt sowohl
-den Eingabe-Slug `default` als auch jede aufgelöste Zeile mit dem Slug `default` hart ab.
+**Jeder Mandant ist löschbar, auch ein Slug namens `default`:** Es gibt keinen Bootstrap-Mandanten
+(TASK-042), `deleteTenant` kennt also keine Slug-Ausnahme.
 
 ---
 
 ## 4. Datenisolation je Mandant
 
 Das Crypto-Shredding beim Löschen ist nur deshalb vollständig, weil die Daten jedes Mandanten
-von Anfang an physisch isoliert sind. Die Provisionierungs-Pipeline
-([`gremion-ui/src/lib/server/tenant/provisioner/pipeline.ts`](../gremion-ui/src/lib/server/tenant/provisioner/pipeline.ts),
-`provisionTenant`) gibt jedem Mandanten:
+von Anfang an physisch isoliert sind. Der Anlegepfad für Kunden (im Control-Panel gestartet; die
+Schrittmaschine in [`packages/provisioning`](../packages/provisioning/src/customer.ts) mit ihren
+Adaptern in
+[`gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts))
+gibt jedem Mandanten:
 
-- seine **eigene Postgres-Datenbank samt Rolle** (`t_<slug>`), wobei die vollständige
-  Verbindungs-URL in eine mandantenspezifische Secret-Datei geschrieben wird (nie in die
-  gemeinsame Control-Plane-DB);
+- seine **eigene Postgres-Kernel-Datenbank** (`t_<hex32>__kernel`, drei Rollen) und seine eigene
+  Governance-Datenbank (`t_<hex32>__governance`), benannt nach der Mandanten-ID, wobei die
+  Zugangsdaten in einer mandantenspezifischen Secret-Datei liegen (nie in der gemeinsamen
+  Control-Plane-DB);
 - seinen **eigenen Keycloak-Realm** (Identitäten, Sitzungen, OIDC-Clients, Event-Tabellen),
   gesetzt auf `sslRequired:'all'`;
 - seinen **eigenen Backup-Verschlüsselungsschlüssel**, das Ziel des Crypto-Shreddings aus §3;
@@ -281,9 +294,8 @@ werden:
   abschaltbare Manifeste und keine Einträge in `REQUIRED_MODULES`), der Kernel erzwingt also
   kein Feature-Modul; ein Feature-Modul steuert seine eigenen erforderlichen IDs bei, wenn es
   vorhanden ist.
-- `setup_complete` ist nur anhängend (`current.setup_complete || update === true`): Ist die
-  Einrichtung abgeschlossen, lässt sich der Assistent nicht über einen Schreibzugriff auf die Konfiguration
-  erneut aufrufen.
+- `setup_complete` ist nur anhängend (`current.setup_complete || update === true`): Ist es
+  einmal gesetzt, setzt kein Schreibzugriff auf die Konfiguration es zurück.
 
 Es gibt keine Oberfläche, um eine Obergrenze anzuheben. Um sie zu ändern, ist
 `gremion-ui/src/lib/retention-tiers.ts` zu bearbeiten (die Settings-API, der Tab „Einstellungen“

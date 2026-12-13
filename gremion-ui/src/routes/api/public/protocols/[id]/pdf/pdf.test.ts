@@ -129,3 +129,44 @@ describe('GET /api/public/protocols/[id]/pdf (#241, gremion-ui)', () => {
     expect(mockDownload).not.toHaveBeenCalled()
   })
 })
+
+// The bodies of the error answers are API text a visitor or a crawler can read: German, like the rest of the
+// application, and the same words as the public portal's own route (statuses unchanged).
+async function messageOf(p: Promise<unknown>): Promise<string> {
+  try {
+    await p
+    return ''
+  } catch (e: unknown) {
+    return (e as { body?: { message?: string } })?.body?.message ?? ''
+  }
+}
+
+describe('GET /api/public/protocols/[id]/pdf: answers in German', () => {
+  beforeEach(() => {
+    delete privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL
+    _setLevel1ReaderForTests(null)
+    _resetRuntimeRegistryForTests()
+    registerFakePort()
+    mockGetPath.mockReset()
+    mockDownload.mockReset()
+  })
+
+  it('names a malformed id and a missing PDF in German', async () => {
+    expect(await messageOf(call('not-a-uuid'))).toBe('Protokoll nicht gefunden')
+    mockGetPath.mockResolvedValue(null)
+    expect(await messageOf(call(VALID_ID))).toBe('PDF nicht verfügbar')
+  })
+
+  it('says the same when the files module is off', async () => {
+    privateEnv.PLATFORM_ENABLEMENT_DATABASE_URL = 'postgresql://reader@db.example.org:5432/platform'
+    _setLevel1ReaderForTests(async () => new Set(['calendar']))
+    mockGetPath.mockResolvedValue(PDF_PATH)
+    expect(await messageOf(call(VALID_ID))).toBe('PDF nicht verfügbar')
+  })
+
+  it('names a failing storage download in German', async () => {
+    mockGetPath.mockResolvedValue(PDF_PATH)
+    mockDownload.mockResolvedValue(new Response('nope', { status: 404 }))
+    expect(await messageOf(call(VALID_ID))).toBe('PDF im Speicher nicht abrufbar')
+  })
+})

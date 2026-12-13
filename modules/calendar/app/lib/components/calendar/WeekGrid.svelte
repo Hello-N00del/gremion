@@ -1,5 +1,7 @@
 <script lang="ts">
   import { currentIntlTag } from '$lib/i18n/format'
+  import { t } from '$lib/i18n'
+  import { eventButtonName } from './event-button-name'
   import {
     calendarEvents,
     calendarDate,
@@ -68,6 +70,7 @@
           <button
             class="rounded px-1 text-xs text-white truncate max-w-[160px] max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)]"
             style="background: {gradient(ev)}"
+            aria-label={eventButtonName(ev, $t('calendar.allDay'))}
             onclick={() => onEventClick?.(ev)}
           >{ev.title}</button>
         {/each}
@@ -96,6 +99,7 @@
           <button
             class="wk-ev absolute rounded overflow-hidden text-[10px] text-white"
             style="top: calc(24px + {topPct(ev)}); height: max(24px, {heightPct(ev)}); background: {gradient(ev)}"
+            aria-label={eventButtonName(ev, $t('calendar.allDay'))}
             onclick={() => onEventClick?.(ev)}
           >
             {ev.title}

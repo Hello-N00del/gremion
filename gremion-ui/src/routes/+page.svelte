@@ -79,6 +79,8 @@
   // Sourced from +page.server.ts (calendar events, finance summary). Where a
   // module has no data, the template renders an empty state — no fake rows.
   let upcoming = $derived((data.upcomingEvents ?? []) as Upcoming[])
+  // The next seven days, for the member card "Deine Woche" (cut server-side at the Berlin midnight).
+  let week = $derived((data.weekEvents ?? []) as Upcoming[])
   let nextMeeting = $derived((data.nextMeeting ?? null) as Upcoming | null)
   // Counted server-side over the whole 30-day window; `upcoming` is only the six-row preview.
   let myEventCount = $derived(data.myEventCount ?? upcoming.filter((u) => u.mine).length)
@@ -140,7 +142,7 @@
 
     <!-- Two columns: upcoming + (approvals | votes), when either module runs -->
     <div class="grid-2" class:one-col={!showSecondCard}>
-      <UpcomingEventsCard {isMember} {upcoming} />
+      <UpcomingEventsCard {isMember} {upcoming} {week} />
 
       {#if showApprovals && approvalsHref}
         <MyApprovalsCard {myApprovals} {myApprovalsCount} href={approvalsHref} />

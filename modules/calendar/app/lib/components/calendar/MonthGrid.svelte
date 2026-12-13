@@ -3,6 +3,7 @@
   import { t } from '$lib/i18n'
   import { calendarEvents, calendarDate, type CalendarViewEvent } from '$lib/stores/calendar'
   import { deriveHue } from '$lib/governance/committee-color'
+  import { eventButtonName } from './event-button-name'
 
   interface Props {
     readonly: boolean
@@ -100,7 +101,7 @@
       </div>
       <div class="cal-events">
         {#each others.slice(0, 3) as ev (ev.id)}
-          <button class="cal-ev" onclick={() => onEventClick?.(ev)}>
+          <button class="cal-ev" aria-label={eventButtonName(ev, $t('calendar.allDay'))} onclick={() => onEventClick?.(ev)}>
             <span class="cal-ev-gutter" style="background: {gutterColour(ev)};"></span>
             <span class="cal-ev-title" style="background: {ev.colour.secondary}20;">{ev.title}</span>
           </button>

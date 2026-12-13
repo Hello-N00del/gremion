@@ -630,7 +630,7 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
   // Refresh-token rotation (revokeRefreshToken / refreshTokenMaxReuse) is
   // deliberately NOT checked or set: gremion-ui refreshes concurrently (several
   // locals.auth() consumers per request, parallel tabs), so rotation with no
-  // reuse logs users out. It needs a single-flight refresh first (docs/auth.md).
+  // reuse logs users out. It needs a single-flight refresh first (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights>).
 
   // ── gremion-ui client: existence, mappers, exact URIs, fullScopeAllowed ────────
   const clients = (await get<ClientRep[]>('/clients?clientId=gremion-ui')) ?? []

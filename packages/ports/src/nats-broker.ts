@@ -260,7 +260,7 @@ export interface EnsureStreamOptions {
    * so a boot path that unknowingly drifted has to say so instead of performing
    * it. When this flag IS set, the broker faults its own live subscriptions
    * with {@link StreamRepointedError}; subscriptions held by OTHER processes
-   * get no signal, which is why the operator procedure in docs/architecture.md
+   * get no signal, which is why the operator procedure in wiki page Architecture <https://github.com/Hello-N00del/gremion/wiki/Architecture>
    * ("Migrating the wire-subject root") restarts the consumers.
    */
   repointSubjects?: boolean
@@ -479,7 +479,7 @@ export class NatsBroker implements BrokerPort {
    * filter. Moving it orphans every stored message and silences every running
    * consumer, with no word from the server on either — see
    * EnsureStreamOptions.repointSubjects and the migration procedure in
-   * docs/architecture.md. Under the opt-in, a repoint of the BOUND stream
+   * wiki page Architecture <https://github.com/Hello-N00del/gremion/wiki/Architecture>. Under the opt-in, a repoint of the BOUND stream
    * faults this broker's own live subscriptions (StreamRepointedError).
    *
    * Provisioning a stream this broker is NOT bound to changes nothing about
@@ -526,7 +526,7 @@ export class NatsBroker implements BrokerPort {
           `[${current.join(', ')}] but this call would set [${subjects.join(', ')}]. ` +
           'Repointing a live stream orphans every already-stored message and silences every ' +
           'running consumer, and the server reports neither. Pass { repointSubjects: true } only as ' +
-          'part of the wire-root migration in docs/architecture.md ' +
+          'part of the wire-root migration in wiki page Architecture <https://github.com/Hello-N00del/gremion/wiki/Architecture> ' +
           '("Migrating the wire-subject root").',
       )
     }

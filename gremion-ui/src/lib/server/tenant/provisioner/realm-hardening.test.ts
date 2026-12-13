@@ -8,7 +8,7 @@
 //    PKCE S256;
 //  - NOT enable refresh-token rotation (revokeRefreshToken / refreshTokenMaxReuse
 //    stay at the Keycloak defaults): rotation needs per-request session
-//    memoisation AND a single-flight refresh first (docs/auth.md residual).
+//    memoisation AND a single-flight refresh first (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights>, refresh-token rotation residual).
 // Pure: reads the shipped templates, no Keycloak, no network.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'

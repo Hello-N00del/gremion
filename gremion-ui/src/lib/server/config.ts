@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { z } from 'zod'
 import { requireTenant } from '$lib/server/tenant/context'
+import { ConfigUnreadableError } from '$lib/server/config-unreadable'
 // WP3-modules-dynamic: the registered module set is the single source of the
 // toggleable module ids that seed defaultModulesConfig(). Cycle-safe — registry
 // → manifests barrel → manifest files only import $lib/auth/types + a type-only
@@ -639,6 +640,9 @@ export function parseConfig(raw: unknown): GremionConfig {
   return mergeStored(stored)
 }
 
+/** Thrown by writeConfig for a file that cannot be read (see config-unreadable.ts). */
+export { ConfigUnreadableError }
+
 /**
  * How the config file of a tenant read: `ok` (parsed and valid), `missing` (no file: a fresh install, or one
  * that was removed) or `unreadable` (the file is there but is not valid JSON or fails the schema).
@@ -737,7 +741,11 @@ export function writeConfig(update: ConfigUpdate, tenant: ConfigTenant = require
       .join('; ')
     throw new Error(`writeConfig: invalid update — ${summary}`)
   }
-  const current = readConfig(tenant)
+  // A file that is there but cannot be read has only a fallback behind readConfig: building the next file from it
+  // would replace every setting of the customer with the defaults. Refuse, and leave the file as it is. A missing
+  // file (a fresh install) is still created.
+  const { config: current, state: readState } = readConfigWithState(tenant)
+  if (readState === 'unreadable') throw new ConfigUnreadableError(getConfigPath(tenant))
 
   // Enforce required modules cannot be disabled
   const mergedModules = { ...current.modules, ...update.modules }

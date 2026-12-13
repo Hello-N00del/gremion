@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { parseConfig, readConfig, writeConfig } from '$lib/server/config'
+import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { councilSwitchEnablesIn, operatorModuleChangesIn } from '$lib/server/module-switch/direct-writes'
 import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platform-held'
 import { writeAuditEntry } from '$lib/server/audit-db'
@@ -69,6 +70,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     })
     return json({ success: true, data: updated, heldBack })
   } catch (err) {
+    const refused = configUnreadableResponse(err)
+    if (refused) return refused
     console.error('[settings/reset] failed:', err instanceof Error ? err.message : err)
     return json({ success: false, error: m['api.resetFailed']() }, { status: 500 })
   }

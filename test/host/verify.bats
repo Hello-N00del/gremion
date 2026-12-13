@@ -1481,7 +1481,7 @@ emitted_extra_router() {  # <router name> <service>
     done
 }
 
-# ── the public portal's own host (docs/runbooks/public-portal-host.md) ───────
+# ── the public portal's own host (wiki page Public-portal-host <https://github.com/Hello-N00del/gremion/wiki/Public-portal-host>) ───────
 # etc/edge/public-host.yml is the one router file a person places by hand. The
 # helpers below place the SHIPPED template (the host substituted, exactly what
 # the runbook tells the operator to do) and add what traefik reports once it has

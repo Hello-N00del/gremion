@@ -8,6 +8,7 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { readConfig, writeConfig } from '$lib/server/config'
+import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 
 const bodySchema = z.object({
   sharedEventColor: z
@@ -59,14 +60,22 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
   }
 
   const current = readConfig()
-  const next = writeConfig({
-    calendar: {
-      shared_event_color:
-        parsed.data.sharedEventColor ?? current.calendar?.shared_event_color ?? '#94a3b8',
-      german_state:
-        parsed.data.germanState ?? current.calendar?.german_state ?? 'DE',
-    },
-  })
+  let next: ReturnType<typeof writeConfig>
+  try {
+    next = writeConfig({
+      calendar: {
+        shared_event_color:
+          parsed.data.sharedEventColor ?? current.calendar?.shared_event_color ?? '#94a3b8',
+        german_state:
+          parsed.data.germanState ?? current.calendar?.german_state ?? 'DE',
+      },
+    })
+  } catch (err) {
+    // A config file that cannot be read is not written over: the person sees why, nothing was saved.
+    const refused = configUnreadableResponse(err)
+    if (refused) return refused
+    throw err
+  }
 
   return json({
     success: true,

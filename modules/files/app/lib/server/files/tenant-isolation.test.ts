@@ -18,8 +18,8 @@
  * (a user bearer reads and writes only its own folder) and records every
  * request after URL normalisation. It shows app-layer scoping against ONE
  * shared Nextcloud. It does NOT show that a second customer can be added to a
- * running installation, nor Nextcloud's own authorisation (docs/ops/
- * isolation-evidence.md says so; a live two-customer probe is owed).
+ * running installation, nor Nextcloud's own authorisation (the
+ * wiki page Isolation-evidence <https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence> says so; a live two-customer probe is owed).
  *
  * Route coverage is derived from the route table on disk
  * (routes/api/files/** /+server.ts, plus every page load under routes/files/**

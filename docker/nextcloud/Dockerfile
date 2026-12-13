@@ -20,17 +20,24 @@ COPY config/custom.config.php /usr/src/nextcloud/config/custom.config.php
 # volume on the FIRST start only (when the volume has no custom_apps or an empty one):
 #   - a fresh install gets exactly the pinned versions;
 #   - an existing volume keeps the apps it has, so a start never loses or downgrades one.
-# The flip side: bumping a pin does not reach an existing volume by itself.
+# The flip side: bumping a pin does not reach an existing volume by itself
+# (`gremion-services align-apps` carries it there).
 # The post-installation hooks below enable the baked apps (gremion-enable-app: never an
 # app-store download) and end in a visible warning, never in a silent failure, and never
 # block the install. `gremion-services wire` reads `occ app:list` back and fails if an
 # app is not enabled or not at the version of the lock shipped in the image.
+# The app store itself is off (config/custom.config.php, and the before-starting hook
+# disable-appstore.sh on every start), so no update from the admin page can move a pinned
+# app. An app that drifted all the same (a data volume that kept an older or newer copy
+# across an image bump) is put back by gremion-align-app, from the copy baked here; the
+# host runs it through `gremion-services align-apps`.
 COPY apps.lock /usr/local/share/gremion/nextcloud-apps.lock
 COPY bake-apps.sh /tmp/bake-apps.sh
 RUN sh /tmp/bake-apps.sh /usr/local/share/gremion/nextcloud-apps.lock /usr/src/nextcloud/custom_apps \
  && rm /tmp/bake-apps.sh
 COPY enable-pinned-app.sh /usr/local/bin/gremion-enable-app
-RUN chmod 0755 /usr/local/bin/gremion-enable-app
+COPY align-pinned-app.sh /usr/local/bin/gremion-align-app
+RUN chmod 0755 /usr/local/bin/gremion-enable-app /usr/local/bin/gremion-align-app
 
 # Entrypoint hooks:
 #   post-installation  first install only

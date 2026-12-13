@@ -186,3 +186,36 @@ describe('writeConfig: atomic tmp-rename (G-016)', () => {
     expect(JSON.parse(onDisk).org.name).toBe('Spy')
   })
 })
+
+describe('writeConfig: a file that cannot be read is never written over', () => {
+  const customer = { setup_complete: true, org: { name: 'Beispiel e.V.', domain: 'example.org', logo_path: null } }
+  const cases: Array<[string, string]> = [
+    ['not valid JSON', '{ "org": { "name": "Beispiel e.V.", '],
+    ['empty', ''],
+    ['not valid against the schema', JSON.stringify({ ...customer, setup_complete: 'yes' })],
+  ]
+
+  it.each(cases)('refuses with a named error when the file is %s, and leaves the bytes as they were', async (_label, content) => {
+    realFs.writeFileSync(configPath, content)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { writeConfig, ConfigUnreadableError } = await import('./config')
+
+    expect(() => writeConfig({ modules: { votes: false } })).toThrow(ConfigUnreadableError)
+
+    expect(realFs.readFileSync(configPath, 'utf-8')).toBe(content)
+    expect(realFs.existsSync(`${configPath}.tmp`)).toBe(false)
+  })
+
+  it('still creates a file that does not exist yet (a fresh install)', async () => {
+    const { writeConfig } = await import('./config')
+    writeConfig({ org: { name: 'Neu', domain: 'example.org', logo_path: null } })
+    expect(JSON.parse(realFs.readFileSync(configPath, 'utf-8')).org.name).toBe('Neu')
+  })
+
+  it('still writes over a readable file', async () => {
+    realFs.writeFileSync(configPath, JSON.stringify(customer))
+    const { writeConfig } = await import('./config')
+    writeConfig({ org: { name: 'Neu', domain: 'example.org', logo_path: null } })
+    expect(JSON.parse(realFs.readFileSync(configPath, 'utf-8')).org.name).toBe('Neu')
+  })
+})

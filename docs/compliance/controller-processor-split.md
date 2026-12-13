@@ -23,7 +23,7 @@ single dedicated server rented from **netcup GmbH** (Germany) and hosts several 
 `gremion.de`; a tenant may additionally point its own domain
 (`gremien.council.example`) at the same installation. Each tenant gets its own Postgres
 database, its own Keycloak realm and its own per-tenant secret material, registered in a
-separate control database (`migrations-control/001_tenant_registry.sql`). Shape (b) is
+separate control database (`gremion-ui/migrations-control/001_tenant_registry.sql`). Shape (b) is
 what makes the operator an **Auftragsverarbeiter** and is the subject of the rest of this
 document.
 
@@ -31,7 +31,7 @@ document.
 
 | Data category | Where it lives | Controller (Verantwortlicher) | Operator's role |
 |---|---|---|---|
-| Council content: members, committees, roles, minutes, motions, finance records, files, calendar, elections | Per-tenant Postgres DB `t_<slug>`, per-tenant module stores, object storage | **The council** | **Processor** (Art. 28) |
+| Council content: members, committees, roles, minutes, motions, finance records, files, calendar, elections, handover records (tracks, handover events, sealed snapshots) | Per-tenant Postgres databases (kernel `t_<hex32>__kernel`, governance `t_<hex32>__governance`), the per-tenant database of each module switched on for the tenant (handover: `t_<hex32>__handover`), object storage | **The council** | **Processor** (Art. 28) |
 | Authentication data: usernames, e-mail addresses, credentials, sessions, login and step-up events | Per-tenant Keycloak realm | **The council** | Processor |
 | Tenant audit trail (`audit_log`, hash-chained) | Per-tenant DB | **The council** | Processor — but the operator has an own security interest in it (see §3) |
 | Chat, calls and shared files delivered through Matrix/Synapse, LiveKit, Nextcloud | Shared subsystems on the same host | **The council**, with a joint-controllership risk — see §3 | Processor, contested |
@@ -88,7 +88,7 @@ Not a draft contract — the checklist the eventual AVV is measured against.
    — today the operator is a single person; the obligation still has to be recorded, and
    key-person risk is explicitly out of scope of the technical plan and must be handled
    organisationally.
-5. **Art. 32 TOMs** as an annex (§4a).
+5. **Art. 32 TOMs** as an annex (§4a; the generated German annex is `docs/compliance/tom-annex.md`).
 6. Sub-processors: general written authorisation plus a change-notification period
    (`TBD`, typically 30 days) and a right to object; current list in §5.
 7. Assistance with data-subject rights (Art. 12–22) — export, correction, erasure,
@@ -111,7 +111,7 @@ Not a draft contract — the checklist the eventual AVV is measured against.
 | Access control | Keycloak with enforced 2FA / step-up for elevated actions; route-level access policy |
 | Tamper-evident audit trail | `audit_log` hash chain with a periodic verifier; **detection only** — a broken chain does not halt the app |
 | Pseudonymisation | IP pseudonymisation with daily key rotation in the log pipeline |
-| Deployment integrity | Digest-pinned images, push-based deploy from CI over SSH, no standing registry credential on the host, no builds on the production host |
+| Deployment integrity | Externally pulled images pinned by digest (most also name the release tag); pull-based deploy by the host program `gremion-cd` (`docs/ops/continuous-deployment.md`): it releases only a merged commit with a successful CI run, builds it on the host, switches blue/green, watches the new release and rolls back on failure; CI holds no SSH or deploy credential |
 | Availability | **Single host, no high availability, no failover.** State this plainly in the AVV; do not imply resilience the setup does not have |
 | Backup and restore | Deferred by decision until there is data worth protecting; the gate is *the first real name entered*, and one proven restore is required at that gate. **Open at time of writing.** |
 | Mail-path hardening | `stalwart` transport: self-hosted stack on its own data volume and network, submission ports restricted, SMTP AUTH required for every submission including the platform's own, SPF/DKIM/DMARC/MTA-STS. `relay` transport: authenticated submission to the relay over STARTTLS or implicit TLS, the relay password held only as a 0600 secret file (never in an env value), SPF/DKIM/DMARC checked on a delivered test message |
@@ -154,7 +154,11 @@ Two different paths, often confused:
 installation (hard user delete, removal from the subsystems, pseudonymisation of historical
 role assignments). Statutory retention wins where it applies: finance records under
 HGB §257 / AO §147 are *restricted* (Art. 18) rather than erased for the duration of the
-retention period, per Art. 17(3)(b).
+retention period, per Art. 17(3)(b). The handover module answers a person's erasure in
+its own database (`modules/handover/src/store/people.ts`): the person's user id is
+replaced by a pseudonym, their name is replaced in living texts, and the sealed
+snapshot values that name them are redacted; the event and its snapshot stay and
+still verify.
 
 **Whole-tenant erasure** is the operator's obligation at the end of the contract and runs
 `tenant-provision … delete <slug>` (`docs/runbooks/tenant-lifecycle.md`):
@@ -207,7 +211,7 @@ Enforced in code and clamped so a careless configuration change cannot lengthen 
 | Newsletter send tokens | expiry at 7 d, bulk sweep at 90 d | — | Art. 5(1)(e) |
 | Backup retention | floor of 7 d | — | availability |
 
-Operator ceiling 30 d [D R29-I6]: no figure in this table exceeds it. Of the four log
+Operator ceiling 30 d [D R29-I6]: no figure in this table exceeds it. None of the four log
 tiers has a purge consumer in the application (TASK-033-a): they are configuration and the
 windows of the log store. The `audit_log` table is a governance record, kept and append-only. Edge and identity-provider logs
 are bounded independently (`docs/log-retention-policy.md`).
@@ -297,13 +301,16 @@ Gremion project. Concretely it must:
 
 ## 13. Honest limits of this document
 
-- This repository is the **kernel**. The hosted service is operated separately, and some of
-  the code paths this document depends on — notably the per-module erasure endpoints — live
-  outside the kernel. The kernel is behind the product in this area.
-- The kernel does not contain the full product schema (22 migrations here against 58 in the
-  product), and the reference web shells shipped here are non-normative.
+- This repository holds the kernel (`gremion-ui`), the feature modules under `modules/`
+  and the host tooling under `infra/`. The hosted service is operated separately; what
+  the operator runs on the host is described in `docs/ops/`.
+- The repository does not contain the full product schema: 40 data-plane migrations ship
+  here, the newest numbered 0067, and 27 of the reference product's 58 are absent
+  (`README.md`, "What the kernel does not contain yet"). The reference web shells shipped
+  here are non-normative.
 - The erasure guarantee described in §7 is **not currently met**; the defect is named, not
   hidden.
-- No AVV, no Art. 26 arrangement, no Art. 30 record and no TOM annex exists yet. This
-  document exists so that the eventual ones are written against a stated position rather
+- No AVV, no Art. 26 arrangement and no Art. 30 record exists yet; a German TOM annex is
+  generated from the repository (`docs/compliance/tom-annex.md`), and it is not an agreed
+  annex to any contract. This document exists so that the eventual ones are written against a stated position rather
   than improvised.

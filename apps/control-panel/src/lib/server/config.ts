@@ -1,5 +1,5 @@
 // apps/control-panel/src/lib/server/config.ts — the panel's environment
-// contract (README.md). Parsed and VALIDATED once; /healthz reports only
+// contract (wiki page Control-panel <https://github.com/Hello-N00del/gremion/wiki/Control-panel>). Parsed and VALIDATED once; /healthz reports only
 // whether it is valid (never a value). Secrets are read from *_FILE paths,
 // never from the environment itself.
 import { readFileSync } from 'node:fs'

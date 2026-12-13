@@ -11,6 +11,7 @@ import { DENY_REASONS, COUNCIL_DISABLE_ALLOWED } from '@gremion/provisioning'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import type { TenantContext } from '$lib/server/tenant/context'
+import { CONFIG_UNREADABLE_DEFERRAL } from '$lib/server/config-unreadable'
 
 const h = vi.hoisted(() => ({
   getCouncilDb: vi.fn(),
@@ -709,6 +710,16 @@ describe('loadModuleOverview', () => {
     const calendar = o.modules.find((m) => m.moduleId === 'calendar')!
     expect(calendar.pending).toEqual([{ requestId: 'r1', action: 'enable', state: 'applying' }])
     expect(calendar.lastFailure).toBe('config.json not writable')
+  })
+
+  it('a request deferred for an unreadable config file shows the catalogue text, not the stored marker', async () => {
+    h.listSwitches.mockResolvedValue([
+      { requestId: 'r1', moduleId: 'calendar', action: 'enable', actorUserId: PERSON, submittedAt: new Date('2026-10-31T07:00:00Z'), state: 'applying', outcome: null, configError: CONFIG_UNREADABLE_DEFERRAL },
+    ])
+    const o = await loadModuleOverview(tenant)
+    const failure = o.modules.find((m) => m.moduleId === 'calendar')!.lastFailure
+    expect(failure).toMatch(/Konfigurationsdatei/)
+    expect(failure).not.toBe(CONFIG_UNREADABLE_DEFERRAL)
   })
 
   it('a held-off module (elections) is not offered, even when the platform has a row for it that reads enabled', async () => {

@@ -4,7 +4,7 @@
 
 **Gremion** is an open, self-hostable **digital-governance kernel** for councils, student parliaments (*Studierendenräte*), associations, and similar deliberative bodies. It provides the substrate every such body needs: identity, multi-tenancy, an org/committee model, protocols & resolutions with a hash-chained audit trail, and a quorum-aware decision engine. On top of that sits a **module SDK** that optional features plug into without the kernel ever depending on them.
 
-> Gremion is the open core of a larger product family. Feature modules (board, calendar, content, elections, files, finance, handover, messaging, publishing (the newsletter), vault, votes) live under [`modules/`](./modules), one directory per module, and attach over the module SDK; [docs/modules.md](./docs/modules.md) says which are supported and which are disabled by default. The kernel **builds and boots standalone with no module present**.
+> Gremion is the open core of a larger product family. Feature modules (board, calendar, content, elections, files, finance, handover, messaging, publishing (the newsletter), vault, votes) live under [`modules/`](./modules), one directory per module, and attach over the module SDK; [docs/modules.md](./docs/modules.md) says which are supported and which are disabled by default. Handover is opt-in: it is built and deployed, but a customer starts without it and the operator enables it per customer. The kernel **builds and boots standalone with no module present**.
 
 ## License
 
@@ -26,7 +26,7 @@ A feature module is anything the kernel discovers through that SDK; the kernel i
 
 Say this before you plan around the repository, not after:
 
-- **Not the product's full schema.** 40 data-plane migrations ship here: 31 of the 58 in the reference product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` and `0067`, so **27 are absent** — every one of them module-owned (finance, content) or unshipped (handover). The filename gaps are inherited from that larger chain and are not corruption — see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md), which lists what is here and names what is not.
+- **Not the product's full schema.** 40 data-plane migrations ship here: 31 of the 58 in the reference product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` and `0067`, so **27 are absent** — every one of them module-owned (finance, content, handover). The filename gaps are inherited from that larger chain and are not corruption — see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md), which lists what is here and names what is not.
 - **Not the full governance feature set.** The contestability / recall **schema** ships here (`055`, `056`); its application half (routes, services, UI) and the second-locus model are implemented in the product and are **absent here**, even though the charter treats accountability and contestability as first-class.
 - **The module-SDK runtime-registry contract is not frozen.** The manifest shape and `runtime-registry.ts` may still change without a deprecation window. Pin a SHA rather than tracking `main`.
 - **`gremion-ui` and `gremion-public` are a non-normative reference shell.** They are the shell the kernel was extracted with, not a ratified UI contract. Replacing them breaks nothing the kernel guarantees.
@@ -43,7 +43,7 @@ make logs
 
 `setup.sh` writes `.env` itself (from `.env.example`, then `chmod 600`) and generates every secret in it, including the seeded fixture password. Do **not** create `.env` by hand first: the script skips generation when the file already exists, and you would be left with the `CHANGE_ME_*` placeholders.
 
-The first run stops because `docker-compose.app.yml` requires `TENANT_PROXY_SHARED_SECRET` and `setup.sh` does not generate it; the second run keeps the `.env` and continues. With the value set, the app on port 3001 answers only requests that carry the tenant resolver's headers (`/healthz` excepted), so on the local stack it is reached with `curl`, not from a browser: see [`docs/LOCAL_TESTING.md`](./docs/LOCAL_TESTING.md#quick-start).
+The first run stops because `docker-compose.app.yml` requires `TENANT_PROXY_SHARED_SECRET` and `setup.sh` does not generate it; the second run keeps the `.env` and continues. With the value set, the app on port 3001 answers only requests that carry the tenant resolver's headers (`/healthz` excepted), so on the local stack it is reached with `curl`, not from a browser: see [Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#quick-start).
 
 `setup.sh` leaves placeholder imprint data in `legal/legal.env`; fill it in before going live. A Keycloak realm is composed when a tenant is created, not at boot.
 
@@ -69,7 +69,7 @@ make verify                  # the local gate: typecheck, unit, integration and 
 - **[KNOWN_ISSUES.md](./KNOWN_ISSUES.md)** — the honest residuals list: carve-time leftovers, design deltas, naming debt carried into 0.1.0, and the open governance-invariant limitation (audit-chain tail truncation).
 - **[SECURITY.md](./SECURITY.md)** — supported versions and how to report a vulnerability privately.
 - **[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)** — Contributor Covenant 2.1 and the enforcement contact.
-- **[docs/TRADEMARK.md](./docs/TRADEMARK.md)** — the project name and its status.
+- **[Name and trademark](https://github.com/Hello-N00del/gremion/wiki/Name-and-trademark)** — the project name and its status.
 
 ## Status
 

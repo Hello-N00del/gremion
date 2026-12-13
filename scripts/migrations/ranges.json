@@ -1,5 +1,5 @@
 {
-  "$comment": "TASK-029 migration register (PRD-REC-005, TRD-344). One entry per database chain. A new migration takes its number ONLY via `node scripts/migrations/register.mjs claim --chain <id> --name <slug>` (bumps highWater) and is locked with `freeze --chain <id>`. legacyFloor/legacy[] were written once from the measured tree and are never edited (checked against applied.lock.json). See scripts/migrations/README.md.",
+  "$comment": "TASK-029 migration register (PRD-REC-005, TRD-344). One entry per database chain. A new migration takes its number ONLY via `node scripts/migrations/register.mjs claim --chain <id> --name <slug>` (bumps highWater) and is locked with `freeze --chain <id>`. legacyFloor/legacy[] were written once from the measured tree and are never edited (checked against applied.lock.json). See wiki page Migration-register <https://github.com/Hello-N00del/gremion/wiki/Migration-register>.",
   "chains": [
     {
       "id": "kernel-data",

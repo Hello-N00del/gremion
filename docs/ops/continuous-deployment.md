@@ -210,7 +210,7 @@ release in flight and its stage; the minutes left in the watch; the last poll an
 open blocks by rule; the counts of the last reconcile, module step and leaf step; how long the
 last release held the host lock; the live dump sets; the drift of the installed host programs
 against the manifest; the mail transport and the age of the oldest queued mail; the `ALERT`
-file; whether the lock span fits before the next backup and purge; the keys of `etc/cd.env` that
+file; whether the lock span fits before the next backup and purge (`fits`), overlaps one (`overlap`) or waits for a backup or purge that is running now (`waiting`); the keys of `etc/cd.env` that
 differ from the default, by name only (the operator values show as `set` or `unset`, never their
 value); and the next timer elapse.
 

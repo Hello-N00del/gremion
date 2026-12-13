@@ -89,7 +89,7 @@ export class StreamCoverError extends Error {
         `(the server reports it captures [${captured.join(', ')}]) — this consumer could only ever receive nothing. ` +
         'Bind the broker to the stream that owns this domain (see STREAMS in @gremion/ports/broker), ' +
         'narrow the pattern to one the stream captures, or — if the stream is still on a retired wire root — ' +
-        'follow "Migrating the wire-subject root" in docs/architecture.md.',
+        'follow "Migrating the wire-subject root" in wiki page Architecture <https://github.com/Hello-N00del/gremion/wiki/Architecture>.',
     )
     this.name = 'StreamCoverError'
   }

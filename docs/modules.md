@@ -7,7 +7,7 @@ one is for, whether it is supported, and which external services it needs. Each 
 directory carries its own `README.md` with the routes, migrations, configuration and tests.
 
 A module attaches to the governance kernel over the module SDK
-([add-a-module.md](./playbooks/add-a-module.md)); the kernel builds and boots with none of
+([Add a module](https://github.com/Hello-N00del/gremion/wiki/Add-a-module)); the kernel builds and boots with none of
 them. Everything in this table is derived from the files in the module directories
 (`module.json`, the manifest under `app/lib/modules/manifests/`, `migrations/`, the route
 files) and from `modules/disabled.json`. A statement that the code does not settle is marked
@@ -72,7 +72,7 @@ Three separate switches exist; each module README says which of them applies.
    does.
 3. **Per instance setting.** `config.modules.<manifest id> = false` makes the module's routes
    answer with the module-disabled surface and hides its navigation entry; data is kept
-   ([playbooks/add-a-module.md](./playbooks/add-a-module.md), section on deselection). A
+   ([Add a module](https://github.com/Hello-N00del/gremion/wiki/Add-a-module), section on deselection). A
    module can also be **held off**: `HELD_OFF_MODULE_IDS`
    (`gremion-ui/src/lib/modules/held-off.ts`, currently `elections`) pins it to `false` on
    every read and every write of `config.modules`, and the council's module switch neither

@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { readConfig, writeConfig } from '$lib/server/config'
+import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { z } from 'zod'
@@ -201,6 +202,13 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
     }
   }
 
-  const updated = writeConfig(parsed.data)
-  return json({ success: true, data: updated })
+  try {
+    const updated = writeConfig(parsed.data)
+    return json({ success: true, data: updated })
+  } catch (err) {
+    // A file that cannot be read is not written over: the person sees why, nothing was saved.
+    const refused = configUnreadableResponse(err)
+    if (refused) return refused
+    throw err
+  }
 }

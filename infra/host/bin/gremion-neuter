@@ -61,9 +61,16 @@ usage: gremion-neuter --stack S [--root DIR] [--release DIR] [--null-sink-host H
   --release DIR       release tree every compose call is made FROM, because the
                       rendered env files carry a RELATIVE COMPOSE_FILE
                       (default: <root>/current)
-  --null-sink-host H  network alias of the sink container (default: null-sink)
+  --null-sink-host H  network alias of the sink container (default: null-sink);
+                      a host name or IPv4 address of at most 253 characters, made
+                      of dot separated labels (letters, digits, inner hyphens)
 
 environment:
+  NULL_SINK_HOST      the sink host when --null-sink-host is not given
+  NULL_SINK_PORT      the port the sink listens on, a plain decimal from
+                      1 to 65535 (default: 1025)
+  NULL_SINK_IMAGE     the sink image, given as tag@digest
+                      (a refused host or port exits 2 before anything is changed)
   NEUTER_EXEC_EXEMPT  space-separated compose SERVICE names whose image ships no
                       `env` binary; their environment is read with `docker inspect`
                       instead, and every fallback prints

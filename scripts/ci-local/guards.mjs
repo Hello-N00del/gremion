@@ -2,7 +2,7 @@
 // The single merge-gate entry point (TASK-012 acceptance item 4): one call
 // that runs every arm TRD-346/356/364 need while GitHub Actions stays
 // disabled, and that a re-enabled Actions pipeline can call unchanged
-// (README.md has the one-line invocation).
+// (wiki page Local-CI <https://github.com/Hello-N00del/gremion/wiki/Local-CI> has the one-line invocation).
 //
 //   node scripts/ci-local/guards.mjs --kernel <path> [--vertical <path>] [--base <ref>] [--kernel-base <ref>] [--vertical-base <ref>] [--waivers <path>] [--known-secrets-denylist <path>] [--out <dir>]
 //   node --test scripts/ci-local/guards.test.mjs
@@ -727,7 +727,7 @@ export function armConsoleLines(arm) {
  * name every run (to the second), naming both tips, so a watch-RED-then-
  * GREEN sequence never overwrites its own RED record (MEDIUM fix: the old
  * `<date>-guards.json` name collided on every same-day re-run, and `--out`
- * was optional at all, so the README's own one-line call recorded nothing).
+ * was optional at all, so the wiki page Local-CI's own one-line call recorded nothing).
  */
 export function guardsResultFileName(now, kernelShortSha, verticalShortSha) {
   const date = now.toISOString().slice(0, 10)
@@ -826,7 +826,7 @@ export function main(argv = process.argv.slice(2)) {
   const verticalBase = argValue(argv, '--vertical-base') ?? undefined
   const waiversPath = argValue(argv, '--waivers') ?? join(HERE, 'waivers.json')
   const denylistPath = argValue(argv, '--known-secrets-denylist') ?? undefined
-  // MEDIUM fix: --out used to be optional, and the README's own one-line
+  // MEDIUM fix: --out used to be optional, and the wiki page Local-CI's own one-line
   // call omitted it, so the acceptance item "guards.mjs ... writes a dated
   // JSON result" was unconditionally true only when a caller remembered to
   // pass --out. Defaulting it (rather than making it a hard requirement,

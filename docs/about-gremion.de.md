@@ -1,11 +1,11 @@
-<!-- i18n-sync: source=about-gremion.md sha256=58e54d610f0d01d35213422470653497a303969cbcb6a50255493f380dc41f00 -->
+<!-- i18n-sync: source=about-gremion.md sha256=86ff246f2e7d19e715d34ebac0c4563d957031f5b39fee46806838a279f39d21 -->
 [English](./about-gremion.md) | **Deutsch**
 
 # Über Gremion
 
 > **Status:** Öffentlich, AGPL-3.0-only, Version 0.1.0. Es gibt noch keine stabile Release-Linie: Korrekturen landen auf `main`, Konsument:innen fixieren einen SHA. Dieses Dokument ist die maßgebliche Quelle des Kernels dafür, was Gremion ist und wie es geregelt ist; der übrige Teil von `docs/` stammt teils aus dem Referenz-Deployment StuRaOS und wird noch überarbeitet (siehe [INDEX.md](./INDEX.md), englisch).
 >
-> **Interner Alias.** Während der Entwicklung wurde an diesem Projekt unter dem internen Namen **Civitas** gearbeitet. Dieser Name wird nach außen nicht verwendet und ist nicht der Name des Projekts; er überlebt nur in der Commit-Historie und im Kopfkommentar von vier angewendeten Migrationen, die in [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md) (englisch) als Namensschulden geführt werden. Das Projekt heißt **Gremion**. Der Alias wird hier genannt und, mit den Gründen, warum er aufgegeben wurde, in [`TRADEMARK.md`](./TRADEMARK.md) (englisch); an keiner anderen Stelle der Dokumentation erscheint er als Name dieses Projekts.
+> **Interner Alias.** Während der Entwicklung wurde an diesem Projekt unter dem internen Namen **Civitas** gearbeitet. Dieser Name wird nach außen nicht verwendet und ist nicht der Name des Projekts; er überlebt nur in der Commit-Historie und im Kopfkommentar von vier angewendeten Migrationen, die in [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md) (englisch) als Namensschulden geführt werden. Das Projekt heißt **Gremion**. Der Alias wird hier genannt und, mit den Gründen, warum er aufgegeben wurde, in [Name and trademark](https://github.com/Hello-N00del/gremion/wiki/Name-and-trademark) (englisch); an keiner anderen Stelle der Dokumentation erscheint er als Name dieses Projekts.
 
 ## Was Gremion ist
 
@@ -69,12 +69,12 @@ Der Kernel wird im Tree ausgeliefert:
 - **Governance-Domäne** (das Governance-Modul als Flaggschiff): Gremien und Mitglieder, der Baum der Organisationseinheiten, Protokolle, *Beschlüsse*, das öffentliche Portal.
 - **Governance-Invarianten** (Kernel-Hooks, hinter keinem Flag): **INV-1**, das hash-verkettete Audit-Log, und **INV-5**, die Engine für Quorum und Entscheidungsregeln; auch die Mandantentrennung ist ein Invarianten-Hook des Kernels.
 - **Modul-SDK**: manifestgesteuerte Registrierung plus Laufzeit-Register und der Boundary Enforcer (siehe unten).
-- **Gemeinsame Pakete**: `@gremion/db` (die Postgres-Client-Factory und gemeinsame Zeilentypen, ohne Feature-Bezüge) und `@gremion/ports` (`BrokerPort` über NATS/JetStream, `TracerPort`, der Erasure-Hook-Vertrag) sowie die Pakete für Mandantenfähigkeit, Provisioning, Events (Outbox, Inbox, Relay, Dead Letters) und Broker-Authentifizierung, die in [architecture.md](./architecture.md) (englisch) aufgeführt sind.
+- **Gemeinsame Pakete**: `@gremion/db` (die Postgres-Client-Factory und gemeinsame Zeilentypen, ohne Feature-Bezüge) und `@gremion/ports` (`BrokerPort` über NATS/JetStream, `TracerPort`, der Erasure-Hook-Vertrag) sowie die Pakete für Mandantenfähigkeit, Provisioning, Events (Outbox, Inbox, Relay, Dead Letters) und Broker-Authentifizierung, die in [Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture) (englisch) aufgeführt sind.
 - **Konfiguration / Branding** und die **Admin-Shell**.
 
 **Manifeste des Kernels:** genau zwei. `coreManifest` (id `core`, `toggleable: false`; die minimale Kernel-Shell: Dashboard, Einstellungen, Systemstatus) und `governanceManifest` (id `governance`, `toggleable: false`, weil *der Gremion-Kernel ein Governance-Produkt ist*: Mitglieder, Gremien, Portal, Protokolle, Beschlüsse). Die Funktionsmodule unter `modules/` führen ihre Manifeste in ihren eigenen Bäumen; der Build legt die aktivierten über `gremion-ui/src`, und im Standard-Build registriert `index.generated.ts` zehn Manifeste (`core`, `governance`, `elections`, `votes`, `content`, `newsletter`, `calendar`, `files`, `messages`, `board`), per Codegen erzeugt und durch `registry.test.ts` byteweise festgeschrieben. `finance` und `vault` stehen in `modules/disabled.json` und steuern keines bei.
 
-**Stack:** zwei Ebenen (siehe [architecture.md](./architecture.md) und [ops/pooled-stack-layout.md](./ops/pooled-stack-layout.md), beide englisch). Das State-Projekt betreibt `postgres`, `governance-postgres`, `nats`, `keycloak`, `legal` und `vector`, je Modul und je Kollaborationsdienst einen PostgreSQL-Server unter dem jeweiligen Compose-Profil und unter dem Profil `production` zudem `traefik`, `docker-socket-proxy` und `fallback`, dazu `pgbouncer` aus `docker-compose.prod.yml`; `mailpit` gibt es nur für die Entwicklung. Die App-Ebene betreibt `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api` und die Leaf-Services der Module in zwei Farben. Der `x-forwarded-host`-Resolver von Traefik ist für die Mandantenfähigkeit tragend.
+**Stack:** zwei Ebenen (siehe [Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture) und [ops/pooled-stack-layout.md](./ops/pooled-stack-layout.md), beide englisch). Das State-Projekt betreibt `postgres`, `governance-postgres`, `nats`, `keycloak`, `legal` und `vector`, je Modul und je Kollaborationsdienst einen PostgreSQL-Server unter dem jeweiligen Compose-Profil und unter dem Profil `production` zudem `traefik`, `docker-socket-proxy` und `fallback`, dazu `pgbouncer` aus `docker-compose.prod.yml`; `mailpit` gibt es nur für die Entwicklung. Die App-Ebene betreibt `gremion-ui`, `gremion-public`, `control-panel`, `kernel-api` und die Leaf-Services der Module in zwei Farben. Der `x-forwarded-host`-Resolver von Traefik ist für die Mandantenfähigkeit tragend.
 
 ## Governance-Charta und Invarianten
 
@@ -113,7 +113,7 @@ Ein **Modul** = ein **Manifest** im Kernel (Seiten, Route-Gates, Capabilities, e
 - **Auto-Discovery ist das Scharnier des Open Core.** Das Manifest eines privaten Moduls kann nicht im öffentlichen Kernel fest verdrahtet sein, denn das würde Existenz und Gestalt des Moduls preisgeben. Deshalb liefert der Kernel das SDK plus eine Discovery-Naht, und private Module bringen ihr eigenes Manifest mit.
 - **Der Boundary Enforcer.** Ein flächendeckender `boundary/kernel-clean.test.ts` geht jede Kernel-Datei durch, löst `$lib/*`- und relative Specifier zu kanonischen Pfaden auf, überspringt modul-eigene und generierte Verzeichnisse und stellt sicher, dass jeder Import eine Teilmenge einer dokumentierten ALLOW-Map ist. Dass der Test greift, ist durch einen probeweise eingeschleusten Import vom Kernel in ein Modul belegt. Die ALLOW-Menge *ist* die Liste der verbleibenden Arbeit.
 
-Siehe das [Modul-Playbook](./playbooks/add-a-module.md) und das [Playbook zur Service-Extraktion](./playbooks/extract-a-service.md) (beide zuerst auf StuRaOS ausgerichtet übernommen und in Überarbeitung; englisch).
+Siehe das [Modul-Playbook](https://github.com/Hello-N00del/gremion/wiki/Add-a-module) und das [Playbook zur Service-Extraktion](https://github.com/Hello-N00del/gremion/wiki/Extract-a-service) (beide zuerst auf StuRaOS ausgerichtet übernommen und in Überarbeitung; englisch).
 
 ## Lizenzierung und Beiträge
 

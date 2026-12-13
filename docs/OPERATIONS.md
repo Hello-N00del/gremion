@@ -31,7 +31,7 @@ Keycloak, NATS, legal, vector and, in production, the edge) and one **app** proj
 per colour (`gremion-ui`, `gremion-public`, `control-panel`, `kernel-api`, the
 enabled leaf services and the `migrate` / `tenant-create` one-shots). The service
 tables, images and compose profiles are in
-[deployment.md](deployment.md#what-gets-deployed); the placement and limits are in
+[Deployment](https://github.com/Hello-N00del/gremion/wiki/Deployment#what-gets-deployed); the placement and limits are in
 [ops/pooled-stack-layout.md](ops/pooled-stack-layout.md).
 
 **Local dev.** `make up` runs both projects with `STACK=dev` (state project
@@ -76,15 +76,15 @@ Task-specific operator runbooks live under [`docs/runbooks/`](runbooks/) and
 
 | Runbook | Purpose |
 |---------|---------|
-| [runbooks/email-smtp.md](runbooks/email-smtp.md) | Outgoing email — the Mailpit staging catcher + how to switch to a real SMTP relay for production |
-| [runbooks/tenant-edge.md](runbooks/tenant-edge.md) | Tenant edge routing (whole-host resolution, per-host Traefik routers, control-DB bootstrap) |
+| [E-mail](https://github.com/Hello-N00del/gremion/wiki/E-mail) | Outgoing email — the Mailpit staging catcher + how to switch to a real SMTP relay for production |
+| [Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names) | Tenant edge routing (whole-host resolution, per-host Traefik routers, control-DB bootstrap) |
 | [runbooks/tenant-lifecycle.md](runbooks/tenant-lifecycle.md) | Provisioning, suspending, and deleting tenants |
 | [runbooks/pgbouncer.md](runbooks/pgbouncer.md) | PgBouncer transaction-pooling front (production overlay) — deploy / verify / rollback |
 | [runbooks/dead-letter.md](runbooks/dead-letter.md) | Dead letters: find, replay, requeue, rebuild after a JetStream loss |
-| [runbooks/public-portal-host.md](runbooks/public-portal-host.md) | The public portal under a customer's own host: DNS, the three env keys, the hand-placed router file, live checks |
+| [Public portal host](https://github.com/Hello-N00del/gremion/wiki/Public-portal-host) | The public portal under a customer's own host: DNS, the three env keys, the hand-placed router file, live checks |
 | [ops/runbook/README.md](ops/runbook/README.md) | The four-procedure operations runbook: install, upgrade, backup and restore (supersedes ops/restore-runbook.md) |
 | [ops/host-tooling.md](ops/host-tooling.md) | The `gremion-*` host programs and the `/opt/gremion` layout |
-| [ops/setup.md](ops/setup.md) | First-time setup |
+| [Development stack](https://github.com/Hello-N00del/gremion/wiki/Development-stack) | First-time setup |
 
 ---
 
@@ -213,7 +213,7 @@ The script reads the registry with `psql` from the machine it runs on, so
 the key), and it exports the realm from `KC_BASE_URL` (default
 `http://localhost:8080/auth`). This guide has no procedure for running it against
 the local dev stack, for which there is no local tenant-creation procedure either
-([LOCAL_TESTING.md](LOCAL_TESTING.md#setting-up-a-tenant)).
+([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#setting-up-a-tenant)).
 
 ### Restore (`scripts/restore.sh`)
 
@@ -361,7 +361,7 @@ The target requests `http://localhost:3001/` without the tenant resolver's
 headers, which answers 403 once `TENANT_PROXY_SHARED_SECRET` is set (the app
 project requires it), so its `gremion-ui` line cannot read `OK` on the local
 stack. Probe `/healthz` instead; a tenant route needs the three headers in
-[LOCAL_TESTING.md](LOCAL_TESTING.md#probing-gremion-ui-by-hand).
+[Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#probing-gremion-ui-by-hand).
 
 Manually:
 
@@ -493,7 +493,7 @@ curl -X POST -H "X-Seed-Token: $SEED_TOKEN" \
 
 `SEED_TOKEN` gates the endpoint; leave it empty in `.env` to disable seeding. The
 other three headers are what the tenant resolver needs on the loopback port
-([LOCAL_TESTING.md](LOCAL_TESTING.md#probing-gremion-ui-by-hand)).
+([Local testing](https://github.com/Hello-N00del/gremion/wiki/Local-testing#probing-gremion-ui-by-hand)).
 
 ---
 
@@ -524,7 +524,7 @@ The control plane is unreachable. On boot, `gremion-ui` runs the control-plane
 migrations against `CONTROL_DATABASE_URL`; if the `control` database or role is
 missing, boot fails and all requests 503. On a fresh volume the database is
 created by `init-databases.sh`; on an existing volume run the one-shot in
-[runbooks/tenant-edge.md](runbooks/tenant-edge.md) step 3. Note `control` is
+[Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names) step 3. Note `control` is
 always reached **directly** at `postgres-<stack>:5432` — never through the
 production PgBouncer. A non-transient boot failure makes the container exit and
 restart, so a wrong password shows as a rising restart count
@@ -536,7 +536,7 @@ A bare Traefik 404 means no `Host(...)` router exists for that host; an app 404
 logs one `tenant.host.rejected` line in the gremion-ui log whose `reason` is
 `unbound` (no `tenant_domain` row), `inactive`, `forged` (Host and
 X-Forwarded-Host disagreed) or `unparseable`. The apex binds no tenant and 404s
-by design. See [runbooks/tenant-edge.md](runbooks/tenant-edge.md).
+by design. See [Customer host names](https://github.com/Hello-N00del/gremion/wiki/Customer-host-names).
 
 ### Keycloak slow authentication
 
@@ -568,7 +568,7 @@ production `gremion-ui` reaches Keycloak over internal TLS at
 dev layers (`docker-compose.override.yml`, `docker-compose.app.dev.yml`) drop the
 transport back to plain HTTP on `:8080`. A mismatch between these and the realm's
 `sslRequired` setting is a common cause of login failures
-([TROUBLESHOOTING.md](TROUBLESHOOTING.md#keycloak--oidc)).
+([Troubleshooting](https://github.com/Hello-N00del/gremion/wiki/Troubleshooting#keycloak--oidc)).
 
 ### Out of disk space
 

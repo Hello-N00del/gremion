@@ -1279,6 +1279,27 @@ cd_block_open_list | cut -d" " -f1' "$C2" "$D1" "$C3"
     [ "$(printf '%s' "$output" | jq -r '.lock_span')" = "overlap" ]
 }
 
+# A backup or purge that is running now answers the guard with 3 and names itself in
+# CD_DATA_TIMER_RUNNING: that is a wait for the run to end, not a span that overlaps a timer.
+@test "status: a backup or purge that is running now shows the lock span as waiting, not as overlap" {
+    nodata
+    cd_need_flock
+    cd_seed_state
+    cd_stub_set cd_data_timer_guard 3
+    cat "${CD_FIXTURES}/driver/driver-stubs.bash" >> "${GREMION_CD_STUBS_DIR}/cd-stubs.sh"
+    export CD_STUB_HOOK_cd_data_timer_guard='CD_DATA_TIMER_RUNNING="backup purge"'
+    run cd_prog status
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"lock span: waiting for a running backup or purge to end"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" != *"overlaps a backup or purge timer"* ]]
+    run cd_prog status --json
+    [ "$(printf '%s' "$output" | jq -r '.lock_span')" = "waiting" ]
+    # without a named run the same answer is still an overlap
+    unset CD_STUB_HOOK_cd_data_timer_guard
+    run cd_prog status --json
+    [ "$(printf '%s' "$output" | jq -r '.lock_span')" = "overlap" ]
+}
+
 @test "status: with no state file it says the program is not adopted yet and still exits 0" {
     run cd_prog status
     [ "$status" -eq 0 ]

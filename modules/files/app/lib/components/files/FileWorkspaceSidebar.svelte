@@ -22,6 +22,7 @@
     type="button"
     class="tree-row"
     class:sel={active === ''}
+    aria-current={active === '' ? 'true' : undefined}
     onclick={() => onSelect('')}
   >
     <Icon name="folder" size={15} />
@@ -32,6 +33,7 @@
       type="button"
       class="tree-row"
       class:sel={active === ws.rootPath}
+      aria-current={active === ws.rootPath ? 'true' : undefined}
       onclick={() => onSelect(ws.rootPath)}
       title={ws.label}
     >

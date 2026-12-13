@@ -28,19 +28,22 @@ that had been fixed have been struck from the list rather than left standing.
   these tests describe a configuration the kernel cannot reach. They pass
   because the config is a double. Relocate to the module repositories or
   rewrite against a module the kernel actually ships.
-- **`matrix_homeserver` survives in the provisioner.**
-  `gremion-ui/src/lib/server/tenant/provisioner/materialize.ts` and
-  `gremion-ui/tests/integration/fixtures/default-config.json` still carry the
-  field. It is no longer *required* — the brand-completeness guard
-  (`brandIdentityComplete`) checks `product` and `org_short` only — but a
-  messaging-module field still sits in a kernel config shape.
-- **A fresh kernel serves a tenant-scoped 503 until Setup runs.**
+- **`matrix_homeserver` survives in test fixtures.**
+  `gremion-ui/tests/integration/fixtures/default-config.json` and
+  `gremion-ui/tests/integration/fixtures/tenant-data/fixture/config.json` still carry the field;
+  `materialize.ts` now mentions it only in a comment. It is no longer
+  *required* — the brand-completeness guard (`brandIdentityComplete`) checks
+  `product` and `org_short` only — but a messaging-module field still sits in a
+  kernel config shape in those fixtures.
+- **A tenant without a brand identity serves a tenant-scoped 503.**
   `runFleetMigrations()` asserts a complete brand identity per tenant and an
   un-materialized tenant resolves `product` / `org_short` to empty, so the boot
   path records that tenant as failed. This is deliberate (a blank brand render
-  is worse), but it means the very first request against a brand-new install is
-  a 503 and the message has to be read as "run the Setup wizard", not as a
-  fault.
+  is worse); the message means "give the tenant a brand identity", not a fault.
+  A customer made by `gremion-tenant create` is materialised with its brand. The
+  first-run Setup wizard no longer exists, but the error text of
+  `assertBrandIdentityComplete` (`materialize.ts`) still names it, which is
+  stale wording in code.
 
 Closed since this list was last written, checked at HEAD and removed rather
 than carried: the finance/elections toggles in `TabServices.svelte` (gone, only
@@ -56,11 +59,10 @@ The project is **Gremion**. Some identifiers still carry earlier names and are
 **not** renamed in 0.1.0, because renaming them either breaks a running
 deployment or rewrites applied history. What remains is internal, with one
 stated exception: no shipped banner, no operator-facing string and no rendered
-copy in either app names an earlier product — the only rendered carrier left is
-the Keycloak login template's `displayName` fallback, which both shipped realm
-exports override and which is named under T11 below. The first section records
-the user-facing carry-over as closed rather than deleting it, because the guard
-that enforced it changed shape at the same time.
+copy in either app names an earlier product, and the Keycloak login templates no
+longer carry one either (their `displayName` fallbacks read `Gremion`, T11 below).
+The first section records the user-facing carry-over as closed rather than
+deleting it, because the guard that enforced it changed shape at the same time.
 They are listed here so that a reader who greps the tree knows they are known,
 not missed.
 
@@ -112,21 +114,21 @@ than they are:
   change that has to be watched fail first, so it is entered here rather than
   done blind.
 
-### The Keycloak realm (T11) — the login-theme half is CLOSED
+### The Keycloak realm (T11) — CLOSED
 
 > **The units that own this section are named in the kernel (spec D §"Kept as
 > origin story").** Its resolution is specified in
 > `docs/design-specs/spec-b-kernel-portback-relocatability-release-design.md`:
-> `B1a-realm-identity-and-boot-import` deletes the boot import and the realm
-> identity — that unit has landed, and every entry below is written from the
-> tree it left — and `B1b-theme-rename-and-hygiene-guard` takes the theme
-> directory and the hygiene carve-out after the first deploy. Cite the in-repo
-> spec path, never a vault path.
+> `B1a-realm-identity-and-boot-import` deleted the boot import and the realm
+> identity, and `B1b-theme-rename-and-hygiene-guard` took the theme directory
+> and the hygiene carve-out; both units have landed, and every entry below is
+> written from the tree they left. Cite the in-repo spec path, never a vault
+> path.
 
-The realm half of this debt is still open and is closed by the realm-identity
-work (the boot import and everything that spells the realm id). The
-**login-theme** half is paid, and the argument this section used to give for
-leaving it is refuted below rather than deleted, because that argument was
+Both halves of this debt are paid: the realm half by the realm-identity work
+(the boot import and everything that spelled the realm id), the **login-theme**
+half by the theme rename. The argument this section used to give for leaving
+the theme is refuted below rather than deleted, because that argument was
 specific and a reader who remembers it is owed the refutation.
 
 - **The theme — CLOSED.** `docker/keycloak/themes/gremion/`. The old entry said
@@ -212,29 +214,26 @@ specific and a reader who remembers it is owed the refutation.
   path, not an edit, and it is why the file is on `h2`'s allow-list rather than
   in the pending list.
 
-- `STURA_BLUEPRINT`, and the string `'STURA_BLUEPRINT@1'`, are the exported
-  default org blueprint and its registry key
-  (`gremion-ui/src/lib/server/seed/blueprint-registry.ts`). The string is
-  **persisted**: `src/lib/server/tenant/register-default.ts:120` writes it
-  verbatim into the default tenant row's `blueprint_ref` column
-  (`migrations-control/001_tenant_registry.sql:23`), the provisioning pipeline
-  stamps it on every other row, and it is read back to resolve a tenant's seed
-  shape — so renaming it orphans every existing tenant row unless a data
-  migration moves them together. `blueprint-registry.test.ts:11,20` asserts the
-  literal for exactly that reason. The blueprint's *content* is already neutral — the seeded users
-  are `@council.example` and the fictional payees are Musterstadt/Musterland
-  names — so what remains is the identifier, not the data.
-- The login templates fall back to the old product name when a realm has no
-  display name: `${(realm.displayName)!'StuRaOS'}` in `login.ftl`, `error.ftl`,
-  `login-otp.ftl` and the reset templates. A realm that sets `displayName` never
-  shows it; a realm that does not, does.
+- `'STURA_BLUEPRINT@1'` is the registry key that existing tenants' `blueprint_ref`
+  column holds (`migrations-control/001_tenant_registry.sql:23`). The blueprint is
+  no longer code: `gremion-ui/src/lib/server/seed/blueprint-registry.ts` serves it
+  from `verticals/stura/blueprint.json`, and a newly created customer gets the
+  kernel's own default `KERNEL_BLUEPRINT@1` (`customer-adapters.ts` writes
+  `DEFAULT_BLUEPRINT_REF`). The string is **persisted** in those existing tenant
+  rows and read back to resolve a tenant's seed shape, so renaming it orphans
+  every existing tenant row unless a data migration moves them together;
+  `blueprint-registry.test.ts` asserts the literal for exactly that reason. The
+  blueprint's content is data under `verticals/stura/`, not code; what remains
+  in the kernel is the identifier.
+- The login templates' `displayName` fallbacks no longer name the old product:
+  they read `Gremion` in `login.ftl`, `error.ftl`, `login-otp.ftl` and the reset
+  template, and are unreachable at runtime anyway (see the fallback entry
+  above). Closed; kept here so a reader of the older wording finds the answer.
 
-**Why it is not renamed.** The realm id is the issuer path every existing
-token, client and bookmark resolves against, and the theme directory name is
-the value Keycloak looks the theme up by — renaming the directory 404s the
-login page. This is a deployment-identity migration, not a text change, and it
-is deliberately out of scope for 0.1.0. A fresh install can set the realm
-`displayName` to its own institution and never sees the fallback.
+**Why the blueprint key is not renamed.** It is a persisted identifier in every
+existing tenant row, so renaming it is a data migration of the control registry,
+not a text change, and it is deliberately out of scope for 0.1.0. A fresh
+install gets `KERNEL_BLUEPRINT@1` and never sees it.
 
 ### The dev realm requires HTTPS (a B-01 consequence) — CLOSED (decision 2026-10-28)
 
@@ -263,20 +262,30 @@ path for server-side dev realms.
 
 ### The old working name in code and data
 
-- **Applied migrations are the only carriers left in code.** Four name it in
-  their header comments — `008`, `042`, `043`, `048` — and `043` also carries
+- **Applied migrations are the carriers that can never be fixed.** Four name it
+  in their header comments — `008`, `042`, `043`, `048` — and `043` also carries
   `Civitas/StuRaOS` in an inline comment on line 50. Migration files are
   hash-pinned in `manifest.json` and forward-only: editing one after it has been
   applied anywhere makes every existing database fail integrity verification on
   the next boot. These will never be edited.
+- **Provenance comments outside the migrations remain.** Fifteen tracked files
+  outside `gremion-ui/migrations/` still say "Civitas" in a comment: the
+  `register.server.ts` self-registration headers of the calendar, content,
+  elections, files, messaging and publishing modules, the files and messaging
+  provisioning adapters and `protocol-documents.ts` with its test, the governance
+  `resolution-challenges-db.ts` and two governance tests, one content-module
+  migration comment (`1200_content_news_posts.sql`) and one comment in the
+  hygiene script. They are comments, not behaviour; entered here as debt
+  (a sweep needs the same care as the bare issue numbers below).
 - The `(Civitas carve)` provenance comments that used to be the bulk of this
   entry are **gone** from source, and so are the `.env.example` and
   `docker-compose.yml` header banners. Take the current inventory with
   `git grep -n -F Civitas -- . ':!docs' ':!KNOWN_ISSUES.md'`; anything outside
-  `gremion-ui/migrations/` that it returns is new debt, not entered debt.
+  `gremion-ui/migrations/` and the comment files listed above that it returns is
+  new debt, not entered debt.
 - Outside code the name survives in exactly two documents, both deliberately:
   the labelled internal-alias note in `docs/about-gremion.md`, and the
-  why-it-is-not-the-name section of `docs/TRADEMARK.md` — which also has to
+  why-it-is-not-the-name section of [Name and trademark](https://github.com/Hello-N00del/gremion/wiki/Name-and-trademark) — which also has to
   name two *third parties'* marks (CIVITAS INTERNATIONAL Management Consultants
   GmbH and Civitas Connect e.V.) to explain the conflict at all.
 
@@ -310,10 +319,11 @@ flattening:
   and `gremion-ui/src/routes/portal/+page.svelte:41` displays it as the domain
   fallback.
 - **Not reserved at all.** `example.de` — `stura.example.de`, `smtp.example.de`,
-  `noreply@example.de` — in four `placeholder` attributes
-  (`setup/steps/Step2Org.svelte`, `setup/steps/Step4Smtp.svelte`,
-  `settings/tabs/TabEmail.svelte`, `settings/tabs/TabServices.svelte`), one
-  German hint string beside the first of them, and fixtures in four unit-test
+  `noreply@example.de` — in the `placeholder` attributes of
+  `settings/tabs/TabEmail.svelte` and `settings/tabs/TabServices.svelte` (the
+  `settings.smtpExampleDe`, `settings.noreplyExampleDe` and
+  `settings.sturaExampleDe` message keys; the first-run wizard steps that
+  carried the other two placeholders were deleted), and fixtures in unit-test
   files. `.de` is a registrable TLD and RFC 2606 does not reserve `example.de`.
   These are input *hints* and test inputs: nothing substitutes them, links to
   them, or sends to them.
@@ -345,7 +355,7 @@ entry used to record ~16 tracked files under `gremion-ui/` and `gremion-public/`
 that still carried it, and an `i1` hygiene check whose declared scope excluded
 exactly those two trees. **Both halves are now closed.** The app-source sweep
 landed — the `AUTH_KEYCLOAK_ISSUER` and `SYNAPSE_SERVER_NAME` defaults are gone
-from `register-default.ts`, the seed blueprint's e-mail domain is
+from `register-default.ts` (a file that no longer exists), the seed blueprint's e-mail domain is
 `@council.example`, and the fixtures use RFC 2606 names — so `i1` in
 `scripts/kernel-hygiene-check.mjs` now scans **every tracked file**, with the
 only carve-outs being the two files that must be able to quote what they forbid
@@ -417,7 +427,7 @@ makes a stale entry here worse than a stale entry anywhere else. Before tagging,
 re-run the four checks it rests on and correct any that disagree:
 
 ```
-git grep -n -F Civitas -- . ':!docs' ':!KNOWN_ISSUES.md'    # migrations only
+git grep -n -F Civitas -- . ':!docs' ':!KNOWN_ISSUES.md'    # migrations + the comment files entered above
 git grep -n -F Civitas -- contracts/                        # must be EMPTY
 git grep -n -F StuRaOS -- gremion-ui/src gremion-public/src # guard files only
 pnpm --filter gremion-ui exec vitest run src/lib/brand.guard.test.ts src/lib/deploy-brand.guard.test.ts
@@ -494,7 +504,7 @@ kernel's output does change; both are called out below.)
   invalid emits nothing at all. Uses `?esc`, **never** `?html` — Keycloak 26 runs
   FreeMarker with HTML auto-escaping on and rejects legacy escapers at parse
   time, which turns every login render into an HTTP 500. See
-  `docker/keycloak/README.md`.
+  [Keycloak realm template](https://github.com/Hello-N00del/gremion/wiki/Keycloak-realm-template).
 - **Icon/`theme-color` plumbing** in both `app.html` files, pointing at
   `static/brand/{favicon-32,favicon-512,apple-touch-icon}.png`. This does change
   the rendered head: one dead `favicon.png` reference becomes three dead
@@ -523,7 +533,8 @@ kernel's output does change; both are called out below.)
   every self-hoster's browser tab, so `static/brand/` ships the drop-in contract
   (see its `README.md`) and no images. Until an operator supplies them the three
   `<link>` elements 404 — as the single `favicon.png` reference they replaced
-  already did, since neither app has ever had a `static/` directory.
+  already did, since neither app had a `static/` directory then (both now have
+  one, holding only `static/brand/`, the drop-in contract).
 - **`demo-hint.ftl`** (`gremion.demo-url`) — a demo affordance is an instance
   decision, not kernel behaviour.
 - **The app-side half of the apex topology** — the product moved its
@@ -558,15 +569,20 @@ Design** — do not close these as part of a design port:
   ramp, no `--on-accent`, and no `--punkt` instance-dot. The graphite default (hue 265,
   chroma factor 0.14) is written straight onto the static `--accent*` tokens rather than
   derived — the product generates the same values from its engine, and until Part D the
-  kernel default was a static navy (hue 252). This whole generation gap is closed by the
-  planned `@gremion/tokens` package, which does not exist yet. The Keycloak side of the same gap
+  kernel default was a static navy (hue 252). The `@gremion/tokens` package this gap
+  was waiting for now exists (`packages/tokens`, with an OKLCH accent engine,
+  `instanceAccentVars`), and the token blocks of `gremion-ui/src/app.css` are emitted
+  from it; the graphite default there is still the literal v8 values rather than
+  derived from the engine, and the per-tenant accent comes from the `<style>` that
+  `instance-theme.ts` injects. The Keycloak side of the same gap
   is `login/instance-accent.ftl` (`gremion.i-h` / `gremion.i-c`), which the product
   has and the kernel does not — v12's `url-guard.ftl` establishes the
   realm-attribute pattern in the kernel, and instance-accent should adopt it when
-  the engine lands.
-- **Port the button-contract test alongside `@gremion/tokens`.** The product
-  version pins the healed variants (neutral ink-on-paper primary; `--on-rust` /
-  `--rust-hover` destructive); see the entry under **Still open** above.
+  the engine is wired to the default.
+- **Port the button-contract test.** The product version pins the healed variants
+  (neutral ink-on-paper primary; `--on-rust` / `--rust-hover` destructive); see the
+  entry under **Still open** above. `@gremion/tokens` has landed, so this no
+  longer waits on it.
 
 ## Governance invariants
 

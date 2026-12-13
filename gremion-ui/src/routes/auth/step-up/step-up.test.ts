@@ -1,4 +1,4 @@
-// The step-up page under the OTP-or-deny realm flow (docs/auth.md "The realm flow is OTP-or-deny"):
+// The step-up page under the OTP-or-deny realm flow (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights> "The realm flow is OTP-or-deny"):
 // Keycloak never enrols a TOTP inside the step-up; a user without a second factor is REFUSED, and the
 // gremion login theme's error page sends that refusal back here as ?error=no-second-factor
 // (services/kernel-api/test/keycloak/stepup-deny.int.test.ts proves that half on a real Keycloak).

@@ -153,7 +153,7 @@ There is also a separate **deselection boot-smoke** lane
 (`pnpm test:deselection`, `vitest.deselection.config.ts`) that proves a module
 toggled OFF on a fresh, isolated DB boots cleanly. It collects
 `tests/integration/**/*.integration.test.ts` and is **not** a CI lane — run it
-against an isolated stack per `tests/integration/README.md`.
+against an isolated stack per [Integration test lane](https://github.com/Hello-N00del/gremion/wiki/Integration-test-lane).
 
 ### E2E — `pnpm test:e2e`
 
@@ -220,7 +220,7 @@ the codegen after adding, removing, or re-ordering a manifest or the golden reds
 ### Add-a-module proof — `add-a-module.proof.test.ts`
 
 `src/lib/modules/add-a-module.proof.test.ts` is the executable companion to the
-add-a-module playbook. It proves the module-SDK contract: a **net-new** vertical
+[add-a-module playbook](https://github.com/Hello-N00del/gremion/wiki/Add-a-module). It proves the module-SDK contract: a **net-new** vertical
 module (`demo_vertical`, a throwaway manifest deliberately **not** registered in
 the real barrel) plugs into every composition seam — page-access,
 route-prefixes, capabilities, nav, realm (KC groups/roles + scope mappings),
@@ -361,9 +361,9 @@ make test            # unit (no containers)
 make test-integration  # requires a running stack
 make test-all        # unit + integration + the NATS, nats-auth and events proofs
 make lint            # the lint-* targets: shellcheck, yamllint, json, compose and the repository guards
-make lint-js         # oxlint (see docs/lint.md); run by the verify carve-lint suite
+make lint-js         # oxlint (see wiki page Lint-rules <https://github.com/Hello-N00del/gremion/wiki/Lint-rules>); run by the verify carve-lint suite
 make verify          # the verify gate
-make health          # service status + Keycloak/legal reachability (its gremion-ui line reads NOT REACHABLE locally, see LOCAL_TESTING.md)
+make health          # service status + Keycloak/legal reachability (its gremion-ui line reads NOT REACHABLE locally, see wiki page Local-testing <https://github.com/Hello-N00del/gremion/wiki/Local-testing>)
 ```
 
 - **Unit (`make test-unit`):** globbed, not listed: `test/*.bats` (setup,
@@ -376,7 +376,7 @@ make health          # service status + Keycloak/legal reachability (its gremion
   `test/integration/login-theme.bats` — these need a running stack (`make up`; a
   bare `docker compose` addresses neither dev project, a single service is
   started with the `$DS` prefix from
-  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#default-services--host-ports-local-dev),
+  [Troubleshooting](https://github.com/Hello-N00del/gremion/wiki/Troubleshooting#default-services--host-ports-local-dev),
   for example `$DS up -d keycloak`).
 - **Windows development box:** `make test-unit` cannot run there; `make
   test-host-docker` runs `test/host/*.bats` in a Linux image.
@@ -391,7 +391,7 @@ make health          # service status + Keycloak/legal reachability (its gremion
 The infra integration tests run against a stack started with `make up` (the
 state project plus the `blue` app project, `docker-compose.yml` with its override
 and `docker-compose.app.yml` with `docker-compose.app.dev.yml`; see
-[architecture.md](architecture.md), "Component overview"). They verify health,
+[Architecture](https://github.com/Hello-N00del/gremion/wiki/Architecture), "Component overview"). They verify health,
 OIDC wiring, legal rendering and the login theme of the services that start
 without a module profile; the Nextcloud, Matrix/Synapse, LiveKit and module
 services start only under their compose profiles and are not part of this set.

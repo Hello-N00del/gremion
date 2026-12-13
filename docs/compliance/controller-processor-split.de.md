@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=controller-processor-split.md sha256=21e8a4eb53a00de23bc1eda42573890901467207de25f8cd7158c4482be8cf26 -->
+<!-- i18n-sync: source=controller-processor-split.md sha256=9b94bcf0eaa22e05889ce7383ef746e1fb660fe393384f20a057d31387436719 -->
 [English](./controller-processor-split.md) | **Deutsch**
 
 # Rollenverteilung: Verantwortliche:r und Auftragsverarbeiter
@@ -26,14 +26,14 @@ unter Subdomains der Plattform-Domain `gremion.de` erreichbar; ein Mandant kann 
 eine eigene Domain (`gremien.council.example`) auf dieselbe Installation zeigen lassen.
 Jeder Mandant erhält eine eigene Postgres-Datenbank, einen eigenen Keycloak-Realm und
 eigenes Secret-Material, registriert in einer separaten Control-Datenbank
-(`migrations-control/001_tenant_registry.sql`). Form (b) macht die Betreiber:in zum
+(`gremion-ui/migrations-control/001_tenant_registry.sql`). Form (b) macht die Betreiber:in zum
 **Auftragsverarbeiter** und ist Gegenstand des restlichen Dokuments.
 
 ## 2. Rollen je Datenkategorie
 
 | Datenkategorie | Wo sie liegt | Verantwortliche:r | Rolle der Betreiber:in |
 |---|---|---|---|
-| Inhalte des Rats: Mitglieder, Gremien, Rollen, Protokolle, Anträge, Finanzunterlagen, Dateien, Kalender, Wahlen | Postgres-DB `t_<slug>` pro Mandant, Modul-Stores pro Mandant, Objektspeicher | **Der Rat** | **Auftragsverarbeiter** (Art. 28) |
+| Inhalte des Rats: Mitglieder, Gremien, Rollen, Protokolle, Anträge, Finanzunterlagen, Dateien, Kalender, Wahlen, Übergabe-Unterlagen (Übergabestränge, Übergabe-Ereignisse, versiegelte Schnappschüsse) | Postgres-Datenbanken pro Mandant (Kernel `t_<hex32>__kernel`, Governance `t_<hex32>__governance`), die Datenbank jedes für den Mandanten eingeschalteten Moduls (Übergabe: `t_<hex32>__handover`), Objektspeicher | **Der Rat** | **Auftragsverarbeiter** (Art. 28) |
 | Authentifizierungsdaten: Benutzernamen, E-Mail-Adressen, Zugangsdaten, Sitzungen, Login- und Step-up-Ereignisse | Keycloak-Realm pro Mandant | **Der Rat** | Auftragsverarbeiter |
 | Audit-Trail des Mandanten (`audit_log`, hash-verkettet) | DB pro Mandant | **Der Rat** | Auftragsverarbeiter, wobei die Betreiber:in daran ein eigenes Sicherheitsinteresse hat (siehe §3) |
 | Chat, Anrufe und geteilte Dateien über Matrix/Synapse, LiveKit, Nextcloud | Geteilte Subsysteme auf demselben Host | **Der Rat**, mit dem Risiko einer gemeinsamen Verantwortlichkeit (siehe §3) | Auftragsverarbeiter, umstritten |
@@ -98,7 +98,7 @@ Kein Vertragsentwurf, sondern die Checkliste, an der der spätere AVV gemessen w
    Betreiber:in eine einzelne Person; die Verpflichtung muss trotzdem festgehalten werden,
    und das Risiko der Abhängigkeit von einer Schlüsselperson liegt ausdrücklich außerhalb
    des technischen Plans und ist organisatorisch zu regeln.
-5. **TOM nach Art. 32** als Anlage (§4a).
+5. **TOM nach Art. 32** als Anlage (§4a; die erzeugte deutsche Anlage ist `docs/compliance/tom-annex.md`).
 6. Unterauftragsverarbeiter: allgemeine schriftliche Genehmigung plus eine Frist für die
    Benachrichtigung über Änderungen (`TBD`, typischerweise 30 Tage) und ein Widerspruchsrecht;
    aktuelle Liste in §5.
@@ -122,7 +122,7 @@ Kein Vertragsentwurf, sondern die Checkliste, an der der spätere AVV gemessen w
 | Zugriffskontrolle | Keycloak mit erzwungener 2FA / Step-up für erhöhte Aktionen; Zugriffsrichtlinie auf Routenebene |
 | Manipulationsevidenter Audit-Trail | Hash-Kette im `audit_log` mit periodischem Verifier; **nur Erkennung**, eine gebrochene Kette hält die Anwendung nicht an |
 | Pseudonymisierung | IP-Pseudonymisierung mit täglicher Schlüsselrotation in der Log-Pipeline |
-| Integrität des Deployments | Per Digest fixierte Images, Push-basiertes Deployment aus der CI über SSH, keine dauerhaft hinterlegten Registry-Zugangsdaten auf dem Host, keine Builds auf dem Produktionshost |
+| Integrität des Deployments | Extern bezogene Images per Digest fixiert (die meisten nennen zusätzlich den Release-Tag); Pull-basiertes Deployment durch das Host-Programm `gremion-cd` (`docs/ops/continuous-deployment.md`): Es veröffentlicht nur einen gemergten Commit mit erfolgreichem CI-Lauf, baut ihn auf dem Host, schaltet Blue/Green um, beobachtet das neue Release und rollt bei einem Fehler zurück; die CI hält keine SSH- oder Deployment-Zugangsdaten |
 | Verfügbarkeit | **Einzelner Host, keine Hochverfügbarkeit, kein Failover.** Im AVV klar so benennen; keine Ausfallsicherheit andeuten, die das Setup nicht hat |
 | Backup und Wiederherstellung | Per Entscheidung zurückgestellt, bis es schützenswerte Daten gibt; die Schwelle ist *der erste real eingetragene Name*, und an dieser Schwelle ist eine nachgewiesene Wiederherstellung erforderlich. **Zum Zeitpunkt der Erstellung offen.** |
 | Absicherung des Mailwegs | Transport `stalwart`: selbst betriebener Stack mit eigenem Daten-Volume und eigenem Netzwerk, eingeschränkte Submission-Ports, SMTP AUTH für jede Einlieferung verpflichtend, einschließlich der eigenen der Plattform, SPF/DKIM/DMARC/MTA-STS. Transport `relay`: authentifizierte Einlieferung beim Relay über STARTTLS oder implizites TLS, das Relay-Passwort nur als Secret-Datei mit Modus 0600 gehalten (nie in einem Env-Wert), SPF/DKIM/DMARC an einer zugestellten Testnachricht geprüft |
@@ -172,7 +172,11 @@ Vorgang des Rats in seiner eigenen Installation (hartes Löschen des Benutzerkon
 den Subsystemen, Pseudonymisierung historischer Rollenzuweisungen). Gesetzliche
 Aufbewahrungspflichten haben Vorrang, wo sie gelten: Finanzunterlagen nach § 257 HGB /
 § 147 AO werden für die Dauer der Aufbewahrungsfrist *eingeschränkt* (Art. 18) statt
-gelöscht, nach Art. 17 Abs. 3 lit. b DSGVO.
+gelöscht, nach Art. 17 Abs. 3 lit. b DSGVO. Das Übergabe-Modul beantwortet die Löschung einer
+Person in seiner eigenen Datenbank (`modules/handover/src/store/people.ts`): Die Benutzer-ID der
+Person wird durch ein Pseudonym ersetzt, ihr Name in laufenden Texten ersetzt, und versiegelte
+Werte des Schnappschusses, die sie nennen, werden geschwärzt; das Übergabe-Ereignis und sein
+Schnappschuss bleiben bestehen und lassen sich weiter prüfen.
 
 **Löschung eines ganzen Mandanten** ist die Pflicht der Betreiber:in bei Vertragsende und
 läuft über `tenant-provision … delete <slug>` (`docs/runbooks/tenant-lifecycle.md`):
@@ -325,14 +329,17 @@ Gremion-Projekt keinen Auftragsverarbeiter. Konkret muss er:
 
 ## 13. Ehrliche Grenzen dieses Dokuments
 
-- Dieses Repository ist der **Kernel**. Der gehostete Dienst wird separat betrieben, und
-  einige der Codepfade, von denen dieses Dokument abhängt – namentlich die Löschendpunkte
-  pro Modul –, liegen außerhalb des Kernels. Der Kernel liegt in diesem Bereich hinter dem
-  Produkt zurück.
-- Der Kernel enthält nicht das vollständige Produktschema (hier 22 Migrationen gegenüber 58
-  im Produkt), und die hier mitgelieferten Referenz-Web-Shells sind nicht normativ.
+- Dieses Repository enthält den Kernel (`gremion-ui`), die Fachmodule unter `modules/` und die
+  Host-Werkzeuge unter `infra/`. Der gehostete Dienst wird separat betrieben; was die Betreiber:in
+  auf dem Host fährt, steht in `docs/ops/`.
+- Das Repository enthält nicht das vollständige Produktschema: Hier liegen 40 Datenebenen-Migrationen,
+  die neueste trägt die Nummer 0067, und 27 der 58 Migrationen des Referenzprodukts fehlen
+  (`README.md`, „What the kernel does not contain yet“). Die hier mitgelieferten Referenz-Web-Shells
+  sind nicht normativ.
 - Die in §7 beschriebene Löschgarantie wird derzeit **nicht erfüllt**; der Defekt ist
   benannt, nicht versteckt.
-- Es existiert noch kein AVV, keine Vereinbarung nach Art. 26, kein Verzeichnis nach Art. 30
-  und keine TOM-Anlage. Dieses Dokument existiert, damit die späteren Dokumente auf Grundlage einer
+- Es existiert noch kein AVV, keine Vereinbarung nach Art. 26 und kein Verzeichnis nach
+  Art. 30; eine deutsche TOM-Anlage wird aus dem Repository erzeugt
+  (`docs/compliance/tom-annex.md`) und ist keine vereinbarte Anlage eines Vertrags. Dieses
+  Dokument existiert, damit die späteren Dokumente auf Grundlage einer
   festgelegten Position entstehen und nicht improvisiert werden.

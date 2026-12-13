@@ -398,7 +398,7 @@ two_fa_state() { cat "${KCSTATE}/two-fa.json" "${KCSTATE}/kids.json" | jq -s -c 
     local line
     line="$(grep -E 'PUT /admin/realms/gremion-test \{' "${KCSTATE}/calls.log" | grep browser-stepup | tail -n1)"
     [[ "$line" == *'"passwordPolicy":"length(12) and notUsername and notEmail and passwordHistory(3)"'* ]]
-    # Rotation is deliberately off (docs/auth.md residual): the PUT must not carry it.
+    # Rotation is deliberately off (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights> residual): the PUT must not carry it.
     [[ "$line" != *revokeRefreshToken* ]]
     [[ "$line" != *refreshTokenMaxReuse* ]]
 }
@@ -443,7 +443,7 @@ assert len(subs) == 1 and subs[0]["requirement"] == "REQUIRED" and subs[0]["flow
 kids = sorted(flows["stepup-2fa second factor"]["authenticationExecutions"], key=lambda e: e["priority"])
 assert [(e["authenticator"], e["requirement"]) for e in kids] == [("auth-otp-form", "ALTERNATIVE"), ("deny-access-authenticator", "ALTERNATIVE")]
 assert d["passwordPolicy"] == "length(12) and notUsername and notEmail and passwordHistory(3)"
-assert "revokeRefreshToken" not in d and "refreshTokenMaxReuse" not in d, "refresh-token rotation must stay off (docs/auth.md residual)"
+assert "revokeRefreshToken" not in d and "refreshTokenMaxReuse" not in d, "refresh-token rotation must stay off (wiki page Sign-in-and-rights <https://github.com/Hello-N00del/gremion/wiki/Sign-in-and-rights> residual)"
 ' "${PROJECT_ROOT}/docker/keycloak/${f}"
     done
 }

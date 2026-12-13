@@ -354,10 +354,10 @@ outcome() { cat "${GREMION_ROOT}/outcome" 2>/dev/null || true; }
     local root="${KERNEL_ROOT}" hits f
     local -a files=()
     while IFS= read -r f; do files+=("$f"); done < <(find "${root}/docs" -name '*.md' -type f)
-    files+=("${root}/infra/host/README.md" "${root}/ops/vendor-mail/RUNBOOK.md" "${root}/apps/control-panel/README.md")
+    files+=("${root}/infra/host/README.md" "${root}/ops/vendor-mail/RUNBOOK.md")
     hits=""
     for f in "${files[@]}"; do
-        [ -f "$f" ] || continue
+        [ -f "$f" ] || { echo "guarded file missing: ${f#"${root}"/}"; return 1; }
         hits+="$(awk -v F="${f#"${root}"/}" '
             /<!-- gremion-tenant decommission note \(R31-I4\) -->/ { inside = 1; next }
             /<!-- \/gremion-tenant decommission note -->/ { inside = 0; next }

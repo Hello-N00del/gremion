@@ -17,21 +17,23 @@
   not compete with them.
 - **Off for the pilot.** No council is planned to hold a real election through Helios; the
   module stays switched off for the pilot council.
-- **Off by default everywhere else.** For every newly provisioned council the module is
-  disabled until an administrator explicitly enables it (PRD-ELE-001; the provisioning
-  behaviour and its test belong to TRD-030, not to this page).
-- **Honest-scope notice.** Wherever the module is enabled, it is to show a notice that it
+- **Off by default everywhere else.** For every newly provisioned council the module starts
+  off (`defaultEnabled: false` on its manifest; PRD-ELE-001; the provisioning behaviour and its
+  test belong to TRD-030, not to this page). In the current build it is also held off: the app
+  config pins it off on every read and write of the module settings, and the council's module
+  switch neither offers nor accepts an enable for it
+  (`gremion-ui/src/lib/modules/held-off.ts`). Lifting that pin is a code change.
+- **Honest-scope notice.** Wherever the module is enabled, it shows a notice that it
   does not run the university's statutory election and that it is optional and can be
-  switched off (PRD-ELE-002; no default claim until TASK-044-b flips the default). Suggested wording:
+  switched off (PRD-ELE-002; the wording is in `modules/elections/src/notice/notice.ts`, and
+  the notice is mounted on every `/elections` page). Suggested wording:
   - DE: „Dieses Modul führt keine satzungsgemäßen Wahlen der Hochschule durch. Es ist
     optional und kann von der Verwaltung des Gremiums ausgeschaltet werden."
   - EN: "This module does not run the university's statutory elections. It is optional
     and can be switched off by the council's administration."
-- **Required, not yet built.** The default-off rule and the notice are requirements, not
-  a description of today's build: the PRD records that the module is currently enabled
-  by default (PRD section 15, block C12), and no notice string exists in the product UI
-  yet. The provisioning change belongs to TRD-030 and the notice to the PRD-ELE-002
-  wording pass. The wording rules in section 2 apply today regardless.
+- **Built.** The default-off rule and the notice are part of the build (the manifest default,
+  the hold-off pin and the notice component named above). The wording rules in section 2
+  apply regardless of the module's state.
 
 ## 2. What no material may say
 

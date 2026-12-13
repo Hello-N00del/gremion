@@ -13,30 +13,31 @@ export const eur0 = {
     new Intl.NumberFormat(currentIntlTag(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value),
 }
 
+// Days and times are the Berlin ones whatever time zone the process renders in (a server runs in UTC, a browser
+// in the person's zone): without the pin, the server-rendered page and the hydrated page name different days
+// for an event close to midnight, and "Heute" flips with the zone.
+const TIME_ZONE = 'Europe/Berlin'
+
 // Compact "Wo Tag.Monat" agenda date for an event start (e.g. "Mo 06.05").
 export function fmtEventWhen(iso: string): string {
   const d = new Date(iso)
-  const wd = d.toLocaleDateString(currentIntlTag(), { weekday: 'short' }).replace('.', '')
-  const dm = d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit' })
+  const wd = d.toLocaleDateString(currentIntlTag(), { weekday: 'short', timeZone: TIME_ZONE }).replace('.', '')
+  const dm = d.toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', timeZone: TIME_ZONE })
   return `${wd} ${dm}`
 }
 
 // "Heute 18:00" / "Di 06.05 · 18:00" pill for the featured next meeting.
 export function isMeetingToday(iso: string): boolean {
-  const d = new Date(iso)
-  const now = new Date()
-  return (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  )
+  // en-CA writes the day as YYYY-MM-DD, so two strings are equal exactly when the Berlin days are.
+  const berlinDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TIME_ZONE })
+  return berlinDay(new Date(iso)) === berlinDay(new Date())
 }
 
 // "Heute" comes from the catalogue; the weekday, date and time are written in the language of the request.
 export function fmtMeetingPill(iso: string, translate: (key: string) => string): string {
   const d = new Date(iso)
   const sameDay = isMeetingToday(iso)
-  const time = d.toLocaleTimeString(currentIntlTag(), { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(currentIntlTag(), { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE })
   return sameDay ? `${translate('dashboard.countdown.today')} ${time}` : `${fmtEventWhen(iso)} · ${time}`
 }
 

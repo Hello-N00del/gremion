@@ -35,7 +35,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const user = session?.user as SessionUser | undefined
   if (!user) return json({ success: false, error: m['api.notSigned']() }, { status: 401 })
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  // 60 searches a minute per person (see docs/rate-limit.md); the palette answers a 429 in its own words.
+  // 60 searches a minute per person (see wiki page Rate-limits <https://github.com/Hello-N00del/gremion/wiki/Rate-limits>); the palette answers a 429 in its own words.
   const tooMany = requireSearchRateLimit(locals.tenant.id, user.id)
   if (tooMany) return tooMany
 

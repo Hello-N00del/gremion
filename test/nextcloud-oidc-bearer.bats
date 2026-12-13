@@ -41,6 +41,16 @@ esac
 exit 0
 STUB
     chmod +x "$STUB_DIR/php"
+    # gremion-enable-app (installed in the image next to the hooks): records its argument
+    export HELPER_LOG="$STUB_DIR/helper.log"
+    : >"$HELPER_LOG"
+    cat >"$STUB_DIR/gremion-enable-app" <<'STUB'
+#!/bin/sh
+printf 'enable-helper %s\n' "$*" >>"$HELPER_LOG"
+[ -f "$STUB_DIR/helper-fails" ] && { echo "gremion-enable-app: groupfolders is not on disk" >&2; exit 1; }
+exit 0
+STUB
+    chmod +x "$STUB_DIR/gremion-enable-app"
     export STUB_DIR
 }
 
@@ -169,9 +179,20 @@ update_calls() {
     [ -z "$(update_calls)" ]
 }
 
-@test "groupfolders is still enabled on every start" {
+@test "groupfolders is still enabled on every start, through the pinned helper and never by a bare occ app:enable" {
     providers_compact Keycloak
     run_hook
     [ "$status" -eq 0 ]
-    grep -qxF 'app:enable groupfolders' "$PHP_LOG"
+    grep -qxF 'enable-helper groupfolders' "$HELPER_LOG"
+    ! grep -q 'app:enable' "$PHP_LOG" || { echo "unexpected: 'app:enable'"; return 1; }
+}
+
+@test "a helper that fails (app not on disk, occ error) is a warning that names the app, never a failure of the hook" {
+    providers_compact Keycloak
+    : >"$STUB_DIR/helper-fails"
+    run_hook
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING"*"groupfolders"* ]]
+    # the providers are still reconciled after it
+    grep -qxF 'user_oidc:provider Keycloak --check-bearer=1 --bearer-provisioning=1 --unique-uid=0' "$PHP_LOG"
 }

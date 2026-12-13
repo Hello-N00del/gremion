@@ -20,10 +20,10 @@ import { orNoPortal } from '$lib/server/portal-absent';
 export const GET: RequestHandler = async ({ params, locals }) => {
   // #262 D5: reject a non-UUID id with a 404 BEFORE it reaches `${id}::uuid`,
   // which would otherwise 500 on this public, scriptable endpoint.
-  if (!isUuid(params.id)) throw error(404, 'Not found');
+  if (!isUuid(params.id)) throw error(404, 'Protokoll nicht gefunden');
   const protocol = await orNoPortal(locals, () => getPublishedProtocolById(params.id));
-  if (!protocol) throw error(404, 'Not found');
-  if (!protocol.pdf_nextcloud_path) throw error(404, 'PDF not available');
+  if (!protocol) throw error(404, 'Protokoll nicht gefunden');
+  if (!protocol.pdf_nextcloud_path) throw error(404, 'PDF nicht verfügbar');
 
   // PUBLIC_MAIN_APP_URL is the main app's public origin (apex = default tenant),
   // already injected for the portal's "main app" links.

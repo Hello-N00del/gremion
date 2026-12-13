@@ -177,8 +177,9 @@ and the member import.
    are enabled (the image's install hooks warn instead of failing) and each at
    the version the image pins (`docker/nextcloud/apps.lock`, baked into the
    image by checksum and read back from the running container; an existing data
-   volume keeps the apps it has, so a bumped pin reaches it only by moving the
-   app there too), that
+   volume keeps the apps it has, so a bumped pin reaches it only through
+   `gremion-services align-apps`, see below; `wire` itself refuses a drifted app
+   and never changes one), that
    richdocuments has both `wopi_url` and `public_wopi_url` set, and that
    the provider has `settings.checkBearer` true and id 1, which
    `NEXTCLOUD_OIDC_PROVIDER_ID` defaults to; it also fetches the discovery URI
@@ -194,6 +195,43 @@ and the member import.
    container;
 8. the creation order (below): marks the customer wired and retries the unit
    resources that failed before the wiring.
+
+### Nextcloud apps stay at their pins: `gremion-services align-apps`
+
+The four apps (`groupfolders`, `polls`, `richdocuments`, `user_oidc`) are pinned
+by version and checksum in `docker/nextcloud/apps.lock` and baked into the
+Nextcloud image. Two things keep them there:
+
+- The app store is off. `config/custom.config.php` carries
+  `appstoreenabled => false` for a fresh install, and the before-starting hook
+  `disable-appstore.sh` sets it again on every start (as the boolean false, read
+  back), so an update from the Nextcloud admin page cannot move an app. The
+  admin page no longer offers app updates or the app store.
+- Every enable goes through `gremion-enable-app`, which enables the copy on disk
+  and never downloads one: the install hooks and the per-start
+  `reconcile-oidc-bearer.sh` (which enables `groupfolders`) alike.
+
+`wire` refuses an app that is not enabled at its pin and never changes one. A
+drift that still happens (a data volume that kept an older copy across an image
+bump, an app moved by hand before the store was switched off) is put back
+explicitly:
+
+```
+gremion-services align-apps [--allow-downgrade]
+```
+
+It reads `occ app:list` against the pins of the running image and, for each app
+that is not enabled at its pin (older, newer, disabled or absent), runs the
+image's `gremion-align-app` as the web server's user: the baked copy replaces
+the app's directory on the data volume wholesale, and the app is enabled from it.
+Then it runs `occ upgrade` and reads `occ app:list` back; every pinned app must
+be enabled at its pin or the verb fails naming the app. It takes the host lock,
+prints and logs (system log, tag `gremion-services`) each move
+(`ALIGN: polls 7.9.0 -> 8.0.1`), and changes nothing when every app already sits
+at its pin. An app NEWER than its pin is refused before anything is changed:
+the newer release has already changed the database and moving the code back
+keeps those changes. `--allow-downgrade` does it anyway and says so. Run `wire`
+again afterwards: its app check passes.
 
 ### A customer on a secondary host
 
@@ -539,7 +577,7 @@ customer, which recreates `gremion-ui`), and only then list `messaging`.
    `isoprobe-<slug>`.
 8. `gremion-isolation-live <slugA> <slugB>`, and read every section. It is
    report-only and does not feed the enable gate; what its verdicts prove is on
-   [isolation-evidence.md](isolation-evidence.md). A customer that opted in only to
+   [Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence). A customer that opted in only to
    files and votes has no chat: the chat and call sections read NOT-ENABLED and the
    run exits 3, which is not a pass.
 
@@ -738,7 +776,7 @@ stops with the old group untouched.
 What exists: the recorded cross-customer cases at the app layer against recording
 fakes of one shared Nextcloud and one shared Synapse, including two customers on
 one homeserver in the namespaced identity (see
-[isolation-evidence.md](isolation-evidence.md)); and `gremion-isolation-live`, the
+[Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence)); and `gremion-isolation-live`, the
 host program that probes the running stack in both directions. What is owed:
 one host run of that program on the install that uses this, with its output kept
 beside the run; nothing in this repository records one. Do not cite the app-layer
@@ -898,7 +936,7 @@ not.
   cases are not enough: `gremion-isolation-live` probes the running stack, and one
   host run of it, kept with the install's records, is owed (nothing in this
   repository records one). See "Evidence for two customers" and
-  [isolation-evidence.md](isolation-evidence.md).
+  [Isolation evidence](https://github.com/Hello-N00del/gremion/wiki/Isolation-evidence).
 - **Office router.** The `.office` router is emitted for every routed host
   whether or not Collabora runs; on a host without it traefik lists that router
   as not enabled, and `gremion-verify` reports it as not live. Making it

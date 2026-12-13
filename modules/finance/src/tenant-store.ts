@@ -1051,6 +1051,9 @@ async function ensureControlDb(adminUrl: string, dbPrefix: string): Promise<Sql>
       // (42P07, 23505 on pg_type): run it under a transaction-level first-contact lock, on the pool
       // itself (no extra connection, and the lock cannot outlive the statement).
       await ctrl.begin(async (tx) => {
+        // the same bound as every other first-contact wait: a stuck holder ends this with 55P03
+        // instead of hanging the first request of a cold leaf (SET LOCAL ends with the transaction)
+        await tx.unsafe(`SET LOCAL lock_timeout = ${FIRST_CONTACT_LOCK_TIMEOUT_MS}`)
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${FIRST_CONTACT_LOCK}, 0))`
         await tx.unsafe(`
           CREATE TABLE IF NOT EXISTS tenant_catalog (
@@ -1230,9 +1233,19 @@ export async function storeFor(tenant: TenantRef, options: StoreForOptions = {})
     // create. Whatever else it failed with, this request meets on its own flight.
     try {
       return await running.promise
-    } catch {
+    } catch (err) {
       const warm = warmEntry(tenant)
       if (warm) return warm.sql
+      // The two refusals are the expected answer of an attach that finds nothing yet. Anything else is
+      // a fault of the attach itself: this request retries on its own flight (a real fault comes up
+      // again there), but the first sighting is not thrown away.
+      if (!(err instanceof TenantNotProvisionedError) && !(err instanceof TenantDatabaseMissingError)) {
+        const reason = err instanceof Error ? err.message : 'unknown error'
+        console.warn(
+          `[tenant-store] the background attach of tenant ${tenant.slug} failed (${reason}); ` +
+            'this request opens the customer on its own',
+        )
+      }
     }
   }
   return startFlight(key, true, () => openFirstContact(tenant, pgUrl, dbPrefix, dbName, options))
