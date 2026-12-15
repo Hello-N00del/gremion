@@ -189,6 +189,15 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
   assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
 
+test('every direct download in the image is checked against a pinned sha256', () => {
+  const df = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  for (const tool of ['NODE', 'GITLEAKS', 'KUBECTL']) {
+    assert.match(df, new RegExp(`^ARG ${tool}_SHA256=[0-9a-f]{64}$`, 'm'))
+    assert.match(df, new RegExp(`echo "\\$\\{${tool}_SHA256\\}  \\S+" \\| sha256sum -c -`))
+  }
+  assert.doesNotMatch(df, /curl [^\n]*\\\n\s*\| tar/, 'a download is piped straight into tar, unchecked')
+})
+
 test('the image pins the Docker ubuntu-latest has (28.0.4, compose 2.38.2, buildx 0.39.1) from Docker\'s signed apt repo, not Ubuntu\'s docker.io', () => {
   const d = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
   // Ubuntu's docker.io (29.1.3) fails a digest-pinned type=image mount with "file name too long",

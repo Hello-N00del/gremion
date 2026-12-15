@@ -7,7 +7,8 @@
 # those steps, exactly as in CI. Jobs run as the non-root user `runner` (uid 1001) with
 # passwordless sudo and the docker group, as on ubuntu-latest. The container itself starts as
 # root (dind and the cleanup need it) and drops to runner for the workspace copy and the job
-# (jobRunArgs in lib.mjs). There is deliberately no USER directive: the clone container in
+# (jobRunArgs in lib.mjs). The base follows the Ubuntu release behind `ubuntu-latest`: take a
+# dependabot bump of it only once GitHub's runner image has moved too. There is deliberately no USER directive: the clone container in
 # ci-local.mjs uses this image too and must write as root.
 FROM ubuntu:24.04
 
@@ -15,6 +16,10 @@ ARG NODE_VERSION=26.1.0
 ARG PNPM_VERSION=10.33.0
 ARG GITLEAKS_VERSION=8.28.0
 ARG KUBECTL_VERSION=v1.37.4
+# Published sha256 of each download; change it together with its version.
+ARG NODE_SHA256=9fc6f21b6c4a62439727123e510e9c39febb2f563738f4927cd3e0b288c9b3c9
+ARG GITLEAKS_SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
 # The Docker ubuntu-latest ships (runner image 20261129). Not Ubuntu's docker.io (29.1.3): it
 # fails a digest-pinned `type: image` mount with "file name too long", which 28.0.4 handles.
 ARG DOCKER_VERSION=28.0.4
@@ -43,14 +48,19 @@ RUN install -m 0755 -d /etc/apt/keyrings \
       "docker-compose-plugin=${COMPOSE_VERSION}-*" "docker-buildx-plugin=${BUILDX_VERSION}-*" \
  && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
-      | tar -xJ -C /usr/local --strip-components=1 \
+RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+ && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
+ && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+ && rm /tmp/node.tar.xz \
  && npm install -g "pnpm@${PNPM_VERSION}"
 
-RUN curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-      | tar -xz -C /usr/local/bin gitleaks
+RUN curl -fsSLo /tmp/gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+ && echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks \
+ && rm /tmp/gitleaks.tar.gz
 
 RUN curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
+ && echo "${KUBECTL_SHA256}  /usr/local/bin/kubectl" | sha256sum -c - \
  && chmod +x /usr/local/bin/kubectl
 
 # Each job runs its own daemon (Docker-in-Docker); see dind-start.sh.

@@ -51,7 +51,8 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
   if (!cacheVol) log(`${sub.id}: ${want} is in use by another run, using a throwaway data root`)
   return new Promise((resolve) => {
     const c = spawn('docker', jobRunArgs({ name, image, srcVol: vol, jobDir, cacheVol, storeVol: 'ci-local-pnpm-store-runner', pid: process.pid }), { stdio: ['ignore', out, out] })
-    const timer = setTimeout(() => { log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; log(`${sub.id}: timeout, stopping`); spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }) }, timeoutMs)
     let done = false
     c.on('error', (e) => {
       if (done) return
@@ -70,10 +71,11 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
       const text = fs.readFileSync(logFile, 'utf8')
       const failed = text.match(/::ci-local job-failed step=(\d+)/)
       const v = verifyMarkers(text, script.markers)
-      const pass = code === 0 && v.ok
+      const pass = code === 0 && v.ok && !timedOut
       const n = failed ? Number(failed[1]) : (!v.ok ? v.step : null)
       const step = n ? (sub.job.steps[n - 1] || {}) : null
-      resolve({ job: sub.id, pass, ms: Date.now() - t0, failedStep: step ? (step.name || step.uses || `step ${n}`) + (failed ? '' : ' (no end marker: the step did not run to completion)') : (pass ? undefined : `container exit ${code}`), log: logFile })
+      const timeout = timedOut ? `timed out after ${Math.round(timeoutMs / 60000)} min${step ? `, in or before: ${step.name || step.uses || `step ${n}`}` : ''}` : null
+      resolve({ job: sub.id, pass, ms: Date.now() - t0, timedOut: timedOut || undefined, failedStep: timeout ? timeout : step ? (step.name || step.uses || `step ${n}`) + (failed ? '' : ' (no end marker: the step did not run to completion)') : (pass ? undefined : `container exit ${code}`), log: logFile })
     })
   })
 }
@@ -141,7 +143,7 @@ async function main() {
   const onSignal = (sig) => {
     log(`${sig}: removing this run's containers and source volume`)
     removeRun(process.pid)
-    process.exit(130)
+    process.exit(sig === 'SIGTERM' ? 143 : 130) // 128 + the signal number
   }
   process.once('SIGINT', onSignal)
   process.once('SIGTERM', onSignal)
