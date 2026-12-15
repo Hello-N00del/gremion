@@ -175,18 +175,59 @@ test('without the module password file the block appends no password and no secr
   }
 })
 
-test('step 11 creates the server container after the deploy, names no secret and runs no init; the newest changelog entry is 9.5.0 and names both keys and the order', () => {
+test('step 11 creates the server container after the deploy, names no secret and runs no init; the 9.5.0 changelog entry names both keys and the order', () => {
   const step = stepEleven()
   assert.match(step, /up -d --wait --wait-timeout [0-9]+ --no-deps handover-postgres/, 'the profile is written only after the server is healthy, not merely started')
   assert.doesNotMatch(serverBlock(), /docker compose[^|#\n]*( -f | --profile | -p )/, 'runbook.bats allows only --env-file as a compose flag: the profile goes in as an environment prefix')
   assert.match(serverBlock(), /COMPOSE_PROFILES=handover docker compose /, 'the profile is an environment prefix on the compose call')
   assert.match(step, /after the deploy has recorded the release/)
   assert.doesNotMatch(step, /gremion-tenant init|--force/, 'step 11 runs no init and no re-render')
-  const entry = /^## Changelog\n\n(- 9\.5\.0 [^\n]*)\n/m.exec(runbook)
-  assert.ok(entry, 'the newest changelog entry is 9.5.0')
+  const entry = /^(- 9\.5\.0 [^\n]*)$/m.exec(runbook)
+  assert.ok(entry, 'the changelog keeps its 9.5.0 entry')
   for (const word of ['INTERNAL_HANDOVER_SECRET', 'HANDOVER_APP_PASSWORD', 'COMPOSE_PROFILES', 'step 11', 'gremion-validate-env']) assert.ok(entry[1].includes(word), word)
-  assert.match(/^- Version: (\S+)$/m.exec(runbook)[1], /^9\.5\.0$/)
-  assert.match(read('docs/ops/runbook/README.md'), /\| 9\.5\.0 \(provisional\) \|/)
+  const newest = /^## Changelog\n\n(- 9\.5\.1 [^\n]*)\n/m.exec(runbook)
+  assert.ok(newest, 'the newest changelog entry is 9.5.1')
+  for (const word of ['handover-postgres', 'BACKUP_POSTGRES_SERVICES', 'step 11']) assert.ok(newest[1].includes(word), word)
+  assert.match(/^- Version: (\S+)$/m.exec(runbook)[1], /^9\.5\.1$/)
+  assert.match(read('docs/ops/runbook/README.md'), /\| 9\.5\.1 \(provisional\) \|/)
+})
+
+test('step 11 adds handover-postgres to BACKUP_POSTGRES_SERVICES once, only after the server was created, and keeps the quotes', () => {
+  const cases = [
+    ['BACKUP_POSTGRES_SERVICES=board-postgres postgres', 'board-postgres postgres handover-postgres'],
+    ["BACKUP_POSTGRES_SERVICES='board-postgres postgres'", "'board-postgres postgres handover-postgres'"],
+    ['BACKUP_POSTGRES_SERVICES="board-postgres postgres"', '"board-postgres postgres handover-postgres"'],
+    ['BACKUP_POSTGRES_SERVICES=board-postgres handover-postgres postgres', 'board-postgres handover-postgres postgres'],
+    ['BACKUP_POSTGRES_SERVICES=handover-postgresql postgres', 'handover-postgresql postgres handover-postgres'],
+  ]
+  for (const [line, want] of cases) {
+    const { dir } = scratch({ extra: `${line}\n` })
+    try {
+      const first = runServerBlock(dir, 0)
+      assert.equal(first.r.status, 0, first.r.stderr)
+      assert.deepEqual(keyOf(first.state, 'BACKUP_POSTGRES_SERVICES'), [want], line)
+      const again = runServerBlock(dir, 0)
+      assert.deepEqual(keyOf(again.state, 'BACKUP_POSTGRES_SERVICES'), [want], `${line} (second run)`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const bad = scratch({ extra: 'BACKUP_POSTGRES_SERVICES=board-postgres postgres\n' })
+  try {
+    const { state } = runServerBlock(bad.dir, 1)
+    assert.deepEqual(keyOf(state, 'BACKUP_POSTGRES_SERVICES'), ['board-postgres postgres'], 'a failed create does not list a server that does not run')
+  } finally {
+    rmSync(bad.dir, { recursive: true, force: true })
+  }
+  const none = scratch()
+  try {
+    const { r, state } = runServerBlock(none.dir, 0)
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(keyOf(state, 'BACKUP_POSTGRES_SERVICES'), [], 'no list line is invented: install.md step 13 sets the full list')
+  } finally {
+    rmSync(none.dir, { recursive: true, force: true })
+  }
+  assert.match(stepEleven(), /install\.md` step 13/, 'step 11 points at the step that sets the full list')
 })
 
 test('step 11 creates the server container first and only then writes the profile into state.env; a failed create leaves state.env untouched', () => {
