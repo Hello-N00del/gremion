@@ -191,7 +191,7 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
 
 test('every curl download in the image is written to a file and checked against a pinned sha256', () => {
   const df = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8').replace(/\\\r?\n/g, ' ')
-  const runs = df.split('\n').filter((l) => /^RUN /.test(l) && /\bcurl -/.test(l))
+  const runs = df.split('\n').filter((l) => l.startsWith('RUN ') && /\bcurl -/.test(l))
   assert.equal(runs.length, 4, 'node, gitleaks, kubectl and the Docker apt key')
   for (const run of runs) {
     for (const curl of run.split('&&').filter((c) => /\bcurl -/.test(c))) {
