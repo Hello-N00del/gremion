@@ -19,6 +19,7 @@ ARG KUBECTL_VERSION=v1.37.4
 # Published sha256 of each download; change it together with its version.
 ARG NODE_SHA256=9fc6f21b6c4a62439727123e510e9c39febb2f563738f4927cd3e0b288c9b3c9
 ARG GITLEAKS_SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+ARG DOCKER_APT_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
 ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
 # The Docker ubuntu-latest ships (runner image 20261129). Not Ubuntu's docker.io (29.1.3): it
 # fails a digest-pinned `type: image` mount with "file name too long", which 28.0.4 handles.
@@ -39,6 +40,7 @@ RUN apt-get update \
 # Docker from Docker's own signed apt repo, versions pinned; a version the repo lacks fails the build.
 RUN install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
+ && echo "${DOCKER_APT_SHA256}  /etc/apt/keyrings/docker.asc" | sha256sum -c - \
  && chmod a+r /etc/apt/keyrings/docker.asc \
  && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
       > /etc/apt/sources.list.d/docker.list \

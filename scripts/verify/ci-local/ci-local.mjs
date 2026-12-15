@@ -6,8 +6,9 @@
 //                                            [--parallel N] [--job-timeout-min M]
 //
 // Prints progress on stderr and ONE JSON line on stdout:
-//   {"pass":bool,"sha","base","jobs":[{"job","pass","ms","failedStep"}],"skipped":[{"job","why"}],"logs"}
-// Exit 0 when every job passed, 1 when any failed, 2 when ci-local itself could not run.
+//   {"pass":bool,"sha","base","jobs":[{"job","pass","ms","log","failedStep"?,"timedOut"?}],"skipped":[{"job","why"}],"logs"}
+// Exit 0 when every job passed, 1 when any failed, 2 when ci-local itself could not run
+// (then the line is {"pass":false,"error"}), 130 or 143 when SIGINT or SIGTERM stopped it.
 //
 // The commit is cloned once from the repository's git directory into a docker volume
 // (a real checkout at the real sha, with history for the gitleaks range); each job copies
@@ -23,7 +24,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, verifyMarkers, jobRunArgs, cloneScript, cacheVolumeFor, parseArgs, staleRuns, RUN_LABEL } from './lib.mjs'
+import { parseWorkflow, gateJobs, expandJob, changesDecision, jobScript, jobVerdict, signalExitCode, jobRunArgs, cloneScript, cacheVolumeFor, parseArgs, staleRuns, RUN_LABEL } from './lib.mjs'
 import { ensureImage } from './image.mjs'
 
 const log = (m) => process.stderr.write(`[ci-local] ${m}\n`)
@@ -69,13 +70,8 @@ function runJob(sub, { image, vol, sha, base, logsDir, timeoutMs, slot }) {
       fs.closeSync(out)
       fs.rmSync(jobDir, { recursive: true, force: true })
       const text = fs.readFileSync(logFile, 'utf8')
-      const failed = text.match(/::ci-local job-failed step=(\d+)/)
-      const v = verifyMarkers(text, script.markers)
-      const pass = code === 0 && v.ok && !timedOut
-      const n = failed ? Number(failed[1]) : (!v.ok ? v.step : null)
-      const step = n ? (sub.job.steps[n - 1] || {}) : null
-      const timeout = timedOut ? `timed out after ${Math.round(timeoutMs / 60000)} min${step ? `, in or before: ${step.name || step.uses || `step ${n}`}` : ''}` : null
-      resolve({ job: sub.id, pass, ms: Date.now() - t0, timedOut: timedOut || undefined, failedStep: timeout ? timeout : step ? (step.name || step.uses || `step ${n}`) + (failed ? '' : ' (no end marker: the step did not run to completion)') : (pass ? undefined : `container exit ${code}`), log: logFile })
+      const v = jobVerdict({ code, text, markers: script.markers, steps: sub.job.steps, timedOut, timeoutMs })
+      resolve({ job: sub.id, ...v, ms: Date.now() - t0, log: logFile })
     })
   })
 }
@@ -143,7 +139,7 @@ async function main() {
   const onSignal = (sig) => {
     log(`${sig}: removing this run's containers and source volume`)
     removeRun(process.pid)
-    process.exit(sig === 'SIGTERM' ? 143 : 130) // 128 + the signal number
+    process.exit(signalExitCode(sig))
   }
   process.once('SIGINT', onSignal)
   process.once('SIGTERM', onSignal)

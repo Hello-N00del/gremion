@@ -184,6 +184,22 @@ export function verifyMarkers(text, markers) {
   return { ok: /^::ci-local job-ok$/m.test(text), step: null }
 }
 
+// The host's verdict on one finished job container. A timeout is never a pass, even when the
+// job printed job-ok before its container was removed, and it is named as a timeout.
+export function jobVerdict({ code, text, markers, steps = [], timedOut = false, timeoutMs = 0 }) {
+  const v = verifyMarkers(text, markers)
+  const failed = text.match(/::ci-local job-failed step=(\d+)/)
+  const n = failed ? Number(failed[1]) : (v.ok ? null : v.step)
+  const step = n ? (steps[n - 1]?.name || steps[n - 1]?.uses || `step ${n}`) : null
+  if (timedOut) return { pass: false, timedOut: true, failedStep: `timed out after ${Math.round(timeoutMs / 60000)} min${step ? `, at: ${step}` : ''}` }
+  if (code === 0 && v.ok) return { pass: true }
+  if (!step) return { pass: false, failedStep: `container exit ${code}` }
+  return { pass: false, failedStep: step + (failed ? '' : ' (no end marker: the step did not run to completion)') }
+}
+
+// 128 + the signal number, as a shell reports it.
+export const signalExitCode = (sig) => (sig === 'SIGTERM' ? 143 : 130)
+
 // One Docker daemon per job, inside the job container (Docker-in-Docker), as a GitHub
 // runner has its own daemon: paths a test bind-mounts exist for that daemon, and ports
 // its containers publish are reachable on 127.0.0.1 from the job. The data root is a

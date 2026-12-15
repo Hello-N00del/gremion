@@ -19,6 +19,7 @@ test('runs the lint job of HEAD and reports per-job results', { skip, timeout: 4
   const last = r.stdout.trim().split('\n').pop()
   assert.match(last, /^\{/, `ci-local printed no JSON (exit ${r.status}): ${r.stderr.slice(-2000)}`)
   const out = JSON.parse(last)
+  assert.equal(out.error, undefined, `ci-local could not run: ${out.error}`)
   assert.equal(out.jobs.length, 1, r.stderr.slice(-2000))
   assert.equal(out.jobs[0].job, 'lint')
   assert.ok(existsSync(out.jobs[0].log))

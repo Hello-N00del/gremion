@@ -189,13 +189,34 @@ test('the image carries what ubuntu-latest has and the jobs rely on: kubectl, ip
   assert.match(d, /COPY dind-start\.sh \/usr\/local\/bin\/ci-local-dind/)
 })
 
-test('every direct download in the image is checked against a pinned sha256', () => {
-  const df = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
-  for (const tool of ['NODE', 'GITLEAKS', 'KUBECTL']) {
-    assert.match(df, new RegExp(`^ARG ${tool}_SHA256=[0-9a-f]{64}$`, 'm'))
-    assert.match(df, new RegExp(`echo "\\$\\{${tool}_SHA256\\}  \\S+" \\| sha256sum -c -`))
+test('every curl download in the image is written to a file and checked against a pinned sha256', () => {
+  const df = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8').replace(/\\\r?\n/g, ' ')
+  const runs = df.split('\n').filter((l) => /^RUN /.test(l) && /\bcurl -/.test(l))
+  assert.equal(runs.length, 4, 'node, gitleaks, kubectl and the Docker apt key')
+  for (const run of runs) {
+    for (const curl of run.split('&&').filter((c) => /\bcurl -/.test(c))) {
+      const out = curl.match(/\s-(?:[A-Za-z]*o)\s+(\S+)/)?.[1]
+      assert.ok(out, `not saved to a file, so never checked: ${curl.trim()}`)
+      const sum = run.match(new RegExp(`echo "\\$\\{([A-Z0-9_]+)\\}  ${out.replace(/[.]/g, '\\.')}" \\| sha256sum -c -`))
+      assert.ok(sum, `no sha256 check of ${out}`)
+      assert.match(df, new RegExp(`^ARG ${sum[1]}=[0-9a-f]{64}$`, 'm'))
+    }
   }
-  assert.doesNotMatch(df, /curl [^\n]*\\\n\s*\| tar/, 'a download is piped straight into tar, unchecked')
+})
+
+test('jobVerdict: a timeout is never a pass and names the step; other failures name theirs', async () => {
+  const { jobVerdict, signalExitCode } = await import('./lib.mjs')
+  const markers = [{ n: 1, run: true }, { n: 2, run: true }]
+  const steps = [{ name: 'install' }, { run: 'x' }]
+  const green = '::ci-local end 1 rc=0\n::ci-local end 2 rc=0\n::ci-local job-ok\n'
+  const v = (o) => jobVerdict({ code: 0, text: green, markers, steps, timeoutMs: 120000, ...o })
+  assert.deepEqual(v({}), { pass: true })
+  assert.deepEqual(v({ timedOut: true }), { pass: false, timedOut: true, failedStep: 'timed out after 2 min' })
+  assert.deepEqual(v({ timedOut: true, code: 137, text: '::ci-local step 1 install\n' }), { pass: false, timedOut: true, failedStep: 'timed out after 2 min, at: install' })
+  assert.deepEqual(v({ code: 1, text: '::ci-local end 1 rc=0\n::ci-local end 2 rc=3\n::ci-local job-failed step=2\n' }), { pass: false, failedStep: 'step 2' })
+  assert.deepEqual(v({ text: '::ci-local job-ok\n' }), { pass: false, failedStep: 'install (no end marker: the step did not run to completion)' })
+  assert.deepEqual(v({ code: 125 }), { pass: false, failedStep: 'container exit 125' })
+  assert.deepEqual([signalExitCode('SIGINT'), signalExitCode('SIGTERM')], [130, 143])
 })
 
 test('the image pins the Docker ubuntu-latest has (28.0.4, compose 2.38.2, buildx 0.39.1) from Docker\'s signed apt repo, not Ubuntu\'s docker.io', () => {
