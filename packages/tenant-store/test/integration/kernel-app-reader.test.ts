@@ -283,4 +283,29 @@ describe('ensureKernelAppReader (user management U3: the explicit set of the app
     expect(await ensureKernelAppReaderFor(server, T)).toEqual({ absent: [] })
     expect(await kernelAppReaderProblemsFor(server, T)).toEqual([])
   })
+
+  it('a table of the contract that is missing is RED, not a skip, once roster.source is kernel: the app then reads and writes those tables (user management, U7)', async () => {
+    const T = await seed({ skip: ['roster_change'] })
+    const { owner } = kernelRoles(T)
+    expect(await ensureKernelAppReaderFor(server, T)).toEqual({ absent: ['roster_change'] })
+    // the roster is still in the app tables (no flag table yet, then the flag says app): a table the chain has not made yet is no problem
+    expect(await kernelAppReaderProblemsFor(server, T)).toEqual([])
+    const setFlag = async (sql: string) => {
+      const db = await adminOn(T)
+      try {
+        await db.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${owner}`)
+          await tx.unsafe(sql)
+        })
+      } finally {
+        await db.end({ timeout: 5 })
+      }
+    }
+    await setFlag("CREATE TABLE public.rollout_flag (key text PRIMARY KEY, value text NOT NULL); INSERT INTO public.rollout_flag (key, value) VALUES ('roster.source', 'app')")
+    expect(await kernelAppReaderProblemsFor(server, T)).toEqual([])
+    await setFlag("UPDATE public.rollout_flag SET value = 'kernel' WHERE key = 'roster.source'")
+    expect((await kernelAppReaderProblemsFor(server, T)).join('\n')).toMatch(/idt\.roster_change: table is absent/)
+    // an explicit answer still wins over the flag
+    expect(await kernelAppReaderProblemsFor(server, T, { requirePresent: false })).toEqual([])
+  })
 })

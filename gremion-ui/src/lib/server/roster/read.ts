@@ -32,6 +32,12 @@ import { assignedByOf, electionMethodOf, endedReasonOf, isElectedOf, legacyMembe
 
 type Opts = IdOptions
 
+/**
+ * The note a recalled office holder's tenure carries in idt.roster_change (basis_note, an exact string). The backfill writes it,
+ * the history read below recognises it: ONE constant, so the writer and the reader cannot drift apart.
+ */
+export const RECALLED_BASIS_NOTE = 'recalled'
+
 // ---- one rule, written once (aliases: m membership, u org_unit, p person, s seat, t tenure) -------------------
 
 /** Is the membership `m` live, now or at `at`. */
@@ -275,7 +281,7 @@ export function kernelListHistory(orgUnitId: string, opts: Opts = {}): Promise<r
     const rows = await tx<HistoryRow[]>`
       SELECT t.tenure_id AS id, coalesce(s.app_seat_id, s.seat_id) AS role_id, p.idp_subject AS user_keycloak_id,
              t.starts_on AS start_date, coalesce(t.ended_on, t.planned_end_on, t.starts_on) AS end_date, t.end_reason,
-             EXISTS (SELECT 1 FROM idt.roster_change rc WHERE rc.tenure_id = t.tenure_id AND rc.basis_note = 'recalled') AS recalled,
+             EXISTS (SELECT 1 FROM idt.roster_change rc WHERE rc.tenure_id = t.tenure_id AND rc.basis_note = ${RECALLED_BASIS_NOTE}) AS recalled,
              coalesce(t.ended_at, coalesce(t.ended_on, t.planned_end_on + s.grace_days)::timestamptz, t.updated_at) AS created_at
         FROM idt.tenure t
         JOIN idt.seat s ON s.seat_id = t.seat_id AND s.seat_kind = 'office'

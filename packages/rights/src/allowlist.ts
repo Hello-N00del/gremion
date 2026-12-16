@@ -44,6 +44,7 @@ export const ALLOWLIST: readonly AllowedFile[] = Object.freeze([
   { file: 'gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts', hits: 1, reason: 'realm reconcile: names the vorstand role it keeps in step' },
   { file: 'gremion-ui/src/lib/server/members/member-view.ts', hits: 8, reason: 'label tables that turn realm roles and groups into display words' },
   { file: 'gremion-ui/src/lib/server/governance/role-holders.ts', hits: 1, reason: 'NOTIFY_ROLES: the recipients of council notices, not an access decision' },
+  { file: 'gremion-ui/src/lib/server/roster/mapping.ts', hits: 7, reason: 'the realm vocabulary of the cutover (user management, U7): the five admin realm role names, their idt roles, the staff group names; the backfill and the realm projection read it, nothing here decides access' },
   { file: 'gremion-ui/src/routes/+error.svelte', hits: 3, reason: 'display only: picks the role label shown on an error page' },
   { file: 'gremion-ui/src/routes/module-off/[id]/+page.svelte', hits: 1, reason: 'display only: picks the wording of the module-off notice' },
   { file: 'gremion-ui/src/routes/members/+page.svelte', hits: 1, reason: 'display only: filters the rendered member list by a role label' },

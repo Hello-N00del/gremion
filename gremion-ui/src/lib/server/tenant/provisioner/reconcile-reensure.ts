@@ -77,7 +77,9 @@ export function reconcilePurgerConnect(report: ReconcileReport, server: ModuleSe
 // ── user management (U3): the app role's explicit access to the kernel model (idt.*) ─────────────────────────────
 // Read from the role's DIRECT grants (the app inherits the owner until TASK-192, which would make every effective
 // privilege true). A table of the contract the kernel-api chain has not created yet (roster_change is created by
-// kernel-api migration 0006) is not a problem: the next apply grants it once it exists.
+// kernel-api migration 0006) is not a problem while the roster is in the app tables: the next apply grants it once it exists.
+// Once the customer's `roster.source` is `kernel` the app reads and writes those tables, so a missing one reports RED, never a skip
+// (kernelAppReaderProblemsFor reads the flag itself).
 export function kernelAppReaderPort(server: ModuleServer, tenantId: string): ReensurePort {
   return {
     problems: () => kernelAppReaderProblemsFor(server, tenantId),

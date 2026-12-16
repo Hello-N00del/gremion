@@ -181,12 +181,33 @@ export async function ensureKernelAppReader(admin: Sql, kernelDb: string, appRol
   return { absent }
 }
 
-/** The tenant-id form: opens the customer's kernel database as the server's admin, for the app role of that customer. */
+/**
+ * Is the customer's roster in the kernel model: `roster.source = 'kernel'` in the app's own rollout_flag (the same database; the table is
+ * created by the app chain). A database without the table, or without the row, is at `app`.
+ */
+export async function rosterSourceIsKernel(admin: Sql, kernelDb: string): Promise<boolean> {
+  return asAdminIn(admin, async (tx) => {
+    await assertDatabase(tx, kernelDb)
+    const [t] = await tx<{ ok: boolean }[]>`SELECT pg_catalog.to_regclass('public.rollout_flag') IS NOT NULL AS ok`
+    if (!t?.ok) return false
+    const rows = await tx<{ value: string }[]>`SELECT value FROM public.rollout_flag WHERE key = 'roster.source'`
+    return rows[0]?.value === 'kernel'
+  })
+}
+
+/**
+ * The tenant-id form: opens the customer's kernel database as the server's admin, for the app role of that customer.
+ *
+ * A table of the contract that does not exist yet is not a problem while the roster is still in the app tables (the kernel-api chain may not
+ * have run). It IS a problem once `roster.source` is `kernel`: the app then reads and writes those tables, so a missing one reports RED, never
+ * a skip. `opts.requirePresent` decides explicitly; left out, the roster source decides.
+ */
 export async function kernelAppReaderProblemsFor(server: ModuleServer, tenantId: string, opts: { requirePresent?: boolean } = {}): Promise<string[]> {
   const dbName = kernelDbName(tenantId)
   const db = await server.open(dbName)
   try {
-    return await kernelAppReaderPrivilegeProblems(db, dbName, kernelRoles(tenantId).app, opts)
+    const requirePresent = opts.requirePresent ?? (await rosterSourceIsKernel(db, dbName))
+    return await kernelAppReaderPrivilegeProblems(db, dbName, kernelRoles(tenantId).app, { requirePresent })
   } finally {
     await db.end({ timeout: 5 })
   }

@@ -381,8 +381,39 @@ export class KeycloakAdminClient {
     return this.request<KcRole[]>('GET', `/users/${seg(id)}/role-mappings/realm/composite`)
   }
 
+  /** The realm roles mapped to the user DIRECTLY (no composite, group or default-role inheritance): what removeRealmRoles can take away. */
+  async listDirectRealmRoles(id: string): Promise<readonly KcRole[]> {
+    return this.request<KcRole[]>('GET', `/users/${seg(id)}/role-mappings/realm`)
+  }
+
   async assignRoles(userId: string, roles: readonly KcRole[]): Promise<void> {
     return this.request<void>('POST', `/users/${seg(userId)}/role-mappings/realm`, [...roles])
+  }
+
+  /**
+   * Removes the DIRECT realm-role mappings of these roles (`DELETE /users/{id}/role-mappings/realm`). A role the user only holds
+   * through a group or a composite is not removed by this; the realm projection (user management) reads the effective set and manages
+   * direct mappings only.
+   */
+  async removeRealmRoles(userId: string, roles: readonly KcRole[]): Promise<void> {
+    return this.request<void>('DELETE', `/users/${seg(userId)}/role-mappings/realm`, [...roles])
+  }
+
+  /**
+   * Adds required actions the user does not have yet (CONFIGURE_TOTP); the ones already there stay. Writes nothing when none is new. A Keycloak
+   * user PUT replaces the user from the body it is given (see updateUserNames), so the stored user is read and written back whole.
+   */
+  async addRequiredActions(userId: string, actions: readonly string[]): Promise<void> {
+    const stored = await this.request<Record<string, unknown> & { requiredActions?: string[] }>('GET', `/users/${seg(userId)}`)
+    const have = stored.requiredActions ?? []
+    const merged = [...new Set([...have, ...actions])]
+    if (merged.length === have.length) return
+    return this.request<void>('PUT', `/users/${seg(userId)}`, { ...stored, requiredActions: merged })
+  }
+
+  /** Ends every session of the user (a token that still carries a removed role stops working). */
+  async logoutUser(userId: string): Promise<void> {
+    return this.request<void>('POST', `/users/${seg(userId)}/logout`)
   }
 
   async listRealmRoles(): Promise<readonly KcRole[]> {
@@ -405,6 +436,22 @@ export class KeycloakAdminClient {
       if (page.length < ROLE_MEMBER_PAGE) return all
     }
     throw new Error(`Keycloak role ${roleName} has more than ${ROLE_MEMBER_MAX} members`)
+  }
+
+  /**
+   * The realm groups that carry the realm role (`GET /roles/{name}/groups`): their members, and the members of their subgroups, hold the role
+   * by inheritance. Paged like the members; any failing page rejects the whole call (a caller that grants from the result must never act on a
+   * silently partial list).
+   */
+  async listRealmRoleGroups(roleName: string): Promise<readonly KcGroup[]> {
+    const base = `/roles/${seg(roleName)}/groups`
+    const all: KcGroup[] = []
+    for (let first = 0; first < ROLE_MEMBER_MAX; first += ROLE_MEMBER_PAGE) {
+      const page = await this.request<KcGroup[]>('GET', `${base}?first=${first}&max=${ROLE_MEMBER_PAGE}&briefRepresentation=true`)
+      all.push(...page)
+      if (page.length < ROLE_MEMBER_PAGE) return all
+    }
+    throw new Error(`Keycloak role ${roleName} is carried by more than ${ROLE_MEMBER_MAX} groups`)
   }
 
   async executeActionsEmail(userId: string, actions: readonly string[]): Promise<void> {

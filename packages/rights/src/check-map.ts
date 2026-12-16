@@ -213,6 +213,9 @@ const kernelApi: CheckSite[] = [
   // user management (U5): the shadow log read and the rights mode write; the old gate is the it-admin of the other settings routes
   settings('rights-shadow/+server.ts')('GET:GET:1', 'kernel', 'idt.settings.manage', 'customer', IT),
   settings('rights-mode/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT),
+  // user management (U7): the roster cutover (the status read and the five actions); the it-admin is the bootstrap gate, before the backfill nobody holds a grant
+  settings('roster-cutover/+server.ts')('GET:GET:1', 'kernel', 'idt.settings.manage', 'customer', IT),
+  settings('roster-cutover/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT),
 
   groups('+server.ts')('GET:GET:1', 'kernel', 'idt.groups.manage', 'customer', COUNCIL),
   groups('+server.ts')('POST:POST:1', 'kernel', 'idt.groups.manage', 'customer', COUNCIL),

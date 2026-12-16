@@ -21,7 +21,9 @@ import { buildOrgTree, getMemberCounts, getOrgUnitIdsForUser, getOrgUnitIdsForUs
 import { getActiveAssignment, getRoleInUnit, listActiveRoleNamesForUser, listAllRoleNames, listHistory, listRoles } from '../governance/governance-db'
 import { resetRolloutCacheForTest, setRollout } from '../rollout'
 import { requireTenant } from '../tenant/context'
-import { getRosterFacts, isVotingMember } from './read'
+import { officeRoleKeyOf, planHistoryTenure } from './mapping'
+import { RECALLED_BASIS_NOTE, getRosterFacts, isVotingMember } from './read'
+import { systemWriter, type KernelTx } from './system-writer'
 import { applyKernelChain } from './testing/apply-kernel-chain'
 import { inKernel, seedBody, seedKernelBase, seedMembership, seedPerson, seedSeat, seedTenure, seedTenureNote, seedUnit } from './testing/idt-fixture'
 
@@ -338,5 +340,63 @@ describe('kernel mode only: the grace derivation (the legacy code never wrote gr
     const facts = await getRosterFacts(fx.X)
     expect(facts.holders.find((x) => x.seatId === grace.inGrace)).toMatchObject({ inGrace: true })
     expect(facts.holders.find((x) => x.seatId === grace.lapsed)).toBeUndefined()
+  })
+})
+
+describe('a recalled or replaced holder whose planned end lies in the FUTURE (the backfill closes the tenure at the archive day)', () => {
+  // The legacy history row of a recall carries the PLANNED end of the mandate (end_date, ahead) and the instant it was archived (created_at,
+  // before it). The kernel row is written by the backfill's own mapping (planHistoryTenure) through the system writer, never by hand: a hand-written
+  // row would only assert itself.
+  it('reads as no holder in both modes, keeps no live office grant, and the history shows the archive instant; the end date of the row is a named difference', async () => {
+    const sql = getDb()
+    const customerId = requireTenant().id
+    const appUnit = randomUUID()
+    const appSeat = randomUUID()
+    const k = await inKernel(sql, customerId, async (tx) => {
+      const bodyId = await seedBody(tx, customerId)
+      const unit = await seedUnit(tx, customerId, bodyId, { kind: 'committee', appUnitId: appUnit })
+      return { bodyId, unitId: unit.unitId, person: await seedPerson(tx, customerId) }
+    })
+    await sql`INSERT INTO org_units (id, name, kind, description) VALUES (${appUnit}, ${name('Z')}, 'committee', ${MARK})`
+    await sql`INSERT INTO committee_roles (id, org_unit_id, name, election_method, is_elected, grace_period_days) VALUES (${appSeat}, ${appUnit}, ${name('ZOffice')}, 'manual', false, 14)`
+    const rows = (await sql.unsafe(
+      `INSERT INTO role_assignment_history (role_id, user_keycloak_id, start_date, end_date, ended_reason, created_at)
+       VALUES ($1, $2, current_date - 60, current_date + 200, 'recalled', now() - interval '5 days')
+       RETURNING id::text AS id, role_id::text AS role_id, user_keycloak_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date,
+                 ended_reason, created_at::text AS created_at, to_char(created_at, 'YYYY-MM-DD') AS created_on`,
+      [appSeat, k.person.subject],
+    )) as unknown as Parameters<typeof planHistoryTenure>[0][]
+    const plan = planHistoryTenure(rows[0]!)
+    expect(plan).toMatchObject({ cutShort: true, endedAt: 'archive', recalled: true })
+    const tenureId = await inKernel(sql, customerId, async (tx) => {
+      const w = systemWriter(tx as unknown as KernelTx)
+      const seat = await w.upsertSeat({ appSeatId: appSeat, bodyId: k.bodyId, unitId: k.unitId, title: name('ZOffice'), fillMode: 'appointment', graceDays: 14, roleKey: officeRoleKeyOf(appSeat) })
+      const t = await w.startTenure({ bodyId: k.bodyId, seatId: seat.seatId, personId: k.person.personId, startsOn: plan.startsOn, plannedEndOn: plan.plannedEndOn, endedOn: plan.endedOn, endReason: plan.endReason, endedAt: plan.endedAt, archivedAt: plan.archivedAt, createdAt: plan.createdAt, source: plan.source })
+      await w.recordChange({ bodyId: k.bodyId, unitId: k.unitId, kind: 'office_end', personId: k.person.personId, tenureId: t.tenureId, note: RECALLED_BASIS_NOTE })
+      return t.tenureId
+    })
+    const subject = k.person.subject!
+
+    // nobody holds the office, in either mode
+    const active = await both(() => getActiveAssignment(appSeat))
+    expect(active).toEqual({ app: null, kernel: null })
+    const facts = await both(async () => (await getRosterFacts(appUnit)).holders.filter((x) => x.userId === subject))
+    expect(facts).toEqual({ app: [], kernel: [] })
+    const names = await both(() => listActiveRoleNamesForUser(subject))
+    expect(names).toEqual({ app: [], kernel: [] })
+    const offices = await both(() => getOrgUnitIdsWithOfficesForUser(subject))
+    expect(offices).toEqual({ app: [], kernel: [] })
+    // and no live office grant survives in the kernel model
+    const grants = await inKernel(sql, customerId, async (tx) => (await tx`SELECT count(*)::int AS n FROM idt.authz_grant WHERE origin_tenure_id = ${tenureId} AND state IN ('active', 'scheduled')`) as unknown as { n: number }[])
+    expect(grants[0]!.n).toBe(0)
+
+    // the history shows the row in both modes with the same instant it was archived at
+    const h = await both(async () => (await listHistory(appUnit)).find((x) => x.user_keycloak_id === subject))
+    expect(h.app).toMatchObject({ role_id: appSeat, ended_reason: 'recalled' })
+    expect(h.kernel).toMatchObject({ role_id: appSeat, ended_reason: 'recalled' })
+    expect(new Date(h.kernel!.created_at).getTime()).toBe(new Date(h.app!.created_at).getTime())
+    // NAMED DIFFERENCE: legacy end_date is the planned end (ahead); the kernel row ended on the archive day
+    expect(new Date(h.app!.end_date).getTime()).toBeGreaterThan(Date.now())
+    expect(new Date(h.kernel!.end_date).getTime()).toBeLessThan(Date.now())
   })
 })

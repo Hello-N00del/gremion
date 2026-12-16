@@ -5,9 +5,14 @@
 //                                 transaction, refuses while a cutover run is in progress (app mode),
 //                                 reads roster.source FRESH from the database (never the 5 s cache),
 //                                 and hands fn the source it must write to.
-//   withCutoverLock(tx, fn)       the cutover's flip and rollback: the EXCLUSIVE lock. It waits for
-//                                 every writer that holds the shared one and blocks every new one, so
+//   withCutoverLock(tx, fn)       the cutover's flip and rollback, and the START of a run (the check that no
+//                                 other run is in progress and the insert of its row): the EXCLUSIVE lock. It
+//                                 waits for every writer that holds the shared one and blocks every new one, so
 //                                 between "verified" and "flipped" nothing writes the legacy tables.
+//   takeRosterLock(tx)            the SHARED lock and the source read fresh behind it, without the check for a
+//                                 running cutover: the backfill transaction of a run takes it. A flip or a rollback
+//                                 and that transaction exclude each other, while a roster writer still gets the
+//                                 shared lock at once and is refused by the running row instead of waiting.
 //   assertNoCutoverRunning(tx)    a run that is in progress (roster_cutover_run.state = 'running')
 //                                 refuses legacy writes with `cutover_running` (retryable).
 //   setRosterWriter(tx, who)      names the session as one of the writers the freeze trigger lets
@@ -67,19 +72,24 @@ export async function assertNoCutoverRunning(tx: SqlRunner): Promise<void> {
   if (rows.length > 0) throw new RosterLockError('cutover_running', 'a roster cutover is in progress: the roster cannot be written now, retry shortly')
 }
 
+/** Takes the shared lock for the rest of the transaction and answers the source as it is behind it (read fresh: a flip that held the lock is seen). */
+export async function takeRosterLock(tx: PgTransaction): Promise<RosterSource> {
+  await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${ROSTER_LOCK_NAME}, 0))`
+  return getRolloutFresh('roster.source', tx)
+}
+
 /**
  * Runs a roster write under the shared lock. `fn` gets the source read fresh inside the lock: `app`
  * writes today's tables, `kernel` writes through the kernel path. In `app` mode a running cutover
  * refuses the write; in `kernel` mode the lock alone orders it behind a flip or rollback.
  */
 export async function withRosterWriteLock<T>(tx: PgTransaction, fn: (source: RosterSource) => Promise<T>): Promise<T> {
-  await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${ROSTER_LOCK_NAME}, 0))`
-  const source = await getRolloutFresh('roster.source', tx)
+  const source = await takeRosterLock(tx)
   if (source === 'app') await assertNoCutoverRunning(tx)
   return fn(source)
 }
 
-/** Runs `fn` under the exclusive lock: the cutover's flip and rollback. */
+/** Runs `fn` under the exclusive lock: the cutover's flip and rollback, and the start of a run. */
 export async function withCutoverLock<T>(tx: PgTransaction, fn: () => Promise<T>): Promise<T> {
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${ROSTER_LOCK_NAME}, 0))`
   return fn()
