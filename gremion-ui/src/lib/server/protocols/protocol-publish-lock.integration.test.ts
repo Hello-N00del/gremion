@@ -121,7 +121,7 @@ describe('#433 publish lock (real Postgres)', { timeout: 30_000 }, () => {
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols` // cascades protocol_resolutions
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   describe.each([
@@ -201,7 +201,7 @@ describe('adding a resolution while the protocol is being published (real Postgr
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols` // cascades protocol_resolutions
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   describe.each([

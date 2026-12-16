@@ -18,7 +18,9 @@ export async function clearLegacyRoster(): Promise<void> {
   const sql = getDb()
   await sql`DELETE FROM rollout_flag`
   await sql`DELETE FROM roster_cutover_run`
-  await sql`DELETE FROM org_units` // members, roles, assignments and history go with them by cascade
+  // Members, roles, assignments and history go with them. TRUNCATE, not DELETE: the suites share one database, and a protocol
+  // that an earlier file left behind refuses the DELETE (protocols_committee_id_fkey has no cascade).
+  await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   resetRolloutCacheForTest()
 }
 

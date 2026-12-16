@@ -53,6 +53,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/shared.test.ts': 9,
     'test/bodies/roster-http.test.ts': 8,
     'test/authz/stepup.test.ts': 5,
+    // usermgmt A15: the office rule without a database
+    'test/authz/office-stepup.test.ts': 6,
     // TASK-081 G3: the PDP-backed WriteAuthorizer's table and its pre-database refusals
     'test/authz/write-authorizer.test.ts': 8,
     'test/authz/stepup-realm.test.ts': 2,
@@ -98,6 +100,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // usermgmt U8: the roster routes on a real database, the sweep and derived grants
     'test/authz/roster.int.test.ts': 38,
     'test/authz/sweep-derived.int.test.ts': 1,
+    // usermgmt A15: a fresh login for an office with a privileged right
+    'test/authz/office-stepup.int.test.ts': 20,
     // TASK-115: body and unit scope, the shared org unit check, the body isolation matrix
     'test/isolation/body/matrix.int.test.ts': 7,
     'test/isolation/body/org-unit.int.test.ts': 14,

@@ -20,10 +20,11 @@
 //    may do cannot be retired, and cannot become privileged while a group names it (role_in_use): the roster trigger accepts only a
 //    role that is not privileged and carries no privileged right.
 import { randomBytes } from 'node:crypto'
-import { capabilityDef, isPrivilegedCapability, roleDef } from './catalogue.ts'
+import { capabilityDef, isPrivilegedCapability, isPrivilegedRole, roleDef } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { customerWideGrantRoles, decideScopedInTx, type EnabledModules } from './pdp.ts'
 import { dbRefusal, holdsCapabilityAnywhere, holdsRoleOpen, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
+import { checkStepUp } from './stepup.ts'
 import { inCustomerTx, UUID, type Sql } from './tx.ts'
 
 export interface RoleDeps {
@@ -152,6 +153,40 @@ export async function checkBundleChange(tx: Sql, deps: RoleDeps, actor: RoleActo
 /** A privileged right among `keys` (put in, taken out, or re-scoped to another committee) needs a fresh step-up (401). */
 export function requireStepUpForKeys(actor: RoleActor, deps: RoleDeps, keys: readonly string[]): void {
   if (keys.some((k) => isPrivilegedCapability(k))) requireStepUp(actor.claims, deps)
+}
+
+/**
+ * The office rule (usermgmt A15): taking up, ending, or lengthening an office whose bundle holds a privileged right is handled like issuing or
+ * revoking the same role directly, so a signed-in person needs a fresh second factor for it (insufficient_user_authentication, 401). Privileged
+ * is what grants.ts means for a role: the vendor catalogue for a built-in role, for a customer-defined one its row's flag or a privileged right
+ * among its keys. No role (a seat with no bundle) is not privileged.
+ *
+ * Only a PERSON has a login: the system writer and the operator surfaces (backfill, cutover, projection) pass. A person whose claims are absent
+ * counts as not fresh (fail closed). Call it after the authority and state checks and before the first write of the operation; it reads the
+ * role row inside the operation's own transaction.
+ *
+ * No lock of its own: the bundle of an office becomes privileged only through updateRoleInTx (or the swap of the bundle in updateSeat), and both
+ * ask for the fresh login themselves (checkBundleChange); updateSeat also holds the seat row the roster operations lock. A bundle that turns
+ * privileged between this check and the commit therefore did so under someone's fresh login.
+ */
+export async function requireStepUpForOffice(
+  tx: Sql,
+  who: { actor: { kind: string }; claims?: Record<string, unknown>; nowSeconds?: () => number },
+  roleKey: string | null,
+): Promise<void> {
+  if (who.actor.kind !== 'person' || roleKey === null) return
+  const claims = who.claims ?? {}
+  const nowSeconds = nowSecondsOf(who)
+  if (checkStepUp(claims, nowSeconds).ok) return
+  if (await roleIsPrivileged(tx, roleKey)) requireStepUpClaims(claims, nowSeconds)
+}
+
+/** Is the role privileged, as grants.ts means it: a built-in role by the catalogue, a customer-defined one by its row's flag or a privileged right among its keys? */
+async function roleIsPrivileged(tx: Sql, roleKey: string): Promise<boolean> {
+  if (roleDef(roleKey)) return isPrivilegedRole(roleKey)
+  const rows = await tx<{ privileged: boolean; capability_keys: string[] }[]>`SELECT privileged, capability_keys FROM idt.role WHERE role_key = ${roleKey}`
+  const r = rows[0]
+  return r !== undefined && (r.privileged || r.capability_keys.some((k) => isPrivilegedCapability(k)))
 }
 
 /**

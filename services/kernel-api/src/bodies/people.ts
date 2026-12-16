@@ -18,6 +18,7 @@
 //  - Only the columns that really change are written: the derived-grant triggers fire on the columns of the SET list.
 import { randomBytes } from 'node:crypto'
 import { GrantError } from '../authz/errors.ts'
+import { requireStepUpForOffice } from '../authz/roles.ts'
 import { BodiesError } from './errors.ts'
 import { by, expectVersion, one, type Core, type OpCtx, type Written } from './core.ts'
 import { checkBasis, PARKED_DAYS, PARKED_FROM, recordChange, refuseSelf, requireUnit, today, updateColumns, type Basis } from './roster.ts'
@@ -448,8 +449,8 @@ export function peopleOps(c: Core) {
     ): Promise<WrittenChange & { tenureId: string }> =>
       c.run(ctx, async (tx) => {
         const s = one(
-          await tx<{ body_id: string; org_unit_id: string | null; holder_cardinality: string; seat_kind: string; state: string }[]>`
-            SELECT body_id, org_unit_id, holder_cardinality, seat_kind, state FROM idt.seat WHERE customer_id = ${ctx.customerId}::uuid AND seat_id = ${i.seatId}::uuid FOR UPDATE`,
+          await tx<{ body_id: string; org_unit_id: string | null; holder_cardinality: string; seat_kind: string; state: string; conferred_role_key: string | null }[]>`
+            SELECT body_id, org_unit_id, holder_cardinality, seat_kind, state, conferred_role_key FROM idt.seat WHERE customer_id = ${ctx.customerId}::uuid AND seat_id = ${i.seatId}::uuid FOR UPDATE`,
           `seat ${i.seatId}`,
         )
         await c.allow(ctx, tx, 'tenure.start', s.body_id, s.org_unit_id)
@@ -459,6 +460,8 @@ export function peopleOps(c: Core) {
         await placeable(tx, ctx.customerId, i.personId)
         const a = by(ctx.actor)
         const basis = checkBasis(i.basis)
+        // an office whose bundle holds a privileged right is given like the same role directly: a fresh login, before the first write (the hand-over below included)
+        await requireStepUpForOffice(tx, ctx, s.conferred_role_key)
         // a hand-over happens on a single-holder seat with an open holder only; the caller's source stays unless a predecessor really was ended
         let source: TenureSource = i.source
         if (i.succession && s.holder_cardinality === 'single') {
@@ -509,8 +512,8 @@ export function peopleOps(c: Core) {
     correctTenure: (ctx: OpCtx, tenureId: string, i: { startsOn?: string; plannedEndOn?: string | null; endedOn?: string; expectedVersion?: number }): Promise<Written & { tenureId: string }> =>
       c.run(ctx, async (tx) => {
         const t = one(
-          await tx<{ body_id: string; org_unit_id: string | null; starts_on: string; planned_end_on: string | null; ended_on: string | null; row_version: number; seat_kind: string }[]>`
-            SELECT t.body_id, s.org_unit_id, t.starts_on::text AS starts_on, t.planned_end_on::text AS planned_end_on, t.ended_on::text AS ended_on, t.row_version::int AS row_version, s.seat_kind
+          await tx<{ body_id: string; org_unit_id: string | null; starts_on: string; planned_end_on: string | null; ended_on: string | null; row_version: number; seat_kind: string; conferred_role_key: string | null }[]>`
+            SELECT t.body_id, s.org_unit_id, t.starts_on::text AS starts_on, t.planned_end_on::text AS planned_end_on, t.ended_on::text AS ended_on, t.row_version::int AS row_version, s.seat_kind, s.conferred_role_key
               FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id AND s.customer_id = t.customer_id WHERE t.customer_id = ${ctx.customerId}::uuid AND t.tenure_id = ${tenureId}::uuid FOR UPDATE OF t`,
           `tenure ${tenureId}`,
         )
@@ -520,6 +523,12 @@ export function peopleOps(c: Core) {
         const next = { starts_on: i.startsOn ?? t.starts_on, planned_end_on: i.plannedEndOn === undefined ? t.planned_end_on : i.plannedEndOn, ended_on: i.endedOn ?? t.ended_on }
         const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => next[k] !== t[k])
         if (changed.length === 0) throw new BodiesError('INVALID', `the correction of tenure ${tenureId} changes nothing`)
+        // a correction that lengthens the time in office (an earlier start, a later or removed planned end, a later end) gives the rights of the office again:
+        // with a privileged right in the bundle that is issuing the role, so it asks for the fresh login; shortening the term asks for nothing
+        const lengthens = next.starts_on < t.starts_on
+          || (t.planned_end_on !== null && (next.planned_end_on === null || next.planned_end_on > t.planned_end_on))
+          || (t.ended_on !== null && next.ended_on !== null && next.ended_on > t.ended_on)
+        if (lengthens) await requireStepUpForOffice(tx, ctx, t.conferred_role_key)
         const v = await updateColumns(tx, 'idt.tenure', 'tenure_id', tenureId, ctx.customerId, changed.map((k) => ({ column: k, value: next[k], cast: 'date' })), by(ctx.actor))
         await c.emit(tx, ctx, 'tenure.corrected', v, tenureId, { tenure_id: tenureId, seat_kind: t.seat_kind, changed, starts_on: next.starts_on, ended_on: next.ended_on })
         return { tenureId, rowVersion: v }
@@ -528,14 +537,16 @@ export function peopleOps(c: Core) {
     endTenure: (ctx: OpCtx, tenureId: string, i: EndInput & { endReason: TenureEndReason }): Promise<WrittenChange & { tenureId: string }> =>
       c.run(ctx, async (tx) => {
         const t = one(
-          await tx<{ tenure_id: string; body_id: string; org_unit_id: string | null; seat_id: string; person_id: string; ended_on: string | null; seat_kind: string; starts_on: string; over: boolean }[]>`
-            SELECT t.tenure_id::text, t.body_id::text, s.org_unit_id::text, t.seat_id::text, t.person_id::text, t.ended_on::text AS ended_on, s.seat_kind, t.starts_on::text AS starts_on,
+          await tx<{ tenure_id: string; body_id: string; org_unit_id: string | null; seat_id: string; person_id: string; ended_on: string | null; seat_kind: string; starts_on: string; over: boolean; conferred_role_key: string | null }[]>`
+            SELECT t.tenure_id::text, t.body_id::text, s.org_unit_id::text, t.seat_id::text, t.person_id::text, t.ended_on::text AS ended_on, s.seat_kind, t.starts_on::text AS starts_on, s.conferred_role_key,
                    ((t.ended_on IS NOT NULL AND t.ended_on < current_date) OR (t.ended_at IS NOT NULL AND t.ended_at <= now())) AS over
               FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id AND s.customer_id = t.customer_id WHERE t.customer_id = ${ctx.customerId}::uuid AND t.tenure_id = ${tenureId}::uuid FOR UPDATE OF t`,
           `tenure ${tenureId}`,
         )
         await c.allow(ctx, tx, 'tenure.end', t.body_id, t.org_unit_id)
         if (t.ended_on !== null && (t.over || i.now !== true)) throw new BodiesError('INVALID', `tenure ${tenureId} is already ended`)
+        // ending the holder of an office with a privileged right is revoking the same role directly: a fresh login, before the first write
+        await requireStepUpForOffice(tx, ctx, t.conferred_role_key)
         const out = await endTenureRow(tx, ctx, t, i)
         return { tenureId, rowVersion: out.rowVersion, changeId: out.changeId }
       }),
@@ -545,16 +556,20 @@ export function peopleOps(c: Core) {
       c.run(ctx, async (tx) => {
         const ids = [...new Set(i.tenureIds)]
         if (ids.length === 0 || ids.length > 200) throw new BodiesError('INVALID', 'tenureIds holds between 1 and 200 tenures')
-        const rows = await tx<{ tenure_id: string; body_id: string; org_unit_id: string | null; seat_id: string; person_id: string; ended_on: string | null; seat_kind: string; starts_on: string; over: boolean }[]>`
-          SELECT t.tenure_id::text, t.body_id::text, s.org_unit_id::text, t.seat_id::text, t.person_id::text, t.ended_on::text AS ended_on, s.seat_kind, t.starts_on::text AS starts_on,
+        const rows = await tx<{ tenure_id: string; body_id: string; org_unit_id: string | null; seat_id: string; person_id: string; ended_on: string | null; seat_kind: string; starts_on: string; over: boolean; conferred_role_key: string | null }[]>`
+          SELECT t.tenure_id::text, t.body_id::text, s.org_unit_id::text, t.seat_id::text, t.person_id::text, t.ended_on::text AS ended_on, s.seat_kind, t.starts_on::text AS starts_on, s.conferred_role_key,
                    ((t.ended_on IS NOT NULL AND t.ended_on < current_date) OR (t.ended_at IS NOT NULL AND t.ended_at <= now())) AS over
             FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id AND s.customer_id = t.customer_id
            WHERE t.customer_id = ${ctx.customerId}::uuid AND t.tenure_id = ANY (${tx.array(ids)}::uuid[]) ORDER BY t.tenure_id FOR UPDATE OF t`
         if (rows.length !== ids.length) throw new BodiesError('NOT_FOUND', 'one of the tenures does not exist')
-        const out: { tenureId: string; rowVersion: number; changeId: string }[] = []
+        // authority and state for every row first, then the fresh login for the offices that need one (one privileged office refuses the whole call), then the writes
         for (const t of rows) {
           await c.allow(ctx, tx, 'tenure.end', t.body_id, t.org_unit_id)
           if (t.ended_on !== null && (t.over || i.now !== true)) throw new BodiesError('INVALID', `tenure ${t.tenure_id} is already ended`)
+        }
+        for (const roleKey of new Set(rows.map((t) => t.conferred_role_key))) await requireStepUpForOffice(tx, ctx, roleKey)
+        const out: { tenureId: string; rowVersion: number; changeId: string }[] = []
+        for (const t of rows) {
           const r = await endTenureRow(tx, ctx, t, i)
           out.push({ tenureId: t.tenure_id, rowVersion: r.rowVersion, changeId: r.changeId })
         }

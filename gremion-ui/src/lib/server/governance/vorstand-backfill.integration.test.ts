@@ -46,7 +46,7 @@ beforeEach(async () => {
   await sql`TRUNCATE role_backfill`
   await sql`DELETE FROM org_unit_members`
   await sql`DELETE FROM committee_elections`
-  await sql`DELETE FROM org_units`
+  await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
 })
 
 describe('0062 vorstand role backfill', () => {

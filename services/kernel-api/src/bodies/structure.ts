@@ -3,7 +3,7 @@
 // rules every operation obeys).
 import type { Sql } from '@gremion/db'
 import { GrantError } from '../authz/errors.ts'
-import { checkBundleChange, checkUnitMemberRole, createRoleInTx, holdsMembershipOpen, holdsSeatOpen, requireStepUpForKeys, roleRights, templateRights, updateRoleInTx, type RoleActor, type RoleDeps } from '../authz/roles.ts'
+import { checkBundleChange, checkUnitMemberRole, createRoleInTx, holdsMembershipOpen, holdsSeatOpen, requireStepUpForKeys, requireStepUpForOffice, roleRights, templateRights, updateRoleInTx, type RoleActor, type RoleDeps } from '../authz/roles.ts'
 import { holdsRoleOpen } from '../authz/shared.ts'
 import { BodiesError } from './errors.ts'
 import { by, expectVersion, one, type Core, type OpCtx, type Written } from './core.ts'
@@ -340,6 +340,14 @@ export function structureOps(c: Core) {
           const there = target === null ? [] : ((await roleRights(tx, target)) ?? [])
           const here = s.conferred_role_key === null ? [] : ((await roleRights(tx, s.conferred_role_key)) ?? [])
           requireStepUpForKeys(roleActor(ctx), roleDeps(ctx), [...here, ...there])
+        }
+        if (stretches) {
+          // a longer grace period gives the rights of an office back (or keeps them longer) for every holder the re-derivation below touches: with a privileged
+          // right in the bundle that is giving the role again, so it asks for the fresh login like issuing it; the office nobody holds asks for nothing
+          const touched = await tx<{ held: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM idt.tenure WHERE customer_id = ${ctx.customerId}::uuid AND seat_id = ${seatId}::uuid
+                            AND (ended_on IS NULL OR ended_on >= current_date) AND (ended_at IS NULL OR ended_at > now())) AS held`
+          if (touched[0]?.held === true) await requireStepUpForOffice(tx, ctx, target)
         }
         const next = {
           title: i.title ?? s.title,
