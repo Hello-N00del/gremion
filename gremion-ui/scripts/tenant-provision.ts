@@ -15,7 +15,7 @@
 //   suspend <slug> --operator <uuid>                status, realm, broker (the host then revokes the principal)
 //   resume <slug> --operator <uuid>                 stamp verified, realm, broker, status last
 //   reconcile [--verify-only] <slug>|--all          the realm contract incl. smtp-server (repair: host), plus the kernel audit-append-only,
-//                                                   purger-connect and kernel-api-nats-seed checks (apply re-ensures what an older release never gave)
+//                                                   purger-connect, kernel-api-nats-seed and kernel-app-reader checks (apply re-ensures what an older release never gave)
 //   status <slug>                                   provisioning status JSON on STDOUT
 //   operator-add <email> [--no-mail]                an operator in the ops realm `platform` (Q5, Q23)
 //   delete <slug>                                   crypto-shred delete (kernel database by tenant id)
@@ -99,7 +99,7 @@ import {
 import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
 import { customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
-import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
+import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
 import { fixtureIdentities } from '../src/lib/server/tenant/provisioner/fixture-identities'
 import { frontendUrlFor } from '../src/lib/server/tenant/provisioner/realm-doc'
 import {
@@ -1011,7 +1011,8 @@ async function reconcileOne(tenant: Tenant, base: Record<string, unknown>, verif
   try {
     const audited = await reconcileKernelAudit(realm, server, tenant.id, verifyOnly)
     const purger = await reconcilePurgerConnect(audited, server, tenant.id, verifyOnly)
-    return await reconcileKernelApiSeed(purger, tenant, kernelApiSeedDeps(platform), verifyOnly)
+    const appReader = await reconcileKernelAppReader(purger, server, tenant.id, verifyOnly)
+    return await reconcileKernelApiSeed(appReader, tenant, kernelApiSeedDeps(platform), verifyOnly)
   } finally {
     await platform.end({ timeout: 5 }).catch(() => {})
     await server.close()

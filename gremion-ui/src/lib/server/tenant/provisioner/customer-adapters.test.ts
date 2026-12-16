@@ -44,6 +44,7 @@ const lc = vi.hoisted(() => ({
   ensureKernelPurgeGrants: vi.fn(),
   ensureKernelAuditAppendOnly: vi.fn(),
   kernelAuditAppendOnlyProblems: vi.fn(),
+  ensureKernelAppReaderFor: vi.fn(async (): Promise<{ absent: string[] }> => ({ absent: [] })),
   ensureGovernanceDatabase: vi.fn(),
   migrateGovernanceDatabase: vi.fn(),
   bindGovernanceDatabase: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('@gremion/tenant-store/lifecycle', async (orig) => ({
   ensureKernelPurgeGrants: lc.ensureKernelPurgeGrants,
   ensureKernelAuditAppendOnly: lc.ensureKernelAuditAppendOnly,
   kernelAuditAppendOnlyProblems: lc.kernelAuditAppendOnlyProblems,
+  ensureKernelAppReaderFor: lc.ensureKernelAppReaderFor,
   ensureGovernanceDatabase: lc.ensureGovernanceDatabase,
   migrateGovernanceDatabase: lc.migrateGovernanceDatabase,
   bindGovernanceDatabase: lc.bindGovernanceDatabase,
@@ -467,6 +469,36 @@ describe('ensureKernelPostMigrationPrivileges: purge grants, then the append-onl
     lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
     lc.kernelAuditAppendOnlyProblems.mockResolvedValue(['audit_log: k_x_app still holds DELETE (the kernel audit record is append-only)'])
     await expect(ensureKernelPostMigrationPrivileges(server, T, () => {})).rejects.toThrow(/still holds DELETE/)
+  })
+
+  // User management (U3): the app role's explicit access to the kernel model (idt.*) is asserted at provisioning too
+  it('asserts the app reader on idt after the audit post-condition, for this customer', async () => {
+    const order: string[] = []
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockImplementation(async () => (order.push('check'), []))
+    lc.ensureKernelAppReaderFor.mockImplementation(async () => (order.push('app-reader'), { absent: [] }))
+    await ensureKernelPostMigrationPrivileges(server, T, () => {})
+    expect(order).toEqual(['check', 'app-reader'])
+    expect(lc.ensureKernelAppReaderFor).toHaveBeenCalledWith(server, T)
+  })
+
+  it('idt tables the kernel-api chain has not created yet are logged, not fatal (it runs after this step on a new customer)', async () => {
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockResolvedValue([])
+    lc.ensureKernelAppReaderFor.mockResolvedValue({ absent: ['body', 'person'] })
+    const logs: string[] = []
+    await ensureKernelPostMigrationPrivileges(server, T, (m) => logs.push(m))
+    expect(logs.join(' | ')).toMatch(/app reader on idt: 2 table\(s\) not created yet/)
+  })
+
+  it('FAILS the step when the app reader cannot be asserted (a post-condition that does not hold is not a provisioned customer)', async () => {
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockResolvedValue([])
+    lc.ensureKernelAppReaderFor.mockRejectedValueOnce(new Error('the app role k_x_app is not the explicit reader'))
+    await expect(ensureKernelPostMigrationPrivileges(server, T, () => {})).rejects.toThrow(/explicit reader/)
   })
 
   it('an absent purge table is logged, not fatal (the pre-existing behaviour)', async () => {

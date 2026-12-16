@@ -1,6 +1,6 @@
 // src/lib/server/tenant/provisioner/reconcile-reensure.ts
 // Kernel issues #88 and #89 -- one root cause: create-time provisioning that a later release extends is never
-// re-applied to customers created earlier. `reconcile` is the verb that re-applies it. Two checks are appended to
+// re-applied to customers created earlier. `reconcile` is the verb that re-applies it. Three checks are appended to
 // a report (reconcile.ts REENSURE_CHECK_NAMES), each a read of the post-condition plus an idempotent repair:
 //
 //   purger-connect         the customer's purger role can do what the scheduled purge needs on its kernel database:
@@ -9,6 +9,8 @@
 //                          failure from "permission denied for database" to "refused: the purger lacks SELECT, DELETE")
 //   kernel-api-nats-seed   kernel-api/tenant_<slug>.nk exists and the broker serves the account (the kernel API
 //                          relay publishes as that identity; the release that added the relay never backfilled it)
+//   kernel-app-reader      the app role's explicit grants on the kernel model idt.* (SELECT, INSERT and UPDATE on the
+//                          contract tables, never DELETE or TRUNCATE; kernel-app-reader.ts in tenant-store)
 //
 // The repair of the second is nats-auth's own ensure path over the customer's CURRENT module set, read from the
 // registry (plt.module_enablement) -- never a guessed `--modules` list: ensure is declarative, a wrong set
@@ -20,7 +22,7 @@
 import { enabledModuleKeys } from '@gremion/provisioning'
 import { ensureTenantAccount, tenantAccountProblems, withPlatformIdentities } from '@gremion/nats-auth'
 import type postgres from 'postgres'
-import { ensureKernelPurgerAccess, kernelPurgerAccessProblems, type ModuleServer } from '@gremion/tenant-store/lifecycle'
+import { ensureKernelAppReaderFor, ensureKernelPurgerAccess, kernelAppReaderProblemsFor, kernelPurgerAccessProblems, type ModuleServer } from '@gremion/tenant-store/lifecycle'
 import type { ReconcileReport, ReensureCheckName } from './reconcile'
 
 /** One re-ensurable piece of provisioning: `problems` reads the effective state ([] = holds), `repair` re-applies it idempotently. */
@@ -70,6 +72,23 @@ export function purgerConnectPort(server: ModuleServer, tenantId: string): Reens
 
 export function reconcilePurgerConnect(report: ReconcileReport, server: ModuleServer, tenantId: string, verifyOnly: boolean): Promise<ReconcileReport> {
   return withReensureCheck(report, 'purger-connect', purgerConnectPort(server, tenantId), verifyOnly)
+}
+
+// ── user management (U3): the app role's explicit access to the kernel model (idt.*) ─────────────────────────────
+// Read from the role's DIRECT grants (the app inherits the owner until TASK-192, which would make every effective
+// privilege true). A table of the contract the kernel-api chain has not created yet (roster_change is created by
+// kernel-api migration 0006) is not a problem: the next apply grants it once it exists.
+export function kernelAppReaderPort(server: ModuleServer, tenantId: string): ReensurePort {
+  return {
+    problems: () => kernelAppReaderProblemsFor(server, tenantId),
+    repair: async () => {
+      await ensureKernelAppReaderFor(server, tenantId)
+    },
+  }
+}
+
+export function reconcileKernelAppReader(report: ReconcileReport, server: ModuleServer, tenantId: string, verifyOnly: boolean): Promise<ReconcileReport> {
+  return withReensureCheck(report, 'kernel-app-reader', kernelAppReaderPort(server, tenantId), verifyOnly)
 }
 
 // ── #88: the kernel-api NATS seed ────────────────────────────────────────────────────────────────────────────

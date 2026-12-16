@@ -34,7 +34,11 @@
         "0002_idt_plumbing_structure.sql": "4977bf81220f9532e14a4ef994d6461f636640b328b0c3cc00c6b3fcfe762c08",
         "0003_idt_person_membership_tenure.sql": "fe59f3fafcddf8c11beb0753e6e2c341b0560a0805123f72e684bb57efb0fa14",
         "0004_idt_role_capability.sql": "11868ae67791dd23dc0bc9ca85eca6c3bdb268d2e2b632969203254eddb13a2e",
-        "0005_idt_authz_grant.sql": "88f810ca616d709a8a1a596dbd81265a3efe9744b43670cc78e268bbfd9441de"
+        "0005_idt_authz_grant.sql": "88f810ca616d709a8a1a596dbd81265a3efe9744b43670cc78e268bbfd9441de",
+        "0006_idt_roster_columns.sql": "86fe3c913b8ca3a3242330bb827ea4dd4f53209aad094757f0c07b3c05849334",
+        "0007_idt_rights_guards.sql": "1db3e757b4172a5f5e86f6f16817b017af587e4325f1fc7eb0e5305b9e70be2d",
+        "0008_idt_derived_grants.sql": "c608c03313d2fae784365bbd27b0ec88bf950be062078f8eb0a5686b98187eed",
+        "0009_idt_admin_guards.sql": "c50fa4be8c4bdee6c71c0603cbf2aea166c674c974355e33baa4e6cb8f4b0413"
       }
     },
     "kernel-data": {
@@ -113,6 +117,8 @@
         "0065_module_switch_pending.sql": "78230d2df585672390d1d522851ba07e74a88f404db961498a3d1666756d2231",
         "0066_board_location.sql": "e64e1876d6d2838472c62af4252d7ed132c15fb074d9eb54862d4662485b1864",
         "0067_protocol_approval.sql": "7e5f36bd3c0d7cb024636ea1196c924c633d2c8af05490901e1786205cd515ef",
+        "0068_rollout_and_shadow.sql": "3adf702ec70d50e927e0e1f0dc0219dd6dc6f1be25ebc6887f4a382aa2a03b84",
+        "0069_audit_scope_index.sql": "0fd312f473766848f50e2b3ba03bbbd79b0282206cb9ce527a31d85c9db4ad1e",
         "1200_content_news_posts.sql": "dabcd6a81e45b8dc6ac1dbfc4cbfb77286bc5471ee3eb18c2ae5bbacbc508707",
         "1201_news_posts_public_reader_columns.sql": "b3d0f74a26a63a560111ac9cdad9ba603f2e34b9d75b3bf2769c7dc103acd801",
         "1202_news_posts_publish_origin.sql": "a12bed73d2df61131096268ff65e24edf1c657d129752e10cd6eb283e03734aa"

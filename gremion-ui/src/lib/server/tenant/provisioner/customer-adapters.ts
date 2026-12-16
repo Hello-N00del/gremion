@@ -18,6 +18,7 @@ import type { AdminSpec, BoardLocationPort, ControlRow, CustomerRef, GovernanceP
 import {
   bindGovernanceDatabase,
   ensureGovernanceDatabase,
+  ensureKernelAppReaderFor,
   ensureKernelAuditAppendOnly,
   ensureKernelDatabase,
   ensureKernelPurgeGrants,
@@ -155,6 +156,15 @@ export async function ensureKernelPostMigrationPrivileges(server: PurgeServer, t
   const problems = await kernelAuditAppendOnlyProblems(server, tenantId)
   if (problems.length) throw new Error(`kernel database ${dbName}: audit record is not append-only after the REVOKE: ${problems.join('; ')}`)
   log(`kernel database ${dbName}: audit record append-only (${a.revoked.join(', ')})`)
+  // User management (U3): the app role's explicit access to the kernel model (idt.*). On a new customer the
+  // kernel-api chain runs AFTER this step, so its tables may not exist yet: they are named, not fatal, and
+  // reconcile grants them once they do (the same call, the `kernel-app-reader` check).
+  const r = await ensureKernelAppReaderFor(server, tenantId)
+  log(
+    r.absent.length
+      ? `kernel database ${dbName}: app reader on idt: ${r.absent.length} table(s) not created yet (reconcile grants them after the kernel-api chain)`
+      : `kernel database ${dbName}: app reader asserted on idt`,
+  )
 }
 
 /**

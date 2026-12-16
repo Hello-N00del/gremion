@@ -14,6 +14,8 @@ export type GrantErrorCode =
   | 'module_not_enabled'
   | 'role_scope'
   | 'not_open'
+  | 'derived_grant'
+  | 'last_council_admin'
   | 'constraint'
 
 const STATUS: Record<GrantErrorCode, number> = {
@@ -29,6 +31,8 @@ const STATUS: Record<GrantErrorCode, number> = {
   module_not_enabled: 409,
   role_scope: 422,
   not_open: 409,
+  derived_grant: 409,
+  last_council_admin: 409,
   constraint: 422,
 }
 

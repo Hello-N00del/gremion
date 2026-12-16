@@ -87,6 +87,7 @@ export type KernelDbCheckName = (typeof KERNEL_DB_CHECK_NAMES)[number]
  *  contract list above. */
 export const REENSURE_CHECK_NAMES = [
   'purger-connect', // #89  the purger role holds CONNECT, schema USAGE and the purge-table grants on the customer's kernel database (the purge run logs in as it)
+  'kernel-app-reader', // user management (U3)  the app role's explicit grants on the kernel model idt.* (SELECT on twelve tables, INSERT and UPDATE on nine, never DELETE or TRUNCATE), asserted from its direct grants, so gremion-ui's roster access does not depend on the owner membership (TASK-192); the kernel API uses the same role and needs its own grants before that membership is removed
   'kernel-api-nats-seed', // #88  the kernel-api NATS seed of the customer exists and the broker serves its account
 ] as const
 export type ReensureCheckName = (typeof REENSURE_CHECK_NAMES)[number]

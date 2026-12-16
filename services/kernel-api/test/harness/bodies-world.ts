@@ -7,6 +7,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Sql } from '@gremion/db'
 import { KERNEL_API_MIGRATION_DIRS } from '../../src/migrate/chain.ts'
+import { syncAuthzCatalogue } from '../../src/authz/sync.ts'
 import { runMigrateCli } from '../../src/migrate/cli.ts'
 import { kernelDatabaseOf } from '../../src/tenancy/target.ts'
 import { buildWorld, connect, createCustomer, KERNEL_ROOT, SERVICE_ROOT, stack, url, type Customer, type ScratchWorld } from './scratch.ts'
@@ -67,6 +68,15 @@ export async function buildBodiesWorld(tag: string): Promise<BodiesWorld> {
       const c = await createCustomer(world, slug, host, o)
       const r = await migrate(['--customer', c.id])
       if (r.code !== 0) throw new Error(`migrate ${slug} failed: ${r.lines.join('\n')}`)
+      // The derived-grant triggers (migration 0008) insert a grant whose role_key is a foreign key to idt.role, so a
+      // membership or tenure insert needs the role rows. The harness therefore runs the vendor catalogue sync
+      // (syncAuthzCatalogue) after migrate.
+      const app = connect(kernelDatabaseOf(c.id), { user: `k_${c.id.replaceAll('-', '')}_app`, password: c.appPassword, max: 1 })
+      try {
+        await syncAuthzCatalogue(app, { customerId: c.id, moduleIds: new Map(), enabledModules: new Set() })
+      } finally {
+        await app.end({ timeout: 5 })
+      }
       return c
     },
     appPool(c) {

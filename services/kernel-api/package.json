@@ -23,6 +23,7 @@
     "@gremion/fastify-service-template": "workspace:*",
     "@gremion/nats-auth": "workspace:*",
     "@gremion/ports": "workspace:*",
+    "@gremion/rights": "workspace:*",
     "@gremion/tenancy-core": "workspace:*",
     "@gremion/tenant-store": "workspace:*",
     "@nats-io/jetstream": "^3.4.0",

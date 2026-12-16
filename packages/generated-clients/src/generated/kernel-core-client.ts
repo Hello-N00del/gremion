@@ -287,7 +287,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke every open grant of one person in one step-up window (PRD-IDN-002) */
+        /** Revoke every directly issued open grant of one person in one step-up window (PRD-IDN-002); rights that come from a membership or an office end with that membership or office, or when the person is disabled */
         post: operations["revokeAllAuthzGrants"];
         delete?: never;
         options?: never;

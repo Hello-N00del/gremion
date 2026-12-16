@@ -12,7 +12,7 @@
         "gremion-ui/migrations"
       ],
       "padWidth": 4,
-      "highWater": 67,
+      "highWater": 69,
       "legacyFloor": 58,
       "legacy": [
         "0001_governance_schema.sql",
@@ -190,7 +190,7 @@
         "services/kernel-api/migrations/authz"
       ],
       "padWidth": 4,
-      "highWater": 5,
+      "highWater": 9,
       "legacyFloor": 0,
       "legacy": []
     },

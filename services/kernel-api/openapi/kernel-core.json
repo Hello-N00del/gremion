@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gremion kernel API: core (tenancy and the module registry)",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "TASK-077 (L3-17; TRD-407 first half, TRD-082, TRD-353). The kernel API's one spec (Q5, Q11): dependants append their operations under their own tag (bodies: TASK-080-a, authz: TASK-081 - the policy decision point and the grant table) and their handlers to src/handlers/index.ts, sorted by operationId. Every operation except getHealth is tenant-resolved: the WHOLE X-Forwarded-Host (equal to Host) selects the customer in the control registry, behind the proxy-trust header; or a module caller asserts the customer id with its own module secret. Every response body is checked against this document before it is sent (Q4): an undeclared field is a 500 response-contract-violation, never a silent drop.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -1093,7 +1093,7 @@
     "/api/v1/authz/persons/{personId}/revoke-all": {
       "post": {
         "operationId": "revokeAllAuthzGrants",
-        "summary": "Revoke every open grant of one person in one step-up window (PRD-IDN-002)",
+        "summary": "Revoke every directly issued open grant of one person in one step-up window (PRD-IDN-002); rights that come from a membership or an office end with that membership or office, or when the person is disabled",
         "tags": [
           "authz"
         ],

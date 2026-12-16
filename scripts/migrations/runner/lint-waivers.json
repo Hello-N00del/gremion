@@ -108,6 +108,60 @@
         "revoke"
       ],
       "reason": "The PUBLIC revoke on the one SECURITY DEFINER function this same file creates (vault_erase_subject) is mandatory hardening: Postgres grants EXECUTE to PUBLIC by default, and without it any role that can connect could rewrite the actor and subject of the append-only log. The file creates every table it touches, so no lock on a live relation is taken, and it sets lock_timeout first."
+    },
+    {
+      "chain": "kernel-api",
+      "file": "0006_idt_roster_columns.sql",
+      "sha256": "86fe3c913b8ca3a3242330bb827ea4dd4f53209aad094757f0c07b3c05849334",
+      "rules": [
+        "index-on-existing-table"
+      ],
+      "reason": "Two partial unique indexes on columns this same file adds (idt.org_unit.app_unit_id, idt.seat.app_seat_id). The ALTER TABLE statements of the file (ADD COLUMN, and ADD CONSTRAINT .. NOT VALID on idt.seat) take ACCESS EXCLUSIVE on idt.org_unit, idt.seat, idt.membership and idt.tenure and hold it until the file commits, so reads of those tables wait too, not only writes; the new columns are nullable or carry a literal default and the check is NOT VALID, so no table is rewritten or scanned for them. CREATE INDEX then takes a SHARE lock that blocks writes to its table while it builds; both are small structure tables and every existing row has NULL in the new column, so the partial indexes start empty after one scan. The serving colour never writes these columns, so the uniqueness cannot refuse any of its writes. The file sets lock_timeout first, so a busy table makes the migration fail instead of queueing; lock_timeout bounds the wait for a lock, not how long it is held."
+    },
+    {
+      "chain": "kernel-api",
+      "file": "0007_idt_rights_guards.sql",
+      "sha256": "1db3e757b4172a5f5e86f6f16817b017af587e4325f1fc7eb0e5305b9e70be2d",
+      "rules": [
+        "trigger-on-existing-table"
+      ],
+      "reason": "Five guard triggers on idt.role, idt.authz_grant and idt.seat. CREATE TRIGGER takes SHARE ROW EXCLUSIVE on each table, which blocks writes but not reads. The file also adds a column to idt.role (owner_org_unit_id) and to idt.capability (statute_bound, NOT NULL with a literal default): those ALTER TABLE statements take ACCESS EXCLUSIVE on idt.role and idt.capability and hold it until the file commits, so reads of those two tables wait as well; neither table is rewritten. The tables are small and the file sets lock_timeout first, which bounds the wait for a lock and not how long it is held. Not fully inert for the serving colour: a customer admin can no longer issue the roster roles (member, helper and the like) by hand, and a seat accepts only an office bundle of its own committee (or none). Both are refusals this release wants; every other grant the serving colour issues passes unchanged. statute_bound is false on every row until a later catalogue sync sets it, so until then the two statute_bound guards refuse nothing."
+    },
+    {
+      "chain": "kernel-api",
+      "file": "0008_idt_derived_grants.sql",
+      "sha256": "c608c03313d2fae784365bbd27b0ec88bf950be062078f8eb0a5686b98187eed",
+      "rules": [
+        "trigger-on-existing-table"
+      ],
+      "reason": "Two AFTER triggers on idt.membership and idt.tenure that write the derived grant of the row. CREATE TRIGGER takes SHARE ROW EXCLUSIVE, which blocks writes but not reads until the file commits; the tables are small and the file sets lock_timeout first. Existing rows are not touched, only later writes derive a grant. For the serving colour a roster write through the kernel API then also confers rights: a membership its derived member-type role, and a tenure also the office role of its seat, which is the purpose of the file. A tenure on a seat whose conferred role is not an active body role owned by that committee is refused (seat_bundle_invalid), and so is a membership in a group whose own member role does not qualify (unit_member_role_invalid); ending or shortening a row is never refused for that reason. The writes need the role rows and fail without them, so the role catalogue must be synced before roster writes, and the release procedure has to prove that step."
+    },
+    {
+      "chain": "kernel-api",
+      "file": "0009_idt_admin_guards.sql",
+      "sha256": "c50fa4be8c4bdee6c71c0603cbf2aea166c674c974355e33baa4e6cb8f4b0413",
+      "rules": [
+        "trigger-on-existing-table"
+      ],
+      "reason": "Two BEFORE UPDATE guard triggers on idt.authz_grant and idt.person. CREATE TRIGGER takes SHARE ROW EXCLUSIVE, which blocks writes but not reads until the file commits; the file sets lock_timeout first. For the serving colour only these updates change: revoking the last council admin grant of a customer, moving the last council admin person to disabled or to erased, and revoking a derived grant by hand, are refused. No derived grant exists before 0008, and refusing the council admin cases is wanted under either colour. Every other update of the two tables passes."
+    },
+    {
+      "chain": "kernel-data",
+      "file": "0068_rollout_and_shadow.sql",
+      "sha256": "3adf702ec70d50e927e0e1f0dc0219dd6dc6f1be25ebc6887f4a382aa2a03b84",
+      "rules": [
+        "trigger-on-existing-table"
+      ],
+      "reason": "Six triggers of one function that freeze the old roster tables of a customer (org_unit_members, committee_roles, role_assignments, role_assignment_history, org_units). CREATE TRIGGER takes SHARE ROW EXCLUSIVE on each, which blocks writes but not reads until the file commits; the file sets lock_timeout first. Until a customer is switched there is no roster.source=kernel row and the function returns the row unchanged, so the serving colour keeps writing as before; its roster writes additionally take a shared advisory lock that only a running switch-over contends with. Freezing writes of the serving colour after the switch is the purpose: they fail loudly instead of being lost."
+    },
+    {
+      "chain": "kernel-data",
+      "file": "0069_audit_scope_index.sql",
+      "sha256": "0fd312f473766848f50e2b3ba03bbbd79b0282206cb9ce527a31d85c9db4ad1e",
+      "rules": [
+        "index-on-existing-table"
+      ],
+      "reason": "One expression index on the append-only audit_log for the audit list of the members pages. CREATE INDEX takes a SHARE lock, so audit writes wait while it builds, for one scan of the table; the table is per customer and small at this release. CONCURRENTLY is not available because the runner wraps each file in a transaction. The file sets lock_timeout first, which bounds the wait for the lock and not the build. The expression left(new_value, 36) cannot fail, so no write of the serving colour is refused."
     }
   ]
 }

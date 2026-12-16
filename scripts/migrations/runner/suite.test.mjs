@@ -227,6 +227,18 @@ describe('expand-contract suite (TDD 3)', () => {
       assert.match(run(waived({ text: SE, waiver: { rules: ['truncate'] } })).detail, /rules must be a non-empty subset/)
       assert.match(run(waived({ text: SE, waiver: { rules: ['set-expression', 'alter-column'] } })).detail, /rules must be a non-empty subset/)
     })
+    test('a trigger and an index on an existing table are waivable per file; an unwaived file with either is still refused', () => {
+      const TI = "-- gremion:phase expand\nSET LOCAL lock_timeout = '5s';\nCREATE INDEX a_idx ON a (id);\nCREATE TRIGGER a_trg BEFORE UPDATE ON a FOR EACH ROW EXECUTE FUNCTION f();\n"
+      const both = ['index-on-existing-table', 'trigger-on-existing-table']
+      const ok = run(waived({ text: TI, waiver: { rules: both } }))
+      assert.equal(ok.failed, 0, ok.detail)
+      assert.match(run(waived({ text: TI, waiver: { rules: [both[0]] } })).detail, /statement 3: trigger-on-existing-table/)
+      assert.match(run(waived({ text: TI, waiver: { rules: [both[1]] } })).detail, /statement 2: index-on-existing-table/)
+      const none = run(fixture({ files: { 'db/alpha/002_c.sql': TI } }))
+      assert.match(none.detail, /index-on-existing-table/)
+      assert.match(none.detail, /trigger-on-existing-table/)
+      assert.match(run(waived({ text: TI, waiver: { rules: [...both, 'rls-on-existing-table'] } })).detail, /rules must be a non-empty subset/)
+    })
     test('an unlocked file, a wrong sha, a short reason and an unwaivable rule are each refused', () => {
       assert.match(run(waived({ locked: false })).detail, /not in applied\.lock\.json: only a locked file/)
       assert.match(run(waived({ waiver: { sha256: 'x' } })).detail, /sha256 is not the one applied\.lock\.json pins/)

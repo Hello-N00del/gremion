@@ -25,7 +25,7 @@ describe('withReensureCheck', () => {
   }
 
   it('the names are entries of their own, outside the realm contract list', async () => {
-    expect([...REENSURE_CHECK_NAMES]).toEqual(['purger-connect', 'kernel-api-nats-seed'])
+    expect([...REENSURE_CHECK_NAMES]).toEqual(['purger-connect', 'kernel-app-reader', 'kernel-api-nats-seed'])
     const { RECONCILE_CHECK_NAMES } = await import('./reconcile')
     for (const n of REENSURE_CHECK_NAMES) expect((RECONCILE_CHECK_NAMES as readonly string[]).includes(n)).toBe(false)
   })

@@ -1,4 +1,7 @@
 {
   "0004_idt_role_capability.sql": "11868ae67791dd23dc0bc9ca85eca6c3bdb268d2e2b632969203254eddb13a2e",
-  "0005_idt_authz_grant.sql": "88f810ca616d709a8a1a596dbd81265a3efe9744b43670cc78e268bbfd9441de"
+  "0005_idt_authz_grant.sql": "88f810ca616d709a8a1a596dbd81265a3efe9744b43670cc78e268bbfd9441de",
+  "0007_idt_rights_guards.sql": "1db3e757b4172a5f5e86f6f16817b017af587e4325f1fc7eb0e5305b9e70be2d",
+  "0008_idt_derived_grants.sql": "c608c03313d2fae784365bbd27b0ec88bf950be062078f8eb0a5686b98187eed",
+  "0009_idt_admin_guards.sql": "c50fa4be8c4bdee6c71c0603cbf2aea166c674c974355e33baa4e6cb8f4b0413"
 }

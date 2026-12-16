@@ -95,8 +95,8 @@ describe('the identity domain service (one tx per operation, events in the same 
     const person = rows.find((r) => r.event_type.endsWith('person.activated.v1'))!
     expect(person.aggregate_id).toBe(ids.person)
     expect(person.aggregate_version).toBe(2)
-    // no payload carries a name or an e-mail address (TRD-154)
-    expect(JSON.stringify(rows.map((r) => r.data))).not.toMatch(/Ada|example\.org/i)
+    // no payload carries a name or an e-mail address (TRD-154); \bAda\b: a bare /Ada/i matched hex runs inside random uuids
+    expect(JSON.stringify(rows.map((r) => r.data))).not.toMatch(/\bAda\b|example\.org/i)
     // created_by is the operator, not a person
     expect(await admin`SELECT created_by_kind, created_by::text FROM idt.body`).toEqual([{ created_by_kind: 'operator', created_by: operator.id }])
   })

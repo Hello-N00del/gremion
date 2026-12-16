@@ -168,7 +168,10 @@ export function authzHandlers(deps: Deps): Record<'decideAuthz' | 'listAuthzGran
         const granter = userGranter(ctx)
         if (!granter) return problem(reply, 'forbidden', 403, 'Grants are revoked by a person.')
         const { personId } = request.params as { personId: string }
-        return { grants: (await revokeAllForPerson(sql, gdeps, tenant.customerId, granter, personId)).map(toApiGrant) }
+        const r = await revokeAllForPerson(sql, gdeps, tenant.customerId, granter, personId)
+        // the contract answers the closed grants only; that derived ones remain is logged as a count (no ids, no names)
+        if (r.remainingDerived.length > 0) deps.log.info('kernel-api: revoke-all left derived grants open', { operation: 'revokeAllAuthzGrants', remainingDerived: r.remainingDerived.length })
+        return { grants: r.closed.map(toApiGrant) }
       }),
   }
 }

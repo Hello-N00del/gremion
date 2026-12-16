@@ -170,16 +170,32 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
 const GRANT_COLS = `grant_id::text, body_id::text, subject_person_id::text, grant_kind, role_key, capability_key, resource_kind, resource_id::text, valid_from, valid_until,
                   granter_kind, granted_by::text, source, state, revoked_at, revoke_reason, row_version`
 
+/** The sources whose grants the database writes from a roster row (migration 0008); they are closed by ending that row, never by hand. */
+const DERIVED_SOURCES: ReadonlySet<string> = new Set(['membership_default', 'seat_tenure'])
+
+/** A refusal of the database's own revoke guards (check_violation, the token first in the message) becomes the typed error; anything else passes through. */
+function revokeRefusal(e: unknown): unknown {
+  const x = e as { code?: unknown; message?: unknown }
+  if (x?.code !== '23514' || typeof x.message !== 'string') return e
+  if (/\bderived_grant_manual_revoke\b/.test(x.message)) return new GrantError('derived_grant', 'a derived grant follows its membership or tenure; end that instead')
+  if (/\blast_council_admin\b/.test(x.message)) return new GrantError('last_council_admin', 'the last council admin of the customer cannot be revoked')
+  return e
+}
+
 async function closeRows(tx: Sql, ids: string[], revoker: Actor | null, reason: string): Promise<GrantRow[]> {
   if (ids.length === 0) return []
   const kind = revoker?.kind ?? 'system'
   const by = revoker?.id ?? null
-  return tx.unsafe<GrantRow[]>(
-    `UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = $2, revoked_by = $3::uuid, revoke_reason = $4,
-            updated_by_kind = $2, updated_by = $3::uuid
-      WHERE grant_id = ANY ($1::uuid[]) AND state IN ('scheduled', 'active') RETURNING ${GRANT_COLS}`,
-    [ids, kind, by, reason] as never[],
-  )
+  try {
+    return await tx.unsafe<GrantRow[]>(
+      `UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = $2, revoked_by = $3::uuid, revoke_reason = $4,
+              updated_by_kind = $2, updated_by = $3::uuid
+        WHERE grant_id = ANY ($1::uuid[]) AND state IN ('scheduled', 'active') RETURNING ${GRANT_COLS}`,
+      [ids, kind, by, reason] as never[],
+    )
+  } catch (e) {
+    throw revokeRefusal(e)
+  }
 }
 
 /**
@@ -212,14 +228,18 @@ async function assertRevokeIncluded(tx: Sql, actor: Actor, bodyId: string, g: { 
 export async function revokeGrant(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, grantId: string): Promise<GrantRow> {
   assertUuid(grantId, 'grantId')
   return inCustomerTx(sql, customerId, async (tx) => {
-    const cur = await tx<{ body_id: string; role_key: string | null; capability_key: string | null; state: string }[]>`
-      SELECT body_id::text, role_key, capability_key, state FROM idt.authz_grant WHERE grant_id = ${grantId}::uuid`
+    const cur = await tx<{ body_id: string; role_key: string | null; capability_key: string | null; state: string; source: string }[]>`
+      SELECT body_id::text, role_key, capability_key, state, source FROM idt.authz_grant WHERE grant_id = ${grantId}::uuid`
     const g = cur[0]
     if (!g) throw new GrantError('not_open', 'no such grant in this customer')
     const who = await authoriseManager(tx, deps, customerId, revoker, g.body_id)
     await assertRevokeIncluded(tx, who, g.body_id, g)
     const privileged = g.role_key ? isPrivilegedRole(g.role_key) : g.capability_key ? isPrivilegedCapability(g.capability_key) : false
     if (privileged) requireStepUp(revoker, deps)
+    // after the authority checks, so a caller without authority learns nothing of the grant's origin
+    if (DERIVED_SOURCES.has(g.source) && (g.state === 'scheduled' || g.state === 'active')) {
+      throw new GrantError('derived_grant', 'a derived grant follows its membership or tenure; end that instead')
+    }
     const rows = await closeRows(tx, [grantId], who, 'manual')
     const row = rows[0]
     if (!row) throw new GrantError('not_open', 'the grant is already closed')
@@ -244,8 +264,23 @@ async function holdsAnyManageAuthority(tx: Sql, deps: GrantDeps, customerId: str
   return false
 }
 
-/** PRD-IDN-002: revoke every open grant of a person in one step-up window; one revoked event per grant. */
-export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, personId: string): Promise<GrantRow[]> {
+export interface RevokeAllResult {
+  /** the open grants that were closed, one revoked event each */
+  closed: GrantRow[]
+  /**
+   * Open derived grants (membership_default, seat_tenure) that were left open: they follow their membership or tenure.
+   * Only those in bodies the revoker has grant authority over are listed.
+   */
+  remainingDerived: GrantRow[]
+}
+
+/**
+ * PRD-IDN-002: close every open grant of a person that is NOT derived from the roster, in one step-up window; one revoked event per
+ * closed grant. A derived grant (membership_default, seat_tenure) is left open and is never part of `closed`: it ends with its
+ * membership or tenure. The call does not fail because of it; the caller learns that some remain through `remainingDerived`.
+ * Authority, role inclusion and the last-council-admin rule apply to every grant that is closed.
+ */
+export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, personId: string): Promise<RevokeAllResult> {
   assertUuid(personId, 'personId')
   requireStepUp(revoker, deps)
   return inCustomerTx(sql, customerId, async (tx) => {
@@ -258,14 +293,28 @@ export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: 
       who = { kind: 'person', id: await personBySub(tx, revoker.claims) }
       if (!(await holdsAnyManageAuthority(tx, deps, customerId, who.id))) throw new GrantError('forbidden', 'granting is not allowed for this person')
     }
-    const open = await tx<{ grant_id: string; body_id: string; role_key: string | null; capability_key: string | null }[]>`
-      SELECT grant_id::text, body_id::text, role_key, capability_key FROM idt.authz_grant WHERE subject_person_id = ${personId}::uuid AND state IN ('scheduled', 'active') ORDER BY grant_id`
-    for (const bodyId of new Set(open.map((o) => o.body_id))) await authoriseManager(tx, deps, customerId, revoker, bodyId)
+    const open = await tx.unsafe<GrantRow[]>(
+      `SELECT ${GRANT_COLS} FROM idt.authz_grant WHERE subject_person_id = $1::uuid AND state IN ('scheduled', 'active') ORDER BY grant_id`,
+      [personId] as never[],
+    )
+    const derived = open.filter((o) => DERIVED_SOURCES.has(o.source))
+    const closable = open.filter((o) => !DERIVED_SOURCES.has(o.source))
+    for (const bodyId of new Set(closable.map((o) => o.body_id))) await authoriseManager(tx, deps, customerId, revoker, bodyId)
     // TRD-113: one grant the revoker's roles do not include refuses the whole call (nothing is closed)
-    for (const o of open) await assertRevokeIncluded(tx, who, o.body_id, o)
-    const rows = await closeRows(tx, open.map((o) => o.grant_id), who, 'manual')
-    for (const r of rows) await emitGrantEvent(tx, 'revoked', r)
-    return rows
+    for (const o of closable) await assertRevokeIncluded(tx, who, o.body_id, o)
+    // a derived grant is reported only where the revoker has authority: the count is no oracle for other bodies
+    const reportable = new Set<string>()
+    for (const bodyId of new Set(derived.map((o) => o.body_id))) {
+      try {
+        await authoriseManager(tx, deps, customerId, revoker, bodyId)
+        reportable.add(bodyId)
+      } catch (e) {
+        if (!(e instanceof GrantError && e.code === 'forbidden')) throw e
+      }
+    }
+    const closed = await closeRows(tx, closable.map((o) => o.grant_id), who, 'manual')
+    for (const r of closed) await emitGrantEvent(tx, 'revoked', r)
+    return { closed, remainingDerived: derived.filter((o) => reportable.has(o.body_id)) }
   })
 }
 

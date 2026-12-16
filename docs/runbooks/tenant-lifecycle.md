@@ -965,9 +965,9 @@ REVOKE after the kernel chain (the migrate step fails when `audit_log` is missin
 privilege is still held). A customer provisioned before this check shows it RED until
 one `reconcile <slug>` (apply) has run.
 
-Three more checks re-apply provisioning that a later release added and that customers
+Four more checks re-apply provisioning that a later release added and that customers
 created earlier never received (`purger-connect` and `kernel-api-nats-seed` are kernel
-issues #88 and #89; `vorstand-role` is Karenz phase 1; the root cause is the same:
+issues #88 and #89; `vorstand-role` is Karenz phase 1; `kernel-app-reader` is user management; the root cause is the same:
 create-time provisioning is not re-run on an upgrade). Each is read by a plain
 reconcile (`gremion-tenant reconcile <slug>` without `--apply`, or the library verb with
 `--verify-only`), which **only reports drift and changes nothing** (RED when the customer is
@@ -978,6 +978,7 @@ without `--verify-only`) repairs, idempotently; a second apply changes nothing:
 |---|---|---|
 | `purger-connect` | the customer's `k_<hex>_purger` role holds `CONNECT` on its kernel database, `USAGE` on schema `public` and `SELECT`, `DELETE` on every kernel purge table that exists (the scheduled purge logs in as it; without `CONNECT` the purge fails with `permission denied for database`, with `CONNECT` alone every table is refused) | `GRANT CONNECT` (exactly `CONNECT`), then the same schema and table grants customer creation gives, then reads all of it back. It never creates a role: a customer without one has no kernel database provisioned |
 | `kernel-api-nats-seed` | the NATS seed `kernel-api/tenant_<slug>.nk` exists, every seed of the customer's current module set exists, **no seed is held for a module outside that set** (the declarative apply would revoke and delete it, so it is reported as drift before apply does it), and the broker serves the customer's account (the kernel API event relay publishes as that identity). The check reads seeds and the accounts file only; it never looks at JetStream streams | the same `nats-auth` ensure the lifecycle verbs use, over the customer's **current** module set read from the registry (`plt.module_enablement`) plus the `kernel-api` identity, then the account reload; a hand-written module list is never needed |
+| `kernel-app-reader` | the customer's app role `k_<hex>_app` holds, as its own DIRECT grants on the kernel model (schema `idt` of its kernel database), `USAGE` on the schema, `SELECT` on the twelve tables the roster reads and `INSERT`, `UPDATE` on the nine the system writer uses, and never `DELETE` or `TRUNCATE`; nothing is granted to `PUBLIC`, and no column-level grant exists for the app role or `PUBLIC`. A table the kernel chain has not created yet is not a problem. The app role also inherits the owner role until TASK-192; the check reads the direct grants, so removing that membership later does not change gremion-ui's roster access. The kernel API connects as the same role and needs its own grants before that membership is removed | `REVOKE ALL` from `PUBLIC` and the app role on each of those tables that exists, then grants exactly that set and `USAGE` on the schema, and reads it back (it fails loudly when the post-condition does not hold). Tables outside the list are not touched, and a table the chain adds later is granted by the next apply |
 | `vorstand-role` | the standard realm role `vorstand` exists AND is listed in the `gremion-ui` client's realm-role scope mappings (`fullScopeAllowed` is false, so a role missing there never reaches a token); a realm created before the role was added to the realm template shows it RED | creates the role and the scope mapping; both steps are idempotent |
 
 Two realm checks cover the e-mail change in Settings > Profil. `update-email-action` holds when
