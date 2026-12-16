@@ -14,6 +14,7 @@ export function createHandlers(deps: KernelApiDeps): HandlerTable {
   const authz = authzHandlers(deps)
   return {
     createBody: createBody(deps),
+    createRole: authz.createRole,
     decideAuthz: authz.decideAuthz,
     getBodyTree: getBodyTree(deps),
     getCustomerSettings: getCustomerSettings(deps),
@@ -29,8 +30,10 @@ export function createHandlers(deps: KernelApiDeps): HandlerTable {
     listEnabledModules: listEnabledModules(deps),
     listSeatTenures: listSeatTenures(deps),
     putOwnPreference: putOwnPreference(deps),
+    retireRole: authz.retireRole,
     revokeAllAuthzGrants: authz.revokeAllAuthzGrants,
     revokeAuthzGrant: authz.revokeAuthzGrant,
     startMembership: startMembership(deps),
+    updateRole: authz.updateRole,
   }
 }

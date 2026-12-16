@@ -14,10 +14,10 @@ import { appWith, reads, world } from '../harness/fakes.ts'
 const spec = loadSpec(SPEC_URL)
 const ops = listOperations(spec)
 // TASK-077 core + TASK-080-a bodies; TASK-081 appends its own here, sorted
-const ALL_OPERATIONS = ['createBody', 'decideAuthz', 'getBodyTree', 'getCustomerSettings', 'getHealth', 'getOwnPreference', 'getPerson', 'getTenancySelf', 'invitePerson', 'issueAuthzGrant', 'listAuthzGrants', 'listBodyMemberships', 'listBodySeats', 'listEnabledModules', 'listSeatTenures', 'putOwnPreference', 'revokeAllAuthzGrants', 'revokeAuthzGrant', 'startMembership']
+const ALL_OPERATIONS = ['createBody', 'createRole', 'decideAuthz', 'getBodyTree', 'getCustomerSettings', 'getHealth', 'getOwnPreference', 'getPerson', 'getTenancySelf', 'invitePerson', 'issueAuthzGrant', 'listAuthzGrants', 'listBodyMemberships', 'listBodySeats', 'listEnabledModules', 'listSeatTenures', 'putOwnPreference', 'retireRole', 'revokeAllAuthzGrants', 'revokeAuthzGrant', 'startMembership', 'updateRole']
 
 describe('routes (TDD 1)', () => {
-  it('the route table equals the spec: 19 operations (14 core + bodies, 5 authz), nothing else (routes:check)', async () => {
+  it('the route table equals the spec: 22 operations (14 core + bodies, 8 authz), nothing else (routes:check)', async () => {
     const app = buildApp()
     const r = await checkAppRoutes(app, spec)
     expect(r.problems).toEqual([])

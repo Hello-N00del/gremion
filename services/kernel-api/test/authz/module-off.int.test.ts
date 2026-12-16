@@ -3,6 +3,7 @@
 // capabilities are decided against the registry read of THIS request, the sweep closes the live capability
 // grants of a module that went off, and re-enabling never reopens them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { FLOOR_RIGHTS } from '@gremion/rights'
 import { CAPABILITIES, CATALOGUE_MODULE_KEYS } from '../../src/authz/catalogue.ts'
 import { decide } from '../../src/authz/pdp.ts'
 import { sweepGrants } from '../../src/authz/sweep.ts'
@@ -23,8 +24,12 @@ afterAll(async () => {
 
 const moduleCaps = CAPABILITIES.filter((c) => c.moduleKey !== null)
 const kernelCaps = CAPABILITIES.filter((c) => c.moduleKey === null)
-// one capability per module (the first the catalogue lists), keyed by module
-const oneCapOf = new Map(CATALOGUE_MODULE_KEYS.map((m) => [m, moduleCaps.find((c) => c.moduleKey === m)!.key]))
+// a statute-bound right is a roster fact, never granted; the floor rights are held without a grant: neither can be the subject of a grant case
+const grantable = (c: (typeof CAPABILITIES)[number]) => !c.statuteBound && !FLOOR_RIGHTS.includes(c.key as never)
+// one grantable capability per module, keyed by module: the one catalogue 1.1.0 listed first where there was one (the proof script
+// test/authz/prove-authz.mjs names these titles), else the first grantable one of the catalogue
+const SINCE_1_1_0: Readonly<Record<string, string>> = { board: 'brd.card.own', calendar: 'cal.event.manage', votes: 'gov.nonpublic.read', publishing: 'newsletter.send', finance: 'fin.expense.approve' }
+const oneCapOf = new Map(CATALOGUE_MODULE_KEYS.map((m) => [m, SINCE_1_1_0[m] ?? moduleCaps.find((c) => c.moduleKey === m && grantable(c))!.key]))
 
 async function person(world: World, name: string): Promise<string> {
   const id = uuidv7()
@@ -37,8 +42,8 @@ const events = (world: World, grantId: string) =>
   world.db.admin<{ event_type: string }[]>`SELECT event_type FROM idt.outbox WHERE aggregate_id = ${grantId}::uuid ORDER BY aggregate_version`
 
 describe('the catalogue names every module the plan lists', () => {
-  it('publishing, board, calendar, votes and finance each own at least one capability (not vacuous)', () => {
-    expect([...oneCapOf.keys()].sort()).toEqual(['board', 'calendar', 'finance', 'publishing', 'votes'])
+  it('every module of the catalogue owns at least one grantable capability (not vacuous)', () => {
+    expect([...oneCapOf.keys()].sort()).toEqual(['board', 'calendar', 'content', 'elections', 'files', 'finance', 'handover', 'messaging', 'publishing', 'vault', 'votes'])
   })
 })
 
@@ -49,17 +54,28 @@ describe('M-OFF-1 a customer with zero modules enabled', () => {
     for (const c of kernelCaps) expect(rows.find((r) => r.capability_key === c.key)).toMatchObject({ module_id: null, state: 'available' })
     for (const c of moduleCaps) expect(rows.find((r) => r.capability_key === c.key)).toMatchObject({ state: 'module_disabled' })
   })
-  it.each(moduleCaps.map((c) => [c.moduleKey!, c.key]))('M-OFF-1: %s / %s decides deny with module_not_enabled (a positive deny, not an exception)', async (_m, key) => {
+  it.each(moduleCaps.filter(grantable).map((c) => [c.moduleKey!, c.key]))('M-OFF-1: %s / %s decides deny with module_not_enabled (a positive deny, not an exception)', async (_m, key) => {
     const none = makeRegistry([])
     const p = await person(zero, 'z')
     await seedGrant(zero.db.admin, zero.db.customerId, { bodyId: zero.bodyA, personId: p, key, kind: 'capability' })
     expect(await ask(zero, none, p, key)).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
   })
-  it.each(kernelCaps.map((c) => [c.key]))('M-OFF-1: kernel capability %s still decides allow for a granted person', async (key) => {
+  it.each(moduleCaps.filter((c) => !grantable(c)).map((c) => [c.moduleKey!, c.key]))('M-OFF-1: %s / %s (a roster fact or a floor right) also decides module_not_enabled', async (_m, key) => {
+    const none = makeRegistry([])
+    const p = await person(zero, 'f')
+    expect(await ask(zero, none, p, key)).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
+  })
+  it.each(kernelCaps.filter(grantable).map((c) => [c.key]))('M-OFF-1: kernel capability %s still decides allow for a granted person', async (key) => {
     const none = makeRegistry([])
     const p = await person(zero, 'k')
+    // a role grant: the customer-level rights (level c) are carried by a customer-level role, never by a bare capability grant
     const g = await seedGrant(zero.db.admin, zero.db.customerId, { bodyId: zero.bodyA, personId: p, key, kind: 'capability' })
     expect(await ask(zero, none, p, key)).toEqual({ allow: true, reason: 'granted', grantIds: [g] })
+  })
+  it('M-OFF-1: the kernel floor right (public pages) is held by every known person, no grant, no module', async () => {
+    const none = makeRegistry([])
+    const p = await person(zero, 'floor')
+    expect(await ask(zero, none, p, 'idt.public.read')).toEqual({ allow: true, reason: 'granted', grantIds: [] })
   })
 })
 

@@ -76,7 +76,6 @@ describe('check map coverage', () => {
   it('the allow-list holds exactly these deferred decisions, each naming the unit that converts it', () => {
     const deferred = ALLOWLIST.filter((a) => a.deferred !== undefined).map((a) => `${a.file} -> ${a.deferred}`)
     expect(deferred).toEqual([
-      'gremion-ui/src/hooks.server.ts -> U5 (the page guard: canAccess over the declared pages, each of which is a #page site)',
       'gremion-ui/src/lib/server/tenant/provisioner/request-verify.ts -> none named in the plan (the token side of the council switch, decided at council-verify.ts, and the platform operator role): the owner is to be named at G1',
       'modules/finance/src/store/index.ts -> U16 (the finance bridge: the per-stage group eligibility of a signature stage)',
     ])

@@ -113,9 +113,9 @@ describe('authz over HTTP', () => {
     expect((wide.json().grants as Array<{ grantId: string; state: string }>).map((x) => [x.grantId, x.state])).toEqual([[g, 'revoked']])
     expect((await w.db.admin`SELECT state FROM idt.authz_grant WHERE grant_id = ${g}::uuid`)[0]!.state).toBe('revoked')
   })
-  // A derived grant belongs to its membership or tenure: revoke-all closes the rest and says nothing of the derived ones on the wire
-  // (the contract field comes with the units that own the clients); the count goes to the log, no ids and no names.
-  it('revokeAllAuthzGrants: a person with a live membership and a direct grant is 200, only the direct grant is closed and listed, the derived one stays active, the log carries the count', async () => {
+  // A derived grant belongs to its membership or tenure: revoke-all closes the directly issued grants only, and the answer names the
+  // derived ones that stay open (the roster row each follows, the role it confers); the log carries the count, no ids and no names.
+  it('revokeAllAuthzGrants: a person with a live membership and a direct grant is 200, only the direct grant is closed, the derived one stays active and is REPORTED with its origin and role, the log carries the count', async () => {
     const mia = w.persons.mia!
     const unit = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Haushalt')
     const m = await insertMembership(w.db.admin, w.db.customerId, { bodyId: w.bodyA, orgUnitId: unit, personId: mia, validFrom: await dayOffset(w.db.admin, -3) })
@@ -125,7 +125,9 @@ describe('authz over HTTP', () => {
     const r = await post(`/api/v1/authz/persons/${mia}/revoke-all`, 'tok-ca')
     expect(r.statusCode).toBe(200)
     expect((r.json().grants as Array<{ grantId: string; state: string }>).map((x) => [x.grantId, x.state])).toEqual([[direct, 'revoked']])
-    expect(JSON.stringify(r.json())).not.toContain(derived)
+    expect(r.json().remainingDerived).toEqual([
+      expect.objectContaining({ grantId: derived, key: 'member', source: 'membership_default', originKind: 'membership', originId: m, bodyId: w.bodyA, resourceKind: 'org_unit', resourceId: unit, state: 'active', subjectPersonId: mia }),
+    ])
     expect((await w.db.admin`SELECT state FROM idt.authz_grant WHERE grant_id = ${derived}::uuid`)[0]!.state).toBe('active')
     const line = rec.logs.slice(before).find((l) => l.fields && 'remainingDerived' in l.fields)
     expect(line?.fields).toMatchObject({ remainingDerived: 1, operation: 'revokeAllAuthzGrants' })
@@ -182,15 +184,62 @@ describe('authz over HTTP', () => {
       throw new Error('outbound call')
     }) as never
     try {
-      expect((await ask('gov.vote.cast')).allow).toBe(true)
+      expect((await ask('gov.nonpublic.read')).allow).toBe(true)
       fw.enabled.set(w.db.customerId, all.filter((m) => m.moduleKey !== 'votes'))
-      expect(await ask('gov.vote.cast')).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
+      expect(await ask('gov.nonpublic.read')).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
       expect((await ask('idt.body.read')).allow).toBe(true)
     } finally {
       fw.enabled.set(w.db.customerId, all)
       globalThis.fetch = realFetch
     }
-    expect((await ask('gov.vote.cast')).allow).toBe(true)
+    expect((await ask('gov.nonpublic.read')).allow).toBe(true)
     expect(calls).toEqual([])
+  })
+})
+
+// usermgmt U4: the role routes through the real app, and the revoke-all answer for a person with an office
+describe('roles over HTTP', () => {
+  let unitA: string
+  let unitB: string
+  const patchRole = (url: string, tok: string, payload: unknown) => app.inject({ method: 'PATCH', url, headers: bearer(tok), payload: payload as never })
+  beforeAll(async () => {
+    unitA = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Rollen A')
+    unitB = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyB, 'committee', 'Rollen B')
+  })
+
+  it('createRole: a committee admin creates a role in their committee (201, cr_ key, owner and body scope), a statute-bound right is a 422, another body is a 403 unit-scope', async () => {
+    const ok = await post('/api/v1/roles', 'tok-fresh', { unitId: unitA, labelDe: 'Kasse', labelEn: 'Cash', capabilityKeys: ['gov.nonpublic.read', 'newsletter.manage'] })
+    expect(ok.statusCode).toBe(201)
+    expect(ok.json()).toMatchObject({ scopeLevel: 'body', origin: 'customer_defined', state: 'active', ownerOrgUnitId: unitA, privileged: false, capabilityKeys: ['gov.nonpublic.read', 'newsletter.manage'] })
+    expect(ok.json().roleKey).toMatch(/^cr_[0-9a-f]{12}$/)
+    const statute = await post('/api/v1/roles', 'tok-fresh', { unitId: unitA, labelDe: 'X', labelEn: 'X', capabilityKeys: ['gov.vote.cast'] })
+    expect(statute.statusCode).toBe(422)
+    expect(statute.json().type).toBe('urn:gremion:problem:statute-bound-refused')
+    const other = await post('/api/v1/roles', 'tok-fresh', { unitId: unitB, labelDe: 'X', labelEn: 'X', capabilityKeys: ['gov.nonpublic.read'] })
+    expect(other.statusCode).toBe(403)
+    expect(other.json().type).toBe('urn:gremion:problem:unit-scope')
+  })
+  it('updateRole and retireRole: a change is visible on the next call, the built-in roles are immutable (403), a retired role is 409 on retire again', async () => {
+    const made = await post('/api/v1/roles', 'tok-ca', { unitId: unitA, labelDe: 'Neu', labelEn: 'New', capabilityKeys: ['gov.nonpublic.read'] })
+    expect(made.statusCode).toBe(201)
+    const key = made.json().roleKey as string
+    const upd = await patchRole(`/api/v1/roles/${key}`, 'tok-ca', { labelEn: 'Renamed', capabilityKeys: ['gov.nonpublic.read', 'brd.card.own'] })
+    expect(upd.statusCode).toBe(200)
+    expect(upd.json()).toMatchObject({ labelEn: 'Renamed', capabilityKeys: ['brd.card.own', 'gov.nonpublic.read'], ownerOrgUnitId: unitA, scopeLevel: 'body' })
+    const owner = await patchRole(`/api/v1/roles/${key}`, 'tok-ca', { unitId: unitB })
+    expect(owner.statusCode).toBe(400)
+    const vendor = await patchRole('/api/v1/roles/member', 'tok-ca', { labelEn: 'Changed' })
+    expect(vendor.statusCode).toBe(403)
+    expect(vendor.json().type).toBe('urn:gremion:problem:role-vendor-immutable')
+    const ret = await post(`/api/v1/roles/${key}/retire`, 'tok-ca')
+    expect(ret.statusCode).toBe(200)
+    expect(ret.json().state).toBe('retired')
+    expect((await post(`/api/v1/roles/${key}/retire`, 'tok-ca')).statusCode).toBe(409)
+  })
+  it('a token whose sub is not an active person gets 403 on the role routes, and nothing is written', async () => {
+    const before = Number((await w.db.admin`SELECT count(*)::int AS n FROM idt.role`)[0]!.n)
+    const r = await post('/api/v1/roles', 'tok-ghost', { unitId: unitA, labelDe: 'X', labelEn: 'X', capabilityKeys: [] })
+    expect(r.statusCode).toBe(403)
+    expect(Number((await w.db.admin`SELECT count(*)::int AS n FROM idt.role`)[0]!.n)).toBe(before)
   })
 })

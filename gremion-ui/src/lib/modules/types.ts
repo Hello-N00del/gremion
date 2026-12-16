@@ -2,14 +2,33 @@
 // A module describes its own auth surface, owned routes, and toggle here —
 // instead of being scattered across auth/index.ts, auth/capabilities.ts,
 // hooks.server.ts, nav-schema.ts and realm-export.json.
+import type { RightKey } from '@gremion/rights'
 import type { Role } from '$lib/auth/types'
 import type { NavItem } from '$lib/components/layout/nav-schema'
 
+/** A right a module declares (user management): its catalogue key and the message key of its label (`rights.<key>`). */
+export interface RightDecl {
+  key: RightKey
+  labelKey: string
+}
+
 export interface ModulePage {
-  /** Top-level route segment, e.g. 'finance'. Becomes a PAGE_ACCESS key. */
+  /** Top-level route segment, e.g. 'finance'. Becomes a PAGE_ACCESS key. A segment that holds a slash, e.g.
+   *  'members/roles' or 'members/committees/[id]', is a PATH-level entry: it matches the route id by prefix, the
+   *  longest entry first, decides before the segment entry of its first segment, and is no PAGE_ACCESS key. */
   segment: string
-  /** Minimum role to access the page. */
-  minRole: Role
+  /** Minimum role to access the page: the old gate. Absent on a path-level entry (a new page has no old gate; a
+   *  `legacy-or-can` path entry keeps the gate of its first segment). */
+  minRole?: Role
+  /** The right that replaces the old gate (user management). A page without it is decided by `minRole` alone and, if it
+   *  has a minRole, is listed in the module's pending-pages array until its unit converts it. */
+  right?: RightKey
+  /** `legacy-or-can`: the old gate admits as before and `can()` may admit more (committee admins), never fewer.
+   *  Absent: with a minRole the rights mode of the module decides (shadow, then decide); without one `can()` decides. */
+  rightMode?: 'legacy-or-can'
+  /** The route parameter that names the committee the right is held in (a unit-scoped path entry), e.g. 'id'.
+   *  Absent: the right is asked for the whole customer. */
+  unitParam?: string
 }
 
 /** A Keycloak realm-export fragment a module owns (Pillar-1 P0.2). Injected
@@ -78,6 +97,8 @@ export interface ModuleManifest {
   defaultEnabled?: boolean
   /** Page segments this module owns (→ composed PAGE_ACCESS). */
   pages: ModulePage[]
+  /** The rights this module adds to the catalogue of @gremion/rights; each key must be a catalogue key (registry.rights.test). */
+  rights?: RightDecl[]
   /** Route prefixes gated by the module toggle, e.g. ['/finance','/api/finance']. */
   routePrefixes: string[]
   /** Keycloak group literals this module owns (de-literalization). */

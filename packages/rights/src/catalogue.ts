@@ -151,4 +151,7 @@ export const rightDef = (key: string): RightDef | undefined => BY_KEY.get(key)
 export const isRightKey = (key: string): key is RightKey => BY_KEY.has(key)
 
 /** The rights every signed-in or anonymous caller holds without any grant. */
+/** The kind key of the customer's administration body (idt.body.kind_key): where the customer-wide roles are held. */
+export const ADMINISTRATION_BODY_KIND = 'verwaltung'
+
 export const FLOOR_RIGHTS: readonly RightKey[] = Object.freeze(['idt.public.read', 'cal.event.view'] as RightKey[])

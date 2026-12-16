@@ -26,19 +26,19 @@ export const coreManifest: ModuleManifest = {
   // values are byte-identical and pinned by capabilities.test.ts + registry.test.ts.
   groups: { admin: 'admin', itAdmin: 'it-admin' },
   pages: [
-    { segment: 'dashboard', minRole: Role.Guest },
+    { segment: 'dashboard', minRole: Role.Guest, right: 'idt.public.read' },
     // The "Modul nicht aktiv" notice a disabled module's page request is answered with (hooks.server.ts ->
     // module-off-response.ts). Static, discloses nothing about the module beyond its display name.
-    { segment: 'module-off', minRole: Role.Guest },
+    { segment: 'module-off', minRole: Role.Guest, right: 'idt.public.read' },
     // #167: /settings is reachable by every signed-in member (Konto sections);
     // the Verwaltung/System sections are gated INSIDE the page by isITAdmin and
     // each /api/settings* endpoint keeps its own it-admin gate. hooks.server.ts
     // gates the whole /settings/* subtree on this single `settings` segment.
-    { segment: 'settings', minRole: Role.Member },
+    { segment: 'settings', minRole: Role.Member, right: 'idt.profile.edit' },
     // #264 (HANDOVER-v8 Part C): the provisioning-convergence Systemstatus page
     // (shared control-plane vs silo data-plane + active-module catalog). Read-only
     // surface gated to it-admin; retry/repair actions gate further inside the page.
-    { segment: 'systemstatus', minRole: Role.ITAdmin },
+    { segment: 'systemstatus', minRole: Role.ITAdmin, right: 'idt.system.read' },
   ],
   routePrefixes: [],
 }

@@ -1,4 +1,13 @@
 import { getDb } from '../db'
+import { getRollout } from '../rollout'
+import {
+  kernelGetActiveAssignment,
+  kernelGetRoleInUnit,
+  kernelListActiveRoleNamesForUser,
+  kernelListAllRoleNames,
+  kernelListHistory,
+  kernelListRoles,
+} from '../roster/read'
 import { getRunner, type PgTransaction } from '$lib/server/db/tx'
 import { writeAuditEntry } from '$lib/server/audit-db'
 
@@ -51,7 +60,12 @@ export interface ScheduledNotification {
 
 // ── Roles ────────────────────────────────────────────────────────────────────
 
+// The READ side of the roster is a port (user management, U6): per call `roster.source` selects the legacy
+// tables (`app`) or the kernel model (`kernel`, roster/read.ts). Same names, same parameters, same legacy ids.
+const rosterFromKernel = async (): Promise<boolean> => (await getRollout('roster.source')) === 'kernel'
+
 export async function listRoles(orgUnitId: string): Promise<readonly CommitteeRole[]> {
+  if (await rosterFromKernel()) return kernelListRoles(orgUnitId)
   const sql = getDb()
   return sql<CommitteeRole[]>`
     SELECT * FROM committee_roles WHERE org_unit_id = ${orgUnitId} ORDER BY name
@@ -67,6 +81,7 @@ export async function listRoles(orgUnitId: string): Promise<readonly CommitteeRo
  * never touched by reconciliation, no matter what a user's active roles are.
  */
 export async function listAllRoleNames(): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelListAllRoleNames()
   const sql = getDb()
   const rows = await sql<{ name: string }[]>`SELECT DISTINCT name FROM committee_roles`
   return rows.map((r) => r.name)
@@ -82,6 +97,7 @@ export async function getRoleInUnit(
   orgUnitId: string,
   roleId: string
 ): Promise<CommitteeRole | null> {
+  if (await rosterFromKernel()) return kernelGetRoleInUnit(orgUnitId, roleId)
   const sql = getDb()
   const rows = await sql<CommitteeRole[]>`
     SELECT * FROM committee_roles WHERE id = ${roleId} AND org_unit_id = ${orgUnitId}
@@ -108,6 +124,7 @@ export async function createRole(data: {
 // ── Role Assignments ─────────────────────────────────────────────────────────
 
 export async function getActiveAssignment(roleId: string): Promise<RoleAssignment | null> {
+  if (await rosterFromKernel()) return kernelGetActiveAssignment(roleId)
   const sql = getDb()
   const rows = await sql<RoleAssignment[]>`
     SELECT * FROM role_assignments
@@ -148,6 +165,7 @@ export async function createAssignment(data: {
 export async function listActiveRoleNamesForUser(
   userKeycloakId: string
 ): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelListActiveRoleNamesForUser(userKeycloakId)
   const sql = getDb()
   const rows = await sql<{ name: string }[]>`
     SELECT cr.name
@@ -300,6 +318,7 @@ export async function scheduleNotifications(
 // ── History ───────────────────────────────────────────────────────────────────
 
 export async function listHistory(orgUnitId: string): Promise<readonly RoleAssignmentHistory[]> {
+  if (await rosterFromKernel()) return kernelListHistory(orgUnitId)
   const sql = getDb()
   return sql<RoleAssignmentHistory[]>`
     SELECT rah.* FROM role_assignment_history rah

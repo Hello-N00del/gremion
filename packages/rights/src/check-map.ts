@@ -210,6 +210,10 @@ const kernelApi: CheckSite[] = [
   gov('[id]/roles/[roleId]/assign/+server.ts')('POST:POST:1', 'kernel', 'idt.membership.manage', 'unit', COUNCIL),
   gov('[id]/roles/[roleId]/revoke/+server.ts')('POST:POST:1', 'kernel', 'idt.membership.manage', 'unit', COUNCIL),
 
+  // user management (U5): the shadow log read and the rights mode write; the old gate is the it-admin of the other settings routes
+  settings('rights-shadow/+server.ts')('GET:GET:1', 'kernel', 'idt.settings.manage', 'customer', IT),
+  settings('rights-mode/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT),
+
   groups('+server.ts')('GET:GET:1', 'kernel', 'idt.groups.manage', 'customer', COUNCIL),
   groups('+server.ts')('POST:POST:1', 'kernel', 'idt.groups.manage', 'customer', COUNCIL),
   groups('[id]/+server.ts')('GET:GET:1', 'kernel', 'idt.groups.manage', 'customer', COUNCIL),

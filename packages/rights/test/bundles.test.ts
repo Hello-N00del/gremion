@@ -179,9 +179,22 @@ describe('vendorRoleSeedSql (@gremion/rights/testing)', () => {
   // The row trigger bumps updated_at and row_version on every UPDATE, so a second run is a no-op only when the conflict update is
   // skipped for a row that already holds the values (the same guard the kernel sync uses).
   it('a second run rewrites no row that already holds the values', () => {
-    expect(sql).toMatch(/\(idt\.capability\.module_id, idt\.capability\.manifest_version, idt\.capability\.resource_kind, idt\.capability\.privileged, idt\.capability\.state\)\s+IS DISTINCT FROM \(EXCLUDED\.module_id, EXCLUDED\.manifest_version, EXCLUDED\.resource_kind, EXCLUDED\.privileged, EXCLUDED\.state\)/)
+    expect(sql).toMatch(/\(idt\.capability\.module_id, idt\.capability\.manifest_version, idt\.capability\.resource_kind, idt\.capability\.privileged, idt\.capability\.statute_bound, idt\.capability\.state\)\s+IS DISTINCT FROM \(EXCLUDED\.module_id, EXCLUDED\.manifest_version, EXCLUDED\.resource_kind, EXCLUDED\.privileged, EXCLUDED\.statute_bound, EXCLUDED\.state\)/)
     expect(sql).toMatch(/\(idt\.role\.label_de, idt\.role\.label_en, idt\.role\.scope_level, idt\.role\.privileged, idt\.role\.capability_keys, idt\.role\.state\)\s+IS DISTINCT FROM \(EXCLUDED\.label_de, EXCLUDED\.label_en, EXCLUDED\.scope_level, EXCLUDED\.privileged, EXCLUDED\.capability_keys, 'active'\)/)
     expect(sql.match(/IS DISTINCT FROM/g)).toHaveLength(2)
+  })
+
+  // a test world matches a synced customer: the flag the kernel sync writes is written here too, on insert and on a repeat run
+  it('writes statute_bound for the four statute keys and false for every other key, and repairs a stale flag on conflict', () => {
+    const capsPart = sql.slice(0, sql.indexOf('INSERT INTO idt.role'))
+    expect(capsPart).toContain('privileged, statute_bound, state, created_by_kind, updated_by_kind)')
+    for (const r of RIGHTS) {
+      const row = capsPart.split('\n').find((l) => l.includes(`('${r.key}', (SELECT idt.current_customer_id())`))
+      expect(row, r.key).toBeDefined()
+      expect(row, r.key).toMatch(new RegExp(`, ${r.privileged}, ${r.statuteBound}, 'available', 'system', 'system'\\)`))
+    }
+    expect(STATUTE.map((k) => capsPart.split('\n').filter((l) => l.includes(`('${k}',`) && l.includes(', true, \'available\'')).length)).toEqual([1, 1, 1, 1])
+    expect(capsPart).toContain('statute_bound = EXCLUDED.statute_bound')
   })
 
   it('module rights carry a module id and kernel rights none (the table check ties them to the key prefix)', () => {

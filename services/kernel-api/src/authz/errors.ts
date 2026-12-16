@@ -16,6 +16,13 @@ export type GrantErrorCode =
   | 'not_open'
   | 'derived_grant'
   | 'last_council_admin'
+  | 'admin_reach'
+  | 'unit_scope'
+  | 'statute_bound_refused'
+  | 'role_owner_scope'
+  | 'role_vendor_immutable'
+  | 'role_in_use'
+  | 'seat_bundle_invalid'
   | 'constraint'
 
 const STATUS: Record<GrantErrorCode, number> = {
@@ -33,6 +40,14 @@ const STATUS: Record<GrantErrorCode, number> = {
   not_open: 409,
   derived_grant: 409,
   last_council_admin: 409,
+  // the guardrails of the rights model (usermgmt U4): the stable problem types of the plan
+  admin_reach: 403,
+  unit_scope: 403,
+  statute_bound_refused: 422,
+  role_owner_scope: 422,
+  role_vendor_immutable: 403,
+  role_in_use: 409,
+  seat_bundle_invalid: 422,
   constraint: 422,
 }
 

@@ -18,6 +18,8 @@ vi.mock('../db', () => ({
   getDb: () => Object.assign(fakeSql, { begin: async (cb: (tx: unknown) => unknown) => cb(fakeSql) }),
 }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: h.audit }))
+// these tests pin the legacy SQL: the roster source is `app` (the kernel readers have their own suites)
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'app' }))
 
 const { getRoleInUnit, revokeMandate } = await import('./governance-db')
 

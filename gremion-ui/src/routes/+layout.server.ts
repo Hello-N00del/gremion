@@ -3,6 +3,7 @@ import { Role } from '$lib/auth'
 import { makeAuthHelpers } from '$lib/auth/group-helpers'
 import { capabilitiesForTenant } from '$lib/auth/capabilities'
 import { filterNavForSession, navSchema, retermNav } from '$lib/components/layout/nav-schema'
+import { filterNavByRights } from '$lib/rights/nav'
 import { getDb } from '$lib/server/db'
 import { readConfig, type GremionConfig } from '$lib/server/config'
 import { effectiveModules } from '$lib/server/module-gate'
@@ -146,7 +147,11 @@ export const load: LayoutServerLoad = async (event) => {
   // Filter by role/module, THEN re-term the surviving labels per the active
   // tenant's vocabulary (#289). Tenant #1 (no `terms`) → labels unchanged.
   const nav = retermNav(
-    filterNavForSession(navSchema, helpers, [...roles, Role.Guest], disabledModules),
+    // new admin entries (a right, no role) are shown by their right once the roster is in the kernel (U5)
+    await filterNavByRights(
+      filterNavForSession(navSchema, helpers, [...roles, Role.Guest], disabledModules),
+      session?.user as { id: string } | undefined,
+    ),
     terms,
   )
   const brand = loadBrand()

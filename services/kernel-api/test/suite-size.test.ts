@@ -43,7 +43,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // G8 (static half): the audience mapper in the realm template
     'test/keycloak/realm-audience.test.ts': 4,
     // TASK-081
-    'test/authz/catalogue.test.ts': 9,
+    'test/authz/catalogue.test.ts': 16,
     'test/authz/cli.test.ts': 6,
     'test/authz/sweep-interval.test.ts': 19,
     'test/authz/http.test.ts': 23,
@@ -74,9 +74,16 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
   // TASK-081: its own scratch stack (test/authz/stack.mjs, vitest.authz-int.config.ts)
   authz: {
     'test/authz/after-migrate.int.test.ts': 1,
+    // U4 (usermgmt): the sync on a database that holds catalogue 1.1.0 (release gate) and the rollback proof
+    'test/authz/catalogue-sync.int.test.ts': 12,
+    'test/authz/rollback-sync.int.test.ts': 4,
+    'test/authz/pdp-parity.int.test.ts': 56,
+    // U4: the guardrails of the grant path and the role domain
+    'test/authz/guardrails.int.test.ts': 18,
+    'test/authz/roles.int.test.ts': 19,
     'test/authz/grants.int.test.ts': 47,
-    'test/authz/http.int.test.ts': 13,
-    'test/authz/module-off.int.test.ts': 31,
+    'test/authz/http.int.test.ts': 16,
+    'test/authz/module-off.int.test.ts': 88,
     'test/authz/pdp.int.test.ts': 12,
     // usermgmt U1: roster columns, database guards, derived grants
     'test/authz/schema-roster.int.test.ts': 16,

@@ -295,6 +295,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a customer-defined role: a bundle of catalogue rights owned by one committee, or customer-wide (usermgmt U4) */
+        post: operations["createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles/{roleKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the labels or the rights of a customer-defined role; its owner and scope never change, the built-in roles are immutable */
+        patch: operations["updateRole"];
+        trace?: never;
+    };
+    "/api/v1/roles/{roleKey}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a customer-defined role: it counts nothing from the next request on, its grants are kept for the history; refused (409 role_in_use) while a seat confers it or a group names it */
+        post: operations["retireRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -595,6 +646,63 @@ export interface components {
         };
         GrantList: {
             grants: components["schemas"]["Grant"][];
+        };
+        Role: {
+            roleKey: string;
+            labelDe: string;
+            labelEn: string;
+            /** @enum {unknown} */
+            scopeLevel: "body" | "customer";
+            privileged: boolean;
+            capabilityKeys: string[];
+            /** @enum {unknown} */
+            origin: "vendor_default" | "customer_defined";
+            /** @enum {unknown} */
+            state: "active" | "retired";
+            ownerOrgUnitId: string | null;
+            rowVersion: number;
+        };
+        RoleCreateRequest: {
+            /** Format: uuid */
+            unitId?: string;
+            labelDe: string;
+            labelEn: string;
+            capabilityKeys: string[];
+        };
+        RoleUpdateRequest: {
+            labelDe?: string;
+            labelEn?: string;
+            capabilityKeys?: string[];
+        };
+        /** @description An open grant that follows the roster row it was derived from (a membership or a tenure). It ends with that row. */
+        DerivedGrant: {
+            /** Format: uuid */
+            grantId: string;
+            /** Format: uuid */
+            bodyId: string;
+            /** Format: uuid */
+            subjectPersonId: string;
+            /** @description The role the roster row confers. */
+            key: string;
+            /** @enum {unknown} */
+            source: "membership_default" | "seat_tenure";
+            /** @enum {unknown} */
+            originKind: "membership" | "tenure";
+            /**
+             * Format: uuid
+             * @description The membership or tenure the grant follows: end that to end the grant.
+             */
+            originId: string;
+            resourceKind?: string | null;
+            resourceId?: string | null;
+            validFrom: string;
+            validUntil?: string | null;
+            /** @enum {unknown} */
+            state: "scheduled" | "active";
+        };
+        RevokeAllResult: {
+            grants: components["schemas"]["Grant"][];
+            remainingDerived: components["schemas"]["DerivedGrant"][];
         };
     };
     responses: {
@@ -1295,13 +1403,124 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The grants that were revoked. */
+            /** @description The directly issued grants that were revoked, and the derived grants (membership, office) that stay open with the roster row each follows: they end with that row, or when the person is disabled. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GrantList"];
+                    "application/json": components["schemas"]["RevokeAllResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The new role (key cr_ plus 12 hex digits). A role holds no right that is a fact of the roster (vote, quorum, office, portfolio): that is a 422 statute_bound_refused. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                roleKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed role. A change reaches every holder on their next request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    retireRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                roleKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The retired role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
                 };
             };
             400: components["responses"]["BadRequest"];

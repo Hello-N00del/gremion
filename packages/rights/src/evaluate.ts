@@ -1,7 +1,8 @@
 // The pure rights evaluator: given the facts about one person (live grants, roles, roster facts), is a right
 // held in a scope? No I/O, no clock of its own (`facts.now`), so the kernel API, the app and the tests answer
-// from the same rule. Parity with the kernel decision point (services/kernel-api authz) is to be held by a fixture test over this
-// module: the fixtures are verified against evaluate() here, and their replay through the kernel decision point is still to come.
+// from the same rule. Parity with the kernel decision point (services/kernel-api authz) is held by a fixture test: the fixtures of
+// test/fixtures are verified against evaluate() here, and replayed in full (every check, no skips) through the decision point's scope form
+// (decideScoped) on the same rows by services/kernel-api test/authz/pdp-parity.int.test.ts, which requires the same answer from both.
 
 import { VENDOR_ROLES } from './bundles.ts'
 import { FLOOR_RIGHTS, rightDef, type RightKey } from './catalogue.ts'
@@ -129,5 +130,17 @@ export function evaluate(facts: Facts, right: RightKey, scope: Scope): boolean {
     if (scope === 'customer' || unitBodyId === undefined) continue
     if (g.bodyId === unitBodyId && (g.resourceId === null || g.resourceId === scope.unit)) return true
   }
+  return false
+}
+
+/**
+ * Is `right` held in ANY scope: for the whole customer, or in at least one committee the person has a grant in? The question for an
+ * entry that is not about one committee (a roles page, an invite page, a nav entry): a committee admin holds the unit-level
+ * rights of their own committee and never at scope 'customer', so asking 'customer' alone would turn them away. It is a superset of
+ * evaluate(.., 'customer') and never answers true for a right nobody holds anywhere.
+ */
+export function evaluateAnywhere(facts: Facts, right: RightKey): boolean {
+  if (evaluate(facts, right, 'customer')) return true
+  for (const unit of facts.unitBody.keys()) if (evaluate(facts, right, { unit })) return true
   return false
 }

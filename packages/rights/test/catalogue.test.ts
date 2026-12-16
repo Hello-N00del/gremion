@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RIGHTS, RIGHT_KEY_PATTERN, rightDef } from '../src/catalogue.ts'
+import { ADMINISTRATION_BODY_KIND, RIGHTS, RIGHT_KEY_PATTERN, rightDef } from '../src/catalogue.ts'
 
 // The 22 capability keys of the kernel catalogue as it stood before the rights package
 // (services/kernel-api/src/authz/catalogue.ts, version 1.1.0). They must all survive.
@@ -12,6 +12,10 @@ const OLD_KERNEL_KEYS = [
 ]
 
 describe('rights catalogue', () => {
+  it('names the kind of the administration body, the one the customer-wide roles are held in', () => {
+    expect(ADMINISTRATION_BODY_KIND).toBe('verwaltung')
+  })
+
   it('holds a non-trivial catalogue', () => {
     expect(RIGHTS.length).toBeGreaterThanOrEqual(70)
   })

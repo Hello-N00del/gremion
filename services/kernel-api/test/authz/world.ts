@@ -5,7 +5,7 @@ import type { Sql } from '@gremion/db'
 import { syncAuthzCatalogue } from '../../src/authz/sync.ts'
 import { buildKernelDb, uuidv7, type KernelDb } from './db.ts'
 
-export const ALL_MODULES = ['publishing', 'votes', 'board', 'calendar', 'finance']
+export const ALL_MODULES = ['publishing', 'votes', 'board', 'calendar', 'finance', 'elections', 'content', 'files', 'messaging', 'handover', 'vault']
 export const moduleIds = new Map(ALL_MODULES.map((k) => [k, uuidv7()]))
 
 /** A mutable stand-in for the per-request registry read: tests flip it between decisions. */

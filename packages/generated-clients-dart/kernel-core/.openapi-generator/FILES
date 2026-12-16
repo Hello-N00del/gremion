@@ -22,6 +22,7 @@ lib/src/model/body_tree.dart
 lib/src/model/create_body.dart
 lib/src/model/customer_settings.dart
 lib/src/model/date.dart
+lib/src/model/derived_grant.dart
 lib/src/model/enabled_module.dart
 lib/src/model/enabled_modules.dart
 lib/src/model/grant.dart
@@ -41,6 +42,10 @@ lib/src/model/person.dart
 lib/src/model/preference.dart
 lib/src/model/preference_patch.dart
 lib/src/model/problem.dart
+lib/src/model/revoke_all_result.dart
+lib/src/model/role.dart
+lib/src/model/role_create_request.dart
+lib/src/model/role_update_request.dart
 lib/src/model/seat.dart
 lib/src/model/seat_holder.dart
 lib/src/model/seat_list.dart

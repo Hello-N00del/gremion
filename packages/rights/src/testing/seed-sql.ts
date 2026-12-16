@@ -20,27 +20,28 @@ const RESOURCE_KIND: Readonly<Record<string, string>> = { 'gov.protocol.take': '
  * right gets a stable module id derived from its module key, because no module registry exists in a test database.
  * Running it twice changes nothing: a row that already holds the values is not rewritten (the row trigger would bump updated_at and
  * row_version), and a role row of another origin is never touched.
- * The statute_bound column (added by the rights-guards migration) is not written here: the catalogue sync sets it, and this seed
- * runs before it. Tests that exercise the statute guards set the flag by hand until the seed carries it (follow-up once that migration is in the chain).
+ * The statute_bound column (added by the rights-guards migration, 0007) is written from the catalogue: the four statute-bound keys are
+ * true and every other key false, so a test world matches a customer whose catalogue the kernel sync has written. The conflict update repairs
+ * a row that holds a stale flag. The seed must be run after the kernel chain that carries that column.
  */
 export function vendorRoleSeedSql(): string {
   const caps = RIGHTS.map((r) => {
     const moduleId = r.moduleKey === null ? 'NULL' : `md5(${lit(`gremion-module:${r.moduleKey}`)})::uuid`
     const kind = RESOURCE_KIND[r.key]
-    return `(${lit(r.key)}, (SELECT idt.current_customer_id()), ${moduleId}, ${lit(CATALOGUE_VERSION)}, ${kind ? lit(kind) : 'NULL'}, ${r.privileged}, 'available', 'system', 'system')`
+    return `(${lit(r.key)}, (SELECT idt.current_customer_id()), ${moduleId}, ${lit(CATALOGUE_VERSION)}, ${kind ? lit(kind) : 'NULL'}, ${r.privileged}, ${r.statuteBound}, 'available', 'system', 'system')`
   })
   const roles = VENDOR_ROLES.map((r) => {
     const keys = r.capabilities.length === 0 ? "'{}'::text[]" : `ARRAY[${r.capabilities.map(lit).join(', ')}]::text[]`
     return `(${lit(r.key)}, (SELECT idt.current_customer_id()), ${lit(r.labelDe)}, ${lit(r.labelEn)}, ${lit(r.scopeLevel)}, ${r.privileged}, ${keys}, 'vendor_default', 'active', 'system', 'system')`
   })
-  return `INSERT INTO idt.capability (capability_key, customer_id, module_id, manifest_version, resource_kind, privileged, state, created_by_kind, updated_by_kind)
+  return `INSERT INTO idt.capability (capability_key, customer_id, module_id, manifest_version, resource_kind, privileged, statute_bound, state, created_by_kind, updated_by_kind)
 VALUES
   ${caps.join(',\n  ')}
 ON CONFLICT (capability_key) DO UPDATE
    SET module_id = EXCLUDED.module_id, manifest_version = EXCLUDED.manifest_version, resource_kind = EXCLUDED.resource_kind,
-       privileged = EXCLUDED.privileged, state = EXCLUDED.state, updated_by_kind = 'system'
- WHERE (idt.capability.module_id, idt.capability.manifest_version, idt.capability.resource_kind, idt.capability.privileged, idt.capability.state)
-       IS DISTINCT FROM (EXCLUDED.module_id, EXCLUDED.manifest_version, EXCLUDED.resource_kind, EXCLUDED.privileged, EXCLUDED.state);
+       privileged = EXCLUDED.privileged, statute_bound = EXCLUDED.statute_bound, state = EXCLUDED.state, updated_by_kind = 'system'
+ WHERE (idt.capability.module_id, idt.capability.manifest_version, idt.capability.resource_kind, idt.capability.privileged, idt.capability.statute_bound, idt.capability.state)
+       IS DISTINCT FROM (EXCLUDED.module_id, EXCLUDED.manifest_version, EXCLUDED.resource_kind, EXCLUDED.privileged, EXCLUDED.statute_bound, EXCLUDED.state);
 
 INSERT INTO idt.role (role_key, customer_id, label_de, label_en, scope_level, privileged, capability_keys, origin, state, created_by_kind, updated_by_kind)
 VALUES

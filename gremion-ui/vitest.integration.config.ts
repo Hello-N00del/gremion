@@ -76,7 +76,7 @@ assertNonProductionDbUrl(process.env.CONTROL_DATABASE_URL ?? '', 'CONTROL_DATABA
 // tests/unit/vitest-configs-paraglide.test.ts keeps it here.
 export default defineConfig({
   plugins: [paraglideVitePlugin(paraglideOptions), sveltekit()],
-  ssr: { noExternal: ['@gremion/db'] },
+  ssr: { noExternal: ['@gremion/db', '@gremion/rights'] },
   test: {
     // TASK-042: plus the createTestTenant factory's own suite (tests/integration
     // holds the manual deselection lane too, so it is named, not globbed).

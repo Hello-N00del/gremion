@@ -22,9 +22,16 @@ export interface AllowedFile {
 export const ALLOWLIST: readonly AllowedFile[] = Object.freeze([
   { file: 'gremion-ui/src/auth.ts', hits: 1, reason: 'session builder: defaults an empty role list to guest' },
   {
-    file: 'gremion-ui/src/hooks.server.ts', hits: 3,
-    reason: 'session builder defaults (two lines) and the page guard canAccess, which evaluates the roles declared by the manifests: every declared page is a #page site of the map',
-    deferred: 'U5 (the page guard: canAccess over the declared pages, each of which is a #page site)',
+    file: 'gremion-ui/src/hooks.server.ts', hits: 2,
+    reason: 'session builder defaults: an empty role list is the guest role (the page guard moved to lib/rights/page-guard.ts)',
+  },
+  {
+    file: 'gremion-ui/src/lib/rights/page-guard.ts', hits: 2,
+    reason: 'the page guard: evaluates the roles the manifests declare for a page (canAccess over the tenant page-access map), as the old gate of a page that carries a right; every declared page is a #page site of the map',
+  },
+  {
+    file: 'gremion-ui/src/lib/rights/check.ts', hits: 2,
+    reason: 'the wrapper evaluates the old gate its caller passes (hasRole over the caller declared role); that gate is the caller own check site in the map',
   },
   { file: 'gremion-ui/src/lib/auth/index.ts', hits: 10, reason: 'the old ladder itself (hasRole, the hierarchy table, canAccess); frozen as packages/rights legacy.ts' },
   { file: 'gremion-ui/src/lib/auth/labels.ts', hits: 3, reason: 'display labels for role names' },

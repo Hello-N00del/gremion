@@ -18,6 +18,15 @@
 // It is a no-op when NATS_URL is unset. The relay (./register.server) publishes it
 // so the finance org_unit_mirror stays in sync.
 import { getDb } from '../db'
+import { getRollout } from '../rollout'
+import {
+  kernelIsMemberOf,
+  kernelListOrgUnitMembers,
+  kernelMemberCounts,
+  kernelOrgUnitIdsForUser,
+  kernelOrgUnitIdsForUsers,
+  kernelOrgUnitIdsWithOfficesForUser,
+} from '../roster/read'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { getRunner as genericGetRunner, unpackTxArgs, type PgTransaction, type SqlRunner } from '$lib/server/db/tx'
 import { loadOrgSchema, type OrgSchema } from './org-schema'
@@ -260,7 +269,12 @@ export async function deleteOrgUnit(
   if (!tx) await deleteBoardsAfterCommit(id)
 }
 
+// The READ side of the roster is a port (user management, U6): per call `roster.source` selects the legacy
+// tables (`app`) or the kernel model (`kernel`, roster/read.ts). Same names, same parameters, same legacy ids.
+const rosterFromKernel = async (): Promise<boolean> => (await getRollout('roster.source')) === 'kernel'
+
 export async function listOrgUnitMembers(orgUnitId: string): Promise<readonly OrgUnitMember[]> {
+  if (await rosterFromKernel()) return kernelListOrgUnitMembers(orgUnitId)
   return getDb()<OrgUnitMember[]>`
     SELECT * FROM org_unit_members WHERE org_unit_id = ${orgUnitId} ORDER BY joined_at`
 }
@@ -341,6 +355,7 @@ export async function removeOrgUnitMember(
 }
 
 export async function isMemberOf(orgUnitId: string, userKeycloakId: string): Promise<boolean> {
+  if (await rosterFromKernel()) return kernelIsMemberOf(orgUnitId, userKeycloakId)
   const rows = await getDb()`
     SELECT 1 FROM org_unit_members
     WHERE org_unit_id = ${orgUnitId} AND user_keycloak_id = ${userKeycloakId} LIMIT 1`
@@ -348,6 +363,7 @@ export async function isMemberOf(orgUnitId: string, userKeycloakId: string): Pro
 }
 
 export async function getOrgUnitIdsForUser(userKeycloakId: string): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelOrgUnitIdsForUser(userKeycloakId)
   const rows = await getDb()<Array<{ org_unit_id: string }>>`
     SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userKeycloakId}`
   return rows.map((r) => r.org_unit_id)
@@ -359,6 +375,7 @@ export async function getOrgUnitIdsForUsers(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const byUser = new Map<string, string[]>(userKeycloakIds.map((id) => [id, []]))
   if (userKeycloakIds.length === 0) return byUser
+  if (await rosterFromKernel()) return kernelOrgUnitIdsForUsers(userKeycloakIds)
   const rows = await getDb()<Array<{ user_keycloak_id: string; org_unit_id: string }>>`
     SELECT user_keycloak_id, org_unit_id FROM org_unit_members
     WHERE user_keycloak_id = ANY(${[...userKeycloakIds]}::text[])`
@@ -378,6 +395,7 @@ export async function getOrgUnitIdsForUsers(
  * feed authorisation: access to a unit stays with getOrgUnitIdsForUser (roster only).
  */
 export async function getOrgUnitIdsWithOfficesForUser(userKeycloakId: string): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelOrgUnitIdsWithOfficesForUser(userKeycloakId)
   const rows = await getDb()<Array<{ org_unit_id: string }>>`
     SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userKeycloakId}
     UNION
@@ -390,6 +408,7 @@ export async function getOrgUnitIdsWithOfficesForUser(userKeycloakId: string): P
 }
 
 export async function getMemberCounts(): Promise<ReadonlyMap<string, number>> {
+  if (await rosterFromKernel()) return kernelMemberCounts()
   const rows = await getDb()<Array<{ org_unit_id: string; count: string }>>`
     SELECT org_unit_id, COUNT(*)::text AS count FROM org_unit_members GROUP BY org_unit_id`
   return new Map(rows.map((r) => [r.org_unit_id, Number(r.count)]))

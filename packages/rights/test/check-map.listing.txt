@@ -99,6 +99,8 @@ gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#GET:GET:1 
 gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#POST:POST:1 | kernel | idt.role.manage | unit | hasRole council-admin
 gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/assign/+server.ts#POST:POST:1 | kernel | idt.membership.manage | unit | hasRole council-admin
 gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/settings/rights-shadow/+server.ts#GET:GET:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/rights-mode/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
 gremion-ui/src/routes/api/groups/+server.ts#GET:GET:1 | kernel | idt.groups.manage | customer | hasRole council-admin
 gremion-ui/src/routes/api/groups/+server.ts#POST:POST:1 | kernel | idt.groups.manage | customer | hasRole council-admin
 gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1 | kernel | idt.groups.manage | customer | hasRole council-admin

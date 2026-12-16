@@ -81,13 +81,13 @@ describe('G3: default deny holds wherever the PDP says no, and a refusal writes 
     expect(await counts()).toMatchObject({ persons: before.persons + 2, outbox: before.outbox + 2 })
   })
 
-  it('a top-level body needs structure authority in the verwaltung: council_admin yes, it_admin no, body_admin no', async () => {
+  it('a top-level body needs structure authority in the verwaltung: council_admin yes, it_admin yes (catalogue 1.2.0: it_admin carries every non-statute right, as the old it-admin ladder did), body_admin no', async () => {
     const before = await counts()
-    await refused(svc().createBody(ctxOf('it'), { kindKey: 'initiative', name: 'Initiative It' }))
     await refused(svc().createBody(ctxOf('alice'), { kindKey: 'initiative', name: 'Initiative Alice' }))
     expect(await counts()).toEqual(before)
     await svc().createBody(ctxOf('ca'), { kindKey: 'initiative', name: 'Initiative CA' })
-    expect(await counts()).toMatchObject({ bodies: before.bodies + 1, outbox: before.outbox + 1 })
+    await svc().createBody(ctxOf('it'), { kindKey: 'initiative', name: 'Initiative It' })
+    expect(await counts()).toMatchObject({ bodies: before.bodies + 2, outbox: before.outbox + 2 })
   })
 
   it('a grant is read at decision time: the write that was allowed is refused once the grant is revoked', async () => {

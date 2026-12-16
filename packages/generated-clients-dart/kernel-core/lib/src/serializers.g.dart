@@ -17,6 +17,10 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(CustomerSettings.serializer)
       ..add(CustomerSettingsDefaultLocaleEnum.serializer)
       ..add(CustomerSettingsFormOfAddressEnum.serializer)
+      ..add(DerivedGrant.serializer)
+      ..add(DerivedGrantOriginKindEnum.serializer)
+      ..add(DerivedGrantSource_Enum.serializer)
+      ..add(DerivedGrantStateEnum.serializer)
       ..add(EnabledModule.serializer)
       ..add(EnabledModules.serializer)
       ..add(Grant.serializer)
@@ -53,6 +57,13 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(PreferencePatchLocaleEnum.serializer)
       ..add(PreferenceUpdatedByKindEnum.serializer)
       ..add(Problem.serializer)
+      ..add(RevokeAllResult.serializer)
+      ..add(Role.serializer)
+      ..add(RoleCreateRequest.serializer)
+      ..add(RoleOriginEnum.serializer)
+      ..add(RoleScopeLevelEnum.serializer)
+      ..add(RoleStateEnum.serializer)
+      ..add(RoleUpdateRequest.serializer)
       ..add(Seat.serializer)
       ..add(SeatFillModeEnum.serializer)
       ..add(SeatHolder.serializer)
@@ -81,6 +92,12 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(Grant)]),
           () => ListBuilder<Grant>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(Grant)]),
+          () => ListBuilder<Grant>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(DerivedGrant)]),
+          () => ListBuilder<DerivedGrant>())
+      ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Membership)]),
           () => ListBuilder<Membership>())
       ..addBuilderFactory(
@@ -93,6 +110,15 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(SeatHolder)]),
           () => ListBuilder<SeatHolder>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())

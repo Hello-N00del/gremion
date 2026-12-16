@@ -63,10 +63,10 @@ describe('TRD-091 server-verified granter role', () => {
     expect(g.source).toBe('customer_admin')
     expect(await count(w)).toBe(before + 1)
   })
-  it('a roster role (member) cannot be issued by a customer admin: GrantError constraint (422), 0 rows', async () => {
+  it('a roster role (member) cannot be issued by a customer admin: statute_bound_refused (422), 0 rows', async () => {
     const before = await count(w)
     const e = await refused(issueGrant(w.db.app, deps, w.db.customerId, claims('sub-admin'), base({ key: 'member' })))
-    expect([e.code, e.status]).toEqual(['constraint', 422])
+    expect([e.code, e.status]).toEqual(['statute_bound_refused', 422])
     expect(await count(w)).toBe(before)
   })
   it('a granter without the granting capability is refused; a self-grant is refused', async () => {
@@ -83,7 +83,8 @@ describe('TRD-113/TRD-091 the granter role must include the granted role (catalo
   it('A1: a body_admin granting a role it does not include is 403 with 0 rows (finance, council_admin)', async () => {
     const before = await count(w)
     expect(await code(issueGrant(w.db.app, deps, w.db.customerId, claims('sub-admin'), base({ key: 'finance' })))).toEqual(['granter_role_mismatch', 403])
-    expect(await code(issueGrant(w.db.app, deps, w.db.customerId, claims('sub-admin'), base({ bodyId: w.verwaltung, key: 'council_admin' })))).toEqual(['granter_role_mismatch', 403])
+    // a customer-wide administrator role is granted by a customer-wide administrator only (usermgmt U4, admin_reach comes first)
+    expect(await code(issueGrant(w.db.app, deps, w.db.customerId, claims('sub-admin'), base({ bodyId: w.verwaltung, key: 'council_admin' })))).toEqual(['admin_reach', 403])
     expect(await count(w)).toBe(before)
   })
   it('probe: a body_admin granting a capability outside every role it can grant (fin.expense.approve) is 403 with 0 rows', async () => {
@@ -499,5 +500,40 @@ describe('capability revokes honour the role_scope rule of the grant body (081 r
     expect((await revokeGrant(w.db.app, deps, w.db.customerId, claims('sub-carol'), one.id)).state).toBe('revoked')
     const all = await seedVerwaltungCap('brd.card.own')
     expect((await revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-carol'), all.p)).closed.map((r) => r.grant_id)).toEqual([all.id])
+  })
+  // catalogue 1.2.0 removed the four statute keys from every role and added rights no vendor role carries (fin.config.manage,
+  // fin.budget.edit, fin.budget.approve, content.publish.instagram): a row naming one of them must still be closable by a council_admin,
+  // singly and through revoke-all, or one such row blocks offboarding
+  it('positive: a council_admin revokes a capability grant that no vendor role carries, singly and through revoke-all', async () => {
+    for (const key of ['fin.config.manage', 'fin.budget.edit', 'fin.budget.approve', 'content.publish.instagram']) {
+      const one = await seedVerwaltungCap(key)
+      expect((await revokeGrant(w.db.app, deps, w.db.customerId, claims('sub-carol'), one.id)).state, key).toBe('revoked')
+      const all = await seedVerwaltungCap(key)
+      expect((await revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-carol'), all.p)).closed.map((r) => r.grant_id), key).toEqual([all.id])
+    }
+  })
+  // a bare statute-bound grant written under catalogue 1.1.0 (the member bundle carried the keys, a body_admin could issue them): the
+  // 0007 guard refuses a new row, so the legacy row is planted with triggers off, the way it exists on an upgraded database
+  it('positive: a legacy bare gov.vote.cast grant is closed by a council_admin singly and through revoke-all, and the person keeps their other grants closable in one call', async () => {
+    const plant = async (p: string, key: string): Promise<string> => {
+      const id = uuidv7()
+      await w.db.admin.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`
+        await tx`
+          INSERT INTO idt.authz_grant (grant_id, customer_id, body_id, subject_person_id, grant_kind, capability_key, valid_from, granter_kind, granted_by, source, state, created_by_kind, created_by, updated_by_kind, updated_by)
+          VALUES (${id}::uuid, ${w.db.customerId}::uuid, ${w.bodyA}::uuid, ${p}::uuid, 'capability', ${key}, now(), 'operator', ${uuidv7()}::uuid, 'control_panel', 'active', 'operator', ${uuidv7()}::uuid, 'operator', ${uuidv7()}::uuid)`
+      })
+      return id
+    }
+    const p1 = uuidv7()
+    await insertPerson(w.db.admin, w.db.customerId, p1, `sub-legacy-${uuidv7()}`)
+    const one = await plant(p1, 'gov.vote.cast')
+    expect((await revokeGrant(w.db.app, deps, w.db.customerId, claims('sub-carol'), one)).state).toBe('revoked')
+    const p2 = uuidv7()
+    await insertPerson(w.db.admin, w.db.customerId, p2, `sub-legacy-${uuidv7()}`)
+    const legacy = await plant(p2, 'gov.quorum.count')
+    const other = await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: p2, key: 'brd.card.own', kind: 'capability' })
+    const r = await revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-carol'), p2)
+    expect(r.closed.map((x) => x.grant_id).sort()).toEqual([legacy, other].sort())
   })
 })

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gremion kernel API: core (tenancy and the module registry)",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "TASK-077 (L3-17; TRD-407 first half, TRD-082, TRD-353). The kernel API's one spec (Q5, Q11): dependants append their operations under their own tag (bodies: TASK-080-a, authz: TASK-081 - the policy decision point and the grant table) and their handlers to src/handlers/index.ts, sorted by operationId. Every operation except getHealth is tenant-resolved: the WHOLE X-Forwarded-Host (equal to Host) selects the customer in the control registry, behind the proxy-trust header; or a module caller asserts the customer id with its own module secret. Every response body is checked against this document before it is sent (Q4): an undeclared field is a 500 response-contract-violation, never a silent drop.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -1121,11 +1121,223 @@
         ],
         "responses": {
           "200": {
-            "description": "The grants that were revoked.",
+            "description": "The directly issued grants that were revoked, and the derived grants (membership, office) that stay open with the roster row each follows: they end with that row, or when the person is disabled.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GrantList"
+                  "$ref": "#/components/schemas/RevokeAllResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/roles": {
+      "post": {
+        "operationId": "createRole",
+        "summary": "Create a customer-defined role: a bundle of catalogue rights owned by one committee, or customer-wide (usermgmt U4)",
+        "tags": [
+          "authz"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new role (key cr_ plus 12 hex digits). A role holds no right that is a fact of the roster (vote, quorum, office, portfolio): that is a 422 statute_bound_refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{roleKey}": {
+      "patch": {
+        "operationId": "updateRole",
+        "summary": "Change the labels or the rights of a customer-defined role; its owner and scope never change, the built-in roles are immutable",
+        "tags": [
+          "authz"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "roleKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,39}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed role. A change reaches every holder on their next request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{roleKey}/retire": {
+      "post": {
+        "operationId": "retireRole",
+        "summary": "Retire a customer-defined role: it counts nothing from the next request on, its grants are kept for the history; refused (409 role_in_use) while a seat confers it or a group names it",
+        "tags": [
+          "authz"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "roleKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,39}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The retired role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
                 }
               }
             }
@@ -2615,6 +2827,227 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Grant"
+            }
+          }
+        }
+      },
+      "Role": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roleKey",
+          "labelDe",
+          "labelEn",
+          "scopeLevel",
+          "privileged",
+          "capabilityKeys",
+          "origin",
+          "state",
+          "ownerOrgUnitId",
+          "rowVersion"
+        ],
+        "properties": {
+          "roleKey": {
+            "type": "string"
+          },
+          "labelDe": {
+            "type": "string"
+          },
+          "labelEn": {
+            "type": "string"
+          },
+          "scopeLevel": {
+            "enum": [
+              "body",
+              "customer"
+            ]
+          },
+          "privileged": {
+            "type": "boolean"
+          },
+          "capabilityKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origin": {
+            "enum": [
+              "vendor_default",
+              "customer_defined"
+            ]
+          },
+          "state": {
+            "enum": [
+              "active",
+              "retired"
+            ]
+          },
+          "ownerOrgUnitId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "RoleCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "labelDe",
+          "labelEn",
+          "capabilityKeys"
+        ],
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "labelDe": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "labelEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "capabilityKeys": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z_]{1,39}\\.[a-z][a-z_.]{0,79}$"
+            }
+          }
+        }
+      },
+      "RoleUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "labelDe": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "labelEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "capabilityKeys": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z_]{1,39}\\.[a-z][a-z_.]{0,79}$"
+            }
+          }
+        }
+      },
+      "DerivedGrant": {
+        "type": "object",
+        "description": "An open grant that follows the roster row it was derived from (a membership or a tenure). It ends with that row.",
+        "additionalProperties": false,
+        "required": [
+          "grantId",
+          "bodyId",
+          "subjectPersonId",
+          "key",
+          "source",
+          "originKind",
+          "originId",
+          "validFrom",
+          "state"
+        ],
+        "properties": {
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bodyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectPersonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "description": "The role the roster row confers."
+          },
+          "source": {
+            "enum": [
+              "membership_default",
+              "seat_tenure"
+            ]
+          },
+          "originKind": {
+            "enum": [
+              "membership",
+              "tenure"
+            ]
+          },
+          "originId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The membership or tenure the grant follows: end that to end the grant."
+          },
+          "resourceKind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resourceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validFrom": {
+            "type": "string"
+          },
+          "validUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "scheduled",
+              "active"
+            ]
+          }
+        }
+      },
+      "RevokeAllResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grants",
+          "remainingDerived"
+        ],
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            }
+          },
+          "remainingDerived": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DerivedGrant"
             }
           }
         }

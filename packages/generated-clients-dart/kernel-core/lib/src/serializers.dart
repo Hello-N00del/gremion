@@ -21,6 +21,7 @@ import 'package:gremion_kernel_core_client/src/model/body.dart';
 import 'package:gremion_kernel_core_client/src/model/body_tree.dart';
 import 'package:gremion_kernel_core_client/src/model/create_body.dart';
 import 'package:gremion_kernel_core_client/src/model/customer_settings.dart';
+import 'package:gremion_kernel_core_client/src/model/derived_grant.dart';
 import 'package:gremion_kernel_core_client/src/model/enabled_module.dart';
 import 'package:gremion_kernel_core_client/src/model/enabled_modules.dart';
 import 'package:gremion_kernel_core_client/src/model/grant.dart';
@@ -40,6 +41,10 @@ import 'package:gremion_kernel_core_client/src/model/person.dart';
 import 'package:gremion_kernel_core_client/src/model/preference.dart';
 import 'package:gremion_kernel_core_client/src/model/preference_patch.dart';
 import 'package:gremion_kernel_core_client/src/model/problem.dart';
+import 'package:gremion_kernel_core_client/src/model/revoke_all_result.dart';
+import 'package:gremion_kernel_core_client/src/model/role.dart';
+import 'package:gremion_kernel_core_client/src/model/role_create_request.dart';
+import 'package:gremion_kernel_core_client/src/model/role_update_request.dart';
 import 'package:gremion_kernel_core_client/src/model/seat.dart';
 import 'package:gremion_kernel_core_client/src/model/seat_holder.dart';
 import 'package:gremion_kernel_core_client/src/model/seat_list.dart';
@@ -59,6 +64,7 @@ part 'serializers.g.dart';
   BodyTree,
   CreateBody,
   CustomerSettings,
+  DerivedGrant,
   EnabledModule,
   EnabledModules,
   Grant,
@@ -78,6 +84,10 @@ part 'serializers.g.dart';
   Preference,
   PreferencePatch,
   Problem,
+  RevokeAllResult,
+  Role,
+  RoleCreateRequest,
+  RoleUpdateRequest,
   Seat,
   SeatHolder,
   SeatList,

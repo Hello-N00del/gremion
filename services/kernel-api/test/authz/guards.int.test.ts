@@ -13,8 +13,7 @@ let u1: string
 let u2: string
 beforeAll(async () => {
   w = await buildWorld('guards')
-  // U4's sync will flag the four statute keys; here the flag is set by hand, as the owner, after the catalogue exists
-  await w.db.admin`UPDATE idt.capability SET statute_bound = true WHERE capability_key = ANY (${w.db.admin.array(STATUTE)}::text[])`
+  // the catalogue sync of buildWorld flags the four statute keys (U4); nothing is set by hand
   u1 = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Haushalt')
   u2 = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Kultur')
 })
@@ -55,6 +54,13 @@ describe('statute-bound rights are never carried by a role or a per-person grant
   })
 
   it('an UPDATE that REMOVES a statute-bound key is accepted (the catalogue sync of U4 relies on it)', async () => {
+    // the role as catalogue 1.1.0 left it: the four keys written back by the owner with the guard switched off for this statement
+    await w.db.admin`ALTER TABLE idt.role DISABLE TRIGGER role_statute_bound_trg`
+    try {
+      await w.db.admin`UPDATE idt.role SET capability_keys = capability_keys || ${w.db.admin.array(STATUTE)}::text[] WHERE role_key = 'member'`
+    } finally {
+      await w.db.admin`ALTER TABLE idt.role ENABLE TRIGGER role_statute_bound_trg`
+    }
     const before = await w.db.admin<{ capability_keys: string[] }[]>`SELECT capability_keys FROM idt.role WHERE role_key = 'member'`
     expect(STATUTE.some((k) => before[0]!.capability_keys.includes(k))).toBe(true)
     const kept = before[0]!.capability_keys.filter((k) => !STATUTE.includes(k))

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { FLOOR_RIGHTS, RIGHTS, rightDef, type RightKey } from '../src/catalogue.ts'
 import { bundleForMembership, type MembershipType, type UnitKind } from '../src/bundles.ts'
-import { evaluate, vendorRoleFacts, type Facts, type GrantFact } from '../src/evaluate.ts'
+import { evaluate, evaluateAnywhere, vendorRoleFacts, type Facts, type GrantFact } from '../src/evaluate.ts'
 
 const NOW = new Date('2026-12-14T10:00:00Z')
 const A = '00000000-0000-7000-8000-00000000000a'
@@ -252,6 +252,50 @@ interface Fixture {
   customRoles: Record<string, { capabilityKeys: string[]; scopeLevel: 'body' | 'customer'; state: 'active' | 'retired' }>
   cases: FixtureCase[]
 }
+
+describe('evaluateAnywhere', () => {
+  const UNIT_LEVEL: RightKey[] = ['idt.role.manage', 'idt.invite.send', 'idt.structure.manage']
+
+  it('a body admin of one committee holds the unit-level admin rights anywhere, though not at scope customer', () => {
+    const f = base({ grants: [role('body_admin', BODY_1, A)] })
+    for (const r of UNIT_LEVEL) {
+      expect(evaluate(f, r, 'customer'), `${r} customer`).toBe(false)
+      expect(evaluateAnywhere(f, r), r).toBe(true)
+    }
+  })
+
+  it('a plain member, a person with no grant and an inactive account hold none of them anywhere', () => {
+    for (const r of UNIT_LEVEL) {
+      expect(evaluateAnywhere(base({ grants: [role('member', BODY_1, null)] }), r), `member ${r}`).toBe(false)
+      expect(evaluateAnywhere(base(), r), `nobody ${r}`).toBe(false)
+      expect(evaluateAnywhere(base({ grants: [role('body_admin', BODY_1, A)], accountActive: false }), r), `inactive ${r}`).toBe(false)
+    }
+  })
+
+  it('a grant in a body that holds no committee, a retired role and a grant outside its window give nothing', () => {
+    expect(evaluateAnywhere(base({ grants: [role('body_admin', BODY_2, null)] }), 'idt.role.manage')).toBe(false)
+    const retired = vendorRoleFacts()
+    retired.set('body_admin', { ...retired.get('body_admin')!, state: 'retired' })
+    expect(evaluateAnywhere(base({ roles: retired, grants: [role('body_admin', BODY_1, A)] }), 'idt.role.manage')).toBe(false)
+    expect(evaluateAnywhere(base({ grants: [role('body_admin', BODY_1, A, { validUntil: new Date('2026-06-01T00:00:00Z') })] }), 'idt.role.manage')).toBe(false)
+  })
+
+  it('a right of a disabled module is false anywhere', () => {
+    const right = RIGHTS.find((r) => r.moduleKey !== null && r.level === 'u' && !r.statuteBound)!
+    const f = base({ grants: [{ kind: 'capability', capabilityKey: right.key, bodyId: BODY_1, resourceId: A, validFrom: new Date('2026-01-01T00:00:00Z'), validUntil: null, state: 'active' }] })
+    expect(evaluateAnywhere(f, right.key)).toBe(true)
+    expect(evaluateAnywhere({ ...f, disabledModules: new Set([right.moduleKey!]) }, right.key)).toBe(false)
+  })
+
+  it('is a superset of the customer answer for every right, and the roster facts are asked per committee', () => {
+    const f = base({ grants: [role('council_admin', VERW, null)], officeUnits: new Set([A]) })
+    const heldAtCustomer = RIGHTS.filter((r) => evaluate(f, r.key, 'customer'))
+    expect(heldAtCustomer.length).toBeGreaterThan(0)
+    for (const r of heldAtCustomer) expect(evaluateAnywhere(f, r.key), r.key).toBe(true)
+    expect(evaluateAnywhere(f, 'gov.office.hold')).toBe(true)
+    expect(evaluateAnywhere(base(), 'gov.office.hold')).toBe(false)
+  })
+})
 
 describe('parity fixtures', () => {
   const fixture = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'parity-cases.json'), 'utf8')) as Fixture

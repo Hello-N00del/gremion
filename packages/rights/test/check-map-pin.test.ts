@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { CHECK_MAP, type CheckSite } from '../src/check-map.ts'
 import { describeGate, not } from '../src/legacy.ts'
-import { ROOT, pathOf, scan } from './scan.ts'
+import { ROOT, hitTextsOf, pathOf, scan } from './scan.ts'
 
 // -----------------------------------------------------------------------------------------------------------------
 // The check map is held per GATE, not per file. Two pins, both readable and reviewed:
@@ -15,6 +15,12 @@ import { ROOT, pathOf, scan } from './scan.ts'
 // -----------------------------------------------------------------------------------------------------------------
 
 const LISTING = join(dirname(fileURLToPath(import.meta.url)), 'check-map.listing.txt')
+const GATE_LINES = join(dirname(fileURLToPath(import.meta.url)), 'check-map.gate-lines.txt')
+const GATE_LINES_HEADER = [
+  '# The text of each gate beside its site: site | the source line the scan reads as that site\'s gate (comment-stripped, trimmed).',
+  '# The count per file is held by the test below; this file holds WHAT each gate says, so a role swapped in place (same count) fails.',
+  '# Reviewed text: regenerate with UPDATE_GOLDEN=1 and read the diff. No line numbers: a gate that moves keeps its pin.',
+]
 
 const LISTING_HEADER = [
   '# The check map, site by site: site | module | right | scope | old gate.',
@@ -85,6 +91,49 @@ function accountGates(
     }
   }
   return problems
+}
+
+/**
+ * Pair every gate site of a mapped file with the scan hit that is its gate: the file's gate hits (the hits that are not named
+ * non-gates), in source order, against its gate sites (the sites whose gate the scan can see), in map order. Returns `site | text`
+ * lines. Pure, so a mutation test can feed it a changed source. A site or a line without a partner is listed against `(none)`: the
+ * count test names the file, this keeps the pin from hiding it.
+ */
+function gateLinesOf(
+  hitTexts: ReadonlyMap<string, readonly string[]>, map: readonly CheckSite[], notGates: readonly NotGate[], zeroHit: readonly { site: string }[],
+): string[] {
+  const zero = new Set(zeroHit.map((z) => z.site))
+  const files: string[] = []
+  const sitesByFile = new Map<string, string[]>()
+  for (const c of map) {
+    const f = pathOf(c.site)
+    if (!sitesByFile.has(f)) { sitesByFile.set(f, []); files.push(f) }
+    if (!zero.has(c.site) && !/#(page|nav):/.test(c.site)) sitesByFile.get(f)!.push(c.site)
+  }
+  const lines: string[] = []
+  for (const f of files) {
+    const sites = sitesByFile.get(f)!
+    const named = new Set(notGates.filter((n) => n.file === f).map((n) => n.line))
+    const hits = (hitTexts.get(f) ?? []).filter((t) => !named.has(t))
+    // a declared page or nav item is paired by its key (a declaration list is not in map order), every other site by position
+    for (const c of map.filter((m) => pathOf(m.site) === f && /#(page|nav):/.test(m.site) && !zero.has(m.site))) {
+      const key = c.site.slice(c.site.indexOf('#') + 1)
+      const needle = key.startsWith('page:') ? `segment: '${key.slice(5)}'` : `href: '${key.slice(4)}'`
+      const at = hits.findIndex((t) => t.includes(needle))
+      lines.push(`${c.site} | ${at < 0 ? '(none)' : hits.splice(at, 1)[0]}`)
+    }
+    for (let i = 0; i < Math.max(sites.length, hits.length); i++) lines.push(`${sites[i] ?? `${f}#(none)`} | ${hits[i] ?? '(none)'}`)
+  }
+  return lines
+}
+
+/** One in-place change of a gate line that leaves the number of scan hits alone: another role in the same place. */
+function swapRoleInPlace(line: string): string | null {
+  const roleEnum = /\bRole\.(Member|CouncilAdmin|ITAdmin|Finance|Auditor|Vorstand|Guest)\b/.exec(line)
+  if (roleEnum) return line.replace(roleEnum[0], roleEnum[1] === 'Member' ? 'Role.CouncilAdmin' : 'Role.Member')
+  const lit = /(['"])(it-admin|council-admin|vorstand|auditor|finance|admin|member)\1/.exec(line)
+  if (lit) return line.replace(lit[0], `${lit[1]}${lit[2] === 'member' ? 'it-admin' : 'member'}${lit[1]}`)
+  return null
 }
 
 describe('check map pin', () => {
@@ -168,5 +217,46 @@ describe('check map pin', () => {
     expect(accountGates(hitTexts, CHECK_MAP, [...NOT_GATES, { file: NOT_GATES[0]!.file, line: 'hasRole(nobody)', reason: 'a made-up line' }], ZERO_HIT_SITES)).not.toEqual([])
     expect(accountGates(hitTexts, CHECK_MAP, NOT_GATES, [...ZERO_HIT_SITES, { site: 'gremion-ui/src/auth.ts#fn:nowhere:1', reason: 'not a site' }])).not.toEqual([])
     expect(accountGates(hitTexts, CHECK_MAP, NOT_GATES.slice(1), ZERO_HIT_SITES).join('\n')).toContain(NOT_GATES[0]!.file)
+  })
+  // The text of each gate beside its site. The count per file (above) cannot see a role swapped in place; these can.
+  it('the gate lines are exactly what the source says beside each site (a swapped role fails until it is read and regenerated)', () => {
+    const now = `${[...GATE_LINES_HEADER, ...gateLinesOf(hitTexts, CHECK_MAP, NOT_GATES, ZERO_HIT_SITES)].join('\n')}\n`
+    if (process.env.UPDATE_GOLDEN === '1') writeFileSync(GATE_LINES, now, 'utf8')
+    expect(existsSync(GATE_LINES), 'check-map.gate-lines.txt is missing: generate it with UPDATE_GOLDEN=1 and have it read').toBe(true)
+    const pinned = readFileSync(GATE_LINES, 'utf8').replace(/\r\n/g, '\n')
+    const was = new Set(pinned.split('\n'))
+    const is = new Set(now.split('\n'))
+    const changed = [...[...was].filter((l) => !is.has(l)).map((l) => `- ${l}`), ...[...is].filter((l) => !was.has(l)).map((l) => `+ ${l}`)]
+    expect(changed, 'a gate line differs from check-map.gate-lines.txt; read it and regenerate with UPDATE_GOLDEN=1').toEqual([])
+    expect(now).toBe(pinned)
+  })
+
+  it('every gate site has a partner line and the file holds one line per site (no site left unpaired)', () => {
+    const lines = readFileSync(GATE_LINES, 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('#'))
+    expect(lines.filter((l) => l.includes('(none)')), 'unpaired sites or lines').toEqual([])
+    const gateSites = CHECK_MAP.filter((c) => !ZERO_HIT_SITES.some((z) => z.site === c.site))
+    const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+    expect(lines.map((l) => l.split(' | ')[0]!).sort(byText)).toEqual(gateSites.map((c) => c.site).sort(byText))
+  })
+
+  it('a role swapped in place, with the count of gate hits unchanged, changes the gate lines: tried on the first gate of every mapped file', () => {
+    const pinned = gateLinesOf(hitTexts, CHECK_MAP, NOT_GATES, ZERO_HIT_SITES)
+    let tried = 0
+    for (const file of mapPaths) {
+      const named = new Set(NOT_GATES.filter((n) => n.file === file).map((n) => n.line))
+      const src = readFileSync(join(ROOT, file), 'utf8')
+      const gate = hitTextsOf(src).find((t) => !named.has(t) && swapRoleInPlace(t) !== null)
+      if (gate === undefined) continue
+      const swapped = src.replace(gate, swapRoleInPlace(gate)!)
+      expect(swapped, `${file}: the swap found its line`).not.toBe(src)
+      const after = new Map(hitTexts)
+      after.set(file, hitTextsOf(swapped))
+      // the count test is blind to it ...
+      expect(accountGates(after, CHECK_MAP, NOT_GATES, ZERO_HIT_SITES).filter((p) => p.startsWith(`${file}:`)), `${file}: same count`).toEqual([])
+      // ... the gate lines are not
+      expect(gateLinesOf(after, CHECK_MAP, NOT_GATES, ZERO_HIT_SITES), `swapping the role of a gate in ${file}`).not.toEqual(pinned)
+      tried++
+    }
+    expect(tried).toBeGreaterThan(40)
   })
 })

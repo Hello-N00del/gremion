@@ -1,3 +1,4 @@
+import type { RightKey } from '@gremion/rights';
 import type { AuthHelpers } from '../../auth/group-helpers';
 import { Role, hasRole } from '../../auth';
 import { termFor } from '$lib/terms';
@@ -14,6 +15,9 @@ export type NavItem =
       needs?: string[];
       badge?: 'count' | 'live' | 'unread';
       role?: Role;
+      /** User management (U5): the right that shows the entry. An entry with a right and no role is a new admin entry: it is
+       *  hidden while the customer's roster is not in the kernel and shown to those who hold the right (rights/nav.ts). */
+      right?: RightKey;
       moduleId?: string;
       // Pilot surface: a label that names another module (the merged votes entry says "Wahlen") is swapped
       // for `label` here while that module is deselected, so a tenant with elections off never reads the word.
@@ -24,7 +28,7 @@ export type NavItem =
       /** Set by localizeNav (nav-localize.ts) only: the language of a label the translation did not reach. */
       lang?: string;
     }
-  | { kind: 'section'; label: string; needs?: string[]; role?: Role; moduleId?: string; termKey?: string; lang?: string; children: NavItem[] };
+  | { kind: 'section'; label: string; needs?: string[]; role?: Role; right?: RightKey; moduleId?: string; termKey?: string; lang?: string; children: NavItem[] };
 
 /**
  * A module-anchor placeholder in the base nav TEMPLATE. composeNavSchema splices

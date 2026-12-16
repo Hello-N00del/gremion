@@ -24,6 +24,9 @@ vi.mock('$lib/server/db', () => ({
   },
 }))
 
+// these tests pin the legacy SQL: the roster source is `app` (the kernel readers have their own suites)
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'app' }))
+
 import { addOrgUnitMember, addOrgUnitMemberIfAbsent, getOrgUnitIdsForUsers } from './org-units-db'
 
 beforeEach(() => {
