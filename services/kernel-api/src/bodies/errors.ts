@@ -1,6 +1,10 @@
 // services/kernel-api/src/bodies/errors.ts -- the domain service's refusals.
 // A code is a stable API fact (the HTTP layer maps it); `constraint` names the
 // database constraint that refused, when one did (the database is the guard).
+// A refusal of one of the database's named guards (statute_bound_refused, seat_bundle_invalid, ...) is the typed GrantError of the
+// authz module (src/authz/shared.ts dbRefusalToken), never a bare check violation: the HTTP layer answers it with its own problem type.
+import type { GrantError } from '../authz/errors.ts'
+import { dbRefusalToken } from '../authz/shared.ts'
 
 export type BodiesErrorCode =
   | 'FORBIDDEN' // the WriteAuthorizer said no (default deny)
@@ -30,6 +34,8 @@ interface PgError {
 /** Maps a postgres error to a BodiesError; anything unknown is rethrown unchanged. */
 export function mapPgError(err: unknown): never {
   if (err instanceof BodiesError) throw err
+  const guard: GrantError | null = dbRefusalToken(err)
+  if (guard) throw guard
   const e = err as PgError
   const c = e?.constraint_name
   switch (e?.code) {

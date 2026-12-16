@@ -89,7 +89,11 @@ export interface paths {
         /** The seats of a body with their current holders */
         get: operations["listBodySeats"];
         put?: never;
-        post?: never;
+        /**
+         * Creates a seat (an office) of a committee, with its own bundle of rights
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. An office always names a committee. The office's bundle (ofc_...) is created in the same transaction through the role domain.
+         */
+        post: operations["createSeat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -127,7 +131,11 @@ export interface paths {
         /** The history of a seat: every tenure, newest first */
         get: operations["listSeatTenures"];
         put?: never;
-        post?: never;
+        /**
+         * Starts a tenure: a person takes up an office
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person never takes an office for themselves (self_grant). An office names a committee (unit_required).
+         */
+        post: operations["startTenure"];
         delete?: never;
         options?: never;
         head?: never;
@@ -340,6 +348,166 @@ export interface paths {
         put?: never;
         /** Retire a customer-defined role: it counts nothing from the next request on, its grants are kept for the history; refused (409 role_in_use) while a seat confers it or a group names it */
         post: operations["retireRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/persons/ensure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ensures the person of an identity-provider subject exists and is active (created, or found by subject or by e-mail address)
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Idempotent. The caller needs idt.person.manage customer-wide, or idt.invite.send in the committee named by orgUnitId; a person never ensures their own account into a committee (self_grant).
+         */
+        post: operations["ensurePerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodies/{bodyId}/org-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Creates a committee in a body
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Needs idt.structure.manage in the parent committee, or in the body when there is none.
+         */
+        post: operations["createOrgUnit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org-units/{orgUnitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Renames, moves or archives a committee, or sets what the ordinary members of a group may do
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction.
+         */
+        patch: operations["updateOrgUnit"];
+        trace?: never;
+    };
+    "/api/v1/seats/{seatId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Changes a seat: title, grace period, committee, the role it confers, the rights of its bundle
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A change of role, committee or grace period re-derives the grants of the open tenures in the same transaction. A person never adds rights to an office they hold or take up (self_grant).
+         */
+        patch: operations["updateSeat"];
+        trace?: never;
+    };
+    "/api/v1/memberships/{membershipId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Corrects a membership: the vote, the dates
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Only the columns that change are written. Conferring the vote names its basis (basis_required) and writes the roster_change ledger; a person never corrects their own membership (self_grant).
+         */
+        patch: operations["correctMembership"];
+        trace?: never;
+    };
+    "/api/v1/memberships/{membershipId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends a membership, planned or now
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership.
+         */
+        post: operations["endMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenures/{tenureId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends a tenure, planned or now
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own tenure.
+         */
+        post: operations["endTenure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenures/end-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends up to 200 tenures in one transaction
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Atomic: one refusal, one unknown tenure, and none is ended.
+         */
+        post: operations["endTenuresBulk"];
         delete?: never;
         options?: never;
         head?: never;
@@ -567,16 +735,19 @@ export interface components {
             validFrom: string;
             validUntil?: null | string;
             wahlperiodeId?: null | string;
+            basis?: components["schemas"]["Basis"];
         };
         InvitePerson: {
             email: string;
             displayName: string;
         };
-        /** @description The id and row version of the aggregate the write created. */
+        /** @description The id and row version of the aggregate the write created or changed; `changeId` names the roster_change ledger row of a statute-bound change (the vote, an office taken up or ended). */
         Written: {
             /** Format: uuid */
             id: string;
             rowVersion: number;
+            /** Format: uuid */
+            changeId?: string;
         };
         /** @description DB-IDT-CUSTOMERSETTING. */
         CustomerSettings: {
@@ -703,6 +874,163 @@ export interface components {
         RevokeAllResult: {
             grants: components["schemas"]["Grant"][];
             remainingDerived: components["schemas"]["DerivedGrant"][];
+        };
+        /** @description What a voting or office change is based on: an election result, a decision, a paper decision. */
+        Basis: {
+            /** @enum {unknown} */
+            kind: "election" | "decision" | "paper";
+            /** Format: uuid */
+            ref?: string;
+            note?: string;
+        };
+        EnsurePersonRequest: {
+            idpSubject: string;
+            displayName: string;
+            email: string;
+            /**
+             * Format: uuid
+             * @description The committee the person is invited into: the caller then needs idt.invite.send there instead of idt.person.manage customer-wide.
+             */
+            orgUnitId?: string;
+        };
+        EnsuredPerson: {
+            /** Format: uuid */
+            personId: string;
+            /** @enum {unknown} */
+            accountState: "invited" | "active" | "disabled";
+            created: boolean;
+            rowVersion: number;
+        };
+        CreateOrgUnitRequest: {
+            kindKey: string;
+            name: string;
+            /**
+             * Format: uuid
+             * @description The id the committee has in the app (org_units.id).
+             */
+            appUnitId: string;
+            /** @description The v7 id the committee is minted with (a new committee: org_units.id equals it). */
+            orgUnitId?: string;
+            parentOrgUnitId?: null | string;
+        };
+        UpdateOrgUnitRequest: {
+            name?: string;
+            parentOrgUnitId?: null | string;
+            /**
+             * @description archived ends every live membership and tenure of the committee now, retires its seats and archives it, in one transaction.
+             * @enum {unknown}
+             */
+            state?: "archived";
+            /** @description What an ordinary member of a GROUP may do (null: the member bundle; a built-in member bundle or a role of the group's own). Needs idt.role.manage in the group; never a way to raise one's own rights. */
+            memberRoleKey?: null | string;
+            expectedVersion?: number;
+        };
+        CreateSeatRequest: {
+            /** Format: uuid */
+            orgUnitId: string;
+            title: string;
+            /** @enum {unknown} */
+            seatKind: "voting_member" | "office" | "advisory";
+            /** @enum {unknown} */
+            fillMode: "direct_election" | "delegation" | "appointment";
+            voting: boolean;
+            /** @enum {unknown} */
+            holderCardinality?: "single" | "multiple";
+            delegatingBodyId?: null | string;
+            graceDays?: number;
+            /** @description A built-in role whose rights are the starting set of the office's own bundle. */
+            templateKey?: string;
+        };
+        UpdateSeatRequest: {
+            title?: string;
+            graceDays?: number;
+            /** Format: uuid */
+            orgUnitId?: string;
+            conferredRoleKey?: null | string;
+            /** @description The rights of the office's own bundle. */
+            capabilityKeys?: string[];
+            expectedVersion?: number;
+        };
+        SeatWritten: {
+            /** Format: uuid */
+            id: string;
+            rowVersion: number;
+            conferredRoleKey: string | null;
+        };
+        CorrectMembershipRequest: {
+            /** @description true on a non-voting helper gives the vote and the standing together (an initiative member) and names its basis; false on an initiative member is the reverse. */
+            voting?: boolean;
+            /** Format: date */
+            validFrom?: string;
+            validUntil?: null | string;
+            wahlperiodeId?: null | string;
+            basis?: components["schemas"]["Basis"];
+            expectedVersion?: number;
+        };
+        EndMembershipRequest: {
+            /**
+             * @description Default: removed for an end now, term_end for a planned end.
+             * @enum {unknown}
+             */
+            endReason?: "term_end" | "resigned" | "removed" | "data_correction";
+            /**
+             * Format: date
+             * @description A planned end: the last day. Live to the end of that day.
+             */
+            endedOn?: string;
+            /** @description End now: today's date and the instant, so every right ends on the very next request. Give endedOn or now. */
+            now?: boolean;
+            basis?: components["schemas"]["Basis"];
+        };
+        StartTenureRequest: {
+            /** Format: uuid */
+            personId: string;
+            /** Format: date */
+            startsOn: string;
+            plannedEndOn?: null | string;
+            wahlperiodeId?: null | string;
+            /** @enum {unknown} */
+            source: "election" | "delegation" | "appointment";
+            mandateBeschlussRef?: null | string;
+            /** @description Default true: a single-holder seat with an open holder hands over, the old tenure ends the day before. */
+            succession?: boolean;
+            basis?: components["schemas"]["Basis"];
+        };
+        EndTenureRequest: {
+            /**
+             * @description Default: removed for an end now, term_end for a planned end.
+             * @enum {unknown}
+             */
+            endReason?: "term_end" | "resigned" | "removed" | "succeeded" | "data_correction";
+            /**
+             * Format: date
+             * @description A planned end: the last day. Live to the end of that day.
+             */
+            endedOn?: string;
+            /** @description End now: today's date and the instant, so every right ends on the very next request. Give endedOn or now. */
+            now?: boolean;
+            basis?: components["schemas"]["Basis"];
+        };
+        EndTenuresBulkRequest: {
+            tenureIds: string[];
+            /**
+             * @description Default: removed for an end now, term_end for a planned end.
+             * @enum {unknown}
+             */
+            endReason?: "term_end" | "resigned" | "removed" | "succeeded" | "data_correction";
+            /** Format: date */
+            endedOn?: string;
+            now?: boolean;
+            basis?: components["schemas"]["Basis"];
+        };
+        TenuresEnded: {
+            tenures: {
+                /** Format: uuid */
+                tenureId: string;
+                rowVersion: number;
+                /** Format: uuid */
+                changeId: string;
+            }[];
         };
     };
     responses: {
@@ -939,6 +1267,46 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    createSeat: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A body of the resolved customer. */
+                bodyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeatWritten"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     listBodyMemberships: {
         parameters: {
             query?: {
@@ -1010,6 +1378,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["Unavailable"];
         };
@@ -1043,6 +1412,46 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startTenure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A seat of the resolved customer. */
+                seatId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTenureRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["Unavailable"];
         };
@@ -1177,6 +1586,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["Unavailable"];
         };
@@ -1213,6 +1623,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["Unavailable"];
         };
@@ -1521,6 +1932,329 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Role"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ensurePerson: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnsurePersonRequest"];
+            };
+        };
+        responses: {
+            /** @description The person existed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnsuredPerson"];
+                };
+            };
+            /** @description The person was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnsuredPerson"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A body of the resolved customer. */
+                bodyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrgUnitRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A committee of the resolved customer. */
+                orgUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrgUnitRequest"];
+            };
+        };
+        responses: {
+            /** @description Changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateSeat: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A seat of the resolved customer. */
+                seatId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeatWritten"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    correctMembership: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A membership of the resolved customer. */
+                membershipId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description Corrected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    endMembership: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A membership of the resolved customer. */
+                membershipId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description Ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    endTenure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path: {
+                /** @description A tenure of the resolved customer. */
+                tenureId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndTenureRequest"];
+            };
+        };
+        responses: {
+            /** @description Ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Written"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    endTenuresBulk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The customer's host, whole (Tenancy D1). Must equal Host. Absent on a module-caller request. */
+                "x-forwarded-host"?: components["parameters"]["ForwardedHost"];
+                /** @description The proxy shared secret (TENANT_PROXY_SHARED_SECRET). Absent on a module-caller request. */
+                "x-proxy-trust"?: components["parameters"]["ProxyTrust"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndTenuresBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenuresEnded"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -55,7 +55,7 @@ export function isAvailabilityError(err: unknown, depth = 0): boolean {
   return Array.isArray(e.errors) && e.errors.some((x) => isAvailabilityError(x, depth + 1))
 }
 
-function problem(reply: FastifyReply, code: string, status: number, detail: string): FastifyReply {
+export function problem(reply: FastifyReply, code: string, status: number, detail: string): FastifyReply {
   if (status === 401) {
     reply.header('www-authenticate', `Bearer error="insufficient_user_authentication", error_description="a fresh step-up is required", acr_values="loa2", max_age=${STEPUP_MAX_AGE_SECONDS}`)
   }

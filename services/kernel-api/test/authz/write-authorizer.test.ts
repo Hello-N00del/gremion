@@ -25,7 +25,7 @@ describe('the PDP write authorizer (no database)', () => {
   it('names exactly the operations the domain service asks about (nothing unnamed, nothing stale)', () => {
     const asked = new Set<string>()
     for (const f of readdirSync(BODIES).filter((n) => n.endsWith('.ts'))) {
-      for (const m of readFileSync(join(BODIES, f), 'utf8').matchAll(/\.allow\(\s*ctx\s*,\s*tx\s*,\s*'([a-z.]+)'/g)) asked.add(m[1]!)
+      for (const m of readFileSync(join(BODIES, f), 'utf8').matchAll(/\.(?:allow|may)\(\s*ctx\s*,\s*tx\s*,\s*'([a-z._]+)'/g)) asked.add(m[1]!)
     }
     expect(asked.size).toBeGreaterThanOrEqual(20)
     expect([...AUTHORIZED_WRITE_OPERATIONS].sort()).toEqual([...asked].sort())

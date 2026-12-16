@@ -13,6 +13,7 @@ import 'package:gremion_kernel_core_client/src/api/authz_api.dart';
 import 'package:gremion_kernel_core_client/src/api/bodies_api.dart';
 import 'package:gremion_kernel_core_client/src/api/modules_api.dart';
 import 'package:gremion_kernel_core_client/src/api/platform_api.dart';
+import 'package:gremion_kernel_core_client/src/api/roster_api.dart';
 import 'package:gremion_kernel_core_client/src/api/tenancy_api.dart';
 
 class GremionKernelCoreClient {
@@ -91,6 +92,12 @@ class GremionKernelCoreClient {
   /// by doing that all interceptors will not be executed
   PlatformApi getPlatformApi() {
     return PlatformApi(dio, serializers);
+  }
+
+  /// Get RosterApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  RosterApi getRosterApi() {
+    return RosterApi(dio, serializers);
   }
 
   /// Get TenancyApi instance, base route and serializer can be overridden by a given but be careful,

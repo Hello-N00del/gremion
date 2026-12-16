@@ -16,7 +16,7 @@ modules/content/app/lib/modules/manifests/content.ts#page:content | { segment: '
 modules/content/app/lib/modules/manifests/content.ts#page:news | { segment: 'news', minRole: Role.CouncilAdmin },
 modules/elections/app/lib/modules/manifests/elections.ts#page:elections | pages: [{ segment: 'elections', minRole: Role.Member }],
 modules/files/app/lib/modules/manifests/files.ts#page:files | pages: [{ segment: 'files', minRole: Role.Member }],
-modules/handover/app/lib/modules/manifests/handover.ts#page:handover | pages: [{ segment: 'handover', minRole: Role.Member }],
+modules/handover/app/lib/modules/manifests/handover.ts#page:handover | pages: [{ segment: 'handover', minRole: Role.Member, right: 'handover.use' }],
 modules/handover/app/lib/modules/manifests/handover.ts#nav:/handover | nav: [{ kind: 'item', href: '/handover', label: 'Übergabe', icon: 'sitemap', role: Role.Member, moduleId: 'handover' } satisfies NavItem],
 modules/messaging/app/lib/modules/manifests/messages.ts#page:messages | pages: [{ segment: 'messages', minRole: Role.Member }],
 modules/messaging/app/lib/modules/manifests/messages.ts#nav:/messages/manage | nav: [{ kind: 'item', href: '/messages/manage', label: 'Räume', icon: 'matrix', role: Role.CouncilAdmin, moduleId: 'messages' }],
@@ -183,10 +183,10 @@ modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1
 modules/files/app/routes/files/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
 modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
 modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | user.roles.includes(Role.CouncilAdmin) ||
-modules/handover/app/lib/server/handover/access.ts#fn:createHandoverAccess:1 | return { admin: user.roles.includes(HANDOVER_ADMIN_ROLE), unitIds: [...new Set(ids)] }
-modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
-modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
-modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | if (!user || !hasRole(user.roles, Role.Member)) return reply(403, 'forbidden')
+modules/handover/app/lib/server/handover/access.ts#fn:createHandoverAccess:1 | legacy: (roles) => roles.some((r) => r === HANDOVER_ADMIN_ROLE),
+modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | legacy: Role.Member,
+modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | legacy: Role.Member,
+modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | legacy: Role.Member,
 modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1 | if (!hasRole([...caller.roles], Role.Member)) return []
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {

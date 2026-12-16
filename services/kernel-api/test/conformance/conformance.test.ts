@@ -74,7 +74,7 @@ describe('black-box conformance (Q13, P1)', () => {
   it('the suite is not vacuous: every spec operation was exercised', () => {
     // the bodies operations (TASK-080-a) are exercised in test/bodies/http.test.ts, the authz ones in test/authz/http.int.test.ts
     expect(new Set(opByPath.values())).toEqual(
-      new Set(['createBody', 'createRole', 'decideAuthz', 'getBodyTree', 'getCustomerSettings', 'getHealth', 'getOwnPreference', 'getPerson', 'getTenancySelf', 'invitePerson', 'issueAuthzGrant', 'listAuthzGrants', 'listBodyMemberships', 'listBodySeats', 'listEnabledModules', 'listSeatTenures', 'putOwnPreference', 'retireRole', 'revokeAllAuthzGrants', 'revokeAuthzGrant', 'startMembership', 'updateRole']),
+      new Set(['correctMembership', 'createBody', 'createOrgUnit', 'createRole', 'createSeat', 'decideAuthz', 'endMembership', 'endTenure', 'endTenuresBulk', 'ensurePerson', 'getBodyTree', 'getCustomerSettings', 'getHealth', 'getOwnPreference', 'getPerson', 'getTenancySelf', 'invitePerson', 'issueAuthzGrant', 'listAuthzGrants', 'listBodyMemberships', 'listBodySeats', 'listEnabledModules', 'listSeatTenures', 'putOwnPreference', 'retireRole', 'revokeAllAuthzGrants', 'revokeAuthzGrant', 'startMembership', 'startTenure', 'updateOrgUnit', 'updateRole', 'updateSeat']),
     )
     expect(cases.length).toBeGreaterThanOrEqual(8)
   })

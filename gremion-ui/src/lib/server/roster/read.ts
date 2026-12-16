@@ -282,6 +282,8 @@ export function kernelListHistory(orgUnitId: string, opts: Opts = {}): Promise<r
         JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id
         JOIN idt.person p ON p.person_id = t.person_id
        WHERE u.app_unit_id = ${orgUnitId} AND t.starts_on <= current_date AND NOT ${tenureHeld(tx, undefined)}
+         -- an office withdrawn before it started is parked on a day of 1900-1910 by the kernel (bodies/roster.ts PARKED_BEFORE) and was never held
+         AND NOT (t.ended_at IS NOT NULL AND t.starts_on < '1911-01-01'::date)
        ORDER BY 8 DESC, t.tenure_id DESC`
     return rows.map(({ end_reason, recalled, ...r }): RoleAssignmentHistory => ({ ...r, ended_reason: endedReasonOf(end_reason, recalled) }))
   })

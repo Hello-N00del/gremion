@@ -49,6 +49,9 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/http.test.ts': 23,
     'test/authz/after-migrate.test.ts': 7,
     'test/authz/no-role-check.test.ts': 5,
+    // usermgmt U8: the shared helpers, the roster routes without a database
+    'test/authz/shared.test.ts': 9,
+    'test/bodies/roster-http.test.ts': 8,
     'test/authz/stepup.test.ts': 5,
     // TASK-081 G3: the PDP-backed WriteAuthorizer's table and its pre-database refusals
     'test/authz/write-authorizer.test.ts': 8,
@@ -80,7 +83,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/pdp-parity.int.test.ts': 56,
     // U4: the guardrails of the grant path and the role domain
     'test/authz/guardrails.int.test.ts': 18,
-    'test/authz/roles.int.test.ts': 19,
+    'test/authz/roles.int.test.ts': 23,
     'test/authz/grants.int.test.ts': 47,
     'test/authz/http.int.test.ts': 16,
     'test/authz/module-off.int.test.ts': 88,
@@ -91,7 +94,10 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/derived-grants.int.test.ts': 89,
     'test/authz/revoke-derived.int.test.ts': 13,
     'test/authz/schema.int.test.ts': 8,
-    'test/authz/write-authorizer.int.test.ts': 13,
+    'test/authz/write-authorizer.int.test.ts': 17,
+    // usermgmt U8: the roster routes on a real database, the sweep and derived grants
+    'test/authz/roster.int.test.ts': 38,
+    'test/authz/sweep-derived.int.test.ts': 1,
     // TASK-115: body and unit scope, the shared org unit check, the body isolation matrix
     'test/isolation/body/matrix.int.test.ts': 7,
     'test/isolation/body/org-unit.int.test.ts': 14,

@@ -11,11 +11,14 @@ class _$Written extends Written {
   final String id;
   @override
   final int rowVersion;
+  @override
+  final String? changeId;
 
   factory _$Written([void Function(WrittenBuilder)? updates]) =>
       (WrittenBuilder()..update(updates))._build();
 
-  _$Written._({required this.id, required this.rowVersion}) : super._();
+  _$Written._({required this.id, required this.rowVersion, this.changeId})
+      : super._();
   @override
   Written rebuild(void Function(WrittenBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -26,7 +29,10 @@ class _$Written extends Written {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is Written && id == other.id && rowVersion == other.rowVersion;
+    return other is Written &&
+        id == other.id &&
+        rowVersion == other.rowVersion &&
+        changeId == other.changeId;
   }
 
   @override
@@ -34,6 +40,7 @@ class _$Written extends Written {
     var _$hash = 0;
     _$hash = $jc(_$hash, id.hashCode);
     _$hash = $jc(_$hash, rowVersion.hashCode);
+    _$hash = $jc(_$hash, changeId.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -42,7 +49,8 @@ class _$Written extends Written {
   String toString() {
     return (newBuiltValueToStringHelper(r'Written')
           ..add('id', id)
-          ..add('rowVersion', rowVersion))
+          ..add('rowVersion', rowVersion)
+          ..add('changeId', changeId))
         .toString();
   }
 }
@@ -58,6 +66,10 @@ class WrittenBuilder implements Builder<Written, WrittenBuilder> {
   int? get rowVersion => _$this._rowVersion;
   set rowVersion(int? rowVersion) => _$this._rowVersion = rowVersion;
 
+  String? _changeId;
+  String? get changeId => _$this._changeId;
+  set changeId(String? changeId) => _$this._changeId = changeId;
+
   WrittenBuilder() {
     Written._defaults(this);
   }
@@ -67,6 +79,7 @@ class WrittenBuilder implements Builder<Written, WrittenBuilder> {
     if ($v != null) {
       _id = $v.id;
       _rowVersion = $v.rowVersion;
+      _changeId = $v.changeId;
       _$v = null;
     }
     return this;
@@ -91,6 +104,7 @@ class WrittenBuilder implements Builder<Written, WrittenBuilder> {
           id: BuiltValueNullFieldError.checkNotNull(id, r'Written', 'id'),
           rowVersion: BuiltValueNullFieldError.checkNotNull(
               rowVersion, r'Written', 'rowVersion'),
+          changeId: changeId,
         );
     replace(_$result);
     return _$result;

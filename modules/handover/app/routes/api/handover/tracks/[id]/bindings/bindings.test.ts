@@ -13,7 +13,7 @@ vi.mock('$lib/server/handover/backend/tracks-client', () => ({ tracksClient: h.c
 vi.mock('$lib/server/handover/access', () => ({
   handoverAccess: { visibleUnitIds: async (u: { roles: string[] }) => ({ admin: u.roles.includes('it-admin'), unitIds: [] }) },
 }))
-vi.mock('$lib/server/db', () => ({ getDb: () => Object.assign(async () => h.kernelRoles, {}) }))
+vi.mock('$lib/server/handover/roster-reads', () => ({ allOffices: async () => h.kernelRoles.map((r) => ({ id: r.id, name: 'Amt', orgUnitId: r.org_unit_id })) }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: async () => null }))
 
 import { PUT } from './+server'

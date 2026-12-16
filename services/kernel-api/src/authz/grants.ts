@@ -19,7 +19,7 @@ import { capabilityDef, CUSTOMER_ADMIN_ROLE_KEYS, isPrivilegedCapability, isPriv
 import { GrantError } from './errors.ts'
 import { emitGrantEvent, type GrantRow } from './events.ts'
 import { customerWideGrantRoles, decideInTx, type EnabledModules } from './pdp.ts'
-import { checkStepUp } from './stepup.ts'
+import { dbRefusal, dbRefusalToken, DERIVED_SOURCES, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
 import { assertUuid, inCustomerTx, UUID, type Sql } from './tx.ts'
 import { uuidv7 } from './uuid.ts'
 
@@ -45,26 +45,16 @@ export interface IssueRequest {
   source?: 'customer_admin' | 'control_panel' | 'meeting_role'
 }
 
-const now = (d: GrantDeps) => (d.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))()
+const now = (d: GrantDeps) => nowSecondsOf(d)
 
 interface Actor {
   kind: 'person' | 'operator'
   id: string
 }
 
-async function personBySub(tx: Sql, claims: Record<string, unknown>): Promise<string> {
-  const sub = claims.sub
-  if (typeof sub !== 'string' || !sub) throw new GrantError('forbidden', 'the token carries no subject')
-  const rows = await tx<{ person_id: string }[]>`SELECT person_id::text FROM idt.person WHERE idp_subject = ${sub} AND account_state = 'active'`
-  const p = rows[0]
-  if (!p) throw new GrantError('forbidden', 'the token subject is not an active person of this customer')
-  return p.person_id
-}
-
 function requireStepUp(g: Granter, deps: GrantDeps): void {
   if (g.kind !== 'person') return
-  const v = checkStepUp(g.claims, now(deps))
-  if (!v.ok) throw new GrantError('insufficient_user_authentication', `a fresh step-up is required (${v.reason})`)
+  requireStepUpClaims(g.claims, now(deps))
 }
 
 /** A resource a grant is restricted to (a committee, a meeting): the unit-aware part of the authority question. */
@@ -137,16 +127,6 @@ async function verifyGranterRole(tx: Sql, personId: string, bodyId: string, gran
        AND (g.resource_id IS NULL OR (g.resource_kind = ${resource?.kind ?? null}::text AND g.resource_id = ${resource?.id ?? null}::uuid))
        AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
   if ((held[0]?.n ?? 0) === 0) throw new GrantError('granter_role_mismatch', 'the named granter role is not a role the granter holds in this body')
-}
-
-/** A refusal of the database's own guards (check_violation, the stable token first in the message) becomes the typed error; anything else passes through. */
-function dbRefusal(e: unknown): unknown {
-  const x = e as { code?: unknown; message?: unknown }
-  if (x?.code !== '23514' || typeof x.message !== 'string') return e
-  for (const token of ['statute_bound_refused', 'role_owner_scope', 'seat_bundle_invalid', 'last_council_admin'] as const) {
-    if (new RegExp(`\\b${token}\\b`).test(x.message)) return new GrantError(token, x.message)
-  }
-  return new GrantError('constraint', x.message)
 }
 
 export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, granter: Granter, req: IssueRequest): Promise<GrantRow> {
@@ -258,16 +238,9 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
 const GRANT_COLS = `grant_id::text, body_id::text, subject_person_id::text, grant_kind, role_key, capability_key, resource_kind, resource_id::text, valid_from, valid_until,
                   granter_kind, granted_by::text, source, state, revoked_at, revoke_reason, row_version`
 
-/** The sources whose grants the database writes from a roster row (migration 0008); they are closed by ending that row, never by hand. */
-const DERIVED_SOURCES: ReadonlySet<string> = new Set(['membership_default', 'seat_tenure'])
-
 /** A refusal of the database's own revoke guards (check_violation, the token first in the message) becomes the typed error; anything else passes through. */
 function revokeRefusal(e: unknown): unknown {
-  const x = e as { code?: unknown; message?: unknown }
-  if (x?.code !== '23514' || typeof x.message !== 'string') return e
-  if (/\bderived_grant_manual_revoke\b/.test(x.message)) return new GrantError('derived_grant', 'a derived grant follows its membership or tenure; end that instead')
-  if (/\blast_council_admin\b/.test(x.message)) return new GrantError('last_council_admin', 'the last council admin of the customer cannot be revoked')
-  return e
+  return dbRefusalToken(e) ?? e
 }
 
 async function closeRows(tx: Sql, ids: string[], revoker: Actor | null, reason: string): Promise<GrantRow[]> {

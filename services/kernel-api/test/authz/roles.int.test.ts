@@ -164,6 +164,38 @@ describe('updateRole', () => {
     expect(await outcome(updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), bundle.roleKey, add))).toEqual(['self_grant', 403])
     expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-it'), bundle.roleKey, add)).capabilityKeys).toContain('fin.expense.approve')
   })
+  it('the bundle of an office that starts tomorrow, or of a role granted from a later date, cannot be widened by the person who takes it up (scheduled and active grants alike)', async () => {
+    const bundle = await inCustomerTx(w.db.app, w.db.customerId, (tx) =>
+      createRoleInTx(tx, deps, w.db.customerId, actor('sub-ca2'), { unitId: u1, labelDe: 'Zukunft', labelEn: 'Future', capabilityKeys: ['gov.nonpublic.read'] }, 'ofc'))
+    const seat = await insertSeat(w.db.admin, w.db.customerId, { bodyId: w.bodyA, orgUnitId: u1, title: 'Zukunftsamt', conferredRoleKey: bundle.roleKey })
+    const tenure = await insertTenure(w.db.admin, w.db.customerId, { bodyId: w.bodyA, seatId: seat, personId: w.persons.ca!, startsOn: await dayOffset(w.db.admin, 1) })
+    expect((await w.db.admin`SELECT state FROM idt.authz_grant WHERE origin_tenure_id = ${tenure}::uuid`)[0]!.state).toBe('scheduled')
+    const add = { capabilityKeys: ['gov.nonpublic.read', 'fin.expense.approve'] }
+    expect(await outcome(updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), bundle.roleKey, add))).toEqual(['self_grant', 403])
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca2'), bundle.roleKey, add)).capabilityKeys).toContain('fin.expense.approve')
+
+    const r = await create('sub-ca2', { capabilityKeys: ['gov.nonpublic.read'] })
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    const g = await issueGrant(w.db.app, deps, w.db.customerId, granter('sub-ca2'), { bodyId: w.bodyA, subjectPersonId: w.persons.ca!, grantKind: 'role', key: r.roleKey, granterRole: 'council_admin', resource: { kind: 'org_unit', id: u1 }, validFrom: later })
+    expect(g.state).toBe('scheduled')
+    expect(await outcome(updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), r.roleKey, add))).toEqual(['self_grant', 403])
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), r.roleKey, { capabilityKeys: [] })).capabilityKeys).toEqual([])
+  })
+  it('a tenure that is past its end no longer counts: the person may shape the bundle again', async () => {
+    const bundle = await inCustomerTx(w.db.app, w.db.customerId, (tx) =>
+      createRoleInTx(tx, deps, w.db.customerId, actor('sub-ca2'), { unitId: u1, labelDe: 'Vorbei', labelEn: 'Over', capabilityKeys: ['gov.nonpublic.read'] }, 'ofc'))
+    const seat = await insertSeat(w.db.admin, w.db.customerId, { bodyId: w.bodyA, orgUnitId: u1, title: 'Altes Amt', conferredRoleKey: bundle.roleKey })
+    await insertTenure(w.db.admin, w.db.customerId, { bodyId: w.bodyA, seatId: seat, personId: w.persons.ca!, startsOn: await dayOffset(w.db.admin, -9), endedOn: await dayOffset(w.db.admin, -3) })
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), bundle.roleKey, { capabilityKeys: ['gov.nonpublic.read', 'fin.expense.approve'] })).capabilityKeys).toContain('fin.expense.approve')
+  })
+  it('removing a privileged right from a role asks for the same fresh step-up as revoking a grant of that role; removing a plain right does not', async () => {
+    const r = await create('sub-ca', { capabilityKeys: ['gov.nonpublic.read', 'newsletter.manage', 'idt.membership.manage'] })
+    const stale = { auth_time: NOW() - 900 }
+    const e = await refused(updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca', stale), r.roleKey, { capabilityKeys: ['gov.nonpublic.read', 'newsletter.manage'] }))
+    expect([e.code, e.status]).toEqual(['insufficient_user_authentication', 401])
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca', stale), r.roleKey, { capabilityKeys: ['gov.nonpublic.read', 'idt.membership.manage'] })).capabilityKeys).toEqual(['gov.nonpublic.read', 'idt.membership.manage'])
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), r.roleKey, { capabilityKeys: ['gov.nonpublic.read'] })).privileged).toBe(false)
+  })
   it('a group names the role as what its ordinary members may do: it cannot become privileged (role_in_use), a non-privileged change is fine', async () => {
     const group = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'group', 'Garten')
     const r = await create('sub-ca', { unitId: group, capabilityKeys: ['brd.card.be_assigned'] })
@@ -205,6 +237,16 @@ describe('retireRole', () => {
     expect(await outcome(retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), named.roleKey))).toEqual(['role_in_use', 409])
     await w.db.admin`UPDATE idt.org_unit SET member_role_key = NULL WHERE org_unit_id = ${group}::uuid`
     expect((await retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), named.roleKey)).state).toBe('retired')
+  })
+  it('retiring a privileged role asks for the same fresh step-up as revoking a grant of it; a plain role retires without one', async () => {
+    const stale = { auth_time: NOW() - 900 }
+    const priv = await create('sub-ca', { capabilityKeys: ['idt.membership.manage'] })
+    const e = await refused(retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca', stale), priv.roleKey))
+    expect([e.code, e.status]).toEqual(['insufficient_user_authentication', 401])
+    expect((await w.db.admin`SELECT state FROM idt.role WHERE role_key = ${priv.roleKey}`)[0]!.state).toBe('active')
+    expect((await retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), priv.roleKey)).state).toBe('retired')
+    const plain = await create('sub-ca', { capabilityKeys: ['gov.nonpublic.read'] })
+    expect((await retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca', stale), plain.roleKey)).state).toBe('retired')
   })
   it('reach: a committee admin of another committee is unit_scope, the admin of the owning committee retires', async () => {
     const r = await create('sub-adm1')

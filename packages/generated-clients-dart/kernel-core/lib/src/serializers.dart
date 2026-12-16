@@ -17,13 +17,22 @@ import 'package:gremion_kernel_core_client/src/model/date.dart';
 import 'package:gremion_kernel_core_client/src/model/authz_decision.dart';
 import 'package:gremion_kernel_core_client/src/model/authz_decision_request.dart';
 import 'package:gremion_kernel_core_client/src/model/authz_decision_request_resource.dart';
+import 'package:gremion_kernel_core_client/src/model/basis.dart';
 import 'package:gremion_kernel_core_client/src/model/body.dart';
 import 'package:gremion_kernel_core_client/src/model/body_tree.dart';
+import 'package:gremion_kernel_core_client/src/model/correct_membership_request.dart';
 import 'package:gremion_kernel_core_client/src/model/create_body.dart';
+import 'package:gremion_kernel_core_client/src/model/create_org_unit_request.dart';
+import 'package:gremion_kernel_core_client/src/model/create_seat_request.dart';
 import 'package:gremion_kernel_core_client/src/model/customer_settings.dart';
 import 'package:gremion_kernel_core_client/src/model/derived_grant.dart';
 import 'package:gremion_kernel_core_client/src/model/enabled_module.dart';
 import 'package:gremion_kernel_core_client/src/model/enabled_modules.dart';
+import 'package:gremion_kernel_core_client/src/model/end_membership_request.dart';
+import 'package:gremion_kernel_core_client/src/model/end_tenure_request.dart';
+import 'package:gremion_kernel_core_client/src/model/end_tenures_bulk_request.dart';
+import 'package:gremion_kernel_core_client/src/model/ensure_person_request.dart';
+import 'package:gremion_kernel_core_client/src/model/ensured_person.dart';
 import 'package:gremion_kernel_core_client/src/model/grant.dart';
 import 'package:gremion_kernel_core_client/src/model/grant_issue_request.dart';
 import 'package:gremion_kernel_core_client/src/model/grant_list.dart';
@@ -49,9 +58,15 @@ import 'package:gremion_kernel_core_client/src/model/seat.dart';
 import 'package:gremion_kernel_core_client/src/model/seat_holder.dart';
 import 'package:gremion_kernel_core_client/src/model/seat_list.dart';
 import 'package:gremion_kernel_core_client/src/model/seat_tenures.dart';
+import 'package:gremion_kernel_core_client/src/model/seat_written.dart';
 import 'package:gremion_kernel_core_client/src/model/start_membership.dart';
+import 'package:gremion_kernel_core_client/src/model/start_tenure_request.dart';
 import 'package:gremion_kernel_core_client/src/model/tenancy_self.dart';
 import 'package:gremion_kernel_core_client/src/model/tenure.dart';
+import 'package:gremion_kernel_core_client/src/model/tenures_ended.dart';
+import 'package:gremion_kernel_core_client/src/model/tenures_ended_tenures_inner.dart';
+import 'package:gremion_kernel_core_client/src/model/update_org_unit_request.dart';
+import 'package:gremion_kernel_core_client/src/model/update_seat_request.dart';
 import 'package:gremion_kernel_core_client/src/model/written.dart';
 
 part 'serializers.g.dart';
@@ -60,13 +75,22 @@ part 'serializers.g.dart';
   AuthzDecision,
   AuthzDecisionRequest,
   AuthzDecisionRequestResource,
+  Basis,
   Body,
   BodyTree,
+  CorrectMembershipRequest,
   CreateBody,
+  CreateOrgUnitRequest,
+  CreateSeatRequest,
   CustomerSettings,
   DerivedGrant,
   EnabledModule,
   EnabledModules,
+  EndMembershipRequest,
+  EndTenureRequest,
+  EndTenuresBulkRequest,
+  EnsurePersonRequest,
+  EnsuredPerson,
   Grant,
   GrantIssueRequest,
   GrantList,
@@ -92,9 +116,15 @@ part 'serializers.g.dart';
   SeatHolder,
   SeatList,
   SeatTenures,
+  SeatWritten,
   StartMembership,
+  StartTenureRequest,
   TenancySelf,
   Tenure,
+  TenuresEnded,
+  TenuresEndedTenuresInner,
+  UpdateOrgUnitRequest,
+  UpdateSeatRequest,
   Written,
 ])
 Serializers serializers = (_$serializers.toBuilder()

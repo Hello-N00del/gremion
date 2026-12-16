@@ -23,6 +23,11 @@ export type GrantErrorCode =
   | 'role_vendor_immutable'
   | 'role_in_use'
   | 'seat_bundle_invalid'
+  | 'unit_member_role_invalid'
+  | 'basis_required'
+  | 'same_day_restart'
+  | 'voting_not_allowed'
+  | 'unit_required'
   | 'constraint'
 
 const STATUS: Record<GrantErrorCode, number> = {
@@ -48,6 +53,12 @@ const STATUS: Record<GrantErrorCode, number> = {
   role_vendor_immutable: 403,
   role_in_use: 409,
   seat_bundle_invalid: 422,
+  unit_member_role_invalid: 422,
+  // the roster routes (usermgmt U8)
+  basis_required: 422,
+  same_day_restart: 409,
+  voting_not_allowed: 422,
+  unit_required: 422,
   constraint: 422,
 }
 

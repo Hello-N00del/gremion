@@ -17,8 +17,9 @@
 // Every other error is a bug and is not swallowed. The module gate (config.modules.handover) is applied before
 // a route runs, by the page-access hook.
 import { json } from '@sveltejs/kit'
-import { Role, hasRole } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import { EventsServiceError } from './backend/events-client'
 import { HandoverServiceError } from './backend/http'
 import { TracksServiceError, type TracksUser } from './tracks-service'
@@ -82,7 +83,16 @@ export async function signingRoute(locals: App.Locals, run: (session: SigningSes
 async function guarded(locals: App.Locals, run: (user: SessionUser) => Promise<Response>): Promise<Response> {
   const session = await locals.auth()
   const user = session?.user as SessionUser
-  if (!user || !hasRole(user.roles, Role.Member)) return reply(403, 'forbidden')
+  const allowed =
+    !!user &&
+    (await checkRight({ locals }, user, {
+      right: 'handover.use',
+      scope: 'customer',
+      legacy: Role.Member,
+      site: 'modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1',
+      module: 'handover',
+    }))
+  if (!allowed) return reply(403, 'forbidden')
   try {
     return await run(user)
   } catch (err) {

@@ -10,15 +10,16 @@
 //                module sections (adding one, and changing the title or text of one) are the admin's, because
 //                the completeness gate counts on them.
 //
-// A role binding is stored with the unit its role sits in. The unit is read here, from the kernel's
-// committee_roles, before the leaf is called: the leaf has no kernel tables and no foreign key to them, so a
-// role or unit that does not exist is refused HERE (422 unknown_role / unknown_org_unit), never stored.
+// A role binding is stored with the unit its role sits in. The unit is read here, from the roster (the offices of
+// every unit through the roster port: roster-reads.ts), before the leaf is called: the leaf has no kernel tables and
+// no foreign key to them, so a role or unit that does not exist is refused HERE (422 unknown_role / unknown_org_unit),
+// never stored. A role id is the one the port returns (the legacy id of an office that existed at the cutover, the seat
+// id of a later one); a stored one keeps resolving.
 //
 // Failures: TracksServiceError(status, code, details) for this file's own refusals (403 forbidden, 404 not_found,
 // 422 invalid_input / unknown_role / unknown_org_unit); a refusal of the leaf is passed on as it is, a
 // HandoverServiceError (looks_like_secret with its reason, too_long, binding_exists, section_limit...).
 import { z } from 'zod'
-import { getDb } from '$lib/server/db'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { handoverAccess, type HandoverAccess, type HandoverUser } from './access'
 import { HandoverServiceError } from './backend/http'
@@ -32,6 +33,7 @@ import {
   type TrackView,
   type TracksClient,
 } from './backend/tracks-client'
+import { allOffices } from './roster-reads'
 
 /** The person who acts: their id and realm roles (see access.ts). */
 export type TracksUser = HandoverUser
@@ -129,9 +131,8 @@ export interface TracksServiceDeps {
 
 export async function kernelRoleUnits(roleIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
   if (roleIds.length === 0) return new Map()
-  const sql = getDb()
-  const rows = await sql<{ id: string; org_unit_id: string }[]>`SELECT id, org_unit_id FROM committee_roles WHERE id IN ${sql([...roleIds])}`
-  return new Map(rows.map((r) => [r.id, r.org_unit_id]))
+  const wanted = new Set(roleIds)
+  return new Map((await allOffices()).filter((o) => wanted.has(o.id)).map((o) => [o.id, o.orgUnitId]))
 }
 
 async function kernelOrgUnits(orgUnitIds: readonly string[]): Promise<ReadonlySet<string>> {

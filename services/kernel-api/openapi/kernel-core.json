@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gremion kernel API: core (tenancy and the module registry)",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "TASK-077 (L3-17; TRD-407 first half, TRD-082, TRD-353). The kernel API's one spec (Q5, Q11): dependants append their operations under their own tag (bodies: TASK-080-a, authz: TASK-081 - the policy decision point and the grant table) and their handlers to src/handlers/index.ts, sorted by operationId. Every operation except getHealth is tenant-resolved: the WHOLE X-Forwarded-Host (equal to Host) selects the customer in the control registry, behind the proxy-trust header; or a module caller asserts the customer id with its own module secret. Every response body is checked against this document before it is sent (Q4): an undeclared field is a 500 response-contract-violation, never a silent drop.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -29,6 +29,10 @@
     {
       "name": "authz",
       "description": "The one policy decision point over the (tenant, body) grant table and the grant administration (TASK-081; PRD-IDN-007, TRD-084, TRD-090, TRD-091, TRD-429)."
+    },
+    {
+      "name": "roster",
+      "description": "The people-management writes of a signed-in person (usermgmt U8): ensure a person, committees, offices, memberships, tenures. Every write is one transaction, asked of the policy decision point first for the committee or the customer it is about, and answers a problem+json with a stable type on refusal (self_grant, unit_scope, admin_reach, basis_required, same_day_restart, unit_required, voting_not_allowed, seat_bundle_invalid, unit_member_role_invalid, statute_bound_refused, last_council_admin, role_owner_scope, insufficient_user_authentication)."
     }
   ],
   "paths": {
@@ -267,6 +271,83 @@
             "$ref": "#/components/responses/Unavailable"
           }
         }
+      },
+      "post": {
+        "operationId": "createSeat",
+        "summary": "Creates a seat (an office) of a committee, with its own bundle of rights",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. An office always names a committee. The office's bundle (ofc_...) is created in the same transaction through the role domain.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "bodyId",
+            "in": "path",
+            "required": true,
+            "description": "A body of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSeatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeatWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
       }
     },
     "/api/v1/bodies/{bodyId}/memberships": {
@@ -408,6 +489,9 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           }
         }
       }
@@ -461,6 +545,83 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "startTenure",
+        "summary": "Starts a tenure: a person takes up an office",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person never takes an office for themselves (self_grant). An office names a committee (unit_required).",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "seatId",
+            "in": "path",
+            "required": true,
+            "description": "A seat of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTenureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -701,6 +862,9 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           }
         }
       }
@@ -767,6 +931,9 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           }
         }
       }
@@ -1338,6 +1505,628 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/persons/ensure": {
+      "post": {
+        "operationId": "ensurePerson",
+        "summary": "Ensures the person of an identity-provider subject exists and is active (created, or found by subject or by e-mail address)",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Idempotent. The caller needs idt.person.manage customer-wide, or idt.invite.send in the committee named by orgUnitId; a person never ensures their own account into a committee (self_grant).",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnsurePersonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The person existed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnsuredPerson"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The person was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnsuredPerson"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/bodies/{bodyId}/org-units": {
+      "post": {
+        "operationId": "createOrgUnit",
+        "summary": "Creates a committee in a body",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Needs idt.structure.manage in the parent committee, or in the body when there is none.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "bodyId",
+            "in": "path",
+            "required": true,
+            "description": "A body of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrgUnitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/org-units/{orgUnitId}": {
+      "patch": {
+        "operationId": "updateOrgUnit",
+        "summary": "Renames, moves or archives a committee, or sets what the ordinary members of a group may do",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "orgUnitId",
+            "in": "path",
+            "required": true,
+            "description": "A committee of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrgUnitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/seats/{seatId}": {
+      "patch": {
+        "operationId": "updateSeat",
+        "summary": "Changes a seat: title, grace period, committee, the role it confers, the rights of its bundle",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A change of role, committee or grace period re-derives the grants of the open tenures in the same transaction. A person never adds rights to an office they hold or take up (self_grant).",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "seatId",
+            "in": "path",
+            "required": true,
+            "description": "A seat of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSeatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeatWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/memberships/{membershipId}": {
+      "patch": {
+        "operationId": "correctMembership",
+        "summary": "Corrects a membership: the vote, the dates",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Only the columns that change are written. Conferring the vote names its basis (basis_required) and writes the roster_change ledger; a person never corrects their own membership (self_grant).",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "description": "A membership of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectMembershipRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Corrected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/memberships/{membershipId}/end": {
+      "post": {
+        "operationId": "endMembership",
+        "summary": "Ends a membership, planned or now",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "description": "A membership of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndMembershipRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tenures/{tenureId}/end": {
+      "post": {
+        "operationId": "endTenure",
+        "summary": "Ends a tenure, planned or now",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own tenure.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          },
+          {
+            "name": "tenureId",
+            "in": "path",
+            "required": true,
+            "description": "A tenure of the resolved customer.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndTenureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tenures/end-bulk": {
+      "post": {
+        "operationId": "endTenuresBulk",
+        "summary": "Ends up to 200 tenures in one transaction",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Atomic: one refusal, one unknown tenure, and none is ended.",
+        "tags": [
+          "roster"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ForwardedHost"
+          },
+          {
+            "$ref": "#/components/parameters/ProxyTrust"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndTenuresBulkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenuresEnded"
                 }
               }
             }
@@ -2524,6 +3313,9 @@
                 "format": "uuid"
               }
             ]
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
           }
         }
       },
@@ -2554,7 +3346,7 @@
           "id",
           "rowVersion"
         ],
-        "description": "The id and row version of the aggregate the write created.",
+        "description": "The id and row version of the aggregate the write created or changed; `changeId` names the roster_change ledger row of a statute-bound change (the vote, an office taken up or ended).",
         "properties": {
           "id": {
             "type": "string",
@@ -2563,6 +3355,10 @@
           "rowVersion": {
             "type": "integer",
             "minimum": 1
+          },
+          "changeId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -3048,6 +3844,552 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DerivedGrant"
+            }
+          }
+        }
+      },
+      "Basis": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "description": "What a voting or office change is based on: an election result, a decision, a paper decision.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "election",
+              "decision",
+              "paper"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "EnsurePersonRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "idpSubject",
+          "displayName",
+          "email"
+        ],
+        "properties": {
+          "idpSubject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          },
+          "orgUnitId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The committee the person is invited into: the caller then needs idt.invite.send there instead of idt.person.manage customer-wide."
+          }
+        }
+      },
+      "EnsuredPerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "personId",
+          "accountState",
+          "created",
+          "rowVersion"
+        ],
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountState": {
+            "enum": [
+              "invited",
+              "active",
+              "disabled"
+            ]
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "rowVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "CreateOrgUnitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kindKey",
+          "name",
+          "appUnitId"
+        ],
+        "properties": {
+          "kindKey": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "appUnitId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id the committee has in the app (org_units.id)."
+          },
+          "orgUnitId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "The v7 id the committee is minted with (a new committee: org_units.id equals it)."
+          },
+          "parentOrgUnitId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          }
+        }
+      },
+      "UpdateOrgUnitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "parentOrgUnitId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "archived"
+            ],
+            "description": "archived ends every live membership and tenure of the committee now, retires its seats and archives it, in one transaction."
+          },
+          "memberRoleKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,39}$"
+              }
+            ],
+            "description": "What an ordinary member of a GROUP may do (null: the member bundle; a built-in member bundle or a role of the group's own). Needs idt.role.manage in the group; never a way to raise one's own rights."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "CreateSeatRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orgUnitId",
+          "title",
+          "seatKind",
+          "fillMode",
+          "voting"
+        ],
+        "properties": {
+          "orgUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "seatKind": {
+            "enum": [
+              "voting_member",
+              "office",
+              "advisory"
+            ]
+          },
+          "fillMode": {
+            "enum": [
+              "direct_election",
+              "delegation",
+              "appointment"
+            ]
+          },
+          "voting": {
+            "type": "boolean"
+          },
+          "holderCardinality": {
+            "enum": [
+              "single",
+              "multiple"
+            ]
+          },
+          "delegatingBodyId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "graceDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90
+          },
+          "templateKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "description": "A built-in role whose rights are the starting set of the office's own bundle."
+          }
+        }
+      },
+      "UpdateSeatRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "graceDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90
+          },
+          "orgUnitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conferredRoleKey": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,39}$"
+              }
+            ]
+          },
+          "capabilityKeys": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z_]{1,39}\\.[a-z][a-z_.]{0,79}$"
+            },
+            "description": "The rights of the office's own bundle."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "SeatWritten": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rowVersion",
+          "conferredRoleKey"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rowVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "conferredRoleKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CorrectMembershipRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "voting": {
+            "type": "boolean",
+            "description": "true on a non-voting helper gives the vote and the standing together (an initiative member) and names its basis; false on an initiative member is the reverse."
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validUntil": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "date"
+              }
+            ]
+          },
+          "wahlperiodeId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "EndMembershipRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endReason": {
+            "enum": [
+              "term_end",
+              "resigned",
+              "removed",
+              "data_correction"
+            ],
+            "description": "Default: removed for an end now, term_end for a planned end."
+          },
+          "endedOn": {
+            "type": "string",
+            "format": "date",
+            "description": "A planned end: the last day. Live to the end of that day."
+          },
+          "now": {
+            "type": "boolean",
+            "description": "End now: today's date and the instant, so every right ends on the very next request. Give endedOn or now."
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          }
+        }
+      },
+      "StartTenureRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "personId",
+          "startsOn",
+          "source"
+        ],
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "plannedEndOn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "date"
+              }
+            ]
+          },
+          "wahlperiodeId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "source": {
+            "enum": [
+              "election",
+              "delegation",
+              "appointment"
+            ]
+          },
+          "mandateBeschlussRef": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "succession": {
+            "type": "boolean",
+            "description": "Default true: a single-holder seat with an open holder hands over, the old tenure ends the day before."
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          }
+        }
+      },
+      "EndTenureRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endReason": {
+            "enum": [
+              "term_end",
+              "resigned",
+              "removed",
+              "succeeded",
+              "data_correction"
+            ],
+            "description": "Default: removed for an end now, term_end for a planned end."
+          },
+          "endedOn": {
+            "type": "string",
+            "format": "date",
+            "description": "A planned end: the last day. Live to the end of that day."
+          },
+          "now": {
+            "type": "boolean",
+            "description": "End now: today's date and the instant, so every right ends on the very next request. Give endedOn or now."
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          }
+        }
+      },
+      "EndTenuresBulkRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenureIds"
+        ],
+        "properties": {
+          "tenureIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "endReason": {
+            "enum": [
+              "term_end",
+              "resigned",
+              "removed",
+              "succeeded",
+              "data_correction"
+            ],
+            "description": "Default: removed for an end now, term_end for a planned end."
+          },
+          "endedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "now": {
+            "type": "boolean"
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          }
+        }
+      },
+      "TenuresEnded": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenures"
+        ],
+        "properties": {
+          "tenures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tenureId",
+                "rowVersion",
+                "changeId"
+              ],
+              "properties": {
+                "tenureId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "rowVersion": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "changeId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
             }
           }
         }

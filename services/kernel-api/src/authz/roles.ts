@@ -12,8 +12,10 @@
 //  - A bundle never holds a statute-bound right (statute_bound_refused: they are roster facts). A right only a customer-wide
 //    administrator may put into a bundle (fin.*, the retained readers) is refused otherwise with admin_reach. A privileged right in
 //    a bundle needs a fresh step-up. Admins only manage: the actor need not hold the rights they put into a bundle.
-//  - SELF-GRANT through a bundle edit: adding rights to a role the actor holds live right now (by a grant, or by a tenure through
-//    the office bundle's derived grant) is refused with self_grant; removing rights is allowed.
+//  - SELF-GRANT through a bundle edit: adding rights to a role the actor holds (by any open grant, active or scheduled and not expired,
+//    or by a tenure that confers it, however far ahead it starts) is refused with self_grant; removing rights is allowed.
+//  - STEP-UP: a privileged right put into a bundle, a privileged right taken out of one, and retiring a privileged role ask for the
+//    same fresh second factor as revoking a grant of that role.
 //  - IN USE: a role that a seat confers (any seat, with or without a live tenure) or that a group names as what its ordinary members
 //    may do cannot be retired, and cannot become privileged while a group names it (role_in_use): the roster trigger accepts only a
 //    role that is not privileged and carries no privileged right.
@@ -21,7 +23,7 @@ import { randomBytes } from 'node:crypto'
 import { capabilityDef, isPrivilegedCapability, roleDef } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { customerWideGrantRoles, decideScopedInTx, type EnabledModules } from './pdp.ts'
-import { checkStepUp } from './stepup.ts'
+import { dbRefusal, holdsCapabilityAnywhere, holdsRoleOpen, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
 import { inCustomerTx, UUID, type Sql } from './tx.ts'
 
 export interface RoleDeps {
@@ -58,7 +60,7 @@ export interface UpdateRoleInput {
   capabilityKeys?: readonly string[]
 }
 
-const now = (d: RoleDeps) => (d.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))()
+const now = (d: RoleDeps) => nowSecondsOf(d)
 
 interface RoleRow {
   role_key: string
@@ -87,36 +89,15 @@ const view = (r: RoleRow): RoleView => ({
   rowVersion: Number(r.row_version),
 })
 
-async function personBySub(tx: Sql, claims: Record<string, unknown>): Promise<string> {
-  const sub = claims.sub
-  if (typeof sub !== 'string' || !sub) throw new GrantError('forbidden', 'the token carries no subject')
-  const rows = await tx<{ person_id: string }[]>`SELECT person_id::text FROM idt.person WHERE idp_subject = ${sub} AND account_state = 'active'`
-  if (!rows[0]) throw new GrantError('forbidden', 'the token subject is not an active person of this customer')
-  return rows[0].person_id
-}
-
 function requireStepUp(claims: Record<string, unknown>, deps: RoleDeps): void {
-  const v = checkStepUp(claims, now(deps))
-  if (!v.ok) throw new GrantError('insufficient_user_authentication', `a fresh step-up is required (${v.reason})`)
-}
-
-/** Does the person hold the right through any live grant, anywhere (a committee admin of another committee, a body admin of another body)? */
-async function holdsRoleManageAnywhere(tx: Sql, personId: string): Promise<boolean> {
-  const rows = await tx<{ n: number }[]>`
-    SELECT count(*)::int AS n
-      FROM idt.authz_grant g
-      LEFT JOIN idt.role r ON r.role_key = g.role_key AND r.state = 'active'
-     WHERE g.subject_person_id = ${personId}::uuid AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())
-       AND ((g.grant_kind = 'capability' AND g.capability_key = 'idt.role.manage')
-         OR (g.grant_kind = 'role' AND r.role_key IS NOT NULL AND 'idt.role.manage' = ANY (r.capability_keys)))`
-  return (rows[0]?.n ?? 0) > 0
+  requireStepUpClaims(claims, now(deps))
 }
 
 /** idt.role.manage in the owning committee, or customer-wide for a role with no owner. */
 async function requireRoleAuthority(tx: Sql, deps: RoleDeps, customerId: string, personId: string, owner: string | null): Promise<void> {
   const d = await decideScopedInTx(tx, deps.enabledModules, { customerId, subject: { personId }, capability: 'idt.role.manage', scope: owner === null ? 'customer' : { unit: owner } })
   if (d.allow) return
-  if (await holdsRoleManageAnywhere(tx, personId)) {
+  if (await holdsCapabilityAnywhere(tx, personId, 'idt.role.manage')) {
     throw new GrantError('unit_scope', owner === null ? 'a customer-wide role is managed by a customer-wide administrator only' : 'the actor manages roles of other committees, not of this one')
   }
   throw new GrantError('forbidden', 'managing roles is not allowed for this person')
@@ -152,27 +133,25 @@ async function isCustomerWideAdmin(tx: Sql, personId: string): Promise<boolean> 
 }
 
 /**
- * The checks every bundle write shares: the added rights only. Customer-only rights need a customer-wide administrator (admin_reach), a
- * privileged right needs a fresh step-up (401), and the actor never adds rights to a role they hold themselves (self_grant).
+ * The checks every bundle write shares (a role, the bundle of an office through updateSeat, the member role of a group). Customer-only
+ * rights among the added ones need a customer-wide administrator (admin_reach), the actor never adds rights to a role they hold or are
+ * about to hold (self_grant), and a privileged right put in or taken out needs a fresh step-up (401).
  */
-async function checkAddedRights(tx: Sql, deps: RoleDeps, actor: RoleActor, personId: string, roleKey: string | null, added: readonly string[]): Promise<void> {
-  if (added.length === 0) return
-  if (customerOnlyAmong(added).length > 0 && !(await isCustomerWideAdmin(tx, personId))) {
-    throw new GrantError('admin_reach', `a customer-wide administrator puts ${customerOnlyAmong(added).join(', ')} into a bundle`)
+export async function checkBundleChange(tx: Sql, deps: RoleDeps, actor: RoleActor, personId: string, roleKey: string | null, added: readonly string[], removed: readonly string[] = []): Promise<void> {
+  if (added.length > 0) {
+    if (customerOnlyAmong(added).length > 0 && !(await isCustomerWideAdmin(tx, personId))) {
+      throw new GrantError('admin_reach', `a customer-wide administrator puts ${customerOnlyAmong(added).join(', ')} into a bundle`)
+    }
+    if (roleKey !== null && (await holdsRoleOpen(tx, personId, roleKey))) {
+      throw new GrantError('self_grant', 'a person never adds rights to a role they hold themselves')
+    }
   }
-  if (roleKey !== null && (await holdsRoleLive(tx, personId, roleKey))) {
-    throw new GrantError('self_grant', 'a person never adds rights to a role they hold themselves')
-  }
-  if (added.some((k) => isPrivilegedCapability(k))) requireStepUp(actor.claims, deps)
+  requireStepUpForKeys(actor, deps, [...added, ...removed])
 }
 
-/** Does the person hold the role right now: a role grant, direct or derived (an office through its tenure)? */
-async function holdsRoleLive(tx: Sql, personId: string, roleKey: string): Promise<boolean> {
-  const rows = await tx<{ n: number }[]>`
-    SELECT count(*)::int AS n FROM idt.authz_grant g
-     WHERE g.subject_person_id = ${personId}::uuid AND g.grant_kind = 'role' AND g.role_key = ${roleKey}
-       AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
-  return (rows[0]?.n ?? 0) > 0
+/** A privileged right among `keys` (put in, taken out, or re-scoped to another committee) needs a fresh step-up (401). */
+export function requireStepUpForKeys(actor: RoleActor, deps: RoleDeps, keys: readonly string[]): void {
+  if (keys.some((k) => isPrivilegedCapability(k))) requireStepUp(actor.claims, deps)
 }
 
 /**
@@ -191,7 +170,7 @@ export async function createRoleInTx(tx: Sql, deps: RoleDeps, customerId: string
     if (!unit[0]) throw new GrantError('unknown_body', 'no such committee in this customer')
   }
   await requireRoleAuthority(tx, deps, customerId, personId, owner)
-  await checkAddedRights(tx, deps, actor, personId, null, keys)
+  await checkBundleChange(tx, deps, actor, personId, null, keys)
   const privileged = keys.some((k) => isPrivilegedCapability(k))
   const roleKey = `${keyPrefix}_${randomBytes(6).toString('hex')}`
   try {
@@ -221,33 +200,37 @@ async function loadEditable(tx: Sql, roleKey: string): Promise<RoleRow> {
 }
 
 export async function updateRole(sql: Sql, deps: RoleDeps, customerId: string, actor: RoleActor, roleKey: string, input: UpdateRoleInput): Promise<RoleView> {
-  return inCustomerTx(sql, customerId, async (tx) => {
-    const personId = await personBySub(tx, actor.claims)
-    const cur = await loadEditable(tx, roleKey)
-    // the owner and the scope are fixed at creation: the input has no field for them, and the row is written without them
-    await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
-    if (cur.state === 'retired') throw new GrantError('not_open', 'the role is retired')
-    if (input.labelDe !== undefined || input.labelEn !== undefined) checkLabels(input.labelDe ?? cur.label_de, input.labelEn ?? cur.label_en)
-    const keys = input.capabilityKeys === undefined ? [...cur.capability_keys].sort() : checkBundleKeys(input.capabilityKeys)
-    const added = keys.filter((k) => !cur.capability_keys.includes(k))
-    await checkAddedRights(tx, deps, actor, personId, cur.role_key, added)
-    const privileged = keys.some((k) => isPrivilegedCapability(k))
-    if (privileged && !cur.privileged) {
-      // a group that names this role as what its ordinary members may do accepts a role that is not privileged only
-      const used = await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM idt.org_unit WHERE member_role_key = ${cur.role_key}`
-      if ((used[0]?.n ?? 0) > 0) throw new GrantError('role_in_use', 'a group names this role as what its members may do; a privileged role cannot be that')
-    }
-    try {
-      const rows = await tx<RoleRow[]>`
-        UPDATE idt.role SET label_de = ${(input.labelDe ?? cur.label_de).trim()}, label_en = ${(input.labelEn ?? cur.label_en).trim()},
-               privileged = ${privileged}, capability_keys = ${tx.array(keys)}::text[], updated_by_kind = 'person', updated_by = ${personId}::uuid
-         WHERE role_key = ${cur.role_key}
-         RETURNING ${tx.unsafe(COLS)}`
-      return view(rows[0]!)
-    } catch (e) {
-      throw dbRefusal(e)
-    }
-  })
+  return inCustomerTx(sql, customerId, (tx) => updateRoleInTx(tx, deps, customerId, actor, roleKey, input))
+}
+
+/** updateRole inside the caller's transaction (the bundle of an office is edited through updateSeat with the same rules). */
+export async function updateRoleInTx(tx: Sql, deps: RoleDeps, customerId: string, actor: RoleActor, roleKey: string, input: UpdateRoleInput): Promise<RoleView> {
+  const personId = await personBySub(tx, actor.claims)
+  const cur = await loadEditable(tx, roleKey)
+  // the owner and the scope are fixed at creation: the input has no field for them, and the row is written without them
+  await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
+  if (cur.state === 'retired') throw new GrantError('not_open', 'the role is retired')
+  if (input.labelDe !== undefined || input.labelEn !== undefined) checkLabels(input.labelDe ?? cur.label_de, input.labelEn ?? cur.label_en)
+  const keys = input.capabilityKeys === undefined ? [...cur.capability_keys].sort() : checkBundleKeys(input.capabilityKeys)
+  const added = keys.filter((k) => !cur.capability_keys.includes(k))
+  const removed = cur.capability_keys.filter((k) => !keys.includes(k))
+  await checkBundleChange(tx, deps, actor, personId, cur.role_key, added, removed)
+  const privileged = keys.some((k) => isPrivilegedCapability(k))
+  if (privileged && !cur.privileged) {
+    // a group that names this role as what its ordinary members may do accepts a role that is not privileged only
+    const used = await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM idt.org_unit WHERE member_role_key = ${cur.role_key}`
+    if ((used[0]?.n ?? 0) > 0) throw new GrantError('role_in_use', 'a group names this role as what its members may do; a privileged role cannot be that')
+  }
+  try {
+    const rows = await tx<RoleRow[]>`
+      UPDATE idt.role SET label_de = ${(input.labelDe ?? cur.label_de).trim()}, label_en = ${(input.labelEn ?? cur.label_en).trim()},
+             privileged = ${privileged}, capability_keys = ${tx.array(keys)}::text[], updated_by_kind = 'person', updated_by = ${personId}::uuid
+       WHERE role_key = ${cur.role_key}
+       RETURNING ${tx.unsafe(COLS)}`
+    return view(rows[0]!)
+  } catch (e) {
+    throw dbRefusal(e)
+  }
 }
 
 export async function retireRole(sql: Sql, deps: RoleDeps, customerId: string, actor: RoleActor, roleKey: string): Promise<RoleView> {
@@ -256,6 +239,8 @@ export async function retireRole(sql: Sql, deps: RoleDeps, customerId: string, a
     const cur = await loadEditable(tx, roleKey)
     await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
     if (cur.state === 'retired') throw new GrantError('not_open', 'the role is already retired')
+    // the same second factor as revoking a grant of this role (grants.ts revokeGrant)
+    if (cur.privileged) requireStepUp(actor.claims, deps)
     // an active seat that confers it (with a holder or not), a retired seat that still has a live holder, and any group that names it keep it in
     // use: end the tenures and retire the seat, or change the bundle of the seat or the group, first
     const seats = await tx<{ n: number }[]>`
@@ -271,12 +256,56 @@ export async function retireRole(sql: Sql, deps: RoleDeps, customerId: string, a
   })
 }
 
-/** A refusal of the database's own guards (check_violation, the stable token first in the message) becomes the typed error; anything else passes through. */
-function dbRefusal(e: unknown): unknown {
-  const x = e as { code?: unknown; message?: unknown }
-  if (x?.code !== '23514' || typeof x.message !== 'string') return e
-  for (const token of ['statute_bound_refused', 'role_owner_scope', 'seat_bundle_invalid'] as const) {
-    if (new RegExp(`\\b${token}\\b`).test(x.message)) return new GrantError(token, x.message)
-  }
-  return new GrantError('constraint', x.message)
+/** The rights a role carries: a built-in role from the catalogue, a customer-defined one from the database; null when there is no such role. */
+export async function roleRights(tx: Sql, roleKey: string): Promise<string[] | null> {
+  const vendor = roleDef(roleKey)
+  if (vendor) return [...vendor.capabilities]
+  const rows = await tx<{ capability_keys: string[] }[]>`SELECT capability_keys FROM idt.role WHERE role_key = ${roleKey}`
+  return rows[0] ? [...rows[0].capability_keys] : null
+}
+
+/** The starting set of an office bundle from a built-in role used as a template (unknown_key when there is no such role). */
+export function templateRights(templateKey: string): string[] {
+  const vendor = roleDef(templateKey)
+  if (!vendor) throw new GrantError('unknown_key', `${templateKey} is not a built-in role`)
+  return [...vendor.capabilities]
+}
+
+/** The roles an ordinary member of a group may be given beside a role of the group's own (the built-in bundles; migration authz/0008 holds the same list). */
+const BUILT_IN_MEMBER_ROLES: ReadonlySet<string> = new Set(['member', 'helper', 'initiative_member'])
+const UNIT_ROLE_KEY = /^cr_[0-9a-f]{12}$/
+
+/**
+ * What an ordinary member of a group may do (amendment A14). null = the member bundle; a built-in member bundle; or an active body-scope
+ * role the group itself owns that is not privileged and carries no privileged right. Anything else is unit_member_role_invalid: the
+ * setting never confers an admin or office role (the derive trigger is the second line, when a member is added). Returns the rights the
+ * role carries, for the self-grant fence.
+ */
+export async function checkUnitMemberRole(tx: Sql, unitId: string, unitKind: string, roleKey: string | null): Promise<string[]> {
+  if (roleKey === null) return (await roleRights(tx, 'member')) ?? []
+  if (unitKind !== 'group') throw new GrantError('unit_member_role_invalid', 'only a group has a role for its ordinary members')
+  if (BUILT_IN_MEMBER_ROLES.has(roleKey)) return (await roleRights(tx, roleKey)) ?? []
+  const rows = await tx<{ capability_keys: string[]; privileged: boolean; scope_level: string; origin: string; state: string; owner: string | null }[]>`
+    SELECT capability_keys, privileged, scope_level, origin, state, owner_org_unit_id::text AS owner FROM idt.role WHERE role_key = ${roleKey}`
+  const r = rows[0]
+  const ok = r !== undefined && UNIT_ROLE_KEY.test(roleKey) && r.origin === 'customer_defined' && r.state === 'active' && r.scope_level === 'body' && r.owner === unitId
+    && !r.privileged && !r.capability_keys.some((k) => isPrivilegedCapability(k))
+  if (!ok) throw new GrantError('unit_member_role_invalid', `${roleKey} is not a role this group may give its members`)
+  return [...r.capability_keys]
+}
+
+/** Does the person hold a tenure of this seat that has not ended (however far ahead it starts)? Part of the self-grant fence of the office bundle. */
+export async function holdsSeatOpen(tx: Sql, personId: string, seatId: string): Promise<boolean> {
+  const rows = await tx<{ held: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM idt.tenure t WHERE t.person_id = ${personId}::uuid AND t.seat_id = ${seatId}::uuid
+                    AND (t.ended_on IS NULL OR t.ended_on >= current_date) AND (t.ended_at IS NULL OR t.ended_at > now())) AS held`
+  return rows[0]?.held === true
+}
+
+/** Does the person hold an ordinary membership of this committee that has not ended (however far ahead it starts)? */
+export async function holdsMembershipOpen(tx: Sql, personId: string, unitId: string): Promise<boolean> {
+  const rows = await tx<{ held: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM idt.membership m WHERE m.person_id = ${personId}::uuid AND m.org_unit_id = ${unitId}::uuid
+                    AND (m.valid_until IS NULL OR m.valid_until >= current_date) AND (m.ended_at IS NULL OR m.ended_at > now())) AS held`
+  return rows[0]?.held === true
 }
