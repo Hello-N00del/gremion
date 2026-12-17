@@ -157,7 +157,7 @@ export async function startFakeKernel(): Promise<FakeKernel> {
       case 'startTenure': {
         const seat = await one<{ body_id: string; org_unit_id: string }>(tx`SELECT body_id, org_unit_id FROM idt.seat WHERE seat_id = ${id!}`)
         // `succession` hands a single-holder seat over (services/kernel-api/src/bodies/people.ts startTenure): the seat's open holder (ended_on IS NULL)
-        // ends the day BEFORE the new start in the same transaction, WHATEVER his own planned end was (no cap); one that started after that day is the
+        // ends the day BEFORE the new start in the same transaction; one that started after that day is the
         // refusal `same_day_restart`. An OMITTED `succession` means TRUE: the handler says `b.succession ?? true` (services/kernel-api/src/handlers/roster.ts,
         // and the default of kernel-core.json). With `succession: false` nobody is ended and an overlapping open holder meets the database's own constraint.
         if ((b.succession ?? true) === true) {

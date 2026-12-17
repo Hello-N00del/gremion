@@ -1,8 +1,7 @@
 // Giving an office to another person in ONE step (user management, U10b item 2). In kernel mode one startTenure with `succession: true` ends the
 // predecessor in the kernel's own transaction: the holder is never gone while the successor is refused (same_day_restart, a fresh login). The stand-in
-// kernel does what the real one does with an OMITTED `succession` (it means TRUE) and its succession has no cap: so the tests below prove the port never
-// lets it lengthen a term (a holder whose planned end plus grace lies before the new start is closed on his own last day, `succession: false`), and never
-// cuts a holder it was not told about. In app mode the order and the SQL are today's (archive, then create).
+// kernel does what the real one does with an OMITTED `succession` (it means TRUE). A holder whose planned end plus grace lies before the new start is closed
+// on his own last day (`succession: false`), and a holder the port was not told about is never cut. In app mode the order and the SQL are today's (archive, then create).
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '../db'
@@ -163,7 +162,7 @@ describe('kernel mode: one startTenure with succession', () => {
     expect((await tenures(role.id)).map((r) => [r.person, r.ended_on])).toEqual([[a, ymd(at(20))], [b, null]])
   })
 
-  // ---- the kernel's succession has no cap: the port must not let it lengthen a term (verifier gaps of round 1) ----
+  // ---- a predecessor ends on his own last day when that lies before the new start ----
 
   /** the end of the rights of a tenure's derived grant (the day it runs to, the last day inclusive), or null when it has no live grant */
   const grantUntil = (tenureId: string) =>

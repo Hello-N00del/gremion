@@ -440,8 +440,7 @@ async function prepareTenure(data: CreateAssignmentInput, predecessorId: string 
 
 /**
  * The kernel writes of a tenure: the person (ensured when idt does not know them), then the tenure. `succession` is ALWAYS sent: an omitted flag means
- * TRUE on the real kernel (services/kernel-api/src/handlers/roster.ts `succession ?? true`), and a succession ends the seat's open tenure on the day
- * before the new start with no regard for the term he was elected to. `true` ends the open predecessor in the same transaction; `false` ends nobody
+ * TRUE on the real kernel (services/kernel-api/src/handlers/roster.ts `succession ?? true`). `true` ends the open predecessor in the same transaction; `false` ends nobody
  * (an open tenure then meets the database's own constraint, a loud refusal and never a silent cut).
  */
 async function startTenureInKernel(kw: KernelWrites, p: TenurePrep, data: CreateAssignmentInput, succession: boolean): Promise<RoleAssignment> {
@@ -518,8 +517,7 @@ const dayBefore = (day: string): string => ymd(new Date(Date.parse(`${day}T00:00
  * transaction (`succession: true` ends the open predecessor the day before the new start), so the holder is never gone while the successor is refused
  * (same_day_restart, a fresh login, self_grant): a refusal leaves the old holder exactly as he was.
  *
- * THE KERNEL'S SUCCESSION HAS NO CAP: it sets the predecessor's end to the day before the new start, so it can LENGTHEN a term (a holder whose planned
- * end plus grace passed, or will pass before the new start, would hold the office, and his rights, again up to that day). The port never lets it:
+ * The predecessor's end is the day before the new start, or the last day of his own term (planned end plus grace) when that is earlier:
  *   * the seat's open tenure (the one a succession would end) is read together with the day his rights end (planned end + grace);
  *   * when that day lies before the day before the new start, the predecessor is closed FIRST on that day, `term_end` (an own kernel write; his rights are
  *     exactly what they were), and the new tenure starts with `succession: false`. When the new start is on or before the day after it, the succession

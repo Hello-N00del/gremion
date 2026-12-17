@@ -31,9 +31,6 @@
 //                        removes the people (and reconcileRemovals repairs the Keycloak group at once). Repeat: no archive, completes.
 //   2f teardown failed   207, the anchor stays, the rows are due: the worker removes the people, the failed resource is retried by the repeat.
 //   after 2f, before 3   the resources are gone, the anchor stays (the ledger rows still name them): the repeat's teardown is 404-tolerant, completes.
-//
-// Named: `deprovisionOrgUnit` and the activation of the rows read through the pool while this transaction holds its connection (the base route did
-// the same for the teardown): a pool filled by concurrent deletes would wait for itself. A delete is a rare administrative act.
 import { getDb } from '$lib/server/db'
 import type { PgTransaction } from '$lib/server/db/tx'
 import { json } from '@sveltejs/kit'
