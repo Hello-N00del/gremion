@@ -2,8 +2,8 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { readConfig, writeConfig } from '$lib/server/config'
 import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { z } from 'zod'
 import { env } from '$env/dynamic/private'
 import { isAllowedSmtpPort, resolveSmtpTarget } from '$lib/server/mail/smtp-target-guard'
@@ -86,10 +86,11 @@ const settingsPatchSchema = z.strictObject({
 })
 
 // GET — it-admin only; returns current config (excludes wizard_steps)
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/+server.ts#GET:GET:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 
@@ -99,10 +100,11 @@ export const GET: RequestHandler = async ({ locals }) => {
 }
 
 // PATCH — it-admin only; partial config update
-export const PATCH: RequestHandler = async ({ request, locals }) => {
+export const PATCH: RequestHandler = async (event) => {
+  const { request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 

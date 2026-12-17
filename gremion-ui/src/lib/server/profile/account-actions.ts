@@ -58,8 +58,8 @@
 // The server decides every parameter. The form contributes one allowlisted key; whatever
 // else a client posts (authorizationParams-*, redirectTo, providerId) never reaches Auth.js.
 import { fail } from '@sveltejs/kit'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { errorFields } from './error-fields'
 
 /** Form value -> Keycloak required-action id. The ONLY actions this route can start. */
@@ -110,7 +110,7 @@ export interface StartAccountActionDeps {
 
 export async function startAccountAction(event: StartAccountActionEvent, deps: StartAccountActionDeps) {
   const user = event.locals.user
-  if (!user || typeof user.id !== 'string' || user.id === '' || !hasRole(user.roles, Role.Member)) {
+  if (!user || typeof user.id !== 'string' || user.id === '' || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1', module: 'kernel' }))) {
     return fail(403, { accountAction: { error: 'forbidden' as const } })
   }
   const form = await event.request.formData()

@@ -4,6 +4,7 @@ import { listDueOrgUnitIds, getResource } from './ledger'
 import { listDueMemberOps, markMemberOpOk, markMemberOpFailed } from './member-ops'
 import { provisionOrgUnit, defaultAdapters } from './orchestrator'
 import { withUnitLock } from './mutex'
+import { reconcileRemovalsTick, type ReconcileTickDeps } from './reconcile-removals'
 import { isMemberOf } from '../org-units-db'
 import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
 import type { Adapters } from './types'
@@ -61,7 +62,7 @@ export async function drainDueMemberOps(adapters: Adapters = defaultAdapters()):
  * Drain the provisioning queue once: reconcile every org-unit with a non-ok,
  * due resource. Safe to call directly from tests and admin tooling.
  */
-export async function provisionDuePending(adapters: Adapters = defaultAdapters()): Promise<void> {
+export async function provisionDuePending(adapters: Adapters = defaultAdapters(), reconcileKc?: ReconcileTickDeps['kc']): Promise<void> {
   for (const unitId of await listDueOrgUnitIds()) {
     try {
       await provisionOrgUnit(unitId, adapters)
@@ -70,6 +71,13 @@ export async function provisionDuePending(adapters: Adapters = defaultAdapters()
     }
   }
   await drainDueMemberOps(adapters)
+  // The bounded SUBTRACTIVE pass (kernel mode only; a no-op otherwise): a person the roster no longer places is taken out of
+  // the unit's Keycloak group when the removal outbox missed them. It never stops the tick.
+  try {
+    await reconcileRemovalsTick({ adapters, kc: reconcileKc })
+  } catch (err) {
+    console.error('[provisioning-worker] the removal reconcile pass failed:', err)
+  }
 }
 
 let _started = false

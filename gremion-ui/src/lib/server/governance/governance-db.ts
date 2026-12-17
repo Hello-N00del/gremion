@@ -7,9 +7,12 @@ import {
   kernelListAllRoleNames,
   kernelListHistory,
   kernelListRoles,
+  kernelListRolesWithHoldersMany,
+  type RoleWithHolder,
 } from '../roster/read'
-import { getRunner, type PgTransaction } from '$lib/server/db/tx'
+import { type PgTransaction } from '$lib/server/db/tx'
 import { writeAuditEntry } from '$lib/server/audit-db'
+import { portCreateAssignment, portCreateRole, portEndAssignment, portScheduleNotifications } from '../roster/kernel-port'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -72,6 +75,31 @@ export async function listRoles(orgUnitId: string): Promise<readonly CommitteeRo
   `
 }
 
+export type { RoleWithHolder }
+
+/**
+ * The offices of many units with their current holders in ONE read (the committees page asked for the offices of each unit and then for the
+ * holder of each office: 1 + N + M statements). Every requested unit has an entry. Same rows as listRoles and getActiveAssignment per office; an
+ * erased current holder reads as held (the erasure marker as the subject), never as vacant.
+ */
+export async function listRolesWithHoldersForUnits(orgUnitIds: readonly string[]): Promise<ReadonlyMap<string, readonly RoleWithHolder[]>> {
+  if (orgUnitIds.length === 0) return new Map()
+  if (await rosterFromKernel()) return kernelListRolesWithHoldersMany(orgUnitIds)
+  const sql = getDb()
+  const byUnit = new Map<string, RoleWithHolder[]>(orgUnitIds.map((id) => [id, []]))
+  const roles = await sql<CommitteeRole[]>`
+    SELECT * FROM committee_roles WHERE org_unit_id = ANY(${[...orgUnitIds]}::uuid[]) ORDER BY name`
+  const held = roles.length === 0
+    ? []
+    : await sql<RoleAssignment[]>`
+        SELECT DISTINCT ON (role_id) * FROM role_assignments
+         WHERE role_id = ANY(${roles.map((r) => r.id)}::uuid[]) AND status IN ('active', 'grace')
+         ORDER BY role_id, created_at`
+  const heldBy = new Map(held.map((a) => [a.role_id, a]))
+  for (const r of roles) byUnit.get(r.org_unit_id)?.push({ ...r, currentAssignment: heldBy.get(r.id) ?? null })
+  return byUnit
+}
+
 /**
  * Every DISTINCT committee-role name defined anywhere (all org units). Used by
  * role-group-reconcile.ts to compute the auto-managed group UNIVERSE — the union
@@ -105,6 +133,10 @@ export async function getRoleInUnit(
   return rows[0] ?? null
 }
 
+// The WRITE side of the roster is a port as well (user management, U10a): every write below runs behind the write fence (roster/write-fence.ts,
+// roster/kernel-port.ts): the shared roster lock, `roster.source` read fresh inside it. `app` runs the SQL that is written out here, on the transaction
+// that holds the lock; `kernel` asks the kernel API as the signed-in person (a call with no signed-in request, as the seed and the import make
+// them, throws `no_request_context` in kernel mode and works as before in app mode).
 export async function createRole(data: {
   orgUnitId: string
   name: string
@@ -112,13 +144,14 @@ export async function createRole(data: {
   isElected: boolean
   gracePeriodDays: number
 }): Promise<CommitteeRole> {
-  const sql = getDb()
-  const rows = await sql<CommitteeRole[]>`
-    INSERT INTO committee_roles (org_unit_id, name, election_method, is_elected, grace_period_days)
-    VALUES (${data.orgUnitId}, ${data.name}, ${data.electionMethod}, ${data.isElected}, ${data.gracePeriodDays})
-    RETURNING *
-  `
-  return rows[0]!
+  return portCreateRole(data, async (sql) => {
+    const rows = await sql<CommitteeRole[]>`
+      INSERT INTO committee_roles (org_unit_id, name, election_method, is_elected, grace_period_days)
+      VALUES (${data.orgUnitId}, ${data.name}, ${data.electionMethod}, ${data.isElected}, ${data.gracePeriodDays})
+      RETURNING *
+    `
+    return rows[0]!
+  })
 }
 
 // ── Role Assignments ─────────────────────────────────────────────────────────
@@ -142,16 +175,19 @@ export async function createAssignment(data: {
   assignedByKeycloakId: string
   heliosElectionId: string | null
 }): Promise<RoleAssignment> {
-  const sql = getDb()
-  const rows = await sql<RoleAssignment[]>`
-    INSERT INTO role_assignments
-      (role_id, user_keycloak_id, start_date, end_date, assigned_by_keycloak_id, helios_election_id)
-    VALUES
-      (${data.roleId}, ${data.userKeycloakId}, ${data.startDate}, ${data.endDate},
-       ${data.assignedByKeycloakId}, ${data.heliosElectionId})
-    RETURNING *
-  `
-  return rows[0]!
+  // kernel mode: the office is taken up as a tenure (a retired office is refused with `office_retired`; the fresh login of the kernel for a
+  // privileged office surfaces as STEP_UP_REQUIRED and nothing else happens)
+  return portCreateAssignment(data, async (sql) => {
+    const rows = await sql<RoleAssignment[]>`
+      INSERT INTO role_assignments
+        (role_id, user_keycloak_id, start_date, end_date, assigned_by_keycloak_id, helios_election_id)
+      VALUES
+        (${data.roleId}, ${data.userKeycloakId}, ${data.startDate}, ${data.endDate},
+         ${data.assignedByKeycloakId}, ${data.heliosElectionId})
+      RETURNING *
+    `
+    return rows[0]!
+  })
 }
 
 /**
@@ -202,13 +238,19 @@ export async function archiveAssignment(
   reason: ArchiveReason,
   tx?: PgTransaction
 ): Promise<void> {
+  // kernel mode: the tenure `assignment.id` ends NOW (a removal takes effect at once); a tenure without a planned end can be ended too, the
+  // refusal for NULL dates is a limit of the legacy table. `tx` is only the legacy transaction.
+  await portEndAssignment(tx, assignment, reason, (t) => archiveLegacy(assignment, reason, t))
+}
+
+/** The legacy archive, on the transaction that holds the roster lock. */
+async function archiveLegacy(assignment: RoleAssignment, reason: ArchiveReason, sql: PgTransaction): Promise<void> {
   // role_assignments allows null dates since migration 010; role_assignment_history still requires concrete dates (NOT NULL from migration 001)
   if (assignment.start_date === null || assignment.end_date === null) {
     throw new UnarchivableAssignmentError(
       `Cannot archive assignment ${assignment.id}: start_date or end_date is null`
     )
   }
-  const sql = getRunner(tx, getDb)
   await sql`
     INSERT INTO role_assignment_history
       (role_id, user_keycloak_id, start_date, end_date, ended_reason)
@@ -241,18 +283,31 @@ export async function revokeMandate(
   revokedBy: string,
   orgUnitId: string
 ): Promise<void> {
-  await getDb().begin(async (tx) => {
-    await archiveAssignment(assignment, 'recalled', tx)
-    await writeAuditEntry(
-      {
-        userId: revokedBy,
-        field: 'mandate.revoked',
-        oldValue: null,
-        newValue: JSON.stringify({ assignmentId: assignment.id, reason, revokedBy, orgUnitId }),
-      },
-      tx
-    )
-  })
+  const entry = {
+    userId: revokedBy,
+    field: 'mandate.revoked',
+    oldValue: null,
+    newValue: JSON.stringify({ assignmentId: assignment.id, reason, revokedBy, orgUnitId }),
+  }
+  // app: the archive and the audit act in ONE transaction, under the roster lock (a recall fully happened with its record, or not at all).
+  // kernel: the tenure ends now with the recall note as its basis (so the history reads recalled, not removed); the kernel writes no audit
+  // entries, so the act is recorded here after the kernel answered, free-text reason included. A failure of that entry is logged by code.
+  await portEndAssignment(
+    undefined,
+    assignment,
+    'recalled',
+    async (tx) => {
+      await archiveLegacy(assignment, 'recalled', tx)
+      await writeAuditEntry(entry, tx)
+    },
+    async () => {
+      try {
+        await writeAuditEntry(entry)
+      } catch {
+        console.error('[roster] the audit entry mandate.revoked could not be written after the recall (code audit_failed); the recall stands')
+      }
+    },
+  )
 }
 
 export async function listDueNotifications(): Promise<readonly ScheduledNotification[]> {
@@ -282,7 +337,13 @@ export async function scheduleNotifications(
   recipientIds: readonly string[]
 ): Promise<void> {
   if (assignment.end_date === null) return
-  const sql = getDb()
+  // kernel mode: nothing is scheduled (one log line without personal data). A tenure has no row in the reminder table's reference and the
+  // schema keeps role_assignment_id NOT NULL; the assignment itself succeeded and stays so.
+  await portScheduleNotifications((sql) => scheduleLegacy(sql, assignment, recipientIds))
+}
+
+async function scheduleLegacy(sql: PgTransaction, assignment: RoleAssignment, recipientIds: readonly string[]): Promise<void> {
+  if (assignment.end_date === null) return
   const endDate = new Date(assignment.end_date)
 
   const entries: Array<{

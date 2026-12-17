@@ -14,6 +14,8 @@ vi.mock('../../config', () => ({ readConfig: () => ({ modules: { messages: true,
 vi.mock('../../keycloak-admin', () => ({ getKeycloakAdminClientForCurrentTenant: vi.fn() }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({ buildModuleProvisioningSubsystems: vi.fn(() => ({})) }))
 vi.mock('./member-ops', () => ({ enqueueMemberRemoveOps: vi.fn() }))
+// a rename is a roster write (the mirror columns): the lock and the writer setting are the roster fence's, not this suite's
+vi.mock('../../roster/cutover-lock', () => ({ takeRosterLock: vi.fn(async () => 'app'), withRosterWriteLock: vi.fn(async (_tx: unknown, fn: (s: string) => Promise<unknown>) => fn('app')), setRosterWriter: vi.fn() }))
 vi.mock('./subsystems/keycloak', () => ({ createKeycloakSubsystem: vi.fn() }))
 vi.mock('../org-units-db', () => ({
   getOrgUnit: vi.fn(async () => ({ id: 'u1', name: 'Vorstand', parent_id: null, wants_matrix_room: true, wants_nextcloud_folder: true })),

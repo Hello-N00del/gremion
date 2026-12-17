@@ -1,6 +1,7 @@
 import { getDb } from '../db'
 import { getRunner as genericGetRunner, type PgTransaction } from '$lib/server/db/tx'
 import { writeAuditEntry } from '$lib/server/audit-db'
+import { isVotingMember } from '../roster/read'
 import { isUntalliedResolution } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError } from './untallied-resolution'
 import { ProtocolStatusChangedError, ProtocolNotDeletableError } from './protocol-status-changed'
@@ -394,11 +395,10 @@ export async function setProtocolStatus(
  * vote and do not count)? One of the two groups that may approve minutes.
  */
 export async function isVotingMemberOfBody(committeeId: string, userId: string): Promise<boolean> {
-  const rows = await getDb()`
-    SELECT 1 FROM org_unit_members
-    WHERE org_unit_id = ${committeeId} AND user_keycloak_id = ${userId} AND voting
-    LIMIT 1`
-  return rows.length > 0
+  // The roster port answers it in both modes: the legacy table in `app` mode (as before), idt.membership with its
+  // voting flag, live by idt.is_live, in `kernel` mode. A person who only helps (no vote) or whose membership ended is not
+  // a voting member, so they cannot approve minutes. The export keeps its name: the publish route and its tests use it.
+  return isVotingMember(committeeId, userId)
 }
 
 // ─── Attendance ───────────────────────────────────────────────────────────────

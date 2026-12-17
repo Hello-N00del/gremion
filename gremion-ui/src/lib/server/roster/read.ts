@@ -28,7 +28,7 @@ import type { MembershipType, OrgUnitMember } from '../governance/org-units-db'
 import type { CommitteeRole, RoleAssignment, RoleAssignmentHistory } from '../governance/governance-db'
 import { rosterRead, type IdOptions } from './ids'
 import type { RosterFacts } from './types'
-import { assignedByOf, electionMethodOf, endedReasonOf, isElectedOf, legacyMembershipType } from './view'
+import { ASSIGNED_BY_ERASED, assignedByOf, electionMethodOf, endedReasonOf, isElectedOf, legacyMembershipType } from './view'
 
 type Opts = IdOptions
 
@@ -123,6 +123,24 @@ export function kernelOrgUnitIdsForUser(subject: string, opts: Opts = {}): Promi
         JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id AND u.app_unit_id IS NOT NULL
         JOIN idt.person p ON p.person_id = m.person_id
        WHERE p.idp_subject = ${subject} AND ${memberLive(tx, undefined)}`
+    return rows.map((r) => r.org_unit_id)
+  })
+}
+
+/**
+ * EVERY unit in which the person has a membership, whatever its state: live, still to start, lapsed by date, or ended. It is not
+ * the live read above: the removal of a person from the external systems (erasure, removeUserEverywhere) must reach each place
+ * they were ever placed, and the external add is made at placement time whatever the start date, so a membership that has not
+ * started (or whose term has run out without anyone queueing a removal) still leaves access behind.
+ */
+export function kernelAllOrgUnitIdsForUser(subject: string, opts: Opts = {}): Promise<readonly string[]> {
+  return rosterRead(opts, async (tx) => {
+    const rows = await tx<{ org_unit_id: string }[]>`
+      SELECT DISTINCT u.app_unit_id AS org_unit_id
+        FROM idt.membership m
+        JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id AND u.app_unit_id IS NOT NULL
+        JOIN idt.person p ON p.person_id = m.person_id
+       WHERE p.idp_subject = ${subject}`
     return rows.map((r) => r.org_unit_id)
   })
 }
@@ -246,14 +264,16 @@ interface AssignmentRow {
 export function kernelGetActiveAssignment(roleId: string, opts: Opts = {}): Promise<RoleAssignment | null> {
   return rosterRead(opts, async (tx) => {
     const rows = await tx<AssignmentRow[]>`
-      SELECT t.tenure_id AS id, coalesce(s.app_seat_id, s.seat_id) AS role_id, p.idp_subject AS user_keycloak_id,
+      SELECT t.tenure_id AS id, coalesce(s.app_seat_id, s.seat_id) AS role_id,
+             -- an ERASED holder (no subject) still HOLDS the office: it reads as held by the erasure marker, never as vacant (a vacant office is assigned over silently)
+             coalesce(p.idp_subject, ${ASSIGNED_BY_ERASED}) AS user_keycloak_id,
              t.starts_on AS start_date, coalesce(t.ended_on, t.planned_end_on) AS end_date,
              CASE WHEN ${tenureInGrace(tx, undefined)} THEN 'grace' ELSE 'active' END AS status,
              t.created_by_kind, ab.idp_subject AS assigner_subject,
              CASE WHEN t.source = 'election' THEN ${mandateRef(tx)} END AS helios_election_id, t.created_at
         FROM idt.tenure t
         JOIN idt.seat s ON s.seat_id = t.seat_id AND s.seat_kind = 'office'
-        JOIN idt.person p ON p.person_id = t.person_id AND p.idp_subject IS NOT NULL
+        JOIN idt.person p ON p.person_id = t.person_id
         LEFT JOIN idt.person ab ON ab.person_id = t.created_by
        WHERE (s.seat_id = ${roleId} OR s.app_seat_id = ${roleId}) AND ${tenureHeld(tx, undefined)}
        ORDER BY t.starts_on DESC, t.tenure_id DESC
@@ -374,4 +394,75 @@ export async function isVotingMember(unitId: string, userId: string, at?: Date):
   if ((await getRollout('roster.source')) === 'kernel') return kernelIsVotingMember(unitId, userId, at)
   const rows = await getDb()`SELECT 1 FROM org_unit_members WHERE org_unit_id = ${unitId} AND user_keycloak_id = ${userId} AND voting LIMIT 1`
   return rows.length > 0
+}
+
+// ---- many units at once (a page that lists many committees reads 3 statements, not 1 + N) ----------------------------------------------
+
+const emptyByUnit = <T>(unitIds: readonly string[]): Map<string, T[]> => new Map(unitIds.map((id) => [id, [] as T[]]))
+
+/** The members of many units, in one read: what kernelListOrgUnitMembers answers per unit. A unit with nobody has an empty list. */
+export function kernelListOrgUnitMembersMany(unitIds: readonly string[], opts: Opts = {}): Promise<ReadonlyMap<string, readonly OrgUnitMember[]>> {
+  const out = emptyByUnit<OrgUnitMember>(unitIds)
+  if (unitIds.length === 0) return Promise.resolve(out)
+  return rosterRead(opts, async (tx) => {
+    const rows = await tx<MemberRow[]>`
+      SELECT * FROM (
+        SELECT DISTINCT ON (u.app_unit_id, m.person_id)
+               m.membership_id AS id, u.app_unit_id AS org_unit_id, p.idp_subject AS user_keycloak_id,
+               m.participation_kind, m.valid_from AS term_start, m.valid_until AS term_end, m.voting, m.created_at AS joined_at
+          FROM idt.membership m
+          JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id
+          JOIN idt.person p ON p.person_id = m.person_id AND p.idp_subject IS NOT NULL
+         WHERE u.app_unit_id = ANY(${[...unitIds]}::uuid[]) AND ${memberLive(tx, undefined)}
+         ORDER BY u.app_unit_id, m.person_id, m.voting DESC, m.valid_from, m.membership_id) one
+      ORDER BY joined_at, id`
+    for (const { participation_kind, ...r } of rows) out.get(r.org_unit_id)?.push({ ...r, membership_type: legacyMembershipType(participation_kind) as MembershipType })
+    return out
+  })
+}
+
+/** An office and the person who holds it now (null: vacant). An ERASED holder still holds it: the subject reads as the erasure marker. */
+export interface RoleWithHolder extends CommitteeRole {
+  readonly currentAssignment: RoleAssignment | null
+}
+
+/** The offices of many units with their current holders, in one read: what kernelListRoles and kernelGetActiveAssignment answer per office. */
+export function kernelListRolesWithHoldersMany(unitIds: readonly string[], opts: Opts = {}): Promise<ReadonlyMap<string, readonly RoleWithHolder[]>> {
+  const out = emptyByUnit<RoleWithHolder>(unitIds)
+  if (unitIds.length === 0) return Promise.resolve(out)
+  return rosterRead(opts, async (tx) => {
+    const seats = await tx<(SeatRow & { seat_id: string })[]>`
+      SELECT s.seat_id, coalesce(s.app_seat_id, s.seat_id) AS id, u.app_unit_id AS org_unit_id, s.title AS name, s.fill_mode, s.grace_days AS grace_period_days
+        FROM idt.seat s
+        JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id
+       WHERE u.app_unit_id = ANY(${[...unitIds]}::uuid[]) AND s.seat_kind = 'office' AND s.state = 'active'
+       ORDER BY s.title, 2`
+    const holders = seats.length === 0
+      ? []
+      : await tx<(AssignmentRow & { seat_id: string })[]>`
+          SELECT DISTINCT ON (s.seat_id)
+                 s.seat_id, t.tenure_id AS id, coalesce(s.app_seat_id, s.seat_id) AS role_id,
+                 coalesce(p.idp_subject, ${ASSIGNED_BY_ERASED}) AS user_keycloak_id,
+                 t.starts_on AS start_date, coalesce(t.ended_on, t.planned_end_on) AS end_date,
+                 CASE WHEN ${tenureInGrace(tx, undefined)} THEN 'grace' ELSE 'active' END AS status,
+                 t.created_by_kind, ab.idp_subject AS assigner_subject,
+                 CASE WHEN t.source = 'election' THEN ${mandateRef(tx)} END AS helios_election_id, t.created_at
+            FROM idt.tenure t
+            JOIN idt.seat s ON s.seat_id = t.seat_id AND s.seat_kind = 'office'
+            JOIN idt.person p ON p.person_id = t.person_id
+            LEFT JOIN idt.person ab ON ab.person_id = t.created_by
+           WHERE s.seat_id = ANY(${seats.map((x) => x.seat_id)}::uuid[]) AND ${tenureHeld(tx, undefined)}
+           ORDER BY s.seat_id, t.starts_on DESC, t.tenure_id DESC`
+    const heldBy = new Map(holders.map((h) => [h.seat_id, h]))
+    for (const { seat_id, ...seat } of seats) {
+      const h = heldBy.get(seat_id)
+      let currentAssignment: RoleAssignment | null = null
+      if (h) {
+        const { seat_id: _s, created_by_kind, assigner_subject, ...rest } = h
+        currentAssignment = { ...rest, assigned_by_keycloak_id: assignedByOf(created_by_kind, assigner_subject) }
+      }
+      out.get(seat.org_unit_id)?.push({ ...toRole(seat), currentAssignment })
+    }
+    return out
+  })
 }

@@ -5,7 +5,8 @@ import { configUnreadableResponse } from '$lib/server/config-unreadable-response
 import { councilSwitchEnablesIn, operatorModuleChangesIn } from '$lib/server/module-switch/direct-writes'
 import { platformHeldOffForCurrentTenant } from '$lib/server/module-switch/platform-held'
 import { writeAuditEntry } from '$lib/server/audit-db'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import type { SessionUser } from '$lib/auth/types'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -28,10 +29,11 @@ function isConfirmation(value: unknown): boolean {
 // UI promises exactly "Organisations-, SMTP- und Modul-Einstellungen".
 // writeConfig merges one level deep, so a stored module key the defaults no
 // longer list survives; that is the existing merge semantics, not hidden here.
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/reset/+server.ts#POST:POST:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 

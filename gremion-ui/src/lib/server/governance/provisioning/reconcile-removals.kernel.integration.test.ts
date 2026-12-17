@@ -1,0 +1,261 @@
+// reconcileRemovals: the bounded SUBTRACTIVE pass of the provisioning worker (user management, U11). It removes a person from
+// the Keycloak group a unit's ledger row names when the kernel roster says they are no longer placed. A subtractive pass
+// fails closed: when it cannot be SURE it removes nobody and reports.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDb } from '../../db'
+import { kernelRosterFacts } from '../../roster/read'
+import {
+  endKernelMembership, prepareKernel, seedKernelMembership, seedKernelOffice, seedKernelPerson, seedKernelUnit, setRosterMode,
+  type KernelPerson, type KernelUnit,
+} from '../testing/kernel-mode'
+import { ensureResourceRow, markResourceOk } from './ledger'
+import { RECONCILE_ACTOR, RECONCILE_MAX_REMOVALS, reconcileRemovals, reconcileRemovalsTick } from './reconcile-removals'
+import type { Adapters, ProvisioningSubsystem } from './types'
+
+interface Fakes {
+  adapters: Adapters
+  removed: string[]
+  added: string[]
+  kc: { getGroupMembers: ReturnType<typeof vi.fn> }
+}
+function fakes(groupMembers: string[], hook: { afterRemove?: (u: string) => Promise<void> } = {}): Fakes {
+  const removed: string[] = []
+  const added: string[] = []
+  const sub: ProvisioningSubsystem = {
+    name: 'keycloak',
+    async ensureResource() { return { externalId: 'kc-group' } },
+    async removeResource() {},
+    async addMember(_e, u) { added.push(u) },
+    async removeMember(_e, u) { removed.push(u); await hook.afterRemove?.(u) },
+    async reconcileMembers() {},
+  }
+  return {
+    adapters: { keycloak: sub, matrix: sub, nextcloud: sub },
+    removed, added,
+    kc: { getGroupMembers: vi.fn(async () => groupMembers.map((id) => ({ id }))) },
+  }
+}
+
+let customerId: string
+
+beforeAll(async () => {
+  await setRosterMode('app')
+  customerId = await prepareKernel()
+}, 120_000)
+beforeEach(async () => { await setRosterMode('app') })
+afterEach(async () => { await setRosterMode('app') })
+afterAll(async () => {
+  await setRosterMode('app')
+  await getDb()`DELETE FROM provisioning_resources`
+  await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
+})
+
+/** A unit with a recorded keycloak group (ledger row ok), one current member and one person whose membership ended. */
+async function world() {
+  const u = await seedKernelUnit(customerId)
+  await ensureResourceRow(u.anchor.id, 'keycloak')
+  await markResourceOk(u.anchor.id, 'keycloak', 'kc-group')
+  const current = await seedKernelPerson(customerId)
+  const gone = await seedKernelPerson(customerId)
+  await seedKernelMembership(customerId, u, current)
+  await seedKernelMembership(customerId, u, gone, LAPSED)
+  return { u, current, gone }
+}
+
+/** a membership that ended in the past (no overlap with a new one that starts yesterday) */
+const LAPSED = { validFrom: 'current_date - 30', validUntil: 'current_date - 2' } as const
+/** a membership that starts yesterday: the person is placed again */
+const AGAIN = { validFrom: 'current_date - 1' } as const
+
+const auditRows = async (unitId: string) =>
+  getDb()<{ user_id: string; field: string; new_value: string }[]>`SELECT user_id, field, new_value FROM audit_log WHERE field = 'member.unplace' AND new_value LIKE ${unitId + ':%'} ORDER BY id`
+
+describe('reconcileRemovals', () => {
+  it('removes the person the roster no longer places from the ledger group, keeps the current member, audits "reconciled"', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject])
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ skipped: null, removed: [w.gone.subject], truncated: false })
+    expect(f.removed).toEqual([w.gone.subject])
+    expect(f.kc.getGroupMembers).toHaveBeenCalledWith('kc-group') // the group the ledger names, nothing else
+    expect(await auditRows(w.u.anchor.id)).toEqual([{ user_id: RECONCILE_ACTOR, field: 'member.unplace', new_value: `${w.u.anchor.id}:${w.gone.subject}:reconciled` }])
+  })
+
+  it('a person ended NOW (the removal act itself) is taken out on the next pass: the case where the outbox write was missed after the kernel end', async () => {
+    const w = await world()
+    const ended = await seedKernelPerson(customerId)
+    await endKernelMembership(customerId, await seedKernelMembership(customerId, w.u, ended))
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, ended.subject])
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).removed).toEqual([ended.subject])
+  })
+
+  it('a roster that cannot be read removes NOBODY and says so', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject])
+    const report = await reconcileRemovals(w.u.anchor.id, {
+      adapters: f.adapters, kc: f.kc as never,
+      readFacts: async () => { throw new Error('idt unreachable') },
+    })
+    expect(report).toMatchObject({ skipped: 'roster_unreadable', removed: [] })
+    expect(f.removed).toEqual([])
+  })
+
+  it('a unit the kernel model does not know removes nobody (empty facts would read as "everyone is extra")', async () => {
+    const anchor = await getDb()<{ id: string }[]>`INSERT INTO org_units (name, kind, visibility) VALUES ('U11 no idt unit', 'committee', 'all_members') RETURNING id`
+    await ensureResourceRow(anchor[0]!.id, 'keycloak')
+    await markResourceOk(anchor[0]!.id, 'keycloak', 'kc-group')
+    await setRosterMode('kernel')
+    const f = fakes(['someone', 'someone-else'])
+    const report = await reconcileRemovals(anchor[0]!.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ skipped: 'unit_unknown', removed: [] })
+    expect(f.removed).toEqual([])
+    expect(f.kc.getGroupMembers).not.toHaveBeenCalled()
+  })
+
+  it('in app mode there is nothing subtractive to do (the legacy path is one transaction)', async () => {
+    const w = await world()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ skipped: 'not_kernel', removed: [] })
+    expect(f.removed).toEqual([])
+  })
+
+  it('an answer that is not from the source the flag names removes nobody (the flag moved while the roster was read)', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject])
+    const report = await reconcileRemovals(w.u.anchor.id, {
+      adapters: f.adapters, kc: f.kc as never,
+      readFacts: async (id) => {
+        const facts = await kernelRosterFacts(id)
+        await setRosterMode('app') // a rollback lands between the read and the removal
+        return facts
+      },
+    })
+    expect(report).toMatchObject({ skipped: 'source_changed', removed: [] })
+    expect(f.removed).toEqual([])
+  })
+
+  it('a person added between the roster read and the removal is not removed', async () => {
+    const w = await world()
+    // `gone` is placed again, but the roster this pass read is the stale one (they were not a member then)
+    await seedKernelMembership(customerId, w.u, w.gone, AGAIN)
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject])
+    const stale = { voting: [], nonVoting: [], members: [{ userId: w.current.subject, validUntil: null }], holders: [] }
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never, readFacts: async () => stale })
+    expect(report).toMatchObject({ skipped: null, removed: [] })
+    expect(f.removed).toEqual([])
+  })
+
+  it('a person who is placed right after the removal is put back', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject], { afterRemove: async (u) => { if (u === w.gone.subject) await seedKernelMembership(customerId, w.u, w.gone, AGAIN) } })
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report.readded).toEqual([w.gone.subject])
+    expect(f.added).toEqual([w.gone.subject])
+  })
+
+  it('people the group holds for another reason stay: an office holder, a person with a live membership besides an ended one, a person the roster never recorded', async () => {
+    const w = await world()
+    const holder = await seedKernelPerson(customerId)
+    await seedKernelOffice(customerId, w.u, holder)
+    const both = await seedKernelPerson(customerId)
+    await seedKernelMembership(customerId, w.u, both, LAPSED)
+    await seedKernelMembership(customerId, w.u, both, AGAIN) // a new, live one
+    const unrecorded = 'subject-the-roster-never-saw'
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject, holder.subject, both.subject, unrecorded])
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report.removed).toEqual([w.gone.subject])
+    expect(f.removed).toEqual([w.gone.subject])
+  })
+
+  it('a person placed for a later start date is in the group rightly: not removed, whether or not an older membership of theirs ended', async () => {
+    const w = await world()
+    const onlyScheduled = await seedKernelPerson(customerId)
+    await seedKernelMembership(customerId, w.u, onlyScheduled, { validFrom: 'current_date + 7' })
+    const olderAndScheduled = await seedKernelPerson(customerId)
+    await seedKernelMembership(customerId, w.u, olderAndScheduled, LAPSED)
+    await seedKernelMembership(customerId, w.u, olderAndScheduled, { validFrom: 'current_date + 7' })
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject, onlyScheduled.subject, olderAndScheduled.subject])
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
+  })
+
+  it('a person put back after the removal leaves no unplacement entry in the audit trail', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject], { afterRemove: async (u) => { if (u === w.gone.subject) await seedKernelMembership(customerId, w.u, w.gone, AGAIN) } })
+    await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(await auditRows(w.u.anchor.id)).toEqual([])
+  })
+
+  it('is bounded per pass', async () => {
+    const u = await seedKernelUnit(customerId)
+    await ensureResourceRow(u.anchor.id, 'keycloak')
+    await markResourceOk(u.anchor.id, 'keycloak', 'kc-group')
+    const gone: KernelPerson[] = []
+    for (let i = 0; i < 5; i++) {
+      const p = await seedKernelPerson(customerId)
+      await seedKernelMembership(customerId, u, p, LAPSED)
+      gone.push(p)
+    }
+    await setRosterMode('kernel')
+    const f = fakes(gone.map((p) => p.subject))
+    const report = await reconcileRemovals(u.anchor.id, { adapters: f.adapters, kc: f.kc as never, limit: 2 })
+    expect(report.removed).toHaveLength(2)
+    expect(report.truncated).toBe(true)
+    expect(RECONCILE_MAX_REMOVALS).toBeLessThanOrEqual(50)
+  })
+
+  it('a unit with no keycloak group in the ledger is left alone', async () => {
+    const u = await seedKernelUnit(customerId)
+    await setRosterMode('kernel')
+    const f = fakes(['x'])
+    expect(await reconcileRemovals(u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).toMatchObject({ skipped: 'no_group', removed: [] })
+    expect(f.kc.getGroupMembers).not.toHaveBeenCalled()
+  })
+
+  it('a group that cannot be listed removes nobody', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([])
+    f.kc.getGroupMembers.mockRejectedValue(new Error('keycloak down'))
+    expect(await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).toMatchObject({ skipped: 'group_unreadable', removed: [] })
+    expect(f.removed).toEqual([])
+  })
+})
+
+describe('reconcileRemovalsTick', () => {
+  it('does nothing in app mode', async () => {
+    const w = await world()
+    const f = fakes([w.current.subject, w.gone.subject])
+    expect(await reconcileRemovalsTick({ adapters: f.adapters, kc: f.kc as never })).toEqual([])
+    expect(f.kc.getGroupMembers).not.toHaveBeenCalled()
+  })
+
+  it('visits a bounded number of units per tick and goes round: every unit with a group is reached over the ticks', async () => {
+    await getDb()`DELETE FROM provisioning_resources`
+    const units: KernelUnit[] = []
+    for (let i = 0; i < 5; i++) {
+      const u = await seedKernelUnit(customerId)
+      await ensureResourceRow(u.anchor.id, 'keycloak')
+      await markResourceOk(u.anchor.id, 'keycloak', `kc-${i}`)
+      units.push(u)
+    }
+    await setRosterMode('kernel')
+    const f = fakes([])
+    const seen = new Set<string>()
+    for (let tick = 0; tick < 3; tick++) {
+      const reports = await reconcileRemovalsTick({ adapters: f.adapters, kc: f.kc as never, unitsPerTick: 2 })
+      expect(reports.length).toBeLessThanOrEqual(2)
+      for (const r of reports) seen.add(r.unitId)
+    }
+    expect([...seen].sort()).toEqual(units.map((u) => u.anchor.id).sort())
+  })
+})

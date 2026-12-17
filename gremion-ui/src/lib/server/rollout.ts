@@ -146,6 +146,17 @@ export async function setRollout<K extends RolloutKey>(key: K, value: RolloutVal
   requestMemo.getStore()?.delete(ck)
 }
 
+/**
+ * Forgets one cached flag of the current tenant, in the process cache and the request memo. A writer calls it when the database fence
+ * (legacy_roster_freeze) stopped a write: the flag moved and this process still believes the old value.
+ */
+export function invalidateRolloutCache(key: RolloutKey): void {
+  assertKey(key)
+  const ck = cacheKey(requireTenant().id, key)
+  processCache.delete(ck)
+  requestMemo.getStore()?.delete(ck)
+}
+
 /** Test-only: forgets every cached flag. */
 export function resetRolloutCacheForTest(): void {
   processCache.clear()

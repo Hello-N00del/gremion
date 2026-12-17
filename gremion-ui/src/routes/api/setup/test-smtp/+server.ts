@@ -4,8 +4,8 @@ import { env } from '$env/dynamic/private'
 import { z } from 'zod'
 import { m } from '$lib/i18n/paraglide/messages.js'
 import nodemailer from 'nodemailer'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { requireSetupRateLimit, checkAndIncrement, RATE_LIMITS } from '$lib/server/rate-limit'
 import { clientIpWithReason } from '$lib/server/client-ip'
 import { isAllowedSmtpPort, resolveSmtpTarget, REFUSAL_HINT, DNS_FAILURE_HINT } from '$lib/server/mail/smtp-target-guard'
@@ -116,7 +116,7 @@ export const POST: RequestHandler = async (event) => {
   if (!sessionUser) {
     return json({ success: false, error: 'Unauthenticated' }, { status: 401 })
   }
-  if (!hasRole(sessionUser.roles, Role.ITAdmin)) {
+  if (!(await checkRight(event, sessionUser, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/setup/test-smtp/+server.ts#POST:POST:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
   // TASK-042 R28: the per-USER cap (same budget as the per-IP one above).

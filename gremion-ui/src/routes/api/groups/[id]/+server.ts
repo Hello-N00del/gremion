@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin'
 import { parseJsonBody } from '$lib/server/parse-json-body'
 import { isUuid } from '../../../../params/uuid'
@@ -18,10 +18,11 @@ const updateGroupSchema = z.object({
 // oracle for unauthenticated callers.
 const notFound = () => json({ success: false, error: m['api.groupNotFound']() }, { status: 404 })
 
-export const GET: RequestHandler = async ({ params, locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
   if (!isUuid(params.id)) return notFound()
@@ -36,10 +37,11 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   }
 }
 
-export const PATCH: RequestHandler = async ({ params, request, locals }) => {
+export const PATCH: RequestHandler = async (event) => {
+  const { params, request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
   if (!isUuid(params.id)) return notFound()
@@ -58,10 +60,11 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   return json({ success: true })
 }
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
+export const DELETE: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden: deleting groups requires it-admin role' }, { status: 403 })
   }
   if (!isUuid(params.id)) return notFound()

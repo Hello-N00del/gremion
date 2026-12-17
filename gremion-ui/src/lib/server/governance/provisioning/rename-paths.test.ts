@@ -13,6 +13,9 @@ const SRC = join(import.meta.dirname, '..', '..', '..', '..')
 const MAY_CALL_BARE: Record<string, string> = {
   'lib/server/governance/provisioning/orchestrator.ts': 'updateOrgUnitProvisioned itself: it wraps the call in the transaction that marks the row due',
   'routes/api/committees/[id]/child-term/+server.ts': 'patches the child term only',
+  // U10a: the roster's Bearer client has a method of the same name; it is the kernel API's route, never the anchor writer above
+  'lib/server/roster/kernel-writes.ts': 'the kernel API client: its updateOrgUnit is the kernel route (a rename goes to the kernel first, then through updateOrgUnitProvisioned)',
+  'lib/server/roster/unit-writer.ts': 'calls the kernel route updateOrgUnit (archive, group member role), no name',
 }
 
 function sources(dir: string, out: string[] = []): string[] {

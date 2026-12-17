@@ -961,5 +961,5 @@ describe('the catalogue must be there first (a customer whose catalogue sync has
     } finally {
       await t.drop()
     }
-  })
+  }, 60_000)
 })

@@ -3,18 +3,18 @@ import { readConfig, writeConfig, processingOverrideSchema } from '$lib/server/c
 import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { buildProcessingActivities, generateVerarbeitungsverzeichnis } from '$lib/server/verarbeitungsverzeichnis'
 import { MODULE_MANIFESTS } from '$lib/modules/registry'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight, type RightEvent } from '$lib/rights/check'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
 
 // TRD-162: same authz as /api/settings/loeschkonzept (it-admin only); the
 // config is the request tenant's own (readConfig/writeConfig default to
 // requireTenant()), so there is no cross-tenant path.
-async function isAdmin(locals: App.Locals): Promise<boolean> {
-  const session = await locals.auth()
+async function isAdmin(event: RightEvent & { locals: App.Locals }): Promise<boolean> {
+  const session = await event.locals.auth()
   const user = session?.user as SessionUser | undefined
-  return !!user && hasRole(user.roles, Role.ITAdmin)
+  return !!user && (await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/verarbeitungsverzeichnis/+server.ts#fn:isAdmin:1', module: 'kernel' }))
 }
 
 function view(config: ReturnType<typeof readConfig>) {
@@ -26,8 +26,8 @@ function view(config: ReturnType<typeof readConfig>) {
   }
 }
 
-export const GET: RequestHandler = async ({ locals }) => {
-  if (!(await isAdmin(locals))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+export const GET: RequestHandler = async (event) => {
+  if (!(await isAdmin(event))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
   return json({ success: true, data: view(readConfig()) })
 }
 
@@ -39,8 +39,9 @@ const patchSchema = z.object({
     .refine((o) => Object.keys(o).every((id) => knownIds.has(id)), { message: 'Unknown module id' }),
 })
 
-export const PATCH: RequestHandler = async ({ request, locals }) => {
-  if (!(await isAdmin(locals))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+export const PATCH: RequestHandler = async (event) => {
+  const { request } = event
+  if (!(await isAdmin(event))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
   const parsed = patchSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 })

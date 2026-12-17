@@ -212,7 +212,8 @@ const kernelApi: CheckSite[] = [
 
   // user management (U5): the shadow log read and the rights mode write; the old gate is the it-admin of the other settings routes
   settings('rights-shadow/+server.ts')('GET:GET:1', 'kernel', 'idt.settings.manage', 'customer', IT),
-  settings('rights-mode/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT),
+  settings('rights-mode/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT,
+    'the only route where the old role gate outlives a flip: a switch back to shadow is decided by the old it-admin role alone (with the step-up), so a customer whose rights cannot be read can always go back; a switch to decide goes through the shared check and needs roster.source kernel and, for the kernel module, the settings right of the caller'),
   // user management (U7): the roster cutover (the status read and the five actions); the it-admin is the bootstrap gate, before the backfill nobody holds a grant
   settings('roster-cutover/+server.ts')('GET:GET:1', 'kernel', 'idt.settings.manage', 'customer', IT),
   settings('roster-cutover/+server.ts')('POST:POST:1', 'kernel', 'idt.settings.manage', 'customer', IT),
@@ -224,7 +225,7 @@ const kernelApi: CheckSite[] = [
   groups('[id]/+server.ts')('DELETE:DELETE:1', 'kernel', 'idt.settings.manage', 'customer', IT, 'deleting a group was an it-admin act; no catalogue right is held by the it-admin alone for it, idt.settings.manage is the nearest'),
 
   file(`${UI}routes/api/members/[handle]/status/+server.ts`)('PATCH:PATCH:1', 'kernel', 'idt.person.manage', 'customer', COUNCIL,
-    'the rank loop further down only lets a caller disable a person whose ranked roles the caller also holds'),
+    'the rank loop further down only lets a caller disable a person whose ranked roles the caller also holds; with rights.mode.kernel decide the target rule of lib/rights/standing.ts replaces it'),
   file(`${UI}routes/api/users/+server.ts`)('GET:GET:1', 'kernel', 'idt.person.manage', 'customer', COUNCIL),
 
   protocols('+server.ts')('POST:POST:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
@@ -466,6 +467,6 @@ export const TARGET_DEPENDENT_GATES: readonly TargetDependentGate[] = Object.fre
   {
     site: `${UI}routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1`,
     pattern: String.raw`RANKED_ROLES\.has\([^)]*\)\s*&&\s*!hasRole\(`,
-    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it, so the replacement rule is "the caller holds every privileged role the target holds" and must be tested before the handler is flipped',
+    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it. It decides while rights.mode.kernel is shadow (and while the roster is in the app); in decide mode the stricter combination of lib/rights/standing.ts replaces it: the caller holds idt.person.manage, a target with a live customer-scoped role needs a caller with a customer-scoped council_admin or it_admin grant, a target with it_admin needs a caller with it_admin (tested in shadow and in decide: an it admin can disable a council admin, a council admin cannot disable an it admin)',
   },
 ])
