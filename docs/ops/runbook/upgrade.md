@@ -456,17 +456,21 @@ docker compose --env-file /opt/gremion/etc/env/state.env ps pgbouncer  # running
 8. **Reconcile every customer (every upgrade; kernel #88, #89).** A release can
    extend what creating a customer provisions, and the deploy migrates databases
    but does not re-run customer creation, so a customer created by an earlier
-   release lacks the extension until reconcile re-applies it. Two such pieces
+   release lacks the extension until reconcile re-applies it. Three such pieces
    exist today: the purger role's access to the customer's kernel database
    (`CONNECT`, `USAGE` on schema `public`, `SELECT` and `DELETE` on the purge
    tables; without `CONNECT` the scheduled purge fails for that customer with
    `permission denied for database`, and with `CONNECT` alone it is refused on
    every table) and the customer's NATS seed for the kernel API
    (`kernel-api/tenant_<slug>.nk`; without it the kernel API's event relay fails
-   every pass for that customer, forever, while its health check stays green).
-   `reconcile --apply` re-ensures both, idempotently, from the registry's current
-   state (the customer's real module set, never a list typed by hand), and the
-   report names them as the checks `purger-connect` and `kernel-api-nats-seed`.
+   every pass for that customer, forever, while its health check stays green) and
+   the app role's explicit grants on the kernel model (`idt`: `SELECT` on the
+   roster tables, `INSERT` and `UPDATE` on the system writer's, never `DELETE`; a
+   customer whose kernel database predates them shows the check
+   `kernel-app-reader` RED until an apply). `reconcile --apply` re-ensures all
+   three, idempotently, from the registry's current state (the customer's real
+   module set, never a list typed by hand), and the report names them as the
+   checks `purger-connect`, `kernel-api-nats-seed` and `kernel-app-reader`.
    The same apply sets a realm's e-mail theme to `gremion` (check `email-theme`,
    one partial realm update that sends nothing else): a realm made before the
    template selected it keeps Keycloak's stock formal e-mails until then, and a

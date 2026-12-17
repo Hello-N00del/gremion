@@ -11,8 +11,12 @@
 //               (M-OFF-2)                             -> revoked, reason module_disabled
 //     and the module's capability rows -> module_disabled; re-enabling later makes the
 //     capability available again but NEVER reopens a revoked grant (M-OFF-4).
+//
+// A derived grant (membership_default, seat_tenure) opens and closes with the roster row it follows and writes no grant event there;
+// the sweep keeps the same rule: it moves the STATE of a derived grant (activate, expire) and emits nothing for it.
 import { CAPABILITIES } from './catalogue.ts'
 import { emitGrantEvent, type GrantRow } from './events.ts'
+import { DERIVED_SOURCES } from './shared.ts'
 import type { EnabledModules } from './pdp.ts'
 import { inCustomerTx, type Sql } from './tx.ts'
 
@@ -34,12 +38,12 @@ export async function sweepGrants(sql: Sql, enabledModules: EnabledModules, cust
       `UPDATE idt.authz_grant SET state = 'active', updated_by_kind = 'system', updated_by = NULL
         WHERE state = 'scheduled' AND valid_from <= now() RETURNING ${COLS}`,
     )
-    for (const g of activated) await emitGrantEvent(tx, 'granted', g)
+    for (const g of activated) if (!DERIVED_SOURCES.has(g.source)) await emitGrantEvent(tx, 'granted', g)
     const expired = await tx.unsafe<GrantRow[]>(
       `UPDATE idt.authz_grant SET state = 'expired', updated_by_kind = 'system', updated_by = NULL
         WHERE state = 'active' AND valid_until IS NOT NULL AND valid_until <= now() RETURNING ${COLS}`,
     )
-    for (const g of expired) await emitGrantEvent(tx, 'expired', g)
+    for (const g of expired) if (!DERIVED_SOURCES.has(g.source)) await emitGrantEvent(tx, 'expired', g)
     let moduleRevoked: GrantRow[] = []
     if (disabledCaps.length) {
       moduleRevoked = await tx.unsafe<GrantRow[]>(

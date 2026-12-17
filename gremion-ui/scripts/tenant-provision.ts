@@ -15,7 +15,7 @@
 //   suspend <slug> --operator <uuid>                status, realm, broker (the host then revokes the principal)
 //   resume <slug> --operator <uuid>                 stamp verified, realm, broker, status last
 //   reconcile [--verify-only] <slug>|--all          the realm contract incl. smtp-server (repair: host), plus the kernel audit-append-only,
-//                                                   purger-connect and kernel-api-nats-seed checks (apply re-ensures what an older release never gave)
+//                                                   purger-connect, kernel-api-nats-seed and kernel-app-reader checks (apply re-ensures what an older release never gave)
 //   status <slug>                                   provisioning status JSON on STDOUT
 //   operator-add <email> [--no-mail]                an operator in the ops realm `platform` (Q5, Q23)
 //   delete <slug>                                   crypto-shred delete (kernel database by tenant id)
@@ -48,6 +48,7 @@ import {
   PANEL_EXECUTES,
   PANEL_READS,
   activateBySlug,
+  adoptKernelRosterBySlug,
   createPhaseA,
   createPhaseB,
   loadModuleJsons,
@@ -99,7 +100,7 @@ import {
 import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
 import { customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
-import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
+import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
 import { fixtureIdentities } from '../src/lib/server/tenant/provisioner/fixture-identities'
 import { frontendUrlFor } from '../src/lib/server/tenant/provisioner/realm-doc'
 import {
@@ -833,13 +834,29 @@ async function cmdPhase(which: 'a' | 'b'): Promise<void> {
       console.log(JSON.stringify({ phase: 'a', slug, customerId: r.customer.id, token: r.customer.token, ran: r.run.ran }))
     } else {
       const r = await createPhaseB(spec, deps)
-      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}`)
-      console.log(JSON.stringify({ phase: 'b', slug, enabled: r.enabled, reloaded: r.reloaded, activated: r.activated, ran: r.run.ran }))
+      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}; roster ${r.roster === null ? 'not asked' : r.roster.status}${r.roster?.status === 'pending' ? ` (${r.roster.code}: run ${r.roster.next} after the kernel-api chain)` : ''}${r.roster?.status === 'not_asked' ? ` (${r.roster.code}: run ${r.roster.next} to switch it)` : ''}`)
+      // `roster` is part of the create's report: a customer that is not on the kernel roster yet says why and which command comes next; a customer that was
+      // already active when phase B began is never switched by it (`not_asked`, naming the explicit command)
+      console.log(JSON.stringify({ phase: 'b', slug, enabled: r.enabled, reloaded: r.reloaded, activated: r.activated, ran: r.run.ran, roster: r.roster }))
     }
   })
 }
 
 // create-harden H3: the host's last create step, after the router is written.
+// The move of a customer's roster to the kernel model, as an operation of its own: phase B asks for it too, but only while the customer is still being
+// created (it never switches a customer that was already active: that is this verb, run by the operator), and a new customer's kernel model only
+// exists once the kernel-api chain has run (deploy / CD data step). Idempotent; a customer that is already there is left alone.
+async function cmdAdoptKernelRoster(): Promise<void> {
+  const slug = slugArg('adopt-kernel-roster')
+  await withLive({}, async (deps) => {
+    const r = await adoptKernelRosterBySlug(slug, deps)
+    log(`adopt-kernel-roster ${slug}: ${r.roster.status}${'code' in r.roster ? ` (${r.roster.code})` : ''}`)
+    console.log(JSON.stringify({ verb: 'adopt-kernel-roster', slug, roster: r.roster }))
+    // a pending or refused move is a state to act on, not a crash: the customer works in app mode; failed is a non-zero exit
+    if (r.roster.status === 'failed') process.exitCode = 1
+  })
+}
+
 async function cmdActivate(): Promise<void> {
   const slug = slugArg('activate')
   await withLive({}, async (deps) => {
@@ -1011,7 +1028,8 @@ async function reconcileOne(tenant: Tenant, base: Record<string, unknown>, verif
   try {
     const audited = await reconcileKernelAudit(realm, server, tenant.id, verifyOnly)
     const purger = await reconcilePurgerConnect(audited, server, tenant.id, verifyOnly)
-    return await reconcileKernelApiSeed(purger, tenant, kernelApiSeedDeps(platform), verifyOnly)
+    const appReader = await reconcileKernelAppReader(purger, server, tenant.id, verifyOnly)
+    return await reconcileKernelApiSeed(appReader, tenant, kernelApiSeedDeps(platform), verifyOnly)
   } finally {
     await platform.end({ timeout: 5 }).catch(() => {})
     await server.close()
@@ -1214,6 +1232,7 @@ const USAGE = `usage: tenant-create <verb> ...
   record-step <slug> mail_principal_issued --operator <uuid> [--sender-json <json>]
   phase-b <slug> (the phase-a flags) [--defer-activation, a no-op: phase-b never activates]
   activate <slug>
+  adopt-kernel-roster <slug>   (moves the customer's roster to the kernel model once the kernel-api chain has run; idempotent; phase-b asks for it only while the customer is still being created, never for an active one)
   render-router <slug>
   suspend <slug> --operator <uuid> | resume <slug> --operator <uuid>
   reconcile [--verify-only] <slug>|--all [--sender-json <json>]
@@ -1247,6 +1266,8 @@ async function main(): Promise<void> {
       return cmdPhase('b')
     case 'activate':
       return cmdActivate()
+    case 'adopt-kernel-roster':
+      return cmdAdoptKernelRoster()
     case 'record-step':
       return cmdRecordStep()
     case 'render-router':

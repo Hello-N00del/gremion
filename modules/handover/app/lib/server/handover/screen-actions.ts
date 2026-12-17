@@ -9,8 +9,9 @@
 //   a redirect or a page error the action raised itself   passes through
 //   anything else                    a bug: not swallowed
 import { error, fail, isHttpError, isRedirect, type ActionFailure } from '@sveltejs/kit'
-import { Role, hasRole } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import { failure } from './tracks-route'
 import type { SignUser } from './signing'
 
@@ -18,7 +19,16 @@ import type { SignUser } from './signing'
 export async function sessionOf(locals: App.Locals): Promise<SignUser> {
   const session = await locals.auth()
   const user = session?.user as SessionUser
-  if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+  const allowed =
+    !!user &&
+    (await checkRight({ locals }, user, {
+      right: 'handover.use',
+      scope: 'customer',
+      legacy: Role.Member,
+      site: 'modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1',
+      module: 'handover',
+    }))
+  if (!allowed) throw error(403, 'Forbidden')
   return { id: user.id, roles: user.roles, loa: user.loa, authTime: user.authTime }
 }
 

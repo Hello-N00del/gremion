@@ -7,10 +7,11 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app/build.ts'
 import { pdpWriteAuthorizer } from '../../src/authz/write-authorizer.ts'
+import { GrantError } from '../../src/authz/errors.ts'
 import { BodiesError } from '../../src/bodies/errors.ts'
 import { createBodiesService } from '../../src/bodies/service.ts'
 import { APEX, edge, fakeDeps, tenantRow, world } from '../harness/fakes.ts'
-import { buildWorld, makeRegistry, seedGrant, type World } from './world.ts'
+import { buildWorld, insertOrgUnit, makeRegistry, seedGrant, type World } from './world.ts'
 import { uuidv7 } from './db.ts'
 
 let w: World
@@ -28,9 +29,15 @@ const refused = async (p: Promise<unknown>) => {
   expect(err).toBeInstanceOf(BodiesError)
   expect((err as BodiesError).code).toBe('FORBIDDEN')
 }
+/** A refusal that names the reason of the reach: the actor holds the right elsewhere, not here. */
+const outOfReach = async (p: Promise<unknown>) => {
+  const err = await p.then(() => null, (e: unknown) => e)
+  expect(err).toBeInstanceOf(GrantError)
+  expect((err as GrantError).code).toBe('unit_scope')
+}
 
 beforeAll(async () => {
-  w = await buildWorld('writeauth', undefined, ['alice', 'bob', 'carol', 'dave', 'erin', 'ca', 'it', 'zed'])
+  w = await buildWorld('writeauth', undefined, ['alice', 'bob', 'carol', 'dave', 'erin', 'ca', 'it', 'zed', 'cap', 'unitadm'])
   const g = (person: string, bodyId: string, key: string) => seedGrant(w.db.admin, w.db.customerId, { bodyId, personId: w.persons[person]!, key })
   await g('alice', w.bodyA, 'body_admin')
   await g('carol', w.bodyA, 'member')
@@ -60,6 +67,40 @@ describe('G3: a granted body_admin can create an org unit', () => {
   })
 })
 
+describe('the scope form: a committee question and a customer question are asked the way the app asks them', () => {
+  let unitA: string
+  let unitB: string
+  // an office gets its own bundle through the role domain: the signed-in person's token and the module registry belong to the call
+  const signedIn = (person: string) => ({ ...ctxOf(person), claims: { sub: `sub-${person}`, acr: 'loa2', auth_time: Math.floor(Date.now() / 1000) - 10 }, enabledModules: reg.read })
+  const seatIn = (person: string, unit: string, body = w.bodyA) =>
+    svc().createSeat(signedIn(person), { bodyId: body, orgUnitId: unit, title: 'Amt', seatKind: 'office', fillMode: 'appointment', voting: false })
+  beforeAll(async () => {
+    unitA = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Ausschuss A')
+    unitB = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyB, 'committee', 'Ausschuss B')
+    await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: w.persons.unitadm!, key: 'body_admin', resource: { kind: 'org_unit', id: unitA } })
+    // a bare customer-level capability held in the administration body (no role carries it)
+    await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.verwaltung, personId: w.persons.cap!, kind: 'capability', key: 'idt.person.manage' })
+  })
+  it('a customer-wide council admin reaches an ordinary committee of any body', async () => {
+    expect((await seatIn('ca', unitA)).seatId).toBeTruthy()
+    expect((await seatIn('ca', unitB, w.bodyB)).seatId).toBeTruthy()
+  })
+  it('a committee admin reaches their own committee and, with the reach named, not the other one', async () => {
+    expect((await seatIn('unitadm', unitA)).seatId).toBeTruthy()
+    await outOfReach(seatIn('unitadm', unitB, w.bodyB))
+    await refused(seatIn('zed', unitA))
+  })
+  it('a bare customer-level capability in the administration body is no customer-wide authority', async () => {
+    const before = await counts()
+    await refused(svc().invitePerson(ctxOf('cap'), { email: 'cap1@example.test', displayName: 'Cap One' }))
+    expect(await counts()).toEqual(before)
+  })
+  it('a unit of another body than the one named is refused', async () => {
+    const err = await svc().createSeat(signedIn('ca'), { bodyId: w.bodyA, orgUnitId: unitB, title: 'Amt', seatKind: 'office', fillMode: 'appointment', voting: false }).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(BodiesError)
+  })
+})
+
 describe('G3: default deny holds wherever the PDP says no, and a refusal writes nothing', () => {
   it.each([
     ['a person with no grant', 'zed'],
@@ -81,13 +122,13 @@ describe('G3: default deny holds wherever the PDP says no, and a refusal writes 
     expect(await counts()).toMatchObject({ persons: before.persons + 2, outbox: before.outbox + 2 })
   })
 
-  it('a top-level body needs structure authority in the verwaltung: council_admin yes, it_admin no, body_admin no', async () => {
+  it('a top-level body needs structure authority in the verwaltung: council_admin yes, it_admin yes (catalogue 1.2.0: it_admin carries every non-statute right, as the old it-admin ladder did), body_admin no', async () => {
     const before = await counts()
-    await refused(svc().createBody(ctxOf('it'), { kindKey: 'initiative', name: 'Initiative It' }))
     await refused(svc().createBody(ctxOf('alice'), { kindKey: 'initiative', name: 'Initiative Alice' }))
     expect(await counts()).toEqual(before)
     await svc().createBody(ctxOf('ca'), { kindKey: 'initiative', name: 'Initiative CA' })
-    expect(await counts()).toMatchObject({ bodies: before.bodies + 1, outbox: before.outbox + 1 })
+    await svc().createBody(ctxOf('it'), { kindKey: 'initiative', name: 'Initiative It' })
+    expect(await counts()).toMatchObject({ bodies: before.bodies + 2, outbox: before.outbox + 2 })
   })
 
   it('a grant is read at decision time: the write that was allowed is refused once the grant is revoked', async () => {

@@ -57,6 +57,14 @@ while it is still unlocked rather than waiving it. A file another branch adds
 (e.g. platform 0011) adds its own waiver entry with its own sha256 in that
 branch.
 
+A trigger or an index on an existing table (`trigger-on-existing-table`,
+`index-on-existing-table`) is waivable since the user management migrations
+(kernel-api 0006 to 0009, kernel-data 0068 and 0069). The reason must say which
+lock the statement takes and what the colour that is still serving notices.
+Continuous deployment does not upgrade to a release with a new waiver on its
+own: it holds it as `waived_migration` and the release goes out by a hand
+upgrade.
+
 ## What each phase may contain (`lint.mjs`)
 
 A dependency-free, fail-closed allow-list (Q6, TRD-444). Anything it cannot

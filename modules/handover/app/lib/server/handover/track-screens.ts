@@ -2,16 +2,18 @@
 //
 // What the track screens' loads share: the gate on the person with refusals turned into page errors, and the
 // narrowing of the leaf's tracks and sections to what a screen shows (handover/track-card.ts), with the
-// kernel's CURRENT names for the offices a track is bound to. The leaf stores ids only; the names are read here
-// at load time, so a renamed office shows its new name and a deleted one shows as gone.
+// roster's CURRENT names for the offices a track is bound to (read through the roster port, roster-reads.ts). The leaf
+// stores ids only; the names are read here at load time, so a renamed office shows its new name and a deleted one shows
+// as gone.
 import { error, isHttpError } from '@sveltejs/kit'
-import { Role, hasRole } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import { errorLabel } from '$lib/handover/meta'
-import { getDb } from '$lib/server/db'
 import { listOrgUnits } from '$lib/server/governance/org-units-db'
 import type { RoleOption, SectionCard, TrackCard, UnitOption } from '$lib/handover/track-card'
 import type { SectionView, TrackView } from './backend/tracks-client'
+import { allOffices } from './roster-reads'
 import { failure } from './tracks-route'
 import type { TracksUser } from './tracks-service'
 
@@ -23,7 +25,16 @@ import type { TracksUser } from './tracks-service'
 export async function screenLoad<T>(locals: App.Locals, run: (user: TracksUser) => Promise<T>): Promise<T> {
   const session = await locals.auth()
   const user = session?.user as SessionUser
-  if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+  const allowed =
+    !!user &&
+    (await checkRight({ locals }, user, {
+      right: 'handover.use',
+      scope: 'customer',
+      legacy: Role.Member,
+      site: 'modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1',
+      module: 'handover',
+    }))
+  if (!allowed) throw error(403, 'Forbidden')
   try {
     return await run({ id: user.id, roles: user.roles })
   } catch (err) {
@@ -49,9 +60,8 @@ async function kernelNames(tracks: readonly TrackView[]): Promise<KernelNames> {
   const roleIds = [...new Set(tracks.flatMap((t) => t.bindings.flatMap((b) => (b.kind === 'role' && b.roleId ? [b.roleId] : []))))]
   const roles = new Map<string, { name: string; orgUnitId: string }>()
   if (roleIds.length > 0) {
-    const sql = getDb()
-    const rows = await sql<{ id: string; name: string; org_unit_id: string }[]>`SELECT id, name, org_unit_id FROM committee_roles WHERE id IN ${sql(roleIds)}`
-    for (const r of rows) roles.set(r.id, { name: r.name, orgUnitId: r.org_unit_id })
+    const wanted = new Set(roleIds)
+    for (const o of await allOffices()) if (wanted.has(o.id)) roles.set(o.id, { name: o.name, orgUnitId: o.orgUnitId })
   }
   const units = new Map<string, string>()
   if (tracks.some((t) => t.bindings.length > 0)) for (const u of await listOrgUnits()) units.set(u.id, u.name)
@@ -99,13 +109,9 @@ export function toSectionCards(sections: readonly SectionView[]): SectionCard[] 
 
 /** The kernel's org units and offices, for the admin's pickers: id and name only. */
 export async function pickerOptions(): Promise<{ units: UnitOption[]; roles: RoleOption[] }> {
-  const sql = getDb()
-  const [units, roles] = await Promise.all([
-    listOrgUnits(),
-    sql<{ id: string; name: string; org_unit_id: string }[]>`SELECT id, name, org_unit_id FROM committee_roles ORDER BY name`,
-  ])
+  const [units, offices] = await Promise.all([listOrgUnits(), allOffices()])
   return {
     units: units.map((u) => ({ id: u.id, name: u.name })),
-    roles: roles.map((r) => ({ id: r.id, name: r.name, orgUnitId: r.org_unit_id })),
+    roles: [...offices].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((o) => ({ id: o.id, name: o.name, orgUnitId: o.orgUnitId })),
   }
 }

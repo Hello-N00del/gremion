@@ -59,6 +59,16 @@ export type { EnsurePlatformResult } from './platform.js'
 // TASK-033-a: audit_log is a governance record, append-only for the app (REVOKE through the hardened admin path).
 export { APPEND_ONLY_TABLES, ensureKernelAuditAppendOnly, kernelAuditAppendOnlyProblems } from './audit-append-only.js'
 export type { AppendOnlyTable } from './audit-append-only.js'
+// User management (U3): the app role's explicit access to the kernel model (idt.*), asserted from its direct grants.
+export {
+  ensureKernelAppReader,
+  ensureKernelAppReaderFor,
+  KERNEL_APP_INSERT_UPDATE,
+  KERNEL_APP_SELECT,
+  kernelAppReaderPrivilegeProblems,
+  kernelAppReaderProblemsFor,
+  rosterSourceIsKernel,
+} from './kernel-app-reader.js'
 // Kernel issue #89: the purger's CONNECT on the customer's kernel database, re-ensured by reconcile.
 export { ensureKernelPurgerAccess, ensureKernelPurgerConnect, kernelPurgerAccessProblems, kernelPurgerConnectProblems } from './purger-connect.js'
 // TRD-144/145: the scheduled purge run and the rule table it executes (retention-catalogue.md).

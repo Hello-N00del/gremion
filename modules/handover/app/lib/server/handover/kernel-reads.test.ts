@@ -12,6 +12,8 @@ vi.mock('$lib/server/db', () => ({
   },
 }))
 const resolveMany = vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, `Name ${id}`])))
+// the legacy statements are the app mode of the roster flag; the kernel mode is kernel-reads.kernel.test.ts
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'app' }))
 vi.mock('$lib/server/identity/display-names', () => ({ getDisplayNameResolver: () => ({ resolveMany }) }))
 
 import { displayNamesOf, roleAssignmentsOfRoles, unitMembersWithTerm } from './kernel-reads'

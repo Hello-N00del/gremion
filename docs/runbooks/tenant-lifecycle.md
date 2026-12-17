@@ -24,13 +24,27 @@ pnpm -C gremion-ui exec tsx scripts/tenant-provision.ts <subcommand> …
 ```
 
 `<subcommand>` is one of `init | phase-a | record-step | phase-b | activate |
-render-router | suspend | resume | status | operator-add | reconcile | delete |
+adopt-kernel-roster | render-router | suspend | resume | status | operator-add | reconcile | delete |
 bootstrap-provisioner | materialize-config | request-verify`, plus the module-gate,
 import, purge, Karenz, export and CD module-step verbs (`enable-module`, `disable-module`,
 `dpia-record`, `isolation-record`, `gate-status`, `regate`, `import-validate`,
 `import-apply`, `seed-vertical`, `purge-run`, `karenz-run`, `karenz-status`,
 `export`, `export-verify`, `module-upgrade --all`); `--help` lists them. `provision` is retired and
 exits with a usage error.
+
+`adopt-kernel-roster <slug>` moves a customer's roster to the kernel model (the roster cutover, run by the
+provisioner as the service principal `provisioner-service`). Phase B asks for it as its last act while the customer is
+still being created (its control row is `provisioning` when phase B begins; a resumed create and a deferred
+activation count as being created) and prints the answer as `roster` in its result line. Phase B never switches a
+customer that was already `active` when it began: switching an existing customer is a decision of its own. It calls
+nothing of the adoption for it and reports `roster.status` `not_asked` with the code `customer_active` and the
+command to run (`adopt-kernel-roster <slug>`), which stays the deliberate act and works for an active customer. While the kernel-api chain and its catalogue sync have not run for the
+customer (the deploy applies them, not the create) the answer is `pending` with a code (`idt_missing`,
+`catalogue_not_synced`, `kinds_missing`): the customer works in app mode, and the verb is run once the chain
+has run. It is idempotent: a customer on the kernel roster is left alone and the answer says so. In kernel mode
+`seed-vertical` and `import-apply` write the roster through the kernel model; a row of an import list for a
+person who is disabled or erased is reported under `skipped` (never reactivated), and a realm projection that
+failed is reported per row under `projection.failed`: running the import again repairs it.
 
 <!-- gremion-tenant decommission note (R31-I4) -->
 ## Decommission note: `gremion-tenant` no longer creates customers
@@ -965,9 +979,9 @@ REVOKE after the kernel chain (the migrate step fails when `audit_log` is missin
 privilege is still held). A customer provisioned before this check shows it RED until
 one `reconcile <slug>` (apply) has run.
 
-Three more checks re-apply provisioning that a later release added and that customers
+Four more checks re-apply provisioning that a later release added and that customers
 created earlier never received (`purger-connect` and `kernel-api-nats-seed` are kernel
-issues #88 and #89; `vorstand-role` is Karenz phase 1; the root cause is the same:
+issues #88 and #89; `vorstand-role` is Karenz phase 1; `kernel-app-reader` is user management; the root cause is the same:
 create-time provisioning is not re-run on an upgrade). Each is read by a plain
 reconcile (`gremion-tenant reconcile <slug>` without `--apply`, or the library verb with
 `--verify-only`), which **only reports drift and changes nothing** (RED when the customer is
@@ -978,6 +992,7 @@ without `--verify-only`) repairs, idempotently; a second apply changes nothing:
 |---|---|---|
 | `purger-connect` | the customer's `k_<hex>_purger` role holds `CONNECT` on its kernel database, `USAGE` on schema `public` and `SELECT`, `DELETE` on every kernel purge table that exists (the scheduled purge logs in as it; without `CONNECT` the purge fails with `permission denied for database`, with `CONNECT` alone every table is refused) | `GRANT CONNECT` (exactly `CONNECT`), then the same schema and table grants customer creation gives, then reads all of it back. It never creates a role: a customer without one has no kernel database provisioned |
 | `kernel-api-nats-seed` | the NATS seed `kernel-api/tenant_<slug>.nk` exists, every seed of the customer's current module set exists, **no seed is held for a module outside that set** (the declarative apply would revoke and delete it, so it is reported as drift before apply does it), and the broker serves the customer's account (the kernel API event relay publishes as that identity). The check reads seeds and the accounts file only; it never looks at JetStream streams | the same `nats-auth` ensure the lifecycle verbs use, over the customer's **current** module set read from the registry (`plt.module_enablement`) plus the `kernel-api` identity, then the account reload; a hand-written module list is never needed |
+| `kernel-app-reader` | the customer's app role `k_<hex>_app` holds, as its own DIRECT grants on the kernel model (schema `idt` of its kernel database), `USAGE` on the schema, `SELECT` on the twelve tables the roster reads and `INSERT`, `UPDATE` on the nine the system writer uses, and never `DELETE` or `TRUNCATE`; nothing is granted to `PUBLIC`, and no column-level grant exists for the app role or `PUBLIC`. A table the kernel chain has not created yet is not a problem. The app role also inherits the owner role until TASK-192; the check reads the direct grants, so removing that membership later does not change gremion-ui's roster access. The kernel API connects as the same role and needs its own grants before that membership is removed | `REVOKE ALL` from `PUBLIC` and the app role on each of those tables that exists, then grants exactly that set and `USAGE` on the schema, and reads it back (it fails loudly when the post-condition does not hold). Tables outside the list are not touched, and a table the chain adds later is granted by the next apply |
 | `vorstand-role` | the standard realm role `vorstand` exists AND is listed in the `gremion-ui` client's realm-role scope mappings (`fullScopeAllowed` is false, so a role missing there never reaches a token); a realm created before the role was added to the realm template shows it RED | creates the role and the scope mapping; both steps are idempotent |
 
 Two realm checks cover the e-mail change in Settings > Profil. `update-email-action` holds when

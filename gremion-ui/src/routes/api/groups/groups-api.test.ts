@@ -16,6 +16,12 @@ const { mockGetResources, mockEnqueueResources } = vi.hoisted(() => ({
 }))
 const { mockHasRole } = vi.hoisted(() => ({ mockHasRole: vi.fn().mockReturnValue(true) }))
 
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
+vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn(async () => undefined) }))
+vi.mock('$lib/server/roster/unit-writer', async () => (await import('$lib/server/governance/testing/route-gate')).committeeWriterMock((...a: never[]) => mockCreateOrgUnit(...a), (...a: never[]) => mockDeleteOrgUnit(...a)))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnits: mockListOrgUnits,
   createOrgUnit: mockCreateOrgUnit,

@@ -10,6 +10,19 @@ import { GREMION_ORG_SCHEMA, orgSchemaFromBlueprint } from '../governance/org-sc
 import { createRole, createAssignment } from '../governance/governance-db'
 import { provisionOrgUnit, addMember, defaultAdapters } from '../governance/provisioning/orchestrator'
 import type { Adapters, ProvisioningReport } from '../governance/provisioning/types'
+import {
+  assertKernelSeedReady,
+  rosterSourceNow,
+  seedAssignmentsKernel,
+  seedMembershipsKernel,
+  seedOrgUnitsKernel,
+  seedPeopleKernel,
+  seedRolesKernel,
+} from './seed-kernel'
+
+// KERNEL MODE (roster.source = kernel, user management U14): the four roster steps below (units, memberships, roles, assignments) write the kernel
+// model through the system writer (seed-kernel.ts); there is no signed-in person in a setup request. The source is read fresh at each step; app mode runs
+// exactly the code that is here.
 
 /** Grace-period days for seeded roles — mirrors the governance roles API default. */
 const SEED_GRACE_PERIOD_DAYS = 14
@@ -221,6 +234,7 @@ export async function seedOrgUnits(
   bp: GremionBlueprint,
   adapters: Adapters
 ): Promise<{ idMap: Map<string, string>; reports: Array<{ orgUnitKey: string; report: ProvisioningReport }> }> {
+  if ((await rosterSourceNow()) === 'kernel') return seedOrgUnitsKernel(orderByDepth(bp), adapters)
   const idMap = new Map<string, string>()
   const reports: Array<{ orgUnitKey: string; report: ProvisioningReport }> = []
   for (const ou of orderByDepth(bp)) {
@@ -261,6 +275,7 @@ export async function seedMemberships(
   orgUnitMap: Map<string, string>,
   adapters: Adapters
 ): Promise<ProvisioningReport[]> {
+  if ((await rosterSourceNow()) === 'kernel') return seedMembershipsKernel(bp, userMap, orgUnitMap)
   const reports: ProvisioningReport[] = []
   for (const m of bp.memberships) {
     const orgUnitId = orgUnitMap.get(m.orgUnitKey)
@@ -288,6 +303,7 @@ export async function seedRoles(
   bp: GremionBlueprint,
   orgUnitMap: Map<string, string>
 ): Promise<Map<string, string>> {
+  if ((await rosterSourceNow()) === 'kernel') return seedRolesKernel(bp, orgUnitMap)
   const map = new Map<string, string>()
   for (const r of bp.roles) {
     const orgUnitId = orgUnitMap.get(r.orgUnitKey)
@@ -310,6 +326,7 @@ export async function seedAssignments(
   roleMap: Map<string, string>,
   userMap: Map<string, string>
 ): Promise<void> {
+  if ((await rosterSourceNow()) === 'kernel') return seedAssignmentsKernel(bp, roleMap, userMap)
   const assignedBy = userMap.get('dev.admin')
   if (!assignedBy) throw new Error('seedAssignments: dev.admin user id missing')
   for (const a of bp.assignments) {
@@ -378,8 +395,13 @@ export async function runSeed(bp: GremionBlueprint, deps: SeedDeps = {}): Promis
   const adapters = deps.adapters ?? defaultAdapters()
   const includeDemo = deps.includeDemo ?? env.SEED_DEMO_FIXTURES === 'true'
 
+  // kernel mode: the model must be ready BEFORE the first Keycloak account is made (a refusal leaves nothing behind)
+  const kernelMode = (await rosterSourceNow()) === 'kernel'
+  if (kernelMode) await assertKernelSeedReady()
   const userMap = await seedUsers(bp, kc, password)
   await seedDevAdminGroups(kc, userMap)
+  // kernel mode: the persons of the blueprint's users and the grants of the admins among them, before any committee or membership
+  if (kernelMode) await seedPeopleKernel(bp, userMap)
   // P2.2 (#202): the kind catalog must exist before org units — the
   // org_units.kind FK (migration 038) references org_unit_kind.
   await seedOrgSchema(bp)

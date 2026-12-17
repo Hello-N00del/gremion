@@ -1,23 +1,30 @@
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { m } from '$lib/i18n/paraglide/messages.js'
-import { listOrgUnits, createOrgUnit, deleteOrgUnit } from '$lib/server/governance/org-units-db'
+import { listOrgUnits } from '$lib/server/governance/org-units-db'
+import { createCommittee, deleteCommittee } from '$lib/server/roster/unit-writer'
+import { forbidden, recordAudit, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { getResources, enqueueResources } from '$lib/server/governance/provisioning/ledger'
-import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 
-const createGroupSchema = z.object({ name: z.string().min(1).max(100) })
+const createGroupSchema = z.object({
+  name: z.string().min(1).max(100),
+  // the id an earlier answer `outcome_unknown` named: completes THAT group (kernel mode); app mode ignores it
+  committeeId: z.string().uuid().optional()
+})
 
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
+  if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/+server.ts#GET:GET:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
   }
   const units = await listOrgUnits()
   const data = await Promise.all(units.map(async (u) => ({
@@ -27,11 +34,12 @@ export const GET: RequestHandler = async ({ locals }) => {
   return json({ success: true, data })
 }
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
+  if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
   }
   const parsed = createGroupSchema.safeParse(await request.json())
   if (!parsed.success) {
@@ -47,15 +55,24 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   // The modules the shared services may be used for: level 2 narrowed by level 1 (module-gate.ts).
   const modules = await enqueueModulesForCurrentTenant(locals)
-  const unit = await getDb().begin(async (tx) => {
-    const u = await createOrgUnit(tx, {
-      name: parsed.data.name, description: null, parentId: null, kind: 'group',
-      visibility: 'committee_only', wantsMatrixRoom: true, wantsNextcloudFolder: true
-    })
-    await enqueueResources(tx, u.id, wantedSubsystems(u, modules))
-    return u
-  })
+  // A root group: in kernel mode createCommittee makes the anchor (under the `structure` writer), the `idt.body` and the root `idt.org_unit` with the same ids.
+  let unit
+  try {
+    unit = await createCommittee(
+      {
+        ...(parsed.data.committeeId ? { id: parsed.data.committeeId } : {}),
+        name: parsed.data.name, description: null, parentId: null, kind: 'group',
+        visibility: 'committee_only', wantsMatrixRoom: true, wantsNextcloudFolder: true,
+      },
+      { inAnchorTx: (tx, u) => enqueueResources(tx, u.id, wantedSubsystems(u, modules)), completes: parsed.data.committeeId !== undefined },
+    )
+  } catch (err) {
+    const failure = writeFailure(err)
+    if (failure) return failure
+    throw err
+  }
   const report = await provisionOrgUnit(unit.id)
+  await recordAudit(await rosterSource(), { userId: user.id, field: 'org_unit.create', oldValue: null, newValue: `${unit.id}:group:${report.overall}` })
 
   if (report.overall === 'failed') {
     const kcErr = report.subsystems.find((s) => s.subsystem === 'keycloak')?.error
@@ -66,8 +83,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // Guard the row deletion too (#208): if the DB cleanup throws, an unhandled
     // error would bubble up as an opaque 500 and hide the real provisioning
     // failure. Swallow it (an orphaned DB row is the lesser evil) and always
-    // return the structured 502.
-    try { await deleteOrgUnit(unit.id) } catch (delErr) {
+    // return the structured 502. (deleteCommittee also archives the kernel unit in kernel mode.)
+    try { await deleteCommittee(unit.id) } catch (delErr) {
       console.error('[api/groups] org_unit row cleanup failed after provisioning failure:', delErr)
     }
     return json(
@@ -76,5 +93,5 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     )
   }
 
-  return json({ success: true, data: { id: unit.id, report } }, { status: 201 })
+  return json(withWarnings({ success: true, data: { id: unit.id, report } }), { status: 201 })
 }

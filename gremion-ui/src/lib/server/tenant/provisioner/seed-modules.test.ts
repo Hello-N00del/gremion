@@ -25,6 +25,7 @@ vi.mock('$lib/server/tenant/provisioner/member-import-adapters', async (importOr
   seedVertical: (...args: unknown[]) => seedVertical(...args),
   sqlOrgStore: () => ({}),
 }))
+vi.mock('$lib/server/tenant/provisioner/member-import-kernel', () => ({ orgStoreForCurrentTenant: async () => ({}) }))
 vi.mock('$lib/server/tenant/provisioner/customer-adapters', () => ({
   inActiveContext: async (_c: unknown, fn: () => Promise<unknown>) => fn(),
 }))

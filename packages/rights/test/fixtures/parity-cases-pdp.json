@@ -1,0 +1,88 @@
+{
+  "description": "Further grant and role fixtures for the kernel parity replay (services/kernel-api test/authz/pdp-parity.int.test.ts). Same shape and the same bodies, units and custom roles as parity-cases.json, which this file extends: only the cases are new. They pin what the base cases do not ask: a level-a right held at another unit or in another body, a customer-level role restricted to one unit answering a level-a right elsewhere, a bare capability grant of a level-a right, and the reach of a body admin over a whole body. The kernel parity test replays EVERY check of both files through the decision point (the pdp flag of the base file is not consulted any more) and requires the decision point, evaluate() and the expectation to agree.",
+  "version": 1,
+  "extends": "parity-cases.json",
+  "cases": [
+    {
+      "name": "a level-a right held at another unit answers everywhere, a level-u right does not",
+      "grants": [{ "kind": "role", "role": "member", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "files.use", "scope": "B", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "C", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "V", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "B", "expect": false, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "C", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a body admin restricted to unit A holds the level-a body read in another body",
+      "grants": [{ "kind": "role", "role": "body_admin", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "idt.body.read", "scope": "C", "expect": true, "pdp": true },
+        { "right": "idt.body.read", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "idt.members.view", "scope": "G", "expect": true, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "C", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "G", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "an it admin restricted to unit A still answers a level-a right at another unit, but no level-c right and no other unit",
+      "grants": [{ "kind": "role", "role": "it_admin", "body": "verwaltung", "resource": "A" }],
+      "checks": [
+        { "right": "files.use", "scope": "B", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "G", "expect": true, "pdp": true },
+        { "right": "idt.settings.manage", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "B", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "V", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a bare capability grant of a level-a right",
+      "grants": [{ "kind": "capability", "capability": "files.use", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "files.use", "scope": "A", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "B", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "G", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "messages.use", "scope": "A", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a body admin over the whole body b1 reaches both units of b1, no unit of b2 and the customer level of nothing",
+      "grants": [{ "kind": "role", "role": "body_admin", "body": "b1", "resource": null }],
+      "checks": [
+        { "right": "idt.role.manage", "scope": "A", "expect": true, "pdp": true },
+        { "right": "idt.role.manage", "scope": "B", "expect": true, "pdp": true },
+        { "right": "idt.role.manage", "scope": "G", "expect": false, "pdp": true },
+        { "right": "idt.role.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.person.manage", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a council admin reaches the units of every body and the administration body's own unit",
+      "grants": [{ "kind": "role", "role": "council_admin", "body": "verwaltung", "resource": null }],
+      "checks": [
+        { "right": "idt.role.manage", "scope": "A", "expect": true, "pdp": true },
+        { "right": "idt.role.manage", "scope": "G", "expect": true, "pdp": true },
+        { "right": "idt.role.manage", "scope": "V", "expect": true, "pdp": true },
+        { "right": "idt.grant.manage", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "fin.expense.approve", "scope": "A", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a person with a voting membership in A and an office in B holds the facts only there, and no grant",
+      "votingUnits": ["A"],
+      "officeUnits": ["B"],
+      "grants": [],
+      "checks": [
+        { "right": "gov.vote.cast", "scope": "A", "expect": true, "pdp": false },
+        { "right": "gov.quorum.count", "scope": "A", "expect": true, "pdp": false },
+        { "right": "gov.vote.cast", "scope": "B", "expect": false, "pdp": false },
+        { "right": "gov.office.hold", "scope": "B", "expect": true, "pdp": false },
+        { "right": "gov.portfolio.hold", "scope": "A", "expect": false, "pdp": false },
+        { "right": "gov.vote.cast", "scope": "customer", "expect": false, "pdp": false },
+        { "right": "files.use", "scope": "A", "expect": false, "pdp": true }
+      ]
+    }
+  ]
+}

@@ -2,11 +2,12 @@
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import {
   getOrgUnit, deleteOrgUnit, deleteBoardsAfterCommit,
-  listOrgUnitMembers, getChildOrgUnits, isMemberOf
+  listOrgUnitMembers, getChildOrgUnits, isMemberOf, OrgUnitCycleError
 } from '$lib/server/governance/org-units-db'
 import {
   getOrgUnitDependents, describeOrgUnitDependents, describeCheckUnavailable, askModulesAboutOrgUnit,
@@ -17,24 +18,33 @@ import { getDb } from '$lib/server/db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import { listRoles } from '$lib/server/governance/governance-db'
 import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/governance/provisioning/orchestrator'
-import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { forbidden, recordAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { deleteCommitteeInKernel } from '$lib/server/governance/committee-delete'
+import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
+import { renameOrMoveCommittee } from '$lib/server/roster/unit-writer'
+import { RosterPortError } from '$lib/server/roster/write-fence'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const updateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).nullable().optional(),
-  visibility: z.enum(['all_members', 'committee_only']).optional()
+  visibility: z.enum(['all_members', 'committee_only']).optional(),
+  // move: another parent (kernel mode only); null = make it a root where the placement rules allow it
+  parentId: z.string().uuid().nullable().optional()
 })
 
-export const GET: RequestHandler = async ({ params, locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  // legacy-or-can, not with-roster: a person who reads today still reads in both modes (an unplaced realm member would lose the read under can() alone)
+  if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+    return forbidden()
+  }
   const unit = await getOrgUnit(params.id)
   if (!unit) return json({ success: false, error: 'Not found' }, { status: 404 })
   // R29-F104-KTWIN (kernel twin of F1-FIX-04 / S3#33, operator decision D-3):
@@ -53,22 +63,73 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return json({ success: true, data: { ...unit, members, roles, children } })
 }
 
-export const PATCH: RequestHandler = async ({ params, request, locals }) => {
+export const PATCH: RequestHandler = async (event) => {
+  const { params, request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#PATCH:PATCH:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
+  }
   const parsed = updateSchema.safeParse(await request.json())
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues.map((i) => i.message).join(', ') }, { status: 400 })
   }
+  const source = await rosterSource()
+  const { parentId, ...rest } = parsed.data
+  let patch = { ...rest } as { name?: string; description?: string | null; visibility?: 'all_members' | 'committee_only'; parentId?: string | null }
+  let moved = false
+  if (parentId !== undefined) {
+    // a parent change is a new ability of the route and belongs to the kernel model: until the customer is cut over it stays refused
+    if (source !== 'kernel') return refuse('roster_not_cut_over', 409)
+    const unit = await getOrgUnit(params.id)
+    if (!unit) return json({ success: false, error: 'Not found' }, { status: 404 })
+    if (parentId !== unit.parent_id) {
+      let parentKind: string | null = null
+      if (parentId !== null) {
+        if (parentId === params.id) return refuse('org_unit_cycle', 409)
+        const parent = await getOrgUnit(parentId)
+        if (!parent) return json({ success: false, error: m['api.parentUnitNotFound']() }, { status: 400 })
+        parentKind = parent.kind
+      }
+      // the same placement rule as the create paths
+      const placementError = validateCreatePlacement(await loadOrgSchema(), unit.kind, parentKind)
+      if (placementError) return json({ success: false, error: placementError }, { status: 400 })
+      patch = { ...patch, parentId }
+      moved = true
+    }
+  }
+  // KERNEL FIRST for a new name or a new parent: the kernel model owns structure; the anchor row is its mirror. Description and visibility never call the kernel.
+  if (source === 'kernel' && (patch.name !== undefined || moved)) {
+    try {
+      await renameOrMoveCommittee(params.id, { ...(patch.name !== undefined ? { name: patch.name } : {}), ...(moved ? { parentId: patch.parentId as string | null } : {}) })
+    } catch (err) {
+      const failure = writeFailure(err)
+      if (failure) return failure
+      throw err
+    }
+  }
   // a new name is carried to the unit's external resources (its Nextcloud folder is renamed with it)
-  const updated = await updateOrgUnitProvisioned(params.id, parsed.data)
+  let updated
+  try {
+    updated = await updateOrgUnitProvisioned(params.id, patch)
+  } catch (err) {
+    if (err instanceof OrgUnitCycleError) return refuse('org_unit_cycle', 409)
+    // the kernel accepted and the mirror did not: say so. The same PATCH again finds the kernel done and completes the mirror.
+    if (source === 'kernel' && (patch.name !== undefined || moved)) {
+      console.error('[committee PATCH] the kernel model was changed but the anchor mirror could not be written (code mirror_write_failed)')
+      return writeFailure(new RosterPortError('mirror_write_failed', { kernelDone: 'true' }))!
+    }
+    throw err
+  }
   if (!updated) return json({ success: false, error: 'Not found' }, { status: 404 })
-  return json({ success: true, data: updated })
+  await recordAudit(source, {
+    userId: user.id, field: 'org_unit.update', oldValue: null,
+    newValue: `${params.id}:${[patch.name !== undefined ? 'name' : null, moved ? 'parent' : null, patch.description !== undefined ? 'description' : null, patch.visibility !== undefined ? 'visibility' : null].filter(Boolean).join(',')}:ok`
+  })
+  return json(withWarnings({ success: true, data: updated }))
 }
 
 /** Thrown inside the delete transaction: roll it back and answer with `response`. */
@@ -78,14 +139,16 @@ class RollbackWith extends Error {
   }
 }
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
+export const DELETE: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
+  }
   const unit = await getOrgUnit(params.id)
   if (!unit) return json({ success: false, error: 'Not found' }, { status: 404 })
 
@@ -100,43 +163,60 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     return json({ success: false, error: describeCheckUnavailable(err.what) }, { status: 503 })
   }
 
-  // The database comes first. One transaction locks the unit row (a record that points at
-  // it has to wait), counts what hangs on it, DELETEs the row (a foreign key nobody
-  // anticipated fails right here) and only then tears the external resources down, with
-  // the transaction still open. A refusal, a failed teardown or a crash rolls the delete
-  // back and leaves the Keycloak group, the Nextcloud folder and the Matrix room as they
-  // were; nothing is answered 409 after something external is already gone.
-  try {
-    await getDb().begin(async (tx) => {
-      const locked = await tx`SELECT id FROM org_units WHERE id = ${params.id} FOR UPDATE`
-      if (locked.length === 0) throw new RollbackWith(json({ success: false, error: 'Not found' }, { status: 404 }))
+  const source = await rosterSource()
+  if (source === 'kernel') {
+    // KERNEL MODE: the order of committee-delete.ts (every step that can still refuse comes before the first destruction outside the database)
+    let refusal: Response | null
+    try {
+      refusal = await deleteCommitteeInKernel(params.id, modules)
+    } catch (err) {
+      const failure = writeFailure(err)
+      if (failure) return failure
+      throw err
+    }
+    if (refusal) return refusal
+  } else {
+    // The database comes first. One transaction locks the unit row (a record that points at
+    // it has to wait), counts what hangs on it, DELETEs the row (a foreign key nobody
+    // anticipated fails right here) and only then tears the external resources down, with
+    // the transaction still open. A refusal, a failed teardown or a crash rolls the delete
+    // back and leaves the Keycloak group, the Nextcloud folder and the Matrix room as they
+    // were; nothing is answered 409 after something external is already gone.
+    try {
+      await getDb().begin(async (tx) => {
+        const locked = await tx`SELECT id FROM org_units WHERE id = ${params.id} FOR UPDATE`
+        if (locked.length === 0) throw new RollbackWith(json({ success: false, error: 'Not found' }, { status: 404 }))
 
-      const stillThere = describeOrgUnitDependents(await getOrgUnitDependents(tx, params.id, modules))
-      if (stillThere) throw new RollbackWith(json({ success: false, error: stillThere }, { status: 409 }))
+        const stillThere = describeOrgUnitDependents(await getOrgUnitDependents(tx, params.id, modules))
+        if (stillThere) throw new RollbackWith(json({ success: false, error: stillThere }, { status: 409 }))
 
-      try {
-        await deleteOrgUnit(tx, params.id) // CASCADE clears the unit's own rows (org-unit-dependents.ts)
-      } catch (err) {
-        if (!isForeignKeyViolation(err)) throw err
-        throw new RollbackWith(json({ success: false, error: orgUnitStillReferenced() }, { status: 409 }))
-      }
+        try {
+          await deleteOrgUnit(tx, params.id) // CASCADE clears the unit's own rows (org-unit-dependents.ts)
+        } catch (err) {
+          if (!isForeignKeyViolation(err)) throw err
+          throw new RollbackWith(json({ success: false, error: orgUnitStillReferenced() }, { status: 409 }))
+        }
 
-      const report = await deprovisionOrgUnit(params.id)
-      if (report.subsystems.some((s) => s.status === 'failed')) {
-        // Keep the unit so the teardown can be retried: the rollback puts the row back.
-        throw new RollbackWith(
-          json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 })
-        )
-      }
-    })
-  } catch (err) {
-    if (err instanceof RollbackWith) return err.response
-    throw err
+        const report = await deprovisionOrgUnit(params.id)
+        if (report.subsystems.some((s) => s.status === 'failed')) {
+          // Keep the unit so the teardown can be retried: the rollback puts the row back.
+          throw new RollbackWith(
+            json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 })
+          )
+        }
+      })
+    } catch (err) {
+      if (err instanceof RollbackWith) return err.response
+      // the flag moved to kernel between the read above and the lock: the roster fence refuses the anchor delete by code
+      const failure = writeFailure(err)
+      if (failure) return failure
+      throw err
+    }
   }
   // The unit is gone for good. Boards kept in the board module's own database go now.
   await deleteBoardsAfterCommit(params.id)
-  await writeAuditEntry({
+  await recordAudit(source, {
     userId: user.id, field: 'org_unit.delete', oldValue: unit.name, newValue: params.id
   })
-  return json({ success: true, data: null })
+  return json(withWarnings({ success: true, data: null }))
 }

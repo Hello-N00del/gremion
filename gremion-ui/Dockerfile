@@ -39,6 +39,8 @@ COPY packages/provisioning/package.json ./packages/provisioning/
 # @gremion/retention (a devDependency): the install needs the workspace member; its source is COPYed
 # below too, because check-dockerfile-workspace-closure wants every closure member whole.
 COPY packages/retention/package.json ./packages/retention/
+# @gremion/rights (user management): the rights catalogue, bundles and evaluator gremion-ui imports; its manifest joins the install, its source is COPYed below.
+COPY packages/rights/package.json ./packages/rights/
 COPY packages/tenant-store/package.json ./packages/tenant-store/
 COPY packages/module-catalogue/package.json ./packages/module-catalogue/
 COPY packages/generated-clients/package.json ./packages/generated-clients/
@@ -68,6 +70,7 @@ COPY packages/tokens ./packages/tokens/
 COPY packages/provisioning ./packages/provisioning/
 COPY packages/tenant-store ./packages/tenant-store/
 COPY packages/retention ./packages/retention/
+COPY packages/rights ./packages/rights/
 COPY packages/module-catalogue ./packages/module-catalogue/
 COPY packages/generated-clients ./packages/generated-clients/
 COPY packages/edge-routers ./packages/edge-routers/

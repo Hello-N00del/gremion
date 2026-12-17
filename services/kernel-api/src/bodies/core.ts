@@ -17,6 +17,8 @@ import type { Sql } from '@gremion/db'
 import { enqueue } from '@gremion/events'
 import { IDT_EVENTS, IDT_SOURCE, eventTypeOf, type IdtEventKey, type IdtPayload } from '../outbox/catalogue.ts'
 import type { Actor, WriteAuthorizer } from './authz.ts'
+import { GrantError } from '../authz/errors.ts'
+import type { EnabledModules } from '../authz/pdp.ts'
 import { BodiesError } from './errors.ts'
 import { inCustomerTx } from './tx.ts'
 
@@ -27,6 +29,12 @@ export interface OpCtx {
   customerId: string
   actor: Actor
   traceparent?: string
+  /** The verified claims of the person's token: the step-up check of the operations that ask for one reads them. Absent for the operator surfaces. */
+  claims?: Record<string, unknown>
+  /** The live module registry read (the role domain decides module rights with it). Absent: the operations that need it refuse. */
+  enabledModules?: EnabledModules
+  /** Seconds since the epoch; tests inject it. */
+  nowSeconds?: () => number
 }
 
 export interface Written {
@@ -47,8 +55,13 @@ export function expectVersion(actual: number, expected: number | undefined, what
 
 export interface Core {
   run<T>(ctx: OpCtx, fn: (tx: Sql) => Promise<T>): Promise<T>
-  /** Decided inside the write's own transaction `tx` (opened by run()), never on a second pooled connection. */
-  allow(ctx: OpCtx, tx: Sql, operation: string, bodyId: string | null): Promise<void>
+  /**
+   * Decided inside the write's own transaction `tx` (opened by run()), never on a second pooled connection. `orgUnitId`: the committee the
+   * write is about (its body must be `bodyId`). A refusal names the reach (unit_scope) when the actor holds the right elsewhere.
+   */
+  allow(ctx: OpCtx, tx: Sql, operation: string, bodyId: string | null, orgUnitId?: string | null): Promise<void>
+  /** The same decision as a boolean (an either-or of two rights asks twice). */
+  may(ctx: OpCtx, tx: Sql, operation: string, bodyId: string | null, orgUnitId?: string | null): Promise<boolean>
   emit<K extends IdtEventKey>(tx: Sql, ctx: OpCtx, key: K, version: number, id: string, payload: IdtPayload<K>): Promise<void>
   kindOf(tx: Sql, customerId: string, kindKey: string, level: 'body' | 'unit'): Promise<{ is_organ: boolean; can_hold_seats: boolean }>
   activeBody(tx: Sql, customerId: string, bodyId: string): Promise<void>
@@ -58,11 +71,14 @@ export function makeCore(authorizer: WriteAuthorizer): Core {
   return {
     run: (ctx, fn) => inCustomerTx(ctx.sql, ctx.customerId, fn),
 
-    async allow(ctx, tx, operation, bodyId) {
-      if (!(await authorizer.authorize({ actor: ctx.actor, customerId: ctx.customerId, operation, bodyId, sql: tx }))) {
-        throw new BodiesError('FORBIDDEN', `${operation} is not permitted for this caller`)
-      }
+    async allow(ctx, tx, operation, bodyId, orgUnitId) {
+      const req = { actor: ctx.actor, customerId: ctx.customerId, operation, bodyId, orgUnitId: orgUnitId ?? null, sql: tx }
+      if (await authorizer.authorize(req)) return
+      if ((await authorizer.refusal?.(req)) === 'unit_scope') throw new GrantError('unit_scope', `${operation} is outside the reach of this caller`)
+      throw new BodiesError('FORBIDDEN', `${operation} is not permitted for this caller`)
     },
+
+    may: (ctx, tx, operation, bodyId, orgUnitId) => authorizer.authorize({ actor: ctx.actor, customerId: ctx.customerId, operation, bodyId, orgUnitId: orgUnitId ?? null, sql: tx }),
 
     async emit(tx, ctx, key, version, id, payload) {
       await enqueue(tx, {

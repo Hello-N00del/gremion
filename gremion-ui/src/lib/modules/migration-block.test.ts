@@ -49,6 +49,10 @@ export const KERNEL_BLOCK_BASENAMES = [
   '0066_board_location.sql',
   // Minutes: who submitted and who approved a protocol (claimed through register.mjs).
   '0067_protocol_approval.sql',
+  // User management: rollout flags, shadow log, cutover run, legacy roster freeze (claimed through register.mjs).
+  '0068_rollout_and_shadow.sql',
+  // User management: the audit scope expression index (claimed through register.mjs).
+  '0069_audit_scope_index.sql',
 ]
 
 /** Module-owned or unshipped numbers that must never appear in the kernel block. */
@@ -64,8 +68,8 @@ describe('kernel data-plane migration block', () => {
     expect(onDisk).toEqual([...KERNEL_BLOCK_BASENAMES].sort())
   })
 
-  it('is 40 files', () => {
-    expect(KERNEL_BLOCK_BASENAMES.length).toBe(40)
+  it('is 42 files', () => {
+    expect(KERNEL_BLOCK_BASENAMES.length).toBe(42)
   })
 
   it('carries no module-owned or unshipped file', () => {
@@ -103,7 +107,7 @@ export const PORTED_BASENAMES = [
  * through the TASK-029 register. They are neither pre-port-back nor ported, so
  * they must not move the pre-port-back high-water mark.
  */
-export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql']
+export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql']
 const PRE_PORT_BACK_BASENAMES = KERNEL_BLOCK_BASENAMES.filter(
   (f) => !PORTED_BASENAMES.includes(f) && !POST_PORT_BACK_BASENAMES.includes(f),
 )

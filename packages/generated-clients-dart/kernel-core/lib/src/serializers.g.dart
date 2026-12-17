@@ -10,15 +10,36 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(AuthzDecision.serializer)
       ..add(AuthzDecisionRequest.serializer)
       ..add(AuthzDecisionRequestResource.serializer)
+      ..add(Basis.serializer)
+      ..add(BasisKindEnum.serializer)
       ..add(Body.serializer)
       ..add(BodyStateEnum.serializer)
       ..add(BodyTree.serializer)
+      ..add(CorrectMembershipRequest.serializer)
       ..add(CreateBody.serializer)
+      ..add(CreateOrgUnitRequest.serializer)
+      ..add(CreateSeatRequest.serializer)
+      ..add(CreateSeatRequestFillModeEnum.serializer)
+      ..add(CreateSeatRequestHolderCardinalityEnum.serializer)
+      ..add(CreateSeatRequestSeatKindEnum.serializer)
       ..add(CustomerSettings.serializer)
       ..add(CustomerSettingsDefaultLocaleEnum.serializer)
       ..add(CustomerSettingsFormOfAddressEnum.serializer)
+      ..add(DerivedGrant.serializer)
+      ..add(DerivedGrantOriginKindEnum.serializer)
+      ..add(DerivedGrantSource_Enum.serializer)
+      ..add(DerivedGrantStateEnum.serializer)
       ..add(EnabledModule.serializer)
       ..add(EnabledModules.serializer)
+      ..add(EndMembershipRequest.serializer)
+      ..add(EndMembershipRequestEndReasonEnum.serializer)
+      ..add(EndTenureRequest.serializer)
+      ..add(EndTenureRequestEndReasonEnum.serializer)
+      ..add(EndTenuresBulkRequest.serializer)
+      ..add(EndTenuresBulkRequestEndReasonEnum.serializer)
+      ..add(EnsurePersonRequest.serializer)
+      ..add(EnsuredPerson.serializer)
+      ..add(EnsuredPersonAccountStateEnum.serializer)
       ..add(Grant.serializer)
       ..add(GrantGrantKindEnum.serializer)
       ..add(GrantGranterKindEnum.serializer)
@@ -53,6 +74,13 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(PreferencePatchLocaleEnum.serializer)
       ..add(PreferenceUpdatedByKindEnum.serializer)
       ..add(Problem.serializer)
+      ..add(RevokeAllResult.serializer)
+      ..add(Role.serializer)
+      ..add(RoleCreateRequest.serializer)
+      ..add(RoleOriginEnum.serializer)
+      ..add(RoleScopeLevelEnum.serializer)
+      ..add(RoleStateEnum.serializer)
+      ..add(RoleUpdateRequest.serializer)
       ..add(Seat.serializer)
       ..add(SeatFillModeEnum.serializer)
       ..add(SeatHolder.serializer)
@@ -61,12 +89,20 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(SeatSeatKindEnum.serializer)
       ..add(SeatStateEnum.serializer)
       ..add(SeatTenures.serializer)
+      ..add(SeatWritten.serializer)
       ..add(StartMembership.serializer)
       ..add(StartMembershipParticipationKindEnum.serializer)
+      ..add(StartTenureRequest.serializer)
+      ..add(StartTenureRequestSource_Enum.serializer)
       ..add(TenancySelf.serializer)
       ..add(Tenure.serializer)
       ..add(TenureEndReasonEnum.serializer)
       ..add(TenureSource_Enum.serializer)
+      ..add(TenuresEnded.serializer)
+      ..add(TenuresEndedTenuresInner.serializer)
+      ..add(UpdateOrgUnitRequest.serializer)
+      ..add(UpdateOrgUnitRequestStateEnum.serializer)
+      ..add(UpdateSeatRequest.serializer)
       ..add(Written.serializer)
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Body)]),
@@ -80,6 +116,12 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Grant)]),
           () => ListBuilder<Grant>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(Grant)]),
+          () => ListBuilder<Grant>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(DerivedGrant)]),
+          () => ListBuilder<DerivedGrant>())
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Membership)]),
           () => ListBuilder<Membership>())
@@ -100,8 +142,27 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Tenure)]),
-          () => ListBuilder<Tenure>()))
+          () => ListBuilder<Tenure>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltList, const [const FullType(TenuresEndedTenuresInner)]),
+          () => ListBuilder<TenuresEndedTenuresInner>()))
     .build();
 
 // ignore_for_file: deprecated_member_use_from_same_package,type=lint

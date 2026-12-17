@@ -7,6 +7,7 @@
 // ISO strings). The response contract checks them before they leave.
 import type { Sql } from '@gremion/db'
 import { BodiesError } from './errors.ts'
+import { PARKED_BEFORE } from './roster.ts'
 import { inCustomerTx } from './tx.ts'
 
 export interface ReadCtx {
@@ -66,7 +67,9 @@ export const bodiesReads = {
       if (!s) throw new BodiesError('NOT_FOUND', `seat ${seatId}`)
       const rows = await tx<{ tenure_id: string; person_id: string; wahlperiode_id: string | null; starts_on: string; planned_end_on: string | null; ended_on: string | null; end_reason: string | null; source: string }[]>`
         SELECT tenure_id, person_id, wahlperiode_id, starts_on::text AS starts_on, planned_end_on::text AS planned_end_on, ended_on::text AS ended_on, end_reason, source
-          FROM idt.tenure WHERE customer_id = ${ctx.customerId}::uuid AND seat_id = ${seatId}::uuid ORDER BY starts_on DESC, tenure_id DESC`
+          FROM idt.tenure WHERE customer_id = ${ctx.customerId}::uuid AND seat_id = ${seatId}::uuid
+           AND NOT (ended_at IS NOT NULL AND starts_on < ${PARKED_BEFORE}::date)
+         ORDER BY starts_on DESC, tenure_id DESC`
       return {
         seatId,
         tenures: rows.map((t) => ({ tenureId: t.tenure_id, personId: t.person_id, wahlperiodeId: t.wahlperiode_id, startsOn: t.starts_on, plannedEndOn: t.planned_end_on, endedOn: t.ended_on, endReason: t.end_reason, source: t.source })),
@@ -82,6 +85,8 @@ export const bodiesReads = {
         SELECT membership_id, person_id, org_unit_id, participation_kind, voting, valid_from::text AS valid_from, valid_until::text AS valid_until, wahlperiode_id, end_reason, source
           FROM idt.membership
          WHERE customer_id = ${ctx.customerId}::uuid AND body_id = ${bodyId}::uuid AND valid_from <= ${asOfDay}::date AND (valid_until IS NULL OR valid_until >= ${asOfDay}::date)
+           AND (ended_at IS NULL OR ended_at > now() OR ${asOfDay}::date < current_date)
+           AND NOT (ended_at IS NOT NULL AND valid_from < ${PARKED_BEFORE}::date)
          ORDER BY valid_from, membership_id`
       return {
         bodyId,

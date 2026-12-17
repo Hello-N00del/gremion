@@ -1,5 +1,6 @@
 import type { Role } from '$lib/auth/types'
 import { MODULE_MANIFESTS } from './manifests'
+import type { ModulePage, RightDecl } from './types'
 
 // The registered module set + order now live in the manifests barrel
 // (./manifests). Re-exported here so existing `import { MODULE_MANIFESTS } from
@@ -47,6 +48,8 @@ export function composePageAccess(_vocabulary?: readonly string[]): Record<strin
   const access: Record<string, Role> = {}
   for (const m of MODULE_MANIFESTS) {
     for (const p of m.pages) {
+      // a path-level entry ('members/roles') and a page without an old gate are decided by their right, not by a role
+      if (isPathPage(p) || p.minRole === undefined) continue
       if (p.segment in access) {
         throw new Error(`Duplicate PAGE_ACCESS segment '${p.segment}' (module '${m.id}')`)
       }
@@ -54,6 +57,19 @@ export function composePageAccess(_vocabulary?: readonly string[]): Record<strin
     }
   }
   return access
+}
+
+/** A page entry below a top-level segment ('members/roles'): decided by the page guard before the segment entry. */
+export const isPathPage = (p: ModulePage): boolean => p.segment.includes('/')
+
+/** Every path-level page entry of the registered manifests (the page guard matches them by route id). */
+export function composePathPages(): ModulePage[] {
+  return MODULE_MANIFESTS.flatMap((m) => m.pages.filter(isPathPage))
+}
+
+/** The rights the registered modules declare, in manifest order. */
+export function composeRights(): RightDecl[] {
+  return MODULE_MANIFESTS.flatMap((m) => m.rights ?? [])
 }
 
 /** The module-disable route map consumed by hooks.server.ts. */

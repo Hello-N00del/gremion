@@ -12,7 +12,7 @@ vi.mock('$lib/server/handover/backend/tracks-client', () => ({ tracksClient: h.c
 vi.mock('$lib/server/handover/access', () => ({
   handoverAccess: { visibleUnitIds: async (u: { id: string; roles: string[] }) => ({ admin: u.roles.includes('it-admin'), unitIds: h.units[u.id] ?? [] }) },
 }))
-vi.mock('$lib/server/db', () => ({ getDb: () => Object.assign(async () => [{ id: 'd1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1', org_unit_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }], { call: 0 }) }))
+vi.mock('$lib/server/handover/roster-reads', () => ({ allOffices: async () => [{ id: 'd1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1', name: 'Vorsitz', orgUnitId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }] }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: async () => null }))
 
 import { GET, POST } from './+server'

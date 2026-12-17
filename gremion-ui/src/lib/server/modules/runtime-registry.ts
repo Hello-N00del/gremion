@@ -299,6 +299,10 @@ export interface DataProviderContract {
    *  A rejection is logged by the caller and never undoes the delete. Absent provider (board module off) =
    *  no call. */
   'board:delete-org-unit-boards': (orgUnitId: string) => Promise<BoardOrgUnitCleanup>
+  /** Elections: the org unit a Helios election (its uuid, as an office assignment names it) was made for, or null when the election is unknown or archived.
+   *  The office assignment asks it so that only an election of the unit counts as the basis of a mandate. A rejection is read as "cannot say" (the caller
+   *  refuses). Absent provider (elections module off) = the caller refuses any election id. */
+  'elections:org-unit-of-election': (heliosUuid: string) => Promise<string | null>
   /** Votes: how many quick polls of the calling tenant are running right now (not closed, deadline not passed).
    *  Added to the tracked elections in the shell's `liveVotes` count (the "N Abstimmungen laufen" sentence, the
    *  tile, the sidebar badge). The provider answers from a short cache and gives up on a slow Nextcloud, so the

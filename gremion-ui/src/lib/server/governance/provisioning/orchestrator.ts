@@ -6,9 +6,9 @@ import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
   getOrgUnit, updateOrgUnit, listOrgUnitMembers,
-  addOrgUnitMember, removeOrgUnitMember, getOrgUnitIdsForUser, setSubsystemWanted
+  addOrgUnitMember, removeOrgUnitMember, setSubsystemWanted
 } from '../org-units-db'
-import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
+import type { AddOrgUnitMemberData, MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
@@ -16,6 +16,14 @@ import {
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
+import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal } from './member-remove-guard'
+import { getRollout } from '../../rollout'
+import { setRosterWriter, takeRosterLock, withRosterWriteLock } from '../../roster/cutover-lock'
+import { personIdOf } from '../../roster/ids'
+import { ProjectionError, projectRealmRoles, type ProjectionDeps } from '../../roster/realm-projection'
+import { kernelAllOrgUnitIdsForUser } from '../../roster/read'
+import { kernelWrite, systemWriter } from '../../roster/system-writer'
+import type { PgTransaction } from '../../db/tx'
 import { withUnitLock } from './mutex'
 import { createKeycloakSubsystem } from './subsystems/keycloak'
 import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, Subsystem } from './types'
@@ -242,14 +250,28 @@ export async function updateOrgUnitProvisioned(
   // marked due by what level 2 asks for where level 1 cannot be read: the pass below (or the worker) decides, and
   // makes nothing in the shared service until level 1 can be read, so the new name is carried on later, not lost.
   const modules = patch.name !== undefined ? await enqueueModulesForCurrentTenant() : undefined
+  // THE MIRROR WRITER (user management, U11). Once the roster lives in the kernel model, the name and the parent of
+  // the anchor row are a mirror of the kernel unit: the committee PATCH route calls the kernel first (U10b) and this
+  // function writes the anchor and the provisioning event after it. It NEVER writes idt and never calls the kernel.
+  // A patch that names a mirror column takes the shared roster lock, so a flip or rollback is ordered against it, and reads
+  // the source fresh behind it (never the cache). In kernel mode the transaction is the 'structure' writer, the one the
+  // freeze trigger lets change those columns. In app mode nothing else changes: the write is today's, and (unlike the
+  // legacy roster writers of the port, U10a) a running cutover does not refuse it.
+  // A patch without name and parentId (description, visibility, child term) is no roster write: no lock, no setting.
+  const touchesMirror = patch.name !== undefined || patch.parentId !== undefined
   const { unit, renamed } = await getDb().begin(async (tx) => {
-    const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
-    const updated = await updateOrgUnit(tx, unitId, patch)
-    const renamed = updated !== null && before !== null && before.name !== updated.name
-    if (renamed) {
-      await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+    const write = async () => {
+      const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
+      const updated = await updateOrgUnit(tx, unitId, patch)
+      const renamed = updated !== null && before !== null && before.name !== updated.name
+      if (renamed) {
+        await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+      }
+      return { unit: updated, renamed }
     }
-    return { unit: updated, renamed }
+    if (!touchesMirror) return write()
+    if ((await takeRosterLock(tx)) === 'kernel') await setRosterWriter(tx, 'structure')
+    return write()
   })
   if (renamed) {
     try {
@@ -373,13 +395,21 @@ async function fanOut(
   return results
 }
 
-/** Add a member to an org-unit and fan the change out to all subsystems. */
+/**
+ * Add a member to an org-unit and fan the change out to all subsystems. `opts` (kernel mode needs the vote on purpose, a vote given to an existing
+ * member names its basis) go last so the callers that exist (the seed, the import) keep their signature: nothing given = today's call.
+ */
 export async function addMember(
   unitId: string, userId: string, membershipType: MembershipType,
   termStart: string | null, termEnd: string | null,
-  adapters: Adapters = defaultAdapters()
+  adapters: Adapters = defaultAdapters(),
+  opts: Pick<AddOrgUnitMemberData, 'voting' | 'basis'> = {}
 ): Promise<ProvisioningReport> {
-  await addOrgUnitMember({ orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd })
+  await addOrgUnitMember({
+    orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd,
+    ...(opts.voting !== undefined ? { voting: opts.voting } : {}),
+    ...(opts.basis ? { basis: opts.basis } : {})
+  })
   return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters))
 }
 
@@ -395,7 +425,10 @@ export async function addMember(
  *  The returned report reflects the IMMEDIATE propagation outcome: failed/degraded
  *  subsystems mean the durable member-ops outbox will converge them via the worker.
  *  The audit entry written by the caller (members/[userId] DELETE) records this
- *  truthful outcome rather than a constant 'ok'. */
+ *  truthful outcome rather than a constant 'ok'.
+ *
+ *  This body and its shared transaction are the `app`-mode path. The user-initiated removal in `kernel` mode (the signed-in
+ *  person's token, then this outbox row) is a branch of the committee API unit (U10b), not of the system writer. */
 export async function removeMember(
   unitId: string, userId: string, adapters: Adapters = defaultAdapters()
 ): Promise<ProvisioningReport> {
@@ -404,10 +437,14 @@ export async function removeMember(
     const subs = (await getResources(unitId))
       .filter((r) => r.external_id != null)
       .map((r) => r.subsystem)
-    await getDb().begin(async (tx) => {
-      await enqueueMemberRemoveOps(tx, unitId, userId, subs)
-      await removeOrgUnitMember(tx, unitId, userId)
-    })
+    if ((await getRollout('roster.source')) === 'kernel') {
+      await removeInKernel(unitId, userId, subs)
+    } else {
+      await getDb().begin(async (tx) => {
+        await enqueueMemberRemoveOps(tx, unitId, userId, subs)
+        await removeOrgUnitMember(tx, unitId, userId)
+      })
+    }
     // fanOut catches per-adapter throws internally (willRetry entries); the outer
     // .catch only guards infra failures — no throw-on-failure is reintroduced.
     const results = await fanOut(unitId, userId, 'remove', adapters).catch(() => [] as SubsystemResult[])
@@ -416,35 +453,106 @@ export async function removeMember(
 }
 
 /**
+ * The kernel branch of a user-initiated removal (user management, U10b): the membership ends THROUGH THE KERNEL as the signed-in person (the
+ * kernel's authorizer and actor identity apply; the system writer is never used here), the removal outbox rows follow in the app's own transaction.
+ * The rows are written FIRST, dormant (member-remove-guard.ts), so a crash between the two steps cannot leave Matrix or Nextcloud holding a person
+ * the roster no longer places: they wake up on their own and the worker decides by the roster. A refusal deletes them again and nothing else
+ * happens; an unknown outcome leaves them. A repeat for a person whose membership already ended ends nothing and enqueues the removal again.
+ * Lookups happen before any connection is held (the port reads before its lock), and no transaction is open while the kernel is asked.
+ */
+async function removeInKernel(unitId: string, userId: string, subs: readonly Subsystem[]): Promise<void> {
+  const rows = await enqueueDormantRemoveOps(unitId, userId, subs)
+  try {
+    await removeOrgUnitMember(unitId, userId)
+  } catch (err) {
+    // the rows go only on a PROVEN refusal; a 503, an unrecognised error and an unknown outcome keep them (member-remove-guard.ts)
+    if (isProvenRefusal(err)) await dropRemoveOps(rows)
+    throw err
+  }
+  await activateRemoveOps(rows)
+}
+
+/** What removeUserEverywhere needs from outside: the realm-role projection (Keycloak), replaceable in tests. */
+export interface RemoveEverywhereDeps {
+  project?: (personId: string, deps?: ProjectionDeps) => Promise<unknown>
+}
+
+/** The subsystems of a unit that hold an external resource: any ledger status (a transiently failed row still holds a live
+ *  external resource; the drain is 404-tolerant for the rest). Read on the caller's transaction. */
+async function externalSubsystems(tx: PgTransaction, unitId: string): Promise<Subsystem[]> {
+  const rows = await tx<{ subsystem: Subsystem }[]>`SELECT subsystem FROM provisioning_resources WHERE org_unit_id = ${unitId} AND external_id IS NOT NULL`
+  return rows.map((r) => r.subsystem)
+}
+
+/**
+ * After the roster side is committed: the realm roles follow the kernel model and the person's sessions end. The sessions
+ * are always asked to end (`endSessions: true`): a repeat call of removeUserEverywhere finds no role left to remove, and
+ * a plain projection would then never end a session whose logout failed the first time. A logout that failed for good after
+ * the role was removed (`sessions_not_ended`) is tried once more at once; if that fails too the error is thrown, the
+ * caller's job stays open and its retry runs this again (everything before it is idempotent).
+ */
+async function projectAfterRemoval(personId: string, project: NonNullable<RemoveEverywhereDeps['project']>): Promise<void> {
+  try {
+    await project(personId, { endSessions: true })
+  } catch (err) {
+    if (!(err instanceof ProjectionError) || err.code !== 'sessions_not_ended') throw err
+    await project(personId, { endSessions: true })
+  }
+}
+
+/**
  * GDPR right-to-erasure primitive: remove a user from every org-unit's
  * subsystems and delete their membership and role-assignment rows.
  * Enqueues durable remove-ops, hard-deletes all memberships, and pseudonymizes
  * role-assignment history in ONE atomic tx before the fan-out (GDPR-atomic, #185).
+ *
+ * ONE transaction under the shared roster lock; the roster source is read FRESH behind the lock (never the cache):
+ *   - `kernel`: the person's open memberships and tenures end at once through the SYSTEM writer (endAllForUser: this runs in
+ *     the worker and in erasure, there is no signed-in person, so removeOrgUnitMember, which uses that person's token in
+ *     kernel mode, is not called), and the durable removal outbox is written in the SAME transaction (the model and the
+ *     app tables are one database, so the end and the outbox commit together: no crash window between them). The frozen
+ *     legacy tables are not written: their scrub belongs to the erasure unit (U13). Afterwards projectRealmRoles.
+ *   - `app`: today's body, inside withRosterWriteLock because it writes the legacy roster.
+ * The fan-out to the subsystems follows the commit, best effort; a projection error is thrown after it.
  */
 export async function removeUserEverywhere(
-  userId: string, adapters: Adapters = defaultAdapters()
+  userId: string, adapters: Adapters = defaultAdapters(), deps: RemoveEverywhereDeps = {}
 ): Promise<void> {
-  const unitIds = await getOrgUnitIdsForUser(userId)
-  const subsByUnit = new Map<string, Subsystem[]>()
-  for (const unitId of unitIds) {
-    subsByUnit.set(
-      unitId,
-      // any status: a transiently-failed row still holds a live external resource (the drain is 404-tolerant for the rest)
-      (await getResources(unitId)).filter((r) => r.external_id != null).map((r) => r.subsystem)
-    )
-  }
-  await getDb().begin(async (tx) => {
-    for (const unitId of unitIds) {
-      await enqueueMemberRemoveOps(tx, unitId, userId, subsByUnit.get(unitId) ?? [])
-      await removeOrgUnitMember(tx, unitId, userId)
+  const { source, unitIds, personId } = await kernelWrite(async (tx) =>
+    withRosterWriteLock(tx, async (source) => {
+      if (source === 'kernel') {
+        // every unit the person was ever placed in (live, still to start, lapsed), read before the end, on this transaction: the
+        // external add is made at placement time, so the removal must not depend on the term being live today
+        const units = await kernelAllOrgUnitIdsForUser(userId, { tx })
+        const person = await personIdOf(userId, { tx })
+        for (const unitId of units) await enqueueMemberRemoveOps(tx, unitId, userId, await externalSubsystems(tx, unitId))
+        if (person !== null) await systemWriter(tx).endAllForUser(person)
+        return { source, unitIds: units, personId: person }
+      }
+      // app branch: the legacy roster tables
+      const units = (await tx<{ org_unit_id: string }[]>`SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userId}`).map((r) => r.org_unit_id)
+      for (const unitId of units) {
+        await enqueueMemberRemoveOps(tx, unitId, userId, await externalSubsystems(tx, unitId))
+        await removeOrgUnitMember(tx, unitId, userId)
+      }
+      await tx`DELETE FROM role_assignments WHERE user_keycloak_id = ${userId}`
+      // History rows are kept as a governance record (who held which office and when)
+      // but pseudonymized — the identifier is blanked so the erased person cannot be
+      // re-identified from archived role data (GDPR Art. 17).
+      await tx`UPDATE role_assignment_history SET user_keycloak_id = NULL WHERE user_keycloak_id = ${userId}`
+      return { source, unitIds: units, personId: null }
+    }),
+  )
+  let projectionError: unknown
+  if (source === 'kernel' && personId !== null) {
+    try {
+      await projectAfterRemoval(personId, deps.project ?? projectRealmRoles)
+    } catch (err) {
+      projectionError = err
     }
-    await tx`DELETE FROM role_assignments WHERE user_keycloak_id = ${userId}`
-    // History rows are kept as a governance record (who held which office and when)
-    // but pseudonymized — the identifier is blanked so the erased person cannot be
-    // re-identified from archived role data (GDPR Art. 17).
-    await tx`UPDATE role_assignment_history SET user_keycloak_id = NULL WHERE user_keycloak_id = ${userId}`
-  })
+  }
   for (const unitId of unitIds) {
     await fanOut(unitId, userId, 'remove', adapters).catch(() => undefined)
   }
+  if (projectionError !== undefined) throw projectionError
 }

@@ -92,7 +92,7 @@ describe('resolution-challenges same-tx INV-1 audit coupling', () => {
     const sql = getDb()
     await sql`DELETE FROM resolution_challenges`
     await sql`DELETE FROM protocols`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
     await sql`TRUNCATE audit_log RESTART IDENTITY CASCADE`
   })
 

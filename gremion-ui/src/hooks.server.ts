@@ -8,7 +8,10 @@ import { error, redirect, type Handle, type HandleFetch, type HandleServerError 
 import { sequence } from '@sveltejs/kit/hooks'
 import { building } from '$app/environment'
 import { readOrMintCorrelationId, CORRELATION_HEADER } from '$lib/server/ports/tracer'
-import { canAccess, pageAccessForTenant, Role } from '$lib/auth'
+import { pageAccessForTenant, Role } from '$lib/auth'
+import { pageVerdict } from '$lib/rights/page-guard'
+import { runWithRequestStore } from '$lib/rights/request-store'
+import { withRolloutMemo } from '$lib/server/rollout'
 import type { SessionUser } from '$lib/auth/types'
 import { acrToLoa } from '$lib/auth/step-up'
 import { moduleGateResponse, disabledModuleForPublicPath, disabledModuleForPath, verdictResponse } from '$lib/server/module-gate'
@@ -777,9 +780,16 @@ export const authGuard: Handle = async ({ event, resolve }) => {
     // P2.2-auth A4 (D-CONST): consult the CURRENT tenant's page-access map.
     // The default tenant (no config.roles override) resolves to the SAME golden
     // PAGE_ACCESS object, so tenant #1 behavior is byte-identical.
-    const segment = path.split('/')[1] || 'dashboard'
-    if (!canAccess(roles, segment, pageAccessForTenant(event.locals.tenant))) {
-      redirect(302, `/auth/login?error=forbidden&callbackUrl=${encodeURIComponent(event.url.pathname)}`)
+    // User management (U5): which entry decides (a path-level page, else the segment) and by what (the declared role, or the
+    // right beside it) lives in $lib/rights/page-guard; the old gate stays canAccess over this tenant's map.
+    const verdict = await pageVerdict({
+      event,
+      user: { id: user.id, roles, groups: user.groups },
+      path,
+      pageAccess: pageAccessForTenant(event.locals.tenant),
+    })
+    if (!verdict.allow) {
+      redirect(302, verdict.to ?? `/auth/login?error=forbidden&callbackUrl=${encodeURIComponent(event.url.pathname)}`)
     }
   }
 
@@ -1027,6 +1037,12 @@ export const authHandleUnlessExempt: Handle = withCallbackRecovery(({ event, res
     ? resolve(event)
     : authHandle({ event, resolve }))
 
+// User management (U5): the per-request store of the rights core (facts memo, the caller's access token) and the per-request
+// memo of the rollout flags. Opened BEFORE authGuard, because the page guard inside it asks the rights core; the token is read
+// from `locals` when it is needed, so the guard's own later assignment (cookie session or Bearer) is seen.
+export const rightsRequestHandle: Handle = ({ event, resolve }) =>
+  withRolloutMemo(() => runWithRequestStore(event.locals, async () => resolve(event)))
+
 // correlationHandle is element 0: it mints/validates the correlation id BEFORE
 // tenant resolution, auth, or any data-plane query so every downstream handle
 // (including tenantResolveHandle's ALS scope) can read event.locals.correlationId.
@@ -1044,6 +1060,7 @@ export const handle = sequence(
   sessionEndpointGuard,
   kcActionReturnHandle,
   authHandleUnlessExempt,
+  rightsRequestHandle,
   authGuard,
   i18nHandle,
 )

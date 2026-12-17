@@ -1,23 +1,24 @@
 import { redirect } from '@sveltejs/kit'
 import type { LayoutServerLoad } from './$types'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { generateLoeschkonzept } from '$lib/server/loeschkonzept'
 import { buildProcessingActivities, generateVerarbeitungsverzeichnis } from '$lib/server/verarbeitungsverzeichnis'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { loadProfilePanel, profilePanelDeps } from '$lib/server/profile/profile-panel'
 
-export const load: LayoutServerLoad = async ({ locals, fetch, url, cookies }) => {
+export const load: LayoutServerLoad = async (event) => {
+  const { locals, fetch, url, cookies } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
 
-  if (!user || !hasRole(user.roles, Role.Member)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1', module: 'kernel' }))) {
     redirect(302, '/auth/login')
   }
 
-  const isITAdmin = hasRole(user.roles, Role.ITAdmin)
-  const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+  const isITAdmin = await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:2', module: 'kernel' })
+  const isAdmin = await checkRight(event, user, { right: 'idt.module.switch', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:3', module: 'kernel' })
 
   let config = null
   if (isITAdmin) {

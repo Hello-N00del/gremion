@@ -1,0 +1,77 @@
+// People in the rights API (user management, U17): the opaque HANDLE of the members API (the Keycloak user name, lib/server/members/resolve-handle.ts)
+// goes in and out; a Keycloak id never does. A handle that is an e-mail address is no handle (the members view hides it the same way): it goes out null.
+// Names are not looked up here for display: the lists carry the display name the kernel model holds (an erased person has none).
+import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
+import { resolveHandle } from '$lib/server/members/resolve-handle'
+import { personIdOf, rosterRead } from '$lib/server/roster/ids'
+
+export interface PeopleDeps {
+  /** handle -> Keycloak id, or null */
+  resolveHandle(handle: string): Promise<string | null>
+  /** Keycloak id -> user name, or null when the directory does not know it */
+  usernameOf(subject: string): Promise<string | null>
+}
+
+export const peopleDeps: PeopleDeps = {
+  resolveHandle,
+  async usernameOf(subject) {
+    try {
+      return (await getKeycloakAdminClientForCurrentTenant().getUser(subject)).username ?? null
+    } catch (err) {
+      if (err instanceof Error && err.message === 'User not found') return null
+      throw err
+    }
+  },
+}
+
+const HANDLE = /^[^\s/\\]{1,255}$/
+
+/** The kernel person behind a handle, or null (no such account, or a person the kernel model does not hold). */
+export async function personByHandle(handle: unknown): Promise<{ personId: string; subject: string } | null> {
+  if (typeof handle !== 'string' || !HANDLE.test(handle)) return null
+  const subject = await peopleDeps.resolveHandle(handle)
+  if (subject === null) return null
+  const personId = await personIdOf(subject)
+  return personId === null ? null : { personId, subject }
+}
+
+export interface PersonOut {
+  handle: string | null
+  displayName: string | null
+}
+
+const MAX_LOOKUPS = 200
+
+/** handles of Keycloak subjects, each looked up once; a failed lookup is null (the list still answers) */
+export async function handlesOfSubjects(subjects: readonly string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>()
+  const todo = [...new Set(subjects)].slice(0, MAX_LOOKUPS)
+  for (let i = 0; i < todo.length; i += 8) {
+    await Promise.all(
+      todo.slice(i, i + 8).map(async (s) => {
+        try {
+          const u = await peopleDeps.usernameOf(s)
+          out.set(s, u === null || u.includes('@') ? null : u)
+        } catch {
+          out.set(s, null)
+        }
+      }),
+    )
+  }
+  for (const s of subjects) if (!out.has(s)) out.set(s, null)
+  return out
+}
+
+/** Persons of the kernel model by id: the handle and the display name. An erased person has neither. */
+export async function peopleOf(personIds: readonly string[]): Promise<Map<string, PersonOut>> {
+  const ids = [...new Set(personIds)]
+  const out = new Map<string, PersonOut>()
+  if (ids.length === 0) return out
+  const rows = await rosterRead({}, async (tx) =>
+    (await tx`SELECT person_id::text AS person_id, idp_subject, display_name FROM idt.person WHERE person_id = ANY(${ids}::uuid[])`) as unknown as { person_id: string; idp_subject: string | null; display_name: string | null }[],
+  )
+  const handles = await handlesOfSubjects(rows.flatMap((r) => (r.idp_subject === null ? [] : [r.idp_subject])))
+  for (const r of rows) out.set(r.person_id, { handle: r.idp_subject === null ? null : (handles.get(r.idp_subject) ?? null), displayName: r.display_name })
+  for (const id of ids) if (!out.has(id)) out.set(id, { handle: null, displayName: null })
+  return out
+}

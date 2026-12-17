@@ -24,15 +24,13 @@ describe('checkStepUp', () => {
 })
 
 describe('catalogue invariants', () => {
-  it('finance never carries newsletter.send; helper is member minus vote, quorum, office, portfolio', () => {
+  it('finance never carries newsletter.send; the helper bundle is inside the member bundle; no bundle carries vote, quorum, office or portfolio (roster facts)', () => {
     expect(roleDef('finance')!.capabilities).not.toContain('newsletter.send')
     const member = new Set(roleDef('member')!.capabilities)
-    const helper = new Set(roleDef('helper')!.capabilities)
-    for (const k of ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold']) {
-      expect(member.has(k)).toBe(true)
-      expect(helper.has(k)).toBe(false)
-    }
-    for (const k of ['gov.agenda_item.propose', 'brd.card.own']) expect(helper.has(k)).toBe(true)
+    const helper = roleDef('helper')!.capabilities
+    for (const k of helper) expect(member.has(k)).toBe(true)
+    for (const r of ROLES) for (const k of ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold']) expect(r.capabilities, `${r.key} ${k}`).not.toContain(k)
+    for (const k of ['gov.agenda_item.propose', 'brd.card.own']) expect(helper).toContain(k)
   })
   it('every capability key matches the SCHEMA key shape; kernel keys are idt.* and only those', () => {
     const shape = /^[a-z][a-z_]{1,39}\.[a-z][a-z_.]{0,79}$/

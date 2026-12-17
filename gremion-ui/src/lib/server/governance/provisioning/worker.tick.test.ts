@@ -40,6 +40,8 @@ vi.mock('./orchestrator', () => ({
   provisionOrgUnit: vi.fn(),
   defaultAdapters: vi.fn(() => ({})),
 }))
+// the subtractive pass has its own suite (reconcile-removals.kernel.integration.test.ts); this one counts the tick's drivers
+vi.mock('./reconcile-removals', () => ({ reconcileRemovalsTick: vi.fn(async () => []) }))
 vi.mock('../org-units-db', () => ({
   isMemberOf: vi.fn(),
 }))

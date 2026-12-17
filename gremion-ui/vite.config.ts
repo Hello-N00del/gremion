@@ -45,8 +45,9 @@ export default defineConfig({
   ssr: {
     // TASK-077 G6: @gremion/tenancy-core ships TypeScript sources (exports ->
     // ./src/*.ts); bundled here, so the runtime image never loads a .ts file
-    // from node_modules (Node refuses type stripping there).
-    noExternal: ['@gremion/db', '@gremion/ports', '@gremion/storage', '@gremion/tenancy-core']
+    // from node_modules (Node refuses type stripping there). The same holds for @gremion/rights (user
+    // management): the rights catalogue, bundles and evaluator ship as .ts sources.
+    noExternal: ['@gremion/db', '@gremion/ports', '@gremion/rights', '@gremion/storage', '@gremion/tenancy-core']
   },
   test: {
     // Three projects. `unit` is the historical jsdom run (`pnpm test:unit`);
@@ -64,11 +65,14 @@ export default defineConfig({
           // them without a second config. (@gremion/ports DOES carry a standalone
           // vitest.config.ts for `pnpm -C packages/ports test`; this glob is the
           // monolith's collection path so test:unit keeps the port specs after the move.)
+          // `packages/rights/test` is pure (no database, no network) and reads the tree by
+          // import.meta.url-relative paths, so it runs from here unchanged: this project is also the
+          // CI run of @gremion/rights (its own `pnpm test` stays valid).
           // `scripts/install-git-hooks.test.ts` is listed EXPLICITLY: the pre-commit
           // hook guard lives beside the script it guards, outside src/. Without this
           // entry the suite is never collected and the gate that runs it passes
           // vacuously — the same shape of failure the guard itself is about.
-          include: ['tests/unit/**/*.test.ts', 'src/**/*.test.ts', 'scripts/install-git-hooks.test.ts', 'scripts/ops-realm-refusal.test.ts', '../packages/db/src/**/*.test.ts', '../packages/ports/src/**/*.test.ts', '../packages/storage/src/**/*.test.ts'],
+          include: ['tests/unit/**/*.test.ts', 'src/**/*.test.ts', 'scripts/install-git-hooks.test.ts', 'scripts/ops-realm-refusal.test.ts', '../packages/db/src/**/*.test.ts', '../packages/ports/src/**/*.test.ts', '../packages/storage/src/**/*.test.ts', '../packages/rights/test/**/*.test.ts'],
           // *.integration.test.ts files need a real Postgres — they run separately
           // via `pnpm test:integration` (see vitest.integration.config.ts).
           // *.browser.test.ts files need Chromium — the browser projects below.

@@ -108,3 +108,23 @@ describe('POST /api/setup/seed — blueprint selection (T3)', () => {
     expect(hoisted.runSeed).not.toHaveBeenCalled()
   })
 })
+
+describe('POST /api/setup/seed — a kernel model that is not ready (user management)', () => {
+  it.each(['catalogue_not_synced', 'kinds_missing'])('answers 409 with the code %s and nothing else of the refusal', async (code) => {
+    hoisted.seedToken = 'test-seed-token'
+    hoisted.runSeed.mockRejectedValueOnce(Object.assign(new Error('the rights catalogue is not synced into this customer: no active idt.role row for council_admin'), { name: 'RosterPreconditionError', code }))
+    const err = await Promise.resolve(call('test-seed-token')).catch((e: unknown) => e)
+    expect(err).toMatchObject({ status: 409 })
+    const body = String((err as { body?: { message?: string } }).body?.message ?? '')
+    expect(body).toContain(code)
+    expect(body).not.toContain('council_admin')
+  })
+
+  it('any other failure stays a 500 without detail', async () => {
+    hoisted.seedToken = 'test-seed-token'
+    hoisted.runSeed.mockRejectedValueOnce(new Error('connection to db.example refused'))
+    const err = await Promise.resolve(call('test-seed-token')).catch((e: unknown) => e)
+    expect(err).toMatchObject({ status: 500 })
+    expect(JSON.stringify(err)).not.toContain('db.example')
+  })
+})

@@ -90,7 +90,8 @@ describe('deleteOrgUnit and the boards of the deleted org unit', () => {
   it('deleteOrgUnit(tx, id) NEVER asks the board module', async () => {
     const p = provider()
     registerDataProvider(KEY, p)
-    const tx = Object.assign((() => Promise.resolve([{ id: 'ou-1' }])) as never, { json: (x: unknown) => x })
+    // the write fence asks the transaction its own questions (the cutover lock, the flag, a running run): only the DELETE answers a row
+    const tx = Object.assign(((strings: TemplateStringsArray) => Promise.resolve(strings.join(' ').includes('DELETE FROM org_units') ? [{ id: 'ou-1' }] : [])) as never, { json: (x: unknown) => x })
     await deleteOrgUnit(tx, 'ou-1')
     expect(p).not.toHaveBeenCalled()
   })

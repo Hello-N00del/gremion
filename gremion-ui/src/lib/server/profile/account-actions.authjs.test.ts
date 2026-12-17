@@ -21,9 +21,13 @@ afterAll(() => {
   else Reflect.deleteProperty(ArrayBuffer, Symbol.hasInstance)
 })
 
-const envMock: Record<string, string> = { AUTH_SECRET: 'test-secret' }
+const envMock = vi.hoisted(() => ({ AUTH_SECRET: 'test-secret' }) as Record<string, string>)
 vi.mock('$env/dynamic/private', () => ({ env: envMock }))
 vi.mock('$lib/server/tenant/secrets', () => ({ resolveSecret: (ref: string) => `secret-for-${ref}` }))
+// the shared rights check runs beside the old gate (shadow mode): nothing of it may reach a database in this file
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'shadow' }))
+vi.mock('$lib/rights/can', async (original) => ({ ...(await original<typeof import('$lib/rights/can')>()), canStrict: async () => false }))
+vi.mock('$lib/rights/shadow', async (original) => ({ ...(await original<typeof import('$lib/rights/shadow')>()), shadowLog: async () => {} }))
 
 const tenant = {
   id: 'a',

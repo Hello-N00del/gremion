@@ -36,8 +36,8 @@ function priorRoutines(upTo: string): Set<string> {
 }
 
 describe('migrations/bodies: the shipped files', () => {
-  it('exactly two files, numbered 0002 and 0003 after 077 core 0001 (register claim)', () => {
-    expect(readdirSync(BODIES).filter((f) => f.endsWith('.sql')).sort()).toEqual(['0002_idt_plumbing_structure.sql', '0003_idt_person_membership_tenure.sql'])
+  it('exactly three files, numbered 0002, 0003 and 0006 (register claim; 0006 is usermgmt U1)', () => {
+    expect(readdirSync(BODIES).filter((f) => f.endsWith('.sql')).sort()).toEqual(['0002_idt_plumbing_structure.sql', '0003_idt_person_membership_tenure.sql', '0006_idt_roster_columns.sql'])
   })
 
   it("plumbingSql('idt') is the byte-0 prefix of file 1 (checkPlumbingMigration)", () => {
@@ -95,7 +95,7 @@ describe('migrations/bodies: the shipped files', () => {
 describe('the chain wiring', () => {
   it('KERNEL_API_MIGRATION_DIRS = core + bodies + authz (TASK-081 after 080-a), and every shipped file matches its manifest (TRD-353)', () => {
     expect([...KERNEL_API_MIGRATION_DIRS]).toEqual(['migrations/core', 'migrations/bodies', 'migrations/authz'])
-    expect(assertShippedMigrations(KERNEL_API_MIGRATION_DIRS.map((d) => join(SERVICE_ROOT, d)))).toBe(5)
+    expect(assertShippedMigrations(KERNEL_API_MIGRATION_DIRS.map((d) => join(SERVICE_ROOT, d)))).toBe(9)
   })
 
   it('an edited bodies file refuses the boot (manifest hash)', () => {

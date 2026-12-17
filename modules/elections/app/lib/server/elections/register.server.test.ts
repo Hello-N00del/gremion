@@ -11,10 +11,13 @@ const h = vi.hoisted(() => ({
   participants: [] as unknown[],
   extractors: [] as unknown[],
   guards: [] as Array<[string, unknown]>,
+  providers: new Map<string, (arg: string) => Promise<string | null>>(),
+  findByHeliosUuid: vi.fn(),
 }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({
   registerErasureHook: (hook: { moduleId: string }) => h.erasure.push(hook),
   registerTenantEvictHook: (fn: unknown) => h.evict.push(fn),
+  registerDataProvider: (key: string, fn: (arg: string) => Promise<string | null>) => h.providers.set(key, fn),
 }))
 vi.mock('$lib/server/module-karenz/participants', async (orig) => ({
   ...(await orig<typeof import('$lib/server/module-karenz/participants')>()),
@@ -28,7 +31,7 @@ vi.mock('$lib/server/module-switch/guards', () => ({
   registerSwitchOffGuard: (id: string, g: unknown) => h.guards.push([id, g]),
 }))
 vi.mock('./helios-client', async (orig) => ({ ...(await orig<typeof import('./helios-client')>()), evictHeliosSession: vi.fn() }))
-vi.mock('./election-db', () => ({ ElectionDb: {} }))
+vi.mock('./election-db', () => ({ ElectionDb: { findByHeliosUuid: h.findByHeliosUuid } }))
 vi.mock('$lib/server/tenant/context', () => ({ runWithTenant: vi.fn() }))
 
 await import('./register.server')
@@ -38,6 +41,14 @@ describe('elections register.server', () => {
     const { electionsErasureHook } = await import('./erasure')
     expect(h.erasure).toEqual([electionsErasureHook])
     expect(h.evict).toHaveLength(1)
+  })
+
+  it('answers the committee API which unit a Helios election belongs to (null when it is unknown)', async () => {
+    const provider = h.providers.get('elections:org-unit-of-election')!
+    h.findByHeliosUuid.mockResolvedValueOnce({ org_unit_id: '00000000-0000-4000-8000-0000000000a1' })
+    expect(await provider('helios-1')).toBe('00000000-0000-4000-8000-0000000000a1')
+    h.findByHeliosUuid.mockResolvedValueOnce(null)
+    expect(await provider('helios-2')).toBeNull()
   })
 
   it('registers the Karenz participant and the election-results extractor', async () => {

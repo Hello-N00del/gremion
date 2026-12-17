@@ -12,6 +12,10 @@ const h = vi.hoisted(() => ({
   tenant: { current: null as null | { id: string; configPath: string } },
 }))
 vi.mock('$lib/auth', () => ({ hasRole: h.hasRole, Role: { ITAdmin: 'it-admin' } }))
+// the shared rights check runs beside the old gate (shadow mode): nothing of it may reach a database in this file
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'shadow' }))
+vi.mock('$lib/rights/can', async (original) => ({ ...(await original<typeof import('$lib/rights/can')>()), canStrict: async () => false }))
+vi.mock('$lib/rights/shadow', async (original) => ({ ...(await original<typeof import('$lib/rights/shadow')>()), shadowLog: async () => {} }))
 vi.mock('$lib/server/tenant/context', () => ({
   requireTenant: () => {
     if (!h.tenant.current) throw new Error('no tenant')

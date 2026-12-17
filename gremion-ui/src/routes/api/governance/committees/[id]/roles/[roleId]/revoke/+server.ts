@@ -9,28 +9,33 @@
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import {
   getActiveAssignment, getRoleInUnit, revokeMandate, UnarchivableAssignmentError
 } from '$lib/server/governance/governance-db'
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { forbidden, recordAudit, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
 
 // INV-3: a recall is only valid WITH a recorded free-text reason.
 const revokeSchema = z.object({
   reason: z.string().trim().min(1, 'reason is required').max(4000, 'reason is too long')
 })
 
-export const POST: RequestHandler = async ({ params, request, locals }) => {
+export const POST: RequestHandler = async (event) => {
+  const { params, request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id, params.roleId)
   if (malformedId) return malformedId
+  if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
+  }
   const body = await request.json()
   const parsed = revokeSchema.safeParse(body)
   if (!parsed.success) {
@@ -58,6 +63,9 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     if (err instanceof UnarchivableAssignmentError) {
       return json({ success: false, error: err.message }, { status: 409 })
     }
+    // a refusal of the kernel (a fresh login, unit_scope): nothing was ended and nothing happens here either
+    const failure = writeFailure(err)
+    if (failure) return failure
     throw err
   }
 
@@ -66,10 +74,11 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
   // cleanup is REPORTED (TASK-206-A review): a recalled holder usually sees no
   // further mutation, so "the next one converges it" may never happen, and the
   // admin has to know the holder may still carry module groups.
+  // The erasure marker of an erased holder is no subject: it is never passed to the reconcile.
   let groupsReconciled = true
   try {
     const kc = getKeycloakAdminClientForCurrentTenant()
-    await reconcileUserRoleGroups(assignment.user_keycloak_id, kc)
+    if (assignment.user_keycloak_id !== ASSIGNED_BY_ERASED) await reconcileUserRoleGroups(assignment.user_keycloak_id, kc)
   } catch (err) {
     groupsReconciled = false
     console.error(
@@ -78,5 +87,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
     )
   }
 
-  return json({ success: true, groupsReconciled }, { status: 200 })
+  // `mandate.revoked` (written by revokeMandate) carries the reason; this is the act's own entry: ids and a result code only
+  await recordAudit(await rosterSource(), { userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${assignment.user_keycloak_id}:recalled` })
+  return json(withWarnings({ success: true, groupsReconciled }), { status: 200 })
 }

@@ -2,6 +2,13 @@
 // idempotent upsert of the catalogue's roles and capabilities into one
 // customer's kernel database, run after migrate and by `kernel-api authz sync`.
 //
+// Order matters on a database that still holds catalogue 1.1.0 (usermgmt U4): the roles are written FIRST, so the vendor
+// member role is rewritten without the four statute-bound keys (gov.vote.cast, gov.quorum.count, gov.office.hold,
+// gov.portfolio.hold; they are facts of the roster, answered from membership and tenure) before the capability rows
+// carry statute_bound = true, and everything is one transaction: a failure leaves the database at the old catalogue.
+// The database refuses those keys in any role once the flag is set (migration authz/0007), so an older server image
+// cannot write the old member role back (see test/authz/rollback-sync.int.test.ts).
+//
 // Module-awareness (operator decision 2026-10-21, M-OFF-1/3):
 //  - a capability of a module that is NOT enabled is written (or kept) with
 //    state 'module_disabled': inert, kept for audit;
@@ -56,13 +63,13 @@ export async function syncAuthzCatalogue(sql: Sql, input: SyncInput): Promise<Sy
       const state = c.moduleKey === null || input.enabledModules.has(c.moduleKey) ? 'available' : 'module_disabled'
       if (state === 'module_disabled') disabled.push(c.key)
       await tx`
-        INSERT INTO idt.capability (capability_key, customer_id, module_id, manifest_version, resource_kind, privileged, state, created_by_kind, updated_by_kind)
-        VALUES (${c.key}, ${input.customerId}::uuid, ${moduleId}::uuid, ${CATALOGUE_VERSION}, ${c.resourceKind ?? null}, ${c.privileged}, ${state}, 'system', 'system')
+        INSERT INTO idt.capability (capability_key, customer_id, module_id, manifest_version, resource_kind, privileged, statute_bound, state, created_by_kind, updated_by_kind)
+        VALUES (${c.key}, ${input.customerId}::uuid, ${moduleId}::uuid, ${CATALOGUE_VERSION}, ${c.resourceKind ?? null}, ${c.privileged}, ${c.statuteBound}, ${state}, 'system', 'system')
         ON CONFLICT (capability_key) DO UPDATE
            SET module_id = EXCLUDED.module_id, manifest_version = EXCLUDED.manifest_version, resource_kind = EXCLUDED.resource_kind,
-               privileged = EXCLUDED.privileged, state = EXCLUDED.state, updated_by_kind = 'system'
-         WHERE (idt.capability.module_id, idt.capability.manifest_version, idt.capability.resource_kind, idt.capability.privileged, idt.capability.state)
-               IS DISTINCT FROM (EXCLUDED.module_id, EXCLUDED.manifest_version, EXCLUDED.resource_kind, EXCLUDED.privileged, EXCLUDED.state)`
+               privileged = EXCLUDED.privileged, statute_bound = EXCLUDED.statute_bound, state = EXCLUDED.state, updated_by_kind = 'system'
+         WHERE (idt.capability.module_id, idt.capability.manifest_version, idt.capability.resource_kind, idt.capability.privileged, idt.capability.statute_bound, idt.capability.state)
+               IS DISTINCT FROM (EXCLUDED.module_id, EXCLUDED.manifest_version, EXCLUDED.resource_kind, EXCLUDED.privileged, EXCLUDED.statute_bound, EXCLUDED.state)`
       capabilities++
     }
     if (skipped.length) {

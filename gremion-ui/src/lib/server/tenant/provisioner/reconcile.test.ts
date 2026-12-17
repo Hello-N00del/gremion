@@ -73,6 +73,11 @@ const AUTH_TIME_MAPPER = {
   id: 'pm-auth-time',
   ...(base.clients.find((c: { clientId: string }) => c.clientId === 'gremion-ui').protocolMappers.find((m: { name: string }) => m.name === 'auth_time') as { protocolMapper: string; config: Record<string, string> }),
 }
+/** The kernel audience mapper exactly as the shipped base template's gremion-ui client carries it (the Bearer roster writes of the app need aud gremion-kernel-api). */
+const KERNEL_AUDIENCE_MAPPER = {
+  id: 'pm-kernel-aud',
+  ...(base.clients.find((c: { clientId: string }) => c.clientId === 'gremion-ui').protocolMappers.find((m: { name: string }) => m.name === 'audience-gremion-kernel-api') as { protocolMapper: string; config: Record<string, string> }),
+}
 const UI_MAPPERS = 'GET /admin/realms/verein/clients/uuid-ui/protocol-mappers/models'
 const VORSTAND_ROLE_GET = 'GET /admin/realms/verein/roles/vorstand'
 const UI_SCOPE_MAPPINGS = 'GET /admin/realms/verein/clients/uuid-ui/scope-mappings/realm'
@@ -147,6 +152,7 @@ function greenRoutes(): Record<string, unknown> {
       { name: 'acr', protocolMapper: 'oidc-acr-mapper' },
       SUB_MAPPER,
       AUTH_TIME_MAPPER,
+      KERNEL_AUDIENCE_MAPPER,
     ],
     // TASK-033-a: gremion-mobile is the other Bearer client; its access token must carry sub too
     [`GET /admin/realms/${REALM}/clients?clientId=gremion-mobile`]: [{ id: 'uuid-mobile', clientId: 'gremion-mobile' }],
@@ -401,7 +407,7 @@ describe('reconcileRealm — each single drift fails EXACTLY that named check', 
 
   it('missing acr mapper -> only gremion-ui-acr-mapper fails', async () => {
     const failed = await failedNames((r) => {
-      r['GET /admin/realms/verein/clients/uuid-ui/protocol-mappers/models'] = [SUB_MAPPER, AUTH_TIME_MAPPER]
+      r['GET /admin/realms/verein/clients/uuid-ui/protocol-mappers/models'] = [SUB_MAPPER, AUTH_TIME_MAPPER, KERNEL_AUDIENCE_MAPPER]
     })
     expect(failed).toEqual(['gremion-ui-acr-mapper'])
   })
@@ -413,7 +419,7 @@ describe('reconcileRealm — each single drift fails EXACTLY that named check', 
 
   it('missing auth_time mapper (a realm created before it) -> only gremion-ui-auth-time-mapper fails', async () => {
     const failed = await failedNames((r) => {
-      r[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER]
+      r[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, KERNEL_AUDIENCE_MAPPER]
     })
     expect(failed).toEqual(['gremion-ui-auth-time-mapper'])
   })
@@ -424,7 +430,7 @@ describe('reconcileRealm — each single drift fails EXACTLY that named check', 
     ['another claim name', { 'claim.name': 'authtime' }],
   ])('an auth_time mapper with %s -> only gremion-ui-auth-time-mapper fails', async (_w, patch) => {
     const failed = await failedNames((r) => {
-      r[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, { ...AUTH_TIME_MAPPER, config: { ...(AUTH_TIME_MAPPER as any).config, ...patch } }]
+      r[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, KERNEL_AUDIENCE_MAPPER, { ...AUTH_TIME_MAPPER, config: { ...(AUTH_TIME_MAPPER as any).config, ...patch } }]
     })
     expect(failed).toEqual(['gremion-ui-auth-time-mapper'])
   })
@@ -434,6 +440,7 @@ describe('reconcileRealm — each single drift fails EXACTLY that named check', 
       r['GET /admin/realms/verein/clients/uuid-ui/protocol-mappers/models'] = [
         { name: 'acr', protocolMapper: 'oidc-acr-mapper' },
         AUTH_TIME_MAPPER,
+        KERNEL_AUDIENCE_MAPPER,
       ]
     })
     expect(failed).toEqual(['gremion-ui-sub-mapper', 'bearer-clients-sub'])
@@ -940,7 +947,7 @@ describe('reconcileRealm — apply replays ONLY the failed checks (§4-2), nothi
 
   it('a missing auth_time mapper -> apply POSTs exactly the template mapper to gremion-ui, and nothing else', async () => {
     const routes = greenRoutes()
-    routes[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER]
+    routes[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, KERNEL_AUDIENCE_MAPPER]
     const { transport, calls } = scriptedTransport(routes)
     const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
     const writes = calls.filter((c) => c.method !== 'GET')
@@ -949,6 +956,83 @@ describe('reconcileRealm — apply replays ONLY the failed checks (§4-2), nothi
     expect(writes[0]!.body).toMatchObject({ name: 'auth_time', protocol: 'openid-connect', protocolMapper: 'oidc-usersessionmodel-note-mapper' })
     expect((writes[0]!.body as any).config).toEqual((AUTH_TIME_MAPPER as any).config)
     expect(report.applied).toEqual(['gremion-ui-auth-time-mapper'])
+  })
+
+  describe('the kernel audience mapper (user management: the Bearer roster writes of the app)', () => {
+    const WITHOUT = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, AUTH_TIME_MAPPER]
+    const mapperPath = '/admin/realms/verein/clients/uuid-ui/protocol-mappers/models'
+    async function failedNames(mutate: (r: Record<string, unknown>) => void): Promise<string[]> {
+      const routes = greenRoutes()
+      mutate(routes)
+      const report = await reconcileRealm(scriptedTransport(routes).transport, { ...opts, verifyOnly: true })
+      return report.checks.filter((c) => !c.ok).map((c) => c.name)
+    }
+
+    it('the shipped base template carries the mapper the check looks for (the fixture is not invented)', () => {
+      expect(KERNEL_AUDIENCE_MAPPER.protocolMapper).toBe('oidc-audience-mapper')
+      expect((KERNEL_AUDIENCE_MAPPER as any).config).toMatchObject({ 'included.custom.audience': 'gremion-kernel-api', 'access.token.claim': 'true', 'id.token.claim': 'false' })
+    })
+
+    it('a realm without the mapper -> only gremion-ui-kernel-audience-mapper fails', async () => {
+      const failed = await failedNames((r) => {
+        r[UI_MAPPERS] = WITHOUT
+      })
+      expect(failed).toEqual(['gremion-ui-kernel-audience-mapper'])
+    })
+
+    it.each([
+      ['the audience in the ID token only', { 'access.token.claim': 'false' }],
+      ['another audience', { 'included.custom.audience': 'another-audience' }],
+    ])('a mapper with %s -> only gremion-ui-kernel-audience-mapper fails', async (_w, patch) => {
+      const failed = await failedNames((r) => {
+        r[UI_MAPPERS] = [...WITHOUT, { ...KERNEL_AUDIENCE_MAPPER, config: { ...(KERNEL_AUDIENCE_MAPPER as any).config, ...patch } }]
+      })
+      expect(failed).toEqual(['gremion-ui-kernel-audience-mapper'])
+    })
+
+    it('verify-only reports it and writes nothing; repair adds exactly the template mapper once, and the rerun passes', async () => {
+      const routes = greenRoutes()
+      routes[UI_MAPPERS] = WITHOUT
+      const verifyOnly = scriptedTransport(routes)
+      const verified = await reconcileRealm(verifyOnly.transport, { ...opts, verifyOnly: true })
+      expect(verified.ok).toBe(false)
+      expect(verified.checks.find((c) => c.name === 'gremion-ui-kernel-audience-mapper')?.detail).toMatch(/gremion-kernel-api/)
+      expect(verifyOnly.calls.every((c) => c.method === 'GET')).toBe(true)
+
+      const calls: Array<{ method: string; path: string; body?: unknown }> = []
+      const transport: KcTransport = async (method, path, body) => {
+        calls.push({ method, path, body })
+        if (method === 'POST' && path === mapperPath) {
+          routes[UI_MAPPERS] = [...(routes[UI_MAPPERS] as unknown[]), { ...(body as object), id: 'pm-new' }]
+          return undefined
+        }
+        const key = `${method} ${path}`
+        return key in routes ? routes[key] : undefined
+      }
+      const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
+      const writes = calls.filter((c) => c.method !== 'GET')
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatchObject({ method: 'POST', path: mapperPath })
+      expect(writes[0]!.body).toMatchObject({ name: 'audience-gremion-kernel-api', protocolMapper: 'oidc-audience-mapper' })
+      expect((writes[0]!.body as any).config).toEqual((KERNEL_AUDIENCE_MAPPER as any).config)
+      expect(report.applied).toEqual(['gremion-ui-kernel-audience-mapper'])
+      expect(report.ok).toBe(true)
+      // the rerun on the repaired realm
+      const again = await reconcileRealm(scriptedTransport(routes).transport, { ...opts, verifyOnly: true })
+      expect(again.ok).toBe(true)
+    })
+
+    it('a drifted mapper of that name is PUT by id (a POST would 409), once', async () => {
+      const routes = greenRoutes()
+      routes[UI_MAPPERS] = [...WITHOUT, { ...KERNEL_AUDIENCE_MAPPER, config: { ...(KERNEL_AUDIENCE_MAPPER as any).config, 'access.token.claim': 'false' } }]
+      const { transport, calls } = scriptedTransport(routes)
+      const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
+      const writes = calls.filter((c) => c.method !== 'GET')
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatchObject({ method: 'PUT', path: `${mapperPath}/pm-kernel-aud` })
+      expect((writes[0]!.body as any).config['access.token.claim']).toBe('true')
+      expect(report.applied).toEqual(['gremion-ui-kernel-audience-mapper'])
+    })
   })
 
   describe('vorstand-role apply (Karenz phase 1, Task 7)', () => {
@@ -1034,7 +1118,7 @@ describe('reconcileRealm — apply replays ONLY the failed checks (§4-2), nothi
 
   it('an auth_time mapper that exists but drifted -> apply PUTs it by id (a POST would 409), once', async () => {
     const routes = greenRoutes()
-    routes[UI_MAPPERS] = [SUB_MAPPER, { name: 'acr', protocolMapper: 'oidc-acr-mapper' }, { ...AUTH_TIME_MAPPER, config: { ...(AUTH_TIME_MAPPER as any).config, 'access.token.claim': 'false' } }]
+    routes[UI_MAPPERS] = [SUB_MAPPER, { name: 'acr', protocolMapper: 'oidc-acr-mapper' }, KERNEL_AUDIENCE_MAPPER, { ...AUTH_TIME_MAPPER, config: { ...(AUTH_TIME_MAPPER as any).config, 'access.token.claim': 'false' } }]
     const { transport, calls } = scriptedTransport(routes)
     const report = await reconcileRealm(transport, { ...opts, verifyOnly: false })
     const writes = calls.filter((c) => c.method !== 'GET')
@@ -1047,7 +1131,7 @@ describe('reconcileRealm — apply replays ONLY the failed checks (§4-2), nothi
 
   it('verify-only reports the missing auth_time mapper and writes nothing', async () => {
     const routes = greenRoutes()
-    routes[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER]
+    routes[UI_MAPPERS] = [{ name: 'acr', protocolMapper: 'oidc-acr-mapper' }, SUB_MAPPER, KERNEL_AUDIENCE_MAPPER]
     const { transport, calls } = scriptedTransport(routes)
     const report = await reconcileRealm(transport, { ...opts, verifyOnly: true })
     expect(report.ok).toBe(false)

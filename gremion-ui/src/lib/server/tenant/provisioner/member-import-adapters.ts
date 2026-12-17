@@ -13,12 +13,18 @@
 //     URL inside inActiveContext). It opens no connection of its own.
 //   * seed: org units created with their projection rows in ONE transaction
 //     each; D-8 decides the matrix / Nextcloud rows (planSeed).
+//
+// KERNEL MODE (roster.source = kernel; user management, U14): the legacy tables above are frozen and stale there, so the rows go through the
+// kernel store of member-import-kernel.ts instead (same OrgStore, written as the system writer). orgStoreForCurrentTenant() picks one from the
+// source read fresh; app mode is the SQL store below, unchanged.
 import {
   mergeTerms,
   planSeed,
   subsystemsFor,
   type AccountResult,
+  type AddOutcome,
   type BodyRef,
+  type PlacedRow,
   type ExistingCatalog,
   type ExistingMembership,
   type ExistingUnit,
@@ -65,8 +71,12 @@ export interface OrgStore {
   /** The bodies a member list may name: the customer's ROOT body only (never a sub-unit). */
   listBodies(): Promise<BodyRef[]>
   membership(bodyId: string, userId: string): Promise<ExistingMembership | null>
-  addMembership(m: { bodyId: string; userId: string; role: Role }): Promise<void>
+  addMembership(m: { bodyId: string; userId: string; role: Role }): Promise<void | AddOutcome>
   rearm(bodyIds: readonly string[]): Promise<void>
+  /** Kernel mode only: a code for an existing account whose person must not be touched (disabled or erased), asked before anything is done for it. */
+  skips?(userId: string): Promise<string | null>
+  /** Kernel mode only: the realm roles of every placed person follow the roster, after the commit (see MemberImportTarget.settle). */
+  settle?(placed: readonly PlacedRow[]): Promise<readonly { row: number; code: string }[]>
   listUnits(): Promise<ExistingUnit[]>
   /** The kind catalog and the offices already in the tenant database. */
   listCatalog(): Promise<ExistingCatalog>
@@ -95,8 +105,138 @@ export function memberImportTarget(accounts: Pick<MemberImportTarget, 'findUserI
     membership: (bodyId, userId) => store.membership(bodyId, userId),
     addMembership: (m) => store.addMembership(m),
     rearm: (ids) => store.rearm(ids),
+    ...(store.skips ? { skips: (userId: string) => store.skips!(userId) } : {}),
+    ...(store.settle ? { settle: (placed: readonly PlacedRow[]) => store.settle!(placed) } : {}),
   }
 }
+
+/** The kind catalogue (`org_unit_kind`: a catalogue, not a roster table), the same in both modes. */
+export async function listKinds(): Promise<KindData[]> {
+  const kinds = await getDb()<
+    Array<{ key: string; label: string; child_term: string | null; allowed_parent_kinds: string[]; can_be_root: boolean; root_min: number; root_max: number | null; sort_order: number }>
+  >`SELECT key, label, child_term, allowed_parent_kinds, can_be_root, root_min, root_max, sort_order FROM org_unit_kind ORDER BY sort_order, key`
+  return kinds.map(
+    (k): KindData => ({
+      key: k.key,
+      label: k.label,
+      childTerm: k.child_term,
+      allowedParentKinds: k.allowed_parent_kinds,
+      canBeRoot: k.can_be_root,
+      rootMin: k.root_min,
+      rootMax: k.root_max,
+      sortOrder: k.sort_order,
+    }),
+  )
+}
+
+/** The org units the seed knows (the anchor rows: profile, name and parent are mirrored there in both modes). */
+export async function listAnchorUnits(): Promise<ExistingUnit[]> {
+  const rows = await getDb()<
+    Array<{ id: string; parent_id: string | null; name: string; child_term: string | null; wants_matrix_room: boolean; wants_nextcloud_folder: boolean }>
+  >`SELECT id::text AS id, parent_id::text AS parent_id, name, child_term, wants_matrix_room, wants_nextcloud_folder FROM org_units ORDER BY created_at, id`
+  return rows.map((r) => ({
+    id: r.id,
+    parentId: r.parent_id,
+    name: r.name,
+    childTerm: r.child_term,
+    wantsMatrixRoom: r.wants_matrix_room,
+    wantsNextcloudFolder: r.wants_nextcloud_folder,
+  }))
+}
+
+/** How a unit and an office are written: the one place the two modes differ in a seed. */
+export interface SeedWriters {
+  /** a new unit with the rows that pair with it; returns its id */
+  unit(op: Extract<SeedOp, { type: 'create' }>, parentId: string | null): Promise<string>
+  seat(unitId: string, op: Extract<SeedOp, { type: 'create-seat' }>): Promise<void>
+}
+
+/** The seed's ops, in order. Kinds, present rows and the root adoption (profile columns only) are mode-independent. */
+export async function applySeedOps(ops: readonly SeedOp[], w: SeedWriters): Promise<SeedCounts> {
+  const ids = new Map<string, string>()
+  const counts: SeedCounts = { units: { created: 0, adopted: 0, present: 0 }, kinds: { upserted: 0, present: 0 }, seats: { created: 0, present: 0 } }
+  for (const op of ops) {
+    if (op.type === 'present-kind') {
+      counts.kinds.present++
+      continue
+    }
+    if (op.type === 'present-seat') {
+      counts.seats.present++
+      continue
+    }
+    if (op.type === 'upsert-kind') {
+      // before the units (org_units.kind references the catalog); added or updated, never pruned
+      const k = op.data
+      await getDb()`
+        INSERT INTO org_unit_kind (key, label, child_term, allowed_parent_kinds, can_be_root, root_min, root_max, sort_order)
+        VALUES (${k.key}, ${k.label}, ${k.childTerm}, ${k.allowedParentKinds}, ${k.canBeRoot}, ${k.rootMin}, ${k.rootMax}, ${k.sortOrder})
+        ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, child_term = EXCLUDED.child_term,
+          allowed_parent_kinds = EXCLUDED.allowed_parent_kinds, can_be_root = EXCLUDED.can_be_root,
+          root_min = EXCLUDED.root_min, root_max = EXCLUDED.root_max, sort_order = EXCLUDED.sort_order`
+      counts.kinds.upserted++
+      continue
+    }
+    if (op.type === 'create-seat') {
+      const unitId = ids.get(op.orgUnitKey)
+      if (unitId === undefined) throw new Error(`seed: unit ${op.orgUnitKey} of seat ${op.key} was not placed`)
+      await w.seat(unitId, op)
+      counts.seats.created++
+      continue
+    }
+    if (op.type === 'present') {
+      ids.set(op.key, op.id)
+      counts.units.present++
+      continue
+    }
+    if (op.type === 'adopt-root') {
+      // profile columns only (child_term, wants_*): no roster write in either mode
+      await getDb().begin(async (tx) => {
+        await tx`
+          UPDATE org_units SET child_term = ${op.patch.childTerm}, wants_matrix_room = ${op.patch.wantsMatrixRoom},
+                 wants_nextcloud_folder = ${op.patch.wantsNextcloudFolder}
+           WHERE id = ${op.id}`
+        await enqueueResources(tx, op.id, subsystemsFor(op.patch))
+      })
+      ids.set(op.key, op.id)
+      counts.units.adopted++
+      continue
+    }
+    const parentId = op.parentKey === null ? null : (ids.get(op.parentKey) ?? null)
+    if (op.parentKey !== null && parentId === null) throw new Error(`seed: parent ${op.parentKey} of ${op.key} was not placed`)
+    ids.set(op.key, await w.unit(op, parentId))
+    counts.units.created++
+  }
+  return counts
+}
+
+/** The legacy way (app mode): today's SQL, byte for byte. */
+export const legacySeedWriters: SeedWriters = {
+  async unit(op, parentId) {
+    return getDb().begin(async (tx) => {
+      const unit = await createOrgUnit(tx, {
+        name: op.data.name,
+        description: op.data.description,
+        parentId,
+        kind: op.data.kind,
+        visibility: op.data.visibility,
+        wantsMatrixRoom: op.data.wantsMatrixRoom,
+        wantsNextcloudFolder: op.data.wantsNextcloudFolder,
+        childTerm: op.data.childTerm,
+        kindLabel: op.data.kindLabel,
+        authority: op.data.authority,
+      })
+      await enqueueResources(tx, unit.id, subsystemsFor(op.data))
+      return unit.id
+    })
+  },
+  async seat(unitId, op) {
+    await getDb()`
+      INSERT INTO committee_roles (org_unit_id, name, election_method, is_elected, grace_period_days)
+      VALUES (${unitId}, ${op.data.name}, ${op.data.electionMethod}, ${op.data.isElected}, ${SEAT_GRACE_PERIOD_DAYS})`
+  },
+}
+
+export { SEAT_GRACE_PERIOD_DAYS }
 
 /** The SQL store. Must be called inside the tenant's context (inActiveContext). */
 export function sqlOrgStore(): OrgStore {
@@ -131,111 +271,14 @@ export function sqlOrgStore(): OrgStore {
          WHERE status = 'ok' AND org_unit_id IN ${getDb()(bodyIds as string[])}`
     },
     async listUnits() {
-      const rows = await getDb()<
-        Array<{ id: string; parent_id: string | null; name: string; child_term: string | null; wants_matrix_room: boolean; wants_nextcloud_folder: boolean }>
-      >`SELECT id::text AS id, parent_id::text AS parent_id, name, child_term, wants_matrix_room, wants_nextcloud_folder FROM org_units ORDER BY created_at, id`
-      return rows.map((r) => ({
-        id: r.id,
-        parentId: r.parent_id,
-        name: r.name,
-        childTerm: r.child_term,
-        wantsMatrixRoom: r.wants_matrix_room,
-        wantsNextcloudFolder: r.wants_nextcloud_folder,
-      }))
+      return listAnchorUnits()
     },
     async listCatalog() {
-      const kinds = await getDb()<
-        Array<{ key: string; label: string; child_term: string | null; allowed_parent_kinds: string[]; can_be_root: boolean; root_min: number; root_max: number | null; sort_order: number }>
-      >`SELECT key, label, child_term, allowed_parent_kinds, can_be_root, root_min, root_max, sort_order FROM org_unit_kind ORDER BY sort_order, key`
       const seats = await getDb()<Array<{ org_unit_id: string; name: string }>>`SELECT org_unit_id::text AS org_unit_id, name FROM committee_roles`
-      return {
-        kinds: kinds.map(
-          (k): KindData => ({
-            key: k.key,
-            label: k.label,
-            childTerm: k.child_term,
-            allowedParentKinds: k.allowed_parent_kinds,
-            canBeRoot: k.can_be_root,
-            rootMin: k.root_min,
-            rootMax: k.root_max,
-            sortOrder: k.sort_order,
-          }),
-        ),
-        seats: seats.map((r) => ({ orgUnitId: r.org_unit_id, name: r.name })),
-      }
+      return { kinds: await listKinds(), seats: seats.map((r) => ({ orgUnitId: r.org_unit_id, name: r.name })) }
     },
     async applySeed(ops) {
-      const ids = new Map<string, string>()
-      const counts: SeedCounts = { units: { created: 0, adopted: 0, present: 0 }, kinds: { upserted: 0, present: 0 }, seats: { created: 0, present: 0 } }
-      for (const op of ops) {
-        if (op.type === 'present-kind') {
-          counts.kinds.present++
-          continue
-        }
-        if (op.type === 'present-seat') {
-          counts.seats.present++
-          continue
-        }
-        if (op.type === 'upsert-kind') {
-          // before the units (org_units.kind references the catalog); added or updated, never pruned
-          const k = op.data
-          await getDb()`
-            INSERT INTO org_unit_kind (key, label, child_term, allowed_parent_kinds, can_be_root, root_min, root_max, sort_order)
-            VALUES (${k.key}, ${k.label}, ${k.childTerm}, ${k.allowedParentKinds}, ${k.canBeRoot}, ${k.rootMin}, ${k.rootMax}, ${k.sortOrder})
-            ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, child_term = EXCLUDED.child_term,
-              allowed_parent_kinds = EXCLUDED.allowed_parent_kinds, can_be_root = EXCLUDED.can_be_root,
-              root_min = EXCLUDED.root_min, root_max = EXCLUDED.root_max, sort_order = EXCLUDED.sort_order`
-          counts.kinds.upserted++
-          continue
-        }
-        if (op.type === 'create-seat') {
-          const unitId = ids.get(op.orgUnitKey)
-          if (unitId === undefined) throw new Error(`seed: unit ${op.orgUnitKey} of seat ${op.key} was not placed`)
-          await getDb()`
-            INSERT INTO committee_roles (org_unit_id, name, election_method, is_elected, grace_period_days)
-            VALUES (${unitId}, ${op.data.name}, ${op.data.electionMethod}, ${op.data.isElected}, ${SEAT_GRACE_PERIOD_DAYS})`
-          counts.seats.created++
-          continue
-        }
-        if (op.type === 'present') {
-          ids.set(op.key, op.id)
-          counts.units.present++
-          continue
-        }
-        if (op.type === 'adopt-root') {
-          await getDb().begin(async (tx) => {
-            await tx`
-              UPDATE org_units SET child_term = ${op.patch.childTerm}, wants_matrix_room = ${op.patch.wantsMatrixRoom},
-                     wants_nextcloud_folder = ${op.patch.wantsNextcloudFolder}
-               WHERE id = ${op.id}`
-            await enqueueResources(tx, op.id, subsystemsFor(op.patch))
-          })
-          ids.set(op.key, op.id)
-          counts.units.adopted++
-          continue
-        }
-        const parentId = op.parentKey === null ? null : (ids.get(op.parentKey) ?? null)
-        if (op.parentKey !== null && parentId === null) throw new Error(`seed: parent ${op.parentKey} of ${op.key} was not placed`)
-        const id = await getDb().begin(async (tx) => {
-          const unit = await createOrgUnit(tx, {
-            name: op.data.name,
-            description: op.data.description,
-            parentId,
-            kind: op.data.kind,
-            visibility: op.data.visibility,
-            wantsMatrixRoom: op.data.wantsMatrixRoom,
-            wantsNextcloudFolder: op.data.wantsNextcloudFolder,
-            childTerm: op.data.childTerm,
-            kindLabel: op.data.kindLabel,
-            authority: op.data.authority,
-          })
-          await enqueueResources(tx, unit.id, subsystemsFor(op.data))
-          return unit.id
-        })
-        ids.set(op.key, id)
-        counts.units.created++
-      }
-      return counts
+      return applySeedOps(ops, legacySeedWriters)
     },
   }
 }

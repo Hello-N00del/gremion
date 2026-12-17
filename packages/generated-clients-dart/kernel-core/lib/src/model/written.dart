@@ -8,11 +8,12 @@ import 'package:built_value/serializer.dart';
 
 part 'written.g.dart';
 
-/// The id and row version of the aggregate the write created.
+/// The id and row version of the aggregate the write created or changed; `changeId` names the roster_change ledger row of a statute-bound change (the vote, an office taken up or ended).
 ///
 /// Properties:
 /// * [id] 
 /// * [rowVersion] 
+/// * [changeId] 
 @BuiltValue()
 abstract class Written implements Built<Written, WrittenBuilder> {
   @BuiltValueField(wireName: r'id')
@@ -20,6 +21,9 @@ abstract class Written implements Built<Written, WrittenBuilder> {
 
   @BuiltValueField(wireName: r'rowVersion')
   int get rowVersion;
+
+  @BuiltValueField(wireName: r'changeId')
+  String? get changeId;
 
   Written._();
 
@@ -54,6 +58,13 @@ class _$WrittenSerializer implements PrimitiveSerializer<Written> {
       object.rowVersion,
       specifiedType: const FullType(int),
     );
+    if (object.changeId != null) {
+      yield r'changeId';
+      yield serializers.serialize(
+        object.changeId,
+        specifiedType: const FullType(String),
+      );
+    }
   }
 
   @override
@@ -90,6 +101,13 @@ class _$WrittenSerializer implements PrimitiveSerializer<Written> {
             specifiedType: const FullType(int),
           ) as int;
           result.rowVersion = valueDes;
+          break;
+        case r'changeId':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.changeId = valueDes;
           break;
         default:
           unhandled.add(key);

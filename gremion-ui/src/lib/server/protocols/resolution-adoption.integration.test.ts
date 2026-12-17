@@ -68,7 +68,7 @@ describe('#320 recordResolutionAdoptions (integration)', () => {
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols` // cascades protocol_resolutions
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   it('stamps decided_at + writes exactly one audit row per binding resolution, skips withdrawn, chain intact', async () => {

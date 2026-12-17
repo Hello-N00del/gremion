@@ -46,6 +46,8 @@ COPY packages/nats-auth/package.json ./packages/nats-auth/
 COPY packages/ports/package.json ./packages/ports/
 # tenant-store's devDependency: `pnpm deploy --legacy` resolves it although nothing bundles it.
 COPY packages/retention/package.json ./packages/retention/
+# @gremion/rights: the rights catalogue the kernel authz layer syncs and evaluates.
+COPY packages/rights/package.json ./packages/rights/
 COPY packages/tenant-store/package.json ./packages/tenant-store/
 COPY packages/storage/package.json ./packages/storage/
 # tenant-store depends on @gremion/retention (TASK-033-a): pnpm resolves it from the workspace,
@@ -62,6 +64,7 @@ COPY packages/events ./packages/events/
 COPY packages/nats-auth ./packages/nats-auth/
 COPY packages/ports ./packages/ports/
 COPY packages/retention ./packages/retention/
+COPY packages/rights ./packages/rights/
 COPY packages/tenant-store ./packages/tenant-store/
 COPY packages/storage ./packages/storage/
 COPY packages/retention ./packages/retention/

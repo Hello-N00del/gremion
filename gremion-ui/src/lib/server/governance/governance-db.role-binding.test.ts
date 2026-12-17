@@ -18,6 +18,13 @@ vi.mock('../db', () => ({
   getDb: () => Object.assign(fakeSql, { begin: async (cb: (tx: unknown) => unknown) => cb(fakeSql) }),
 }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: h.audit }))
+// these tests pin the legacy SQL: the roster source is `app` (the kernel readers have their own suites)
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'app' }))
+// the write fence has its own suites (roster/write-fence.integration.test.ts); here it only hands the legacy SQL a runner, so the SQL is what is pinned
+vi.mock('$lib/server/roster/write-fence', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/roster/write-fence')>()),
+  rosterWrite: async (tx: unknown, h: { app(tx: unknown): Promise<unknown> }) => h.app(tx ?? (await import('../db')).getDb()),
+}))
 
 const { getRoleInUnit, revokeMandate } = await import('./governance-db')
 

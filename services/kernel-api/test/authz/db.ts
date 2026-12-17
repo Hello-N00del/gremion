@@ -29,10 +29,11 @@ export function stack(): State {
   return s
 }
 
-export function connect(db: string, o: { user?: string; password?: string; max?: number } = {}): Sql {
+export function connect(db: string, o: { user?: string; password?: string; max?: number; customerId?: string } = {}): Sql {
   const s = stack()
   const u = `postgres://${encodeURIComponent(o.user ?? s.user)}:${encodeURIComponent(o.password ?? s.password)}@127.0.0.1:${s.port}/${db}`
-  return postgres(u, { max: o.max ?? 2, onnotice: () => {}, connect_timeout: 10 }) as unknown as Sql
+  // customerId: the session starts with the tenant GUC, the way the service's transactions carry it
+  return postgres(u, { max: o.max ?? 2, onnotice: () => {}, connect_timeout: 10, ...(o.customerId ? { connection: { 'gremion.customer_id': o.customerId } } : {}) }) as unknown as Sql
 }
 
 /** RFC 9562 v7 (the writers mint it; the table has no default). */
@@ -74,12 +75,14 @@ export async function buildKernelDb(name: string, o: { withAuthz?: boolean } = {
   await root.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`)
   await root.unsafe(`CREATE DATABASE ${dbName}`)
   await root.end({ timeout: 5 })
-  const admin = connect(dbName)
+  // The superuser owner of this database bypasses RLS, but the derive functions (migration 0008) refuse a membership or
+  // tenure UPDATE made without the customer's context, so its session carries the GUC like every writer of the service.
+  const customerId = uuidv7()
+  const admin = connect(dbName, { customerId })
   // the migrate hook's beforeRun (idt-hooks.ts): the gist EXCLUDEs of membership / tenure need btree_gist in schema idt
   await admin.unsafe('CREATE SCHEMA IF NOT EXISTS idt')
   await admin.unsafe('CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA idt')
   for (const f of chainFiles(o)) await admin.unsafe(readFileSync(f, 'utf8'))
-  const customerId = uuidv7()
   const token = 't' + customerId.replaceAll('-', '').slice(0, 12)
   await admin`INSERT INTO idt.database_binding (customer_id, tenant_token, context_code) VALUES (${customerId}::uuid, ${token}, 'idt')`
   // the migrate hook's afterRun vendor kinds (the org_unit_kind rows idt.body's foreign key needs); the owner here is the superuser, which bypasses RLS

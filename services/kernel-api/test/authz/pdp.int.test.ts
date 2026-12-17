@@ -26,9 +26,9 @@ const future = (ms: number) => new Date(Date.now() + ms).toISOString()
 describe('body (TRD-429)', () => {
   it('a body-A grant allows in A and denies in B', async () => {
     const id = await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: w.persons.alice!, key: 'member' })
-    const a = await ask(w, reg, 'alice', 'gov.vote.cast')
+    const a = await ask(w, reg, 'alice', 'gov.nonpublic.read')
     expect(a).toEqual({ allow: true, reason: 'granted', grantIds: [id] })
-    const b = await ask(w, reg, 'alice', 'gov.vote.cast', { bodyId: w.bodyB })
+    const b = await ask(w, reg, 'alice', 'gov.nonpublic.read', { bodyId: w.bodyB })
     expect(b.allow).toBe(false)
     expect(b.reason).toBe('no_grant')
   })
@@ -71,8 +71,8 @@ describe('TRD-084 tenants', () => {
     await insertPerson(w.db.admin, w.db.customerId, pa, sub)
     await insertPerson(w2.db.admin, w2.db.customerId, pb, sub)
     await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: pa, key: 'member' })
-    const inA = await decide(w.db.app, reg.read, { customerId: w.db.customerId, subject: { sub }, bodyId: w.bodyA, capability: 'gov.vote.cast' })
-    const inB = await decide(w2.db.app, reg2.read, { customerId: w2.db.customerId, subject: { sub }, bodyId: w2.bodyA, capability: 'gov.vote.cast' })
+    const inA = await decide(w.db.app, reg.read, { customerId: w.db.customerId, subject: { sub }, bodyId: w.bodyA, capability: 'gov.nonpublic.read' })
+    const inB = await decide(w2.db.app, reg2.read, { customerId: w2.db.customerId, subject: { sub }, bodyId: w2.bodyA, capability: 'gov.nonpublic.read' })
     expect(inA.allow).toBe(true)
     expect(inB.allow).toBe(false)
   })
@@ -99,17 +99,21 @@ describe('per-meeting roles', () => {
 })
 
 describe('helper vs member (TRD-116)', () => {
-  it('helper may propose an agenda item and own a card, may not vote, count quorum or hold office; member may', async () => {
+  it('helper may propose an agenda item and own a card; neither role holds vote, quorum or office (roster facts), member alone holds the member-level rights', async () => {
     const h = await seedPerson(w, 'hank')
     const m = await seedPerson(w, 'mia')
     await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: h, key: 'helper' })
     await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: m, key: 'member' })
     const can = async (p: string, c: string) => (await decide(w.db.app, reg.read, { customerId: w.db.customerId, subject: { personId: p }, bodyId: w.bodyA, capability: c })).allow
     for (const c of ['gov.agenda_item.propose', 'brd.card.own']) expect(await can(h, c)).toBe(true)
-    for (const c of ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold']) {
+    // the four statute-bound rights are facts of the roster: no role carries them, so the grant answers none of them
+    for (const c of ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold']) {
       expect(await can(h, c)).toBe(false)
-      expect(await can(m, c)).toBe(true)
+      expect(await can(m, c)).toBe(false)
     }
+    // what the member bundle adds over the helper bundle
+    expect(await can(m, 'gov.votes.view')).toBe(true)
+    expect(await can(h, 'gov.votes.view')).toBe(false)
   })
 })
 
@@ -160,7 +164,7 @@ describe('module OFF (operator decision 2026-10-21)', () => {
       throw new Error('outbound call')
     }) as never
     try {
-      await ask(w, reg, 'alice', 'gov.vote.cast')
+      await ask(w, reg, 'alice', 'gov.nonpublic.read')
     } finally {
       globalThis.fetch = g
     }

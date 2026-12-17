@@ -1,0 +1,236 @@
+# The text of each gate beside its site: site | the source line the scan reads as that site's gate (comment-stripped, trimmed).
+# The count per file is held by the test below; this file holds WHAT each gate says, so a role swapped in place (same count) fails.
+# Reviewed text: regenerate with UPDATE_GOLDEN=1 and read the diff. No line numbers: a gate that moves keeps its pin.
+gremion-ui/src/lib/modules/manifests/core.ts#page:dashboard | { segment: 'dashboard', minRole: Role.Guest, right: 'idt.public.read' },
+gremion-ui/src/lib/modules/manifests/core.ts#page:module-off | { segment: 'module-off', minRole: Role.Guest, right: 'idt.public.read' },
+gremion-ui/src/lib/modules/manifests/core.ts#page:settings | { segment: 'settings', minRole: Role.Member, right: 'idt.profile.edit' },
+gremion-ui/src/lib/modules/manifests/core.ts#page:systemstatus | { segment: 'systemstatus', minRole: Role.ITAdmin, right: 'idt.system.read' },
+gremion-ui/src/lib/modules/manifests/governance.ts#page:members | { segment: 'members', minRole: Role.Member, right: 'idt.members.view', rightMode: 'legacy-or-can' },
+gremion-ui/src/lib/modules/manifests/governance.ts#page:committees | { segment: 'committees', minRole: Role.Guest, right: 'idt.public.read' },
+gremion-ui/src/lib/modules/manifests/governance.ts#page:portal | { segment: 'portal', minRole: Role.CouncilAdmin, right: 'idt.portal.manage' },
+gremion-ui/src/lib/modules/manifests/governance.ts#page:protokolle | { segment: 'protokolle', minRole: Role.Guest, right: 'idt.public.read' },
+gremion-ui/src/lib/modules/manifests/governance.ts#page:beschluesse | { segment: 'beschluesse', minRole: Role.Guest, right: 'idt.public.read' },
+modules/board/app/lib/modules/manifests/board.ts#page:tasks | pages: [{ segment: 'tasks', minRole: Role.Member }],
+modules/calendar/app/lib/modules/manifests/calendar.ts#page:calendar | pages: [{ segment: 'calendar', minRole: Role.Guest }],
+modules/content/app/lib/modules/manifests/content.ts#page:content | { segment: 'content', minRole: Role.Member },
+modules/content/app/lib/modules/manifests/content.ts#page:news | { segment: 'news', minRole: Role.CouncilAdmin },
+modules/elections/app/lib/modules/manifests/elections.ts#page:elections | pages: [{ segment: 'elections', minRole: Role.Member }],
+modules/files/app/lib/modules/manifests/files.ts#page:files | pages: [{ segment: 'files', minRole: Role.Member }],
+modules/handover/app/lib/modules/manifests/handover.ts#page:handover | pages: [{ segment: 'handover', minRole: Role.Member, right: 'handover.use' }],
+modules/handover/app/lib/modules/manifests/handover.ts#nav:/handover | nav: [{ kind: 'item', href: '/handover', label: 'Übergabe', icon: 'sitemap', role: Role.Member, moduleId: 'handover' } satisfies NavItem],
+modules/messaging/app/lib/modules/manifests/messages.ts#page:messages | pages: [{ segment: 'messages', minRole: Role.Member }],
+modules/messaging/app/lib/modules/manifests/messages.ts#nav:/messages/manage | nav: [{ kind: 'item', href: '/messages/manage', label: 'Räume', icon: 'matrix', role: Role.CouncilAdmin, moduleId: 'messages' }],
+modules/publishing/app/lib/modules/manifests/newsletter.ts#page:newsletter | pages: [{ segment: 'newsletter', minRole: Role.Finance }],
+modules/publishing/app/lib/modules/manifests/newsletter.ts#nav:/newsletter | { kind: 'item', href: '/newsletter', label: 'Newsletter', icon: 'mail', role: Role.Finance, moduleId: 'newsletter' } satisfies NavItem,
+modules/vault/app/lib/modules/manifests/vault.ts#page:vault | pages: [{ segment: 'vault', minRole: Role.Member }],
+modules/vault/app/lib/modules/manifests/vault.ts#nav:/vault | { kind: 'item', href: '/vault', label: 'Tresor', icon: 'lock', role: Role.Member, moduleId: 'vault' } satisfies NavItem,
+modules/votes/app/lib/modules/manifests/votes.ts#page:polls | { segment: 'polls', minRole: Role.Member },
+modules/votes/app/lib/modules/manifests/votes.ts#page:votes | { segment: 'votes', minRole: Role.Member },
+modules/votes/app/lib/modules/manifests/votes.ts#nav:/votes | { kind: 'item', href: '/votes', label: 'Abstimmungen & Wahlen', icon: 'vote', role: Role.Member, badge: 'live', moduleId: 'votes', labelIfOff: { moduleId: 'elections', label: 'Abstimmungen' } } satisfies NavItem,
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/ | { kind: 'item', href: '/',          label: 'Übersicht',     icon: 'home',      role: Role.Guest },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/calendar | { kind: 'item', href: '/calendar',  label: 'Kalender',      icon: 'calendar',  role: Role.Guest, moduleId: 'calendar' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/tasks | { kind: 'item', href: '/tasks',     label: 'Aufgaben',      icon: 'checklist', role: Role.Member, moduleId: 'board' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files | { kind: 'item', href: '/files',     label: 'Dokumente',     icon: 'folder',    role: Role.Member, moduleId: 'files' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | { kind: 'item', href: '/messages',  label: 'Matrix · Chat', icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/committees | { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/protokolle | { kind: 'item', href: '/protokolle',  label: 'Protokolle & Beschlüsse', icon: 'file', role: Role.Guest },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/portal | { kind: 'item', href: '/portal', label: 'Portal-Verwaltung', icon: 'globe', role: Role.CouncilAdmin },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/content | { kind: 'item', href: '/content', label: 'Inhalte', icon: 'newspaper', role: Role.CouncilAdmin, moduleId: 'content' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/members | { kind: 'item', href: '/members',  label: 'Mitglieder',    icon: 'badge',    role: Role.Member },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/settings | { kind: 'item', href: '/settings', label: 'Einstellungen', icon: 'settings', role: Role.ITAdmin },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/systemstatus | { kind: 'item', href: '/systemstatus', label: 'Systemstatus', icon: 'activity', role: Role.ITAdmin },
+gremion-ui/src/lib/server/access-records.ts#fn:mayReadAccessRecords:1 | return !!user && hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/lib/server/erasure/route-guards.ts#fn:adminOrNull:1 | return user && (await checkRight({ locals }, user, { right: 'idt.erasure.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/lib/server/erasure/route-guards.ts#fn:adminOrNull:1', module: 'kernel' })) ? user : null
+gremion-ui/src/lib/server/governance/visibility.ts#fn:seesAllGovernance:1 | return !!viewer && hasRole([...viewer.roles], Role.CouncilAdmin)
+gremion-ui/src/lib/server/governance/visibility.ts#fn:canSeeOrgUnit:1 | return unit.visibility === 'all_members' && hasRole([...viewer.roles], Role.Member)
+gremion-ui/src/lib/server/module-karenz/retained/serve.ts#fn:canReadRetained:1 | return hasRole(roles, Role.Finance) || hasRole(roles, Role.Vorstand) || hasRole(roles, Role.Auditor)
+gremion-ui/src/lib/server/module-switch/service.ts#fn:mayManageModules:1 | return !!user && hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/lib/server/tenant/provisioner/council-verify.ts#fn:councilAdminStanding:1 | if (!roles.some((r) => typeof r.name === 'string' && COUNCIL_SWITCH_ROLES.includes(r.name))) {
+gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1 | if (!user || typeof user.id !== 'string' || user.id === '' || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1', module: 'kernel' }))) {
+gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1 | if (!user || typeof user.id !== 'string' || user.id === '' || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1', module: 'kernel' }))) {
+gremion-ui/src/lib/server/search/palette-search.ts#fn:searchForPalette:1 | const isAdmin = hasRole(roles, Role.CouncilAdmin) || hasRole(roles, Role.ITAdmin)
+gremion-ui/src/routes/+layout.server.ts#layout:load:1 | filterNavForSession(navSchema, helpers, [...roles, Role.Guest], disabledModules),
+gremion-ui/src/routes/+layout.server.ts#layout:load:2 | loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
+gremion-ui/src/routes/+page.server.ts#load:load:1 | if (user && !hasRole(user.roles, Role.Member)) {
+gremion-ui/src/routes/+page.server.ts#load:load:2 | if (!helpers.canApproveAny()) {
+gremion-ui/src/routes/+page.server.ts#load:load:3 | const isAdmin = groups.includes('admin')
+gremion-ui/src/routes/+page.svelte#script:canApprove:1 | let canApprove = $derived(helpers.canApproveAny())
+gremion-ui/src/routes/+page.svelte#script:isStaff:1 | helpers.hasAny('ref-finanzen', 'ref-finanzen-kv', 'ref-finanzen-hv', 'admin', 'it-admin')
+gremion-ui/src/routes/beschluesse/+page.server.ts#load:load:1 | const isAdmin = !!user && hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/committees/+page.server.ts#load:load:1 | const isAdmin = roles.includes(Role.CouncilAdmin) || roles.includes(Role.ITAdmin)
+gremion-ui/src/routes/committees/+page.server.ts#load:load:2 | const canCreate = hasRole(roles, Role.CouncilAdmin)
+gremion-ui/src/routes/portal/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+gremion-ui/src/routes/protokolle/+page.server.ts#load:load:1 | const isAdmin = hasRole(roles, Role.CouncilAdmin)
+gremion-ui/src/routes/members/+layout.server.ts#layout:load:1 | if (!user || !hasRole(user.roles, Role.Member)) throw redirect(303, '/auth/login')
+gremion-ui/src/routes/members/+layout.server.ts#layout:load:2 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+gremion-ui/src/routes/members/+page.server.ts#load:load:1 | const isAdmin = !!user && (hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin))
+gremion-ui/src/routes/members/committees/new/+page.server.ts#load:load:1 | if (!user || !(await checkRight(event, user, { right: 'idt.structure.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/members/committees/new/+page.server.ts#load:load:1', module: 'kernel', mode: 'with-roster' }))) throw redirect(303, '/members')
+gremion-ui/src/routes/members/committees/new/+page.server.ts#action:default:1 | if (!user || !(await checkRight(event, user, { right: 'idt.structure.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/members/committees/new/+page.server.ts#action:default:1', module: 'kernel', mode: 'with-roster' }))) throw redirect(303, '/members')
+gremion-ui/src/routes/members/committees/[id]/+layout.server.ts#layout:load:1 | if (!user || !hasRole(user.roles, Role.Member)) throw redirect(303, '/auth/login')
+gremion-ui/src/routes/members/committees/[id]/+page.server.ts#load:load:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/members/committees/[id]/protokolle/+page.svelte#script:isAdmin:1 | const isAdmin = $derived(user && hasRole(user.roles, Role.CouncilAdmin))
+gremion-ui/src/routes/members/committees/[id]/protokolle/new/+page.server.ts#load:load:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanCreate']())
+gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts#load:load:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.svelte#script:isAdmin:1 | const isAdmin = $derived(user && hasRole(user.roles, Role.CouncilAdmin))
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1 | if (!user || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1', module: 'kernel' }))) {
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:2 | const isITAdmin = await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:2', module: 'kernel' })
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:3 | const isAdmin = await checkRight(event, user, { right: 'idt.module.switch', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/settings/+layout.server.ts#layout:load:3', module: 'kernel' })
+gremion-ui/src/routes/api/committees/[id]/beschluesse/settings/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanChange']())
+gremion-ui/src/routes/api/committees/[id]/child-term/+server.ts#PATCH:PATCH:1 | if (!roles.includes(Role.CouncilAdmin) && !roles.includes(Role.ITAdmin)) {
+gremion-ui/src/routes/api/governance/committees/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.public.read', scope: 'customer', legacy: Role.Guest, site: 'gremion-ui/src/routes/api/governance/committees/+server.ts#GET:GET:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/+server.ts#POST:POST:1 | if (!user || !(await checkRight(event, user, { right: 'idt.structure.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#PATCH:PATCH:1 | if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#PATCH:PATCH:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#DELETE:DELETE:1 | if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:2 | const isAdmin = await checkRight(event, user, { right: 'idt.audit.read', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:2', module: 'kernel', mode: 'with-roster' })
+gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#POST:POST:1 | if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/members/[userId]/+server.ts#DELETE:DELETE:1 | if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/members/[userId]/+server.ts#DELETE:DELETE:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/provision/+server.ts#POST:POST:1 | if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/provision/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#POST:POST:1 | if (!(await checkRight(event, user, { right: 'idt.role.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/assign/+server.ts#POST:POST:1 | if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/assign/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1 | if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/settings/rights-shadow/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: SITE, module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/rights-mode/+server.ts#POST:POST:1 | const itAdminGate = (roles: Role[]): boolean => hasRole(roles, Role.ITAdmin)
+gremion-ui/src/routes/api/settings/roster-cutover/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: SITE_GET, module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/roster-cutover/+server.ts#POST:POST:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: SITE_POST, module: 'kernel' }))) {
+gremion-ui/src/routes/api/groups/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/+server.ts#GET:GET:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/groups/+server.ts#POST:POST:1 | if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1 | if (!user || !(await checkRight(event, user, { right: 'idt.groups.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1 | if (!user || !(await checkRight(event, user, { right: 'idt.person.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/users/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.person.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/users/+server.ts#GET:GET:1', module: 'kernel' }))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanCreate']())
+gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanEdit']())
+gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/routes/api/protocols/[id]/submit/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanSubmit']())
+gremion-ui/src/routes/api/protocols/[id]/withdraw/+server.ts#POST:POST:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:1 | const isGuest = user.roles.length === 1 && user.roles[0] === Role.Guest
+gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:2 | if (!hasRole(user.roles, Role.Member) && !protocol.guest_edit_enabled) throw error(403, m['api.accessDenied']())
+gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/+server.ts#fn:requireMember:1 | if (!hasRole(user.roles ?? [], Role.Member)) throw error(403, 'Forbidden')
+gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/[challengeId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/routes/api/settings/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/+server.ts#GET:GET:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/+server.ts#PATCH:PATCH:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/backup/+server.ts#fn:requireITAdmin:1 | return !!user && (await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/backup/+server.ts#fn:requireITAdmin:1', module: 'kernel' }))
+gremion-ui/src/routes/api/settings/erasure/[id]/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.erasure.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/erasure/[id]/+server.ts#GET:GET:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#GET:GET:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#GET:GET:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#PATCH:PATCH:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/reset/+server.ts#POST:POST:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/reset/+server.ts#POST:POST:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/settings/verarbeitungsverzeichnis/+server.ts#fn:isAdmin:1 | return !!user && (await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/verarbeitungsverzeichnis/+server.ts#fn:isAdmin:1', module: 'kernel' }))
+gremion-ui/src/routes/api/settings/wipe/+server.ts#POST:POST:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/wipe/+server.ts#POST:POST:1', module: 'kernel' }))) {
+gremion-ui/src/routes/api/setup/test-smtp/+server.ts#POST:POST:1 | if (!(await checkRight(event, sessionUser, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/setup/test-smtp/+server.ts#POST:POST:1', module: 'kernel' }))) {
+modules/board/app/lib/server/board/scope.ts#fn:resolveBoardOrgUnitScope:1 | if (actor.roles.includes('it-admin')) return deps.allOrgUnitIds()
+modules/board/app/routes/api/board/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/api/board/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/api/board/[id]/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/api/board/[id]/cards/+server.ts#fn:gate:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/api/board/[id]/promotable/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/api/board/[id]/promote/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/board/app/routes/tasks/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/calendar/app/lib/server/calendar/event-authz.ts#fn:loadEventAuthzContext:1 | const isCouncilAdmin = hasRole(user.roles, Role.CouncilAdmin)
+modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
+modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/events/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
+modules/calendar/app/routes/api/calendar/events/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#PATCH:PATCH:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/calendar/app/routes/api/calendar/settings/committees/[id]/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
+modules/calendar/app/routes/api/calendar/settings/committees/[id]/+server.ts#PATCH:PATCH:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/settings/shared/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
+modules/calendar/app/routes/api/calendar/settings/shared/+server.ts#PATCH:PATCH:1 | if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+modules/calendar/app/routes/calendar/+page.svelte#script:readonly:1 | data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest,
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentRead:1 | if (!hasRole(user.roles, Role.Member)) throw error(403, 'Forbidden')
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentAuthor:1 | if (!hasRole(user.roles, Role.CouncilAdmin) && !granting.some((g) => groups.has(g))) throw error(403, 'Forbidden')
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentPublish:1 | if (!hasRole(user.roles, Role.CouncilAdmin) && !granting.some((g) => groups.has(g))) throw error(403, 'Forbidden')
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentPublishInstagram:1 | if (!granting.some((g) => groups.has(g)))
+modules/content/app/routes/api/news/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/api/news/[id]/+server.ts#PATCH:PATCH:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/api/news/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/news/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/news/[id]/edit/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:save:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:publish:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:unpublish:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/elections/app/routes/api/elections/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/elections/app/routes/api/elections/+server.ts#GET:GET:2 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+modules/elections/app/routes/api/elections/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/elections/app/routes/api/elections/+server.ts#POST:POST:2 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/elections/app/routes/elections/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/elections/app/routes/elections/+page.server.ts#load:load:2 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1 | if (!user || (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin))) {
+modules/elections/app/routes/elections/new/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/elections/app/routes/elections/new/+page.server.ts#load:load:2 | if (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin)) {
+modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:2 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+modules/elections/app/routes/elections/[id]/manage/+page.server.ts#load:load:1 | if (!user || (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin))) {
+modules/elections/app/routes/elections/[id]/manage/+page.server.ts#action:freeze:1 | if (!user || (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin))) {
+modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1 | export const RETAINED_READER_ROLES = ['council-admin', 'vorstand', 'finance', 'auditor', 'it-admin'] as const
+modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1 | if (user.roles.length === 1 && user.roles[0] === Role.Guest) {
+modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1 | return user.roles.length === 1 && user.roles[0] === Role.Guest
+modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1 | if (!user || (roles.length === 1 && roles[0] === Role.Guest)) return
+modules/files/app/routes/files/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
+modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
+modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | user.roles.includes(Role.CouncilAdmin) ||
+modules/handover/app/lib/server/handover/access.ts#fn:createHandoverAccess:1 | legacy: (roles) => roles.some((r) => r === HANDOVER_ADMIN_ROLE),
+modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | legacy: Role.Member,
+modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | legacy: Role.Member,
+modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | legacy: Role.Member,
+modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1 | if (!hasRole([...caller.roles], Role.Member)) return []
+modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.ITAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/archive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/unarchive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/unit/+server.ts#GET:GET:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
+modules/messaging/app/routes/api/video/meeting-room/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.Member)) {
+modules/messaging/app/routes/api/video/token/+server.ts#POST:POST:1 | const isGuest = !hasRole(user.roles, Role.Member)
+modules/messaging/app/routes/messages/+page.svelte#script:canStartCall:1 | let canStartCall = $derived(user ? hasRole(user.roles, Role.Member) : false)
+modules/messaging/app/routes/messages/+page.svelte#script:isRoomAdmin:1 | let isRoomAdmin = $derived(user ? hasRole(user.roles, Role.CouncilAdmin) : false)
+modules/messaging/app/routes/messages/+page.svelte#script:isITAdmin:1 | let isITAdmin = $derived(user ? hasRole(user.roles, Role.ITAdmin) : false)
+modules/messaging/app/routes/messages/manage/+page.server.ts#load:load:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, 'Forbidden')
+modules/messaging/app/routes/messages/manage/+page.svelte#script:isITAdmin:1 | let isITAdmin = $derived(user ? hasRole(user.roles, Role.ITAdmin) : false)
+modules/publishing/app/routes/api/newsletter/+server.ts#GET:GET:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/+server.ts#POST:POST:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/+server.ts#GET:GET:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/+server.ts#POST:POST:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/[id]/+server.ts#DELETE:DELETE:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#POST:POST:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#GET:GET:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/[memberId]/+server.ts#DELETE:DELETE:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/[id]/+server.ts#fn:requireFinance:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/[id]/preview/+server.ts#GET:GET:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/api/newsletter/[id]/schedule/+server.ts#POST:POST:1 | if (!locals.user || !(hasRole(locals.user.roles, Role.ITAdmin) || hasRole(locals.user.roles, Role.CouncilAdmin))) {
+modules/publishing/app/routes/api/newsletter/[id]/send-now/+server.ts#POST:POST:1 | !(hasRole(locals.user.roles, Role.ITAdmin) || hasRole(locals.user.roles, Role.CouncilAdmin))
+modules/publishing/app/routes/api/newsletter/[id]/wopi-token/+server.ts#GET:GET:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/lists/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/lists/[id]/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/new/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/[id]/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/publishing/app/routes/newsletter/[id]/preview/+page.server.ts#load:load:1 | if (!locals.user || !hasRole(locals.user.roles, Role.Finance)) {
+modules/votes/app/routes/api/polls/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/api/polls/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/votes/app/routes/api/polls/[id]/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/api/polls/[id]/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/api/polls/[id]/+server.ts#fn:managerOrRefusal:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/votes/app/routes/api/polls/[id]/options/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:2 | const canManage = hasRole(user.roles, Role.CouncilAdmin)
+modules/votes/app/routes/votes/+page.server.ts#load:load:1 | if (!user || !hasRole(user.roles, Role.Member)) {
+modules/votes/app/routes/votes/+page.server.ts#load:load:2 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+modules/votes/app/routes/votes/+page.server.ts#action:create:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/finance/src/http/routes.ts#fn:isFinanceConfigAdmin:1 | return groups.includes('admin') || groups.includes('it-admin')

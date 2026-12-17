@@ -1,0 +1,275 @@
+{
+  "gremion-ui/src/lib/server/erasure/route-guards.ts#fn:adminOrNull:1": {
+    "right": "idt.erasure.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1": {
+    "right": "idt.profile.edit",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1": {
+    "right": "idt.profile.edit",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1": {
+    "right": "idt.profile.edit",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/settings/+layout.server.ts#layout:load:2": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/settings/+layout.server.ts#layout:load:3": {
+    "right": "idt.module.switch",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1": {
+    "right": "idt.groups.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1": {
+    "right": "idt.groups.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1": {
+    "right": "idt.person.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/users/+server.ts#GET:GET:1": {
+    "right": "idt.person.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/+server.ts#GET:GET:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/+server.ts#PATCH:PATCH:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/backup/+server.ts#fn:requireITAdmin:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/erasure/[id]/+server.ts#GET:GET:1": {
+    "right": "idt.erasure.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#GET:GET:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#PATCH:PATCH:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/reset/+server.ts#POST:POST:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/verarbeitungsverzeichnis/+server.ts#fn:isAdmin:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/settings/wipe/+server.ts#POST:POST:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "gremion-ui/src/routes/api/setup/test-smtp/+server.ts#POST:POST:1": {
+    "right": "idt.settings.manage",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  }
+}

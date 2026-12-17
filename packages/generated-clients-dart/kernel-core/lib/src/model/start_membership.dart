@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:gremion_kernel_core_client/src/model/basis.dart';
 import 'package:built_collection/built_collection.dart';
 import 'package:gremion_kernel_core_client/src/model/date.dart';
 import 'package:built_value/built_value.dart';
@@ -20,6 +21,7 @@ part 'start_membership.g.dart';
 /// * [validFrom] 
 /// * [validUntil] 
 /// * [wahlperiodeId] 
+/// * [basis] 
 @BuiltValue()
 abstract class StartMembership implements Built<StartMembership, StartMembershipBuilder> {
   @BuiltValueField(wireName: r'personId')
@@ -43,6 +45,9 @@ abstract class StartMembership implements Built<StartMembership, StartMembership
 
   @BuiltValueField(wireName: r'wahlperiodeId')
   String? get wahlperiodeId;
+
+  @BuiltValueField(wireName: r'basis')
+  Basis? get basis;
 
   StartMembership._();
 
@@ -106,6 +111,13 @@ class _$StartMembershipSerializer implements PrimitiveSerializer<StartMembership
       yield serializers.serialize(
         object.wahlperiodeId,
         specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.basis != null) {
+      yield r'basis';
+      yield serializers.serialize(
+        object.basis,
+        specifiedType: const FullType(Basis),
       );
     }
   }
@@ -182,6 +194,13 @@ class _$StartMembershipSerializer implements PrimitiveSerializer<StartMembership
           ) as String?;
           if (valueDes == null) continue;
           result.wahlperiodeId = valueDes;
+          break;
+        case r'basis':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(Basis),
+          ) as Basis;
+          result.basis.replace(valueDes);
           break;
         default:
           unhandled.add(key);

@@ -1,0 +1,262 @@
+{
+  "description": "Grant and role fixtures with hand-written expectations. @gremion/rights verifies them against evaluate(); the replay through the kernel decision point is still to come: the kernel API parity test will replay every check whose pdp flag is true through the policy decision point on the same rows and must then give the same answer. Floor rights and the roster facts (voting, office) are not asked of the decision point (pdp: false). Every other check is replayed (pdp: true) unless the two models really answer it differently, and then it carries a pdpNote naming the difference: a grant that names a resource (the decision point has no customer-wide answer for it), a customer-level role that reaches every unit while the decision point answers per body, or the level rule, which the two models treat differently. The customer scope is asked in every body of the customer, with no resource. A case with derivedFrom names the roster row (membership type, unit kind, the unit's member role key) whose derived grant it holds; a test ties the grant role to bundleForMembership. Unit scope = the committee's body plus resource kind org_unit and the committee id; customer scope = any body of the customer.",
+  "version": 1,
+  "now": "2026-12-14T10:00:00Z",
+  "verwaltungBodyId": "00000000-0000-7000-8000-0000000000e0",
+  "bodies": { "b1": "00000000-0000-7000-8000-0000000000b1", "b2": "00000000-0000-7000-8000-0000000000b2" },
+  "units": {
+    "A": { "id": "00000000-0000-7000-8000-00000000000a", "body": "b1" },
+    "B": { "id": "00000000-0000-7000-8000-00000000000b", "body": "b1" },
+    "C": { "id": "00000000-0000-7000-8000-00000000000c", "body": "b2" },
+    "V": { "id": "00000000-0000-7000-8000-0000000000d1", "body": "verwaltung" },
+    "G": { "id": "00000000-0000-7000-8000-0000000000f1", "body": "b2" }
+  },
+  "customRoles": {
+    "ofc_000000000002": { "capabilityKeys": ["fin.expense.approve"], "scopeLevel": "body", "state": "active" },
+    "cr_00000000000a": { "capabilityKeys": ["brd.card.be_assigned", "gov.nonpublic.read"], "scopeLevel": "body", "state": "active" }
+  },
+  "cases": [
+    {
+      "name": "a member grant on unit A",
+      "grants": [{ "kind": "role", "role": "member", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "files.use", "scope": "customer", "expect": true, "pdp": false, "pdpNote": "the grant names a resource, so it reaches that resource only: the decision point has no customer-wide answer for it" },
+        { "right": "files.use", "scope": "A", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "A", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "B", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.public.read", "scope": "customer", "expect": true, "pdp": false }
+      ]
+    },
+    {
+      "name": "a body admin restricted to unit A",
+      "grants": [{ "kind": "role", "role": "body_admin", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "idt.membership.manage", "scope": "A", "expect": true, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "B", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.settings.manage", "scope": "A", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a body admin over the whole body b1",
+      "grants": [{ "kind": "role", "role": "body_admin", "body": "b1", "resource": null }],
+      "checks": [
+        { "right": "idt.membership.manage", "scope": "A", "expect": true, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "B", "expect": true, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "C", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a council admin in the administration body",
+      "grants": [{ "kind": "role", "role": "council_admin", "body": "verwaltung", "resource": null }],
+      "checks": [
+        { "right": "idt.membership.manage", "scope": "C", "expect": true, "pdp": false, "pdpNote": "a customer-level role held in the administration body reaches every unit here; the decision point answers only in the body the grant is held in, so it finds no grant in the unit's body (the kernel parity test settles whether its replay also asks the administration body)" },
+        { "right": "idt.person.manage", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "idt.members.view", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "idt.protocol.write", "scope": "A", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.settings.manage", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a council admin in the administration body restricted to one unit is not customer-wide",
+      "grants": [{ "kind": "role", "role": "council_admin", "body": "verwaltung", "resource": "A" }],
+      "checks": [
+        { "right": "idt.membership.manage", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "B", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.grant.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.person.manage", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a council admin in the administration body restricted to an administration unit reaches that unit only",
+      "grants": [{ "kind": "role", "role": "council_admin", "body": "verwaltung", "resource": "V" }],
+      "checks": [
+        { "right": "idt.membership.manage", "scope": "V", "expect": true, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.person.manage", "scope": "V", "expect": false, "pdp": false, "pdpNote": "the two models answer this differently: evaluate() gives a customer-level right only to a customer-wide role, so the replay asks it at the customer scope only" },
+        { "right": "idt.person.manage", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "an it admin in the administration body restricted to one unit is not customer-wide",
+      "grants": [{ "kind": "role", "role": "it_admin", "body": "verwaltung", "resource": "A" }],
+      "checks": [
+        { "right": "idt.settings.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.erasure.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "B", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a council admin held outside the administration body counts nothing",
+      "grants": [{ "kind": "role", "role": "council_admin", "body": "b1", "resource": null }],
+      "checks": [
+        { "right": "idt.person.manage", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.members.view", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "an it admin",
+      "grants": [{ "kind": "role", "role": "it_admin", "body": "verwaltung", "resource": null }],
+      "checks": [
+        { "right": "idt.settings.manage", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "idt.retained.read", "scope": "customer", "expect": true, "pdp": true },
+        { "right": "newsletter.send", "scope": "A", "expect": true, "pdp": false, "pdpNote": "a customer-level role held in the administration body reaches every unit here; the decision point answers only in the body the grant is held in, so it finds no grant in the unit's body (the kernel parity test settles whether its replay also asks the administration body)" },
+        { "right": "gov.vote.cast", "scope": "A", "expect": false, "pdp": false },
+        { "right": "gov.office.hold", "scope": "A", "expect": false, "pdp": false }
+      ]
+    },
+    {
+      "name": "a helper placed in a committee (non-voting helper)",
+      "derivedFrom": { "type": "non_voting_helper", "unitKind": "committee", "unitRoleKey": null },
+      "grants": [{ "kind": "role", "role": "helper", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "gov.nonpublic.read", "scope": "A", "expect": true, "pdp": true },
+        { "right": "brd.board.use", "scope": "A", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "B", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "A", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "idt.members.view", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.public.read", "scope": "customer", "expect": true, "pdp": false }
+      ]
+    },
+    {
+      "name": "an ordinary member of a group, the default setting (member functions)",
+      "derivedFrom": { "type": "initiative_member", "unitKind": "group", "unitRoleKey": null },
+      "grants": [{ "kind": "role", "role": "member", "body": "b2", "resource": "G" }],
+      "checks": [
+        { "right": "files.use", "scope": "G", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "G", "expect": true, "pdp": true },
+        { "right": "brd.board.use", "scope": "G", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "A", "expect": false, "pdp": true },
+        { "right": "idt.membership.manage", "scope": "G", "expect": false, "pdp": true },
+        { "right": "gov.vote.cast", "scope": "G", "expect": false, "pdp": false }
+      ]
+    },
+    {
+      "name": "an ordinary member of a group set to helper functions",
+      "derivedFrom": { "type": "initiative_member", "unitKind": "group", "unitRoleKey": "helper" },
+      "grants": [{ "kind": "role", "role": "helper", "body": "b2", "resource": "G" }],
+      "checks": [
+        { "right": "gov.nonpublic.read", "scope": "G", "expect": true, "pdp": true },
+        { "right": "brd.board.use", "scope": "G", "expect": true, "pdp": true },
+        { "right": "files.use", "scope": "G", "expect": false, "pdp": true },
+        { "right": "idt.members.view", "scope": "G", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "an ordinary member of a group set to task cards only (the initiative member bundle)",
+      "derivedFrom": { "type": "initiative_member", "unitKind": "group", "unitRoleKey": "initiative_member" },
+      "grants": [{ "kind": "role", "role": "initiative_member", "body": "b2", "resource": "G" }],
+      "checks": [
+        { "right": "brd.card.be_assigned", "scope": "G", "expect": true, "pdp": true },
+        { "right": "brd.board.use", "scope": "G", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "G", "expect": false, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "G", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "an ordinary member of a group set to the group's own role",
+      "derivedFrom": { "type": "initiative_member", "unitKind": "group", "unitRoleKey": "cr_00000000000a" },
+      "grants": [{ "kind": "role", "role": "cr_00000000000a", "body": "b2", "resource": "G" }],
+      "checks": [
+        { "right": "brd.card.be_assigned", "scope": "G", "expect": true, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "G", "expect": true, "pdp": true },
+        { "right": "brd.card.own", "scope": "G", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "G", "expect": false, "pdp": true },
+        { "right": "gov.nonpublic.read", "scope": "A", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a bare capability grant of a customer-level right",
+      "grants": [{ "kind": "capability", "capability": "idt.person.manage", "body": "verwaltung", "resource": null }],
+      "checks": [
+        { "right": "idt.person.manage", "scope": "customer", "expect": false, "pdp": false, "pdpNote": "the two models answer this differently; alignment is decided in the kernel parity unit" },
+        { "right": "idt.person.manage", "scope": "V", "expect": false, "pdp": false, "pdpNote": "the two models answer this differently; alignment is decided in the kernel parity unit" }
+      ]
+    },
+    {
+      "name": "an expired window",
+      "grants": [{ "kind": "role", "role": "member", "body": "b1", "resource": "A", "validUntil": "2026-12-14T09:59:59Z" }],
+      "checks": [{ "right": "files.use", "scope": "A", "expect": false, "pdp": true }]
+    },
+    {
+      "name": "a window that has not begun, and a revoked grant",
+      "grants": [
+        { "kind": "role", "role": "member", "body": "b1", "resource": "A", "validFrom": "2026-12-14T10:00:01Z" },
+        { "kind": "role", "role": "member", "body": "b1", "resource": "B", "state": "revoked" }
+      ],
+      "checks": [
+        { "right": "files.use", "scope": "A", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "B", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a retired role",
+      "roleStates": { "member": "retired" },
+      "grants": [{ "kind": "role", "role": "member", "body": "b1", "resource": "A" }],
+      "checks": [{ "right": "files.use", "scope": "A", "expect": false, "pdp": true }]
+    },
+    {
+      "name": "a treasurer office bundle (a body-scope customer-defined role)",
+      "grants": [{ "kind": "role", "role": "ofc_000000000002", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "fin.expense.approve", "scope": "A", "expect": true, "pdp": true },
+        { "right": "fin.expense.approve", "scope": "customer", "expect": true, "pdp": false, "pdpNote": "the grant names a resource, so it reaches that resource only: the decision point has no customer-wide answer for it" },
+        { "right": "fin.config.manage", "scope": "customer", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "a single-right capability grant",
+      "grants": [{ "kind": "capability", "capability": "newsletter.send", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "newsletter.send", "scope": "A", "expect": true, "pdp": true },
+        { "right": "newsletter.send", "scope": "B", "expect": false, "pdp": true },
+        { "right": "newsletter.manage", "scope": "A", "expect": false, "pdp": true }
+      ]
+    },
+    {
+      "name": "disabled modules are inert",
+      "disabledModules": ["publishing", "calendar"],
+      "grants": [
+        { "kind": "role", "role": "member", "body": "b1", "resource": "A" },
+        { "kind": "capability", "capability": "newsletter.send", "body": "b1", "resource": "A" }
+      ],
+      "checks": [
+        { "right": "newsletter.send", "scope": "A", "expect": false, "pdp": true },
+        { "right": "cal.event.create", "scope": "A", "expect": false, "pdp": true },
+        { "right": "cal.event.view", "scope": "A", "expect": false, "pdp": true },
+        { "right": "files.use", "scope": "A", "expect": true, "pdp": true }
+      ]
+    },
+    {
+      "name": "the roster facts decide voting and office, never a grant",
+      "votingUnits": ["A"],
+      "officeUnits": ["B"],
+      "grants": [{ "kind": "role", "role": "member", "body": "b1", "resource": "A" }],
+      "checks": [
+        { "right": "gov.vote.cast", "scope": "A", "expect": true, "pdp": false },
+        { "right": "gov.quorum.count", "scope": "A", "expect": true, "pdp": false },
+        { "right": "gov.vote.cast", "scope": "B", "expect": false, "pdp": false },
+        { "right": "gov.office.hold", "scope": "B", "expect": true, "pdp": false },
+        { "right": "gov.portfolio.hold", "scope": "B", "expect": true, "pdp": false },
+        { "right": "gov.office.hold", "scope": "A", "expect": false, "pdp": false }
+      ]
+    },
+    {
+      "name": "an inactive account holds the floor only",
+      "accountActive": false,
+      "votingUnits": ["A"],
+      "grants": [{ "kind": "role", "role": "it_admin", "body": "verwaltung", "resource": null }],
+      "checks": [
+        { "right": "idt.public.read", "scope": "customer", "expect": true, "pdp": false },
+        { "right": "files.use", "scope": "customer", "expect": false, "pdp": true },
+        { "right": "gov.vote.cast", "scope": "A", "expect": false, "pdp": false }
+      ]
+    }
+  ]
+}

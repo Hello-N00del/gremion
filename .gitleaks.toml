@@ -84,6 +84,10 @@ regexes = [
   '''^fde5abe284396f4cb3c4610b90d680f0b57782e94c3365c97aee59e24881ebe4$''',
   '''^1561657332353667636d2d6b657973746f72652f7631363c6445edb4ae2e138c75bbc8082fd4f6ef2c2261d2a8427a72b7e4b18e82fbec0b79435400fd$''',
   '''^99a7db4eddad097ed8bafe520ba92f428ba18efd3ec75a4a25cd9606a9aeca1b$''',
+  # Two public values read as keys because they follow `authz_grant`: a migration file name in
+  # the chain test and the SHA-256 of 0005_idt_authz_grant.sql in applied.lock.json. Exact values.
+  '''^0006_idt_roster_columns\.sql$''',
+  '''^88f810ca616d709a8a1a596dbd81265a3efe9744b43670cc78e268bbfd9441de$''',
   # Sentinel identifiers in the seed migrations. Three all-zero groups plus a
   # decimal tail is not a shape a generated UUID takes, so this matches the
   # fixtures and nothing else. Replaces the '''_seed\.sql$''' path exemption.

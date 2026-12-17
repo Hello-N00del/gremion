@@ -1,0 +1,54 @@
+{
+  "modules/handover/app/lib/server/handover/access.ts#fn:createHandoverAccess:1": {
+    "right": "handover.admin",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": false,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1": {
+    "right": "handover.use",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1": {
+    "right": "handover.use",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1": {
+    "right": "handover.use",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  }
+}

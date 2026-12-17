@@ -122,3 +122,100 @@ describe('KeycloakAdminClient.listRealmRoleMembers', () => {
     await expect(client.listRealmRoleMembers('vorstand')).rejects.toMatchObject({ status: 500 })
   })
 })
+
+describe('KeycloakAdminClient.listRealmRoleGroups', () => {
+  const tokenOk = () => new Response(JSON.stringify({ access_token: 't', expires_in: 300 }), { status: 200 })
+  const group = (n: number) => ({ id: `g${n}`, name: `Group ${n}`, path: `/Group ${n}` })
+
+  /** Answers pages out of `groups`; the page that starts at `failAt` is a 500. */
+  async function clientWithGroups(groups: ReturnType<typeof group>[], failAt?: number) {
+    const urls: URL[] = []
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const raw = urlOf(input)
+      if (raw.includes('/protocol/openid-connect/token')) return tokenOk()
+      const u = new URL(raw)
+      urls.push(u)
+      const first = Number(u.searchParams.get('first'))
+      if (first === failAt) return new Response('boom', { status: 500 })
+      return new Response(JSON.stringify(groups.slice(first, first + Number(u.searchParams.get('max')))), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { KeycloakAdminClient } = await import('./keycloak-admin')
+    return { client: new KeycloakAdminClient('http://kc.test/auth', 'realm-x', 'cid', 'sec'), urls, fetchMock }
+  }
+
+  beforeEach(() => { vi.resetModules() })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('reads GET /roles/{name}/groups of the realm, in pages until a short one', async () => {
+    const { client, urls } = await clientWithGroups(Array.from({ length: 450 }, (_, i) => group(i)))
+    const groups = await client.listRealmRoleGroups('council-admin')
+    expect(new Set(groups.map((g) => g.id)).size).toBe(450)
+    expect(urls.map((u) => u.pathname)).toEqual(Array(3).fill('/auth/admin/realms/realm-x/roles/council-admin/groups'))
+    expect(urls.map((u) => [u.searchParams.get('first'), u.searchParams.get('max')])).toEqual([['0', '200'], ['200', '200'], ['400', '200']])
+  })
+
+  it('a role no group carries is an empty list after one request', async () => {
+    const { client, urls } = await clientWithGroups([])
+    expect(await client.listRealmRoleGroups('vorstand')).toEqual([])
+    expect(urls).toHaveLength(1)
+  })
+
+  it('a failing page rejects the whole call: a partial list is never returned', async () => {
+    const { client } = await clientWithGroups(Array.from({ length: 450 }, (_, i) => group(i)), 200)
+    await expect(client.listRealmRoleGroups('council-admin')).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('a role name is encoded into one path segment, and a dot segment is refused before any request leaves', async () => {
+    const { client, urls, fetchMock } = await clientWithGroups([group(1)])
+    await client.listRealmRoleGroups('a/b c')
+    expect(urls[0]!.pathname).toBe('/auth/admin/realms/realm-x/roles/a%2Fb%20c/groups')
+    fetchMock.mockClear()
+    await expect(client.listRealmRoleGroups('..')).rejects.toThrow('Invalid Keycloak id')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('KeycloakAdminClient role and required-action writes (user management, U7)', () => {
+  const tokenOk = () => new Response(JSON.stringify({ access_token: 't', expires_in: 300 }), { status: 200 })
+  async function clientWith(user: { requiredActions?: string[]; username?: string; attributes?: Record<string, string[]> }) {
+    const calls: { method: string; url: string; body: unknown }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = urlOf(input)
+      if (url.includes('/protocol/openid-connect/token')) return tokenOk()
+      calls.push({ method: init?.method ?? 'GET', url: new URL(url).pathname, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined })
+      return init?.method === 'GET' || init?.method === undefined ? new Response(JSON.stringify(user), { status: 200 }) : new Response(null, { status: 204 })
+    }))
+    const { KeycloakAdminClient } = await import('./keycloak-admin')
+    return { client: new KeycloakAdminClient('http://kc.test/auth', 'realm-x', 'cid', 'sec'), calls }
+  }
+  beforeEach(() => { vi.resetModules() })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('removeRealmRoles deletes the direct mappings of the given roles', async () => {
+    const { client, calls } = await clientWith({})
+    await client.listDirectRealmRoles('u1')
+    expect(calls.at(-1)).toMatchObject({ method: 'GET', url: '/auth/admin/realms/realm-x/users/u1/role-mappings/realm' })
+    calls.length = 0
+    await client.removeRealmRoles('u1', [{ id: 'r1', name: 'finance' }])
+    expect(calls).toEqual([{ method: 'DELETE', url: '/auth/admin/realms/realm-x/users/u1/role-mappings/realm', body: [{ id: 'r1', name: 'finance' }] }])
+  })
+
+  it('addRequiredActions keeps the actions the user has and adds the new one; when nothing is new it writes nothing', async () => {
+    const a = await clientWith({ requiredActions: ['VERIFY_EMAIL'], username: 'ada', attributes: { locale: ['de'] } })
+    await a.client.addRequiredActions('u1', ['CONFIGURE_TOTP'])
+    expect(a.calls.map((c) => c.method)).toEqual(['GET', 'PUT'])
+    // the stored user is written back whole: a Keycloak user PUT replaces what it is not given
+    expect(a.calls[1]!.body).toEqual({ username: 'ada', attributes: { locale: ['de'] }, requiredActions: ['VERIFY_EMAIL', 'CONFIGURE_TOTP'] })
+    vi.resetModules()
+    const b = await clientWith({ requiredActions: ['CONFIGURE_TOTP'] })
+    await b.client.addRequiredActions('u1', ['CONFIGURE_TOTP'])
+    expect(b.calls.map((c) => c.method)).toEqual(['GET'])
+  })
+
+  it('logoutUser posts to the logout endpoint of the user', async () => {
+    const { client, calls } = await clientWith({})
+    await client.logoutUser('u1')
+    expect(calls).toEqual([{ method: 'POST', url: '/auth/admin/realms/realm-x/users/u1/logout', body: undefined }])
+  })
+})

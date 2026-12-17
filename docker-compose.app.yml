@@ -244,6 +244,7 @@ services:
       CONTENT_SERVICE_URL:      http://content-service-${COLOUR:?COLOUR required}:8080
       NEWSLETTER_SERVICE_URL:   http://newsletter-service-${COLOUR:?COLOUR required}:8080
       BOARD_SERVICE_URL:        http://board-service-${COLOUR:?COLOUR required}:8080
+      KERNEL_API_URL:           http://kernel-api-${COLOUR:?COLOUR required}:3000
       HANDOVER_SERVICE_URL:     http://handover-service-${COLOUR:?COLOUR required}:8080
       INTERNAL_CALENDAR_SECRET: ${INTERNAL_CALENDAR_SECRET:-}
       INTERNAL_CONTENT_SECRET:  ${INTERNAL_CONTENT_SECRET:-}

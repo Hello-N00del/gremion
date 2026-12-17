@@ -17,6 +17,10 @@ vi.mock('$lib/server/tenant/context', () => ({
 }))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { ITAdmin: 'it-admin', Member: 'member' } }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn(async () => undefined) }))
+// the shared rights check runs beside the old gate (shadow mode): nothing of it may reach a database in this file
+vi.mock('$lib/server/rollout', () => ({ getRollout: async () => 'shadow' }))
+vi.mock('$lib/rights/can', async (original) => ({ ...(await original<typeof import('$lib/rights/can')>()), canStrict: async () => false }))
+vi.mock('$lib/rights/shadow', async (original) => ({ ...(await original<typeof import('$lib/rights/shadow')>()), shadowLog: async () => {} }))
 
 const BROKEN = '{ "org": { "name": "Beispiel e.V.", '
 const SCHEMA_INVALID = JSON.stringify({ setup_complete: 'yes', org: { name: 'Beispiel e.V.', domain: 'example.org', logo_path: null } })

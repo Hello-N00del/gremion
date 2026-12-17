@@ -342,7 +342,8 @@ const jwtCallback: NonNullable<NonNullable<SvelteKitAuthConfig['callbacks']>['jw
           // is present; fall back to the prior hint if this response omits it.
           idToken: tokens.id_token ?? (token.idToken as string | undefined),
           roles: filterValidRoles(decoded.realmRoles, decoded.vocabulary),
-          groups: decoded.groups.length ? decoded.groups : (token.groups as string[] | undefined) ?? [],
+          // A refresh restates the groups as the new token carries them: no groups claim means none, not the previous list.
+          groups: decoded.groups,
           // Keep the canonical real-UUID id fresh across refreshes. Only the
           // ACCESS-token sub counts (TRD-147): no fallback to a stale uid or to
           // token.sub, so a refreshed token that lost its sub ends the session.
