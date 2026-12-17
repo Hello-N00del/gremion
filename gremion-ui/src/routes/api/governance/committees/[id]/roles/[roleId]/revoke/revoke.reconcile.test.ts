@@ -47,6 +47,11 @@ const h = vi.hoisted(() => ({
 // Keep the REAL module surface (incl. UnarchivableAssignmentError) and mock
 // only the functions the route touches — the real class must flow through so
 // the route's instanceof mapping to a clean 4xx is exercised for real.
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
+vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn(async () => undefined) }))
 vi.mock('$lib/server/governance/governance-db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('$lib/server/governance/governance-db')>()
   return {

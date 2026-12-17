@@ -24,13 +24,27 @@ pnpm -C gremion-ui exec tsx scripts/tenant-provision.ts <subcommand> …
 ```
 
 `<subcommand>` is one of `init | phase-a | record-step | phase-b | activate |
-render-router | suspend | resume | status | operator-add | reconcile | delete |
+adopt-kernel-roster | render-router | suspend | resume | status | operator-add | reconcile | delete |
 bootstrap-provisioner | materialize-config | request-verify`, plus the module-gate,
 import, purge, Karenz, export and CD module-step verbs (`enable-module`, `disable-module`,
 `dpia-record`, `isolation-record`, `gate-status`, `regate`, `import-validate`,
 `import-apply`, `seed-vertical`, `purge-run`, `karenz-run`, `karenz-status`,
 `export`, `export-verify`, `module-upgrade --all`); `--help` lists them. `provision` is retired and
 exits with a usage error.
+
+`adopt-kernel-roster <slug>` moves a customer's roster to the kernel model (the roster cutover, run by the
+provisioner as the service principal `provisioner-service`). Phase B asks for it as its last act while the customer is
+still being created (its control row is `provisioning` when phase B begins; a resumed create and a deferred
+activation count as being created) and prints the answer as `roster` in its result line. Phase B never switches a
+customer that was already `active` when it began: switching an existing customer is a decision of its own. It calls
+nothing of the adoption for it and reports `roster.status` `not_asked` with the code `customer_active` and the
+command to run (`adopt-kernel-roster <slug>`), which stays the deliberate act and works for an active customer. While the kernel-api chain and its catalogue sync have not run for the
+customer (the deploy applies them, not the create) the answer is `pending` with a code (`idt_missing`,
+`catalogue_not_synced`, `kinds_missing`): the customer works in app mode, and the verb is run once the chain
+has run. It is idempotent: a customer on the kernel roster is left alone and the answer says so. In kernel mode
+`seed-vertical` and `import-apply` write the roster through the kernel model; a row of an import list for a
+person who is disabled or erased is reported under `skipped` (never reactivated), and a realm projection that
+failed is reported per row under `projection.failed`: running the import again repairs it.
 
 <!-- gremion-tenant decommission note (R31-I4) -->
 ## Decommission note: `gremion-tenant` no longer creates customers

@@ -22,7 +22,7 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import { getRequestStore } from '$lib/rights/request-store'
 import { getRollout, invalidateRolloutCache } from '$lib/server/rollout'
 import { isRosterFrozenError, RosterLockError, withRosterWriteLock } from './cutover-lock'
-import { KernelWriteError, kernelWriteErrorResponse, kernelWrites, type KernelWrites } from './kernel-writes'
+import { KernelWriteError, kernelWriteErrorBody, kernelWrites, type KernelWrites } from './kernel-writes'
 
 // ---- errors -----------------------------------------------------------------------------------------------------------
 
@@ -39,6 +39,15 @@ export type RosterPortCode =
   | 'use_delete_committee'
   | 'membership_type_change_unsupported'
   | 'outcome_unknown'
+  // the committee API (U10b)
+  | 'committee_id_unknown'
+  | 'committee_exists'
+  | 'committee_mismatch'
+  | 'org_unit_cycle'
+  | 'parent_other_body'
+  | 'parent_root_not_supported'
+  | 'mirror_write_failed'
+  | 'holder_not_replaceable'
 
 const PORT_STATUS: Record<RosterPortCode, number> = {
   roster_frozen: 503,
@@ -53,6 +62,14 @@ const PORT_STATUS: Record<RosterPortCode, number> = {
   use_delete_committee: 409,
   membership_type_change_unsupported: 409,
   outcome_unknown: 502,
+  committee_id_unknown: 409,
+  committee_exists: 409,
+  committee_mismatch: 409,
+  org_unit_cycle: 409,
+  parent_other_body: 409,
+  parent_root_not_supported: 409,
+  mirror_write_failed: 502,
+  holder_not_replaceable: 409,
 }
 
 /** A refusal of the roster port itself (not of the kernel): a stable code, a status, and for the retryable ones `retryable`. */
@@ -67,8 +84,31 @@ export class RosterPortError extends Error {
     this.status = PORT_STATUS[code]
   }
   get retryable(): boolean {
-    return this.code === 'roster_frozen' || this.code === 'cutover_running' || this.code === 'outcome_unknown'
+    return this.code === 'roster_frozen' || this.code === 'cutover_running' || this.code === 'outcome_unknown' || this.code === 'mirror_write_failed'
   }
+}
+
+/** What an answer for a failed roster write says: a status and a JSON body. A page action (which cannot return a Response) uses this directly. */
+export interface RosterWriteFailure {
+  status: number
+  body: Record<string, unknown>
+}
+
+/**
+ * The status and the body of any failure of a roster write the port knows (the kernel's, the fence's, the port's), or null for an error that is
+ * none of them. `outcomeUnknown: true` is present exactly when the write may have been done (a page then tells the person to look before they
+ * repeat); every other field is the one the port always had. `outcome_unknown` of a create carries `committeeId`.
+ */
+export function rosterWriteFailure(err: unknown): RosterWriteFailure | null {
+  if (err instanceof KernelWriteError) return { status: err.status, body: kernelWriteErrorBody(err) }
+  if (err instanceof RosterLockError) err = new RosterPortError('cutover_running')
+  if (err instanceof RosterPortError) {
+    return {
+      status: err.status,
+      body: { success: false, code: err.code, error: err.code, retryable: err.retryable, ...(err.code === 'outcome_unknown' ? { outcomeUnknown: true } : {}), ...err.extra },
+    }
+  }
+  return null
 }
 
 /**
@@ -76,12 +116,8 @@ export class RosterPortError extends Error {
  * them. The routes of U10b answer with this; a thrown error that nobody maps would be a 500.
  */
 export function rosterWriteErrorResponse(err: unknown): Response | null {
-  if (err instanceof KernelWriteError) return kernelWriteErrorResponse(err)
-  if (err instanceof RosterLockError) err = new RosterPortError('cutover_running')
-  if (err instanceof RosterPortError) {
-    return new Response(JSON.stringify({ success: false, code: err.code, error: err.code, retryable: err.retryable, ...err.extra }), { status: err.status, headers: { 'content-type': 'application/json' } })
-  }
-  return null
+  const f = rosterWriteFailure(err)
+  return f === null ? null : new Response(JSON.stringify(f.body), { status: f.status, headers: { 'content-type': 'application/json' } })
 }
 
 // ---- the actor ---------------------------------------------------------------------------------------------------------
@@ -103,9 +139,13 @@ export function actorSubject(): string | null {
 // ---- what a write that WAS done has to say -------------------------------------------------------------------------------
 
 export interface RosterWarning {
-  /** `projection_failed`: the roster write stands, the realm roles of the person could not be brought in line; the next call retries */
-  code: 'projection_failed'
-  /** keycloak_failed | realm_role_missing | sessions_not_ended */
+  /**
+   * `projection_failed`: the roster write stands, the realm roles of the person could not be brought in line; the next call retries.
+   * `term_end_kept`: a placement of a person whose stored term has an end was asked with no end: the kernel keeps the stored end (an omitted end is
+   * "no end given", not "remove the end"); `detail` is `membership`.
+   */
+  code: 'projection_failed' | 'term_end_kept'
+  /** projection_failed: keycloak_failed | realm_role_missing | sessions_not_ended; term_end_kept: membership */
   detail: string
   personId: string
 }

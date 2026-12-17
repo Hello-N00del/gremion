@@ -2,6 +2,7 @@
 // Uses client-credentials grant; Auth.js cannot do service-account flows.
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { getTenant, type TenantContext } from '$lib/server/tenant/context'
+import { matrixSafeUsername } from '$lib/server/tenant/provisioner/matrix-safe-username'
 
 export interface KcUser {
   readonly id: string
@@ -116,6 +117,43 @@ export class KcInvalidIdError extends Error {
 }
 
 /**
+ * An invite-path condition that is not an HTTP answer, or an HTTP answer Keycloak's own text would only blur. `code` is stable and is what a caller
+ * branches on; the message is the code and nothing else (never an address, a name or Keycloak's raw text), and nothing is chained as `cause`.
+ */
+export type KcInviteCode =
+  /** more than one account answers to the address: never the first one */
+  | 'ambiguous_email'
+  /** a redirect address that is not https, carries credentials or cannot be parsed */
+  | 'redirect_uri_invalid'
+  /** Keycloak answered with something that is not the shape this call needs */
+  | 'unexpected_response'
+  /** the user was created but the answer carried no usable id */
+  | 'no_user_id'
+
+export class KcInviteError extends Error {
+  readonly code: KcInviteCode
+
+  constructor(code: KcInviteCode) {
+    super(`Keycloak invite call refused: ${code}`)
+    this.name = 'KcInviteError'
+    this.code = code
+  }
+}
+
+/**
+ * A 409 on create: `user_exists` (an account with this address already exists) or `username_taken` (another account holds the username the address
+ * maps to). A KcAdminError (status 409), so callers that branch on the status keep working; its body is empty.
+ */
+export class KcUserExistsError extends KcAdminError {
+  readonly code: 'user_exists' | 'username_taken'
+
+  constructor(code: 'user_exists' | 'username_taken') {
+    super(409, '')
+    this.code = code
+  }
+}
+
+/**
  * fetch() with the per-request budget, naming the call when it times out so a
  * hung Keycloak request is attributable ("Keycloak GET /groups/<id> timed out
  * after 15000ms"). The query string is dropped from the name. Every other
@@ -155,6 +193,18 @@ const SUBGROUP_MAX = 10_000
 /** Error class name for a log line; never the message (it can carry response bodies). */
 function errClass(err: unknown): string {
   return err instanceof Error ? err.name : typeof err
+}
+
+/** A redirect address the invite mail may carry: https, no credentials, parseable. Returned as given (its normalised form is Keycloak's to check). */
+function checkedRedirectUri(raw: string): string {
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    throw new KcInviteError('redirect_uri_invalid')
+  }
+  if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.hash !== '') throw new KcInviteError('redirect_uri_invalid')
+  return raw
 }
 
 export class KeycloakAdminClient {
@@ -290,6 +340,34 @@ export class KeycloakAdminClient {
     const id = location.split('/').at(-1) ?? ''
     if (!id) throw new Error(`Keycloak ${what}: no Location header in response`)
     return id
+  }
+
+  /**
+   * The invite-path request: the same call as `request`, but a refusal carries the status ONLY. Keycloak's answer to a user call names the user
+   * (the address, the username), and these errors reach logs and audit text. With `classify409` a 409 is told apart (the text is read for that and
+   * goes no further).
+   */
+  private async requestQuiet(method: string, path: string, body?: unknown, opts: { classify409?: boolean } = {}): Promise<{ body: unknown; location: string | null }> {
+    const token = await this.getToken()
+    const res = await kcFetch(this.timeoutMs, `${this.adminUrl}/admin/realms/${this.realm}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+    const raw = await res.text()
+    if (!res.ok) {
+      if (res.status === 409 && opts.classify409) throw new KcUserExistsError(/same username/i.test(raw) ? 'username_taken' : 'user_exists')
+      throw new KcAdminError(res.status, '')
+    }
+    let parsed: unknown = undefined
+    if (raw !== '') {
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        throw new KcInviteError('unexpected_response')
+      }
+    }
+    return { body: parsed, location: res.headers.get('Location') }
   }
 
   async listUsers(opts?: ListUsersOptions): Promise<readonly KcUser[]> {
@@ -454,8 +532,86 @@ export class KeycloakAdminClient {
     throw new Error(`Keycloak role ${roleName} is carried by more than ${ROLE_MEMBER_MAX} groups`)
   }
 
-  async executeActionsEmail(userId: string, actions: readonly string[]): Promise<void> {
-    return this.request<void>('PUT', `/users/${seg(userId)}/execute-actions-email`, [...actions])
+  /**
+   * Sends the account-action mail. Without `opts` this is exactly the request it always was. `lifespanSeconds`, `clientId` and `redirectUri` become query
+   * parameters (`lifespan`, `client_id`, `redirect_uri`, in that order). A `redirectUri` is only accepted as an https address without credentials: the
+   * caller decides which one (Keycloak itself checks it against the client's registered redirect addresses).
+   */
+  async executeActionsEmail(userId: string, actions: readonly string[], opts?: { lifespanSeconds?: number; clientId?: string; redirectUri?: string }): Promise<void> {
+    if (opts === undefined) return this.request<void>('PUT', `/users/${seg(userId)}/execute-actions-email`, [...actions])
+    const query = new URLSearchParams()
+    if (opts.lifespanSeconds !== undefined) {
+      if (!Number.isInteger(opts.lifespanSeconds) || opts.lifespanSeconds <= 0) throw new RangeError('executeActionsEmail: lifespanSeconds must be a positive whole number')
+      query.set('lifespan', String(opts.lifespanSeconds))
+    }
+    if (opts.clientId !== undefined) query.set('client_id', opts.clientId)
+    if (opts.redirectUri !== undefined) {
+      if (opts.clientId === undefined) throw new KcInviteError('redirect_uri_invalid')
+      query.set('redirect_uri', checkedRedirectUri(opts.redirectUri))
+    }
+    const qs = query.toString()
+    await this.requestQuiet('PUT', `/users/${seg(userId)}/execute-actions-email${qs === '' ? '' : `?${qs}`}`, [...actions])
+  }
+
+  /**
+   * The account with exactly this address, or null. Keycloak's `exact=true` is not trusted: every answer is compared again in lower case. More than
+   * one account for one address is an error with a code (`ambiguous_email`), never the first one.
+   */
+  async findUserByEmail(email: string): Promise<KcUser | null> {
+    const wanted = email.trim().toLowerCase()
+    if (wanted === '') return null
+    const answer = await this.requestQuiet('GET', `/users?email=${encodeURIComponent(wanted)}&exact=true`)
+    if (!Array.isArray(answer.body)) throw new KcInviteError('unexpected_response')
+    const hits = (answer.body as KcUser[]).filter((u) => typeof u?.email === 'string' && u.email.toLowerCase() === wanted)
+    if (hits.length > 1) throw new KcInviteError('ambiguous_email')
+    return hits[0] ?? null
+  }
+
+  /**
+   * Creates an account for an invitation and returns its id (from the Location header). Username `matrixSafeUsername(email)`, enabled, e-mail not
+   * verified, the required actions as given. Attribute: `locale` only. The realm template turns internationalization on, which (by Keycloak's own rule
+   * for the user profile) should make `locale` a managed attribute that is kept; unmanaged attributes are off (the default), so nothing else is written.
+   * That the attribute is KEPT is not proven here: a read-back of a user created this way on a real realm is owed after deploy. A 409 becomes
+   * KcUserExistsError (`user_exists` for the address, `username_taken` for the username another account holds).
+   */
+  async createInvitedUser(i: { email: string; firstName: string; lastName: string; locale: 'de' | 'en'; requiredActions: readonly string[] }): Promise<string> {
+    const email = i.email.trim().toLowerCase()
+    let answer: { location: string | null }
+    try {
+      answer = await this.requestQuiet(
+        'POST',
+        '/users',
+        {
+          username: matrixSafeUsername(email),
+          email,
+          firstName: i.firstName,
+          lastName: i.lastName,
+          enabled: true,
+          emailVerified: false,
+          requiredActions: [...i.requiredActions],
+          attributes: { locale: [i.locale] },
+        },
+        { classify409: true },
+      )
+    } catch (err) {
+      // Keycloak checks the username first, and the username of an existing account IS derived from its address: a username clash is only
+      // `username_taken` when no account holds this address.
+      if (err instanceof KcUserExistsError && err.code === 'username_taken' && (await this.findUserByEmail(email)) !== null) throw new KcUserExistsError('user_exists')
+      throw err
+    }
+    const id = (answer.location ?? '').split('/').at(-1) ?? ''
+    if (id === '' || id === '.' || id === '..' || id.includes('?') || id.includes('#')) throw new KcInviteError('no_user_id')
+    return id
+  }
+
+  /**
+   * Does the account hold any credential (a password, a second factor)? FAILS CLOSED: a read that fails, or an answer that is not a list, is an
+   * error and never "none" (the invite flow decides on this whether to send a mail to an account that may already be in use).
+   */
+  async hasCredentials(userId: string): Promise<boolean> {
+    const answer = await this.requestQuiet('GET', `/users/${seg(userId)}/credentials`)
+    if (!Array.isArray(answer.body)) throw new KcInviteError('unexpected_response')
+    return answer.body.length > 0
   }
 
   async listGroups(): Promise<readonly KcGroup[]> {

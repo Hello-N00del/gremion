@@ -47,7 +47,7 @@ describe('every path that can rename a unit goes through updateOrgUnitProvisione
 
   it('the committee PATCH route renames through updateOrgUnitProvisioned', () => {
     const route = readFileSync(join(SRC, 'routes/api/governance/committees/[id]/+server.ts'), 'utf8')
-    expect(route).toMatch(/updateOrgUnitProvisioned\(params\.id, parsed\.data\)/)
+    expect(route).toMatch(/updateOrgUnitProvisioned\(params\.id, patch\)/)
     expect(route).not.toMatch(/\bupdateOrgUnit\(/)
   })
 })

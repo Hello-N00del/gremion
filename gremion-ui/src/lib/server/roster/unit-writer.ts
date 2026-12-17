@@ -23,12 +23,13 @@
 // Delete is the reverse: the kernel archives the unit (its memberships and tenures end now), then the anchor goes under the `structure` writer.
 // An unarchived-then-failed delete is repeatable: an already archived unit is not archived twice.
 import { getDb } from '$lib/server/db'
+import { getRollout } from '$lib/server/rollout'
 import type { PgTransaction } from '$lib/server/db/tx'
 import { deleteBoardsAfterCommit, deleteOrgUnitAnchor, insertOrgUnitAnchor, type CreateOrgUnitInput, type OrgUnit } from '../governance/org-units-db'
 import { enqueueOrgUnitEvent } from '../governance/org-unit-event-outbox'
 import { setRosterWriter, withRosterWriteLock } from './cutover-lock'
 import { rosterRead, unitIdFor } from './ids'
-import { KernelWriteError } from './kernel-writes'
+import { KernelWriteError, kernelWrites } from './kernel-writes'
 import { bodyKindOf, clampName, unitKindOf } from './mapping'
 import { actorSubject, rosterWrite, RosterPortError } from './write-fence'
 import { portDeps } from './kernel-port'
@@ -36,6 +37,13 @@ import { portDeps } from './kernel-port'
 export interface CreateCommitteeOptions {
   /** Runs on the transaction that inserts the anchor (the provisioning ledger rows pair with it). */
   inAnchorTx?: (tx: PgTransaction, unit: OrgUnit) => Promise<void>
+  /**
+   * `data.id` names a committee an earlier call left in `outcome_unknown` and the caller (a route, from the client's request) wants it COMPLETED:
+   * in `kernel` mode the anchor must exist (409 `committee_id_unknown`: an id never makes a new anchor), the kernel must hold no unit for it yet
+   * (409 `committee_exists`) and its kind, name and parent must equal the request (409 `committee_mismatch`). In `app` mode there is no
+   * unknown outcome: the id is ignored, as the base ignored the field.
+   */
+  completes?: boolean
 }
 
 /** The id the caller may hand in again to complete a committee whose creation ended in `outcome_unknown`. */
@@ -112,10 +120,22 @@ export async function createCommittee(data: CreateCommitteeInput, opts: CreateCo
   let mode: 'app' | 'kernel' = 'app'
   let unit!: OrgUnit
   let inserted = false
+  // a completion asks the kernel BEFORE the lock (the transaction that holds the roster lock asks the pool for no second connection); the cached
+  // flag decides whether to ask, the lock below confirms the mode
+  const kernelHolds = opts.completes && data.id !== undefined && (await getRollout('roster.source')) === 'kernel' ? await kernelHasUnit(data.id) : false
   await getDb().begin(async (tx) => {
     await withRosterWriteLock(tx, async (source) => {
       mode = source
       if (source === 'kernel') await setRosterWriter(tx, 'structure')
+      if (opts.completes && source === 'app') data = { ...data, id: undefined as never }
+      if (opts.completes && source === 'kernel') {
+        const found = data.id === undefined ? null : await anchorExists(tx, data.id)
+        if (!found) throw new RosterPortError('committee_id_unknown')
+        if (kernelHolds) throw new RosterPortError('committee_exists')
+        if (found.kind !== data.kind || found.name !== data.name || found.parent_id !== data.parentId) throw new RosterPortError('committee_mismatch')
+        unit = found
+        return
+      }
       const existing = data.id === undefined ? null : await anchorExists(tx, data.id)
       if (existing) {
         unit = existing
@@ -225,6 +245,92 @@ export async function deleteCommittee(id: string): Promise<void> {
     })
   })
   await deleteBoardsAfterCommit(id)
+}
+
+/**
+ * Renames and/or moves a committee in the kernel model (user management, U10b): the FIRST half of the committee PATCH; the second half is the
+ * mirror (`updateOrgUnitProvisioned`: the anchor row and the provisioning event). `app`: nothing to do for a rename (the mirror is the whole
+ * write), a move is refused (`roster_not_cut_over`: the parent change is an ability of kernel mode).
+ *
+ * Refused before the kernel is asked, with a stable code each: `org_unit_cycle` (the new parent is the unit or one of its descendants),
+ * `parent_other_body` (the kernel's parent key is (parent, body): a unit moves inside its body only), `unit_not_in_kernel`. A root (`parentId: null`)
+ * is refused for a unit that has a parent: it would need a body of its own (`parent_root_not_supported`). The kernel keeps what it already holds: a
+ * repeat of a PATCH whose mirror write failed finds the kernel done (name and parent equal) and asks it nothing, so the repeat completes the mirror.
+ * Resolves true when the kernel was asked.
+ */
+export async function renameOrMoveCommittee(unitId: string, patch: { name?: string; parentId?: string | null }): Promise<boolean> {
+  let asked = false
+  type Prep = { orgUnitId: string; name?: string; parentOrgUnitId?: string | null } | null
+  await rosterWrite<void, Prep>(undefined, {
+    app: async () => {
+      if (patch.parentId !== undefined) throw new RosterPortError('roster_not_cut_over')
+    },
+    prepare: async () => {
+      const unit = await unitIdFor(unitId)
+      if (unit === null) throw new RosterPortError('unit_not_in_kernel')
+      let parentOrgUnitId: string | null | undefined
+      if (patch.parentId !== undefined && patch.parentId !== null) {
+        const parent = await unitIdFor(patch.parentId)
+        if (parent === null) throw new RosterPortError('unit_not_in_kernel')
+        if (parent.bodyId !== unit.bodyId) throw new RosterPortError('parent_other_body')
+        const cycle = await rosterRead({}, async (tx) => ((await tx`
+          WITH RECURSIVE up (org_unit_id, parent_org_unit_id) AS (
+            SELECT org_unit_id, parent_org_unit_id FROM idt.org_unit WHERE org_unit_id = ${parent.orgUnitId}::uuid
+            UNION
+            SELECT u.org_unit_id, u.parent_org_unit_id FROM idt.org_unit u JOIN up ON u.org_unit_id = up.parent_org_unit_id)
+          SELECT 1 FROM up WHERE org_unit_id = ${unit.orgUnitId}::uuid LIMIT 1`) as unknown as unknown[]).length > 0)
+        if (cycle) throw new RosterPortError('org_unit_cycle')
+        parentOrgUnitId = parent.orgUnitId
+      }
+      const held = await rosterRead({}, async (tx) => ((await tx`SELECT name, parent_org_unit_id::text AS parent FROM idt.org_unit WHERE org_unit_id = ${unit.orgUnitId}::uuid`) as unknown as { name: string; parent: string | null }[])[0]!)
+      if (patch.parentId === null && held.parent !== null) throw new RosterPortError('parent_root_not_supported')
+      const name = patch.name === undefined ? undefined : clampName(patch.name)
+      const nameChanges = name !== undefined && name !== held.name
+      const parentChanges = parentOrgUnitId !== undefined && parentOrgUnitId !== held.parent
+      if (!nameChanges && !parentChanges) return null
+      return { orgUnitId: unit.orgUnitId, ...(nameChanges ? { name } : {}), ...(parentChanges ? { parentOrgUnitId } : {}) }
+    },
+    kernel: async (kw, prep) => {
+      if (prep === null) return
+      await kw.updateOrgUnit(prep.orgUnitId, { ...(prep.name !== undefined ? { name: prep.name } : {}), ...(prep.parentOrgUnitId !== undefined ? { parentOrgUnitId: prep.parentOrgUnitId } : {}) })
+      asked = true
+    },
+  })
+  return asked
+}
+
+/** What a committee delete in kernel mode needs from the kernel model, read BEFORE the transaction that holds the unit row. */
+export interface KernelDeletePrep {
+  /** the kernel unit to archive, or null when there is nothing to archive (the model has no such unit, or it is archived already) */
+  orgUnitId: string | null
+  /** the people the archive ends or withdraws (an open or future membership or tenure): the subjects whose external access has to follow */
+  subjects: string[]
+}
+
+export async function prepareKernelDelete(appUnitId: string): Promise<KernelDeletePrep> {
+  const unit = await unitIdFor(appUnitId)
+  if (unit === null) return { orgUnitId: null, subjects: [] }
+  return rosterRead({}, async (tx) => {
+    const state = ((await tx`SELECT state FROM idt.org_unit WHERE org_unit_id = ${unit.orgUnitId}::uuid`) as unknown as { state: string }[])[0]?.state
+    const rows = (await tx`
+      SELECT DISTINCT p.idp_subject AS subject FROM idt.person p
+       WHERE p.idp_subject IS NOT NULL AND (
+         EXISTS (SELECT 1 FROM idt.membership m WHERE m.person_id = p.person_id AND m.org_unit_id = ${unit.orgUnitId}::uuid
+                   AND (m.ended_at IS NULL OR m.ended_at > now()) AND (m.valid_until IS NULL OR m.valid_until >= current_date))
+         OR EXISTS (SELECT 1 FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id WHERE t.person_id = p.person_id AND s.org_unit_id = ${unit.orgUnitId}::uuid
+                   AND (t.ended_at IS NULL OR t.ended_at > now()) AND (t.ended_on IS NULL OR t.ended_on >= current_date)))`) as unknown as { subject: string }[]
+    return { orgUnitId: state === 'active' ? unit.orgUnitId : null, subjects: rows.map((r) => r.subject) }
+  })
+}
+
+/**
+ * The kernel archive of the delete (user management, U10b), run INSIDE the delete transaction that holds the unit row and the shared roster lock.
+ * The kernel is asked as the signed-in person: its own authorizer, the fresh login and the last-council-admin guard decide, and a refusal
+ * propagates (KernelWriteError) so the transaction rolls back and nothing outside the database has happened. Nothing is read through a pool here.
+ */
+export async function archiveCommitteeInKernel(prep: KernelDeletePrep): Promise<void> {
+  if (prep.orgUnitId === null) return
+  await kernelWrites().updateOrgUnit(prep.orgUnitId, { state: 'archived' })
 }
 
 /**

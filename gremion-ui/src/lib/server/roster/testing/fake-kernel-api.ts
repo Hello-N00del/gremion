@@ -25,8 +25,12 @@ export type Fault =
   | { kind: 'problem'; status: number; type: string }
   /** the answer never comes */
   | { kind: 'hang' }
+  /** this call is served normally (it only takes its place in the queue: a test that needs the SECOND call of an operation to meet a fault scripts `pass` first) */
+  | { kind: 'pass' }
   /** the write is committed, the connection is dropped: the answer is lost */
   | { kind: 'commit_then_drop' }
+  /** the write is committed and the answer is a problem anyway (the real wrapper answers `customer-unavailable` 503 when its connection broke AT the commit) */
+  | { kind: 'commit_then_problem'; status: number; type: string }
   /** the request waits until the gate opens, then is served normally - or, with `afterGate`, meets that fault instead */
   | { kind: 'gate'; arrived: () => void; wait: Promise<void>; afterGate?: Fault }
 
@@ -123,6 +127,8 @@ export async function startFakeKernel(): Promise<FakeKernel> {
           await tx`UPDATE idt.org_unit SET state = 'archived', archived_at = now() WHERE org_unit_id = ${id!}`
         }
         if (typeof b.name === 'string') await tx`UPDATE idt.org_unit SET name = ${b.name} WHERE org_unit_id = ${id!}`
+        // the real kernel writes the parent as given; the database refuses a cycle and a parent of another body (a 422 `constraint` here)
+        if ('parentOrgUnitId' in b) await tx`UPDATE idt.org_unit SET parent_org_unit_id = ${(b.parentOrgUnitId as string | null) ?? null} WHERE org_unit_id = ${id!}`
         if ('memberRoleKey' in b) await tx`UPDATE idt.org_unit SET member_role_key = ${(b.memberRoleKey as string | null) ?? null} WHERE org_unit_id = ${id!}`
         return { status: 200, body: { id: id!, rowVersion: 2 } }
       }
@@ -150,14 +156,24 @@ export async function startFakeKernel(): Promise<FakeKernel> {
       }
       case 'startTenure': {
         const seat = await one<{ body_id: string; org_unit_id: string }>(tx`SELECT body_id, org_unit_id FROM idt.seat WHERE seat_id = ${id!}`)
-        // a single-holder seat hands over: the open holder ends the day before
-        await tx`UPDATE idt.tenure SET ended_on = ${String(b.startsOn)}::date - 1, end_reason = 'succeeded' WHERE seat_id = ${id!} AND ended_on IS NULL`
+        // `succession` hands a single-holder seat over (services/kernel-api/src/bodies/people.ts startTenure): the seat's open holder (ended_on IS NULL)
+        // ends the day BEFORE the new start in the same transaction, WHATEVER his own planned end was (no cap); one that started after that day is the
+        // refusal `same_day_restart`. An OMITTED `succession` means TRUE: the handler says `b.succession ?? true` (services/kernel-api/src/handlers/roster.ts,
+        // and the default of kernel-core.json). With `succession: false` nobody is ended and an overlapping open holder meets the database's own constraint.
+        if ((b.succession ?? true) === true) {
+          const prev = (await tx`SELECT tenure_id::text AS tenure_id, starts_on::text AS starts_on, (${String(b.startsOn)}::date - 1)::text AS ended_day FROM idt.tenure WHERE seat_id = ${id!} AND ended_on IS NULL FOR UPDATE`) as unknown as { tenure_id: string; starts_on: string; ended_day: string }[]
+          if (prev[0]) {
+            if (prev[0].starts_on > prev[0].ended_day) return { status: 409, body: { type: 'urn:gremion:problem:same-day-restart', title: 'Conflict', status: 409, detail: 'scripted' } }
+            await tx`UPDATE idt.tenure SET ended_on = ${prev[0].ended_day}::date, end_reason = 'succeeded' WHERE tenure_id = ${prev[0].tenure_id}::uuid`
+          }
+        }
         const t = await w.startTenure({ bodyId: seat.body_id, seatId: id!, personId: String(b.personId), startsOn: String(b.startsOn), plannedEndOn: (b.plannedEndOn as string | null | undefined) ?? null, source: b.source === 'election' ? 'election' : 'appointment', electionRef: (b.mandateBeschlussRef as string | null | undefined) ?? null })
         return { status: 201, body: { id: t.tenureId, rowVersion: 1, changeId: randomUUID() } }
       }
       case 'endTenure': {
         const t = await one<{ body_id: string; person_id: string; org_unit_id: string }>(tx`SELECT t.body_id, t.person_id, s.org_unit_id FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id WHERE t.tenure_id = ${id!}`)
-        await w.endTenure(id!, { reason: ((b.endReason as string | undefined) ?? 'removed') as never, now: b.now === true })
+        // a planned end (`endedOn`) is the last day of the tenure; `now` ends it at once
+        await w.endTenure(id!, typeof b.endedOn === 'string' ? { reason: ((b.endReason as string | undefined) ?? 'removed') as never, on: b.endedOn } : { reason: ((b.endReason as string | undefined) ?? 'removed') as never, now: b.now === true })
         const basis = b.basis as { note?: string; kind?: string } | undefined
         const changeId = await w.recordChange({ bodyId: t.body_id, unitId: t.org_unit_id, kind: 'office_end', personId: t.person_id, tenureId: id!, ...(basis?.note ? { basis: { kind: (basis.kind ?? 'paper') as never, note: basis.note } } : {}) })
         return { status: 200, body: { id: id!, rowVersion: 3, changeId } }
@@ -215,6 +231,7 @@ export async function startFakeKernel(): Promise<FakeKernel> {
             req.socket.destroy()
             return
           }
+          if (fault?.kind === 'commit_then_problem') return problem(fault.status, fault.type)
           res.statusCode = out.status
           res.setHeader('content-type', 'application/json')
           res.end(JSON.stringify(out.body))

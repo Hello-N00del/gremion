@@ -25,15 +25,39 @@ export interface AccountResult {
   invited: boolean
 }
 
+/**
+ * What `addMembership` may answer. A target that answers nothing (the legacy tables) is read as `added`. `present` is a membership that was there
+ * already (never changed); `skipped_<reason>` is a row the target refused to place and left exactly as it found it (a person who is disabled or erased is
+ * never reactivated, an account that is switched off is never placed): the row is reported by its code and counts as neither created nor unchanged.
+ */
+export type AddOutcome = 'added' | 'present' | `skipped_${string}`
+
+/** A row of the list that was placed (or already was), for `settle`. */
+export interface PlacedRow {
+  row: number
+  userId: string
+}
+
 export interface MemberImportTarget {
   /** The account with this normalised e-mail, or null. Read-only. */
   findUserId(email: string): Promise<string | null>
   membership(bodyId: string, userId: string): Promise<ExistingMembership | null>
   /** Idempotent: finds or creates the account; sends the invite for a created one only. */
   ensureAccount(a: { email: string; firstName: string; lastName: string; role: string }): Promise<AccountResult>
-  addMembership(m: { bodyId: string; userId: string; role: Role }): Promise<void>
+  addMembership(m: { bodyId: string; userId: string; role: Role }): Promise<void | AddOutcome>
   /** Re-arm the projection rows of these bodies so the worker reconciles members. */
   rearm(bodyIds: readonly string[]): Promise<void>
+  /**
+   * Optional, asked for an account that EXISTS before anything is done for it: a code when the person must not be touched at all (a disabled or erased
+   * person: no role mapping, no invite mail, no membership), else null. The row is reported under `skipped` with that code.
+   */
+  skips?(userId: string): Promise<string | null>
+  /**
+   * Optional, after every membership of the list is written and committed: the realm roles of EVERY placed person of the list follow the roster (the
+   * kernel model's realm projection), the ones that were already placed included, so a projection that failed on an earlier run is repaired by running
+   * the import again. Answers the rows it could not project, by code; a failure here never undoes a membership. Never throws for one person.
+   */
+  settle?(placed: readonly PlacedRow[]): Promise<readonly { row: number; code: string }[]>
 }
 
 export interface ImportCounts {
@@ -52,6 +76,10 @@ export interface ImportResult {
   sha256: string
   counts: ImportCounts
   rows: ReportRow[]
+  /** Only when a target placed nothing for a row it refused (a disabled or erased person): row number and code, never a name or an address. */
+  skipped?: { row: number; code: string }[]
+  /** Only when the target settles after the commit: the rows whose realm roles could not be projected (the membership stands; run the import again). */
+  projection?: { projected: number; failed: { row: number; code: string }[] }
 }
 
 export class ImportRefused extends Error {
@@ -165,6 +193,8 @@ export async function applyImport(
   const counts = zero()
   const accounts = new Map<string, AccountResult>()
   const touched = new Set<string>()
+  const skipped: { row: number; code: string }[] = []
+  const placed: PlacedRow[] = []
   const account = async (row: ValidRow): Promise<{ acc: AccountResult; existed: boolean }> => {
     const prior = accounts.get(row.email)
     if (prior) return { acc: prior, existed: !prior.created }
@@ -178,21 +208,50 @@ export async function applyImport(
   }
   for (const [i, row] of report.valid.entries()) {
     beat(i)
+    if (target.skips && !accounts.has(row.email)) {
+      const known = await lookup(row.email, row.row)
+      const code = known === null ? null : await atRow(row.row, 'account_lookup_failed', () => target.skips!(known))
+      if (code !== null) {
+        skipped.push({ row: row.row, code })
+        continue
+      }
+    }
     const { acc, existed } = await account(row)
     const role = roleOf(roles, row.role)
     const have = await atRow(row.row, 'membership_failed', () => target.membership(row.bodyId, acc.userId))
     if (have) {
       counts.unchanged++
+      placed.push({ row: row.row, userId: acc.userId })
       continue
     }
-    await atRow(row.row, 'membership_failed', () => target.addMembership({ bodyId: row.bodyId, userId: acc.userId, role }))
+    const outcome = await atRow(row.row, 'membership_failed', () => target.addMembership({ bodyId: row.bodyId, userId: acc.userId, role }))
+    if (outcome === 'present') {
+      // appeared between the read and the write: left as it is, as an unchanged row
+      counts.unchanged++
+      placed.push({ row: row.row, userId: acc.userId })
+      continue
+    }
+    if (typeof outcome === 'string' && outcome.startsWith('skipped_')) {
+      skipped.push({ row: row.row, code: outcome.slice('skipped_'.length) })
+      continue
+    }
     counts.created++
     if (existed) counts.linked_existing++
     touched.add(row.bodyId)
+    placed.push({ row: row.row, userId: acc.userId })
   }
   // 4. the projection
   if (touched.size) await target.rearm([...touched])
-  return { status: 'applied', sha256: report.sha256, counts, rows: [] }
+  // 5. the realm roles of everybody who is placed, after the commit of every membership (kernel mode); a failure is reported per row and repaired by a rerun
+  const projected = target.settle ? await target.settle(placed) : null
+  return {
+    status: 'applied',
+    sha256: report.sha256,
+    counts,
+    rows: [],
+    ...(skipped.length > 0 ? { skipped } : {}),
+    ...(projected ? { projection: { projected: placed.length - projected.length, failed: [...projected] } } : {}),
+  }
 }
 
 /** True when a result is a clean no-op rerun: nothing created, nobody mailed. */

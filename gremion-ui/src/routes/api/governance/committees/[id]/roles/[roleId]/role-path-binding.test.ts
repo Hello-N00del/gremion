@@ -30,8 +30,14 @@ const store = vi.hoisted(() => ({
   notifications: [] as Array<{ assignmentId: string; recipients: readonly string[] }>,
   members: new Map<string, string[]>(),
   reconciled: [] as string[],
+  // the entries the ROUTE writes for its own act (the recall's `mandate.revoked` is the governance store's, above)
+  routeAudit: [] as Array<{ field: string; newValue: string }>,
 }))
 
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
 vi.mock('$lib/server/governance/governance-db', () => ({
   getRoleInUnit: vi.fn(async (orgUnitId: string, roleId: string) => {
     const role = store.roles.get(roleId)
@@ -42,7 +48,12 @@ vi.mock('$lib/server/governance/governance-db', () => ({
     store.assignments.delete(a.role_id)
     store.history.push({ roleId: a.role_id, reason })
   }),
-  createAssignment: vi.fn(async (d: { roleId: string; userKeycloakId: string }) => {
+  // one step: the holder (when there is one) is archived as removed, the successor created
+  replaceAssignment: vi.fn(async (existing: Assignment | null, d: { roleId: string; userKeycloakId: string }) => {
+    if (existing) {
+      store.assignments.delete(existing.role_id)
+      store.history.push({ roleId: existing.role_id, reason: 'removed' })
+    }
     const a = {
       id: `assignment-${store.assignments.size + 1}`,
       role_id: d.roleId,
@@ -69,7 +80,12 @@ vi.mock('$lib/server/governance/governance-db', () => ({
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: vi.fn(async (unitId: string) =>
-    (store.members.get(unitId) ?? []).map((id) => ({ user_keycloak_id: id }))),
+    (store.members.get(unitId) ?? []).map((id) => ({ user_keycloak_id: id, membership_type: 'unelected' }))),
+}))
+vi.mock('$lib/server/audit-db', () => ({
+  writeAuditEntry: vi.fn(async (e: { field: string; newValue: string }) => {
+    store.routeAudit.push({ field: e.field, newValue: e.newValue })
+  }),
 }))
 vi.mock('$lib/server/governance/role-group-reconcile', () => ({
   reconcileUserRoleGroups: vi.fn(async (userId: string) => {
@@ -121,9 +137,10 @@ beforeEach(() => {
   store.notifications.length = 0
   store.members.clear()
   store.reconciled.length = 0
+  store.routeAudit.length = 0
   store.roles.set(ROLE_A, { id: ROLE_A, org_unit_id: UNIT_A, name: 'Vorsitz' })
   store.roles.set(ROLE_B, { id: ROLE_B, org_unit_id: UNIT_B, name: 'Kassenwart' })
-  store.members.set(UNIT_A, ['member-of-a'])
+  store.members.set(UNIT_A, ['member-of-a', 'incoming'])
   store.members.set(UNIT_B, ['member-of-b'])
 })
 
@@ -155,6 +172,8 @@ describe('revoke binds the role to the committee in the path', () => {
     expect(store.audit[0]!.field).toBe('mandate.revoked')
     expect(store.audit[0]!.payload).toMatchObject({ orgUnitId: UNIT_A, revokedBy: 'admin' })
     expect(store.reconciled).toEqual(['holder-a'])
+    // and the act's own entry: ids and a result code, starting with the committee
+    expect(store.routeAudit).toEqual([{ field: 'office.end', newValue: `${UNIT_A}:${ROLE_A}:holder-a:recalled` }])
   })
 })
 

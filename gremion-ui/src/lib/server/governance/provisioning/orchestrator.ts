@@ -8,7 +8,7 @@ import {
   getOrgUnit, updateOrgUnit, listOrgUnitMembers,
   addOrgUnitMember, removeOrgUnitMember, setSubsystemWanted
 } from '../org-units-db'
-import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
+import type { AddOrgUnitMemberData, MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
@@ -16,6 +16,8 @@ import {
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
+import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal } from './member-remove-guard'
+import { getRollout } from '../../rollout'
 import { setRosterWriter, takeRosterLock, withRosterWriteLock } from '../../roster/cutover-lock'
 import { personIdOf } from '../../roster/ids'
 import { ProjectionError, projectRealmRoles, type ProjectionDeps } from '../../roster/realm-projection'
@@ -393,13 +395,21 @@ async function fanOut(
   return results
 }
 
-/** Add a member to an org-unit and fan the change out to all subsystems. */
+/**
+ * Add a member to an org-unit and fan the change out to all subsystems. `opts` (kernel mode needs the vote on purpose, a vote given to an existing
+ * member names its basis) go last so the callers that exist (the seed, the import) keep their signature: nothing given = today's call.
+ */
 export async function addMember(
   unitId: string, userId: string, membershipType: MembershipType,
   termStart: string | null, termEnd: string | null,
-  adapters: Adapters = defaultAdapters()
+  adapters: Adapters = defaultAdapters(),
+  opts: Pick<AddOrgUnitMemberData, 'voting' | 'basis'> = {}
 ): Promise<ProvisioningReport> {
-  await addOrgUnitMember({ orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd })
+  await addOrgUnitMember({
+    orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd,
+    ...(opts.voting !== undefined ? { voting: opts.voting } : {}),
+    ...(opts.basis ? { basis: opts.basis } : {})
+  })
   return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters))
 }
 
@@ -427,15 +437,39 @@ export async function removeMember(
     const subs = (await getResources(unitId))
       .filter((r) => r.external_id != null)
       .map((r) => r.subsystem)
-    await getDb().begin(async (tx) => {
-      await enqueueMemberRemoveOps(tx, unitId, userId, subs)
-      await removeOrgUnitMember(tx, unitId, userId)
-    })
+    if ((await getRollout('roster.source')) === 'kernel') {
+      await removeInKernel(unitId, userId, subs)
+    } else {
+      await getDb().begin(async (tx) => {
+        await enqueueMemberRemoveOps(tx, unitId, userId, subs)
+        await removeOrgUnitMember(tx, unitId, userId)
+      })
+    }
     // fanOut catches per-adapter throws internally (willRetry entries); the outer
     // .catch only guards infra failures — no throw-on-failure is reintroduced.
     const results = await fanOut(unitId, userId, 'remove', adapters).catch(() => [] as SubsystemResult[])
     return buildReport(unitId, results)
   })
+}
+
+/**
+ * The kernel branch of a user-initiated removal (user management, U10b): the membership ends THROUGH THE KERNEL as the signed-in person (the
+ * kernel's authorizer and actor identity apply; the system writer is never used here), the removal outbox rows follow in the app's own transaction.
+ * The rows are written FIRST, dormant (member-remove-guard.ts), so a crash between the two steps cannot leave Matrix or Nextcloud holding a person
+ * the roster no longer places: they wake up on their own and the worker decides by the roster. A refusal deletes them again and nothing else
+ * happens; an unknown outcome leaves them. A repeat for a person whose membership already ended ends nothing and enqueues the removal again.
+ * Lookups happen before any connection is held (the port reads before its lock), and no transaction is open while the kernel is asked.
+ */
+async function removeInKernel(unitId: string, userId: string, subs: readonly Subsystem[]): Promise<void> {
+  const rows = await enqueueDormantRemoveOps(unitId, userId, subs)
+  try {
+    await removeOrgUnitMember(unitId, userId)
+  } catch (err) {
+    // the rows go only on a PROVEN refusal; a 503, an unrecognised error and an unknown outcome keep them (member-remove-guard.ts)
+    if (isProvenRefusal(err)) await dropRemoveOps(rows)
+    throw err
+  }
+  await activateRemoveOps(rows)
 }
 
 /** What removeUserEverywhere needs from outside: the realm-role projection (Keycloak), replaceable in tests. */

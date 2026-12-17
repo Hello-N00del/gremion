@@ -2,31 +2,44 @@
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { listOrgUnitMembers, getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
-import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { forbidden, recordAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { participationKindOf } from '$lib/server/roster/mapping'
+import { actorSubject } from '$lib/server/roster/write-fence'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const addMemberSchema = z.object({
   userKeycloakId: z.string().min(1),
   membershipType: z.enum(['elected', 'unelected', 'employee']).default('unelected'),
   termStart: z.string().date().nullable().default(null),
-  termEnd: z.string().date().nullable().default(null)
+  termEnd: z.string().date().nullable().default(null),
+  // the vote is given or withheld on purpose: kernel mode requires it (the page sends none yet, see POST), and a vote given to an existing member names its basis
+  voting: z.boolean().optional(),
+  basis: z.object({
+    kind: z.enum(['election', 'decision', 'paper']),
+    ref: z.string().uuid().optional(),
+    note: z.string().max(500).optional()
+  }).optional()
 })
 
-export const GET: RequestHandler = async ({ params, locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  // legacy-or-can, not with-roster: a person who reads today still reads in both modes (an unplaced realm member would lose the read under can() alone)
+  if (!(await checkRight(event, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#GET:GET:1', module: 'kernel', mode: 'legacy-or-can' }))) {
+    return forbidden()
+  }
   // R29-F104-KTWIN (kernel twin of F1-FIX-04 / S3#33, operator decision D-3):
   // the unit must be visible to the caller (a committee_only unit only to its
   // members and CouncilAdmins), and email addresses go only to members of the
@@ -56,14 +69,18 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return json({ success: true, data: enriched })
 }
 
-export const POST: RequestHandler = async ({ params, request, locals }) => {
+const todayUtc = (): string => new Date().toISOString().slice(0, 10)
+
+export const POST: RequestHandler = async (event) => {
+  const { params, request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
+  }
   if (!(await getOrgUnit(params.id))) {
     return json({ success: false, error: 'Not found' }, { status: 404 })
   }
@@ -71,24 +88,49 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
   if (!parsed.success) {
     return json({ success: false, error: parsed.error.issues.map((i) => i.message).join(', ') }, { status: 400 })
   }
-  const { userKeycloakId, membershipType, termStart, termEnd } = parsed.data
-  const report = await addMember(params.id, userKeycloakId, membershipType, termStart, termEnd)
-  await writeAuditEntry({
-    userId: user.id, field: 'org_unit.member.add',
-    oldValue: null, newValue: `${params.id}:${userKeycloakId}:${report.overall}`
-  })
+  const { userKeycloakId, membershipType, termStart, termEnd, voting, basis } = parsed.data
+  const source = await rosterSource()
+  if (source === 'kernel') {
+    // KERNEL MODE ONLY: the vote is given on purpose. The members page (routes/members/committees/[id]/+page.svelte) sends no `voting` yet (wave 6, U19);
+    // in app mode a missing flag keeps today's meaning (a new member votes, an existing one keeps the stored flag), so nothing breaks in between.
+    if (voting === undefined) return refuse('voting_required', 422)
+    // a term that ended before today would be accepted by the kernel and make a membership that is never live
+    if (termEnd !== null && termEnd < todayUtc()) return refuse('term_end_past', 422)
+  }
+  // what the act changes: read before it
+  const before = (await listOrgUnitMembers(params.id)).find((x) => x.user_keycloak_id === userKeycloakId)
+  let report
+  try {
+    report = await addMember(params.id, userKeycloakId, membershipType, termStart, termEnd, undefined, {
+      ...(voting !== undefined ? { voting } : {}),
+      ...(basis ? { basis } : {})
+    })
+  } catch (err) {
+    const failure = writeFailure(err)
+    if (failure) return failure
+    throw err
+  }
+  // The audit of the act (ids and a result code, never an address): the placement, and the vote where it is given or changed. The placement of
+  // oneself as a non-voting helper is audited by the roster port (`member.place`, result `self`) in kernel mode: no second entry here.
+  const selfPlacedByPort = source === 'kernel' && !before && voting === false && actorSubject() === userKeycloakId && participationKindOf(membershipType, false).kind === 'non_voting_helper'
+  if (!selfPlacedByPort) {
+    await recordAudit(source, { userId: user.id, field: 'member.place', oldValue: null, newValue: `${params.id}:${userKeycloakId}:${report.overall}` })
+  }
+  if (voting !== undefined && (before ? before.voting !== voting : voting)) {
+    await recordAudit(source, { userId: user.id, field: 'member.voting.set', oldValue: null, newValue: `${params.id}:${userKeycloakId}:${voting ? 'granted' : 'withdrawn'}` })
+  }
   // K2#7: the member row exists, but a subsystem (Keycloak group, Matrix room, ...)
   // failed to follow. That is not a success; answer 207 success:false like the
   // committee DELETE does, with the report so the UI can say what is missing.
   if (report.overall !== 'ok') {
     return json(
-      {
+      withWarnings({
         success: false,
         error: m['api.memberCreatedButProvisioning'](),
         data: { report },
-      },
+      }),
       { status: 207 },
     )
   }
-  return json({ success: true, data: { report } }, { status: 201 })
+  return json(withWarnings({ success: true, data: { report } }), { status: 201 })
 }

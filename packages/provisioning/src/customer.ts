@@ -17,7 +17,10 @@
 //   phase B (container)  first_accounts_created -> per --enable: the
 //                        operator's DPIA decision recorded, enableModule
 //                        through the level-1 gate (TASK-044) -> broker users
-//                        for the enabled modules -> active, setup_complete
+//                        for the enabled modules -> active, setup_complete ->
+//                        the roster's move to the kernel model, asked ONLY
+//                        while the customer is still being created (its status
+//                        when phase B began was `provisioning`)
 //   host                 the router file (render-router + atomic write)
 // Both phases first run the gate's pre-flight (TASK-044 lane note D2): the
 // release tip, a current-tip isolation pass and a DPIA decision per --enable
@@ -28,7 +31,7 @@ import { doneKinds, latestStatus } from './ledger.ts'
 import { openLedger, runPhase, type RunPhaseResult } from './machine.ts'
 import { BOARD_MODULE, enableOne, ensureBoardLocation, preflightGate } from './module-gate.ts'
 import { assertEnableList, CREATE_TIME_CLOSED } from './operator-gate.ts'
-import type { AdminSpec, ControlRow, CustomerRef, DpiaSpec, GovernancePostCondition, ProvisioningDeps } from './ports.ts'
+import type { AdminSpec, ControlRow, CustomerRef, DpiaSpec, GovernancePostCondition, ProvisioningDeps, RosterAdoption, RosterNotAsked } from './ports.ts'
 import { assertCustomerSlug, principalFor, tokenFor } from './slug.ts'
 import { EXECUTION_ORDER, isComplete, type StepKind, type StepStatus } from './steps.ts'
 
@@ -310,12 +313,46 @@ export async function assertSmtpStamped(c: CustomerRef, deps: ProvisioningDeps):
   if (problems.length) throw new ProvisioningError('POSTCONDITION', `realm ${c.realm} is not stamped with its own submission principal: ${problems.join('; ')}`)
 }
 
-export async function createPhaseB(spec: CreateSpec, deps: ProvisioningDeps): Promise<PhaseOutcome & { enabled: string[]; reloaded: boolean; activated: boolean }> {
+/**
+ * The roster of a customer moves to the kernel model as an operation of its own: asked at the end of phase B while the customer is still being
+ * created, and by the `adopt-kernel-roster` verb (the deliberate act, for an active customer too). Whatever it answers, it never fails the create and
+ * never touches the ledger: a customer that is not ready stays in app mode and works. The answer is returned for the create's report.
+ */
+async function adoptRoster(c: CustomerRef, deps: Pick<ProvisioningDeps, 'roster' | 'log'>): Promise<RosterAdoption | null> {
+  if (!deps.roster) return null
+  try {
+    return await deps.roster.adoptKernelRoster(c)
+  } catch {
+    // the port reports its own failures as a value; this is the net under it (never the message: it may name a person)
+    deps.log?.(`roster: the move of ${c.slug} to the kernel model failed unexpectedly; it stays in app mode`)
+    return { status: 'failed', code: 'error' }
+  }
+}
+
+export async function adoptKernelRosterBySlug(slug: string, deps: Pick<ProvisioningDeps, 'control' | 'roster' | 'log'>): Promise<{ customer: CustomerRef; roster: RosterAdoption }> {
+  const c = await requireCustomer(deps as ProvisioningDeps, slug)
+  if (c.status !== 'provisioning' && c.status !== 'active') throw new ProvisioningError('CUSTOMER_STATE', `customer ${c.slug} is ${c.status}; the roster is moved while it is provisioning or active`)
+  if (!deps.roster) throw new ProvisioningError('PRECONDITION', 'this port set has no roster port')
+  return { customer: c, roster: (await adoptRoster(c, deps))! }
+}
+
+/** The report of a phase B run that did not ask for the roster's move: the customer was active when it began (see RosterNotAsked). */
+function rosterNotAsked(c: CustomerRef): RosterNotAsked {
+  return { status: 'not_asked', code: 'customer_active', next: `adopt-kernel-roster ${c.slug}` }
+}
+
+export async function createPhaseB(
+  spec: CreateSpec,
+  deps: ProvisioningDeps,
+): Promise<PhaseOutcome & { enabled: string[]; reloaded: boolean; activated: boolean; roster: RosterAdoption | RosterNotAsked | null }> {
   const v = validateCreate(spec, deps.modules.catalogueIds(), deps.isReservedHost)
   await assertEnableLoaded(v.enable, deps)
   const c = await requireCustomer(deps, v.slug)
   if (c.host !== v.host) throw new ProvisioningError('CUSTOMER_STATE', `customer ${v.slug} is bound to ${c.host}, not ${v.host}`)
   if (c.status !== 'provisioning' && c.status !== 'active') throw new ProvisioningError('CUSTOMER_STATE', `customer ${v.slug} is ${c.status}; resume it instead`)
+  // Read ONCE, here, before phase B activates anything: a customer that is `provisioning` now is still being created (a resumed create and a deferred
+  // activation included) and is asked for the roster's move at the end; one that is already `active` is a finished customer and is never switched here
+  const beingCreated = c.status === 'provisioning'
   // TASK-044 D2: re-checked before the accounts step (the tip or a result may have moved since phase A)
   await preflightGate(v.enable, spec.dpia, c.id, spec.operatorId, deps.gate)
   // only the modules not enabled yet need their server: a finished module is not asked again on a rerun
@@ -350,7 +387,11 @@ export async function createPhaseB(spec: CreateSpec, deps: ProvisioningDeps): Pr
   const broker = await deps.broker.ensure(c, enabled)
   const activated = spec.deferActivation ? false : (await activateCustomer(c, deps)).activated
   if (!(await deps.config.setupComplete(c))) await deps.config.markSetupComplete(c)
-  return { customer: c, run, enabled, reloaded: broker.reloaded, activated }
+  // LAST, after the ledger is complete and the customer is active (or waiting for its router): the move to the kernel roster, reported not enforced.
+  // Only for a customer that was still being created: switching a finished one is its own decision (the adopt-kernel-roster verb), and nothing of the
+  // adoption is called for it (no app-reader grant, no Keycloak read, no write)
+  const roster = beingCreated ? await adoptRoster(c, deps) : deps.roster ? rosterNotAsked(c) : null
+  return { customer: c, run, enabled, reloaded: broker.reloaded, activated, roster }
 }
 
 /**

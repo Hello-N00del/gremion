@@ -120,10 +120,15 @@ export class KernelWriteError extends Error {
   }
 }
 
-/** The JSON body of a failure, in the shape of the settings routes: `{ error: 'STEP_UP_REQUIRED', requiredLoa }` for a step-up, else `{ success: false, code, error }`. */
+/**
+ * The JSON body of a failure, in the shape of the settings routes: `{ error: 'STEP_UP_REQUIRED', requiredLoa }` for a step-up (the one body
+ * that stays exactly that), else `{ success: false, code, error }` and, only when the write may have been done, `outcomeUnknown: true`: a page
+ * then says "check the list before you repeat", never "nothing happened". A 503 `kernel_unavailable` does not exclude a connection that broke
+ * during the commit (services/kernel-api/src/handlers/write.ts): a caller never repeats a create on it by itself.
+ */
 export function kernelWriteErrorBody(err: KernelWriteError): Record<string, unknown> {
   if (err.stepUp) return { error: STEP_UP_REQUIRED, requiredLoa: LOA.STEP_UP }
-  return { success: false, code: err.code, error: err.code }
+  return { success: false, code: err.code, error: err.code, ...(err.outcomeUnknown ? { outcomeUnknown: true } : {}) }
 }
 
 /** A Response for a KernelWriteError, for a route that catches it. */
@@ -270,10 +275,10 @@ export interface EnsuredPerson {
 
 export type ParticipationKind = 'elected_member' | 'non_voting_helper' | 'employee' | 'initiative_member' | 'initiative_lead'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
-const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
+export const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
 
 function asWritten(b: unknown): Written | null {
   if (!isObj(b) || !isId(b.id) || !isVersion(b.rowVersion)) return null
@@ -334,17 +339,17 @@ export const KERNEL_WRITE_OPERATIONS = {
 type OperationName = keyof typeof KERNEL_WRITE_OPERATIONS
 
 /** An id that goes into a path must be a uuid: a caller's string never makes a path of its own. */
-function pathId(v: string): string {
+export function pathId(v: string): string {
   if (!UUID.test(v)) throw new KernelWriteError('bad_request', 400)
   return v
 }
 
 /** A failed write as the caller's log may carry it: the operation, the code, the status. Never a message, a name or an address. */
-function logFailure(op: string, err: KernelWriteError): void {
+export function logFailure(op: string, err: KernelWriteError): void {
   console.error(`[kernel-writes] ${op} failed: code=${err.code} status=${err.status}${err.outcomeUnknown ? ' outcome=unknown' : ''}`)
 }
 
-function classify(status: number, text: string): KernelWriteError {
+export function classify(status: number, text: string): KernelWriteError {
   let parsed: unknown = null
   try {
     parsed = JSON.parse(text)

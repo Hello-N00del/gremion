@@ -46,7 +46,9 @@ import { configPathForTenant, getTenantById } from '../src/lib/server/tenant/reg
 import { seedModulesFor } from '../src/lib/server/tenant/provisioner/seed-modules'
 import { inActiveContext } from '../src/lib/server/tenant/provisioner/customer-adapters'
 import type { KcProvisionApi } from '../src/lib/server/tenant/provisioner/kc-admin-api'
-import { keycloakAccounts, memberImportTarget, seedVertical, sqlOrgStore, type OrgStore } from '../src/lib/server/tenant/provisioner/member-import-adapters'
+import { keycloakAccounts, memberImportTarget, seedVertical, type OrgStore } from '../src/lib/server/tenant/provisioner/member-import-adapters'
+// the legacy tables while the customer's roster is `app`, the kernel model once it is `kernel` (read fresh, inside the customer's context)
+import { orgStoreForCurrentTenant } from '../src/lib/server/tenant/provisioner/member-import-kernel'
 
 export const IMPORT_VERBS: ReadonlySet<string> = new Set(['import-validate', 'import-apply', 'seed-vertical'])
 
@@ -172,7 +174,7 @@ export async function importVerb(verb: string, ctx: ImportVerbContext): Promise<
       const modules = seedModulesFor(await deps.modules.enabled(c))
       const report = await inActiveContext(c, async () => {
         return seedVertical(vertical, {
-          store: sqlOrgStore(),
+          store: await orgStoreForCurrentTenant(),
           modules,
           readConfig: () => readFileSync(configPathForTenant(tenant.slug), 'utf8'),
           writeConfig: (text) => ctx.writeConfigFile(configPathForTenant(tenant.slug), text),
@@ -197,9 +199,9 @@ export async function importVerb(verb: string, ctx: ImportVerbContext): Promise<
     try {
       // the realm sends its mail from its own submission principal, or nothing is created (assertSmtpStamped)
       if (verb === 'import-apply') await assertSmtpStamped(c, deps)
-      result = await inActiveContext(c, () =>
+      result = await inActiveContext(c, async () =>
         runImport(verb as 'import-validate' | 'import-apply', text, vertical, expected, {
-          store: sqlOrgStore(),
+          store: await orgStoreForCurrentTenant(),
           accounts: keycloakAccounts(ctx.provisionerKc(), c.realm),
           onProgress: () => ctx.heartbeat?.(),
         }),
@@ -207,7 +209,9 @@ export async function importVerb(verb: string, ctx: ImportVerbContext): Promise<
     } catch (err) {
       result = importFailure(err)
     }
-    ctx.log(`${verb} ${slug}: ${result.status}, created ${result.counts.created}, rejected ${result.counts.rejected}`)
+    // kernel mode only (the fields are absent in app mode): rows not placed, and realm projections to repeat by running the import again; codes only
+    const extra = `${result.skipped?.length ? `, skipped ${result.skipped.length}` : ''}${result.projection?.failed.length ? `, projection failed ${result.projection.failed.length} (run the import again)` : ''}`
+    ctx.log(`${verb} ${slug}: ${result.status}, created ${result.counts.created}, rejected ${result.counts.rejected}${extra}`)
     print(resultLine(result, c.id))
     if (result.status !== 'validated' && result.status !== 'applied') process.exitCode = 1
   })

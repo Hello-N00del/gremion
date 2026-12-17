@@ -38,6 +38,8 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ createOrgUnit: vi.fn() }
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({ provisionOrgUnit: vi.fn() }))
 vi.mock('$lib/server/governance/provisioning/subsystems/keycloak', () => ({ createKeycloakSubsystem: vi.fn() }))
 vi.mock('$lib/server/tenant/context', () => ({ runWithTenant: vi.fn(), getTenant: vi.fn() }))
+const adoption = vi.hoisted(() => ({ adoptKernelRoster: vi.fn() }))
+vi.mock('./kernel-adoption', () => adoption)
 vi.mock('@gremion/nats-auth', async (orig) => ({ ...(await orig<Record<string, unknown>>()), ensureTenantAccount: vi.fn() }))
 const lc = vi.hoisted(() => ({
   ensureKernelDatabase: vi.fn(),
@@ -76,7 +78,7 @@ vi.mock('postgres', async (orig) => {
 })
 
 const { customerAdapters, kernelServer, ensureKernelPostMigrationPrivileges, reconcileKernelAudit, inActiveContext } = await import('./customer-adapters')
-const { runWithTenant } = await import('$lib/server/tenant/context')
+const { runWithTenant, getTenant } = await import('$lib/server/tenant/context')
 const { runMigrations, getDb } = await import('$lib/server/db')
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..')
@@ -787,5 +789,63 @@ describe('customerAdapters.boardLocation: the flag is written in the own kernel 
     const { a } = adapters(kcFake(true))
     await expect(a.boardLocation.setModule(C)).rejects.toMatchObject({ code: 'CUSTOMER_STATE' })
     expect(reg.evictTenantRuntime).toHaveBeenCalledTimes(2)
+  })
+})
+
+// The move of the roster to the kernel model: the adapter picks the context by the customer's status like the board location does, hands the operation the
+// context's own Keycloak client, and asserts the app role's access to idt first (the system writer writes as that role).
+describe('customerAdapters.roster: adoption runs in the own context of the customer', () => {
+  const ANSWER = { status: 'pending', code: 'idt_missing', next: `adopt-kernel-roster ${C.slug}` } as const
+  const admin = { getUser: vi.fn(), listRealmRoleMembers: vi.fn() }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(runWithTenant).mockImplementation(async (_ctx, fn) => fn())
+    vi.mocked(getTenant).mockReturnValue({ id: C.id, kcAdminClient: admin } as never)
+    reg.contextForProvisioningTenant.mockResolvedValue({ id: C.id })
+    reg.resolveTenantById.mockResolvedValue({ id: C.id })
+    adoption.adoptKernelRoster.mockResolvedValue(ANSWER)
+  })
+
+  it('a provisioning customer is served through the provisioning context, an active one through the active context', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await expect(a.roster.adoptKernelRoster(C)).resolves.toEqual(ANSWER)
+    expect(reg.contextForProvisioningTenant).toHaveBeenCalledTimes(1)
+    expect(reg.resolveTenantById).not.toHaveBeenCalled()
+    vi.clearAllMocks()
+    vi.mocked(runWithTenant).mockImplementation(async (_ctx, fn) => fn())
+    vi.mocked(getTenant).mockReturnValue({ id: C.id, kcAdminClient: admin } as never)
+    reg.resolveTenantById.mockResolvedValue({ id: C.id })
+    adoption.adoptKernelRoster.mockResolvedValue(ANSWER)
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'active' })
+    await a.roster.adoptKernelRoster(C)
+    expect(reg.resolveTenantById).toHaveBeenCalledTimes(1)
+    expect(reg.contextForProvisioningTenant).not.toHaveBeenCalled()
+  })
+
+  it('hands over the context\'s own admin client, the next command with the slug, and nothing about a person', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await a.roster.adoptKernelRoster(C)
+    const given = adoption.adoptKernelRoster.mock.calls[0]![0] as { kc: unknown; nextCommand: string; ensureAppReader: () => Promise<void> }
+    expect(given.kc).toBe(admin)
+    expect(given.nextCommand).toBe(`adopt-kernel-roster ${C.slug}`)
+  })
+
+  it('asserts the app reader on idt for THIS customer first, and closes its server', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await a.roster.adoptKernelRoster(C)
+    expect(lc.ensureKernelAppReaderFor).not.toHaveBeenCalled() // not before the operation asks
+    await (adoption.adoptKernelRoster.mock.calls[0]![0] as { ensureAppReader: () => Promise<void> }).ensureAppReader()
+    expect(lc.ensureKernelAppReaderFor).toHaveBeenCalledTimes(1)
+    expect(lc.ensureKernelAppReaderFor.mock.calls[0]).toEqual([expect.anything(), C.id])
+  })
+
+  it('a customer without a control row fails by name and runs nothing', async () => {
+    reg.getTenantById.mockResolvedValue(null)
+    const { a } = adapters(kcFake(true))
+    await expect(a.roster.adoptKernelRoster(C)).rejects.toThrow(/has no control row/)
+    expect(adoption.adoptKernelRoster).not.toHaveBeenCalled()
   })
 })

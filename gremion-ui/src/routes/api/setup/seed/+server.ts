@@ -48,6 +48,12 @@ export const POST: RequestHandler = async (event) => {
     const report = await runSeed(blueprint)
     return json(report)
   } catch (err) {
+    // kernel roster mode (user management): a customer whose kernel model is not ready for a roster (catalogue not synced, unit kinds missing)
+    // is refused BEFORE any account is made. A conflict with a stable code, not a failure; the code names what is missing and nothing else.
+    const refusal = err as { name?: unknown; code?: unknown } | null
+    if (refusal !== null && typeof refusal === 'object' && refusal.name === 'RosterPreconditionError' && (refusal.code === 'catalogue_not_synced' || refusal.code === 'kinds_missing')) {
+      throw error(409, `seed refused: the kernel model is not ready (${refusal.code}); nothing was written`)
+    }
     console.error('[seed] runSeed failed:', err)
     throw error(500, 'seed failed — check the gremion-ui server logs for detail')
   }

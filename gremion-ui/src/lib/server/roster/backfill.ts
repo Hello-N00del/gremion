@@ -47,7 +47,7 @@
 //   erasedPersons            persons this run blanked (an act of this run, not a property of the data: the next run reports 0)
 //   erasureOwed              persons neither the legacy roster nor Keycloak knows that keep name and address, because they have a row that is not from the backfill
 //   staffGroups              persons in a flat staff group who do not hold the matching realm role (a count; no grant is ever derived from a group)
-import type { KcUser, KeycloakAdminClient } from '$lib/server/keycloak-admin'
+import { KcAdminError, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import {
   ADMIN_REALM_ROLES,
@@ -247,20 +247,36 @@ async function pool<T, R>(items: readonly T[], width: number, fn: (item: T) => P
 }
 
 /**
+ * A realm only has the realm roles its enabled modules bring: the base template carries `member`, `council-admin`, `it-admin` and `vorstand`, but `finance` and
+ * `auditor` come with the finance module (docker/keycloak/realm-export.base.json, reconcile.ts "module roles like `finance` are additive"). Keycloak answers 404
+ * for the holders and for the carrying groups of a role the realm does not have: nobody holds it, and no group carries it. Read here as exactly that, so a
+ * customer without the finance module can be previewed, backfilled, flipped and moved at all. ONLY that answer, for the ROLE: every other failure (an outage, a
+ * 401 or 403, a 5xx) is rethrown, and so is a 404 for a group or its members or subgroups (those are read outside this function, by group id).
+ */
+async function readRoleAnswer<T>(read: () => Promise<readonly T[]>): Promise<readonly T[]> {
+  try {
+    return await read()
+  } catch (err) {
+    if (err instanceof KcAdminError && err.status === 404) return []
+    throw err
+  }
+}
+
+/**
  * Reads, from Keycloak, everything a run needs: the account of each subject, the holders of the five admin realm roles (the direct holders
  * and the members of any realm group that carries the role, with its subgroups), and the
  * count of people in a flat staff group without the role. Any Keycloak failure OTHER THAN "user not found" aborts: an outage must never
- * turn every member into an unknown one.
+ * turn every member into an unknown one. The one other exception is a realm role the realm does not have (readRoleAnswer): no holder, no group.
  */
 export async function gatherKeycloak(kc: KcSource, subjects: Iterable<string>, opts: { concurrency?: number; log?: (l: string) => void } = {}): Promise<KcDirectory> {
   const holders = new Map<AdminRoleKey, KcPerson[]>()
   const adminGroups: Record<string, number> = {}
   const byRealmRole = new Map<string, Set<string>>()
   for (const { realmRole, roleKey } of ADMIN_REALM_ROLES) {
-    const list = (await kc.listRealmRoleMembers(realmRole)).map(lite)
+    const list = (await readRoleAnswer(() => kc.listRealmRoleMembers(realmRole))).map(lite)
     adminGroups[roleKey] = 0
     if (kc.listRealmRoleGroups && kc.getGroupMembers && kc.listSubGroups) {
-      const carrying = await kc.listRealmRoleGroups(realmRole)
+      const carrying = await readRoleAnswer(() => kc.listRealmRoleGroups!(realmRole))
       adminGroups[roleKey] = carrying.length
       const known = new Set(list.map((u) => u.id))
       const seen = new Set<string>()

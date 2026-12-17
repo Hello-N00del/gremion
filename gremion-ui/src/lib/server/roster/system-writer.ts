@@ -163,6 +163,14 @@ export interface SeatInput {
   createdAt?: string
 }
 
+/**
+ * `same_day_restart`: an earlier membership of the same kind in the committee ended NOW and started on or after the day this one would start (or ends later
+ * than it): the inclusive validity ranges would overlap (the kernel's own startMembership refuses the same case); it clears on the next day.
+ * `scheduled`: a membership of the same kind in the committee is booked for a later day: it overlaps the one that would start today.
+ * Nothing is written for either.
+ */
+export type PlaceOutcome = 'added' | 'present' | 'person_disabled' | 'person_erased' | 'person_unknown' | 'same_day_restart' | 'scheduled'
+
 export interface ChangeInput {
   bodyId: string
   unitId?: string | null
@@ -197,10 +205,19 @@ export interface SystemWriter {
   ensureErasedPlaceholder(): Promise<string>
   ensureAdministrationBody(): Promise<string>
   ensureBody(i: { appRootId: string; kindKey: string; name: string; createdAt?: string }): Promise<string>
-  ensureOrgUnit(i: { appUnitId: string; bodyId: string; parentOrgUnitId: string | null; kindKey: string; name: string; createdAt?: string }): Promise<string>
+  /** `orgUnitId`: the id the unit takes (a committee made now has one id as `org_units.id`, `org_unit_id` and `app_unit_id`); default: the table's own */
+  ensureOrgUnit(i: { appUnitId: string; orgUnitId?: string; bodyId: string; parentOrgUnitId: string | null; kindKey: string; name: string; createdAt?: string }): Promise<string>
   ensureOfficeRole(i: { roleKey: string; unitId: string; label: string; capabilityKeys?: readonly string[] }): Promise<void>
   upsertSeat(i: SeatInput): Promise<{ seatId: string; created: boolean }>
   startMembership(i: MembershipInput): Promise<{ membershipId: string; created: boolean }>
+  /**
+   * INSERT IF ABSENT (the semantics of addOrgUnitMemberIfAbsent): a person who already holds a LIVE membership in the committee is never touched
+   * (`present`), a disabled or erased person is never placed (`person_disabled`, `person_erased`: no reactivation), a membership of the same kind that ended
+   * today or starts later is not overlapped (`same_day_restart`, `scheduled`: nothing is written; a predecessor that ended today and started earlier moves to the
+   * day before, as in the kernel), and a row that is written is written once. Unlike startMembership it never finds a row by a key and updates it. The source is `provisioning` by default (the backfill owns
+   * `import`: it follows the legacy roster and would end such a row as an orphan).
+   */
+  placeMemberIfAbsent(i: MembershipInput): Promise<{ membershipId: string | null; outcome: PlaceOutcome }>
   /**
    * `closed`: an open tenure of an earlier run was ended by this call (the notes of an end belong to that moment, `created` is false then).
    * `movedEnd`: a tenure an earlier run had already CLOSED now ends on another day (a successor has since started on or before its end day, or was corrected).
@@ -260,6 +277,8 @@ export const NOTE_BACKFILL_PERSON = 'backfill_person'
 
 /** The note a withdrawn tenure gets (its dates are kept in `before`). */
 export const NOTE_ASSIGNMENT_WITHDRAWN = 'assignment_withdrawn'
+/** the note of the kernel's own succession rule: a predecessor that ended now moves to the day before its successor starts */
+export const NOTE_SUCCESSION_DAY_SHIFT = 'succession_day_shift'
 
 /**
  * Where a row is parked that has to give up all of its days: the window, and its meaning, are the kernel API's (services/kernel-api/src/bodies/roster.ts
@@ -393,8 +412,8 @@ export function systemWriter(tx: KernelTx): SystemWriter {
         return found[0].org_unit_id
       }
       const rows = (await tx`
-        INSERT INTO idt.org_unit (customer_id, body_id, parent_org_unit_id, kind_key, name, app_unit_id, created_at, created_by_kind, updated_by_kind)
-        VALUES (idt.current_customer_id(), ${i.bodyId}, ${i.parentOrgUnitId}, ${i.kindKey}, ${name}, ${i.appUnitId}, coalesce(${i.createdAt ?? null}::timestamptz, now()), 'system', 'system')
+        INSERT INTO idt.org_unit (${i.orgUnitId === undefined ? tx`` : tx`org_unit_id, `}customer_id, body_id, parent_org_unit_id, kind_key, name, app_unit_id, created_at, created_by_kind, updated_by_kind)
+        VALUES (${i.orgUnitId === undefined ? tx`` : tx`${i.orgUnitId}::uuid, `}idt.current_customer_id(), ${i.bodyId}, ${i.parentOrgUnitId}, ${i.kindKey}, ${name}, ${i.appUnitId}, coalesce(${i.createdAt ?? null}::timestamptz, now()), 'system', 'system')
         RETURNING org_unit_id`) as unknown as { org_unit_id: string }[]
       return rows[0]!.org_unit_id
     },
@@ -460,6 +479,38 @@ export function systemWriter(tx: KernelTx): SystemWriter {
         VALUES (idt.current_customer_id(), ${i.bodyId}, ${unitId}, ${i.personId}, ${i.kind}, ${i.voting}, ${i.validFrom}::date, ${source}, coalesce(${i.createdAt ?? null}::timestamptz, now()), 'system', 'system')
         RETURNING membership_id`) as unknown as { membership_id: string }[]
       return { membershipId: rows[0]!.membership_id, created: true }
+    },
+
+    async placeMemberIfAbsent(i) {
+      const unitId = requireUnit('a membership', i.unitId)
+      const person = (await tx`SELECT account_state FROM idt.person WHERE person_id = ${i.personId}`) as unknown as { account_state: AccountState }[]
+      if (!person[0]) return { membershipId: null, outcome: 'person_unknown' }
+      if (person[0].account_state === 'erased') return { membershipId: null, outcome: 'person_erased' }
+      if (person[0].account_state === 'disabled') return { membershipId: null, outcome: 'person_disabled' }
+      const live = (await tx`
+        SELECT membership_id FROM idt.membership
+         WHERE person_id = ${i.personId} AND org_unit_id = ${unitId} AND idt.is_live(valid_from, valid_until, ended_at) LIMIT 1`) as unknown as { membership_id: string }[]
+      if (live[0]) return { membershipId: live[0].membership_id, outcome: 'present' }
+      // The exclusion constraint of the table has no ended_at exemption and its ranges are inclusive: a membership of the same kind that ENDED NOW
+      // (the product's removal) or has not started yet is not live, but it overlaps the one that starts today. The same rule as the kernel's startMembership:
+      // a predecessor that ended today and started earlier moves to the day before; one that started today (or a booked one) is reported and nothing is written.
+      const overlapping = (await tx`
+        SELECT membership_id::text AS membership_id, valid_from::text AS valid_from, valid_until::text AS valid_until, (ended_at IS NOT NULL AND ended_at <= now()) AS ended_now
+          FROM idt.membership
+         WHERE person_id = ${i.personId} AND body_id = ${i.bodyId} AND coalesce(org_unit_id, body_id) = ${unitId} AND participation_kind = ${i.kind}
+           AND daterange(valid_from, valid_until, '[]') && daterange(${i.validFrom}::date, NULL, '[]')
+         ORDER BY valid_from FOR UPDATE`) as unknown as { membership_id: string; valid_from: string; valid_until: string | null; ended_now: boolean }[]
+      if (overlapping.some((o) => !o.ended_now)) return { membershipId: null, outcome: 'scheduled' }
+      if (overlapping.some((o) => o.valid_from >= i.validFrom || o.valid_until !== i.validFrom)) return { membershipId: null, outcome: 'same_day_restart' }
+      for (const o of overlapping) {
+        await tx`UPDATE idt.membership SET valid_until = (${i.validFrom}::date - 1), updated_by_kind = 'system' WHERE membership_id = ${o.membership_id}`
+        await w.recordChange({ bodyId: i.bodyId, unitId, kind: 'term_shift', personId: i.personId, membershipId: o.membership_id, note: NOTE_SUCCESSION_DAY_SHIFT })
+      }
+      const rows = (await tx`
+        INSERT INTO idt.membership (customer_id, body_id, org_unit_id, person_id, participation_kind, voting, valid_from, source, created_at, created_by_kind, updated_by_kind)
+        VALUES (idt.current_customer_id(), ${i.bodyId}, ${unitId}, ${i.personId}, ${i.kind}, ${i.voting}, ${i.validFrom}::date, ${i.source ?? 'provisioning'}, coalesce(${i.createdAt ?? null}::timestamptz, now()), 'system', 'system')
+        RETURNING membership_id`) as unknown as { membership_id: string }[]
+      return { membershipId: rows[0]!.membership_id, outcome: 'added' }
     },
 
     async startTenure(i) {

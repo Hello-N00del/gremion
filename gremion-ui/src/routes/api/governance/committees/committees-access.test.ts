@@ -8,6 +8,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Role } from '$lib/auth'
 
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnits: vi.fn().mockResolvedValue([{ id: 'ou-1', name: 'Vorstand' }]),
   createOrgUnit: vi.fn(),

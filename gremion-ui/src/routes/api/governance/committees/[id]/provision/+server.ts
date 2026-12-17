@@ -1,23 +1,27 @@
 // src/routes/api/governance/committees/[id]/provision/+server.ts
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { provisionOrgUnit } from '$lib/server/governance/provisioning/orchestrator'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+import { forbidden } from '$lib/server/governance/committee-route'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 /** POST /api/governance/committees/[id]/provision — manual retry/reconcile. */
-export const POST: RequestHandler = async ({ params, locals }) => {
+export const POST: RequestHandler = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
-    return json({ success: false, error: 'Forbidden' }, { status: 403 })
-  }
+  if (!user) return forbidden()
   const malformedId = malformedIdResponse(params.id)
   if (malformedId) return malformedId
+  if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/provision/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
+    return forbidden()
+  }
   const unit = await getOrgUnit(params.id)
   if (!unit) return json({ success: false, error: 'Not found' }, { status: 404 })
 

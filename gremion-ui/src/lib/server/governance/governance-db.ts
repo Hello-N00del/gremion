@@ -12,7 +12,7 @@ import {
 } from '../roster/read'
 import { type PgTransaction } from '$lib/server/db/tx'
 import { writeAuditEntry } from '$lib/server/audit-db'
-import { portCreateAssignment, portCreateRole, portEndAssignment, portScheduleNotifications } from '../roster/kernel-port'
+import { portCreateAssignment, portCreateRole, portEndAssignment, portReplaceHolder, portScheduleNotifications } from '../roster/kernel-port'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -187,6 +187,21 @@ export async function createAssignment(data: {
       RETURNING *
     `
     return rows[0]!
+  })
+}
+
+/**
+ * Gives an office to another person (or renews the same one) in ONE step. `existing` is the holder the caller read (getActiveAssignment), or null.
+ * `app`: today's order and SQL, two steps: archive the holder as `removed`, then create the successor. `kernel`: one kernel write that ends the holder
+ * and starts the successor together (roster/kernel-port.ts portReplaceHolder): a refusal leaves the holder as he was.
+ */
+export async function replaceAssignment(
+  existing: RoleAssignment | null,
+  data: Parameters<typeof createAssignment>[0],
+): Promise<RoleAssignment> {
+  return portReplaceHolder(existing, data, async () => {
+    if (existing) await archiveAssignment(existing, 'removed')
+    return createAssignment(data)
   })
 }
 

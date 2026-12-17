@@ -27,7 +27,7 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import type { AddOrgUnitMemberData, OrgUnitMember } from '../governance/org-units-db'
 import type { ArchiveReason, CommitteeRole, RoleAssignment } from '../governance/governance-db'
 import { rosterRead, unitIdFor } from './ids'
-import type { KernelWrites, RosterBasis } from './kernel-writes'
+import { KernelWriteError, type KernelWrites, type RosterBasis } from './kernel-writes'
 import { displayNameOf, fillModeOf, graceDaysOf, isUuid, noEmailAddress, participationKindOf, usableEmail } from './mapping'
 import { projectRealmRoles, ProjectionError, type ProjectionDeps } from './realm-projection'
 import { RECALLED_BASIS_NOTE } from './read'
@@ -235,6 +235,8 @@ async function placeInKernel(kw: KernelWrites, look: PlacementLookup, data: AddO
     const from = dayOf(data.termStart)
     const until = dayOf(data.termEnd)
     const dates = { ...(from !== null && from !== existing.validFrom ? { validFrom: from } : {}), ...(until !== null && until !== existing.validUntil ? { validUntil: until } : {}) }
+    // no end given for a term that has one: the stored end stays (the legacy upsert wrote the null). Said, never silent.
+    if (until === null && existing.validUntil !== null && look.person) reportRosterWarning({ code: 'term_end_kept', detail: 'membership', personId: look.person.personId })
     if (voteChanges || Object.keys(dates).length > 0) {
       await kw.correctMembership(existing.membershipId, { ...(voteChanges ? { voting: data.voting! } : {}), ...dates, ...(voteChanges && data.basis ? { basis: data.basis } : {}) })
     }
@@ -326,7 +328,18 @@ export async function portRemoveMember(tx: PgTransaction | undefined, unitId: st
     prepare: () => lookupPlacement(unitId, subject, { needAccount: false }),
     kernel: async (kw, look) => {
       if (look.person === null) return
-      for (const m of look.live) await kw.endMembership(m.membershipId, { now: true, endReason: 'removed' })
+      let ended = 0
+      for (const m of look.live) {
+        try {
+          await kw.endMembership(m.membershipId, { now: true, endReason: 'removed' })
+          ended++
+        } catch (err) {
+          // a later placement refused after an earlier one was ended: the removal is part done, so it is NOT a refusal that ended nothing (the caller
+          // keeps what it wrote for the removal and the answer says `outcomeUnknown`)
+          if (ended > 0 && err instanceof KernelWriteError && !err.outcomeUnknown) throw new KernelWriteError(err.code, err.status, { problem: err.problem, outcomeUnknown: true })
+          throw err
+        }
+      }
       // also when nothing was live any more: a repeated call is how a projection that failed after an earlier removal is retried
       after.push(projectAfter(look.person.personId, unitId))
     },
@@ -396,58 +409,155 @@ export interface CreateAssignmentInput {
   heliosElectionId: string | null
 }
 
+interface TenurePrep {
+  seat: SeatRef
+  person: { personId: string } | null
+  account: KcAccount | null
+  unit: { bodyId: string; orgUnitId: string } | null
+  /** the tenure a hand-over ends: null when there is none (or it is not in the model any more) */
+  predecessor: { endedOn: string | null } | null
+}
+
+/** The lookups of a tenure write (before the lock): the office, the person (or their account), the unit, and, for a hand-over, the predecessor's end. */
+async function prepareTenure(data: CreateAssignmentInput, predecessorId: string | null): Promise<TenurePrep> {
+  const seat = await seatOf(data.roleId)
+  if (seat.state !== 'active') throw new RosterPortError('office_retired')
+  const person = await rosterRead({}, async (tx) => {
+    const rows = (await tx`SELECT person_id FROM idt.person WHERE idp_subject = ${data.userKeycloakId}`) as unknown as { person_id: string }[]
+    return rows[0] ? { personId: rows[0].person_id } : null
+  })
+  const account = person === null ? await portDeps.kcAccount(data.userKeycloakId) : null
+  const unit = seat.appUnitId === null ? null : await unitIdFor(seat.appUnitId)
+  const predecessor =
+    predecessorId === null
+      ? null
+      : await rosterRead({}, async (tx) => {
+          const rows = (await tx`SELECT ended_on::text AS ended_on FROM idt.tenure WHERE tenure_id = ${predecessorId}::uuid AND seat_id = ${seat.seatId}::uuid`) as unknown as { ended_on: string | null }[]
+          return rows[0] ? { endedOn: rows[0].ended_on } : null
+        })
+  return { seat, person, account, unit, predecessor }
+}
+
+/**
+ * The kernel writes of a tenure: the person (ensured when idt does not know them), then the tenure. `succession` is ALWAYS sent: an omitted flag means
+ * TRUE on the real kernel (services/kernel-api/src/handlers/roster.ts `succession ?? true`), and a succession ends the seat's open tenure on the day
+ * before the new start with no regard for the term he was elected to. `true` ends the open predecessor in the same transaction; `false` ends nobody
+ * (an open tenure then meets the database's own constraint, a loud refusal and never a silent cut).
+ */
+async function startTenureInKernel(kw: KernelWrites, p: TenurePrep, data: CreateAssignmentInput, succession: boolean): Promise<RoleAssignment> {
+  let personId = p.person?.personId
+  if (personId === undefined) {
+    if (p.account === null) throw new RosterPortError('person_unknown')
+    if (!p.account.enabled) throw new RosterPortError('account_disabled')
+    const e = await kw.ensurePerson({
+      idpSubject: data.userKeycloakId,
+      displayName: displayNameOf(p.account),
+      email: usableEmail(p.account.email) ?? noEmailAddress(data.userKeycloakId),
+      ...(p.unit ? { orgUnitId: p.unit.orgUnitId } : {}),
+    })
+    personId = e.personId
+  }
+  const helios = data.heliosElectionId
+  const basis: RosterBasis | undefined = helios === null ? undefined : isUuid(helios) ? { kind: 'election', ref: helios } : { kind: 'election', note: String(helios).slice(0, 500) }
+  const w = await kw.startTenure(p.seat.seatId, {
+    personId,
+    startsOn: ymd(data.startDate),
+    plannedEndOn: ymd(data.endDate),
+    source: helios === null ? 'appointment' : 'election',
+    ...(helios !== null && isUuid(helios) ? { mandateBeschlussRef: helios } : {}),
+    ...(basis ? { basis } : {}),
+    succession,
+  })
+  return {
+    id: w.id,
+    role_id: data.roleId,
+    user_keycloak_id: data.userKeycloakId,
+    start_date: data.startDate,
+    end_date: data.endDate,
+    status: 'active' as const,
+    assigned_by_keycloak_id: actorSubject() ?? data.assignedByKeycloakId,
+    helios_election_id: helios,
+    created_at: new Date(),
+  }
+}
+
 /** createAssignment: the office is taken up (a tenure). A retired office is refused here, because the reads still resolve one. */
 export async function portCreateAssignment(data: CreateAssignmentInput, app: (tx: PgTransaction) => Promise<RoleAssignment>): Promise<RoleAssignment> {
-  type Prep = { seat: SeatRef; person: { personId: string } | null; account: KcAccount | null; unit: { bodyId: string; orgUnitId: string } | null }
-  return rosterWrite<RoleAssignment, Prep>(undefined, {
+  return rosterWrite<RoleAssignment, TenurePrep>(undefined, {
     app,
-    prepare: async () => {
-      const seat = await seatOf(data.roleId)
-      if (seat.state !== 'active') throw new RosterPortError('office_retired')
-      const person = await rosterRead({}, async (tx) => {
-        const rows = (await tx`SELECT person_id FROM idt.person WHERE idp_subject = ${data.userKeycloakId}`) as unknown as { person_id: string }[]
-        return rows[0] ? { personId: rows[0].person_id } : null
-      })
-      const account = person === null ? await portDeps.kcAccount(data.userKeycloakId) : null
-      const unit = seat.appUnitId === null ? null : await unitIdFor(seat.appUnitId)
-      return { seat, person, account, unit }
-    },
+    prepare: () => prepareTenure(data, null),
+    kernel: (kw, p) => startTenureInKernel(kw, p, data, false),
+  })
+}
+
+/** What a hand-over needs to know about the seat (read before the lock). */
+interface ReplacePrep extends TenurePrep {
+  today: string
+  /** the seat's tenure with no end date (the kernel's succession ends exactly this one), or null */
+  open: { tenureId: string; startsOn: string; /** planned end + the seat's grace days: the last day his rights run; null with no planned end */ effectiveEnd: string | null } | null
+}
+
+async function prepareReplace(data: CreateAssignmentInput, existing: RoleAssignment | null): Promise<ReplacePrep> {
+  const p = await prepareTenure(data, existing === null ? null : existing.id)
+  const seen = await rosterRead({}, async (tx) => {
+    const today = ((await tx`SELECT current_date::text AS d`) as unknown as { d: string }[])[0]!.d
+    const rows = (await tx`
+      SELECT t.tenure_id::text AS tenure_id, t.starts_on::text AS starts_on, (t.planned_end_on + s.grace_days)::text AS effective_end
+        FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id
+       WHERE t.seat_id = ${p.seat.seatId}::uuid AND t.ended_on IS NULL`) as unknown as { tenure_id: string; starts_on: string; effective_end: string | null }[]
+    return { today, open: rows[0] ? { tenureId: rows[0].tenure_id, startsOn: rows[0].starts_on, effectiveEnd: rows[0].effective_end } : null }
+  })
+  return { ...p, ...seen }
+}
+
+const dayBefore = (day: string): string => ymd(new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000))
+
+/**
+ * Gives an office to another person (or renews the same one) in ONE step. `app`: nothing is written here, the caller runs today's two calls
+ * (archive the holder, create the successor) in today's order. `kernel`: the holder before and the holder after change in the kernel's own
+ * transaction (`succession: true` ends the open predecessor the day before the new start), so the holder is never gone while the successor is refused
+ * (same_day_restart, a fresh login, self_grant): a refusal leaves the old holder exactly as he was.
+ *
+ * THE KERNEL'S SUCCESSION HAS NO CAP: it sets the predecessor's end to the day before the new start, so it can LENGTHEN a term (a holder whose planned
+ * end plus grace passed, or will pass before the new start, would hold the office, and his rights, again up to that day). The port never lets it:
+ *   * the seat's open tenure (the one a succession would end) is read together with the day his rights end (planned end + grace);
+ *   * when that day lies before the day before the new start, the predecessor is closed FIRST on that day, `term_end` (an own kernel write; his rights are
+ *     exactly what they were), and the new tenure starts with `succession: false`. When the new start is on or before the day after it, the succession
+ *     is the right thing and only shortens him. A tenure with no planned end is handed over by succession.
+ *   * an open tenure that is neither the holder the caller named nor a lapsed one is somebody else's (a future holder already recorded, a holder the
+ *     caller did not read): it is refused (`holder_not_replaceable`, 409), never cut short.
+ * The close of a lapsed predecessor is its own kernel write: when the start is refused afterwards (a fresh login is asked for BEFORE the close, because
+ * the kernel asks it for the close as well), he stays closed on his own last day, which changes nobody's rights.
+ *
+ * What the dates mean (kernel mode):
+ *   * the new start lies in the FUTURE: the old holder stays held until the day before (or until his own end, when that is earlier); the successor is
+ *     not held yet. The groups of neither person change today (the reconcile reads the tenures held now); nothing runs the reconcile on the start day.
+ *   * the new start lies in the PAST (after the day the predecessor started): the predecessor ends retroactively the day before it. A start on or
+ *     before the day the predecessor started is the kernel's `same_day_restart` (409).
+ *   * the holder the caller read already has an end date (`ended_on` set): the succession does not find him. A start after that day is a plain start
+ *     (he retires on his own date); a start on or before it would overlap him and is refused here, before any write, as `holder_not_replaceable` (409).
+ *   * the same person renewed: the old tenure is closed (`succeeded`) and a new one opens; the same rules apply.
+ */
+export async function portReplaceHolder(existing: RoleAssignment | null, data: CreateAssignmentInput, appReplace: () => Promise<RoleAssignment>): Promise<RoleAssignment> {
+  const done = await rosterWrite<{ app: true } | { assignment: RoleAssignment }, ReplacePrep>(undefined, {
+    app: async () => ({ app: true as const }),
+    prepare: () => prepareReplace(data, existing),
     kernel: async (kw, p) => {
-      let personId = p.person?.personId
-      if (personId === undefined) {
-        if (p.account === null) throw new RosterPortError('person_unknown')
-        if (!p.account.enabled) throw new RosterPortError('account_disabled')
-        const e = await kw.ensurePerson({
-          idpSubject: data.userKeycloakId,
-          displayName: displayNameOf(p.account),
-          email: usableEmail(p.account.email) ?? noEmailAddress(data.userKeycloakId),
-          ...(p.unit ? { orgUnitId: p.unit.orgUnitId } : {}),
-        })
-        personId = e.personId
+      const start = ymd(data.startDate)
+      if (p.predecessor !== null && p.predecessor.endedOn !== null && start <= p.predecessor.endedOn) throw new RosterPortError('holder_not_replaceable', { endedOn: p.predecessor.endedOn })
+      let succession = false
+      const open = p.open
+      if (open !== null) {
+        const isHolder = existing !== null && open.tenureId === existing.id
+        const lapsed = open.effectiveEnd !== null && open.effectiveEnd < p.today
+        if (!isHolder && !lapsed) throw new RosterPortError('holder_not_replaceable', { startsOn: open.startsOn })
+        if (open.effectiveEnd === null || dayBefore(start) <= open.effectiveEnd) succession = true
+        else await kw.endTenure(open.tenureId, { endedOn: open.effectiveEnd, endReason: 'term_end' })
       }
-      const helios = data.heliosElectionId
-      const basis: RosterBasis | undefined = helios === null ? undefined : isUuid(helios) ? { kind: 'election', ref: helios } : { kind: 'election', note: String(helios).slice(0, 500) }
-      const w = await kw.startTenure(p.seat.seatId, {
-        personId,
-        startsOn: ymd(data.startDate),
-        plannedEndOn: ymd(data.endDate),
-        source: helios === null ? 'appointment' : 'election',
-        ...(helios !== null && isUuid(helios) ? { mandateBeschlussRef: helios } : {}),
-        ...(basis ? { basis } : {}),
-      })
-      return {
-        id: w.id,
-        role_id: data.roleId,
-        user_keycloak_id: data.userKeycloakId,
-        start_date: data.startDate,
-        end_date: data.endDate,
-        status: 'active' as const,
-        assigned_by_keycloak_id: actorSubject() ?? data.assignedByKeycloakId,
-        helios_election_id: helios,
-        created_at: new Date(),
-      }
+      return { assignment: await startTenureInKernel(kw, p, data, succession) }
     },
   })
+  return 'app' in done ? appReplace() : done.assignment
 }
 
 const END_REASON: Record<ArchiveReason, 'term_end' | 'resigned' | 'removed'> = {
