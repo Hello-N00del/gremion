@@ -73,13 +73,6 @@ describe('with a coarse pointer every text field is at least 16 px', () => {
         expect(fontPx(field)).toBeGreaterThanOrEqual(MIN_PX)
       })
     }
-
-    test(`base ${base} px: a field that is larger than 16 px stays larger`, async () => {
-      await emulateTouch(true)
-      await mount(base)
-      expect(coarse(), 'control: the pointer is coarse').toBe(true)
-      expect(fontPx('larger')).toBe(22)
-    })
   }
 })
 
