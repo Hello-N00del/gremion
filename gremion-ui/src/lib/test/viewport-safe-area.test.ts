@@ -46,4 +46,22 @@ describe('safe-area insets on phones', () => {
 		const missing = (['top', 'right', 'bottom', 'left'] as const).filter((side) => !inset(side).test(shell));
 		expect(missing, 'the page shell lacks env(safe-area-inset-<side>, 0px)').toEqual([]);
 	});
+
+	// Both live in module sources. The overlay copies under src/ may be stale or absent, so read the sources.
+	test('the floating call card carries all four insets as its margin, which the drag limits count', () => {
+		const pip = read('../../modules/messaging/app/lib/components/VideoCallPip.svelte');
+		const rule = pip.match(/\.call-active\s*\{[^}]*\}/)?.[0] ?? '';
+		const margin = rule.match(/margin:([^;]*);/)?.[1] ?? '';
+		const missing = (['top', 'right', 'bottom', 'left'] as const).filter((side) => !inset(side).test(margin));
+		expect(missing, '.call-active margin lacks env(safe-area-inset-<side>, 0px)').toEqual([]);
+	});
+
+	// Centred on the whole screen: a tall form must give up the larger of the two insets on both ends.
+	test('the event dialog stays below the status bar when it is tall', () => {
+		const dialog = read('../../modules/calendar/app/lib/components/calendar/CreateEventDialog.svelte');
+		const rule = dialog.match(/:global\(\.ce-dialog\)\s*\{[^}]*\}/)?.[0] ?? '';
+		const cap = rule.match(/max-height:([^;]*);/)?.[1] ?? '';
+		const missing = (['top', 'bottom'] as const).filter((side) => !inset(side).test(cap));
+		expect(missing, '.ce-dialog max-height lacks env(safe-area-inset-<side>, 0px)').toEqual([]);
+	});
 });

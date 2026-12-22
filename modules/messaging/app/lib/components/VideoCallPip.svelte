@@ -692,8 +692,9 @@
   /* active — floating PiP corner card */
   .call-active {
     width: 320px;
-    /* Added to the dragged position: the card stays above the home indicator and beside the notch. */
-    margin: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
+    /* Right and bottom are added to the dragged position: the card stays above the home indicator and beside
+       the notch. Top and left do not move it; the drag limits count all four (lib/actions/draggable.ts). */
+    margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     border: 1px solid var(--border);
     border-radius: var(--r-md, 12px);
     box-shadow: var(--shadow-3, 0 10px 30px rgba(0, 0, 0, 0.25));

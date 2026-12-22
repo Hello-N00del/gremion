@@ -79,10 +79,14 @@ export function draggable(node: HTMLElement, options: DraggableOptions) {
     const dx = e.clientX - startPointerX
     const dy = e.clientY - startPointerY
     const margin = currentOptions.margin ?? 8
+    // The element's own margins shift it away from the dragged position and take up
+    // room on screen too (the call card keeps the safe-area insets there).
+    const style = getComputedStyle(node)
+    const px = (value: string) => parseFloat(value) || 0
     const newPos = clampPosition(
       { x: startPosX - dx, y: startPosY - dy },
-      node.offsetWidth,
-      node.offsetHeight,
+      node.offsetWidth + px(style.marginLeft) + px(style.marginRight),
+      node.offsetHeight + px(style.marginTop) + px(style.marginBottom),
       window.innerWidth,
       window.innerHeight,
       margin,
