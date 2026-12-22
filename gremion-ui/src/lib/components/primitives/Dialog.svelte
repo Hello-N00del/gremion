@@ -94,8 +94,12 @@
     transform: translate(-50%, -50%);
     display: grid;
     gap: var(--dialog-gap);
-    width: min(var(--dialog-width), calc(100vw - 2 * var(--dialog-padding)));
-    max-height: calc(100dvh - 2 * var(--dialog-padding));
+    /* Centred on the whole screen, so both sides give up the larger of the two opposite insets. */
+    width: min(
+      var(--dialog-width),
+      calc(100vw - 2 * var(--dialog-padding) - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)))
+    );
+    max-height: calc(100dvh - 2 * var(--dialog-padding) - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)));
     overflow: auto;
     padding: var(--dialog-padding);
     color: var(--dialog-text);
