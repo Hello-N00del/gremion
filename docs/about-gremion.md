@@ -24,8 +24,8 @@ Gremion's defensible, novel core is the **binding-decision + checked-resource-co
 Gremion targets **person-membered, mandated governance bodies** — bodies with elected or appointed members, motions, resolutions, and checked resource commitment:
 
 - Student councils (*Studierendenräte*)
-- Municipal / communal councils (*Gemeinderat*)
-- NGOs, cooperatives, and associations (*Vereine*)
+- Municipal / communal councils (*Gemeinderat*): built as a template, not yet selectable during setup
+- NGOs, cooperatives, and associations (*Vereine*): planned
 
 Each deployment is a **vertical** that layers config, i18n, seed data, and theme over the kernel + governance module:
 
@@ -132,7 +132,7 @@ Gremion is the open core of a product family. The target is modules and vertical
 |------|-----------|------|
 | **gremion** (this repo) | public, AGPL-3.0-only | The kernel + module SDK + a reference core shell. Boots standalone. |
 | module sources | in this repository today, under `modules/` | See below; one repository per module is the target, not the present state. |
-| verticals and the hosting control plane | private | Deployment-specific config, seed data and theming; hosting / provisioning / billing. |
+| verticals and the control panel | in this repository today, under `verticals/` and `apps/control-panel` | Each vertical is data: org-unit tree, roles and wording of one kind of body. The control panel is the operator shell for customer requests. |
 
 **The module sources are in this repository today.** `modules/` carries eleven modules: board, calendar, content, elections, files, finance, handover, messaging, publishing, vault and votes. No module directory has a licence file of its own and no module `package.json` declares a licence; the licence file above them is the root [`LICENSE`](../LICENSE) (AGPL-3.0), and the root `package.json` declares `AGPL-3.0-only`. That covers the module code only; the upstream systems those modules wrap (the Helios overlay, Nextcloud, the Matrix homeserver, LiveKit) keep their own licences, which are recorded in [the licence register](compliance/licence-register.md). `finance` and `vault` are excluded from the default build and deploy ([`modules/disabled.json`](../modules/disabled.json)); that is a build default, not a licence statement. The module sources are frozen copies of one extraction source (see [ops/extraction-source.md](./ops/extraction-source.md)) rather than published packages; `@gremion/db` and `@gremion/ports` begin publishing to npm at 0.1.0.
 
@@ -166,6 +166,6 @@ The architecture is a **modular monolith — extract on demand**, on the proven 
 
 Stated plainly, because a reader would otherwise assume otherwise:
 
-- **Not the product's full schema.** 40 data-plane migrations ship here: 31 of the 58 in the product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` and `0067`, so **27 are absent**. All of them belong to feature modules that are not part of the kernel and keep their schema in their own module trees (`modules/<id>/migrations/`), namely finance (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`) and content (`044`–`047`), or to handover (`050`–`052`), which ships in no release-1 tree at all. No governance-side migration of the product is absent here any more: the 2026-09-15 port-back brought `003`, `034`, `049` and `053`–`058` in, provenance in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md). The filename gaps are inherited from the larger chain and are not corruption; what is here and what is not is named in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md).
+- **Not the product's full schema.** 40 data-plane migrations ship here: 31 of the 58 in the product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` and `0067`, so **27 are absent**. All of them belong to feature modules that are not part of the kernel and keep their schema in their own module trees (`modules/<id>/migrations/`), namely finance (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), content (`044`–`047`) and handover (`050`–`052`). No governance-side migration of the product is absent here any more: the 2026-09-15 port-back brought `003`, `034`, `049` and `053`–`058` in, provenance in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md). The filename gaps are inherited from the larger chain and are not corruption; what is here and what is not is named in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md).
 - **The runtime-registry contract is not frozen.** `lib/server/modules/runtime-registry.ts` and the manifest shape are the module SDK's seam, and they may still change without a deprecation window. Pin a SHA.
 - **`gremion-ui` and `gremion-public` are a non-normative reference shell.** They are the shell the kernel was extracted with, not a ratified UI contract. A deployment is free to replace them; nothing in the kernel's guarantees depends on their markup.

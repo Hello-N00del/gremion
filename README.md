@@ -2,9 +2,17 @@
 
 # Gremion
 
-**Gremion** is an open, self-hostable **digital-governance kernel** for councils, student parliaments (*Studierendenräte*), associations, and similar deliberative bodies. It provides the substrate every such body needs: identity, multi-tenancy, an org/committee model, protocols & resolutions with a hash-chained audit trail, and a quorum-aware decision engine. On top of that sits a **module SDK** that optional features plug into without the kernel ever depending on them.
+Gremion is open-source software for councils and committees: meetings, resolutions and minutes, together with files, calendar and chat under one login.
 
-> Gremion is the open core of a larger product family. Feature modules (board, calendar, content, elections, files, finance, handover, messaging, publishing (the newsletter), vault, votes) live under [`modules/`](./modules), one directory per module, and attach over the module SDK; [docs/modules.md](./docs/modules.md) says which are supported and which are disabled by default. Handover is opt-in: it is built and deployed, but a customer starts without it and the operator enables it per customer. The kernel **builds and boots standalone with no module present**.
+In pilot operation with one student council (*Studierendenrat*, StuRa) since November 2026. There is no stable release yet, and setting it up needs experience with Docker and servers. A template for municipal councils is built but not yet selectable during setup; works councils, staff councils and associations are planned.
+
+Website: [gremion.de](https://gremion.de) (German), [gremion.de/en](https://gremion.de/en) (English)
+
+## What is in this repository
+
+At its centre is a self-hostable **digital-governance kernel**. It provides the substrate every such body needs: identity, multi-tenancy, an org/committee model, protocols & resolutions with a hash-chained audit trail, and a quorum-aware decision engine. On top of that sits a **module SDK** that optional features plug into without the kernel ever depending on them.
+
+> The feature modules (board, calendar, content, elections, files, finance, handover, messaging, publishing (the newsletter), vault, votes) live in this repository under [`modules/`](./modules), one directory per module, and attach over the module SDK. Of the finance module only the service is here so far; its interface is still being carried over. [docs/modules.md](./docs/modules.md) says which modules are supported and which are disabled by default. Handover is opt-in: it is built and deployed, but a customer starts without it and the operator enables it per customer. The kernel **builds and boots standalone with no module present**.
 
 ## License
 
@@ -26,8 +34,7 @@ A feature module is anything the kernel discovers through that SDK; the kernel i
 
 Say this before you plan around the repository, not after:
 
-- **Not the product's full schema.** 40 data-plane migrations ship here: 31 of the 58 in the reference product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` and `0067`, so **27 are absent** — every one of them module-owned (finance, content, handover). The filename gaps are inherited from that larger chain and are not corruption — see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md), which lists what is here and names what is not.
-- **Not the full governance feature set.** The contestability / recall **schema** ships here (`055`, `056`); its application half (routes, services, UI) and the second-locus model are implemented in the product and are **absent here**, even though the charter treats accountability and contestability as first-class.
+- **Module schemas live with their modules.** `gremion-ui/migrations` holds the kernel's 40 data-plane migrations; a module with its own database keeps its migrations under `modules/<id>/migrations/`. The gaps in the kernel's file numbers are inherited from an older, larger chain and are not corruption; see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md).
 - **The module-SDK runtime-registry contract is not frozen.** The manifest shape and `runtime-registry.ts` may still change without a deprecation window. Pin a SHA rather than tracking `main`.
 - **`gremion-ui` and `gremion-public` are a non-normative reference shell.** They are the shell the kernel was extracted with, not a ratified UI contract. Replacing them breaks nothing the kernel guarantees.
 - **No stable release line.** This is 0.1.0. Fixes land on `main`; there is no backport channel for older SHAs.
