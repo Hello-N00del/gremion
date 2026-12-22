@@ -692,6 +692,9 @@
   /* active — floating PiP corner card */
   .call-active {
     width: 320px;
+    /* Right and bottom are added to the dragged position: the card stays above the home indicator and beside
+       the notch. Top and left do not move it; the drag limits count all four (lib/actions/draggable.ts). */
+    margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     border: 1px solid var(--border);
     border-radius: var(--r-md, 12px);
     box-shadow: var(--shadow-3, 0 10px 30px rgba(0, 0, 0, 0.25));
@@ -703,6 +706,8 @@
     bottom: 0;
     width: 380px;
     max-width: 90vw;
+    /* Docked to the screen edges, outside the app shell: keep the header buttons and the call frame clear. */
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow-3, -8px 0 30px rgba(0, 0, 0, 0.2));
   }
@@ -711,6 +716,7 @@
     inset: 0;
     z-index: 9998;
     width: 100%;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     background: var(--surface-2);
   }
 

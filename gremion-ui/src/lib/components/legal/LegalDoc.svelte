@@ -74,6 +74,8 @@
     width: 100%;
     max-width: 760px;
     margin: 0 auto;
+    /* The legal pages render without the app shell, so the page keeps itself out of the screen insets. */
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   }
   .page-head {
     margin-bottom: 16px;

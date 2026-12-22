@@ -609,7 +609,8 @@
      on a utility class that the stylesheet build might not generate for this
      module. */
   :global(.ce-dialog) {
-    max-height: calc(100dvh - 2rem);
+    /* Centred on the whole screen, so both ends give up the larger of the top and bottom insets. */
+    max-height: calc(100dvh - 2rem - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)));
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
   :global(.ce-until) {

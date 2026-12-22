@@ -346,7 +346,10 @@
     width: min(420px, 92vw);
     background: var(--surface);
     border-left: 1px solid var(--border);
-    padding: 24px;
+    /* Borders stay put while the panel scrolls: nothing passes under the status bar or the home indicator. */
+    border-top: env(safe-area-inset-top, 0px) solid transparent;
+    border-bottom: env(safe-area-inset-bottom, 0px) solid transparent;
+    padding: 24px calc(24px + env(safe-area-inset-right, 0px)) 24px 24px;
     overflow-y: auto;
     z-index: 41;
     box-shadow: -12px 0 32px oklch(20% 0 0 / 0.12);
@@ -354,7 +357,7 @@
   .close {
     position: absolute;
     top: 16px;
-    right: 16px;
+    right: calc(16px + env(safe-area-inset-right, 0px));
     appearance: none;
     background: none;
     border: none;
