@@ -110,7 +110,20 @@ and units, seats, wording and the roles a member list may name. The `seed-vertic
 units, kinds and seats (as committee roles) into a customer's tables and merges the wording
 into its `config.json`
 ([`member-import-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/member-import-adapters.ts)).
-The tenant row has no vertical column.
+That step does not change the tenant row's blueprint reference (next entry).
+
+### Blueprint
+
+The starting tree of a customer: org units, offices and optional kinds. The tenant row names one
+in `blueprint_ref`. A new customer gets `KERNEL_BLUEPRINT@1`, one empty council; a reference of
+the form `<ID>_BLUEPRINT@1` resolves to a vertical's `blueprint.json`
+([`blueprint-registry.ts`](../gremion-ui/src/lib/server/seed/blueprint-registry.ts)).
+
+### Operator
+
+Whoever runs the installation and acts on customers from outside them. The platform and `idt`
+tables record who changed a row as `person`, `operator` or `system`, for example
+[`plt.module`](../packages/tenant-store/src/lifecycle/platform-migrations/0002_plt_module.sql).
 
 ### Module switch-off period (Karenz)
 
@@ -188,7 +201,8 @@ person by the Keycloak user id.
 
 A person who belongs to an org unit or body. Web app: a row of `org_unit_members` with a
 membership type (`elected`, `unelected`, `employee`), a voting flag and optional term dates
-([`0010_org_units.sql`](../gremion-ui/migrations/0010_org_units.sql)). `idt` schema: a
+([`0010_org_units.sql`](../gremion-ui/migrations/0010_org_units.sql); the voting flag:
+[`0038`](../gremion-ui/migrations/0038_org_unit_kind_catalog.sql)). `idt` schema: a
 *membership* (next entry). `member` is also a realm role (see Role) and a role key in a
 vertical's [`roles.json`](../verticals/stura/roles.json).
 
@@ -223,7 +237,9 @@ ended ones in `role_assignment_history`
 ([`0001_governance_schema.sql`](../gremion-ui/migrations/0001_governance_schema.sql)); ending
 one early by recall is recorded as `recalled`
 ([`0056`](../gremion-ui/migrations/0056_role_assignment_history_recalled.sql)). In the `idt`
-schema it is a tenure.
+schema there is no mandate table either; [`idt.tenure`](../services/kernel-api/migrations/bodies/0003_idt_person_membership_tenure.sql)
+and [`idt.authz_grant`](../services/kernel-api/migrations/authz/0005_idt_authz_grant.sql) have a
+`mandate_beschluss_ref` column that points to the resolution behind them.
 
 ## Rights
 
@@ -304,7 +320,7 @@ either `tally` (counted votes) or `acclamation` (a declared outcome without coun
 ### Resource-commitment guard
 
 The rule that one actor cannot commit collective resources alone, for example by four-eyes
-approval. The kernel has a seam in which modules register such strategies and ships none itself:
+approval. The code calls it the *second locus*. The kernel has a seam in which modules register such strategies and ships none itself:
 [`second-locus.ts`](../gremion-ui/src/lib/server/governance/second-locus.ts). The finance
 module keeps its approvals in the table
 [`finance.approval`](../modules/finance/migrations/001_finance_init.sql).
@@ -313,8 +329,8 @@ module keeps its approvals in the table
 
 A formal objection to a resolution (`open`, `upheld`, `dismissed`, `withdrawn`). Table
 [`resolution_challenges`](../gremion-ui/migrations/0055_resolution_challenges.sql). Challenges
-and recall of a mandate are how the charter's "accountability and contestability" show up in
-the code.
+and recall of a mandate are how the charter's "accountability and contestability" (and its
+*mandate accountability* slot) show up in the code.
 
 ### Audit log
 
@@ -324,10 +340,11 @@ hash. Table `audit_log`: [`0009`](../gremion-ui/migrations/0009_audit_log.sql) a
 
 ### Invariant
 
-A governance rule enforced by the kernel behind no module switch. The charter in
+A governance rule enforced by the kernel behind no module switch. The *charter* in
 [about-gremion.md](./about-gremion.md) names four; the two it describes as technical hooks are
 the audit log (INV-1) and the quorum and decision-rule engine (INV-5). The same document calls
-the points that may differ between organisations *strategy slots*.
+the points that may differ between organisations *strategy slots*: franchise,
+resource-commitment guard and mandate accountability.
 
 ## Meetings and motions in the governance model
 
@@ -376,7 +393,7 @@ The decision to admit or defer a motion that missed its deadline (`gov.motion_ad
 ### Body settings
 
 Per-body rules (`gov.body_settings`): notice period, motion deadline, which kinds of poll are
-enabled and who may release documents (`chair`, `protocol_taker`).
+enabled and a list of release roles (`chair`, `protocol_taker`).
 
 ### Body and member references
 
@@ -389,7 +406,8 @@ Local copies of identity data that the `gov` schema keeps for its own use: `gov.
 
 The specification of an HTTP or event interface (OpenAPI or AsyncAPI), registered in
 [`registry.json`](../contracts/registry.json). What a module provides and requires of them has
-its own [schema](../contracts/schema/module-contracts.schema.json).
+its own [schema](../contracts/schema/module-contracts.schema.json), which also lists the
+*context codes* (such as `gov`, `idt` or `cal`) that name the area a module belongs to.
 
 ### Event envelope
 
@@ -401,7 +419,9 @@ payload. Interface: [`broker.ts`](../packages/ports/src/broker.ts), whose subjec
 ### Outbox
 
 A table an event is written to in the same transaction as the change, and relayed from
-afterwards. For example `idt.outbox` in
+afterwards. The receiving side records events in an *inbox*; an event that cannot be delivered
+ends as a *dead letter* ([runbook](./runbooks/dead-letter.md)). For example `idt.outbox` and
+`idt.inbox` in
 [`0002`](../services/kernel-api/migrations/bodies/0002_idt_plumbing_structure.sql).
 
 ### Preference and customer setting
