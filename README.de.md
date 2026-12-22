@@ -1,11 +1,19 @@
-<!-- i18n-sync: source=README.md sha256=c48911f5250dbecdc5c6dc01f3c7b7531fb52b2436ee922baab86bce4f5a4169 -->
+<!-- i18n-sync: source=README.md sha256=8b7cedbb8bb973cd4a77384ef868cd05dd50d74f3012706fc67b67b9a1f0add6 -->
 [English](./README.md) | **Deutsch**
 
 # Gremion
 
-**Gremion** ist ein offener, selbst betreibbarer **Kernel für digitale Governance** für Räte, Studierendenparlamente (*Studierendenräte*), Vereine und ähnliche beratende Gremien. Er liefert die Grundlage, die jedes solche Gremium braucht: Identität, Mandantenfähigkeit, ein Organisations- und Gremienmodell, Protokolle und Beschlüsse mit hash-verkettetem Audit-Trail sowie eine Entscheidungs-Engine, die das Quorum berücksichtigt. Darauf setzt ein **Modul-SDK** auf, in das sich optionale Funktionen einklinken, ohne dass der Kernel jemals von ihnen abhängt.
+Gremion ist Open-Source-Software für Gremien: Sitzungen, Beschlüsse und Protokolle, zusammen mit Dateien, Kalender und Chat unter einem Login.
 
-> Gremion ist der offene Kern einer größeren Produktfamilie. Funktionsmodule (Aufgabenboard, Kalender, Inhalte, Wahlen, Dateien, Finanzen, Übergabe, Nachrichten, Veröffentlichung (der Newsletter), Tresor, Abstimmungen) liegen unter [`modules/`](./modules), ein Verzeichnis pro Modul, und docken über das Modul-SDK an; [docs/modules.de.md](./docs/modules.de.md) nennt, welche unterstützt werden und welche standardmäßig deaktiviert sind. Die Übergabe ist Opt-in: Sie ist gebaut und bereitgestellt, ein Kunde startet aber ohne sie, und die Betreiber:in schaltet sie pro Kunde ein. Der Kernel **baut und startet eigenständig, ohne dass ein Modul vorhanden ist**.
+Im Pilotbetrieb bei einem Studierendenrat (StuRa) seit November 2026. Eine stabile Version gibt es noch nicht, und die Einrichtung braucht Erfahrung mit Docker und Serverbetrieb. Eine Vorlage für Gemeinderäte ist gebaut, in der Einrichtung aber noch nicht wählbar; Betriebsrat, Personalrat, Verein und Verband sind geplant.
+
+Website: [gremion.de](https://gremion.de), auf Englisch: [gremion.de/en](https://gremion.de/en)
+
+## Was in diesem Repository liegt
+
+Im Zentrum steht ein selbst betreibbarer **Kernel für digitale Governance**. Er liefert die Grundlage, die jedes solche Gremium braucht: Identität, Mandantenfähigkeit, ein Organisations- und Gremienmodell, Protokolle und Beschlüsse mit hash-verkettetem Audit-Trail sowie eine Entscheidungs-Engine, die das Quorum berücksichtigt. Darauf setzt ein **Modul-SDK** auf, in das sich optionale Funktionen einklinken, ohne dass der Kernel jemals von ihnen abhängt.
+
+> Die Funktionsmodule (Aufgabenboard, Kalender, Inhalte, Wahlen, Dateien, Finanzen, Übergabe, Nachrichten, Veröffentlichung (der Newsletter), Tresor, Abstimmungen) liegen in diesem Repository unter [`modules/`](./modules), ein Verzeichnis pro Modul, und docken über das Modul-SDK an. Vom Finanzmodul ist bisher nur der Dienst hier; seine Oberfläche wird noch übernommen. [docs/modules.de.md](./docs/modules.de.md) nennt, welche Module unterstützt werden und welche standardmäßig deaktiviert sind. Die Übergabe ist Opt-in: Sie ist gebaut und bereitgestellt, ein Kunde startet aber ohne sie, und die Betreiber:in schaltet sie pro Kunde ein. Der Kernel **baut und startet eigenständig, ohne dass ein Modul vorhanden ist**.
 
 ## Lizenz
 
@@ -27,8 +35,7 @@ Ein Funktionsmodul ist alles, was der Kernel über dieses SDK entdeckt; der Kern
 
 Das sollte man wissen, bevor man Planungen auf dieses Repository stützt, nicht erst danach:
 
-- **Nicht das vollständige Schema des Produkts.** Hier werden 40 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Referenzprodukt sowie die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066` und `0067`; **27 fehlen** somit. Jede davon gehört einem Modul (Finanzen, Inhalte, Übergabe). Die Lücken in den Dateinamen stammen aus dieser größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch), das auflistet, was hier vorhanden ist, und benennt, was nicht.
-- **Nicht der volle Funktionsumfang der Governance.** Das **Schema** für Anfechtbarkeit und Abberufung (Contestability / Recall) wird hier ausgeliefert (`055`, `056`); seine Anwendungshälfte (Routen, Services, Oberfläche) und das Second-Locus-Modell sind im Produkt umgesetzt und **fehlen hier**, obwohl die Charta Rechenschaft und Anfechtbarkeit als gleichrangige Grundbestandteile behandelt.
+- **Die Schemata der Module liegen bei den Modulen.** `gremion-ui/migrations` enthält die 40 Data-Plane-Migrationen des Kernels; ein Modul mit eigener Datenbank führt seine Migrationen unter `modules/<id>/migrations/`. Die Lücken in den Dateinummern des Kernels stammen aus einer älteren, größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch).
 - **Der Vertrag des Laufzeit-Registers im Modul-SDK ist nicht eingefroren.** Die Form des Manifests und `runtime-registry.ts` können sich weiterhin ohne Auslauffrist ändern. Statt `main` zu verfolgen, sollte ein SHA fixiert werden.
 - **`gremion-ui` und `gremion-public` sind eine nicht normative Referenz-Shell.** Sie sind die Shell, mit der der Kernel herausgelöst wurde, kein ratifizierter UI-Vertrag. Wer sie ersetzt, verletzt keine Garantie des Kernels.
 - **Keine stabile Release-Linie.** Dies ist 0.1.0. Korrekturen landen auf `main`; für ältere SHAs gibt es keinen Backport-Kanal.
