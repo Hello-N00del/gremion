@@ -144,12 +144,12 @@ describe('messages backend seam — MESSAGES_BACKEND unset → inprocess delegat
 
   // Every kernel messages+video client ACCESSOR the routes drive through the seam
   // resolves through getMessagesBackend() and lands on its delegated kernel method.
-  // These rows are a SUPERSET of the leaf's 14 route-parity ops
-  // (services/messages/src/operations.ts): several ops fan out to multiple
+  // These rows cover 13 of the leaf's 15 route-parity ops
+  // (modules/messaging/src/operations.ts): several ops fan out to multiple
   // accessors — messages.rooms → getJoinedRooms + unreadMessageCountsByRoom,
   // video.meeting-room → createRoom + inviteUser + joinRoom (+ synapse.forceJoinRoom),
-  // auth.matrix-device → synapse.deleteDevice — so the accessor count (16) exceeds
-  // the op count (14). The remaining route-level ops (video.openid-token /
+  // auth.matrix-device → synapse.deleteDevice — so the accessor count (19) exceeds
+  // the op count (15). The remaining route-level ops (video.openid-token /
   // video.widget-action) are covered by their own route tests, not here.
   const OP_DELEGATION: ReadonlyArray<{ op: string; run: (b: import('./index').MessagesBackendPort) => unknown; spy: () => ReturnType<typeof vi.fn> }> = [
     { op: 'messages.sync', run: (b) => b.matrix().sync('t', 's'), spy: () => matrixClient.sync },
