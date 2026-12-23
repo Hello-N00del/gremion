@@ -78,7 +78,7 @@ export const baseNavSchema: NavTemplateEntry[] = [
     // failed for them. Hiding the rail entry + member-gating the page (PAGE_ACCESS.files) keeps guests away
     // from a surface that can never work for them.
     { kind: 'item', href: '/files',     label: 'Dokumente',     icon: 'folder',    role: Role.Member, moduleId: 'files' },
-    { kind: 'item', href: '/messages',  label: 'Matrix · Chat', icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
+    { kind: 'item', href: '/messages',  label: 'Chat',          icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
   ] },
   { kind: 'section', label: 'Gremien', termKey: 'gremien', children: [
     // committees + protokolle are guest-readable (council structure is
