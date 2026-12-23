@@ -12,9 +12,10 @@
   (brief §1, acceptance item 3): a required response field removed at the
   same version is RED, and GREEN once the version is bumped.
 
-Built from `DOMAIN-gremion.md` v0.4's `DB-GOV-*` rows (§ "Governance core"),
-not from `release-1`'s `contracts/kernel/openapi.governance.json` routes —
-see §2 below.
+Built from the governance `DB-GOV-*` records, not from `release-1`'s
+`contracts/kernel/openapi.governance.json` routes — see §2 below. Their tables
+are in `services/governance/migrations/0001_gov_setup.sql`, each named by its
+table comment.
 
 This is **distinct** from `contracts/kernel/openapi.governance.json`, which
 is the kernel's own committee surface (org-units, committee roles) and is
@@ -31,14 +32,14 @@ health schema. No PRD-MTG or TRD-005/408 row backs either:
 - the recall belongs to bodies (L3) and stays out of this spec;
 - degraded health belongs to TASK-084's `/healthz`.
 
-Neither was taken. This spec is built from DOMAIN, not from those routes.
+Neither was taken. This spec is built from the `DB-GOV-*` records (§1), not
+from those routes.
 
 ## 3. Scope and P3 exclusions
 
 Only the six resource families named in the brief's acceptance (§1) are
 covered. Protocol, resolution, register and poll resources — and their
-events — are P3-additive (DOMAIN's events table) and are deliberately
-**absent** from both documents.
+events — are P3-additive and are deliberately **absent** from both documents.
 
 ## 4. Decisions carried into the spec (brief §5, maintainer R23-26 defaults)
 
@@ -62,8 +63,9 @@ events — are P3-additive (DOMAIN's events table) and are deliberately
 5. **Invitation recipients**: a read-only
    `GET /api/v1/invitations/{invitationId}/recipients` is included, because
    PRD-MTG-002a's per-recipient proof needs it. No address or e-mail is
-   ever exposed on that schema (DOMAIN DB-GOV-INVITATION-RECIPIENT
-   invariant); the evidence lives only in MAIL.
+   ever exposed on that schema (DB-GOV-INVITATION-RECIPIENT invariant); the
+   evidence lives only in MAIL, and
+   `gov.invitation_recipient.delivery_evidence_id` refers to it.
 6. **Error shape**: `application/problem+json` (RFC 9457). Every 4xx
    response declares its named problem schemas, each pinning a `type` URN
    and its `status`: `urn:gremion:problem:{unauthenticated, validation-failed,
@@ -87,24 +89,26 @@ documents 404, and every one with a request body documents 400.
   `curing_basis_snapshot` is read-only.
 - Motion admissions are append-only: `POST` records one, `GET`
   (`listMotionAdmissions`) lists them. A `defer` names exactly one target,
-  `deferred_to_meeting_id` or `defer_to_next_meeting: true` (DOMAIN
-  DB-GOV-MOTION-ADMISSION, SCHEMA `motion_admission_defer_check`); an
+  `deferred_to_meeting_id` or `defer_to_next_meeting: true` (check
+  `motion_admission_defer_check` on `gov.motion_admission`); an
   `admit` names neither. This is an `if`/`then`/`else` in
   `MotionAdmissionCreate`; openapi-typescript does not turn it into a TS
   union, so the service validates it.
 - Read-only server fields: `Motion.is_late` and `deadline_snapshot`,
   `Invitation.sender_person_id`, `AgendaItem.outcome` (set when dealt).
-- Every state enum equals its DOMAIN lifecycle diagram, because adding a
-  response enum value later is a MAJOR bump under the compat gate.
+- Every state enum holds its record's whole lifecycle (the set in the table's
+  `*_state_check`), because adding a response enum value later is a MAJOR bump
+  under the compat gate.
 
 ## 4b. Events
 
 - Every envelope pins `eventType` to its DB-PLT-EVENT-TYPE name,
   `de.gremion.gov.<entity>.<verb>.v1` (the reverse-DNS CloudEvents 1.0
   `type` form). The calendar and content contracts carry a short
-  event type instead; governance follows DOMAIN's event-type names.
-- Payloads equal DOMAIN's events table field for field and are closed
-  (`additionalProperties: false`). `meeting.scheduled` carries no title or
+  event type instead; governance uses the full event-type name.
+- Payloads carry exactly the field lists pinned in
+  `packages/generated-clients/src/governance-domain.test.ts` (guard D3) and are
+  closed (`additionalProperties: false`). `meeting.scheduled` carries no title or
   location, and `notice.overridden` no free-text reason: readers fetch
   those from the HTTP read surface.
 - `motion.deferred` carries a null `target_meeting_id` for a defer to the
@@ -113,17 +117,19 @@ documents 404, and every one with a request body documents 400.
   `gremion.*.gov.>` and dedupe on `eventId`; no `receive` operation stands
   in for them.
 
-## 4c. Nullability and value sets follow SCHEMA
+## 4c. Nullability and value sets follow the tables
 
 Widening a response or payload type to admit `null`, or renaming an enum
-value, is a MAJOR bump under the compat gate. So at 1.0.0 every column
-that `SCHEMA-gremion.md` declares nullable is already nullable here, and
-every NOT NULL column stays non-null (guard D6,
-`governance-nullability.test.ts`):
+value, is a MAJOR bump under the compat gate. So at 1.0.0 a value that the
+tables in `0001_gov_setup.sql` let be null is already nullable here, except in
+an event that is only sent once the value is set (for example `cancel_reason`,
+`opened_at`, `closed_at`, `notice_met`). A value the tables keep non-null
+stays non-null, except `NoticeOverride.curing_basis_snapshot`, which the
+contract lets be null although the column is `NOT NULL`. Guard D6
+(`governance-nullability.test.ts`) checks a listed set of these fields:
 
-- `Meeting.org_unit_id` is null where the body itself decides (DOMAIN
-  DB-GOV organisational references), in `Meeting`, in the
-  `meeting.scheduled` payload, and optional on `MeetingCreate`. Because the
+- `Meeting.org_unit_id` is null where the body itself decides, in `Meeting`,
+  in the `meeting.scheduled` payload, and optional on `MeetingCreate`. Because the
   org unit can be absent, `MeetingCreate` names `body_id` (required). The
   tenant still comes from the host and token, never from the body.
 - `scheduled_end`, `meeting_number`, `location` and `motion_deadline_at`
@@ -135,7 +141,7 @@ every NOT NULL column stays non-null (guard D6,
 - `AgendaItem.position` (null while proposed or declined),
   `Invitation.notice_met` (null while draft or checked) and
   `NoticeOverride.reason` (erasable in place under a covered redaction).
-- `cancel_reason` uses SCHEMA `meeting_cancel_reason_check`:
+- `cancel_reason` uses the values of `meeting_cancel_reason_check`:
   `chair_cancelled`, `body_archived`, `org_unit_archived`,
   `customer_offboarding` (guard D7).
 
