@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { assertShippedMigrations, ShippedMigrationsError } from '../../src/migrate/boot-check.ts'
 import { KERNEL_API_CHAIN, KERNEL_API_LEDGER, KERNEL_API_MIGRATION_DIRS } from '../../src/migrate/chain.ts'
-import { runMigrateCli } from '../../src/migrate/cli.ts'
-import { MigrateError, migrateKernelDb, setRoleHook } from '../../src/migrate/migrate.ts'
+import { runMigrateCli, settleDump } from '../../src/migrate/cli.ts'
+import { kernelPreApply, MigrateError, migrateKernelDb, setRoleHook } from '../../src/migrate/migrate.ts'
+import { chainFileNames } from '../../../../scripts/migrations/pre-apply.mjs'
 
 const SERVICE_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const KERNEL_ROOT = join(SERVICE_ROOT, '..', '..')
@@ -80,7 +81,15 @@ describe('kernel-api migrate: refusals before any database (Q10)', () => {
   const roots = { dirs: DIRS, kernelRoot: KERNEL_ROOT }
 
   it('usage errors are exit 2', async () => {
-    for (const argv of [['migrate', '--customer'], ['migrate', '--all'], ['migrate', 'x', 'y']]) {
+    for (const argv of [
+      ['migrate', '--customer'],
+      ['migrate', '--all'],
+      ['migrate', 'x', 'y'],
+      // --retire-dump belongs to one customer, and --customer stays first (the catalogue sync after it reads it there)
+      ['migrate', '--retire-dump'],
+      ['migrate', '--retire-dump', '--customer', 'x'],
+      ['migrate', '--customer', 'x', '--retire-dump', 'y'],
+    ]) {
       const o = io()
       expect(await runMigrateCli(argv, {}, o, roots)).toBe(2)
       expect(o.lines.join()).toMatch(/usage: kernel-api migrate/)
@@ -106,5 +115,80 @@ describe('kernel-api migrate: refusals before any database (Q10)', () => {
     expect(() => setRoleHook('postgres')).toThrow(/refusing owner role/)
     expect(() => setRoleHook('k_0192f0c12b3c7d4e8f001122334455aa_owner"; DROP')).toThrow(/refusing owner role/)
     expect(typeof setRoleHook('k_0192f0c12b3c7d4e8f001122334455aa_owner')).toBe('function')
+  })
+})
+
+describe('kernel-api migrate --retire-dump: arguments', () => {
+  const io = () => ({ lines: [] as string[], out(l: string) { this.lines.push(l) }, err(l: string) { this.lines.push(l) } })
+
+  it('is accepted after --customer <id>', async () => {
+    const o = io()
+    // no environment: exit 1 is the environment refusal, reached only when the arguments parsed
+    expect(await runMigrateCli(['migrate', '--customer', 'x', '--retire-dump'], {}, o, { dirs: DIRS, kernelRoot: KERNEL_ROOT })).toBe(1)
+    expect(o.lines.join()).toMatch(/not set; nothing was migrated/)
+  })
+})
+
+describe('the pre-apply hook by customer status', () => {
+  const chainFiles = chainFileNames(KERNEL_API_CHAIN, { root: KERNEL_ROOT })
+  // the dump is the first thing that asks the database: a connection that refuses shows whether one was about to be taken
+  const ctx = (applied: string[] = []) => ({ sql: (() => Promise.reject(new Error('DUMP_ASKED'))) as never, applied, pending: ['0001_idt_setup.sql'] })
+  const hook = (status: string, lines: string[] = []) =>
+    kernelPreApply(status, {
+      chainFiles,
+      log: (l) => lines.push(l),
+      dump: { dir: '/nonexistent', release: 'dist-v1.0.0', exporter: {} as never, pgDumpMajor: async () => 17 },
+    })
+
+  it('provisioning: no dump, said once per run', async () => {
+    const lines: string[] = []
+    const h = hook('provisioning', lines)
+    const run = ctx()
+    await h('0001_idt_setup.sql', run as never)
+    await h('0002_next.sql', run as never)
+    expect(lines.filter((l) => /no pre-migration dump: the customer is still being created/.test(l))).toHaveLength(1)
+  })
+
+  it.each(['active', 'suspended'])('%s: the dump is taken first', async (status) => {
+    await expect(Promise.resolve(hook(status)('0001_idt_setup.sql', ctx() as never))).rejects.toThrow('DUMP_ASKED')
+  })
+
+  it('provisioning keeps the chain check: an applied name the chain lacks refuses the run', async () => {
+    await expect(Promise.resolve(hook('provisioning')('0001_idt_setup.sql', ctx(['9999_gone.sql']) as never))).rejects.toThrow(/LEDGER_NAME_NOT_IN_CHAIN/)
+  })
+})
+
+describe('what --retire-dump does with the dump of its own run', () => {
+  const io = () => ({ lines: [] as string[], out(l: string) { this.lines.push(l) }, err(l: string) { this.lines.push(l) } })
+  const o = { dumpDir: '/dumps', releaseRef: 'dist-v1.0.0', database: 't_0192__kernel', audit: () => {} }
+  const dump = (status: 'created' | 'reused') => ({ status, id: 'dump-1', path: '/dumps/x', sha256: 'aa', bytes: 1 })
+
+  it('created by this run: retired, by release and database', async () => {
+    const calls: unknown[][] = []
+    const out = io()
+    expect(await settleDump(dump('created'), { ...o, retire: async (...a) => (calls.push(a.slice(0, 3)), { retired: ['dump-1'], left: [] }) }, out)).toBe(true)
+    expect(calls).toEqual([['/dumps', 'dist-v1.0.0', 't_0192__kernel']])
+  })
+
+  it('reused from an earlier run: left, with its id and the command that discards it', async () => {
+    let called = 0
+    const out = io()
+    expect(await settleDump(dump('reused'), { ...o, retire: async () => (called++, { retired: [], left: [] }) }, out)).toBe(true)
+    expect(called).toBe(0)
+    expect(out.lines.join('\n')).toContain('dump-1')
+    expect(out.lines.join('\n')).toContain('gremion-migration-dump discard --release dist-v1.0.0 --reason')
+  })
+
+  it('no dump was taken: nothing to do', async () => {
+    const out = io()
+    expect(await settleDump(undefined, { ...o, retire: async () => { throw new Error('not called') } }, out)).toBe(true)
+    expect(out.lines).toEqual([])
+  })
+
+  it('a retire that fails is reported with the command, never swallowed', async () => {
+    const out = io()
+    expect(await settleDump(dump('created'), { ...o, retire: async () => { throw new Error('LEDGER_LOCKED') } }, out)).toBe(false)
+    expect(out.lines.join('\n')).toMatch(/LEDGER_LOCKED/)
+    expect(out.lines.join('\n')).toContain('gremion-migration-dump discard --release dist-v1.0.0 --reason')
   })
 })

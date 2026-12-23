@@ -809,7 +809,10 @@ services:
   # ============================================================
   # kernel-api-migrate -- the per-customer kernel migration one-shot (Q10)
   # ============================================================
-  #   docker compose --env-file etc/env/app-<colour>.env run --rm kernel-api-migrate [--customer <id>]
+  #   docker compose --env-file etc/env/app-<colour>.env run --rm kernel-api-migrate
+  # Arguments after the service name REPLACE the command, so a run for one customer passes all of it:
+  #   ... run --rm kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer <id>
+  # (the host does that while it creates a customer, and in `gremion-tenant adopt-kernel-roster`).
   # profiles: [kernel-api-migrate] is load-bearing for the same reason as
   # migrate's: without it `up` creates a container with no healthcheck and
   # gremion-deploy's wait_healthy kills the deploy. SAME image as kernel-api
