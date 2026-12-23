@@ -2910,5 +2910,12 @@
   "members.admin.detail.terms.end": "Beenden",
   "members.admin.detail.terms.end_of": "Beenden: {name}",
   "members.admin.detail.terms.withdraw": "Zurückziehen",
-  "members.admin.detail.terms.withdraw_of": "Zurückziehen: {name}"
+  "members.admin.detail.terms.withdraw_of": "Zurückziehen: {name}",
+  "mail.reminder.termEnding.subject": "Amtszeit endet bald",
+  "mail.reminder.termEnding.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, endet bald.",
+  "mail.reminder.graceStart.subject": "Übergangsfrist hat begonnen",
+  "mail.reminder.graceStart.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, ist abgelaufen. Die Übergangsfrist hat begonnen.",
+  "mail.reminder.graceEnd.subject": "Amtszeit oder Übergangsfrist läuft aus",
+  "mail.reminder.graceEnd.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, oder die Übergangsfrist danach läuft aus.",
+  "mail.reminder.membersPage": "Mitgliederseite: {url}"
 }

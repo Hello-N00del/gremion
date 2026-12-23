@@ -2910,5 +2910,12 @@
   "members.admin.detail.terms.end": "End",
   "members.admin.detail.terms.end_of": "End: {name}",
   "members.admin.detail.terms.withdraw": "Withdraw",
-  "members.admin.detail.terms.withdraw_of": "Withdraw: {name}"
+  "members.admin.detail.terms.withdraw_of": "Withdraw: {name}",
+  "mail.reminder.termEnding.subject": "Term of office ends soon",
+  "mail.reminder.termEnding.body": "A term of office that concerns you or one of your bodies ends soon.",
+  "mail.reminder.graceStart.subject": "Grace period has started",
+  "mail.reminder.graceStart.body": "A term of office that concerns you or one of your bodies has ended. The grace period has started.",
+  "mail.reminder.graceEnd.subject": "Term of office or grace period ending",
+  "mail.reminder.graceEnd.body": "A term of office that concerns you or one of your bodies, or the grace period after it, is ending.",
+  "mail.reminder.membersPage": "Members page: {url}"
 }
