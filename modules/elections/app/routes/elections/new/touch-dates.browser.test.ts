@@ -88,6 +88,9 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
         const page = card.closest('.wiz') as HTMLElement
         const pageRight = page.getBoundingClientRect().right - parseFloat(getComputedStyle(page).paddingRight)
         expect(card.getBoundingClientRect().right, 'card right edge').toBeLessThanOrEqual(pageRight + 0.5)
+        // Beside the card, a widened card pushes the side rail off the page while its own edge stays inside.
+        const rail = page.querySelector('.wiz-rail') as HTMLElement
+        expect(rail.getBoundingClientRect().right, 'side rail right edge').toBeLessThanOrEqual(pageRight + 0.5)
         const content = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - 1
         const stacked = end.getBoundingClientRect().top >= start.getBoundingClientRect().bottom
         for (const field of [start, end]) {
