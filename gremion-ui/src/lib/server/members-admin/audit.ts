@@ -11,16 +11,45 @@
 // If the entry cannot be written after the kernel wrote, the code and the ids go to the log and the route answers success with a warning:
 // the act is not undone and not reported as failed.
 import { writeAuditEntry } from '$lib/server/audit-db'
+import { getDb } from '$lib/server/db'
 import { readAdministrationBodyId } from '$lib/rights/load'
 import { NIL_UUID } from '$lib/server/roster/cutover'
 import { kernelRead } from '$lib/server/roster/kernel-read'
 
 const TOKEN = /^[A-Za-z0-9_.-]{1,80}$/
 
-/** Overridable in tests: how an entry is stored, and how the administration body is read. */
-export const auditSeam: { write: typeof writeAuditEntry; readAdministrationBody: () => Promise<string | null> } = {
+/** The value of the latest entry about the revoke of this grant: a single revoke, a revoke-all that closed it, or one that made up its logout. */
+async function readLastRevocation(grantId: string): Promise<string | null> {
+  const rows = await getDb()<{ new_value: string }[]>`
+    SELECT new_value FROM audit_log
+     WHERE field = 'admin.revoke' AND new_value LIKE ${`%:${grantId}:%`}
+     ORDER BY id DESC LIMIT 1`
+  return rows[0]?.new_value ?? null
+}
+
+/** Overridable in tests: how an entry is stored, and how the administration body and the latest revocation of a grant are read. */
+export const auditSeam: {
+  write: typeof writeAuditEntry
+  readAdministrationBody: () => Promise<string | null>
+  readLastRevocation: typeof readLastRevocation
+} = {
   write: writeAuditEntry,
   readAdministrationBody: () => kernelRead((tx) => readAdministrationBodyId(tx)),
+  readLastRevocation,
+}
+
+/**
+ * The result code of the latest revoke entry of this grant, or null when there is none or the log cannot be read. A caller that sees anything but `ok`
+ * takes a logout of that revocation to be still owed. Entries about other grants of the person say nothing about this one.
+ */
+export async function lastRevocationResult(grantId: string): Promise<string | null> {
+  try {
+    const value = await auditSeam.readLastRevocation(grantId)
+    return value === null ? null : value.slice(value.lastIndexOf(':') + 1)
+  } catch {
+    console.error('[members-admin] the latest revocation could not be read (code audit_unreadable)')
+    return null
+  }
 }
 
 const safePart = (p: string): string => (TOKEN.test(p) ? p : 'x')

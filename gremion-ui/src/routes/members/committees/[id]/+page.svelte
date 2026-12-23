@@ -28,6 +28,9 @@
   // Phones, kernel roster: a row stacks its cells (the voting column would not fit beside the others) and its controls are 44 px targets.
   const stack = $derived(kernel ? 'max-sm:block max-sm:py-1' : '')
   const touch = $derived(kernel ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]' : '')
+  // a text field below 16 px makes a phone zoom into it
+  const fieldSize = $derived(kernel ? 'min-h-[var(--touch-target-min)] text-base' : 'text-sm')
+  const dateSize = $derived(kernel ? '[&_input]:min-h-[var(--touch-target-min)] [&_input]:text-base [&_button]:min-h-[var(--touch-target-min)] [&_button]:min-w-[var(--touch-target-min)]' : '')
 
   // What a write that was done still has to say.
   let rosterNotices = $state<string[]>([])
@@ -37,7 +40,11 @@
   let cameBack = $state(false)
   /** True when the answer is a missing fresh login and the page leaves for it. Back from there without it, the page says so instead of going again. */
   function leftForStepUp(status: number, body: AnswerBody, kept: object): boolean {
-    if (!isStepUp(status, body)) return false
+    // any other answer ends the trip that led here: a later missing login is followed again
+    if (!isStepUp(status, body)) {
+      cameBack = false
+      return false
+    }
     if (cameBack) return false
     leaveForStepUp(keptName, kept, `/members/committees/${data.committee.id}`, navigate)
     return true
@@ -62,13 +69,13 @@
   let memberResults = $state<Array<{ id: string; name: string; email: string }>>([])
   let memberSearchLoading = $state(false)
   let memberAddError = $state('')
-  // The search finds any part of a name or an e-mail address, from one character on. In the app it is GET /api/users; on the kernel roster it is this
-  // committee's own lookup, which answers whoever may add members here.
-  const MEMBER_SEARCH_MAX = 10
+  // The search finds any part of a name or an e-mail address. In the app it is GET /api/users, from one character on; on the kernel roster it is this
+  // committee's own lookup, which answers whoever may add members here: at least one word of three characters, and a short page of names.
+  const searchMax = $derived(kernel ? 5 : 10)
   // What the last finished search came to. The panel reports on a search only once it ran for the term
   // in the field: 'empty' = nothing was typed, 'none' = nobody matches, 'all-members' = everyone who
   // matches belongs to this committee already. Editing the term takes the report away.
-  let memberSearchOutcome = $state<'' | 'empty' | 'none' | 'all-members'>('')
+  let memberSearchOutcome = $state<'' | 'empty' | 'short' | 'none' | 'all-members'>('')
   // The answer filled the page that was asked for, so more people may match than it lists.
   let memberSearchCapped = $state(false)
 
@@ -91,13 +98,14 @@
     clearMemberSearchReport()
     memberAddError = ''
     if (!term) { memberResults = []; memberSearchOutcome = 'empty'; memberSearchLoading = false; return }
+    if (kernel && !term.split(/[\s*"]+/).some((w) => w.length >= 3)) { memberResults = []; memberSearchOutcome = 'short'; memberSearchLoading = false; return }
     const controller = new AbortController()
     memberSearchAbort = controller
     memberSearchLoading = true
     try {
       const lookup = kernel
-        ? `/members/committees/${data.committee.id}/candidates?search=${encodeURIComponent(term)}&max=${MEMBER_SEARCH_MAX}`
-        : `/api/users?search=${encodeURIComponent(term)}&slim=true&max=${MEMBER_SEARCH_MAX}`
+        ? `/members/committees/${data.committee.id}/candidates?search=${encodeURIComponent(term)}&max=${searchMax}`
+        : `/api/users?search=${encodeURIComponent(term)}&slim=true&max=${searchMax}`
       const res = await fetch(lookup, { signal: controller.signal })
       if (mine !== memberSearchSeq) return
       if (!res.ok) { memberAddError = $t('members.searchFailed2', { status: res.status }); return }
@@ -105,16 +113,19 @@
       // A newer search started while the answer was on its way, or the term was edited: it is not an
       // answer to what the field shows.
       if (mine !== memberSearchSeq || memberSearch.trim() !== term) return
-      const hits: Array<{ id: string; email?: string; firstName?: string; lastName?: string; username?: string }> = body.data ?? []
+      // the committee's lookup answers { id, name }, the app's member search the account fields
+      const hits: Array<{ id: string; name?: string; email?: string; firstName?: string; lastName?: string; username?: string }> = body.data ?? []
       const existingIds = new Set(members.map((m) => m.user_keycloak_id))
       memberResults = hits
         .filter((u) => !existingIds.has(u.id))
         .map((u) => ({
           id: u.id,
           email: u.email ?? '',
-          name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || u.email || (kernel ? $t('members.admin.committee.person_unknown') : u.id),
+          name: kernel
+            ? u.name || $t('members.admin.committee.person_unknown')
+            : [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || u.email || u.id,
         }))
-      memberSearchCapped = hits.length >= MEMBER_SEARCH_MAX
+      memberSearchCapped = hits.length >= searchMax
       memberSearchOutcome = memberResults.length > 0 ? '' : hits.length > 0 ? 'all-members' : 'none'
     } catch (err) {
       // A search that a newer one replaced is no failure. Anything else (network down, an answer that
@@ -137,6 +148,11 @@
   // an elected member names the basis of the election; a note or a reference without a kind would be lost, so it asks for the kind too
   const addBasisRules = $derived({ kind: standing === 'elected' || addBasis.note.trim() !== '' || addBasis.ref.trim() !== '' })
   const standingReady = $derived(standing === 'non_voting' || (standing !== '' && basisProblem(addBasis, addBasisRules) === null))
+  // the next person starts empty
+  function clearStanding() {
+    standing = ''
+    addBasis = emptyBasis()
+  }
 
   function addBody(userKeycloakId: string) {
     if (!kernel) return { userKeycloakId, membershipType: newMemberType, termStart: null, termEnd: null }
@@ -156,11 +172,18 @@
     memberAddError = ''
     rosterNotices = []
     const sent = addBody(userKeycloakId)
-    const res = await fetch(`/api/governance/committees/${data.committee.id}/members`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sent),
-    })
+    let res: Response
+    try {
+      res = await fetch(`/api/governance/committees/${data.committee.id}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sent),
+      })
+    } catch {
+      // the person may have been added: on the kernel roster the sentence says to look first
+      memberAddError = kernel ? $t('members.admin.detail.connection') : $t('members.connectionErrorPleaseTry')
+      return
+    }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
       const found = memberResults.find((u) => u.id === userKeycloakId)
@@ -193,6 +216,8 @@
     }
     memberResults = memberResults.filter((u) => u.id !== userKeycloakId)
     memberSearch = ''
+    cameBack = false
+    clearStanding()
     await invalidateAll()
   }
 
@@ -234,6 +259,7 @@
         // K2#7: 207 + success:false = removed, but provisioning failed somewhere.
         if (body?.success === false) removeError = body.error ?? $t('members.provisioningIncomplete')
         rosterNotices = warningTexts(body, $t)
+        cameBack = false
         members = members.filter((m) => m.user_keycloak_id !== memberId)
         await invalidateAll()
       } else {
@@ -276,6 +302,7 @@
         const recalledRoleId = recallTarget.roleId
         roles = roles.map((r) => (r.id === recalledRoleId ? { ...r, currentAssignment: null } : r))
         recallTarget = null
+        cameBack = false
         rosterNotices = warningTexts(body, $t)
         if (body?.groupsReconciled === false) {
           // The recall is recorded; only the module-group cleanup failed.
@@ -341,6 +368,7 @@
         assignError = failureText(res.status, body, $t('members.assignmentFailed', { status: res.status }))
         return
       }
+      cameBack = false
       rosterNotices = warningTexts(body, $t)
       const holder = members.find((m) => m.user_keycloak_id === userId)
       roles = roles.map((r) =>
@@ -370,6 +398,7 @@
         const body = await res.json().catch(() => ({}))
         deleteError = body?.error ?? $t('members.partialFailureDuringDeletion')
         rosterNotices = warningTexts(body, $t)
+        cameBack = false
         return
       }
       if (res.ok) {
@@ -401,6 +430,7 @@
 
   async function bulkEnded(notices: string[]) {
     bulk = null
+    cameBack = false
     rosterNotices = notices
     await invalidateAll()
   }
@@ -420,6 +450,7 @@
 
   async function groupSaved(notices: string[]) {
     groupChoice = undefined
+    cameBack = false
     rosterNotices = notices
     await invalidateAll()
   }
@@ -531,7 +562,7 @@
           type="button"
           onclick={() => (deleteDialogOpen = true)}
           disabled={deleting}
-          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
+          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
           title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
         >
           {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
@@ -541,7 +572,7 @@
   </div>
 
   {#if data.isAdmin && data.resources.length > 0}
-    <div class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+    <div class="no-print mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
       <span class="text-xs font-semibold uppercase text-ink-muted">{$t('members.provisioning')}</span>
       {#each data.resources as r (r.subsystem)}
         <span class="rounded px-2 py-0.5 text-xs font-medium
@@ -554,7 +585,7 @@
       {/each}
       {#if hasFailed}
         <button type="button" onclick={retryProvision} disabled={retrying} lang={retrying ? 'de' : $lang}
-          class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50">
+          class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}">
           {retrying ? $t('members.running') : $t('governance.provision.retry')}
         </button>
       {/if}
@@ -594,7 +625,7 @@
       <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">{$t('members.membersOffices')}</h2>
       <button
         type="button"
-        onclick={() => { showAddMember = !showAddMember; if (!showAddMember) { memberSearch = ''; memberResults = []; clearMemberSearchReport() } }}
+        onclick={() => { showAddMember = !showAddMember; if (!showAddMember) { memberSearch = ''; memberResults = []; clearMemberSearchReport(); clearStanding() } }}
         class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 {touch}"
       >
         {showAddMember ? $t('members.close') : $t('members.addMember')}
@@ -675,6 +706,8 @@
           </ul>
         {:else if memberSearchOutcome === 'empty'}
           <p class="text-xs text-ink-muted" role="status">{$t('members.pleaseEnterNameEmail')}</p>
+        {:else if memberSearchOutcome === 'short'}
+          <p class="text-sm text-ink-muted" role="status" lang={$lang}>{$t('members.admin.committee.search_min')}</p>
         {:else if memberSearchOutcome === 'all-members'}
           <p class="text-xs text-ink-muted" role="status">{$t('members.allMatchesAlreadyMembers')}</p>
         {:else if memberSearchOutcome === 'none'}
@@ -711,7 +744,7 @@
           {/if}
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted hidden sm:table-cell" lang={$lang}>{$t('members.col.until')}</th>
           {#if canEditRoster}
-            <th class="px-4 py-2.5 text-right font-medium text-ink-muted" lang={$lang}>{$t('members.col.actions')}</th>
+            <th class="no-print px-4 py-2.5 text-right font-medium text-ink-muted" lang={$lang}>{$t('members.col.actions')}</th>
           {/if}
         </tr>
       </thead>
@@ -744,7 +777,7 @@
                   {/if}
                   {#if kernel && data.rights?.editRoles && row.roleId}
                     <a
-                      href="/members/offices/{encodeURIComponent(row.roleId)}"
+                      href="/members/offices/{encodeURIComponent(row.roleId)}?unit={encodeURIComponent(data.committee.id)}"
                       class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent hover:underline"
                       aria-label={$t('members.admin.committee.rights_of', { office: row.role })}
                       lang={$lang}>{$t('members.admin.committee.rights')}</a>
@@ -778,7 +811,7 @@
 
             <!-- Actions -->
             {#if canEditRoster}
-              <td class="px-4 py-3 text-right {stack} {kernel ? 'max-sm:text-left' : ''}">
+              <td class="no-print px-4 py-3 text-right {stack} {kernel ? 'max-sm:text-left' : ''}">
                 {#if row.vacant && row.roleId}
                   <button
                     class="text-xs text-accent hover:underline disabled:opacity-50 {touch}"
@@ -825,16 +858,16 @@
   {/if}
 
   <!-- ── Protocol + Resolution quick links ────────────────────────────────── -->
-  <div class="flex gap-2 mb-6">
+  <div class="no-print flex gap-2 mb-6">
     <a
       href="/members/committees/{data.committee.id}/protokolle"
-      class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
+      class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2 {touch}"
     >
       {$t('members.minutes2')}
     </a>
     <a
       href="/members/committees/{data.committee.id}/beschluesse"
-      class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
+      class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-surface-2 {touch}"
     >
       {$t('members.resolutions')}
     </a>
@@ -883,7 +916,7 @@
         <button
           type="button"
           onclick={() => (removeTarget = null)}
-          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 {touch}"
         >
           {$t('members.new.cancel')}
         </button>
@@ -894,7 +927,7 @@
             removeTarget = null
             if (id) void removeMember(id)
           }}
-          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
+          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft {touch}"
         >
           {$t('members.action.remove')}
         </button>
@@ -914,14 +947,14 @@
       <button
         type="button"
         onclick={() => (deleteDialogOpen = false)}
-        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 {touch}"
       >
         {$t('members.new.cancel')}
       </button>
       <button
         type="button"
         onclick={deleteCommittee}
-        class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft"
+        class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft {touch}"
       >
         {$t('protocols.deletePermanently')}
       </button>
@@ -944,7 +977,7 @@
           bind:value={recallReason}
           rows="3"
           placeholder={$t('members.reasonRemoval')}
-          class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
+          class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 {fieldSize}"
         ></textarea>
       </div>
       {#if recallError}
@@ -955,7 +988,7 @@
           type="button"
           onclick={() => (recallTarget = null)}
           disabled={recalling}
-          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
+          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}"
         >
           {$t('members.new.cancel')}
         </button>
@@ -963,7 +996,7 @@
           type="button"
           onclick={confirmRecall}
           disabled={recalling || !recallReason.trim()}
-          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50"
+          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
         >
           {recalling ? $t('members.removingFromOffice') : $t('members.removeFromOffice')}
         </button>
@@ -981,7 +1014,7 @@
       <div class="mt-3 space-y-3">
         <div class="space-y-1">
           <label for="assign-member" class="text-sm font-medium">{$t('error.role.member')}</label>
-          <select id="assign-member" bind:value={assignUserId} class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm">
+          <select id="assign-member" bind:value={assignUserId} class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 {fieldSize}">
             <option value="">{$t('members.selectMember')}</option>
             {#each assignCandidates as m (m.user_keycloak_id)}
               <option value={m.user_keycloak_id}>{m.displayName}</option>
@@ -994,11 +1027,11 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="space-y-1">
             <label for="assign-start" class="text-sm font-medium">{$t('members.termFrom')}</label>
-            <DateTimeFieldDe id="assign-start" label={$t('members.startTerm')} dateOnly bind:value={assignStart} />
+            <DateTimeFieldDe id="assign-start" label={$t('members.startTerm')} class={dateSize} dateOnly bind:value={assignStart} />
           </div>
           <div class="space-y-1">
             <label for="assign-end" class="text-sm font-medium">{$t('members.termUntil')}</label>
-            <DateTimeFieldDe id="assign-end" label={$t('members.endTerm')} dateOnly bind:value={assignEnd} />
+            <DateTimeFieldDe id="assign-end" label={$t('members.endTerm')} class={dateSize} dateOnly bind:value={assignEnd} />
           </div>
         </div>
       </div>
@@ -1010,7 +1043,7 @@
           type="button"
           onclick={() => (assignTarget = null)}
           disabled={assigning}
-          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
+          class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}"
         >
           {$t('members.new.cancel')}
         </button>
@@ -1018,7 +1051,7 @@
           type="button"
           onclick={confirmAssign}
           disabled={assigning || !assignUserId || !assignTermValid}
-          class="rounded-md border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 disabled:opacity-50"
+          class="rounded-md border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 disabled:opacity-50 {touch}"
         >
           {assigning ? $t('members.assigning') : $t('members.assign')}
         </button>

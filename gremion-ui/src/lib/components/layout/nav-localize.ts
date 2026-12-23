@@ -41,6 +41,8 @@ export const NAV_LABEL_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   Mitglieder: 'nav.item.members',
   Rollen: 'nav.item.roles',
   Ämter: 'nav.item.offices',
+  Einladen: 'nav.item.invite',
+  'Offene Einladungen': 'nav.item.pending',
   Räume: 'nav.item.rooms',
   Newsletter: 'nav.item.newsletter',
   Tresor: 'nav.item.vault',

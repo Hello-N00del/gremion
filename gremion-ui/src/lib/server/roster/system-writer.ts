@@ -354,13 +354,13 @@ export function systemWriter(tx: KernelTx): SystemWriter {
     if (t.starts_on < from) {
       await tx`
         UPDATE idt.tenure SET ended_on = CASE WHEN ended_on IS NULL THEN least(${from}::date - 1, greatest(starts_on, current_date)) ELSE ${from}::date - 1 END, end_reason = coalesce(end_reason, 'data_correction'), ended_at = CASE WHEN ended_on IS NULL THEN now() ELSE ended_at END,
-               warning_codes = CASE WHEN ${ORPHAN_CODE} = ANY(warning_codes) THEN warning_codes ELSE array_append(warning_codes, ${ORPHAN_CODE}) END, updated_by_kind = 'system'
+               warning_codes = CASE WHEN ${ORPHAN_CODE} = ANY(warning_codes) THEN warning_codes ELSE array_append(warning_codes, ${ORPHAN_CODE}) END, updated_by_kind = 'system', updated_by = NULL
          WHERE tenure_id = ${t.tenure_id}`
       return
     }
     await tx`
       UPDATE idt.tenure SET starts_on = free.d, ended_on = free.d, end_reason = 'data_correction', ended_at = coalesce(ended_at, now()),
-             warning_codes = CASE WHEN ${ORPHAN_CODE} = ANY(warning_codes) THEN warning_codes ELSE array_append(warning_codes, ${ORPHAN_CODE}) END, updated_by_kind = 'system'
+             warning_codes = CASE WHEN ${ORPHAN_CODE} = ANY(warning_codes) THEN warning_codes ELSE array_append(warning_codes, ${ORPHAN_CODE}) END, updated_by_kind = 'system', updated_by = NULL
         FROM (SELECT ${PARKED_FROM}::date + g.n AS d FROM generate_series(0, ${PARKED_DAYS}::int) AS g(n)
                WHERE NOT EXISTS (SELECT 1 FROM idt.tenure o WHERE o.seat_id = ${t.seatId} AND daterange(o.starts_on, o.ended_on, '[]') @> (${PARKED_FROM}::date + g.n))
                ORDER BY g.n LIMIT 1) AS free
@@ -392,7 +392,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
       const name = display === null ? UNKNOWN_MEMBER : display.name
       const { address } = await freeAddress(sub, display === null ? null : display.email, personId)
       if (rows[0].display_name === name && rows[0].email === address) return
-      await tx`UPDATE idt.person SET display_name = ${name}, email = ${address}, updated_by_kind = 'system' WHERE person_id = ${personId}`
+      await tx`UPDATE idt.person SET display_name = ${name}, email = ${address}, updated_by_kind = 'system', updated_by = NULL WHERE person_id = ${personId}`
     },
 
     async ensurePerson(sub, display) {
@@ -446,7 +446,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
       const found = (await tx`SELECT org_unit_id, name FROM idt.org_unit WHERE app_unit_id = ${i.appUnitId}`) as unknown as { org_unit_id: string; name: string }[]
       const name = clampName(i.name)
       if (found[0]) {
-        if (found[0].name !== name) await tx`UPDATE idt.org_unit SET name = ${name}, updated_by_kind = 'system' WHERE org_unit_id = ${found[0].org_unit_id}`
+        if (found[0].name !== name) await tx`UPDATE idt.org_unit SET name = ${name}, updated_by_kind = 'system', updated_by = NULL WHERE org_unit_id = ${found[0].org_unit_id}`
         return found[0].org_unit_id
       }
       const rows = (await tx`
@@ -471,7 +471,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
           // an earlier run's office follows a later change of the legacy one (name, how it is filled, grace days)
           const title = clampName(i.title)
           if (found[0].title !== title || found[0].fill_mode !== i.fillMode || found[0].grace_days !== i.graceDays) {
-            await tx`UPDATE idt.seat SET title = ${title}, fill_mode = ${i.fillMode}, grace_days = ${i.graceDays}, updated_by_kind = 'system' WHERE seat_id = ${found[0].seat_id}`
+            await tx`UPDATE idt.seat SET title = ${title}, fill_mode = ${i.fillMode}, grace_days = ${i.graceDays}, updated_by_kind = 'system', updated_by = NULL WHERE seat_id = ${found[0].seat_id}`
           }
           return { seatId: found[0].seat_id, created: false }
         }
@@ -503,11 +503,11 @@ export function systemWriter(tx: KernelTx): SystemWriter {
             // the legacy row is back: the membership is open again (the trigger derives its grant again)
             await tx`
               UPDATE idt.membership SET valid_until = NULL, ended_at = NULL, end_reason = NULL, participation_kind = ${i.kind}, voting = ${i.voting},
-                     warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+                     warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
                WHERE membership_id = ${row.membership_id}`
           } else if (row.participation_kind !== i.kind || row.voting !== i.voting) {
             // a later change of the legacy row (the voting flag, the kind); a changed kind re-derives the grant by the trigger
-            await tx`UPDATE idt.membership SET participation_kind = ${i.kind}, voting = ${i.voting}, updated_by_kind = 'system' WHERE membership_id = ${row.membership_id}`
+            await tx`UPDATE idt.membership SET participation_kind = ${i.kind}, voting = ${i.voting}, updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${row.membership_id}`
           }
         }
         return { membershipId: found[0].membership_id, created: false }
@@ -541,7 +541,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
       if (overlapping.some((o) => !o.ended_now)) return { membershipId: null, outcome: 'scheduled' }
       if (overlapping.some((o) => o.valid_from >= i.validFrom || o.valid_until !== i.validFrom)) return { membershipId: null, outcome: 'same_day_restart' }
       for (const o of overlapping) {
-        await tx`UPDATE idt.membership SET valid_until = (${i.validFrom}::date - 1), updated_by_kind = 'system' WHERE membership_id = ${o.membership_id}`
+        await tx`UPDATE idt.membership SET valid_until = (${i.validFrom}::date - 1), updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${o.membership_id}`
         await w.recordChange({ bodyId: i.bodyId, unitId, kind: 'term_shift', personId: i.personId, membershipId: o.membership_id, note: NOTE_SUCCESSION_DAY_SHIFT })
       }
       const rows = (await tx`
@@ -587,13 +587,13 @@ export function systemWriter(tx: KernelTx): SystemWriter {
           // the legacy assignment is back (or runs again)
           await tx`
             UPDATE idt.tenure SET ended_on = NULL, end_reason = NULL, ended_at = NULL, planned_end_on = ${i.plannedEndOn ?? null}::date,
-                   warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+                   warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
              WHERE tenure_id = ${row.tenure_id}`
         } else if (running && closes) {
           // an earlier run's open tenure was ended (or archived) in the legacy roster since: it ends the same way here
           await tx`
             UPDATE idt.tenure SET person_id = ${i.personId}, planned_end_on = ${i.plannedEndOn ?? null}::date, ended_on = ${i.endedOn ?? null}::date, end_reason = ${i.endReason ?? null}, ended_at = ${endedAt},
-                   warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+                   warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
              WHERE tenure_id = ${row.tenure_id}`
           closed = true
         } else if (closes) {
@@ -604,11 +604,11 @@ export function systemWriter(tx: KernelTx): SystemWriter {
           movedEnd = i.endedAt === 'archive' ? i.endedOn! !== row.ended_on! : i.endedOn! < row.ended_on!
           if (movedEnd || orphaned || takenOver) {
             await tx`
-              UPDATE idt.tenure SET person_id = ${i.personId}, ended_on = ${movedEnd ? i.endedOn! : row.ended_on}::date, warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+              UPDATE idt.tenure SET person_id = ${i.personId}, ended_on = ${movedEnd ? i.endedOn! : row.ended_on}::date, warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
                WHERE tenure_id = ${row.tenure_id}`
           }
         } else if ((row.planned_end_on ?? null) !== (i.plannedEndOn ?? null)) {
-          await tx`UPDATE idt.tenure SET planned_end_on = ${i.plannedEndOn ?? null}::date, updated_by_kind = 'system' WHERE tenure_id = ${row.tenure_id}`
+          await tx`UPDATE idt.tenure SET planned_end_on = ${i.plannedEndOn ?? null}::date, updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${row.tenure_id}`
         }
         return { tenureId: row.tenure_id, created: false, closed, movedEnd }
       }
@@ -622,20 +622,20 @@ export function systemWriter(tx: KernelTx): SystemWriter {
 
     async endMembership(membershipId, o) {
       if (o.now) {
-        await tx`UPDATE idt.membership SET valid_until = greatest(valid_from, current_date), end_reason = ${o.reason}, ended_at = now(), updated_by_kind = 'system' WHERE membership_id = ${membershipId}`
+        await tx`UPDATE idt.membership SET valid_until = greatest(valid_from, current_date), end_reason = ${o.reason}, ended_at = now(), updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${membershipId}`
         return
       }
       if (!o.on) throw new RangeError('endMembership: a planned end needs `on` (YYYY-MM-DD)')
-      await tx`UPDATE idt.membership SET valid_until = ${o.on}::date, end_reason = ${o.reason}, updated_by_kind = 'system' WHERE membership_id = ${membershipId}`
+      await tx`UPDATE idt.membership SET valid_until = ${o.on}::date, end_reason = ${o.reason}, updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${membershipId}`
     },
 
     async endTenure(tenureId, o) {
       if (o.now) {
-        await tx`UPDATE idt.tenure SET ended_on = greatest(starts_on, current_date), end_reason = ${o.reason}, ended_at = now(), updated_by_kind = 'system' WHERE tenure_id = ${tenureId}`
+        await tx`UPDATE idt.tenure SET ended_on = greatest(starts_on, current_date), end_reason = ${o.reason}, ended_at = now(), updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${tenureId}`
         return
       }
       if (!o.on) throw new RangeError('endTenure: a planned end needs `on` (YYYY-MM-DD)')
-      await tx`UPDATE idt.tenure SET ended_on = ${o.on}::date, end_reason = ${o.reason}, updated_by_kind = 'system' WHERE tenure_id = ${tenureId}`
+      await tx`UPDATE idt.tenure SET ended_on = ${o.on}::date, end_reason = ${o.reason}, updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${tenureId}`
     },
 
     async endAllForUser(personId) {
@@ -654,19 +654,19 @@ export function systemWriter(tx: KernelTx): SystemWriter {
       await revokeGrants(personId, { derivedToo: true })
       await tx`
         UPDATE idt.person
-           SET account_state = 'erased', display_name = NULL, email = NULL, idp_subject = NULL, erased_at = now(), erasure_trigger_kind = 'admin_erasure', updated_by_kind = 'system'
+           SET account_state = 'erased', display_name = NULL, email = NULL, idp_subject = NULL, erased_at = now(), erasure_trigger_kind = 'admin_erasure', updated_by_kind = 'system', updated_by = NULL
          WHERE person_id = ${personId}`
     },
 
     async setPersonState(personId, state) {
       if (state === 'disabled') {
         // the person guard of the database refuses the last council admin here, unchanged
-        await tx`UPDATE idt.person SET account_state = 'disabled', disabled_at = now(), updated_by_kind = 'system' WHERE person_id = ${personId} AND account_state NOT IN ('erased')`
+        await tx`UPDATE idt.person SET account_state = 'disabled', disabled_at = now(), updated_by_kind = 'system', updated_by = NULL WHERE person_id = ${personId} AND account_state NOT IN ('erased')`
         await revokeGrants(personId, { derivedToo: false })
         return
       }
       const rows = (await tx`
-        UPDATE idt.person SET account_state = 'active', activated_at = coalesce(activated_at, now()), updated_by_kind = 'system'
+        UPDATE idt.person SET account_state = 'active', activated_at = coalesce(activated_at, now()), updated_by_kind = 'system', updated_by = NULL
          WHERE person_id = ${personId} AND account_state IN ('invited', 'active', 'disabled') AND idp_subject IS NOT NULL
          RETURNING person_id`) as unknown as unknown[]
       if (rows.length === 0) throw new RosterWriteError('person_not_enableable', `person ${personId} cannot be enabled (erased, unknown or without an account)`)
@@ -736,7 +736,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
          LIMIT 1`) as unknown as { tenure_id: string; person_id: string; warning_codes: string[] }[]
       if (parked[0]) {
         if (parked[0].person_id !== i.personId || parked[0].warning_codes.includes(ORPHAN_CODE)) {
-          await tx`UPDATE idt.tenure SET person_id = ${i.personId}, warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system' WHERE tenure_id = ${parked[0].tenure_id}`
+          await tx`UPDATE idt.tenure SET person_id = ${i.personId}, warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${parked[0].tenure_id}`
         }
         return { tenureId: parked[0].tenure_id, created: false }
       }
@@ -759,7 +759,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
       if (written) {
         await tx`
           UPDATE idt.tenure SET person_id = ${i.personId}, starts_on = ${day}::date, planned_end_on = NULL, ended_on = ${day}::date, end_reason = ${reason}, ended_at = coalesce(ended_at, ${endedAt}),
-                 warning_codes = array_append(array_remove(array_remove(warning_codes, ${ORPHAN_CODE}), ${SUPERSEDED_CODE}), ${SUPERSEDED_CODE}), updated_by_kind = 'system'
+                 warning_codes = array_append(array_remove(array_remove(warning_codes, ${ORPHAN_CODE}), ${SUPERSEDED_CODE}), ${SUPERSEDED_CODE}), updated_by_kind = 'system', updated_by = NULL
            WHERE tenure_id = ${written.tenure_id}`
       }
       const tenureId = written?.tenure_id ?? inserted!
@@ -785,7 +785,7 @@ export function systemWriter(tx: KernelTx): SystemWriter {
         if (keep.memberships.has(`${m.idp_subject ?? ''}|${m.app_unit_id}`)) continue
         await tx`
           UPDATE idt.membership SET valid_until = greatest(valid_from, current_date), end_reason = 'data_correction', ended_at = now(),
-                 warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+                 warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
            WHERE membership_id = ${m.membership_id}`
         memberships++
       }
@@ -802,10 +802,10 @@ export function systemWriter(tx: KernelTx): SystemWriter {
         if (t.open) {
           await tx`
             UPDATE idt.tenure SET ended_on = greatest(starts_on, current_date), end_reason = 'data_correction', ended_at = now(),
-                   warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system'
+                   warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL
              WHERE tenure_id = ${t.tenure_id}`
         } else {
-          await tx`UPDATE idt.tenure SET warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system' WHERE tenure_id = ${t.tenure_id}`
+          await tx`UPDATE idt.tenure SET warning_codes = array_append(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${t.tenure_id}`
         }
         tenures++
       }

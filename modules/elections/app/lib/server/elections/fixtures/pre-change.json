@@ -77,6 +77,19 @@
       "auditor": false
     }
   },
+  "modules/elections/app/routes/elections/+page.server.ts#load:load:3": {
+    "right": "elections.create",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
   "modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1": {
     "right": "elections.manage",
     "scope": "unit",

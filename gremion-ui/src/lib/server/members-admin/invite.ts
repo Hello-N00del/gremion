@@ -15,16 +15,25 @@
 //   C. The person (`ensurePerson`), then the choices, checked again at this moment: placement, office, roles (a role or office that is gone is
 //      skipped and named). Before each write the row notes the intent, so a write whose answer was lost is found and recorded by the next run,
 //      a retry, a resend or a revoke.
+//      An invited administrator whose account existed already gets the second factor as a required action on the account, as a new account has it,
+//      before the admin grant is given.
 //   D. The realm roles of the person, for every invitee.
-//   E. The mail, last. The row notes `sending` before the call: a run that finds that note does not send again by itself, so one intended send is
-//      one mail; a resend is the person asking for another one.
+//   E. The mail, last. The row notes `sending` before the call and `sent` after it: a run that finds either note does not send again by itself, so
+//      one intended send is one mail; a resend is the person asking for another one.
+//
+// ONE RUN AT A TIME. An invite, a resend, a resumed run and a revoke take the row by the same claim (invite-store.ts): while one holds it the others
+// are told `invite_in_progress`, and a run that lost its row stops before its next write or mail.
+//
+// A DIRECT PLACEMENT of an account with a credential touches an unfinished invitation of that account only when it applies exactly that
+// invitation's choices. A membership that is there with another standing is left as it is and named to the caller (`standing_kept`).
 //
 // WHAT A FAILED STEP ANSWERS: `partial` with the state of each step. The mail goes only when the placement and the roles are complete.
 //
 // A RESEND serves every open invitation that has not been accepted: pending (a run that died), failed, and applied (sent, the person has no
 // credential yet). It applies the stored choices again with the resender's own rights, moves the expiry and counts; past MAX_RESENDS it is refused.
 // A REVOKE ends what this invitation placed and nothing else, and switches the account off only when the person has no credential and holds nothing.
-// On an invitation that is revoked already, a repeat ends only what is recorded: what is live without a record by then was given since.
+// On an invitation that is revoked already, a repeat ends what is recorded and looks again for noted writes without an id, counting only records
+// made before the revoke took the row: what was made later was given since. A logout a revoke still owes is made up by the repeat.
 import { z } from 'zod'
 import { isAcceptablePersonName, isPlausibleEmail, normalizeEmail, normalizeName } from '@gremion/member-import'
 import { env } from '$env/dynamic/private'
@@ -34,7 +43,6 @@ import { loadFacts } from '$lib/rights/load'
 import type { RightCheckUser } from '$lib/rights/check'
 import type { RightKey, Scope } from '@gremion/rights'
 import { getKeycloakAdminClientForCurrentTenant, KcAdminError, KcInviteError, KcUserExistsError, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
-import { portDeps } from '$lib/server/roster/kernel-port'
 import { kernelRightsWrites } from '$lib/server/roster/kernel-rights-writes'
 import { KernelWriteError, resolveKernelWritesConfig, type KernelWrites, type ParticipationKind } from '$lib/server/roster/kernel-writes'
 import { displayNameOf } from '$lib/server/roster/mapping'
@@ -44,7 +52,7 @@ import { getTenantOrNull } from '$lib/server/tenant/context'
 import { normaliseHost } from '$lib/server/tenant/host'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
-import { COMMITTEE_ADMIN_ROLE, granterRoleOf, isAdminRole } from './grants'
+import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
 import {
   addressOfSubject,
@@ -67,14 +75,17 @@ import {
 import {
   claimNewInvite,
   claimResend,
+  claimRevoke,
   inviteById,
   INVITE_LIFESPAN_SECONDS,
   listOpenInvites,
+  markAccepted,
   markApplied,
   markFailed,
   markRevoked,
   openInviteOf,
   reclaimInvite,
+  releaseRevoke,
   savePlaced,
   switchedOffByRevoke,
   type InviteRow,
@@ -149,16 +160,33 @@ async function refuseSelfInvite(actor: InviteActor, unit: UnitRef | null): Promi
   throw new InviteRefusal('self_grant', 403)
 }
 
+/** What a log line may say about a failure: its class, and the status or fixed code of a directory answer. Never its message. */
+function causeOf(err: unknown): string {
+  if (!(err instanceof Error)) return 'unknown'
+  if (err instanceof KcAdminError) return `${err.name} status ${err.status}`
+  if (err instanceof KcInviteError) return `${err.name} ${err.code}`
+  return err.name
+}
+
+const logDirectory = (operation: string, err: unknown) => console.error(`[invite] a directory call failed (code directory_failed, operation ${operation}, ${causeOf(err)})`)
+
 /** A call to the directory: its failures are one code, and nothing of what it said travels on. */
-async function directory<T>(call: () => Promise<T>): Promise<T> {
+async function directory<T>(operation: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (err) {
     if (err instanceof KcUserExistsError) throw err
     if (err instanceof KcInviteError && err.code === 'ambiguous_email') throw new InviteRefusal('ambiguous_email', 409)
-    console.error('[invite] a directory call failed (code directory_failed)')
+    logDirectory(operation, err)
     throw new InviteRefusal('directory_failed', 502)
   }
+}
+
+/** The second factor as a required action of the account, set up at the next sign-in; an account that has one keeps it (as realm-projection.ts). */
+async function requireSecondFactor(subject: string): Promise<void> {
+  const kc = inviteDeps.kc()
+  if (await directory('hasOtpCredential', () => kc.hasOtpCredential(subject))) return
+  await directory('addRequiredActions', () => kc.addRequiredActions(subject, ['CONFIGURE_TOTP']))
 }
 
 /** A kernel write as the signed-in person, behind the roster fence. The callback makes the call and reads nothing: the fence holds a connection. */
@@ -282,6 +310,7 @@ interface Run {
   /** null = everything that was chosen is in place */
   code: string | null
   skipped: SkippedChoice[]
+  warnings: Warning[]
 }
 
 const PARTICIPATION: Record<Standing, { kind: ParticipationKind; voting: boolean }> = {
@@ -319,25 +348,25 @@ function record(p: Placed, what: Write, id: string | undefined): void {
   }
 }
 
-/** What the model holds now of one of these writes, or null. */
-async function heldNow(what: Write, sel: Selections, unit: UnitRef | null, personId: string): Promise<string | null> {
-  if (what === 'membership') return unit === null ? null : liveMembership(personId, unit.orgUnitId)
+/** What the model holds now of one of these writes (made no later than `until`), or null. */
+async function heldNow(what: Write, sel: Selections, unit: UnitRef | null, personId: string, until: string | null = null): Promise<string | null> {
+  if (what === 'membership') return unit === null ? null : ((await liveMembership(personId, unit.orgUnitId, until))?.id ?? null)
   if (what === 'tenure') {
     const seat = sel.seatId === null ? null : await seatInfo(sel.seatId)
-    return seat === null ? null : liveTenure(personId, seat.seatId)
+    return seat === null ? null : liveTenure(personId, seat.seatId, until)
   }
   const info = await roleInfo(roleOf(what))
   if (info === null) return null
-  if (info.scopeLevel !== 'body') return liveGrant(personId, info.key, null)
-  return unit === null ? null : liveGrant(personId, info.key, unit.orgUnitId)
+  if (info.scopeLevel !== 'body') return liveGrant(personId, info.key, null, until)
+  return unit === null ? null : liveGrant(personId, info.key, unit.orgUnitId, until)
 }
 
 /** Records what the model holds for every noted write that has no id. True when it found one. */
-async function findUnanswered(placed: Placed, sel: Selections, unit: UnitRef | null, personId: string): Promise<boolean> {
+async function findUnanswered(placed: Placed, sel: Selections, unit: UnitRef | null, personId: string, until: string | null): Promise<boolean> {
   let found = false
   for (const what of (placed.intent ?? []) as Write[]) {
     if (recordedId(placed, what) !== undefined) continue
-    const id = await heldNow(what, sel, unit, personId)
+    const id = await heldNow(what, sel, unit, personId, until)
     if (id === null) continue
     record(placed, what, id)
     found = true
@@ -345,12 +374,18 @@ async function findUnanswered(placed: Placed, sel: Selections, unit: UnitRef | n
   return found
 }
 
-/** Applies the checked choices. A failure of a known kind is answered in the run (the row is completed by the caller); any other error is thrown on. */
-async function applyChoices(actor: InviteActor, c: Checked, target: Target, row: InviteRow | null): Promise<Run> {
-  const run: Run = { steps: { account: 'skipped', mail: 'skipped', placement: 'skipped', roles: 'skipped' }, code: null, skipped: [...c.skipped] }
+const untouched = (skipped: SkippedChoice[] = []): Run => ({ steps: { account: 'skipped', mail: 'skipped', placement: 'skipped', roles: 'skipped' }, code: null, skipped, warnings: [] })
+
+/**
+ * Applies the checked choices. `existed`: this call did not make the account. A failure of a known kind is answered in the run (the row is completed
+ * by the caller); any other error is thrown on.
+ */
+async function applyChoices(actor: InviteActor, c: Checked, target: Target, row: InviteRow | null, existed: boolean): Promise<Run> {
+  const run = untouched([...c.skipped])
   const placed: Placed = row === null ? {} : { ...row.placed }
+  /** Notes on the row. A row that another run has taken since is not ours to write for: the run stops before its next write. */
   const save = async () => {
-    if (row !== null) await savePlaced(row.id, placed)
+    if (row !== null && !(await savePlaced(row, placed))) throw new InviteRefusal('invite_in_progress', 409)
   }
   /**
    * A write, with its intent noted first; the id it made is recorded. The caller found nothing live, so an id recorded earlier is of something
@@ -405,8 +440,8 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
       if (now === null || now.state !== 'active') throw new InviteRefusal('unit_unavailable', 422)
       if (!(await can(actor, 'idt.membership.manage', { unit: c.unit.appUnitId }))) throw new InviteRefusal('forbidden', 403)
       const existing = await liveMembership(person, c.unit.orgUnitId)
+      const { kind, voting } = PARTICIPATION[c.sel.standing!]
       if (existing === null) {
-        const { kind, voting } = PARTICIPATION[c.sel.standing!]
         const validFrom = await today()
         const id = await noted(person, 'membership', async () => {
           const written = await fenced((kw) =>
@@ -417,7 +452,8 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
         run.steps.placement = 'ok'
         await note('member.place', [id, person])
       } else {
-        await adopt('membership', existing)
+        await adopt('membership', existing.id)
+        if (existing.kind !== kind || existing.voting !== voting) run.warnings.push({ code: 'standing_kept' })
       }
     }
 
@@ -445,6 +481,8 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
     }
 
     stage = 'roles'
+    // a new account has the requirement from its creation
+    if (existed && c.adminChoice) await requireSecondFactor(target.subject)
     for (const role of c.chosenRoles) {
       const info = await roleInfo(role.key)
       const scope: Scope = role.inUnit ? { unit: c.unit!.appUnitId } : 'customer'
@@ -473,13 +511,16 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
 
     // every invitee, not only an admin: a placed person needs the `member` realm role the old checks read
     stage = 'placement'
-    await portDeps.project(person, { ...portDeps.projection })
+    if ((await projectAfterAdminChange(person)).result !== undefined) {
+      run.steps.placement = 'failed'
+      run.code = 'projection_failed'
+    }
   } catch (err) {
     const code = codeOf(err)
     run.steps[stage] = 'failed'
     run.code = code ?? 'failed'
     if (code === null) {
-      if (row !== null) await markFailed(row.id, 'failed')
+      if (row !== null) await markFailed(row, 'failed')
       throw err
     }
   }
@@ -490,11 +531,14 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
 
 /** Sends the one mail of this intended send. `asked`: a resend, which sends although an earlier mail may have gone. */
 async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: string, asked: boolean): Promise<{ state: StepState; code: string | null }> {
-  const current = (await inviteById(row.id))!
+  const lost = { state: 'skipped', code: 'invite_in_progress' } as const
+  const current = await inviteById(row.id)
+  if (current === null || current.claim !== row.claim) return lost
   const placed: Placed = { ...current.placed }
+  if (placed.mail === 'sent' && !asked) return { state: 'skipped', code: null }
   if (placed.mail === 'sending' && !asked) return { state: 'skipped', code: 'mail_outcome_unknown' }
   placed.mail = 'sending'
-  await savePlaced(row.id, placed)
+  if (!(await savePlaced(row, placed))) return lost
   try {
     await kc.executeActionsEmail(row.kcUserId, actions, { lifespanSeconds: INVITE_LIFESPAN_SECONDS, clientId: 'gremion-ui', redirectUri: uri })
   } catch (err) {
@@ -502,14 +546,14 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
     const refused = err instanceof KcAdminError || (err instanceof KcInviteError && err.code === 'redirect_uri_invalid')
     if (refused) {
       delete placed.mail
-      await savePlaced(row.id, placed)
+      await savePlaced(row, placed)
     }
     const code = refused ? 'mail_failed' : 'mail_outcome_unknown'
-    console.error(`[invite] the mail of an invitation was not confirmed (code ${code})`)
+    console.error(`[invite] the mail of an invitation was not confirmed (code ${code}, operation executeActionsEmail, ${causeOf(err)})`)
     return { state: 'failed', code }
   }
   placed.mail = 'sent'
-  await savePlaced(row.id, placed)
+  await savePlaced(row, placed)
   return { state: 'ok', code: null }
 }
 
@@ -520,8 +564,8 @@ async function finish(actor: InviteActor, c: Checked, run: Run, row: InviteRow, 
     run.steps.mail = mail.state
     run.code = mail.code
   }
-  if (run.code === null) await markApplied(row.id)
-  else await markFailed(row.id, run.code)
+  if (run.code === null) await markApplied(row)
+  else await markFailed(row, run.code)
   if (run.code === 'step_up_required') throw new InviteStepUp()
   return answer(actor, c, run, row.id, done)
 }
@@ -534,7 +578,7 @@ async function answer(actor: InviteActor, c: Checked, run: Run, inviteId: string
     steps: run.steps,
     ...(run.code === null ? {} : { code: run.code, message: inviteText(run.code) }),
     skipped: run.skipped,
-    warnings: written ? [] : [{ code: 'audit_failed' }],
+    warnings: [...run.warnings, ...(written ? [] : [{ code: 'audit_failed' } as const])],
   }
 }
 
@@ -580,6 +624,16 @@ function leavesBehind(s: Selections, row: InviteRow): boolean {
 /** May the actor act on an invitation of this committee (null: of the customer)? */
 const inReach = (actor: InviteActor, unitId: string | null) => can(actor, 'idt.invite.send', unitId === null ? 'customer' : { unit: unitId })
 
+/**
+ * The claim on an unfinished invitation for a direct placement that applies exactly its choices (the mail language places nobody), or null: then
+ * that invitation is left as it is.
+ */
+async function claimSameChoices(actor: InviteActor, sel: Selections, open: InviteRow): Promise<InviteRow | null> {
+  const asStored: Selections = { ...sel, language: open.language }
+  if (open.state === 'applied' || !sameChoices(asStored, open) || !(await inReach(actor, open.unitId))) return null
+  return reclaimInvite(open.id, asStored)
+}
+
 export async function inviteMember(actor: InviteActor, raw: Record<string, unknown>, site: string = SITE): Promise<InviteResult> {
   // the right first, for the committee the request names (an id nobody has is refused like a foreign one)
   const scope: Scope | null = raw.unitId === undefined ? 'customer' : (await locateUnit(raw.unitId)).scope
@@ -620,24 +674,24 @@ export async function inviteMember(actor: InviteActor, raw: Record<string, unkno
 
   // ---- B. the account
   const kc = inviteDeps.kc()
-  let found: KcUser | null = await directory(() => kc.findUserByEmail(email))
+  let found: KcUser | null = await directory('findUserByEmail', () => kc.findUserByEmail(email))
   if (found === null) {
     // the model holds another account under the address: the kernel would refuse the person after the account exists
     if (people.some((p) => p.subject !== null)) throw new InviteRefusal('email_conflict', 409)
     let created: string | null = null
     try {
-      created = await directory(() => kc.createInvitedUser({ email, firstName, lastName, locale: sel.language, requiredActions: requiredActions(c) }))
+      created = await directory('createInvitedUser', () => kc.createInvitedUser({ email, firstName, lastName, locale: sel.language, requiredActions: requiredActions(c) }))
     } catch (err) {
       if (!(err instanceof KcUserExistsError)) throw err
       if (err.code === 'username_taken') throw new InviteRefusal('username_taken', 409)
       // made by another run since the lookup: go on as with an account that is there
-      found = await directory(() => kc.findUserByEmail(email))
+      found = await directory('findUserByEmail', () => kc.findUserByEmail(email))
       if (found === null) throw new InviteRefusal('invite_in_progress', 409)
     }
     if (created !== null) {
       const row = await claimNewInvite(created, actor.id, sel)
       if (row === null) throw new InviteRefusal('invite_in_progress', 409)
-      const run = await applyChoices(actor, c, { subject: created, displayName: `${firstName} ${lastName}`.slice(0, 200), email }, row)
+      const run = await applyChoices(actor, c, { subject: created, displayName: `${firstName} ${lastName}`.slice(0, 200), email }, row, false)
       run.steps.account = 'ok'
       return finish(actor, c, run, row, kc, uri, 'created')
     }
@@ -653,19 +707,19 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
   if (person !== null && (person.state === 'disabled' || person.state === 'erased')) throw new InviteRefusal('account_disabled', 409)
   if (!found.enabled) throw new InviteRefusal((await switchedOffByRevoke(found.id)) ? 'account_disabled_after_revoke' : 'account_disabled', 409)
   if (people.some((p) => p.subject !== null && p.subject !== found.id)) throw new InviteRefusal('email_conflict', 409)
-  const hasCredential = await directory(() => kc.hasCredentials(found.id))
+  const hasCredential = await directory('hasCredentials', () => kc.hasCredentials(found.id))
   const open = await openInviteOf(found.id)
   const target: Target = { subject: found.id, displayName: displayNameOf(found), email }
 
   if (hasCredential) {
-    // in use: placed directly, no account, no mail, no row
-    const run = await applyChoices(actor, c, target, null)
-    if (run.code === 'step_up_required') throw new InviteStepUp()
-    if (run.code === null && c.adminChoice && !(await directory(() => kc.hasOtpCredential(found.id)))) {
-      await directory(() => kc.addRequiredActions(found.id, ['CONFIGURE_TOTP']))
+    // in use: placed directly, no account, no mail, no row of its own
+    const completes = open === null ? null : await claimSameChoices(actor, c.sel, open)
+    const run = await applyChoices(actor, c, target, completes, true)
+    if (completes !== null) {
+      if (run.code === null && run.skipped.length === 0 && run.warnings.length === 0) await markApplied(completes)
+      else await markFailed(completes, run.code ?? 'failed')
     }
-    // an unfinished invitation of this account is complete now; one that was sent stays as it is
-    if (run.code === null && open !== null && open.state !== 'applied') await markApplied(open.id)
+    if (run.code === 'step_up_required') throw new InviteStepUp()
     return answer(actor, c, run, null, 'existing_placed')
   }
 
@@ -674,11 +728,11 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
     row = await claimNewInvite(found.id, actor.id, c.sel)
   } else {
     if (!(await inReach(actor, open.unitId))) throw new InviteRefusal('invite_open', 409)
+    if (open.placed.revoking !== undefined) throw new InviteRefusal('invite_in_progress', 409)
     if (open.state === 'applied') {
       // the same request again while the invitation is good: nothing to do. Anything else is a resend the admin asks for
       if (sameChoices(c.sel, open) && open.expiresAt.getTime() > Date.now()) {
-        const nothing: Run = { steps: { account: 'skipped', mail: 'skipped', placement: 'skipped', roles: 'skipped' }, code: null, skipped: [] }
-        return answer(actor, c, nothing, open.id, 'existing_placed')
+        return answer(actor, c, untouched(), open.id, 'existing_placed')
       }
       throw new InviteRefusal('resend_available', 409, open.id)
     }
@@ -686,7 +740,7 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
     row = await reclaimInvite(open.id, c.sel)
   }
   if (row === null) throw new InviteRefusal('invite_in_progress', 409)
-  const run = await applyChoices(actor, c, target, row)
+  const run = await applyChoices(actor, c, target, row, true)
   return finish(actor, c, run, row, kc, uri, 'created')
 }
 
@@ -704,6 +758,8 @@ export async function resendInvite(actor: InviteActor, inviteId: string, site: s
   const row = await authorisedInvite(actor, inviteId, site)
   if (row.state === 'revoked' || row.state === 'expired') throw new InviteRefusal('invite_not_open', 409)
   if (row.state === 'pending' && row.claimFresh) throw new InviteRefusal('invite_in_progress', 409)
+  // a revoke that was cut off: only a revoke goes on with it
+  if (row.placed.revoking !== undefined) throw new InviteRefusal('invite_not_open', 409)
   if (row.resendCount >= MAX_RESENDS) throw new InviteRefusal('resend_limit', 429)
 
   const person = await personBySubject(row.kcUserId)
@@ -719,11 +775,12 @@ export async function resendInvite(actor: InviteActor, inviteId: string, site: s
     account = await kc.getUser(row.kcUserId)
   } catch (err) {
     if (err instanceof Error && err.message === 'User not found') throw new InviteRefusal('account_gone', 409)
+    logDirectory('getUser', err)
     throw new InviteRefusal('directory_failed', 502)
   }
   if (account.id === actor.id) await refuseSelfInvite(actor, c.unit)
   if (!account.enabled) throw new InviteRefusal('account_disabled', 409)
-  if (await directory(() => kc.hasCredentials(row.kcUserId))) throw new InviteRefusal('invite_accepted', 409)
+  if (await directory('hasCredentials', () => kc.hasCredentials(row.kcUserId))) throw new InviteRefusal('invite_accepted', 409)
   if (person === null) {
     // not bound yet: the model may hold a person under the address by now, as at the invite
     const people = await personsByEmail(normalizeEmail(account.email))
@@ -735,7 +792,7 @@ export async function resendInvite(actor: InviteActor, inviteId: string, site: s
 
   const claimed = await claimResend(row.id, row.resendCount)
   if (claimed === null) throw new InviteRefusal('invite_in_progress', 409)
-  const run = await applyChoices(actor, c, { subject: row.kcUserId, displayName: displayNameOf(account), email: normalizeEmail(account.email) }, claimed)
+  const run = await applyChoices(actor, c, { subject: row.kcUserId, displayName: displayNameOf(account), email: normalizeEmail(account.email) }, claimed, true)
   return finish(actor, c, run, claimed, kc, uri, 'resent')
 }
 
@@ -748,15 +805,33 @@ export interface RevokeResult {
 }
 
 export async function revokeInvite(actor: InviteActor, inviteId: string, site: string = SITE): Promise<RevokeResult> {
-  const row = await authorisedInvite(actor, inviteId, site)
-  if (row.state === 'pending' && row.claimFresh) throw new InviteRefusal('invite_in_progress', 409)
+  const read = await authorisedInvite(actor, inviteId, site)
+  // a revoked row is open to no other run: a repeat works on it as it is. Any other one is taken first
+  const repeat = read.state === 'revoked'
+  const row = repeat ? read : await claimRevoke(read.id)
+  if (row === null) throw new InviteRefusal('invite_in_progress', 409)
+  try {
+    return await endInvite(actor, row, repeat, site)
+  } catch (err) {
+    if (!repeat) await releaseRevoke(row).catch((e: unknown) => console.error(`[invite] a refused revoke could not give its row back (code release_failed, ${causeOf(e)})`))
+    throw err
+  }
+}
+
+/** Ends what the row recorded. The caller holds the row, or it is revoked already (`repeat`). */
+async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, site: string): Promise<RevokeResult> {
   const placed: Placed = { ...row.placed }
+  const save = async () => {
+    if (!(await savePlaced(row, placed))) throw new InviteRefusal('invite_in_progress', 409)
+  }
   const unit = row.unitId === null ? null : (await locateUnit(row.unitId)).row
   const scopeId = unit?.appUnitId ?? (await customerScopeId())
 
   const person = await personBySubject(row.kcUserId)
-  // a write whose answer was lost is noted and has no id: it is looked up here, and ended with the rest
-  const found = row.state !== 'revoked' && person !== null && (await findUnanswered(placed, row, unit, person.personId))
+  // a write whose answer was lost is noted and has no id: it is looked up here, and ended with the rest. A repeat counts only what was made before
+  // the revoke took the row
+  const until = repeat ? (placed.revokedAt ?? null) : null
+  const found = person !== null && (!repeat || until !== null) && (await findUnanswered(placed, row, unit, person.personId, until))
 
   // what is still there of what this invitation placed, and what ending it asks of the actor: all of it before the first write
   const grants = await openGrants(Object.values(placed.grants ?? {}))
@@ -767,9 +842,9 @@ export async function revokeInvite(actor: InviteActor, inviteId: string, site: s
   if (grants.some((g) => g.orgUnitId === null)) await need(actor, 'idt.grant.manage', 'customer', site)
   if ((tenure?.privileged || grants.some((g) => g.privileged)) && !freshLogin(actor)) throw new InviteStepUp()
 
-  if (found) await savePlaced(row.id, placed)
+  if (found) await save()
   const personId = person?.personId ?? 'none'
-  const note = (field: string, parts: string[]) => audit({ actor: actor.id, field, scopeId, parts, result: 'ok' })
+  const note = (field: string, parts: string[], result = 'ok') => audit({ actor: actor.id, field, scopeId, parts, result })
   // every removal takes effect at once; a repeat finds what is left
   for (const g of grants) {
     await fenced(() => kernelRightsWrites().revokeAuthzGrant(g.grantId))
@@ -785,17 +860,12 @@ export async function revokeInvite(actor: InviteActor, inviteId: string, site: s
   }
 
   const warnings: Warning[] = []
-  if (await markRevoked(row.id)) {
+  if (!repeat && (await markRevoked(row))) {
+    delete placed.revoking
     if (!(await audit({ actor: actor.id, field: 'member.invite', scopeId, parts: [row.id], result: 'revoked' }))) warnings.push({ code: 'audit_failed' })
   }
 
-  if (person !== null) {
-    try {
-      await portDeps.project(person.personId, { ...portDeps.projection })
-    } catch (err) {
-      warnings.push({ code: 'projection_failed', detail: err instanceof ProjectionError ? err.code : 'keycloak_failed' })
-    }
-  }
+  if (person !== null) warnings.push(...(await projectAfterRevoke(person.personId, placed, membership || grants.some((g) => CUSTOMER_ADMIN_ROLES.includes(g.key)), save, note)))
 
   // the account goes only when nobody uses it: no credential, and nothing held. A read that fails leaves it as it is
   let accountDisabled = false
@@ -803,18 +873,52 @@ export async function revokeInvite(actor: InviteActor, inviteId: string, site: s
     try {
       const kc = inviteDeps.kc()
       // another invitation of this account that is open (this one is revoked by now) counts as use
-      const inUse = (await kc.hasCredentials(row.kcUserId)) || (await openInviteOf(row.kcUserId)) !== null || (person !== null && (await holdsAnything(person.personId)))
+      const inUse =
+        (await directory('hasCredentials', () => kc.hasCredentials(row.kcUserId))) || (await openInviteOf(row.kcUserId)) !== null || (person !== null && (await holdsAnything(person.personId)))
       if (!inUse) {
-        await kc.updateUser(row.kcUserId, { enabled: false })
+        await directory('updateUser', () => kc.updateUser(row.kcUserId, { enabled: false }))
         accountDisabled = true
-        await savePlaced(row.id, { ...placed, disabled: true })
       }
-    } catch {
-      console.error('[invite] a revoked invitation could not switch its account off (code directory_failed); a repeat tries again')
+    } catch (err) {
+      // a failed directory call is logged by directory()
+      if (!(err instanceof InviteRefusal && err.code === 'directory_failed')) console.error(`[invite] a revoked invitation could not switch its account off (code account_not_disabled, ${causeOf(err)})`)
       warnings.push({ code: 'projection_failed', detail: 'account_not_disabled' })
     }
   }
+  if (accountDisabled) {
+    // the account is off: a note that cannot be written only costs the more telling code of a later invite
+    placed.disabled = true
+    await save().catch((err: unknown) => console.error(`[invite] the switched-off account could not be noted on the invitation (code disable_not_noted, ${causeOf(err)})`))
+  }
   return { inviteId: row.id, accountDisabled, warnings }
+}
+
+/**
+ * The realm roles after a revoke. The row notes that a logout is owed before a role is taken away, and the note goes when the projection ran
+ * through: a repeat of the revoke ends the sessions while it stands. The audit entry of a customer admin grant says the same, for the revoke of the
+ * grant itself (grants.ts).
+ */
+async function projectAfterRevoke(
+  personId: string,
+  placed: Placed,
+  removed: boolean,
+  save: () => Promise<void>,
+  note: (field: string, parts: string[], result?: string) => Promise<boolean>,
+): Promise<Warning[]> {
+  const owedBefore = placed.logoutOwed === true
+  const adminGrants = Object.entries(placed.grants ?? {}).filter(([key]) => CUSTOMER_ADMIN_ROLES.includes(key))
+  if (removed && !owedBefore) {
+    placed.logoutOwed = true
+    await save()
+  }
+  const projected = await projectAfterAdminChange(personId, { endSessions: owedBefore })
+  const failed = projected.result !== undefined
+  if (!failed && placed.logoutOwed === true) {
+    delete placed.logoutOwed
+    await save()
+  }
+  if (failed || owedBefore) for (const [key, grantId] of adminGrants) await note('admin.revoke', [grantId, personId, key], projected.result ?? 'ok')
+  return projected.warnings ?? []
 }
 
 // ---- the pending list ---------------------------------------------------------------------------------------------------------
@@ -862,13 +966,20 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
   const rows = found.slice(0, PENDING_LIMIT)
   const kc = inviteDeps.kc()
   let directoryUnavailable = false
+  // one log line per operation for the whole list, not one per entry
+  const failed = new Set<string>()
+  const unavailable = (operation: string, err: unknown) => {
+    directoryUnavailable = true
+    if (!failed.has(operation)) logDirectory(operation, err)
+    failed.add(operation)
+  }
 
   const inviters = new Map<string, Promise<PersonName>>()
   const lookUp = async (id: string): Promise<PersonName> => {
     try {
       return nameOf(await kc.getUser(id))
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'User not found')) directoryUnavailable = true
+      if (!(err instanceof Error && err.message === 'User not found')) unavailable('getUser', err)
       return { handle: null, name: null }
     }
   }
@@ -882,12 +993,16 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
   }
   const accepted = async (row: InviteRow): Promise<boolean> => {
     if (row.state !== 'applied') return false
+    let has: boolean
     try {
-      return await kc.hasCredentials(row.kcUserId)
-    } catch {
-      directoryUnavailable = true
+      has = await kc.hasCredentials(row.kcUserId)
+    } catch (err) {
+      unavailable('hasCredentials', err)
       return false
     }
+    // noted on the row, so that it takes no place in a later list
+    if (has) await markAccepted(row.id).catch((err: unknown) => console.error(`[invite] an accepted invitation could not be noted (code accept_not_noted, ${causeOf(err)})`))
+    return has
   }
   const one = async (row: InviteRow): Promise<PendingInvite | null> => {
     if (await accepted(row)) return null

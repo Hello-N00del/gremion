@@ -234,6 +234,58 @@ describe('removal acts take effect at once (ended_at = now)', () => {
   })
 })
 
+describe('a system write on a row a signed-in person changed last', () => {
+  // The database pairs the two author columns (the *_updated_by_check constraints): `system` goes with no author.
+  it('writes membership, tenure, seat, unit and person, and leaves the row without an author; a body is only looked up', async () => {
+    await kernelWrite(async (tx) => {
+      const appRootId = randomUUID()
+      const appUnitId = randomUUID()
+      const appSeatId = randomUUID()
+      const sub = randomUUID()
+      const email = `${tag()}@example.org`
+      const w = systemWriter(tx)
+      const bodyName = `Body ${tag()}`
+      const bodyId = await w.ensureBody({ appRootId, kindKey: 'referat', name: bodyName })
+      const unit = { appUnitId, bodyId, parentOrgUnitId: null, kindKey: 'committee' }
+      const unitId = await w.ensureOrgUnit({ ...unit, appUnitId: appRootId, name: `Root ${tag()}` })
+      const personId = await w.ensurePerson(sub, { name: 'Test Person', email })
+      const author = await w.ensurePerson(randomUUID(), { name: 'Admin Person', email: `${tag()}@example.org` })
+      const office = { appSeatId, bodyId, unitId, fillMode: 'appointment' as const, graceDays: 14, roleKey: null }
+      const { seatId } = await w.upsertSeat({ ...office, title: 'Chair' })
+      const membership = { bodyId, unitId, personId, kind: 'elected_member' as const, validFrom: '2026-01-01' }
+      const { membershipId } = await w.startMembership({ ...membership, voting: true })
+      const { tenureId } = await w.startTenure({ bodyId, seatId, personId, startsOn: '2026-01-01' })
+
+      /** Marks the row as last written by a person, runs the system write, and reads the two author columns back. */
+      const after = async (table: string, idColumn: string, id: string, write: () => Promise<unknown>) => {
+        await tx.unsafe(`UPDATE idt.${table} SET updated_by_kind = 'person', updated_by = $1 WHERE ${idColumn} = $2`, [author, id])
+        await write()
+        return one<{ kind: string; by: string | null }>(tx, tx.unsafe(`SELECT updated_by_kind AS kind, updated_by AS by FROM idt.${table} WHERE ${idColumn} = $1`, [id]))
+      }
+      const system = { kind: 'system', by: null }
+      const onMembership = (write: () => Promise<unknown>) => after('membership', 'membership_id', membershipId, write)
+      const onTenure = (write: () => Promise<unknown>) => after('tenure', 'tenure_id', tenureId, write)
+      const onPerson = (write: () => Promise<unknown>) => after('person', 'person_id', personId, write)
+
+      expect(await after('seat', 'seat_id', seatId, () => w.upsertSeat({ ...office, title: 'Speaker' }))).toEqual(system)
+      expect(await after('org_unit', 'org_unit_id', unitId, () => w.ensureOrgUnit({ ...unit, appUnitId: appRootId, name: `Renamed ${tag()}` }))).toEqual(system)
+      // the writer has no statement that changes a body: it is found again and stays as the person left it
+      expect(await after('body', 'body_id', bodyId, () => w.ensureBody({ appRootId, kindKey: 'referat', name: bodyName }))).toEqual({ kind: 'person', by: author })
+
+      expect(await onMembership(() => w.startMembership({ ...membership, voting: false }))).toEqual(system)
+      expect(await onTenure(() => w.startTenure({ bodyId, seatId, personId, startsOn: '2026-01-01', plannedEndOn: '2999-01-01' }))).toEqual(system)
+      expect(await onMembership(() => w.endMembership(membershipId, { reason: 'term_end', on: '2999-01-01' }))).toEqual(system)
+      expect(await onTenure(() => w.endTenure(tenureId, { reason: 'term_end', on: '2999-01-01' }))).toEqual(system)
+      expect(await onPerson(() => w.describePerson(personId, sub, { name: 'Changed Name', email }))).toEqual(system)
+      expect(await onPerson(() => w.setPersonState(personId, 'disabled'))).toEqual(system)
+      expect(await onPerson(() => w.setPersonState(personId, 'active'))).toEqual(system)
+      expect(await onMembership(() => w.endMembership(membershipId, { reason: 'removed', now: true }))).toEqual(system)
+      expect(await onTenure(() => w.endTenure(tenureId, { reason: 'removed', now: true }))).toEqual(system)
+      expect(await onPerson(() => w.erasePerson(personId))).toEqual(system)
+    })
+  })
+})
+
 describe('the catalogue is a precondition', () => {
   it('assertCatalogueReady passes on a seeded customer and names what is missing on one that is not (catalogue_not_synced)', async () => {
     await kernelWrite((tx) => assertCatalogueReady(tx))

@@ -32,11 +32,29 @@ export async function tableExists(tx: PgTransaction, schema: string, table: stri
 }
 
 /**
+ * True when the model is there and the app role cannot yet read and write what an erasure touches in it (the access
+ * is granted by the tenant reconcile, after the model's own migrations). Asked of the catalogue by oid, which needs
+ * no grant: a statement on the model itself would fail and take the whole transaction with it.
+ */
+export async function kernelModelClosed(tx: PgTransaction): Promise<boolean> {
+  const rows = await tx`
+    SELECT 1 AS closed FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'idt' AND c.relname IN ('person', 'membership', 'tenure', 'authz_grant', 'body')
+       AND NOT (pg_catalog.has_schema_privilege(n.oid, 'USAGE') AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
+                AND (c.relname = 'body' OR pg_catalog.has_table_privilege(c.oid, 'UPDATE')))
+     LIMIT 1`
+  return rows.length > 0
+}
+
+/**
  * The subject's person in the kernel model, or null (no model, or no row: an erased person has no subject any more).
+ * With the roster in the app tables a model that is not open to the app role yet also answers null and is not
+ * touched. With the roster in the kernel model it is read, and fails: nothing may be erased past it.
  * Names the customer for the rest of the transaction first: every idt table is FORCE ROW LEVEL SECURITY on it.
  */
 export async function kernelPersonOf(tx: PgTransaction, customerId: string, subjectId: string): Promise<string | null> {
   if (!(await tableExists(tx, 'idt', 'person'))) return null
+  if ((await kernelModelClosed(tx)) && (await getRolloutFresh('roster.source', tx)) !== 'kernel') return null
   await tx`SELECT set_config('gremion.customer_id', ${customerId}, true)`
   const rows = await tx<{ person_id: string }[]>`SELECT person_id FROM idt.person WHERE idp_subject = ${subjectId}`
   return rows[0]?.person_id ?? null

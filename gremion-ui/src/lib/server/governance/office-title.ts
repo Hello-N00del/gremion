@@ -2,7 +2,7 @@
 // Keycloak groups, and those groups hold for the whole customer, whichever committee the office belongs to. So once the roster is in the kernel
 // model (where a committee's own admins manage its offices), creating an office with such a title, or renaming one to it, asks for the right to
 // manage roles for the whole customer. This function holds that rule: call it before writing an office title that a person entered, outside any
-// transaction, as the office create route of the committee API does.
+// transaction, as the office create route of the committee API and the create and rename flows of the rights API do.
 // In `app` mode nothing changes: the offices are managed there by the same people as before.
 import { getDb } from '$lib/server/db'
 import { resolveRoleGroupGrants } from '$lib/server/modules/runtime-registry'

@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   rowUnit: '' as string,
   created: 0,
   frozen: 0,
+  readFails: false,
 }))
 
 vi.mock('$lib/server/rollout', () => ({ getRollout: async (key: string) => (key === 'roster.source' ? 'app' : h.mode) }))
@@ -68,7 +69,11 @@ vi.mock('$lib/server/elections/election-db', () => {
   return {
     ElectionDb: {
       findAll: async () => (h.findAll++, []),
-      findVisibleToUser: async () => (h.findVisible++, []),
+      findVisibleToUser: async () => {
+        if (h.readFails) throw new TypeError('the roster is not answered from nothing')
+        h.findVisible++
+        return []
+      },
       findByHeliosUuid: async () => row(),
       insert: async () => (h.created++, row()),
       markCalendarLinked: async () => {},
@@ -156,13 +161,13 @@ async function decide(site: string, role: string): Promise<boolean> {
 }
 
 beforeEach(() => {
-  Object.assign(h, { mode: 'shadow', grants: new Set<string>(), asked: [], logged: [], answers: [], findAll: 0, findVisible: 0, rowUnit: UNIT_A, created: 0, frozen: 0 })
+  Object.assign(h, { mode: 'shadow', grants: new Set<string>(), asked: [], logged: [], answers: [], findAll: 0, findVisible: 0, rowUnit: UNIT_A, created: 0, frozen: 0, readFails: false })
 })
 
 describe('(a) every elections site of the check map is converted, once', () => {
   it('the fixture holds exactly the gates of this module', () => {
     expect(mapSites.map((c) => c.site).sort()).toEqual(Object.keys(SITES).sort())
-    expect(mapSites).toHaveLength(13)
+    expect(mapSites).toHaveLength(14)
   })
 
   it('each site id is in its file as `site: \'<id>\'` once, the file holds no other site and no role test', () => {
@@ -223,8 +228,24 @@ describe('(d) in decide mode can() decides', () => {
     h.mode = 'decide'
   })
 
-  it('a council admin without the grant is denied at every site', async () => {
-    for (const site of Object.keys(SITES)) expect(await decide(site, 'council-admin'), site).toBe(false)
+  it('a council admin who may only look reaches every gate, and every other one refuses', async () => {
+    h.grants = new Set(['elections.view'])
+    for (const [site, pre] of Object.entries(SITES)) {
+      h.answers = []
+      await handlerOf(site)('council-admin')
+      const answer = h.answers.find((a) => a.site === site)
+      expect(answer, `${site} was not asked`).toBeDefined()
+      expect(answer!.allowed, site).toBe(pre.right === 'elections.view')
+    }
+  })
+
+  it('a person who may create in one committee only gets the button for a new election in the list, not the list of everything', async () => {
+    h.grants = new Set(['elections.view', `elections.create@${UNIT_A}`])
+    const data = (await listLoad(event('member'))) as { isAdmin: boolean; canCreate: boolean }
+    expect(data).toMatchObject({ isAdmin: false, canCreate: true })
+    expect([h.findAll, h.findVisible]).toEqual([0, 1])
+    h.grants = new Set(['elections.view'])
+    expect(await listLoad(event('council-admin'))).toMatchObject({ canCreate: false })
   })
 
   it('a right held in one committee reaches the elections of that committee only', async () => {
@@ -253,6 +274,7 @@ describe('(e) each question is the one of the check map, in its scope', () => {
     [SITE('api/elections/+server.ts', 'GET:GET:2')]: 'customer',
     [SITE('api/elections/+server.ts', 'POST:POST:2')]: { unit: UNIT_A },
     [SITE('elections/+page.server.ts', 'load:load:2')]: 'customer',
+    [SITE('elections/+page.server.ts', 'load:load:3')]: 'any-unit',
     [SITE('elections/manage/+page.server.ts', 'load:load:1')]: 'customer',
     [SITE('elections/new/+page.server.ts', 'load:load:2')]: 'any-unit',
     [SITE('elections/[id]/+page.server.ts', 'load:load:2')]: { unit: UNIT_A },
@@ -282,5 +304,22 @@ describe('the create request reads its body for the second gate without changing
   it('an admitted caller still gets the 415 for a body that is not declared as JSON', async () => {
     expect(await status(() => POST(plainText('council-admin')))).toBe(415)
     expect(h.created).toBe(0)
+  })
+})
+
+describe('a read of the elections that fails', () => {
+  it('is told to the page and logged by its class, not shown as an empty list', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.readFails = true
+    expect(await listLoad(event('member'))).toMatchObject({ elections: [], loadFailed: true })
+    const said = logged.mock.calls.flat().join(' ')
+    expect(said).toContain('TypeError')
+    expect(said).not.toContain('nothing')
+    expect(said).not.toContain('u1')
+    logged.mockRestore()
+  })
+
+  it('a read that works says nothing', async () => {
+    expect(await listLoad(event('member'))).toMatchObject({ loadFailed: false })
   })
 })

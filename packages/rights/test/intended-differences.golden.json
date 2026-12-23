@@ -1018,6 +1018,18 @@
       ]
     },
     {
+      "site": "modules/elections/app/routes/elections/+page.server.ts#load:load:3",
+      "module": "elections",
+      "right": "elections.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
       "site": "modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1",
       "module": "elections",
       "right": "elections.view",

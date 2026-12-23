@@ -10,6 +10,8 @@
 //
 // A person is named by the HANDLE of the members API, never by a Keycloak id.
 import { z } from 'zod'
+import { env } from '$env/dynamic/private'
+import { LOA, evaluateStepUp } from '$lib/auth/step-up'
 import { ADMINISTRATION_BODY_KIND, RIGHT_KEY_PATTERN, type Facts, type GrantFact } from '@gremion/rights'
 import { loadFacts } from '$lib/rights/load'
 import { rosterRead } from '$lib/server/roster/ids'
@@ -19,12 +21,12 @@ import { reportRosterWarning } from '$lib/server/roster/write-fence'
 import { portDeps } from '$lib/server/roster/kernel-port'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import type { Warning } from './errors'
-import { failure, success } from './errors'
+import { failure, stepUpRequired, success } from './errors'
 import { appRefusal, commit, deny, refuse, type Entered } from './flow'
 import { NOT_OFFERED_ROLES, ROSTER_ROLES } from './roles'
 import { authorise, locateGrant, locateUnit, reachFor, ROLE_KEY, scopeIdOf, type Denied, type GrantRow, type UnitRef } from './scope'
 import { handleWarnings, noGaps, peopleOf, personByHandle, type HandleGaps } from './people'
-import { audit, customerScopeId } from './audit'
+import { audit, customerScopeId, lastRevocationResult } from './audit'
 
 type Ev = Parameters<typeof authorise>[0]
 
@@ -311,16 +313,58 @@ export async function revokeFlow(site: string, e: Entered, event: Ev, grantId: s
 
 const OPEN_STATES: ReadonlySet<string> = new Set(['scheduled', 'active'])
 
+/** Every admin role is a privileged one: taking one away asks for the fresh login, whether the kernel is called for it or not. */
+function freshLogin(e: Entered): boolean {
+  const configured = Number(env.STEPUP_FRESHNESS_SECONDS ?? '300')
+  const freshnessSeconds = Number.isFinite(configured) && configured > 0 ? configured : 300
+  return evaluateStepUp({ loa: e.user.loa, authTime: e.user.authTime }, LOA.STEP_UP, { nowMs: Date.now(), freshnessSeconds }).ok
+}
+
+/** Does the person hold this customer admin role live, as the projection reads it (roster/realm-projection.ts)? */
+async function holdsCustomerRole(personId: string, roleKey: string): Promise<boolean> {
+  const rows = await rosterRead({}, async (tx) =>
+    (await tx`
+      SELECT EXISTS (SELECT 1 FROM idt.authz_grant g JOIN idt.body b ON b.body_id = g.body_id AND b.kind_key = ${ADMINISTRATION_BODY_KIND}
+                      WHERE g.subject_person_id = ${personId}::uuid AND g.grant_kind = 'role' AND g.role_key = ${roleKey} AND g.resource_id IS NULL
+                        AND g.state IN ('scheduled', 'active') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())) AS held_again`) as unknown as { held_again: boolean }[],
+  )
+  return rows[0]?.held_again === true
+}
+
+interface ClosedAdminGrant {
+  grant_id: string
+  role_key: string
+}
+
+/** The customer admin grants of the person that are closed. A logout can only be owed for one of these. */
+async function closedCustomerAdminGrants(personId: string): Promise<ClosedAdminGrant[]> {
+  return rosterRead({}, async (tx) =>
+    (await tx`
+      SELECT g.grant_id::text AS grant_id, g.role_key FROM idt.authz_grant g
+       WHERE g.subject_person_id = ${personId}::uuid AND g.grant_kind = 'role' AND g.role_key = ANY(${[...CUSTOMER_ADMIN_ROLES]}::text[])
+         AND g.resource_id IS NULL AND NOT (g.state IN ('scheduled', 'active') AND (g.valid_until IS NULL OR g.valid_until > now()))`) as unknown as ClosedAdminGrant[],
+  )
+}
+
 /**
  * A revoke of an admin grant that is closed already: an earlier call took it back and its projection failed, or its answer was lost. The kernel is not
- * asked (nothing is left to write); the realm roles of the person are projected again, which is safe to repeat. The right was asked as for the revoke.
- * For a customer admin role the projection ends the sessions too: the earlier call may have removed the realm role and failed only at that step.
+ * asked (nothing is left to write), so the app asks for the fresh login itself. The realm roles are projected again in every case: the projection
+ * follows the live grants and is safe to repeat. The sessions of a customer admin are ended too while the entries of this grant do not show a
+ * revocation that ran through (the earlier call may have removed the realm role and failed only at that step), unless the person holds the same role
+ * again: then the role is wanted and the sessions carry it rightly.
  */
 async function repeatAdminRevoke(e: Entered, grant: GrantRow, scopeId: string): Promise<Response> {
-  const projected = await projectAfterAdminChange(grant.personId, { endSessions: CUSTOMER_ADMIN_ROLES.includes(grant.key) })
+  if (!freshLogin(e)) return stepUpRequired()
+  const customerRole = CUSTOMER_ADMIN_ROLES.includes(grant.key)
+  const heldAgain = customerRole && (await holdsCustomerRole(grant.personId, grant.key))
+  const owed = !heldAgain && (await lastRevocationResult(grant.grantId)) !== 'ok'
+  const projected = await projectAfterAdminChange(grant.personId, { endSessions: owed && customerRole })
   const warnings: Warning[] = [...(projected.warnings ?? [])]
-  const written = await audit({ actor: e.actor, field: 'admin.revoke', scopeId, parts: [grant.grantId, grant.personId, grant.key], result: projected.result ?? 'ok' })
-  if (!written) warnings.push({ code: 'audit_failed' })
+  // a repeat that had nothing to make up is no act of its own
+  if (owed || projected.result !== undefined) {
+    const written = await audit({ actor: e.actor, field: 'admin.revoke', scopeId, parts: [grant.grantId, grant.personId, grant.key], result: projected.result ?? 'ok' })
+    if (!written) warnings.push({ code: 'audit_failed' })
+  }
   const answer = await grantOutOf(
     { grantId: grant.grantId, subjectPersonId: grant.personId, grantKind: grant.kind, key: grant.key, source: grant.source, state: grant.state, validFrom: grant.validFrom, validUntil: grant.validUntil },
     grant.appUnitId,
@@ -352,6 +396,9 @@ export async function revokeAllFlow(e: Entered, raw: Record<string, unknown>): P
   if (target === null) return appRefusal(e, 'right.revoke', 'unknown_subject', 422, scopeId, ['all'])
   // the committees of the model, read before the write: each closed grant is recorded in the scope of its committee
   const committees = await committeeIds()
+  // the logouts earlier calls still owe, by grant, asked before this one writes. Only a customer-wide caller closes the grants that have a realm role
+  const owed: ClosedAdminGrant[] = []
+  if (reach.customerWide) for (const g of await closedCustomerAdminGrants(target.personId)) if ((await lastRevocationResult(g.grant_id)) !== 'ok') owed.push(g)
   const out = await commit<{ closed: GrantView[]; remaining: number }>({
     actor: e.actor,
     field: 'right.revoke',
@@ -362,19 +409,22 @@ export async function revokeAllFlow(e: Entered, raw: Record<string, unknown>): P
       return { closed: r.grants, remaining: r.remainingDerived.length }
     },
     // an admin grant may have been among them: the realm roles follow whatever was closed
-    // nothing closed: a repeat of an earlier call, which may still owe the logout. Only a customer-wide caller closes the grants that have a realm role
-    after: (v) => projectAfterAdminChange(target.personId, { endSessions: reach.customerWide && v.closed.length === 0 }),
+    // and a logout still owed is made up, whether or not this call closed anything
+    after: () => projectAfterAdminChange(target.personId, { endSessions: owed.length > 0 }),
     onUnknown: () => projectAfterAdminChange(target.personId),
     parts: (v) => [target.personId, 'all', String(v.closed.length)],
     // one entry per closed grant, under the field a single revoke of it takes; when nothing was open, the one entry that says so
-    entries: (v) =>
-      v.closed.length === 0
+    entries: (v) => [
+      ...(v.closed.length === 0
         ? [{ scopeId, parts: [target.personId, 'all', '0'] }]
         : v.closed.map((g) => ({
             field: revokeField(g.grantKind, g.key),
             scopeId: (g.resourceKind === 'org_unit' && g.resourceId !== null ? committees.get(g.resourceId) : undefined) ?? scopeId,
             parts: [g.grantId, target.personId, g.key],
-          })),
+          }))),
+      // a logout made up for an earlier revoke: on record for that grant, so that it is not taken to be owed again
+      ...owed.map((g) => ({ field: 'admin.revoke', scopeId, parts: [g.grant_id, target.personId, g.role_key] })),
+    ],
   })
   if (!out.ok) return out.response
   return success({ closed: out.value.closed.length, remainingDerived: out.value.remaining }, out.warnings)

@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter } from '$lib/server/members-admin/flow'
+import { answering, enter } from '$lib/server/members-admin/flow'
 import { success } from '$lib/server/members-admin/errors'
 import { listPending } from '$lib/server/members-admin/invite'
 import { inviteErrorResponse } from '$lib/server/members-admin/invite-errors'
@@ -8,11 +8,13 @@ import { inviteErrorResponse } from '$lib/server/members-admin/invite-errors'
 export const GET: RequestHandler = async (event) => {
   const e = await enter(event)
   if (e instanceof Response) return e
-  try {
-    return success(await listPending(e.user))
-  } catch (err) {
-    const answer = inviteErrorResponse(err)
-    if (answer === null) throw err
-    return answer
-  }
+  return answering(async () => {
+    try {
+      return success(await listPending(e.user))
+    } catch (err) {
+      const answer = inviteErrorResponse(err)
+      if (answer === null) throw err
+      return answer
+    }
+  })
 }

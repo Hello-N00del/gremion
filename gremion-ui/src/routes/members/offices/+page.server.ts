@@ -18,5 +18,6 @@ export const load: PageServerLoad = async ({ locals, url, fetch }) => {
     readApi<AssignableRight[]>(fetch, `/api/rights/assignable${query}`),
   ])
   if (!offices.ok || !rights.ok) return { ...base, error: { message: !offices.ok ? offices.message : !rights.ok ? rights.message : null } }
-  return { ...base, offices: await withHolders(fetch, selected, offices.data), rights: rights.data, warnings: offices.warnings }
+  const held = await withHolders(fetch, selected, offices.data)
+  return { ...base, offices: held.offices, rights: rights.data, warnings: [...offices.warnings, ...held.warnings] }
 }

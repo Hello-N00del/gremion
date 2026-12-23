@@ -13,7 +13,7 @@
 //                as a new person.
 //   settle       AFTER the commits: projectRealmRoles per placed person, with its follow-up when only the logout failed (project-roles.ts). A failure
 //                leaves the membership, is reported per row by code, and a rerun settles every placed row of the list again (also the unchanged ones),
-//                which repairs it. Imported members keep the realm role `member` (the import's account step assigns it; the projection only ADDS
+//                which repairs it, a logout that is still owed included. Imported members keep the realm role `member` (the import's account step assigns it; the projection only ADDS
 //                `member` while the rights mode of the kernel is shadow).
 //   applySeed    units are the anchor AND the kernel unit in one transaction (roster/system-structure.ts), offices are seats
 //

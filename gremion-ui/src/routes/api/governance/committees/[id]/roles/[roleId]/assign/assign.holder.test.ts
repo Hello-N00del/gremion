@@ -20,7 +20,12 @@ const h = vi.hoisted(() => ({
   kc: vi.fn(),
   writeAuditEntry: vi.fn(),
   moduleState: vi.fn(),
+  source: 'app' as 'app' | 'kernel',
+  /** the one statement the route runs itself: is the start day after the database's today? */
+  startQuery: vi.fn(),
 }))
+vi.mock('$lib/server/db', async (orig) => ({ ...(await orig<typeof import('$lib/server/db')>()), getDb: () => h.startQuery }))
+vi.mock('$lib/server/governance/committee-route', async (orig) => ({ ...(await orig<typeof import('$lib/server/governance/committee-route')>()), rosterSource: async () => h.source }))
 
 vi.mock('$lib/server/governance/governance-db', () => ({
   replaceAssignment: h.replaceAssignment,
@@ -55,6 +60,7 @@ function event(b: unknown) {
 beforeEach(() => {
   vi.clearAllMocks()
   _resetRuntimeRegistryForTests()
+  h.source = 'app'
   h.getRoleInUnit.mockResolvedValue({ id: ROLE, org_unit_id: UNIT, is_elected: false })
   h.getActiveAssignment.mockResolvedValue(null)
   h.listOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'u-ben', membership_type: 'unelected' }])
@@ -154,6 +160,31 @@ describe('the answer and the audit of a valid assignment', () => {
     h.getActiveAssignment.mockResolvedValue({ id: 'a-0', role_id: ROLE, user_keycloak_id: 'erased', status: 'active' })
     await POST(event(body()))
     expect(h.reconcile.mock.calls.map((c) => c[0])).toEqual(['u-ben'])
+  })
+})
+
+describe('the audit of a hand-over in kernel mode', () => {
+  const ended = async () => {
+    h.source = 'kernel'
+    h.getActiveAssignment.mockResolvedValue({ id: 'a-0', role_id: ROLE, user_keycloak_id: 'u-old', status: 'active' })
+    expect((await POST(event(body()))).status).toBe(201)
+    return h.writeAuditEntry.mock.calls.map((c) => c[0] as { field: string; newValue: string }).find((e) => e.field === 'office.end')!.newValue
+  }
+
+  it.each([
+    [true, 'scheduled'],
+    [false, 'replaced'],
+  ])('a start after today: %s records the end of the holder before as %s', async (later, code) => {
+    h.startQuery.mockResolvedValue([{ later }])
+    expect(await ended()).toBe(`${UNIT}:${ROLE}:u-old:${code}`)
+  })
+
+  it('a start day that cannot be compared is recorded as unread, not as either answer, and logged by its class only', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.startQuery.mockRejectedValue(Object.assign(new TypeError('connection to u-old lost'), { code: '08006' }))
+    expect(await ended()).toBe(`${UNIT}:${ROLE}:u-old:start_unread`)
+    expect(log.mock.calls).toEqual([['[governance/roles/assign] the start day could not be compared with today (TypeError 08006)']])
+    log.mockRestore()
   })
 })
 

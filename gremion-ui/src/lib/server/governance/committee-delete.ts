@@ -53,6 +53,7 @@ import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefu
 import { setRosterWriter, withRosterWriteLock } from '../roster/cutover-lock'
 import { archiveCommitteeInKernel, prepareKernelDelete } from '../roster/unit-writer'
 import { RosterPortError } from '../roster/write-fence'
+import { errorToken } from '../roster/error-token'
 
 /** Thrown inside the savepoint of the probe: take the probe delete back. */
 class DryRun extends Error {}
@@ -125,8 +126,8 @@ export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRef
     if (archived === 'yes') {
       try {
         await activateRemoveOps(rows)
-      } catch {
-        console.error('[committee-delete] the removal rows could not be made due after the archive (code activate_failed); they wake up on their own')
+      } catch (failed) {
+        console.error(`[committee-delete] the removal rows could not be made due after the archive (code activate_failed, ${errorToken(failed)}); they wake up on their own`)
       }
     }
     if (err instanceof RollbackWith) return err.response

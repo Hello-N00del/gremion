@@ -85,6 +85,16 @@ describe('member slide-over', () => {
     expect(h.goto).toHaveBeenCalledWith('/members?member=jo', expect.objectContaining({ replaceState: true, noScroll: true, keepFocus: true }))
   })
 
+  it('does not list a parked record as an office the person held', async () => {
+    h.search = '?member=mira'
+    const parked = tenure({ id: 't9', office: 'Abgestellt', startsOn: '1900-01-01', endedOn: '1900-01-01', live: false, closed: true, canEnd: false })
+    mount({ ...ADMIN, memberDetail: { ...DETAIL, tenures: [...DETAIL.tenures, parked] } })
+    await open('Mira Kowalski')
+    expect(panel().textContent).toContain('Protokoll')
+    expect(panel().textContent).not.toContain('Abgestellt')
+    expect(panel().textContent).not.toContain('1900')
+  })
+
   it('shows terms with their state, the vote per committee, individual rights and admin roles', async () => {
     h.search = '?member=mira'
     mount(ADMIN)

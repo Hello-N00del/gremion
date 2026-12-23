@@ -71,6 +71,30 @@ describe('verifyCutover', () => {
     expect(v.diffs).toEqual(expect.arrayContaining([{ metric: 'voting_without_committee', legacy: 0, idt: 1 }, { metric: 'office_without_committee', legacy: 0, idt: 1 }]))
   })
 
+  it('a history row a live row supersedes is parked: it stays counted as a tenure and is compared as a superseded record', async () => {
+    const s = await seeded()
+    // the same office from the same day as the live assignment, another person: the live row holds the days
+    const record = await legacy.history({ seat: s.seat, sub: s.b, start: 'current_date - 10', end: 'current_date + 100', reason: 'removed', createdAt: 'now()' })
+    const run = await runBackfill({ kc: s.kc, actorId: ACTOR })
+    expect(run.state).toBe('verified')
+    expect(run.superseded).toEqual([{ table: 'role_assignment_history', id: record, code: 'same_day_restart' }])
+
+    const v = await verifyCutover({ superseded: 1 })
+    expect(v.diffs).toEqual([])
+    expect(v.counts['tenures']).toEqual({ legacy: 2, idt: 2 })
+    expect(v.counts['tenures.superseded']).toEqual({ legacy: 1, idt: 1 })
+    const notes = (await inKernel(getDb(), customerId, (tx) => tx`SELECT before->>'record' AS record FROM idt.roster_change WHERE basis_note = 'superseded_record_parked'`)) as unknown as { record: string }[]
+    expect(notes).toEqual([{ record }])
+    // without the number of the run the metric is not compared
+    expect(Object.keys((await verifyCutover()).counts)).not.toContain('tenures.superseded')
+
+    // a parked row that lost its code is named
+    await admin(`UPDATE idt.tenure SET warning_codes = array_remove(warning_codes, 'backfill_superseded') WHERE 'backfill_superseded' = ANY (warning_codes)`)
+    const broken = await verifyCutover({ superseded: 1 })
+    expect(broken.ok).toBe(false)
+    expect(broken.diffs).toEqual([{ metric: 'tenures.superseded', legacy: 1, idt: 0 }])
+  })
+
   it('verify reads only: the row counts of idt do not move', async () => {
     await seeded()
     const count = async () => Number(((await inKernel(getDb(), customerId, (tx) => tx`SELECT (SELECT count(*) FROM idt.membership) + (SELECT count(*) FROM idt.tenure) + (SELECT count(*) FROM idt.authz_grant) + (SELECT count(*) FROM idt.person) AS n`)) as unknown as { n: string }[])[0]!.n)

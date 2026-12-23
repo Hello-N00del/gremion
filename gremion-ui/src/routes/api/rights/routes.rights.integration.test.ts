@@ -853,6 +853,58 @@ describe('an admin revoke that was not followed through is completed by repeatin
     expect((await audits('admin.revoke')).at(-1)!.new_value).toBe(`${u1.appUnitId}:${id}:${target.personId}:body_admin:ok`)
   })
 
+  it('the repeat asks for the fresh login, and once nothing is owed it projects and writes no entry, also for a person with another admin role', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    expect((await takeBack(id)).status).toBe(200)
+    w.projections.length = 0
+    const stale = await call(grantRevoke, council, `/api/rights/grants/${id}/revoke`, { params: { id }, loa: 1 })
+    expect([stale.status, await stale.json()]).toEqual([401, { error: 'STEP_UP_REQUIRED', requiredLoa: 2 }])
+    // the trail shows a revocation that ran through: no further entry
+    const before = (await audits('admin.revoke')).length
+    expect((await takeBack(id)).status).toBe(200)
+    expect((await audits('admin.revoke')).length).toBe(before)
+
+    await appoint({ handle: target.handle, level: 'customer', role: 'finance' })
+    w.projections.length = 0
+    expect((await json(await takeBack(id))).data).toMatchObject({ id, alreadyClosed: true })
+    expect(w.projections).toEqual([target.personId])
+    expect((await audits('admin.revoke')).length).toBe(before)
+  })
+
+  it('the same role given again: the repeat of the old grant projects and writes no entry, although its logout was never recorded as made', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    expect((await withoutDirectory(() => takeBack(id))).status).toBe(200)
+    await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    w.projections.length = 0
+    expect((await takeBack(id)).status).toBe(200)
+    expect(w.projections).toEqual([target.personId])
+    expect((await audits('admin.revoke')).map((a) => a.new_value.split(':').at(-1))).toEqual(['projection_failed'])
+  })
+
+  it('the revoke of another grant that ran through does not settle what the first one still owes', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    expect((await withoutDirectory(() => takeBack(id))).status).toBe(200)
+    const other = await appoint({ handle: target.handle, level: 'unit', unitId: u1.appUnitId })
+    expect((await takeBack(other)).status).toBe(200)
+    expect((await takeBack(id)).status).toBe(200)
+    const scope = w.administrationBodyId
+    expect((await audits('admin.revoke')).map((a) => a.new_value)).toEqual([
+      `${scope}:${id}:${target.personId}:it_admin:projection_failed`,
+      `${u1.appUnitId}:${other}:${target.personId}:body_admin:ok`,
+      `${scope}:${id}:${target.personId}:it_admin:ok`,
+    ])
+  })
+
+  it('a revoke-all that closes nothing makes up what an earlier revoke owes, on record for that grant, once', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    expect((await withoutDirectory(() => takeBack(id))).status).toBe(200)
+    const takeAll = () => call(revokeAll, council, '/api/rights/grants/revoke-all', { body: { handle: target.handle } })
+    expect((await takeAll()).status).toBe(200)
+    expect((await takeAll()).status).toBe(200)
+    const scope = w.administrationBodyId
+    expect((await audits('admin.revoke')).map((a) => a.new_value)).toEqual([`${scope}:${id}:${target.personId}:it_admin:projection_failed`, `${scope}:${id}:${target.personId}:it_admin:ok`])
+  })
+
   it('a grant that is no admin grant and is closed already stays `not_open`', async () => {
     const id = (await json(await call(grantsPOST, council, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' } }))).data.id as string
     const revoke = () => call(grantRevoke, council, `/api/rights/grants/${id}/revoke`, { params: { id } })

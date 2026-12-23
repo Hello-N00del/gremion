@@ -12,7 +12,9 @@
 //   * `term_start` of a member whose legacy term_start is NULL (the backfill opens it at joined_at), and
 //     `term_start` / `term_end` of the members whose legacy term dates the backfill keeps only as notes (a past
 //     term_end, a future term_start): legacy reads ignored both, the backfilled rows are open, both modes list them;
-//   * the election method `poll` (folded into direct_election by the backfill) is not in the fixture.
+//   * the election method `poll` (folded into direct_election by the backfill) is not in the fixture;
+//   * a history row a live row supersedes (the backfill parks it: code backfill_superseded, note superseded_record_parked)
+//     is listed by the legacy history and by no dated read of the kernel model (its own case below).
 // The grace derivation and its lapse (grace is never written by the legacy code) are kernel-mode assertions below.
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -398,5 +400,63 @@ describe('a recalled or replaced holder whose planned end lies in the FUTURE (th
     // NAMED DIFFERENCE: legacy end_date is the planned end (ahead); the kernel row ended on the archive day
     expect(new Date(h.app!.end_date).getTime()).toBeGreaterThan(Date.now())
     expect(new Date(h.kernel!.end_date).getTime()).toBeLessThan(Date.now())
+  })
+})
+
+describe('a history record a live row supersedes (the backfill parks it)', () => {
+  // The same office from the same day, given to another person: the live row holds the days. The kernel rows are written by the backfill's own
+  // mapping and the system writer, never by hand.
+  it('the holder reads the same in both modes; the parked record carries no right and only the legacy history lists it', async () => {
+    const sql = getDb()
+    const customerId = requireTenant().id
+    const appUnit = randomUUID()
+    const appSeat = randomUUID()
+    const k = await inKernel(sql, customerId, async (tx) => {
+      const bodyId = await seedBody(tx, customerId)
+      const unit = await seedUnit(tx, customerId, bodyId, { kind: 'committee', appUnitId: appUnit })
+      return { bodyId, unitId: unit.unitId, held: await seedPerson(tx, customerId), gone: await seedPerson(tx, customerId) }
+    })
+    await sql`INSERT INTO org_units (id, name, kind, description) VALUES (${appUnit}, ${name('P')}, 'committee', ${MARK})`
+    await sql`INSERT INTO committee_roles (id, org_unit_id, name, election_method, is_elected, grace_period_days) VALUES (${appSeat}, ${appUnit}, ${name('POffice')}, 'manual', false, 14)`
+    await sql.unsafe(`INSERT INTO role_assignments (role_id, user_keycloak_id, start_date, end_date, assigned_by_keycloak_id, created_at) VALUES ($1, $2, current_date - 30, current_date + 300, $2, now())`, [appSeat, k.held.subject])
+    const rows = (await sql.unsafe(
+      `INSERT INTO role_assignment_history (role_id, user_keycloak_id, start_date, end_date, ended_reason, created_at)
+       VALUES ($1, $2, current_date - 30, current_date + 100, 'removed', now())
+       RETURNING id::text AS id, role_id::text AS role_id, user_keycloak_id, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date,
+                 ended_reason, created_at::text AS created_at, to_char(created_at, 'YYYY-MM-DD') AS created_on`,
+      [appSeat, k.gone.subject],
+    )) as unknown as Parameters<typeof planHistoryTenure>[0][]
+    const plan = planHistoryTenure(rows[0]!)
+    const parkedId = await inKernel(sql, customerId, async (tx) => {
+      const w = systemWriter(tx as unknown as KernelTx)
+      const seat = await w.upsertSeat({ appSeatId: appSeat, bodyId: k.bodyId, unitId: k.unitId, title: name('POffice'), fillMode: 'appointment', graceDays: 14, roleKey: officeRoleKeyOf(appSeat) })
+      const held = await w.startTenure({ bodyId: k.bodyId, seatId: seat.seatId, personId: k.held.personId, startsOn: plan.startsOn, plannedEndOn: null })
+      expect(held.created).toBe(true)
+      const parked = await w.parkSupersededTenure({
+        record: rows[0]!.id, bodyId: k.bodyId, seatId: seat.seatId, personId: k.gone.personId, startsOn: plan.startsOn, plannedEndOn: plan.plannedEndOn, endedOn: plan.endedOn,
+        endReason: plan.endReason, archivedAt: plan.archivedAt, createdAt: plan.createdAt, source: plan.source, legacyRows: new Set([`${k.held.personId}|${plan.startsOn}`]), erased: false,
+      })
+      return parked.tenureId
+    })
+    const held = k.held.subject!
+    const gone = k.gone.subject!
+
+    const active = await both(async () => (await getActiveAssignment(appSeat))?.user_keycloak_id)
+    expect(active).toEqual({ app: held, kernel: held })
+    const holders = await both(async () => (await getRosterFacts(appUnit)).holders.map((x) => x.userId))
+    expect(holders).toEqual({ app: [held], kernel: [held] })
+    const names = await both(() => listActiveRoleNamesForUser(gone))
+    expect(names).toEqual({ app: [], kernel: [] })
+
+    // NAMED DIFFERENCE: the legacy history lists the superseded record, no dated read of the kernel model shows the parked row
+    const history = await both(async () => (await listHistory(appUnit)).map((x) => x.user_keycloak_id))
+    expect(history).toEqual({ app: [gone], kernel: [] })
+
+    const marks = await inKernel(sql, customerId, async (tx) => (await tx`
+      SELECT t.warning_codes AS codes, c.basis_note AS note,
+             (SELECT count(*)::int FROM idt.authz_grant g WHERE g.origin_tenure_id = t.tenure_id AND g.state IN ('active', 'scheduled')) AS grants
+        FROM idt.tenure t JOIN idt.roster_change c ON c.tenure_id = t.tenure_id
+       WHERE t.tenure_id = ${parkedId}`) as unknown as { codes: string[]; note: string; grants: number }[])
+    expect(marks).toEqual([{ codes: ['backfill_superseded'], note: 'superseded_record_parked', grants: 0 }])
   })
 })

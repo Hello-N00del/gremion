@@ -1,9 +1,11 @@
 // Whom a person without a committee can turn to: the names of the council admins, for the dashboard card. The holders are
 // read from the kernel model (live, customer-wide `council_admin` grants of active persons), the names from the directory.
-// Names only. It never fails the page: null means the card stays as it is without them.
+// Names only. It never fails the page: null leaves the card without that line, `unread` makes it say that the names
+// could not be read. A failure is logged by its class, never its message.
 import { readAdministrationBodyId } from '$lib/rights/load'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { getRollout } from '$lib/server/rollout'
+import { errorToken } from '$lib/server/roster/error-token'
 import { rosterRead } from '$lib/server/roster/ids'
 
 /** The most names the card holds. */
@@ -29,32 +31,40 @@ function councilAdminSubjects(): Promise<string[]> {
   })
 }
 
+const unreadable = (err: unknown) => console.error(`[dashboard] the council admins could not be read (code contacts_unreadable, ${errorToken(err)})`)
+
 /**
- * The names of the council admins, sorted; empty when there is none. Null before the roster is in the kernel (nothing is read
- * then) and when the names cannot be read.
+ * The names of the council admins, sorted; empty when there is none. `unread` when the roster is in the kernel and the names
+ * cannot be read. Null before that (nothing is read then), and when the flag that says so cannot be read.
  */
-export async function councilAdminNames(): Promise<string[] | null> {
+export async function councilAdminNames(): Promise<string[] | 'unread' | null> {
   try {
     if ((await getRollout('roster.source')) !== 'kernel') return null
+  } catch (err) {
+    unreadable(err)
+    return null
+  }
+  try {
     const subjects = await councilAdminSubjects()
     const kc = getKeycloakAdminClientForCurrentTenant()
-    let unread = false
+    const failed: string[] = []
     const names = await Promise.all(
       subjects.map(async (id) => {
         try {
           const u = await kc.getUser(id)
           return u.enabled ? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() : ''
         } catch (err) {
-          if (!(err instanceof Error && err.message === 'User not found')) unread = true
+          if (!(err instanceof Error && err.message === 'User not found')) failed.push(errorToken(err))
           return ''
         }
       }),
     )
     const found = names.filter((n) => n !== '').sort((a, b) => a.localeCompare(b, 'de'))
+    if (failed.length > 0) console.error(`[dashboard] a council admin name could not be read from the directory (code contacts_lookup_failed, ${[...new Set(failed)].join(', ')})`)
     // "nobody" is only said when every account could be asked about
-    return found.length === 0 && unread ? null : found
-  } catch {
-    console.error('[dashboard] the council admins could not be read (code contacts_unreadable)')
-    return null
+    return found.length === 0 && failed.length > 0 ? 'unread' : found
+  } catch (err) {
+    unreadable(err)
+    return 'unread'
   }
 }

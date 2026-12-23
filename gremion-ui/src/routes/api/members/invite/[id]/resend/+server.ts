@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter } from '$lib/server/members-admin/flow'
+import { answering, enter } from '$lib/server/members-admin/flow'
 import { success } from '$lib/server/members-admin/errors'
 import { resendInvite } from '$lib/server/members-admin/invite'
 import { inviteErrorResponse } from '$lib/server/members-admin/invite-errors'
@@ -14,12 +14,14 @@ export const POST: RequestHandler = async (event) => {
   if (e instanceof Response) return e
   const limited = requireInviteRateLimit(e.actor)
   if (limited) return limited
-  try {
-    const { warnings, ...data } = await resendInvite(e.user, event.params.id, SITE)
-    return success(data, warnings)
-  } catch (err) {
-    const answer = inviteErrorResponse(err)
-    if (answer === null) throw err
-    return answer
-  }
+  return answering(async () => {
+    try {
+      const { warnings, ...data } = await resendInvite(e.user, event.params.id, SITE)
+      return success(data, warnings)
+    } catch (err) {
+      const answer = inviteErrorResponse(err)
+      if (answer === null) throw err
+      return answer
+    }
+  })
 }

@@ -322,6 +322,8 @@ const electionSites: CheckSite[] = [
   elections('routes/api/elections/+server.ts')('POST:POST:2', 'elections', 'elections.create', 'unit', COUNCIL),
   elections('routes/elections/+page.server.ts')('load:load:1', 'elections', 'elections.view', 'customer', MEMBER),
   elections('routes/elections/+page.server.ts')('load:load:2', 'elections', 'elections.manage', 'unit', COUNCIL_OR_IT),
+  elections('routes/elections/+page.server.ts')('load:load:3', 'elections', 'elections.create', 'unit', COUNCIL_OR_IT,
+    'the button for a new election, asked as held in any committee like the empty creation form'),
   elections('routes/elections/manage/+page.server.ts')('load:load:1', 'elections', 'elections.manage', 'unit', COUNCIL_OR_IT),
   elections('routes/elections/new/+page.server.ts')('load:load:1', 'elections', 'elections.view', 'customer', MEMBER),
   elections('routes/elections/new/+page.server.ts')('load:load:2', 'elections', 'elections.create', 'unit', COUNCIL_OR_IT),

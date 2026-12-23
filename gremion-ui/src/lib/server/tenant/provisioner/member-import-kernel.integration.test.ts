@@ -226,6 +226,30 @@ describe('the member import in kernel mode', () => {
     expect([...r.projection.held.get(ada.id)!]).toEqual(['member'])
   })
 
+  it('sessions that could not be ended at all are ended by the next run of the import, once', async () => {
+    await world()
+    const r = realm()
+    const text = LIST([['Ada Alpha', 'ada@example.org', 'member']])
+    await run(r, text)
+    const ada = r.users[0]!
+    r.projection.held.set(ada.id, new Set(['member', 'it-admin']))
+    let calls = 0
+    let down = true
+    r.projection.kc.logoutUser = async () => {
+      calls += 1
+      // the logout before the removal works, everything after it fails until the directory is back
+      if (down && calls >= 2) throw new Error('Keycloak is down')
+    }
+    expect((await run(r, text)).projection).toEqual({ projected: 0, failed: [{ row: 2, code: 'sessions_not_ended' }] })
+    down = false
+    calls = 0
+    expect((await run(r, text)).projection).toEqual({ projected: 1, failed: [] })
+    expect(calls).toBe(1)
+    calls = 0
+    await run(r, text)
+    expect(calls).toBe(0)
+  })
+
   it('an account that is switched off is not placed: a new one is left alone before the account step, and so is one whose person exists already', async () => {
     await world()
     const r = realm()

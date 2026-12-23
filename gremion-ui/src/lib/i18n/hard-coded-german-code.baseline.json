@@ -4,7 +4,7 @@
   "gremion-ui/src/lib/components/legal/LegalDoc.svelte": 3,
   "gremion-ui/src/lib/modules/availability.ts": 8,
   "gremion-ui/src/lib/modules/manifests/core.ts": 9,
-  "gremion-ui/src/lib/modules/manifests/governance.ts": 11,
+  "gremion-ui/src/lib/modules/manifests/governance.ts": 13,
   "gremion-ui/src/lib/retention-tiers.ts": 13,
   "gremion-ui/src/lib/server/boundary/rules.ts": 1,
   "gremion-ui/src/lib/server/config.ts": 3,

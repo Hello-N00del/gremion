@@ -67,6 +67,7 @@ const TEXT = {
   handles_incomplete: () => m['api.rights.handles_incomplete'](),
   office_title_reserved: () => m['api.rights.office_title_reserved'](),
   groups_not_reconciled: () => m['api.rights.groups_not_reconciled'](),
+  standing_kept: () => m['api.rights.standing_kept'](),
   unauthorized: () => m['api.rights.unauthorized'](),
   not_found: () => m['api.rights.not_found'](),
   no_person: () => m['api.rights.no_person'](),
@@ -82,7 +83,7 @@ export function textOf(code: string): string {
 }
 
 export interface Warning {
-  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated' | 'answer_incomplete' | 'after_write_failed' | 'handles_incomplete' | 'groups_not_reconciled'
+  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated' | 'answer_incomplete' | 'after_write_failed' | 'handles_incomplete' | 'groups_not_reconciled' | 'standing_kept'
   /** a detail that is a code, never a message: `sessions_not_ended`, `keycloak_failed`, ... */
   detail?: string
 }

@@ -58,7 +58,7 @@
         <a href="/votes" class="inline-link">{$t('nav.item.votes')}</a>.
       </p>
     </div>
-    {#if data.isAdmin}
+    {#if data.canCreate}
       <a href="/elections/new" class="btn btn-sm btn-primary"><Icon name="plus" size={14} /> {$t('elections.createNewElection')}</a>
     {/if}
   </div>
@@ -78,7 +78,12 @@
     </div>
   {/if}
 
-  {#if data.elections.length === 0}
+  {#if data.loadFailed}
+    <div class="empty-card" role="alert">
+      <Icon name="shield" size={26} />
+      <span>{$t('elections.loadFailed')}</span>
+    </div>
+  {:else if data.elections.length === 0}
     <div class="empty-card">
       <Icon name="shield" size={26} />
       {#if data.isAdmin}
@@ -203,6 +208,14 @@
   }
   .seg-n {
     font-size: 12px;
+  }
+  /* a phone: every control of the list is a 44 px target */
+  @media (max-width: 639px) {
+    .seg-btn,
+    .page-head :global(.btn),
+    .election-actions :global(.btn) {
+      min-height: var(--touch-target-min);
+    }
   }
 
   .kind-badge {

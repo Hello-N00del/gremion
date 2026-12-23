@@ -75,6 +75,29 @@ describe('invite page data', () => {
   })
 })
 
+describe('the roles of the whole organisation, when they cannot be read', () => {
+  beforeEach(() => {
+    h.reach = { customerWide: true, units: [] }
+  })
+
+  it.each([
+    ['a failing read', () => new Response(JSON.stringify({ success: false, code: 'roster_unreadable', error: 'x' }), { status: 503 }), 'status 503, code roster_unreadable'],
+    ['an answer that is not the API\'s own', () => new Response('<html>', { status: 500 }), 'status 500, code none'],
+  ])('%s is told to the page and logged by status and code', async (_what, make, line) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.mockImplementation(async () => make())
+    const data = await run(inviteLoad)
+    expect(data).toMatchObject({ customerRoles: [], customerRolesFailed: true })
+    expect(logged.mock.calls.flat().join(' ')).toContain(line)
+    logged.mockRestore()
+  })
+
+  it('a person without the right to read roles is told nothing', async () => {
+    api.mockResolvedValue(new Response(JSON.stringify({ success: false, code: 'forbidden', error: 'x' }), { status: 403 }))
+    expect(await run(inviteLoad)).toMatchObject({ customerRoles: [], customerRolesFailed: false })
+  })
+})
+
 describe('pending page data', () => {
   it('adds the committee name and the text of what failed', async () => {
     api.mockResolvedValue(ok({ invites: [row({ lastErrorCode: 'mail_failed' }), row({ unitId: null })], directoryUnavailable: true, truncated: false }))

@@ -105,7 +105,7 @@
     </div>
   </div>
 
-  <Notices alert={pageAlert} status={pageStatus} />
+  <Notices alert={pageAlert} status={[...pageStatus, ...warningTexts(data.warnings ?? [], $t)]} />
 
   {#if data.error || !data.office}
     <p class="text-sm text-rust" role="alert">{data.error?.message ?? $t('members.admin.roles.failed')}</p>

@@ -178,6 +178,7 @@ modules/elections/app/routes/api/elections/+server.ts#POST:POST:1 | elections | 
 modules/elections/app/routes/api/elections/+server.ts#POST:POST:2 | elections | elections.create | unit | hasRole council-admin
 modules/elections/app/routes/elections/+page.server.ts#load:load:1 | elections | elections.view | customer | hasRole member
 modules/elections/app/routes/elections/+page.server.ts#load:load:2 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/+page.server.ts#load:load:3 | elections | elections.create | unit | hasRole council-admin OR hasRole it-admin
 modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
 modules/elections/app/routes/elections/new/+page.server.ts#load:load:1 | elections | elections.view | customer | hasRole member
 modules/elections/app/routes/elections/new/+page.server.ts#load:load:2 | elections | elections.create | unit | hasRole council-admin OR hasRole it-admin

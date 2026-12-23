@@ -6,7 +6,7 @@ import UnplacedGuestCard from './UnplacedGuestCard.svelte'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const base = { gremiumSingular: 'Gremium', councilAdmin: 'Ratsverwaltung' }
-const card = (councilAdmins?: string[] | null) =>
+const card = (councilAdmins?: string[] | 'unread' | null) =>
   render(UnplacedGuestCard, { props: { ...base, ...(councilAdmins === undefined ? {} : { councilAdmins }) } }).container
 
 afterEach(() => cleanup())
@@ -21,6 +21,11 @@ describe('unplaced guest card', () => {
   it('says so plainly when none is found', () => {
     const c = card([])
     expect(c.textContent).toContain(m['invite.unplaced.noContact']({ councilAdmin: 'Ratsverwaltung' }))
+  })
+
+  it('says that the names could not be read', () => {
+    const c = card('unread')
+    expect(c.querySelector('[data-testid="unplaced-contacts"]')?.textContent?.trim()).toBe(m['dashboard.unplacedNamesUnread']({ councilAdmin: 'Ratsverwaltung' }))
   })
 
   it.each([['not given', undefined], ['null', null]] as const)('is the card as before when the names are %s', (_name, value) => {

@@ -1,5 +1,5 @@
 // Whom the dashboard names to a person who is not in any committee: nobody before the cutover (nothing is read), the holders
-// of the council admin grant after it, by the names the directory holds, and the card as before when something cannot be read.
+// of the council admin grant after it, by the names the directory holds; `unread` when they cannot be read, logged by class only.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -50,6 +50,12 @@ beforeEach(() => {
   h.users = new Map()
 })
 
+/** What the call logged; the lines are not printed. */
+function logged() {
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  return { lines: () => spy.mock.calls.map((c) => c.join(' ')), restore: () => spy.mockRestore() }
+}
+
 describe('councilAdminNames', () => {
   it('reads nothing before the cutover', async () => {
     h.source = 'app'
@@ -70,25 +76,40 @@ describe('councilAdminNames', () => {
     expect(await councilAdminNames()).toEqual([])
   })
 
-  it('keeps the names it got when one lookup fails', async () => {
-    h.subjects = ['a', 'x']
+  it('keeps the names it got when one lookup fails, and logs the failure by its class', async () => {
+    const log = logged()
+    h.subjects = ['a', 'x', 'gone']
     h.users.set('a', { firstName: 'Ada', lastName: 'Lovelace', enabled: true })
     h.users.set('x', 'down')
     expect(await councilAdminNames()).toEqual(['Ada Lovelace'])
+    // one line: an account that is unknown is no failed lookup, and nothing of the message or the account is in it
+    expect(log.lines()).toEqual(['[dashboard] a council admin name could not be read from the directory (code contacts_lookup_failed, Error)'])
+    log.restore()
   })
 
   it.each([
-    ['the flag', () => (h.source = 'unreadable')],
-    ['the roster', () => (h.readFails = true)],
+    ['the roster', () => (h.readFails = true), '[dashboard] the council admins could not be read (code contacts_unreadable, Error)'],
     [
       'the directory',
       () => {
         h.subjects = ['x']
         h.users.set('x', 'down')
       },
+      '[dashboard] a council admin name could not be read from the directory (code contacts_lookup_failed, Error)',
     ],
-  ])('answers null when %s cannot be read', async (_what, break_) => {
+  ])('answers unread when %s cannot be read', async (_what, break_, line) => {
+    const log = logged()
     break_()
+    expect(await councilAdminNames()).toBe('unread')
+    expect(log.lines()).toEqual([line])
+    log.restore()
+  })
+
+  it('answers null when the flag cannot be read: whether the line belongs on the card is not known', async () => {
+    const log = logged()
+    h.source = 'unreadable'
     expect(await councilAdminNames()).toBeNull()
+    expect(log.lines()).toEqual(['[dashboard] the council admins could not be read (code contacts_unreadable, Error)'])
+    log.restore()
   })
 })

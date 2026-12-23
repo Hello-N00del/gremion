@@ -96,7 +96,7 @@ describe('assign dialog', () => {
 
   it('links each office to its rights for a person who may edit them, and not otherwise', () => {
     mount()
-    expect(within(rowOf('Protokoll')).getByRole('link', { name: 'Rechte: Protokoll' }).getAttribute('href')).toBe('/members/offices/r-proto')
+    expect(within(rowOf('Protokoll')).getByRole('link', { name: 'Rechte: Protokoll' }).getAttribute('href')).toBe(`/members/offices/r-proto?unit=${UNIT}`)
     document.body.innerHTML = ''
     mount({ roster: 'kernel', rights: { editRoster: true, editRoles: false } })
     expect(screen.queryByRole('link', { name: /^Rechte/ })).toBeNull()

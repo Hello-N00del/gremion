@@ -9,6 +9,7 @@
 //
 // Rights, as the kernel asks them: creating, renaming and the grace period are `idt.structure.manage`, a bundle `idt.role.manage` (authz/write-authorizer.ts).
 // Retiring an office is not offered: the kernel has no route for it on the wire (a named residual); an office ends with its committee.
+import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import { RIGHT_KEY_PATTERN, rightDef } from '@gremion/rights'
 import { LOA, evaluateStepUp } from '$lib/auth/step-up'
@@ -19,8 +20,9 @@ import { RosterPortError } from '$lib/server/roster/write-fence'
 import { env } from '$env/dynamic/private'
 import { can } from '$lib/rights/can'
 import { listActiveRoleNamesForUser } from '$lib/server/governance/governance-db'
+import { assertOfficeTitleAllowed } from '$lib/server/governance/office-title'
 import { reconcileUserRoleGroups, unionRoleGroupGrants } from '$lib/server/governance/role-group-reconcile'
-import { failure, stepUpRequired, success, type Warning } from './errors'
+import { failure, stepUpRequired, success, textOf, type Warning } from './errors'
 import { appRefusal, commit, deny, refuse, type Entered } from './flow'
 import { authoriseAll, authoriseAny, locateSeat, locateUnit, scopeIdOf } from './scope'
 
@@ -77,18 +79,37 @@ export const officeGroups = { kc: () => getKeycloakAdminClientForCurrentTenant()
 const groupsOfTitle = (title: string): string[] => unionRoleGroupGrants([title, title.trim().slice(0, 200)])
 
 /**
- * A title that a module maps to flat groups holds for the whole customer, whichever committee the office belongs to: only who manages roles
- * customer-wide gives or renames an office to it. The same rule stands in the governance layer (`assertOfficeTitleAllowed`); the two are to be joined.
+ * The one rule for a title that carries module groups (governance/office-title.ts): null when this caller may write it, else the answer, audited as
+ * the refusal of the act.
  */
-const officeTitleGate = (title: string, isCustomerWide: boolean): boolean => isCustomerWide || groupsOfTitle(title).length === 0
+async function titleRefusal(e: Entered, field: string, title: string, scopeId: string, parts: readonly string[]): Promise<Response | null> {
+  const customerWide = await can(e.user, 'idt.role.manage', 'customer')
+  try {
+    await assertOfficeTitleAllowed(title, customerWide)
+    return null
+  } catch (err) {
+    if (err instanceof RosterPortError) return appRefusal(e, field, err.code, err.status, scopeId, parts)
+    console.error('[members-admin] roster.source could not be read (code roster_unreadable)')
+    return failure('roster_unreadable', 503, { retryable: true })
+  }
+}
 
 /**
- * After a rename: the flat groups of the people who hold the office follow the titles. The reconcile works over the titles that exist now, so the
- * groups of the OLD title that nothing else gives a person are taken back here. Returns false when this could not be done for everybody.
+ * After a rename: the flat groups of the people who hold the office follow the titles. The groups of the OLD title that nothing else gives a person
+ * are taken back first, on their own: a group of the new title that cannot be added does not keep them. The reconcile then works over the titles that
+ * exist now. It reads the titles as they are stored, so it is safe to run when it is not known whether the rename was written. Returns false when
+ * this could not be done for everybody.
  */
 async function reconcileRenamed(seatId: string, oldTitle: string): Promise<boolean> {
   let complete = true
-  try {
+  const attempt = async (step: () => Promise<void>) => {
+    try {
+      await step()
+    } catch {
+      complete = false
+    }
+  }
+  await attempt(async () => {
     const holders = await rosterRead({}, async (tx) =>
       (await tx`
         SELECT DISTINCT p.idp_subject FROM idt.tenure t JOIN idt.person p ON p.person_id = t.person_id
@@ -96,21 +117,23 @@ async function reconcileRenamed(seatId: string, oldTitle: string): Promise<boole
     )
     const kc = officeGroups.kc()
     for (const { idp_subject: subject } of holders) {
-      try {
-        await reconcileUserRoleGroups(subject, kc)
+      await attempt(async () => {
         const kept = new Set(unionRoleGroupGrants(await listActiveRoleNamesForUser(subject)))
         const stale = new Set(groupsOfTitle(oldTitle).filter((g) => !kept.has(g)))
-        if (stale.size === 0) continue
+        if (stale.size === 0) return
         for (const g of await kc.listUserGroups(subject)) if (stale.has(g.name)) await kc.removeUserFromGroup(subject, g.id)
-      } catch {
-        complete = false
-      }
+      })
+      await attempt(() => reconcileUserRoleGroups(subject, kc))
     }
-  } catch {
-    complete = false
-  }
+  })
   if (!complete) console.error('[members-admin] the groups of the holders of a renamed office could not all be brought in line (code groups_not_reconciled)')
   return complete
+}
+
+/** A failure answer with a warning beside it. */
+async function withWarning(response: Response, code: Warning['code']): Promise<Response> {
+  const body = (await response.json()) as Record<string, unknown>
+  return json({ ...body, warnings: [{ code, error: textOf(code) }] }, { status: response.status })
 }
 
 /** The reads that follow a write (overridable in tests). */
@@ -158,7 +181,8 @@ export async function createOfficeFlow(site: string, e: Entered, event: Ev, raw:
   if (!parsed.success) return failure('bad_request', 400)
   const i = parsed.data
   const unit = u.row
-  if (!officeTitleGate(i.name, await can(e.user, 'idt.role.manage', 'customer'))) return appRefusal(e, 'office.create', 'office_title_reserved', 422, unit.appUnitId)
+  const reserved = await titleRefusal(e, 'office.create', i.name, unit.appUnitId, [])
+  if (reserved !== null) return reserved
   if (bundleNeedsFreshLogin(i.capabilityKeys, e)) return stepUpRequired()
 
   const made = await commit<{ id: string }>({
@@ -228,19 +252,28 @@ export async function updateOfficeFlow(site: string, e: Entered, event: Ev, offi
   const seat = located.row!
   const u = parsed.data
   const renamed = u.title !== undefined && u.title !== seat.title
-  if (renamed && !officeTitleGate(u.title!, await can(e.user, 'idt.role.manage', 'customer'))) return appRefusal(e, 'office.update', 'office_title_reserved', 422, seat.appUnitId, [seat.seatId])
+  const reserved = renamed ? await titleRefusal(e, 'office.update', u.title!, seat.appUnitId, [seat.seatId]) : null
+  if (reserved !== null) return reserved
+  // the groups follow a title: asked only when the old or the new one carries any
+  const regroup = u.title !== undefined && (groupsOfTitle(seat.title).length > 0 || groupsOfTitle(u.title).length > 0)
+  let regrouped = true
   const out = await commit({
     actor: e.actor,
     field: 'office.update',
     scopeId: seat.appUnitId,
     refusedParts: [seat.seatId],
     write: (kw) => kw.updateSeat(seat.seatId, { ...(u.title !== undefined ? { title: u.title } : {}), ...(u.graceDays !== undefined ? { graceDays: u.graceDays } : {}), ...(u.capabilityKeys !== undefined ? { capabilityKeys: u.capabilityKeys } : {}) }),
+    // the rename may stand: the groups follow what is stored now
+    onUnknown: regroup
+      ? async () => {
+          regrouped = await reconcileRenamed(seat.seatId, seat.title)
+        }
+      : undefined,
     parts: (w) => [w.id],
   })
-  if (!out.ok) return out.response
+  if (!out.ok) return regrouped ? out.response : withWarning(out.response, 'groups_not_reconciled')
   const warnings: Warning[] = [...out.warnings]
-  // the groups follow a title: asked only when the old or the new one carries any
-  if (u.title !== undefined && (groupsOfTitle(seat.title).length > 0 || groupsOfTitle(u.title).length > 0) && !(await reconcileRenamed(seat.seatId, seat.title))) warnings.push({ code: 'groups_not_reconciled' })
+  if (regroup && !(await reconcileRenamed(seat.seatId, seat.title))) warnings.push({ code: 'groups_not_reconciled' })
   const after = await readBack(async () => (await officeReads.offices({ seatId: seat.seatId }))[0] ?? null)
   if (after !== undefined) return success(after, warnings)
   // what is known without the read: the office as it was found, with what the request changed

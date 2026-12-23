@@ -19,7 +19,6 @@ const NIL = '00000000-0000-0000-0000-000000000000'
 const ROLE = `erasure_test_app_${randomBytes(6).toString('hex')}`
 
 let customerId: string
-let createdInviteTable = false
 
 /** The tenant pool, with every transaction of the code under test switched to the restricted role. */
 const hookDb = (): Sql => {
@@ -50,13 +49,6 @@ async function grantAppRole() {
 beforeAll(async () => {
   const sql = getDb()
   await sql.unsafe(`CREATE ROLE ${ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS`)
-  // the invite table is another unit's migration (0070); where this checkout does not have it yet, the columns of its plan stand in
-  const [t] = await sql<{ there: boolean }[]>`SELECT to_regclass('public.member_invite') IS NOT NULL AS there`
-  if (!t!.there) {
-    createdInviteTable = true
-    await sql`CREATE TABLE member_invite (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kc_user_id text NOT NULL, language text NOT NULL,
-                invited_by uuid NOT NULL, expires_at timestamptz NOT NULL, state text NOT NULL)`
-  }
 }, 120_000)
 
 beforeEach(async () => {
@@ -70,8 +62,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await clearLegacyRoster()
   const sql = getDb()
-  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log CASCADE`
-  if (createdInviteTable) await sql`DROP TABLE member_invite`
+  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log, member_invite CASCADE`
   await sql.unsafe(`DROP OWNED BY ${ROLE}; DROP ROLE ${ROLE}`)
 })
 
@@ -127,9 +118,10 @@ async function world(opts: { onlyAdmin?: boolean } = {}): Promise<World> {
   }
   await sql`INSERT INTO rollout_flag (key, value, set_by) VALUES ('rights.mode.board', 'shadow', ${sub})`
   await sql`INSERT INTO roster_cutover_run (state, started_by, finished_at) VALUES ('verified', ${sub}, now())`
-  await sql`INSERT INTO member_invite (kc_user_id, language, invited_by, expires_at, state) VALUES
-              (${sub}, 'de', ${other}, now() + interval '1 day', 'applied'),
-              (${other}, 'de', ${sub}, now() + interval '1 day', 'applied')`
+  const basis = sql.json({ kind: 'decision', note: 'Beispielvermerk' })
+  await sql`INSERT INTO member_invite (kc_user_id, language, basis, invited_by, expires_at, state) VALUES
+              (${sub}, 'de', ${basis}, ${other}, now() + interval '1 day', 'applied'),
+              (${other}, 'de', ${basis}, ${sub}, now() + interval '1 day', 'applied')`
   return { sub, other, unit1, unit2, ...ids }
 }
 
@@ -218,7 +210,8 @@ describe('erasure with the roster in the kernel model', () => {
     expect(log.map((r) => r.user_id)).toEqual([null, w.other])
     expect(await sql`SELECT set_by FROM rollout_flag ORDER BY key`).toEqual([{ set_by: 'erased' }, { set_by: 'erased' }])
     expect(await sql`SELECT started_by FROM roster_cutover_run`).toEqual([{ started_by: 'erased' }])
-    expect(await sql`SELECT kc_user_id, invited_by FROM member_invite`).toEqual([{ kc_user_id: w.other, invited_by: NIL }])
+    // the own invitation is gone with its basis; the one the person made keeps the kind of the basis and loses the free text
+    expect(await sql`SELECT kc_user_id, invited_by, basis FROM member_invite`).toEqual([{ kc_user_id: w.other, invited_by: NIL, basis: { kind: 'decision' } }])
   })
 
   it('a second run changes nothing', async () => {
@@ -342,6 +335,18 @@ describe('erasure with the roster still in the app tables', () => {
     const second = await runBackfill({ kc, actorId: other })
     expect(second.quarantined).toEqual([])
     expect(second.state).toBe('verified')
+  })
+
+  it('leaves a kernel model the app role has no access to yet, erases the rest and says what stays', async () => {
+    const w = await world()
+    await getDb().unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA idt FROM ${ROLE}; REVOKE USAGE ON SCHEMA idt FROM ${ROLE}`)
+
+    const res = await erase(w.sub)
+
+    expect(res).toMatchObject({ status: 'erased', counts: { idt_person_erased: 0, org_unit_members: 2 } })
+    expect(res.status === 'erased' ? res.residuals : []).toContainEqual(expect.objectContaining({ table: 'idt.person', column: 'idp_subject', rows: null }))
+    expect(await legacyRowsOf(w.sub)).toBe(0)
+    expect((await personRow(w.personId)).account_state).toBe('active')
   })
 
   it('a database without the kernel model is no error', async () => {

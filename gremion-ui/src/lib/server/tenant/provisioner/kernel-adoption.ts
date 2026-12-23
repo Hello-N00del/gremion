@@ -5,7 +5,8 @@
 // ready, leaves the customer in app mode (fully working) and says which command comes next.
 //
 // A REPEAT on a customer that is on the kernel roster moves nothing and projects the realm roles of its administrators again: what failed at the move
-// (the projection runs after it and never undoes it) is made up for by running the verb once more.
+// (the projection runs after it and never undoes it) is made up for by running the verb once more, a logout that could not be carried out included
+// (project-roles.ts).
 //
 // WHAT IT DOES once the model is ready: exactly the cutover of an existing customer, run by the system. The backfill (roster/backfill.ts) copies the
 // anchors, members and offices the customer has into the kernel model, makes the persons and the customer-scoped grants of every holder of an admin
@@ -30,10 +31,9 @@ import { ADMINISTRATION_BODY_KIND, ADMIN_REALM_ROLES } from '$lib/server/roster/
 import { assertCatalogueReady, RosterPreconditionError, type KernelWriteOptions } from '$lib/server/roster/system-writer'
 import { KernelRosterUnavailableError } from '$lib/server/roster/types'
 import type { PgTransaction } from '$lib/server/db/tx'
-import { projectWithFollowUp } from './project-roles'
+import { PROVISIONER_ACTOR, projectWithFollowUp } from './project-roles'
 
-/** The audit actor of a run the provisioner starts: a service principal, never a person and never a made-up Keycloak id. */
-export const PROVISIONER_ACTOR = 'provisioner-service'
+export { PROVISIONER_ACTOR }
 
 type PendingCode = 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'
 

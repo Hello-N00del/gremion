@@ -109,35 +109,40 @@ export function holdsPrivileged(personId: string): Promise<boolean> {
   })
 }
 
-/** The membership of the person in the committee that is live or still to come, or null. */
-export function liveMembership(personId: string, orgUnitId: string): Promise<string | null> {
+/**
+ * The membership of the person in the committee that is live or still to come, with its standing, or null. `until` (here and in the two reads below):
+ * only a record made no later than that moment counts.
+ */
+export function liveMembership(personId: string, orgUnitId: string, until: string | null = null): Promise<{ id: string; kind: string; voting: boolean } | null> {
   return rosterRead({}, async (tx) => {
     const rows = (await tx`
-      SELECT m.membership_id::text AS id FROM idt.membership m
+      SELECT m.membership_id::text AS id, m.participation_kind AS kind, m.voting FROM idt.membership m
        WHERE m.person_id = ${personId}::uuid AND m.org_unit_id = ${orgUnitId}::uuid AND m.ended_at IS NULL AND (m.valid_until IS NULL OR m.valid_until >= current_date)
-       ORDER BY m.valid_from, m.membership_id LIMIT 1`) as unknown as { id: string }[]
-    return rows[0]?.id ?? null
+         AND (${until}::text IS NULL OR m.created_at <= ${until}::text::timestamptz)
+       ORDER BY m.valid_from, m.membership_id LIMIT 1`) as unknown as { id: string; kind: string; voting: boolean }[]
+    return rows[0] ?? null
   })
 }
 
-export function liveTenure(personId: string, seatId: string): Promise<string | null> {
+export function liveTenure(personId: string, seatId: string, until: string | null = null): Promise<string | null> {
   return rosterRead({}, async (tx) => {
     const rows = (await tx`
       SELECT t.tenure_id::text AS id FROM idt.tenure t
        WHERE t.person_id = ${personId}::uuid AND t.seat_id = ${seatId}::uuid AND t.ended_at IS NULL AND (t.ended_on IS NULL OR t.ended_on >= current_date)
+         AND (${until}::text IS NULL OR t.created_at <= ${until}::text::timestamptz)
        ORDER BY t.starts_on, t.tenure_id LIMIT 1`) as unknown as { id: string }[]
     return rows[0]?.id ?? null
   })
 }
 
 /** An open grant of this role, given by hand, restricted to the committee (or customer-wide when `orgUnitId` is null). */
-export function liveGrant(personId: string, roleKey: string, orgUnitId: string | null): Promise<string | null> {
+export function liveGrant(personId: string, roleKey: string, orgUnitId: string | null, until: string | null = null): Promise<string | null> {
   return rosterRead({}, async (tx) => {
     const rows = (await tx`
       SELECT g.grant_id::text AS id FROM idt.authz_grant g
        WHERE g.subject_person_id = ${personId}::uuid AND g.grant_kind = 'role' AND g.role_key = ${roleKey} AND g.state IN ('scheduled', 'active')
          AND (g.valid_until IS NULL OR g.valid_until > now()) AND g.source NOT IN ('membership_default', 'seat_tenure')
-         AND g.resource_id IS NOT DISTINCT FROM ${orgUnitId}::uuid
+         AND g.resource_id IS NOT DISTINCT FROM ${orgUnitId}::uuid AND (${until}::text IS NULL OR g.created_at <= ${until}::text::timestamptz)
        LIMIT 1`) as unknown as { id: string }[]
     return rows[0]?.id ?? null
   })

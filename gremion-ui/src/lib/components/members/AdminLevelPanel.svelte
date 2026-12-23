@@ -42,6 +42,9 @@
   const nameOf = (g: GrantLine): string => ($lang === 'en' ? g.labelEn : g.labelDe)
   const whereOf = (g: GrantLine): string => (g.unitId === null ? $t('members.admin.detail.customer_wide') : (g.unitName ?? $t('members.admin.committee.person_unknown')))
 
+  // the role the question is about: a kept question for a role that is no longer listed is not asked
+  const revoking = $derived(asking?.revoke === undefined ? undefined : admins.find((g) => g.id === asking?.revoke))
+
   function ask(input: AdminInput) {
     asking = input
     error = ''
@@ -78,7 +81,7 @@
       <li class="flex flex-wrap items-center justify-between gap-2">
         <span class="min-w-0 text-sm break-words">{nameOf(g)} · {whereOf(g)}</span>
         {#if g.canRevoke}
-          <Button variant="outline" class={BUTTON} aria-label={$t('members.admin.detail.revoke_of', { name: nameOf(g), unit: whereOf(g) })} onclick={() => ask({ revoke: g.id })}>
+          <Button variant="outline" class={BUTTON} disabled={busy} aria-label={$t('members.admin.detail.revoke_of', { name: nameOf(g), unit: whereOf(g) })} onclick={() => ask({ revoke: g.id })}>
             {$t('members.admin.detail.revoke')}
           </Button>
         {/if}
@@ -102,9 +105,11 @@
     <Button variant="outline" class={BUTTON} disabled={unitId === ''} onclick={() => ask({ appoint: { level: 'unit', unitId } })}>{$t('members.admin.detail.admins.appoint_unit')}</Button>
   {/if}
 
-  {#if asking}
+  {#if asking && (asking.appoint || revoking)}
     <div class="flex flex-wrap items-center justify-end gap-2 rounded-md border border-border p-2">
-      <span class="text-sm">{asking.appoint ? $t('members.admin.detail.admins.appoint_question') : $t('members.admin.detail.revoke_question')}</span>
+      <span class="min-w-0 text-sm break-words">
+        {revoking ? $t('members.admin.detail.admins.revoke_question', { name: nameOf(revoking), unit: whereOf(revoking) }) : $t('members.admin.detail.admins.appoint_question')}
+      </span>
       <Button variant="outline" class={BUTTON} disabled={busy} onclick={() => (asking = null)}>{$t('members.new.cancel')}</Button>
       <Button variant={asking.appoint ? 'default' : 'destructive'} class={BUTTON} disabled={busy} onclick={confirm}>
         {asking.appoint ? $t('members.admin.detail.admins.appoint_yes') : $t('members.admin.detail.revoke_yes')}

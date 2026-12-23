@@ -73,6 +73,14 @@ export const KERNEL_EXCLUDED_TABLES: readonly { table: string; reason: string }[
   { table: 'config_store', reason: 'tenant configuration may hold credentials; not personal or governance data' },
 ]
 
+/** Kernel tables left out on purpose: named with this reason in a database that has them (unlike the list above, never in one that does not). */
+export const KERNEL_UNEXPORTED_TABLES: readonly { table: string; reason: string }[] = [
+  {
+    table: 'member_invite',
+    reason: 'working records of the invitations made in the app (account ids, the chosen placement, where the delivery stands); what an invitation placed is exported with the roster (kernel/idt.*)',
+  },
+]
+
 /**
  * The roster tables of the kernel model (schema idt, services/kernel-api/migrations), exported as
  * kernel/idt.<table>: people, structure, offices, roles and grants, and the roster change ledger.
@@ -387,7 +395,8 @@ async function exportDatabase(
       for (const t of found) {
         const key = `${t.schema}.${t.table}`
         if (exported.has(key) || named.has(key)) continue
-        const unexported = t.schema === IDT_SCHEMA ? IDT_UNEXPORTED_TABLES.find((u) => u.table === t.table)?.reason : undefined
+        const onPurpose = t.schema === IDT_SCHEMA ? IDT_UNEXPORTED_TABLES : t.schema === 'public' ? KERNEL_UNEXPORTED_TABLES : []
+        const unexported = onPurpose.find((u) => u.table === t.table)?.reason
         excludedTables.push({ scope, schema: t.schema, table: t.table, reason: t.schema === 'public' && t.table === LEDGER_TABLE ? LEDGER_REASON : (unexported ?? UNLISTED_REASON) })
       }
     }

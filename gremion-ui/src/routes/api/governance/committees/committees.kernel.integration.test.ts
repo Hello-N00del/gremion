@@ -598,7 +598,9 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(await body(res)).toMatchObject({ outcomeUnknown: true })
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    expect((await opsOf(a.id)).every((o) => !o.due)).toBe(true)
+    const kept = await opsOf(a.id)
+    expect(kept.length).toBeGreaterThan(0)
+    expect(kept.every((o) => !o.due)).toBe(true)
     w.kernel.calls.length = 0
     const again = await del(admin, a.id)
     expect(again.status).toBe(200)
@@ -623,10 +625,10 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(await getOrgUnit(a.id)).toBeNull()
   })
 
-  it('the process dies AFTER the teardown and BEFORE the commit: the resources are gone, the anchor and its ledger rows stay, the rows are due; the repeat (404-tolerant) completes', async () => {
+  it('a failure AFTER the teardown and BEFORE the commit: the resources are gone, the anchor and its ledger rows stay, the rows are made due once the transaction is rolled back; the repeat (404-tolerant) completes', async () => {
     const { admin, a, former } = await deletable(true)
     const gone: string[] = []
-    // the real teardown over adapters that remove a resource and do not mind a second removal (the adapters are 404-tolerant), then the process "dies"
+    // the real teardown over adapters that remove a resource and do not mind a second removal (the adapters are 404-tolerant), then it throws
     const adapters = { keycloak: { removeResource: async (e: string) => void gone.push(e) }, matrix: { removeResource: async (e: string) => void gone.push(e) }, nextcloud: { removeResource: async (e: string) => void gone.push(e) } }
     let dies = true
     h.deprovision = async (id) => {
@@ -641,8 +643,11 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await getResources(a.id)).map((r) => r.subsystem).sort()).toEqual(['keycloak', 'matrix'])
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    // nobody keeps access: the rows for the withdrawn placement are due (activated before the teardown)
-    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === former).every((o) => o.due)).toBe(true)
+    // nobody keeps access: the rows for the withdrawn placement were made due after the rollback. A real process death at this point runs no
+    // handler: the rows stay dormant and wake by themselves (the next case)
+    const rows = (await opsOf(a.id)).filter((o) => o.user_keycloak_id === former)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((o) => o.due)).toBe(true)
     // the repeat: no second archive, the teardown meets resources that are gone already and still completes
     dies = false
     w.kernel.calls.length = 0
@@ -654,11 +659,11 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
 
   it('the process dies between the archive and the activation of the rows: the unit is archived, the anchor stays, the rows are dormant and wake by themselves; the repeat completes', async () => {
     const { admin, a, former } = await deletable(true)
+    // the teardown throws, the transaction rolls back and the activation that follows fails too: the rows stay as a process death leaves them
+    // (the failure of the activation is logged, the error of the teardown is the one thrown)
     h.activate = async () => {
       throw new Error('process died')
     }
-    h.deprovision = async () => ({ subsystems: [{ status: 'ok' }] })
-    // the activation is guarded: a failure to make the rows due is logged and the delete goes on; the crash is simulated by the teardown instead
     h.deprovision = async () => {
       throw new Error('process died')
     }
@@ -688,7 +693,9 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(res.status).toBe(207)
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === former).every((o) => o.due)).toBe(true)
+    const rows = (await opsOf(a.id)).filter((o) => o.user_keycloak_id === former)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((o) => o.due)).toBe(true)
     h.deprovision = async () => ({ subsystems: [{ status: 'ok' }] })
     w.kernel.calls.length = 0
     expect((await del(admin, a.id)).status).toBe(200)

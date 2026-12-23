@@ -83,15 +83,21 @@ export function answerText(status: number, body: AnswerBody, t: Translate, fallb
 
 const WARNINGS: ReadonlySet<string> = new Set(['term_end_kept', 'projection_failed', 'audit_failed', 'bundle_not_set', 'list_truncated'])
 
-/** The sentences for what a write that WAS done left to say. */
+/**
+ * The sentences for what a write that WAS done left to say: this layer's own where it has one, else the sentence the server sent with the code, else a
+ * general one. A warning is never dropped.
+ */
 export function warningTexts(body: AnswerBody, t: Translate): string[] {
   if (!Array.isArray(body.warnings)) return []
-  const codes = new Set<string>()
+  const texts = new Map<string, string>()
   for (const w of body.warnings) {
-    const code = (w as { code?: unknown } | null)?.code
-    if (typeof code === 'string' && WARNINGS.has(code)) codes.add(code)
+    const { code, error } = (w ?? {}) as { code?: unknown; error?: unknown }
+    if (typeof code !== 'string') continue
+    if (WARNINGS.has(code)) texts.set(code, t(`members.admin.detail.warning.${code}`))
+    else if (typeof error === 'string' && !CODE.test(error)) texts.set(code, error)
+    else if (!texts.has(code)) texts.set(code, t('members.admin.detail.warning.other'))
   }
-  return [...codes].map((c) => t(`members.admin.detail.warning.${c}`))
+  return [...new Set(texts.values())]
 }
 
 /** A request that sends JSON and reads the answer as JSON (an answer that is none reads as empty). Throws only when nothing came back. */

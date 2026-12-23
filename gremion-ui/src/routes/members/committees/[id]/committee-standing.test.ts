@@ -55,7 +55,10 @@ const FOUND = { status: 200, body: { data: [{ id: 'u-mia', firstName: 'Mia', las
 const CREATED = { status: 201, body: { success: true, data: { report: { overall: 'ok' } } } }
 // the panel searches the app's member search, or this committee's own lookup on the kernel roster
 const isSearch = (c: Call) => c.url.startsWith('/api/users?') || c.url.startsWith(`/members/committees/${UNIT}/candidates?`)
-const answerAdd = (add: { status: number; body: unknown }) => (responder = (c: Call) => (isSearch(c) ? FOUND : add))
+// this committee's own lookup answers the handle and the display name only
+const CANDIDATES = { status: 200, body: { data: [{ id: 'u-mia', name: 'Mia Neu' }] } }
+const found = (c: Call) => (c.url.startsWith('/api/users?') ? FOUND : CANDIDATES)
+const answerAdd = (add: { status: number; body: unknown }) => (responder = (c: Call) => (isSearch(c) ? found(c) : add))
 
 async function openAndSearch() {
   await fireEvent.click(screen.getByRole('button', { name: /Mitglied hinzufügen/ }))
@@ -213,14 +216,14 @@ describe('committee page, roster in the kernel: the standing is chosen on purpos
       c.url.startsWith('/api/users')
         ? { status: 403, body: { success: false, error: 'Forbidden' } }
         : isSearch(c)
-          ? { status: 200, body: { data: [{ id: 'u-mia', firstName: 'Mia', lastName: 'Neu', username: '', email: '' }, { id: 'u-bare', firstName: '', lastName: '', username: '', email: '' }] } }
+          ? { status: 200, body: { data: [{ id: 'u-mia', name: 'Mia Neu' }, { id: 'u-bare', name: '' }] } }
           : CREATED
     mountKernel({ isAdmin: false })
     await fireEvent.click(screen.getByRole('button', { name: /Mitglied hinzufügen/ }))
     await fireEvent.input(screen.getByPlaceholderText(/Name oder E-Mail/), { target: { value: 'mia' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Suchen' }))
     const adds = await screen.findAllByRole('button', { name: /^\+ Hinzufügen$/ })
-    expect(calls.filter(isSearch).map((c) => c.url)).toEqual([`/members/committees/${UNIT}/candidates?search=mia&max=10`])
+    expect(calls.filter(isSearch).map((c) => c.url)).toEqual([`/members/committees/${UNIT}/candidates?search=mia&max=5`])
     const panel = adds[0]!.closest('ul')!.textContent ?? ''
     expect(panel).toContain('Mia Neu')
     expect(panel).toContain('Name nicht verfügbar')

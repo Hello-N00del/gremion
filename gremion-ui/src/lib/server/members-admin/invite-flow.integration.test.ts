@@ -823,7 +823,7 @@ describe('a revoke and a write whose answer was lost: what the kernel wrote is e
     expect((await memberships(sub)).filter((m) => m.live)).toMatchObject([{ kind: 'non_voting_helper' }])
   })
 
-  it('a repeated revoke looks nothing up anew: what somebody else gave since stays', async () => {
+  it('a repeated revoke ends a noted write made before the first one, and nothing made after it', async () => {
     w.kernel.fake.script('startMembership', { kind: 'problem', status: 500, type: 'internal' })
     const id = await lost(placed(u1))
     const sub = dir.created[0]!.id
@@ -831,6 +831,62 @@ describe('a revoke and a write whose answer was lost: what the kernel wrote is e
     await w.member({ sub, personId: await personOf(sub), handle: 'x' }, u1, { voting: false, kind: 'non_voting_helper' })
     expect((await revoke(council, id)).status).toBe(200)
     expect(await memberships(sub)).toMatchObject([{ live: true }])
+    // the same record counted as made before the revoke took the row, as a write that arrived after the revoke had looked. A record's creation time
+    // cannot be changed, so the time of the revoke is moved
+    await getDb()`UPDATE member_invite SET placed = jsonb_set(placed, '{revokedAt}', to_jsonb((now() + interval '1 hour')::text))`
+    expect((await revoke(council, id)).status).toBe(200)
+    expect((await memberships(sub)).filter((m) => m.live)).toEqual([])
+  })
+})
+
+describe('one run at a time', () => {
+  const held = (claimedAt: 'now' | 'stale') =>
+    getDb()`UPDATE member_invite SET state = 'pending', placed = placed || '{"revoking": "applied"}'::jsonb,
+                   claimed_at = CASE WHEN ${claimedAt === 'now'} THEN now() ELSE now() - interval '1 hour' END`
+
+  it('a row a revoke holds is taken by no resend and no retry; a revoke that was cut off is completed by the next one', async () => {
+    const first = await json(await invite(council, placed(u1)))
+    const id = first.data.inviteId as string
+    await held('now')
+    for (const r of [await resend(council, id), await revoke(council, id), await invite(council, placed(u1))]) expect([r.status, (await json(r)).code]).toEqual([409, 'invite_in_progress'])
+    await held('stale')
+    expect((await json(await resend(council, id))).code).toBe('invite_not_open')
+    expect((await json(await invite(council, placed(u1)))).code).toBe('invite_in_progress')
+    expect((await revoke(council, id)).status).toBe(200)
+    expect((await rows())[0]).toMatchObject({ state: 'revoked' })
+    expect((await rows())[0]!.placed.revoking).toBeUndefined()
+    expect(dir.mails).toHaveLength(1)
+    expect((await memberships(dir.created[0]!.id)).filter((m) => m.live)).toEqual([])
+  })
+
+  it('a run that died after noting that the mail went is completed without a second one', async () => {
+    await invite(council, placed(u1))
+    await getDb()`UPDATE member_invite SET state = 'pending', claimed_at = now() - interval '1 hour'`
+    expect(await json(await invite(council, placed(u1)))).toMatchObject({ data: { result: 'created', steps: { mail: 'skipped' } } })
+    expect([dir.mails.length, (await rows())[0]!.state]).toEqual([1, 'applied'])
+  })
+
+  it('a direct placement completes an unfinished invitation only with exactly its choices, and names a standing it kept', async () => {
+    w.kernel.fake.script('startMembership', { kind: 'problem', status: 503, type: 'customer-unavailable' })
+    await invite(council, placed(u2))
+    dir.users.get(dir.created[0]!.id)!.credentials = true
+    expect(await json(await invite(council, placed(u1)))).toMatchObject({ data: { result: 'existing_placed' } })
+    expect((await rows())[0]).toMatchObject({ state: 'failed', unit_id: u2.appUnitId })
+    expect(await json(await invite(council, placed(u2)))).toMatchObject({ data: { result: 'existing_placed' } })
+    expect((await rows())[0]).toMatchObject({ state: 'applied' })
+    const other = await json(await invite(council, placed(u2, 'non_voting')))
+    expect(other.warnings.map((x: any) => x.code)).toEqual(['standing_kept'])
+  })
+
+  it('the pending list shows what was not sent first, and leaves out what it once found accepted', async () => {
+    w.kernel.fake.script('startMembership', { kind: 'problem', status: 503, type: 'customer-unavailable' })
+    const unfinished = await json(await invite(council, placed(u1)))
+    const sent = await json(await invite(council, newBody({ email: 'b.example@example.org', unitId: u1.appUnitId, standing: 'voting' })))
+    const ids = async () => (await json(await pending(council))).data.invites.map((i: any) => i.inviteId)
+    expect(await ids()).toEqual([unfinished.data.inviteId, sent.data.inviteId])
+    dir.users.get(dir.created[1]!.id)!.credentials = true
+    expect(await ids()).toEqual([unfinished.data.inviteId])
+    expect((await rows()).find((r) => r.id === sent.data.inviteId)).toMatchObject({ state: 'applied', placed: { accepted: true } })
   })
 })
 

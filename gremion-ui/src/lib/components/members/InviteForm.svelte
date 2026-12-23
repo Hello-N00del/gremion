@@ -3,12 +3,15 @@
   // The offices and roles of the chosen committee are read from the rights API; a list the person may not read is not shown.
   // What was typed stays on the page after every refusal and survives the round trip to the second sign-in.
   import { onMount, tick } from 'svelte'
+  import { invalidateAll } from '$app/navigation'
   import Select from '$lib/components/primitives/Select.svelte'
   import { Button } from '$lib/components/ui/button'
   import { lang, t } from '$lib/i18n'
   import { StepUpGate } from '../../../routes/members/roles/step-up-gate.svelte'
   import type { Warning } from '../../../routes/members/roles/rights-client'
+  import BasisFields from './BasisFields.svelte'
   import InviteOutcome from './InviteOutcome.svelte'
+  import { basisBody, basisProblem, emptyBasis, type BasisInput } from './basis'
   import { postInvite, type Chosen, type InviteData } from './invite-client'
 
   interface Named {
@@ -28,11 +31,13 @@
     customerWide: boolean
     /** the roles of the whole organisation; empty for a committee admin */
     customerRoles: Named[]
+    /** the read of those roles failed: the empty list does not mean there are none */
+    customerRolesFailed?: boolean
     /** how long the link of one mail is good */
     lifespanSeconds: number
   }
 
-  let { units, customerWide, customerRoles, lifespanSeconds }: Props = $props()
+  let { units, customerWide, customerRoles, customerRolesFailed = false, lifespanSeconds }: Props = $props()
 
   const NONE = 'none'
   /** the committee admin, chosen by its own box */
@@ -46,8 +51,7 @@
     language: 'de' | 'en'
     unit: string
     standing: Standing
-    basisKind: string
-    basisNote: string
+    basis: BasisInput
     office: string
     roleKeys: string[]
     admin: boolean
@@ -59,8 +63,7 @@
   let language = $state<'de' | 'en'>($lang === 'en' ? 'en' : 'de')
   let unit = $state('')
   let standing = $state<Standing>('')
-  let basisKind = $state('')
-  let basisNote = $state('')
+  let basis = $state<BasisInput>(emptyBasis())
   let office = $state(NONE)
   let roleKeys = $state<string[]>([])
   let admin = $state(false)
@@ -94,7 +97,6 @@
       .map((o) => ({ value: o.id, label: o.holders > 0 ? $t('members.admin.invite.office.held', { title: o.title }) : o.title })),
   ])
   const standingOptions = $derived((['elected', 'voting', 'non_voting'] as const).map((v) => ({ value: v, label: $t(`members.admin.invite.standing.${v}`) })))
-  const basisOptions = $derived((['election', 'decision', 'paper'] as const).map((v) => ({ value: v, label: $t(`members.admin.invite.basisKind.${v}`) })))
   const languageOptions = $derived((['de', 'en'] as const).map((v) => ({ value: v, label: $t(`members.admin.invite.language.${v}`) })))
 
   async function readList<T>(url: string): Promise<T[] | null | 'failed'> {
@@ -131,8 +133,7 @@
     roleKeys = roleKeys.filter((k) => customerRoles.some((r) => r.key === k))
     if (!unitChosen) {
       standing = ''
-      basisKind = ''
-      basisNote = ''
+      basis = emptyBasis()
     }
     void loadChoices()
   }
@@ -140,7 +141,8 @@
   onMount(() => {
     const kept = gate.restore()
     if (kept) {
-      ;({ firstName, lastName, email, language, unit, standing, basisKind, basisNote, office, roleKeys, admin } = kept.value)
+      ;({ firstName, lastName, email, language, unit, standing, office, roleKeys, admin } = kept.value)
+      basis = kept.value.basis ?? emptyBasis()
       returned = kept.afterStepUp
     } else if (!customerWide && units.length === 1) {
       unit = units[0]!.id
@@ -148,7 +150,7 @@
     void loadChoices()
   })
 
-  const draft = (): Draft => ({ firstName, lastName, email, language, unit, standing, basisKind, basisNote, office, roleKeys: [...roleKeys], admin })
+  const draft = (): Draft => ({ firstName, lastName, email, language, unit, standing, basis: { ...basis }, office, roleKeys: [...roleKeys], admin })
 
   /** The body of POST /api/members/invite: what was not chosen is left out. */
   function payload() {
@@ -158,7 +160,7 @@
       email: email.trim(),
       language,
       ...(unitChosen ? { unitId: unit, standing } : {}),
-      ...(unitChosen && standing === 'elected' ? { basis: { kind: basisKind, ...(basisNote.trim() ? { note: basisNote.trim() } : {}) } } : {}),
+      ...(unitChosen && standing === 'elected' ? { basis: basisBody(basis) } : {}),
       ...(unitChosen && office !== NONE ? { seatId: office } : {}),
       ...(roleKeys.length > 0 ? { roleKeys: [...roleKeys] } : {}),
       ...(unitChosen && admin ? { admin: true } : {}),
@@ -172,7 +174,7 @@
       email.trim() === '' ? $t('members.admin.invite.email') : null,
       unit === '' ? $t('members.admin.invite.unit') : null,
       unitChosen && standing === '' ? $t('members.admin.invite.standing') : null,
-      unitChosen && standing === 'elected' && basisKind === '' ? $t('members.admin.invite.basisKind') : null,
+      unitChosen && standing === 'elected' && basis.kind === '' ? $t('members.admin.detail.basis.kind') : null,
     ].filter((x): x is string => x !== null)
   }
 
@@ -187,8 +189,10 @@
       alert = $t('members.admin.invite.missing', { fields: open.join(', ') })
       return
     }
-    if (unitChosen && standing === 'elected' && basisNote.includes('@')) {
-      alert = $t('members.admin.invite.basisNoteAddress')
+    const problem = unitChosen && standing === 'elected' ? basisProblem(basis, { kind: true }) : null
+    if (problem !== null) {
+      // the fields say under themselves what is wrong; the form says why it did not send
+      alert = problem === 'ref' ? $t('members.admin.detail.basis.bad_ref') : $t('members.admin.invite.basisNoteAddress')
       return
     }
     outcome = null
@@ -221,8 +225,7 @@
       lastName = ''
       email = ''
       standing = ''
-      basisKind = ''
-      basisNote = ''
+      basis = emptyBasis()
       office = NONE
       roleKeys = []
       admin = false
@@ -289,14 +292,7 @@
         </div>
         {#if standing === 'elected'}
           <div class="mb-3">
-            <Select label={$t('members.admin.invite.basisKind')} placeholder={$t('members.admin.invite.basisKind.placeholder')} options={basisOptions} required bind:value={basisKind} />
-          </div>
-          <div class="set-field">
-            <label class="flex flex-col gap-1">
-              <span>{$t('members.admin.invite.basisNote')}</span>
-              <input class={field} maxlength="500" bind:value={basisNote} aria-describedby="invite-basis-hint" />
-            </label>
-            <span class="hint" id="invite-basis-hint">{$t('members.admin.invite.basisNoteHint')}</span>
+            <BasisFields id="invite-basis" bind:value={basis} rules={{ kind: true }} />
           </div>
         {/if}
         {#if choicesFailed}
@@ -312,12 +308,19 @@
         {/if}
       {/if}
 
+      {#if customerRolesFailed}
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <p class="text-sm text-rust">{$t('members.admin.invite.customerRolesFailed')}</p>
+          <Button type="button" variant="outline" class="min-h-[var(--touch-target-min)]" onclick={() => invalidateAll()}>{$t('members.admin.invite.choicesRetry')}</Button>
+        </div>
+      {/if}
+
       {#if roleChoices.length > 0}
         <fieldset class="mb-3 min-w-0">
           <legend class="mb-1 text-xs font-medium text-ink-muted">{$t('members.admin.invite.roles')}</legend>
           {#each roleChoices as r (r.key)}
             <label class="flex min-h-[var(--touch-target-min)] cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" class="size-5 shrink-0" value={r.key} bind:group={roleKeys} />
+              <input type="checkbox" class="size-5 shrink-0" value={r.key} bind:group={roleKeys} aria-label={nameOf(r)} />
               <span class="min-w-0 break-words">{nameOf(r)}</span>
             </label>
           {/each}
@@ -326,7 +329,7 @@
 
       {#if unitChosen}
         <label class="flex min-h-[var(--touch-target-min)] cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" class="size-5 shrink-0" bind:checked={admin} aria-describedby="invite-admin-hint" />
+          <input type="checkbox" class="size-5 shrink-0" bind:checked={admin} aria-label={$t('members.admin.invite.admin')} aria-describedby="invite-admin-hint" />
           <span class="min-w-0">{$t('members.admin.invite.admin')}</span>
         </label>
         <p class="mb-3 text-xs text-ink-muted" id="invite-admin-hint">{$t('members.admin.invite.adminHint')}</p>

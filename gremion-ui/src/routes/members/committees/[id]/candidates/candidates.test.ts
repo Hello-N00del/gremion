@@ -52,6 +52,7 @@ vi.mock('$lib/server/members-admin/audit', () => ({ audit: vi.fn(async () => tru
 vi.mock('$lib/server/keycloak-admin', () => ({ getKeycloakAdminClient: () => ({ listUsers: h.listUsers }) }))
 
 import { pageVerdict } from '$lib/rights/page-guard'
+import { __resetRateLimits } from '$lib/server/rate-limit'
 import { Role } from '$lib/auth/types'
 import { GET } from './+server'
 
@@ -66,6 +67,7 @@ const ask = async (unit: string, search: string | null = 'mia', user: unknown = 
 }
 
 beforeEach(() => {
+  __resetRateLimits()
   h.source = 'kernel'
   h.grants = [role('body_admin', B1, U1)]
   h.found = [
@@ -78,26 +80,57 @@ beforeEach(() => {
 })
 
 describe('GET /members/committees/[id]/candidates', () => {
-  it('answers the admin of this committee, who has no realm role, with ids and names and no address', async () => {
+  it('answers the admin of this committee, who has no realm role, with the handle and the display name and nothing else', async () => {
     const res = await ask(U1)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
       success: true,
       data: [
-        { id: 'u-mia', firstName: 'Mia', lastName: 'Neu', username: 'm.neu', email: '' },
-        // a sign-in name that is an address is one
-        { id: 'u-bare', firstName: '', lastName: '', username: '', email: '' },
+        { id: 'u-mia', name: 'Mia Neu' },
+        // no display name: the sign-in name and the address do not stand in for it
+        { id: 'u-bare', name: '' },
       ],
     })
-    expect(JSON.stringify(res.body)).not.toContain('@')
-    expect(h.listUsers).toHaveBeenCalledWith({ search: '*mia*', max: 10, first: 0, enabled: true })
+    expect(JSON.stringify(res.body)).not.toMatch(/@|m\.neu/)
+    expect(h.listUsers).toHaveBeenCalledWith({ search: '*mia*', max: 5, first: 0, enabled: true })
   })
 
-  it('adds the address for someone who also manages people', async () => {
+  it('answers the same to someone who also manages people', async () => {
     h.grants = [role('council_admin', V, null)]
     const res = await ask(U1)
     expect(res.status).toBe(200)
-    expect(res.body.data[0]).toEqual({ id: 'u-mia', firstName: 'Mia', lastName: 'Neu', username: 'm.neu', email: 'mia@example.org' })
+    expect(res.body.data[0]).toEqual({ id: 'u-mia', name: 'Mia Neu' })
+  })
+
+  it('leaves out a display name that holds an address', async () => {
+    h.found = [{ id: 'u-odd', username: 'odd', firstName: 'odd@example.org' }]
+    expect((await ask(U1)).body.data).toEqual([{ id: 'u-odd', name: '' }])
+  })
+
+  it.each(['mi', 'a b c', ' *m* ', 'x'])('asks the directory nothing for %j: at least one word of three characters', async (term) => {
+    const res = await ask(U1, term)
+    expect(res.status).toBe(400)
+    expect(res.body.success).toBe(false)
+    expect(h.listUsers).not.toHaveBeenCalled()
+  })
+
+  it('takes a short word beside a long one, which narrows the search', async () => {
+    expect((await ask(U1, 'mia li')).status).toBe(200)
+    expect(h.listUsers).toHaveBeenCalledWith({ search: '*mia* *li*', max: 5, first: 0, enabled: true })
+  })
+
+  it.each([['100', 5], ['3', 3], ['0', 1], ['many', 5]])('asks for max=%s as %i results', async (asked, sent) => {
+    const url = new URL(`http://fixture.test/members/committees/${U1}/candidates?search=mia&max=${asked}`)
+    await GET({ url, params: { id: U1 }, locals: { user: { id: 'sub-admin', roles: [] }, tenant: { id: 't', realmName: 'r' } } } as never)
+    expect(h.listUsers).toHaveBeenCalledWith({ search: '*mia*', max: sent, first: 0, enabled: true })
+  })
+
+  it('answers 429 once a person has used up the searches of a minute, and asks the directory no more', async () => {
+    for (let i = 0; i < 60; i++) expect((await ask(U1)).status).toBe(200)
+    const res = await ask(U1)
+    expect(res.status).toBe(429)
+    expect(res.body.success).toBe(false)
+    expect(h.listUsers).toHaveBeenCalledTimes(60)
   })
 
   it.each([

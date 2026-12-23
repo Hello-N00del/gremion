@@ -75,13 +75,13 @@ export async function seedKernelOffice(customerId: string, u: KernelUnit, p: Ker
 /** Ends the membership at once, the way a removal does (valid_until today, ended_at now). */
 export async function endKernelMembership(customerId: string, membershipId: string): Promise<void> {
   await inKernel(getDb(), customerId, async (tx) => {
-    await tx`UPDATE idt.membership SET valid_until = greatest(valid_from, current_date), end_reason = 'removed', ended_at = now(), updated_by_kind = 'system' WHERE membership_id = ${membershipId}`
+    await tx`UPDATE idt.membership SET valid_until = greatest(valid_from, current_date), end_reason = 'removed', ended_at = now(), updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${membershipId}`
   })
 }
 
 /** What the voting flag of a membership says: correctMembership changes it with an UPDATE like this one. */
 export async function setKernelVoting(customerId: string, membershipId: string, voting: boolean): Promise<void> {
   await inKernel(getDb(), customerId, async (tx) => {
-    await tx`UPDATE idt.membership SET voting = ${voting}, updated_by_kind = 'system' WHERE membership_id = ${membershipId}`
+    await tx`UPDATE idt.membership SET voting = ${voting}, updated_by_kind = 'system', updated_by = NULL WHERE membership_id = ${membershipId}`
   })
 }

@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter, objectBody } from '$lib/server/members-admin/flow'
+import { answering, enter, objectBody } from '$lib/server/members-admin/flow'
 import { success } from '$lib/server/members-admin/errors'
 import { inviteMember } from '$lib/server/members-admin/invite'
 import { inviteErrorResponse } from '$lib/server/members-admin/invite-errors'
@@ -18,12 +18,14 @@ export const POST: RequestHandler = async (event) => {
   if (limited) return limited
   const body = await objectBody(event.request)
   if (body instanceof Response) return body
-  try {
-    const { warnings, ...data } = await inviteMember({ ...e.user, email: event.locals.user?.email }, body, SITE)
-    return success(data, warnings, data.result === 'created' ? 201 : 200)
-  } catch (err) {
-    const answer = inviteErrorResponse(err)
-    if (answer === null) throw err
-    return answer
-  }
+  return answering(async () => {
+    try {
+      const { warnings, ...data } = await inviteMember({ ...e.user, email: event.locals.user?.email }, body, SITE)
+      return success(data, warnings, data.result === 'created' ? 201 : 200)
+    } catch (err) {
+      const answer = inviteErrorResponse(err)
+      if (answer === null) throw err
+      return answer
+    }
+  })
 }

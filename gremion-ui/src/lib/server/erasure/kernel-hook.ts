@@ -62,7 +62,8 @@
 //     in the kernel model the elected memberships are recorded from idt, and the legacy roster tables,
 //     frozen since the cutover, are scrubbed as above under the writer name `erasure`. The account id is
 //     also taken out of rights_shadow_log.user_id, rollout_flag.set_by, roster_cutover_run.started_by and
-//     member_invite (the person's own invites are deleted).
+//     member_invite (the person's own invites are deleted; the ones the person made lose the inviter's id and the
+//     free text of their basis, RC-IDT-INVITE).
 //
 // NOT touched, by design: audit_log (hash chain, TRD-160 redaction layer) and
 // the protocol/Beschluss register (open conflict, TRD section 2.4). The external
@@ -76,7 +77,7 @@ import type { Subsystem } from '$lib/server/governance/provisioning/types'
 import { republishRetainedForSubject, type RepublishResult } from '$lib/server/module-karenz/retained/serve'
 import { setRosterWriter, withRosterWriteLock } from '$lib/server/roster/cutover-lock'
 import { getTenant, type TenantContext } from '$lib/server/tenant/context'
-import { eraseKernelCopy, eraseKernelPerson, keepKernelRecords, kernelPersonOf, tableExists } from './kernel-person'
+import { eraseKernelCopy, eraseKernelPerson, keepKernelRecords, kernelModelClosed, kernelPersonOf, tableExists } from './kernel-person'
 import { safeFailureReason, subjectRef } from './orchestrator'
 
 export const KERNEL_MODULE_ID = 'kernel'
@@ -152,6 +153,8 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
         const c: Record<string, number> = {}
         const left: ErasureResidual[] = []
         const inKernel = source === 'kernel'
+        // asked before anything is written: with the roster in the app tables a model the app role cannot use yet is left alone
+        const closed = !inKernel && (await kernelModelClosed(tx as unknown as PgTransaction))
         const personId = await kernelPersonOf(tx as unknown as PgTransaction, tenantId, subjectId)
         if (inKernel) await setRosterWriter(tx as unknown as PgTransaction, 'erasure')
         // the records and the units come from the model BEFORE its memberships are ended
@@ -232,7 +235,8 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
         c.member_invite_invited_by = 0
         if (await tableExists(tx as unknown as PgTransaction, 'public', 'member_invite')) {
           c.member_invite = (await tx`DELETE FROM member_invite WHERE kc_user_id::text = ${subjectId}`).count
-          c.member_invite_invited_by = (await tx`UPDATE member_invite SET invited_by = ${NO_ACCOUNT} WHERE invited_by::text = ${subjectId}`).count
+          // one statement: once the inviter is overwritten, the rows the person wrote a note into cannot be found again
+          c.member_invite_invited_by = (await tx`UPDATE member_invite SET invited_by = ${NO_ACCOUNT}, basis = basis - 'note' WHERE invited_by::text = ${subjectId}`).count
         }
         c.idt_person_erased = 0
         if (personId !== null) {
@@ -249,6 +253,15 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
               reason: 'the only council admin of the kernel-model copy: name and address are blanked, the account row stays until another person holds the role (a later cutover run reads name and address again while the account exists)',
             })
           }
+        }
+
+        if (closed) {
+          left.push({
+            table: 'idt.person',
+            column: 'idp_subject',
+            rows: null,
+            reason: 'the kernel model is not open to the app role yet, so its copy of the person was not looked at: run the tenant reconcile, then run the erasure again',
+          })
         }
 
         // What stays, said out loud (MED-3): counted inside the same tx, after the writes.

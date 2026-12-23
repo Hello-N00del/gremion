@@ -780,6 +780,16 @@
       "testGlobs": ["ops/vendor-mail/*.test.mjs"]
     },
     {
+      "id": "kernel-login-theme-node-test",
+      "repo": "kernel",
+      "category": "unit",
+      "cwd": ".",
+      "kind": "node-test",
+      "command": "node --test --test-reporter=tap \"scripts/login-theme/*.test.mjs\"",
+      "requiresStack": false,
+      "testGlobs": ["scripts/login-theme/*.test.mjs"]
+    },
+    {
       "id": "kernel-scripts-migrations-node-test",
       "repo": "kernel",
       "category": "unit",

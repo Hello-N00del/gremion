@@ -24,12 +24,13 @@ export async function managedUnits(user: { id: string }, right: RightKey): Promi
   return { customerWide: reach.customerWide, units }
 }
 
-export type ApiRead<T> = { ok: true; data: T; warnings: { code: string; error?: string }[] } | { ok: false; message: string | null }
+export type ApiRead<T> = { ok: true; data: T; warnings: { code: string; error?: string }[] } | { ok: false; status: number; code: string | null; message: string | null }
 
-/** One GET of the rights API. A refusal carries the API's own catalogue text; anything else has none (the page says it failed). */
+/** One GET of the rights API. A refusal carries the API's own code and catalogue text; anything else has none (the page says it failed). */
 export async function readApi<T>(fetch: typeof globalThis.fetch, url: string): Promise<ApiRead<T>> {
   const res = await fetch(url)
   const body = (await res.json().catch(() => null)) as { success?: boolean; data?: unknown; code?: unknown; error?: unknown; warnings?: { code: string; error?: string }[] } | null
   if (res.ok && body?.success === true) return { ok: true, data: body.data as T, warnings: body.warnings ?? [] }
-  return { ok: false, message: body?.success === false && typeof body.code === 'string' && typeof body.error === 'string' ? body.error : null }
+  const code = body?.success === false && typeof body.code === 'string' ? body.code : null
+  return { ok: false, status: res.status, code, message: code !== null && typeof body?.error === 'string' ? body.error : null }
 }

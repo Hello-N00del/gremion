@@ -117,4 +117,12 @@ describe('KERNEL_EXPORT_TABLES matches the kernel migration chain', () => {
     expect(missing).toEqual([])
     expect(KERNEL_EXPORT_TABLES).toContain('org_unit_members')
   })
+
+  it('decides about the invitations: member_invite is left out on purpose, with a reason for the database that has it', async () => {
+    const { KERNEL_EXPORT_TABLES, KERNEL_EXCLUDED_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
+    expect([...KERNEL_EXPORT_TABLES]).not.toContain('member_invite')
+    expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'member_invite')?.reason).toContain('kernel/idt.')
+    // the fixed list is written into every manifest, also of a database that has no such table
+    expect(KERNEL_EXCLUDED_TABLES.map((t) => t.table)).not.toContain('member_invite')
+  })
 })

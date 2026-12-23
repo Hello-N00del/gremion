@@ -40,6 +40,8 @@ const REPORT = {
 }
 
 import { ErasureSubjectUnknownError } from '$lib/server/erasure/subject'
+import { RosterLockError } from '$lib/server/roster/cutover-lock'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 const nowSec = () => Math.floor(Date.now() / 1000)
 
@@ -191,6 +193,19 @@ describe('POST /api/settings/erasure', () => {
     const res = await post({ subjectId: SUBJ, confirm: 'LÖSCHEN' })
     expect(res.status).toBe(500)
     expect(JSON.stringify(await res.json())).not.toContain('boom')
+  })
+})
+
+describe('a request the roster refuses before anything is done', () => {
+  it.each([
+    ['last_council_admin', 409, Object.assign(new Error('last_council_admin: the only council admin'), { code: 'last_council_admin' }), m['api.rights.last_council_admin']()],
+    ['cutover_running', 503, new RosterLockError('cutover_running', 'a roster cutover is in progress'), m['api.rights.cutover_running']()],
+  ])('%s answers %i with its own text; no audit entry', async (code, status, refusal, text) => {
+    h.startErasure.mockRejectedValue(refusal)
+    const res = await post({ subjectId: SUBJ, confirm: 'LÖSCHEN' })
+    expect(res.status).toBe(status)
+    expect(await res.json()).toEqual({ success: false, code, error: text })
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
   })
 })
 

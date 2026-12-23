@@ -82,6 +82,7 @@ const chooseUnit = async () => {
   await screen.findByRole('checkbox', { name: 'Vorsitz' })
 }
 const standing = (key: 'elected' | 'voting' | 'non_voting') => choose(m['members.admin.invite.standing'](), m[`members.admin.invite.standing.${key}`]())
+const basisKind = (value: 'election' | 'decision' | 'paper') => fireEvent.change(screen.getByLabelText(m['members.admin.detail.basis.kind']()), { target: { value } })
 const submit = () => fireEvent.click(screen.getByRole('button', { name: m['members.admin.invite.send']() }))
 const kept = () => {
   expect(valueOf(m['members.admin.invite.firstName']())).toBe('Ada')
@@ -128,10 +129,10 @@ describe('invite form: what is posted', () => {
     await chooseUnit()
     await standing('elected')
     await submit()
-    expect((await screen.findByRole('alert')).textContent).toContain(m['members.admin.invite.basisKind']())
+    expect((await screen.findByRole('alert')).textContent).toContain(m['members.admin.detail.basis.kind']())
     expect(posted()).toHaveLength(0)
-    await choose(m['members.admin.invite.basisKind'](), m['members.admin.invite.basisKind.election']())
-    await type(m['members.admin.invite.basisNote'](), 'Wahl im Plenum')
+    await basisKind('election')
+    await type(m['members.admin.detail.basis.note'](), 'Wahl im Plenum')
     await choose(m['members.admin.invite.office'](), 'Kassenwart')
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Vorsitz' }))
     await fireEvent.click(screen.getByRole('checkbox', { name: m['members.admin.invite.admin']() }))
@@ -145,6 +146,31 @@ describe('invite form: what is posted', () => {
       roleKeys: ['chair'],
       admin: true,
     })
+  })
+
+  it('the basis has the shared fields: a reference is posted, and a note with an address is not sent', async () => {
+    render(InviteForm, { props: props() })
+    await fillPerson()
+    await chooseUnit()
+    await standing('elected')
+    await basisKind('paper')
+    await type(m['members.admin.detail.basis.note'](), 'siehe ada@example.org')
+    await submit()
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toContain(m['members.admin.invite.basisNoteAddress']())
+    expect(posted()).toHaveLength(0)
+    await type(m['members.admin.detail.basis.note'](), '')
+    await type(m['members.admin.detail.basis.ref'](), ' 00000000-0000-4000-8000-00000000000a ')
+    await submit()
+    await waitFor(() => expect(posted()).toHaveLength(1))
+    expect(posted()[0]!.basis).toEqual({ kind: 'paper', ref: '00000000-0000-4000-8000-00000000000a' })
+  })
+
+  it('says that the roles of the organisation could not be read, and reads again on request', async () => {
+    const { invalidateAll } = await import('$app/navigation')
+    render(InviteForm, { props: props({ customerWide: true, customerRolesFailed: true }) })
+    expect(screen.getByText(m['members.admin.invite.customerRolesFailed']())).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: m['members.admin.invite.choicesRetry']() }))
+    expect(invalidateAll).toHaveBeenCalled()
   })
 
   it('offers only roles that can be given by hand (the committee admin has its own box) and offices that exist', async () => {

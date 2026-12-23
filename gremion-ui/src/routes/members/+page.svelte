@@ -48,9 +48,9 @@
   let notices = $state<string[]>([])
 
   const resumed = $derived(resume !== null && resume.handle === selected?.id ? resume : null)
-  const endable = $derived(
-    (detail?.tenures ?? []).filter((x) => x.canEnd).map((x) => ({ tenureId: x.id, office: x.office, name: selected?.name ?? '' }))
-  )
+  // A record parked before 1911 (a superseded or withdrawn one, roster_change) was never held: the committee history leaves it out, and so does this list.
+  const tenures = $derived((detail?.tenures ?? []).filter((x) => !(x.closed && x.startsOn < '1911-01-01')))
+  const endable = $derived(tenures.filter((x) => x.canEnd).map((x) => ({ tenureId: x.id, office: x.office, name: selected?.name ?? '' })))
 
   function forget() {
     resume = null
@@ -146,6 +146,13 @@
     </div>
   </div>
 </div>
+
+{#if data.canInvite}
+  <p class="mb-3 flex flex-wrap gap-x-4 text-base" lang={$lang}>
+    <a class="{BUTTON} inline-flex items-center underline" href="/members/invite">{$t('members.admin.invite.title')}</a>
+    <a class="{BUTTON} inline-flex items-center underline" href="/members/pending">{$t('members.admin.invite.openInvitations')}</a>
+  </p>
+{/if}
 
 {#if data.isAdmin}
   <div class="filter-row">
@@ -246,11 +253,11 @@
       {#key resumed}
         <div class="block">
           <div class="block-label mono">{$t('members.admin.detail.terms.title')}</div>
-          {#if detail.tenures.length === 0}
+          {#if tenures.length === 0}
             <p class="text-sm text-ink-muted">{$t('members.admin.detail.terms.none')}</p>
           {/if}
           <ul class="flex flex-col gap-3">
-            {#each detail.tenures as x (x.id)}
+            {#each tenures as x (x.id)}
               {@const state = termState(x)}
               {@const end = x.endedOn ?? x.plannedEndOn}
               <li class="flex flex-col gap-1 border-b border-border pb-2">

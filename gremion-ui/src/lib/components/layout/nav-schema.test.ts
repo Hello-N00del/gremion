@@ -52,6 +52,8 @@ const NAV_SCHEMA_GOLDEN: NavItem[] = [
     { kind: 'item', href: '/members',  label: 'Mitglieder',    icon: 'badge',    role: Role.Member },
     { kind: 'item', href: '/members/roles', label: 'Rollen', icon: 'key', right: 'idt.role.manage' },
     { kind: 'item', href: '/members/offices', label: 'Ämter', icon: 'shield', right: 'idt.role.manage' },
+    { kind: 'item', href: '/members/invite', label: 'Einladen', icon: 'send', right: 'idt.invite.send' },
+    { kind: 'item', href: '/members/pending', label: 'Offene Einladungen', icon: 'clock', right: 'idt.invite.send' },
     { kind: 'item', href: '/messages/manage', label: 'Räume', icon: 'matrix', role: Role.CouncilAdmin, moduleId: 'messages' },
     { kind: 'item', href: '/settings', label: 'Einstellungen', icon: 'settings', role: Role.ITAdmin },
     { kind: 'item', href: '/systemstatus', label: 'Systemstatus', icon: 'activity', role: Role.ITAdmin },
@@ -78,12 +80,12 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('is exactly 17 items across 4 sections (kernel rail + the composed module entries)', () => {
+  test('is exactly 19 items across 4 sections (kernel rail + the composed module entries)', () => {
     // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(4: committees, protokolle,
-    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(6: members, roles, offices, Räume, settings, systemstatus).
+    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(8: members, roles, offices, invite, open invitations, Räume, settings, systemstatus).
     const items = navSchema.flatMap((s) => (s.kind === 'section' ? s.children : [s]));
     expect(navSchema.length).toBe(4);
-    expect(items.length).toBe(17);
+    expect(items.length).toBe(19);
   });
 
   test('Arbeitsbereich carries Übersicht and the workspace entries of the composed modules', () => {

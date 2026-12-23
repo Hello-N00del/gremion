@@ -16,10 +16,10 @@ export const load: PageServerLoad = async ({ locals, url, params, fetch }) => {
     readApi<AssignableRight[]>(fetch, `/api/rights/assignable${query}`),
   ])
   if (!offices.ok || !rights.ok) {
-    return { selected, office: null, rights: [] as AssignableRight[], error: { message: !offices.ok ? offices.message : !rights.ok ? rights.message : null } }
+    return { selected, office: null, rights: [] as AssignableRight[], warnings: [], error: { message: !offices.ok ? offices.message : !rights.ok ? rights.message : null } }
   }
   const found = offices.data.find((o) => o.id === params.id)
   if (!found) throw error(404, 'Not found')
-  const [office] = await withHolders(fetch, selected, [found])
-  return { selected, office: office!, rights: rights.data, error: null }
+  const held = await withHolders(fetch, selected, [found])
+  return { selected, office: held.offices[0]!, rights: rights.data, warnings: held.warnings, error: null }
 }

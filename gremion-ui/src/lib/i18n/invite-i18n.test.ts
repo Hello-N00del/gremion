@@ -33,10 +33,9 @@ describe('members.admin.invite and invite', () => {
     expect([...named].filter((k) => !(k in de))).toEqual([])
   })
 
-  it('every composed key has all its members: standings, bases, languages, steps, results, next steps', () => {
+  it('every composed key has all its members: standings, languages, steps, results, next steps', () => {
     const composed = [
       ...['elected', 'voting', 'non_voting'].map((v) => `standing.${v}`),
-      ...['election', 'decision', 'paper'].map((v) => `basisKind.${v}`),
       ...['de', 'en'].map((v) => `language.${v}`),
       ...['created', 'resent', 'placed', 'hasAccount', 'stillOpen', 'partial'].map((v) => `result.${v}`),
       ...['repeat', 'repeatListed', 'resend', 'askThenResend'].map((v) => `next.${v}`),

@@ -50,6 +50,29 @@ describe('AdminLevelPanel', () => {
     expect(server.calls[0]).toEqual({ url: '/api/rights/admins', method: 'DELETE', body: { grantId: 'g1' } })
   })
 
+  it('the question to take a role back names the role and the committee', async () => {
+    mount({ admins: [admin(), admin({ id: 'g2', unitId: 'u2', unitName: 'Kultur' })] })
+    await fireEvent.click(screen.getByRole('button', { name: 'Entziehen: Gremienverwaltung (Kultur)' }))
+    expect(screen.getByText('Willst du die Rolle Gremienverwaltung (Kultur) wirklich entziehen?')).toBeTruthy()
+  })
+
+  it('holds the row buttons while the request runs, so the question cannot change under it', async () => {
+    let release: (r: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (release = r))))
+    mount({ admins: [admin(), admin({ id: 'g2', unitId: 'u2', unitName: 'Kultur' })] })
+    const rows = () => screen.getAllByRole('button', { name: /^Entziehen:/ }) as HTMLButtonElement[]
+    await fireEvent.click(rows()[0]!)
+    await fireEvent.click(screen.getByRole('button', { name: 'Ja, entziehen' }))
+    expect(rows().map((b) => b.disabled)).toEqual([true, true])
+    release(new Response(JSON.stringify({ success: true, data: {} }), { status: 200 }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('asks nothing for a kept role that is not listed any more', () => {
+    mount({ initial: { revoke: 'gone' }, cameBack: true })
+    expect(screen.queryByRole('button', { name: 'Ja, entziehen' })).toBeNull()
+  })
+
   it('offers no appointment where none may be made', () => {
     mount({ admins: [], appoint: { council: false, units: [] } })
     expect(screen.queryByRole('button')).toBeNull()

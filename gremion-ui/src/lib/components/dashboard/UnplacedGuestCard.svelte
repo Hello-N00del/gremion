@@ -5,13 +5,13 @@
   // Unplaced guest (Task 3.3, screen 27): invited, not yet assigned to a
   // Gremium. The parent gates rendering on `unplaced`; this component only
   // owns the empty-state markup + styling.
-  // `councilAdmins`: whom to ask, by name. Null (the roster is not in the kernel,
-  // or the names could not be read) leaves the card without that line.
+  // `councilAdmins`: whom to ask, by name. Null (the roster is not in the kernel)
+  // leaves the card without that line; `unread` says the names could not be read.
   let {
     gremiumSingular,
     councilAdmin,
     councilAdmins = null,
-  }: { gremiumSingular: string; councilAdmin: string; councilAdmins?: string[] | null } = $props()
+  }: { gremiumSingular: string; councilAdmin: string; councilAdmins?: string[] | 'unread' | null } = $props()
 </script>
 
 <div class="card empty-state unplaced-card">
@@ -20,7 +20,11 @@
   <div class="sub">
     {$t('dashboard.accessActiveButNot', { gremiumSingular, councilAdmin, gremiumSingular2: gremiumSingular })}
   </div>
-  {#if councilAdmins !== null}
+  {#if councilAdmins === 'unread'}
+    <div class="sub unplaced-contacts" data-testid="unplaced-contacts">
+      {$t('dashboard.unplacedNamesUnread', { councilAdmin })}
+    </div>
+  {:else if councilAdmins !== null}
     <div class="sub unplaced-contacts" data-testid="unplaced-contacts">
       {councilAdmins.length > 0
         ? $t('invite.unplaced.contacts', { names: councilAdmins.join(', ') })

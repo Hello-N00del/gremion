@@ -46,6 +46,8 @@ export const governanceManifest: ModuleManifest = {
   nav: [
     { kind: 'item', href: '/members/roles', label: 'Rollen', icon: 'key', right: 'idt.role.manage' },
     { kind: 'item', href: '/members/offices', label: 'Ämter', icon: 'shield', right: 'idt.role.manage' },
+    { kind: 'item', href: '/members/invite', label: 'Einladen', icon: 'send', right: 'idt.invite.send' },
+    { kind: 'item', href: '/members/pending', label: 'Offene Einladungen', icon: 'clock', right: 'idt.invite.send' },
   ],
   // What a handover takes from the minutes ('minutes:handover-section'): open action items and the resolutions
   // passed in the term. Declared here because the minutes are kernel code with no module.json.

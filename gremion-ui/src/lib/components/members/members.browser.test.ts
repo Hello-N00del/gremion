@@ -110,7 +110,7 @@ describe('member administration at 375 px', () => {
 
 describe('the committee page controls of the kernel roster at 375 px', () => {
   test('the add panel and the row controls are 44 px targets with 16 px fields', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'u9', firstName: 'Mia', lastName: 'Neu', email: 'mia@example.org' }] }), { status: 200 })))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'u9', name: 'Mia Neu' }] }), { status: 200 })))
     const data = {
       committee: { id: 'c1', name: 'Vorstand', description: null },
       members: [{ id: 'm1', user_keycloak_id: 'u1', membership_type: 'elected', voting: true, displayName: 'Ada' }],
