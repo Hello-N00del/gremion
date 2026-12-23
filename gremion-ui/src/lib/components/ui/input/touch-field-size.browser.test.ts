@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { cleanup, render } from '@testing-library/svelte'
 import { cdp, page as vpage } from 'vitest/browser'
 import loginCss from '../../../../../../docker/keycloak/themes/gremion/login/resources/css/gremion.v2.css?raw'
-import TouchFieldFixture from './fixtures/TouchFieldFixture.svelte'
+import { Input } from '$lib/components/ui/input'
+import { Select } from '$lib/components/ui/select'
 
 const MIN_PX = 16
 /** The text size settings "Normal" and "Sehr groß" (see lib/stores/theme.ts). */
@@ -28,6 +29,37 @@ const FIELDS = [
 ]
 let measured = 0
 
+/** Plain fields, without a component of their own. */
+const PLAIN_FIELDS = `
+  <input data-field="set-input" class="set-input" aria-label="Settings input" />
+  <input data-field="set-input-mono" class="set-input mono" aria-label="Settings input, mono" />
+  <textarea data-field="textarea" aria-label="Textarea"></textarea>
+  <select data-field="select" aria-label="Select"><option>A</option></select>
+  <input data-field="own-size" class="own mono scoped-stand-in" aria-label="Component-scoped smaller size" />
+  <input data-field="larger" class="large scoped-stand-in" aria-label="Component-scoped larger size" />
+`
+/** Stands in for component-scoped styles: the specificity Svelte compiles them to, loaded after app.css. */
+const SCOPED_CSS = `
+  .own.mono.scoped-stand-in { font-size: 12px; }
+  .large.scoped-stand-in { font-size: 22px; }
+`
+let added: Element[] = []
+
+function renderFields() {
+  render(Input, { props: { 'data-field': 'input', 'aria-label': 'Shared input' } })
+  render(Input, {
+    props: { 'data-field': 'input-utility', class: 'text-xs', 'aria-label': 'Shared input with a smaller utility' },
+  })
+  render(Select, { props: { 'data-field': 'select-shared', 'aria-label': 'Shared select' } })
+  const style = document.createElement('style')
+  style.textContent = SCOPED_CSS
+  document.head.append(style)
+  const plain = document.createElement('div')
+  plain.innerHTML = PLAIN_FIELDS
+  document.body.append(plain)
+  added = [style, plain]
+}
+
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
 const coarse = () => matchMedia('(pointer: coarse)').matches
 
@@ -38,14 +70,14 @@ async function emulateTouch(enabled: boolean) {
 
 async function mount(base: number) {
   document.documentElement.style.setProperty('--base-font-size', `${base}px`)
-  render(TouchFieldFixture)
+  renderFields()
   await frame()
   expect(getComputedStyle(document.body).fontSize, 'control: the text size setting is applied').toBe(`${base}px`)
 }
 
 function fontPx(field: string): number {
   const el = document.querySelector(`[data-field="${field}"]`)
-  expect(el, `the fixture has the field ${field}`).not.toBeNull()
+  expect(el, `the page has the field ${field}`).not.toBeNull()
   measured++
   return parseFloat(getComputedStyle(el!).fontSize)
 }
@@ -55,6 +87,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   cleanup()
+  for (const el of added.splice(0)) el.remove()
   document.documentElement.style.removeProperty('--base-font-size')
   await emulateTouch(false)
 })
