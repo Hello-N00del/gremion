@@ -1,19 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The current customer and its directory: every account resolves to an address.
-const fake = vi.hoisted(() => ({
-  tenant: { id: 'tid', slug: 'north', primaryHost: 'north.example' as string | null },
-  getUser: vi.fn()
-}))
-
-vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
-  getTenant: () => fake.tenant
-}))
+// The customer's directory: every account resolves to an address unless a test
+// says otherwise. The tenant context itself is real.
+const directory = vi.hoisted(() => ({ getUser: vi.fn() }))
 
 vi.mock('$lib/server/keycloak-admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/server/keycloak-admin')>()),
-  getKeycloakAdminClientForCurrentTenant: () => ({ getUser: fake.getUser })
+  getKeycloakAdminClientForCurrentTenant: () => ({ getUser: directory.getUser })
 }))
 
 vi.mock('../governance/governance-db', () => ({
@@ -27,7 +20,13 @@ vi.mock('node-cron', () => ({
 }))
 
 import { KcInvalidIdError } from '$lib/server/keycloak-admin'
-import { processDueNotifications } from './notification-scheduler'
+import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
+import { processDueNotifications, type EmailSender } from './notification-scheduler'
+
+const run = (sender: EmailSender, primaryHost: string | null = 'north.example') =>
+  runWithTenant({ id: 'tid', slug: 'north', primaryHost } as unknown as TenantContext, () =>
+    processDueNotifications(sender)
+  )
 
 describe('processDueNotifications', () => {
   beforeEach(() => {
@@ -35,8 +34,7 @@ describe('processDueNotifications', () => {
     // clearMocks/resetMocks config); clear it per test so assertions on call
     // counts/order do not depend on execution order of earlier tests.
     vi.clearAllMocks()
-    fake.tenant.primaryHost = 'north.example'
-    fake.getUser.mockReset().mockResolvedValue({ email: 'person@mail.example', enabled: true })
+    directory.getUser.mockReset().mockResolvedValue({ email: 'person@mail.example', enabled: true })
   })
 
   const due = (id: string) =>
@@ -52,10 +50,9 @@ describe('processDueNotifications', () => {
       '../governance/governance-db'
     )
     vi.mocked(listDueNotifications).mockResolvedValueOnce(due('n8'))
-    fake.tenant.primaryHost = null
     const sendEmail = vi.fn()
 
-    await processDueNotifications({ sendEmail })
+    await run({ sendEmail }, null)
 
     expect(sendEmail).not.toHaveBeenCalled()
     expect(markNotificationSent).not.toHaveBeenCalled()
@@ -69,9 +66,9 @@ describe('processDueNotifications', () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { listDueNotifications, markNotificationFailed } = await import('../governance/governance-db')
     vi.mocked(listDueNotifications).mockResolvedValueOnce(due('n9'))
-    fake.getUser.mockRejectedValue(new KcInvalidIdError())
+    directory.getUser.mockRejectedValue(new KcInvalidIdError())
 
-    await processDueNotifications({ sendEmail: vi.fn() })
+    await run({ sendEmail: vi.fn() })
 
     expect(markNotificationFailed).toHaveBeenCalledWith('n9', 'the account no longer exists')
 
@@ -80,7 +77,7 @@ describe('processDueNotifications', () => {
 
   it('does nothing when no notifications are due', async () => {
     const { listDueNotifications } = await import('../governance/governance-db')
-    await processDueNotifications({ sendEmail: vi.fn() })
+    await run({ sendEmail: vi.fn() })
     expect(listDueNotifications).toHaveBeenCalledOnce()
   })
 
@@ -92,7 +89,7 @@ describe('processDueNotifications', () => {
         sent_at: null, failed_at: null, failure_reason: null }
     ] as any)
 
-    await processDueNotifications({ sendEmail: vi.fn().mockResolvedValue(undefined) })
+    await run({ sendEmail: vi.fn().mockResolvedValue(undefined) })
 
     expect(markNotificationSent).toHaveBeenCalledWith('n1')
   })
@@ -105,7 +102,7 @@ describe('processDueNotifications', () => {
         sent_at: null, failed_at: null, failure_reason: null }
     ] as any)
 
-    await processDueNotifications({
+    await run({
       sendEmail: vi.fn().mockRejectedValue(new Error('SMTP error'))
     })
 
@@ -121,7 +118,7 @@ describe('processDueNotifications', () => {
         sent_at: null, failed_at: null, failure_reason: null }
     ] as any)
 
-    await processDueNotifications({
+    await run({
       sendEmail: vi.fn().mockRejectedValue(new Error('SMTP down'))
     })
 
@@ -157,7 +154,7 @@ describe('processDueNotifications', () => {
       .mockRejectedValueOnce(new Error('SMTP error 1'))
       .mockRejectedValueOnce(new Error('SMTP error 2'))
 
-    await expect(processDueNotifications({ sendEmail })).resolves.toBeUndefined()
+    await expect(run({ sendEmail })).resolves.toBeUndefined()
 
     expect(sendEmail).toHaveBeenCalledTimes(2)
     expect(markNotificationFailed).toHaveBeenNthCalledWith(1, 'n4', 'SMTP error 1')
@@ -201,7 +198,7 @@ describe('processDueNotifications', () => {
 
     const sendEmail = vi.fn().mockResolvedValue(undefined)
 
-    await expect(processDueNotifications({ sendEmail })).resolves.toBeUndefined()
+    await expect(run({ sendEmail })).resolves.toBeUndefined()
 
     // Both emails were delivered — the second notification must still be
     // processed even though recording the first one's sent_at failed.
