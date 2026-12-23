@@ -261,3 +261,20 @@ describe('TabEmail.svelte — test uses the stored login (E4)', () => {
     expect(await screen.findByText(message)).toBeTruthy()
   })
 })
+
+// Issue 222: the test password can be read before it is sent.
+describe('TabEmail.svelte — the test password can be shown (issue 222)', () => {
+  it('has a button that shows the text and sends nothing', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    render(TabEmail, { props: { smtp: SMTP } })
+    const field = screen.getByLabelText(/Passwort \(/) as HTMLInputElement
+    const button = screen.getByRole('button', { name: 'Passwort anzeigen' })
+    expect(button.getAttribute('aria-controls')).toBe(field.id)
+
+    await fireEvent.click(button)
+    expect(field.type).toBe('text')
+    expect(button.getAttribute('aria-label')).toBe('Passwort verbergen')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
