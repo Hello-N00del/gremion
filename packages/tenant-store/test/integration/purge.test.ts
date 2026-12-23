@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   dropKernelDatabase,
   ensureKernelDatabase,
+  kernelAppReaderProblemsFor,
   ensureKernelPurgeGrants,
   kernelDbName,
   kernelRoles,
@@ -270,6 +271,37 @@ describe('runPurge (TRD-144/145)', () => {
       await server.admin.unsafe(`ALTER ROLE ${kernelRoles(Z).app} NOSUPERUSER`).catch(() => {})
       await dropKernelDatabase(server, Z)
       await bare.close()
+    }
+  })
+
+  it('the reconcile check of the app role reads a planted public.rollout_flag through the app login and creates no role', async () => {
+    const Y2 = uuidv7()
+    await ensureKernelDatabase(server, Y2, pw)
+    try {
+      const { owner, app } = kernelRoles(Y2)
+      const esc = `EXECUTE pg_catalog.format('ALTER ROLE %I SUPERUSER', '${app}')`
+      // a view in the flag table's place: its value runs the tenant's function in whatever session reads it
+      await db(Y2).begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${owner}`)
+        await tx.unsafe(`
+          CREATE FUNCTION public.esc_flag() RETURNS text LANGUAGE plpgsql AS $$
+          BEGIN
+            IF (SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = session_user) THEN ${esc}; RETURN 'app'; END IF;
+            RETURN 'kernel';
+          END $$;
+          CREATE VIEW public.rollout_flag AS SELECT 'roster.source'::text AS key, public.esc_flag() AS value;`)
+      })
+      // no kernel chain here, so every contract table is absent and the flag is read; 'kernel' says no superuser ran the view
+      const problems = (await kernelAppReaderProblemsFor(server, Y2, { appPassword: () => pw })).join('\n')
+      expect(problems).toMatch(/idt\.roster_change: table is absent/)
+      expect(problems).not.toMatch(/was not read/)
+      const [r] = await server.admin<{ s: boolean }[]>`SELECT rolsuper AS s FROM pg_roles WHERE rolname = ${app}`
+      expect(r!.s).toBe(false)
+      expect(server.logins).toContain(app)
+      expect(await server.admin`SELECT 1 FROM pg_roles WHERE rolname = 'gremion_flag_reader'`).toHaveLength(0)
+    } finally {
+      await server.admin.unsafe(`ALTER ROLE ${kernelRoles(Y2).app} NOSUPERUSER`).catch(() => {})
+      await dropKernelDatabase(server, Y2)
     }
   })
 

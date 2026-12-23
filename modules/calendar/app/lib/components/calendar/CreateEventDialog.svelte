@@ -503,6 +503,7 @@
           <Input
             id="ce-interval"
             type="number"
+            inputmode="numeric"
             min={1}
             max={99}
             bind:value={recurrenceInterval}
@@ -549,6 +550,7 @@
               {$t('calendar.after')}
               <Input
                 type="number"
+                inputmode="numeric"
                 min={1}
                 max={999}
                 bind:value={recurrenceCount}

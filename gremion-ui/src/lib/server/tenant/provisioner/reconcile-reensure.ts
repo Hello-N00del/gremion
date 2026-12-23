@@ -22,7 +22,7 @@
 import { enabledModuleKeys } from '@gremion/provisioning'
 import { ensureTenantAccount, tenantAccountProblems, withPlatformIdentities } from '@gremion/nats-auth'
 import type postgres from 'postgres'
-import { ensureKernelAppReaderFor, ensureKernelPurgerAccess, kernelAppReaderProblemsFor, kernelPurgerAccessProblems, type ModuleServer } from '@gremion/tenant-store/lifecycle'
+import { ensureKernelAppReaderFor, ensureKernelPurgerAccess, kernelAppReaderProblemsFor, kernelPurgerAccessProblems, type AppPassword, type ModuleServer } from '@gremion/tenant-store/lifecycle'
 import type { ReconcileReport, ReensureCheckName } from './reconcile'
 
 /** One re-ensurable piece of provisioning: `problems` reads the effective state ([] = holds), `repair` re-applies it idempotently. */
@@ -79,18 +79,18 @@ export function reconcilePurgerConnect(report: ReconcileReport, server: ModuleSe
 // privilege true). A table of the contract the kernel-api chain has not created yet (roster_change is created by
 // kernel-api migration 0006) is not a problem while the roster is in the app tables: the next apply grants it once it exists.
 // Once the customer's `roster.source` is `kernel` the app reads and writes those tables, so a missing one reports RED, never a skip
-// (kernelAppReaderProblemsFor reads the flag itself).
-export function kernelAppReaderPort(server: ModuleServer, tenantId: string): ReensurePort {
+// (kernelAppReaderProblemsFor reads the flag itself, through the customer's app login: `appPassword` is that login's).
+export function kernelAppReaderPort(server: ModuleServer, tenantId: string, appPassword: AppPassword): ReensurePort {
   return {
-    problems: () => kernelAppReaderProblemsFor(server, tenantId),
+    problems: () => kernelAppReaderProblemsFor(server, tenantId, { appPassword }),
     repair: async () => {
       await ensureKernelAppReaderFor(server, tenantId)
     },
   }
 }
 
-export function reconcileKernelAppReader(report: ReconcileReport, server: ModuleServer, tenantId: string, verifyOnly: boolean): Promise<ReconcileReport> {
-  return withReensureCheck(report, 'kernel-app-reader', kernelAppReaderPort(server, tenantId), verifyOnly)
+export function reconcileKernelAppReader(report: ReconcileReport, server: ModuleServer, tenantId: string, verifyOnly: boolean, appPassword: AppPassword): Promise<ReconcileReport> {
+  return withReensureCheck(report, 'kernel-app-reader', kernelAppReaderPort(server, tenantId, appPassword), verifyOnly)
 }
 
 // ── #88: the kernel-api NATS seed ────────────────────────────────────────────────────────────────────────────

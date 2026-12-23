@@ -40,10 +40,21 @@
 // first `reconcile --apply` after the chain created them. A table the kernel-api chain has not created
 // yet (roster_change is created by kernel-api migration 0006) is `absent` until then and granted by the
 // next ensure.
+//
+// ONE ROW READ: whether an absent table is a problem depends on `roster.source`, a row in a table of the
+// customer's own. The superuser never reads it (purge.ts: it runs role DDL, GRANTs and catalogue reads):
+// it is read through the customer's OWN app login, whose password the caller hands in, in a read-only
+// transaction. No server role is created or changed for it, so a verify pass changes nothing and two
+// passes side by side share nothing that either one changes.
 import type { Sql } from '@gremion/db'
-import { execFormatted } from './ddl.js'
+import { assertNotSuperuserCapable, ExportReaderError } from '../export/reader.js'
+import { execFormatted, sqlState } from './ddl.js'
 import { asAdminIn, kernelDbName, kernelRoles } from './kernel.js'
+import type { PurgeServer } from './purge.js'
 import type { ModuleServer } from './types.js'
+
+/** A server that may also log in as another role (PurgeServer does). */
+type ReaderServer = ModuleServer & Partial<Pick<PurgeServer, 'login'>>
 
 /** idt tables the app role may SELECT. */
 export const KERNEL_APP_SELECT: readonly string[] = [
@@ -66,6 +77,8 @@ export const KERNEL_APP_INSERT_UPDATE: readonly string[] = ['person', 'body', 'o
 
 const PLAIN = /^[a-z_][a-z0-9_]*$/
 const SCHEMA = 'idt'
+const ABSENT = 'table is absent (the kernel-api chain has not created it, so the app cannot be given access)'
+const isAbsent = (problem: string): boolean => problem.endsWith(ABSENT)
 
 function assertPlain(what: string, value: string): void {
   if (!PLAIN.test(value) || value.length > 63) throw new RangeError(`${what} ${JSON.stringify(value)} is not a plain identifier`)
@@ -152,7 +165,7 @@ export async function kernelAppReaderPrivilegeProblems(admin: Sql, kernelDb: str
       if (r.appCols.length) problems.push(`${SCHEMA}.${r.t}: ${appRole} holds the column grant(s) ${r.appCols.join(', ')} (the contract grants on whole tables only)`)
       if (r.pubCols.length) problems.push(`${SCHEMA}.${r.t}: PUBLIC holds the column grant(s) ${r.pubCols.join(', ')} (the kernel model is not public)`)
     }
-    if (opts.requirePresent) for (const t of absent) problems.push(`${SCHEMA}.${t}: table is absent (the kernel-api chain has not created it, so the app cannot be given access)`)
+    if (opts.requirePresent) for (const t of absent) problems.push(`${SCHEMA}.${t}: ${ABSENT}`)
     return problems
   })
 }
@@ -181,18 +194,53 @@ export async function ensureKernelAppReader(admin: Sql, kernelDb: string, appRol
   return { absent }
 }
 
+/** The password of the customer's app login, as the caller holds it; null: it has none for this customer. */
+export type AppPassword = () => string | null
+
+/** What may be told of a failed read: the class and code of the error, never its message, which can quote the customer's data. */
+function errorClass(err: unknown): string {
+  const name = err instanceof Error ? err.name : 'error'
+  const code = sqlState(err)
+  return code ? `${name} ${code}` : name
+}
+
 /**
  * Is the customer's roster in the kernel model: `roster.source = 'kernel'` in the app's own rollout_flag (the same database; the table is
- * created by the app chain). A database without the table, or without the row, is at `app`.
+ * created by the app chain). A database without the table, or without the row, is at `app`. The admin looks the table up in the catalogue; the
+ * row is read by the customer's app login, which can become no superuser, in a read-only transaction. `unread`: the table is there and the row
+ * could not be read, and why.
  */
-export async function rosterSourceIsKernel(admin: Sql, kernelDb: string): Promise<boolean> {
-  return asAdminIn(admin, async (tx) => {
+async function rosterSourceIsKernel(server: ReaderServer, db: Sql, tenantId: string, appPassword: AppPassword | undefined): Promise<{ kernel: boolean } | { unread: string }> {
+  const kernelDb = kernelDbName(tenantId)
+  const hasFlagTable = await asAdminIn(db, async (tx) => {
     await assertDatabase(tx, kernelDb)
     const [t] = await tx<{ ok: boolean }[]>`SELECT pg_catalog.to_regclass('public.rollout_flag') IS NOT NULL AS ok`
-    if (!t?.ok) return false
-    const rows = await tx<{ value: string }[]>`SELECT value FROM public.rollout_flag WHERE key = 'roster.source'`
-    return rows[0]?.value === 'kernel'
+    return t?.ok === true
   })
+  if (!hasFlagTable) return { kernel: false }
+  if (!server.login) return { unread: 'this server offers no login' }
+  try {
+    const password = appPassword?.()
+    if (!password) return { unread: 'no password of the app login was handed in' }
+    const reader = await server.login(kernelDb, kernelRoles(tenantId).app, password)
+    try {
+      const kernel = (await reader.begin('read only', async (raw) => {
+        const tx = raw as unknown as Sql
+        await tx.unsafe('SET LOCAL search_path TO pg_catalog, pg_temp')
+        await tx.unsafe("SET LOCAL statement_timeout = '15s'")
+        const [who] = await tx<{ session: string; current: string }[]>`SELECT session_user::text AS session, current_user::text AS current`
+        for (const role of new Set([who!.session, who!.current])) await assertNotSuperuserCapable(tx as unknown as Parameters<typeof assertNotSuperuserCapable>[0], role)
+        // compared here, not in SQL: the columns are the customer's own (export.ts, the same rule)
+        const rows = await tx<{ key: string; value: string }[]>`SELECT key, value FROM public.rollout_flag`
+        return rows.some((r) => r.key === 'roster.source' && r.value === 'kernel')
+      })) as boolean
+      return { kernel }
+    } finally {
+      await reader.end({ timeout: 5 })
+    }
+  } catch (err) {
+    return { unread: err instanceof ExportReaderError ? 'the app login is or can become a superuser, or may create roles' : errorClass(err) }
+  }
 }
 
 /**
@@ -200,14 +248,18 @@ export async function rosterSourceIsKernel(admin: Sql, kernelDb: string): Promis
  *
  * A table of the contract that does not exist yet is not a problem while the roster is still in the app tables (the kernel-api chain may not
  * have run). It IS a problem once `roster.source` is `kernel`: the app then reads and writes those tables, so a missing one reports RED, never
- * a skip. `opts.requirePresent` decides explicitly; left out, the roster source decides.
+ * a skip. A source that could not be read reports the missing table too, and says so. `opts.requirePresent` decides explicitly; left out,
+ * the roster source decides, and it is read only when a table is missing, through the app login `opts.appPassword` opens.
  */
-export async function kernelAppReaderProblemsFor(server: ModuleServer, tenantId: string, opts: { requirePresent?: boolean } = {}): Promise<string[]> {
+export async function kernelAppReaderProblemsFor(server: ReaderServer, tenantId: string, opts: { requirePresent?: boolean; appPassword?: AppPassword } = {}): Promise<string[]> {
   const dbName = kernelDbName(tenantId)
   const db = await server.open(dbName)
   try {
-    const requirePresent = opts.requirePresent ?? (await rosterSourceIsKernel(db, dbName))
-    return await kernelAppReaderPrivilegeProblems(db, dbName, kernelRoles(tenantId).app, { requirePresent })
+    const all = await kernelAppReaderPrivilegeProblems(db, dbName, kernelRoles(tenantId).app, { requirePresent: opts.requirePresent ?? true })
+    if (opts.requirePresent !== undefined || !all.some(isAbsent)) return all
+    const source = await rosterSourceIsKernel(server, db, tenantId, opts.appPassword)
+    if ('unread' in source) return [...all, `roster.source was not read (${source.unread}), so a missing table counts as a problem`]
+    return source.kernel ? all : all.filter((p) => !isAbsent(p))
   } finally {
     await db.end({ timeout: 5 })
   }

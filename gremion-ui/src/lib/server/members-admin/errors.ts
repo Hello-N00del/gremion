@@ -68,6 +68,8 @@ const TEXT = {
   office_title_reserved: () => m['api.rights.office_title_reserved'](),
   groups_not_reconciled: () => m['api.rights.groups_not_reconciled'](),
   standing_kept: () => m['api.rights.standing_kept'](),
+  provisioning_incomplete: () => m['api.rights.provisioning_incomplete'](),
+  provisioning_not_recorded: () => m['api.rights.provisioning_not_recorded'](),
   unauthorized: () => m['api.rights.unauthorized'](),
   not_found: () => m['api.rights.not_found'](),
   no_person: () => m['api.rights.no_person'](),
@@ -83,7 +85,7 @@ export function textOf(code: string): string {
 }
 
 export interface Warning {
-  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated' | 'answer_incomplete' | 'after_write_failed' | 'handles_incomplete' | 'groups_not_reconciled' | 'standing_kept'
+  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated' | 'answer_incomplete' | 'after_write_failed' | 'handles_incomplete' | 'groups_not_reconciled' | 'standing_kept' | 'provisioning_incomplete'
   /** a detail that is a code, never a message: `sessions_not_ended`, `keycloak_failed`, ... */
   detail?: string
 }
@@ -103,8 +105,11 @@ export function failure(code: string, status: number, extra: { problem?: string 
   )
 }
 
+/** The text of a warning: an automatic repeat is promised only where one is recorded. */
+const warningText = (w: Warning): string => textOf(w.code === 'provisioning_incomplete' && w.detail === 'repeat_not_recorded' ? 'provisioning_not_recorded' : w.code)
+
 export function success(data: unknown, warnings: Warning[] = [], status = 200): Response {
-  return json({ success: true, data, ...(warnings.length > 0 ? { warnings: warnings.map((w) => ({ code: w.code, error: textOf(w.code), ...(w.detail ? { detail: w.detail } : {}) })) } : {}) }, { status })
+  return json({ success: true, data, ...(warnings.length > 0 ? { warnings: warnings.map((w) => ({ code: w.code, error: warningText(w), ...(w.detail ? { detail: w.detail } : {}) })) } : {}) }, { status })
 }
 
 /** The step-up answer: 401, nothing written. */

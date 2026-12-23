@@ -6,13 +6,13 @@ import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
   getOrgUnit, updateOrgUnit, listOrgUnitMembers,
-  addOrgUnitMember, removeOrgUnitMember, setSubsystemWanted
+  addOrgUnitMember, removeOrgUnitMember, setSubsystemWanted, isMemberOf
 } from '../org-units-db'
 import type { AddOrgUnitMemberData, MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
-  postponeResource
+  postponeResource, keepResourceDue
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -34,6 +34,10 @@ const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
 /** Starts the failure text of a row whose resource is usable but whose adapter left one step unfinished (types.ts
  *  `unfinished`). Such a row is retried like a failed one, but a single-member add still reaches its resource. */
 const UNFINISHED_MARK = 'unfinished: '
+
+/** Leads the `last_error` of a resource whose `ensureResource` failed: it may be there in part only. Every other failure is written on a resource
+ *  that was usable. */
+const ENSURE_MARK = 'ensure: '
 
 /** Feature module that owns each optional subsystem. */
 const SUBSYSTEM_MODULE: Record<'matrix' | 'nextcloud', string> = {
@@ -145,7 +149,7 @@ async function ensureOne(
     const msg = errMsg(err)
     // Led by its step, like every other failure text of the ledger: raw upstream text could otherwise begin with
     // UNFINISHED_MARK and be read as a usable-but-unfinished row. The report keeps the plain text.
-    await markResourceFailed(unitId, subsystem, `ensure: ${msg}`)
+    await markResourceFailed(unitId, subsystem, `${ENSURE_MARK}${msg}`)
     return { subsystem, status: 'failed', error: msg, willRetry: true }
   }
 }
@@ -361,9 +365,37 @@ export async function deprovisionOrgUnit(
   return buildReport(unitId, results)
 }
 
-/** Apply one membership operation across every ok resource of an org-unit. */
+/**
+ * Leaves a resource that is not finished in the worker's queue (its pass adds every member of the unit), marking it failed with `reason` first where
+ * one is given. False: nothing could be recorded, so nothing repeats by itself.
+ */
+async function recordRepeat(unitId: string, subsystem: Subsystem, reason?: string): Promise<boolean> {
+  try {
+    if (reason !== undefined) await markResourceFailed(unitId, subsystem, reason)
+    return await keepResourceDue(unitId, subsystem)
+  } catch (err) {
+    console.error(`[provisioning] unit ${unitId}: ${subsystem}: a repeat could not be recorded (code repeat_not_recorded, ${errorToken(err)})`)
+    return false
+  }
+}
+
+/** The subsystems the unit asks for, as far as that can be told (a level-1 answer that is missing drops nothing); null: it cannot be told. */
+async function askedSubsystems(unitId: string): Promise<readonly Subsystem[] | null> {
+  try {
+    const unit = await getOrgUnit(unitId)
+    return unit ? wantedSubsystems(unit, await enqueueModulesForCurrentTenant()) : null
+  } catch (err) {
+    console.error(`[provisioning] unit ${unitId}: what it asks for could not be read (code unit_unreadable, ${errorToken(err)})`)
+    return null
+  }
+}
+
+/**
+ * Apply one membership operation across every ok resource of an org-unit. `placed`: the add of a placement the caller has made itself
+ * (addPlacedMember), whose report also names the failed resources: see there.
+ */
 async function fanOut(
-  unitId: string, userId: string, op: 'add' | 'remove', adapters: Adapters
+  unitId: string, userId: string, op: 'add' | 'remove', adapters: Adapters, placed = false
 ): Promise<SubsystemResult[]> {
   // Hoist the infra read out of the loop expression so a DB blip cannot escape the
   // function entirely.  On failure the persisted intent (membership row / member-op)
@@ -375,23 +407,40 @@ async function fanOut(
     console.error(`[provisioning] fanOut: failed to read resources for ${unitId}:`, err)
     // Best-effort: mark the unit's keycloak resource failed so it becomes due and the
     // worker re-drives reconcileMembers. Swallowed — the return [] below is the contract.
-    try { await markResourceFailed(unitId, 'keycloak', `fanOut: resource read failed: ${String(err)}`) } catch { /* best-effort: leaves the unit due */ }
+    const reason = `fanOut: resource read failed: ${String(err)}`
+    // a placement is told: the identity row is the one queued, and the worker's pass for it adds the members of every system
+    if (placed) return [{ subsystem: 'keycloak', status: 'failed', willRetry: await recordRepeat(unitId, 'keycloak', reason) }]
+    try { await markResourceFailed(unitId, 'keycloak', reason) } catch { /* best-effort: leaves the unit due */ }
     return [] // a read failure must not escape: the persisted intent (membership row / member-op)
               // stays, and the unit's non-ok resource keeps it due → worker re-drives.
   }
   const results: SubsystemResult[] = []
+  let asked: readonly Subsystem[] | null | undefined
   for (const r of resources) {
     // an ok resource, or one that is only unfinished (a refused folder rename): the resource is there and usable
     const usable = r.status === 'ok' || (r.status === 'failed' && (r.last_error ?? '').startsWith(UNFINISHED_MARK))
-    if (!usable || !r.external_id) continue
+    const behind = placed && r.status === 'failed' && !usable
+    if (behind) {
+      if (asked === undefined) asked = await askedSubsystems(unitId)
+      if (asked !== null && !asked.includes(r.subsystem)) continue // switched off: nothing is owed
+    }
+    if (!r.external_id || !(usable || (behind && !(r.last_error ?? '').startsWith(ENSURE_MARK)))) {
+      if (behind) results.push({ subsystem: r.subsystem, status: 'failed', willRetry: await recordRepeat(unitId, r.subsystem) })
+      continue
+    }
     try {
       if (op === 'add') await adapters[r.subsystem].addMember(r.external_id, userId)
       else await adapters[r.subsystem].removeMember(r.external_id, userId)
-      results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false })
+      // a failed resource stays to be finished by the worker, although this member is in it now
+      if (behind) results.push({ subsystem: r.subsystem, status: 'failed', willRetry: await recordRepeat(unitId, r.subsystem) })
+      else results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false })
     } catch (err) {
       const msg = errMsg(err)
-      await markResourceFailed(unitId, r.subsystem, `member ${op}: ${msg}`)
-      results.push({ subsystem: r.subsystem, status: 'failed', error: msg, willRetry: true })
+      const reason = `member ${op}: ${msg}`
+      let willRetry = true
+      if (placed) willRetry = await recordRepeat(unitId, r.subsystem, reason)
+      else await markResourceFailed(unitId, r.subsystem, reason)
+      results.push({ subsystem: r.subsystem, status: 'failed', error: msg, willRetry })
     }
   }
   return results
@@ -414,6 +463,37 @@ export async function addMember(
     ...(opts.requireExplicit ? { requireExplicit: true } : {})
   })
   return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters))
+}
+
+/**
+ * The external side of a placement the caller has made in the roster itself (the invitation, with its own standing and basis): the fan-out
+ * `addMember` runs after its write; a repeat does no harm. A subsystem the ledger holds as failed is `failed` in this report, as is a ledger that
+ * cannot be read, and the add is tried where the resource is there in full. `willRetry` says whether the row is in the worker's queue, whose pass
+ * adds the members of the unit; false: only a repeat of this call does.
+ */
+export async function addPlacedMember(unitId: string, userId: string, adapters: Adapters = defaultAdapters()): Promise<ProvisioningReport> {
+  return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters, true))
+}
+
+/**
+ * The kernel branch of `removeMember` for a caller that ends ONE membership itself (the invitation, taken back): the same outbox rows around its
+ * write `end`, the same fan-out after it. A person who holds another live membership of the unit keeps the access; where the roster cannot be
+ * asked, nothing is taken away here, the worker decides by the roster and the report says that the systems are behind.
+ */
+export async function endPlacedMember(unitId: string, userId: string, end: () => Promise<void>, adapters: Adapters = defaultAdapters()): Promise<ProvisioningReport> {
+  return withUnitLock(unitId, async () => {
+    const subs = (await getResources(unitId)).filter((r) => r.external_id != null).map((r) => r.subsystem)
+    await removeInKernel(unitId, userId, subs, end)
+    // null: the roster could not be asked
+    const stays = await isMemberOf(unitId, userId).catch((err: unknown) => {
+      console.error(`[provisioning] unit ${unitId}: whether a removed person still belongs to it could not be read; the worker decides (code roster_unreadable, ${errorToken(err)})`)
+      return null
+    })
+    // the roster change is done and the outbox rows are due: what is not taken away here is reported, never thrown
+    const queued = (of: readonly Subsystem[]): SubsystemResult[] => of.map((subsystem) => ({ subsystem, status: 'failed', willRetry: true }))
+    if (stays === null) return buildReport(unitId, queued(subs))
+    return buildReport(unitId, stays ? [] : await fanOut(unitId, userId, 'remove', adapters).catch(() => queued(['keycloak'])))
+  })
 }
 
 /** Remove a member from an org-unit and fan the change out to all subsystems.
@@ -463,10 +543,13 @@ export async function removeMember(
  * happens; an unknown outcome leaves them. A repeat for a person whose membership already ended ends nothing and enqueues the removal again.
  * Lookups happen before any connection is held (the port reads before its lock), and no transaction is open while the kernel is asked.
  */
-async function removeInKernel(unitId: string, userId: string, subs: readonly Subsystem[]): Promise<void> {
+async function removeInKernel(
+  unitId: string, userId: string, subs: readonly Subsystem[],
+  end: () => Promise<void> = () => removeOrgUnitMember(unitId, userId),
+): Promise<void> {
   const rows = await enqueueDormantRemoveOps(unitId, userId, subs)
   try {
-    await removeOrgUnitMember(unitId, userId)
+    await end()
   } catch (err) {
     // the rows go only on a PROVEN refusal; a 503, an unrecognised error and an unknown outcome keep them (member-remove-guard.ts)
     if (isProvenRefusal(err)) await dropRemoveOps(rows)

@@ -152,6 +152,11 @@ body.auth-body {
 .auth-input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
 .auth-input[aria-invalid="true"] { border-color: var(--rust); }
 .auth-input.mono { font-family: var(--font-mono); letter-spacing: 0.3em; text-align: center; font-size: 20px; }
+/* A phone browser zooms the page when a text field under 16px gets focus. The
+ * code field keeps its 20px (two classes beat one). */
+@media (pointer: coarse) {
+  .auth-input { font-size: 16px; }
+}
 
 .auth-check {
   display: flex; align-items: center; gap: 8px; margin-top: 14px;

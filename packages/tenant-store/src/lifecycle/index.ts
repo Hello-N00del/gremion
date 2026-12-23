@@ -67,8 +67,8 @@ export {
   KERNEL_APP_SELECT,
   kernelAppReaderPrivilegeProblems,
   kernelAppReaderProblemsFor,
-  rosterSourceIsKernel,
 } from './kernel-app-reader.js'
+export type { AppPassword } from './kernel-app-reader.js'
 // Kernel issue #89: the purger's CONNECT on the customer's kernel database, re-ensured by reconcile.
 export { ensureKernelPurgerAccess, ensureKernelPurgerConnect, kernelPurgerAccessProblems, kernelPurgerConnectProblems } from './purger-connect.js'
 // TRD-144/145: the scheduled purge run and the rule table it executes (retention-catalogue.md).

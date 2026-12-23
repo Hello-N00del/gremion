@@ -255,6 +255,12 @@
     color: var(--ink);
     font-size: 13px;
   }
+  /* With 16px text the field's own minimum width would squeeze the two buttons beside it. */
+  @media (pointer: coarse) {
+    .link-input {
+      min-width: 0;
+    }
+  }
   .link-input:focus {
     outline: none;
     border-color: var(--border-strong);

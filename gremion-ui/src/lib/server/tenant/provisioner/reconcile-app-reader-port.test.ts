@@ -18,14 +18,15 @@ import { kernelAppReaderPort, reconcileKernelAppReader } from './reconcile-reens
 import type { ReconcileReport } from './reconcile'
 
 const server = {} as ModuleServer
+const appPassword = () => 'app-pw'
 const GREEN: ReconcileReport = { realm: 'r', ok: true, checks: [], applied: [], repairHost: [] }
 
 describe('the kernel-app-reader check', () => {
-  it('problems() is the scan of this customer, repair() is the ensure of this customer', async () => {
+  it('problems() is the scan of this customer with its app login, repair() is the ensure of this customer', async () => {
     lifecycle.kernelAppReaderProblemsFor.mockResolvedValueOnce(['idt.membership: k_x_app lacks SELECT'])
-    expect(await kernelAppReaderPort(server, 'tenant-x').problems()).toEqual(['idt.membership: k_x_app lacks SELECT'])
-    expect(lifecycle.kernelAppReaderProblemsFor).toHaveBeenCalledWith(server, 'tenant-x')
-    await kernelAppReaderPort(server, 'tenant-x').repair()
+    expect(await kernelAppReaderPort(server, 'tenant-x', appPassword).problems()).toEqual(['idt.membership: k_x_app lacks SELECT'])
+    expect(lifecycle.kernelAppReaderProblemsFor).toHaveBeenCalledWith(server, 'tenant-x', { appPassword })
+    await kernelAppReaderPort(server, 'tenant-x', appPassword).repair()
     expect(lifecycle.ensureKernelAppReaderFor).toHaveBeenCalledWith(server, 'tenant-x')
   })
 
@@ -33,14 +34,14 @@ describe('the kernel-app-reader check', () => {
     lifecycle.ensureKernelAppReaderFor.mockClear()
     lifecycle.kernelAppReaderProblemsFor.mockReset()
     lifecycle.kernelAppReaderProblemsFor.mockResolvedValue(['idt.person: k_x_app lacks SELECT'])
-    const verify = await reconcileKernelAppReader(GREEN, server, 't', true)
+    const verify = await reconcileKernelAppReader(GREEN, server, 't', true, appPassword)
     expect(verify.ok).toBe(false)
     expect(verify.checks.at(-1)).toMatchObject({ name: 'kernel-app-reader', ok: false })
     expect(lifecycle.ensureKernelAppReaderFor).not.toHaveBeenCalled()
 
     lifecycle.kernelAppReaderProblemsFor.mockReset()
     lifecycle.kernelAppReaderProblemsFor.mockResolvedValueOnce(['idt.person: k_x_app lacks SELECT']).mockResolvedValueOnce([])
-    const apply = await reconcileKernelAppReader(GREEN, server, 't', false)
+    const apply = await reconcileKernelAppReader(GREEN, server, 't', false, appPassword)
     expect(apply.ok).toBe(true)
     expect(apply.applied).toEqual(['kernel-app-reader'])
     expect(lifecycle.ensureKernelAppReaderFor).toHaveBeenCalledTimes(1)

@@ -350,11 +350,11 @@
             <div class="wiz-row2" style="margin-top:14px">
               <div class="wiz-field" style="margin-bottom:0">
                 <label for="min-{qIdx}">{$t('elections.minChoices')}</label>
-                <input id="min-{qIdx}" class="wiz-input mono" type="number" min="0" max={q.answers.length} bind:value={q.min} />
+                <input id="min-{qIdx}" class="wiz-input mono" type="number" inputmode="numeric" min="0" max={q.answers.length} bind:value={q.min} />
               </div>
               <div class="wiz-field" style="margin-bottom:0">
                 <label for="max-{qIdx}">{$t('elections.maxChoices')}</label>
-                <input id="max-{qIdx}" class="wiz-input mono" type="number" min={q.min} max={q.answers.length} bind:value={q.max} />
+                <input id="max-{qIdx}" class="wiz-input mono" type="number" inputmode="numeric" min={q.min} max={q.answers.length} bind:value={q.max} />
               </div>
             </div>
           </div>

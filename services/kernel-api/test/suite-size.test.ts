@@ -27,6 +27,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/bodies/cli.test.ts': 12,
     'test/bodies/http.test.ts': 13,
     'test/bodies/kinds.test.ts': 6,
+    // usermgmt: the basis of a date correction that makes a vote live again, without a database
+    'test/bodies/correct-vote.test.ts': 14,
     // TASK-115: the scope library's and the org unit check's pre-database refusals
     'test/bodies/scope-api.test.ts': 6,
     'test/outbox/catalogue.test.ts': 5,
@@ -60,6 +62,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/stepup-realm.test.ts': 2,
     // usermgmt: the one rule for a privileged role
     'test/authz/role-privileged.test.ts': 2,
+    // usermgmt: who creates, changes and retires a customer-wide role, without a database
+    'test/authz/role-reach.test.ts': 10,
     'test/suite-size.test.ts': 6,
   },
   integration: {
@@ -87,7 +91,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/pdp-parity.int.test.ts': 56,
     // U4: the guardrails of the grant path and the role domain
     'test/authz/guardrails.int.test.ts': 18,
-    'test/authz/roles.int.test.ts': 23,
+    'test/authz/roles.int.test.ts': 25,
     'test/authz/grants.int.test.ts': 48,
     'test/authz/http.int.test.ts': 16,
     'test/authz/module-off.int.test.ts': 88,
@@ -100,7 +104,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/schema.int.test.ts': 8,
     'test/authz/write-authorizer.int.test.ts': 17,
     // usermgmt U8: the roster routes on a real database, the sweep and derived grants
-    'test/authz/roster.int.test.ts': 38,
+    'test/authz/roster.int.test.ts': 39,
     'test/authz/sweep-derived.int.test.ts': 1,
     // usermgmt A15: a fresh login for an office with a privileged right
     'test/authz/office-stepup.int.test.ts': 20,

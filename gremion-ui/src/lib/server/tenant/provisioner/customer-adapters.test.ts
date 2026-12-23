@@ -77,7 +77,7 @@ vi.mock('postgres', async (orig) => {
   }
 })
 
-const { customerAdapters, kernelServer, ensureKernelPostMigrationPrivileges, reconcileKernelAudit, inActiveContext } = await import('./customer-adapters')
+const { customerAdapters, kernelServer, ensureKernelPostMigrationPrivileges, reconcileKernelAudit, inActiveContext, appLoginPassword } = await import('./customer-adapters')
 const { runWithTenant, getTenant } = await import('$lib/server/tenant/context')
 const { runMigrations, getDb } = await import('$lib/server/db')
 
@@ -847,5 +847,18 @@ describe('customerAdapters.roster: adoption runs in the own context of the custo
     const { a } = adapters(kcFake(true))
     await expect(a.roster.adoptKernelRoster(C)).rejects.toThrow(/has no control row/)
     expect(adoption.adoptKernelRoster).not.toHaveBeenCalled()
+  })
+})
+
+describe('appLoginPassword: the password the reconcile check of the app role logs in with', () => {
+  it('is the one of the database secret, decoded; null where there is no secret file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gremion-app-login-'))
+    try {
+      expect(appLoginPassword(dir, C.slug)).toBeNull()
+      writeFileSync(join(dir, `tenant_${C.slug}_db`), 'postgres://k_x_app:p%40ss@pgbouncer:6432/t_x__kernel\n')
+      expect(appLoginPassword(`${dir}/`, C.slug)).toBe('p@ss')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

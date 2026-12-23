@@ -1,6 +1,7 @@
 // assign.holder.test.ts -- who may hold an office, and what a refusal of the kernel leaves behind (user management, U10b).
-//  * the holder must be an active member (holder_not_member), an elected office takes an elected member (holder_not_elected), and a Helios election
-//    must belong to the committee (election_unknown); in each case nothing is written;
+//  * kernel mode: the holder must be an active member (holder_not_member), an elected office takes an elected member (holder_not_elected), and a
+//    Helios election must belong to the committee (election_unknown); in each case nothing is written;
+//  * app mode: any holder and any election text are taken (201), and a reminder is scheduled for the holder and every member;
 //  * a refusal of the replacement (same_day_restart, a fresh login) leaves NOTHING app-side: no group reconcile, no notification, no audit entry;
 //  * the erasure marker of an erased holder is never handed to the group reconcile;
 //  * one audit entry per act, ids and a result code only.
@@ -20,7 +21,7 @@ const h = vi.hoisted(() => ({
   kc: vi.fn(),
   writeAuditEntry: vi.fn(),
   moduleState: vi.fn(),
-  source: 'app' as 'app' | 'kernel',
+  source: 'app' as 'app' | 'kernel' | null,
   /** the one statement the route runs itself: is the start day after the database's today? */
   startQuery: vi.fn(),
 }))
@@ -72,7 +73,43 @@ beforeEach(() => {
   h.replaceAssignment.mockImplementation(async (_e: unknown, d: { roleId: string; userKeycloakId: string }) => ({ id: 'a-1', role_id: d.roleId, user_keycloak_id: d.userKeycloakId, status: 'active' }))
 })
 
-describe('holder checks (before anything is written)', () => {
+describe('app mode takes the holder and the election text as given', () => {
+  it('app mode gives an elected office to an unelected member (201)', async () => {
+    h.getRoleInUnit.mockResolvedValue({ id: ROLE, org_unit_id: UNIT, is_elected: true })
+    const res = await POST(event(body()))
+    expect(res.status).toBe(201)
+    expect(h.replaceAssignment).toHaveBeenCalledTimes(1)
+  })
+
+  it('app mode gives an office to a person who is not on the committee (201)', async () => {
+    h.listOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'someone-else', membership_type: 'elected' }])
+    const res = await POST(event(body()))
+    expect(res.status).toBe(201)
+    expect(h.replaceAssignment.mock.calls[0]![1]).toMatchObject({ userKeycloakId: 'u-ben' })
+  })
+
+  it('app mode stores the election text without asking the elections module', async () => {
+    const provider = vi.fn(async () => 'another-unit')
+    registerDataProvider('elections:org-unit-of-election', provider)
+    const res = await POST(event(body({ heliosElectionId: 'helios-abc' })))
+    expect(res.status).toBe(201)
+    expect(h.replaceAssignment.mock.calls[0]![1]).toMatchObject({ heliosElectionId: 'helios-abc' })
+    expect(h.moduleState).not.toHaveBeenCalled()
+    expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('app mode schedules for the holder and then every member, the holder included', async () => {
+    h.listOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'u-ben', membership_type: 'unelected' }, { user_keycloak_id: 'u-cleo', membership_type: 'elected' }])
+    await POST(event(body()))
+    expect(h.scheduleNotifications.mock.calls[0]![1]).toEqual(['u-ben', 'u-ben', 'u-cleo'])
+  })
+})
+
+describe('holder checks in kernel mode (before anything is written)', () => {
+  beforeEach(() => {
+    h.source = 'kernel'
+  })
+
   it('a person who is no member of the committee: 422 holder_not_member, replaceAssignment is not called', async () => {
     h.listOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'someone-else', membership_type: 'elected' }])
     const res = await POST(event(body()))
@@ -131,6 +168,16 @@ describe('holder checks (before anything is written)', () => {
     const res = await POST(event(body({ heliosElectionId: 'helios-abc' })))
     expect(res.status).toBe(201)
     expect(h.replaceAssignment.mock.calls[0]![1]).toMatchObject({ heliosElectionId: 'helios-abc' })
+  })
+})
+
+describe('a roster source that cannot be read', () => {
+  it('503 roster_source_unreadable, nothing written', async () => {
+    h.source = null
+    const res = await POST(event(body()))
+    expect(res.status).toBe(503)
+    expect((await res.json()).code).toBe('roster_source_unreadable')
+    expect(h.replaceAssignment).not.toHaveBeenCalled()
   })
 })
 

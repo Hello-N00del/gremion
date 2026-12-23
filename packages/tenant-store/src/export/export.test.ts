@@ -126,3 +126,55 @@ describe('KERNEL_EXPORT_TABLES matches the kernel migration chain', () => {
     expect(KERNEL_EXCLUDED_TABLES.map((t) => t.table)).not.toContain('member_invite')
   })
 })
+
+// Which of the two rosters in the files is the current one. A stand-in for the kernel database (no rows); the real read is in
+// test/integration/export.test.ts.
+describe('the manifest names the roster source', () => {
+  const LEGACY = ['committee_roles', 'role_assignments', 'role_assignment_history', 'org_unit_members']
+  const TABLES = ['org_units', ...LEGACY]
+
+  /** `flag`: the value of roster.source; null: the database has no rollout_flag table. */
+  function kernelDb(flag: string | null) {
+    const run = (text: string): unknown[] => {
+      if (text.includes('session_user::text')) return [{ session: 'reader', current: 'reader' }]
+      if (text.includes('pg_has_role')) return [{ bad: false }]
+      if (text.includes('c.relispartition')) return [...TABLES, ...(flag === null ? [] : ['rollout_flag'])].map((table) => ({ schema: 'public', table }))
+      if (text.includes('FROM public.rollout_flag')) return [{ key: 'rights.mode.board', value: 'kernel' }, { key: 'roster.source', value: flag }]
+      if (text.includes('pg_catalog.pg_attribute')) return [{ name: 'id', typ: 25, pk: 1 }]
+      if (text.includes('c.oid::int')) return [{ oid: 1 }]
+      return []
+    }
+    const tx = Object.assign(async (strings: TemplateStringsArray) => run(strings.join('?')), {
+      unsafe: (text: string) => Object.assign(Promise.resolve(run(text)), { cursor: async () => {} }),
+    })
+    return { begin: async (_mode: string, body: (t: unknown) => Promise<unknown>) => body(tx) } as never
+  }
+
+  async function manifestFor(flag: string | null) {
+    const parent = mkdtempSync(join(tmpdir(), 'trd149-roster-'))
+    try {
+      const { manifest, verify } = await exportTenant({ slug: 'acme', outDir: join(parent, 'out'), kernel: kernelDb(flag), modules: [], kernelTables: TABLES })
+      expect(verify.problems).toEqual([])
+      return manifest
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
+  }
+
+  it.each([
+    ['the flag says app', 'app'],
+    ['there is no flag table', null],
+  ])('%s: the source is app and no file carries a note', async (_what, flag) => {
+    const manifest = await manifestFor(flag)
+    expect(manifest.roster_source).toBe('app')
+    expect(manifest.files.filter((f) => f.note !== undefined)).toEqual([])
+  })
+
+  it('the flag says kernel: the files of the four app roster tables are marked as the state at the switch, no other file is', async () => {
+    const manifest = await manifestFor('kernel')
+    expect(manifest.roster_source).toBe('kernel')
+    const noted = manifest.files.filter((f) => f.note !== undefined)
+    expect(noted.map((f) => f.path).sort()).toEqual(LEGACY.flatMap((t) => [`kernel/${t}.csv`, `kernel/${t}.json`]).sort())
+    for (const f of noted) expect(f.note).toMatch(/at the switch.*kernel\/idt\./)
+  })
+})

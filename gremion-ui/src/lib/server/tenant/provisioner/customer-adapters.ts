@@ -130,6 +130,13 @@ const secretName = {
 }
 const containerRef = (name: string) => `file:${CONTAINER_SECRETS_PREFIX}/${name}`
 
+/** The password of the customer's own app login, from its database secret under `tenantSecretsDir`; null: there is none. */
+export function appLoginPassword(tenantSecretsDir: string, slug: string): string | null {
+  const path = `${tenantSecretsDir.replace(/\/$/, '')}/${secretName.db(slug)}`
+  if (!existsSync(path)) return null
+  return decodeURIComponent(new URL(readFileSync(path, 'utf-8').trim()).password) || null
+}
+
 /** scheme://authority and ?query of a postgres url, with the credentials dropped. */
 function authorityOf(url: string, what: string): { scheme: string; hostPort: string; query: string } {
   const m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]*@)?([^/?#]+)[^?#]*(\?[^#]*)?/i.exec(url)

@@ -114,6 +114,18 @@
     min-width: 0;
     width: 100%;
   }
+  /* With a coarse pointer the text is 16px or the larger text size setting (app.css, #219), and the field shares its
+     row with the assignee. The date keeps its room, counted in em of the input plus padding and border (never wider
+     than the box); where the button does not fit beside it, the button wraps below. */
+  @media (pointer: coarse) {
+    .dfd-row {
+      flex-wrap: wrap;
+    }
+    .text {
+      flex-basis: calc(6.5em + 22px);
+      min-width: min(100%, calc(6.5em + 22px));
+    }
+  }
   .text[aria-invalid='true'] {
     border-color: var(--rust);
   }

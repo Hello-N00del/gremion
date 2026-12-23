@@ -140,7 +140,7 @@ beforeEach(() => {
   store.routeAudit.length = 0
   store.roles.set(ROLE_A, { id: ROLE_A, org_unit_id: UNIT_A, name: 'Vorsitz' })
   store.roles.set(ROLE_B, { id: ROLE_B, org_unit_id: UNIT_B, name: 'Kassenwart' })
-  store.members.set(UNIT_A, ['member-of-a', 'incoming'])
+  store.members.set(UNIT_A, ['member-of-a'])
   store.members.set(UNIT_B, ['member-of-b'])
 })
 

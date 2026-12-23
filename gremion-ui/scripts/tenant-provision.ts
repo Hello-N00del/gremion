@@ -99,7 +99,7 @@ import {
 } from '../src/lib/server/tenant/registry'
 import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
-import { customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
+import { appLoginPassword, customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
 import { adoptionLine, projectionNote } from '../src/lib/server/tenant/provisioner/kernel-adoption'
 import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
 import { fixtureIdentities } from '../src/lib/server/tenant/provisioner/fixture-identities'
@@ -1029,7 +1029,7 @@ async function reconcileOne(tenant: Tenant, base: Record<string, unknown>, verif
   try {
     const audited = await reconcileKernelAudit(realm, server, tenant.id, verifyOnly)
     const purger = await reconcilePurgerConnect(audited, server, tenant.id, verifyOnly)
-    const appReader = await reconcileKernelAppReader(purger, server, tenant.id, verifyOnly)
+    const appReader = await reconcileKernelAppReader(purger, server, tenant.id, verifyOnly, () => appLoginPassword(tenantSecretsDir(), tenant.slug))
     return await reconcileKernelApiSeed(appReader, tenant, kernelApiSeedDeps(platform), verifyOnly)
   } finally {
     await platform.end({ timeout: 5 }).catch(() => {})

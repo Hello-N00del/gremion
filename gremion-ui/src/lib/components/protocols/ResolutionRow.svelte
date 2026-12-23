@@ -191,15 +191,15 @@
            their placeholders, which vanish once a number is typed. -->
       <div class="flex flex-col gap-0.5">
         <label for="{uid}-yes" class="text-xs text-ink-muted">{$t('protocols.yes')}</label>
-        <Input id="{uid}-yes" type="number" min="0" bind:value={draft.votes_yes} class="w-16" />
+        <Input id="{uid}-yes" type="number" inputmode="numeric" min="0" bind:value={draft.votes_yes} class="w-16 pointer-coarse:w-20" />
       </div>
       <div class="flex flex-col gap-0.5">
         <label for="{uid}-no" class="text-xs text-ink-muted">{$t('protocols.no')}</label>
-        <Input id="{uid}-no" type="number" min="0" bind:value={draft.votes_no} class="w-16" />
+        <Input id="{uid}-no" type="number" inputmode="numeric" min="0" bind:value={draft.votes_no} class="w-16 pointer-coarse:w-20" />
       </div>
       <div class="flex flex-col gap-0.5">
         <label for="{uid}-abstain" class="text-xs text-ink-muted">{$t('protocols.abstention')}</label>
-        <Input id="{uid}-abstain" type="number" min="0" bind:value={draft.votes_abstain} class="w-24" />
+        <Input id="{uid}-abstain" type="number" inputmode="numeric" min="0" bind:value={draft.votes_abstain} class="w-24" />
       </div>
       {#if resolution.id}
         <!-- INV-5: the decision rule is FIXED at creation; an existing resolution

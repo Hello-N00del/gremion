@@ -634,7 +634,7 @@
 
     {#if showAddMember}
       <div class="mb-4 rounded-xl border border-border bg-surface-2/20 p-4 space-y-3">
-        <div class="flex gap-2">
+        <div class="member-add-row flex gap-2">
           <input
             type="text"
             bind:value={memberSearch}
@@ -1059,3 +1059,12 @@
     {/if}
   </Dialog>
 </div>
+
+<style>
+  /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219): the row
+     wraps instead of pushing the button out of the panel, and the search field keeps a usable width. */
+  @media (pointer: coarse) {
+    .member-add-row { flex-wrap: wrap; }
+    .member-add-row input { flex-basis: 12em; min-width: 0; }
+  }
+</style>

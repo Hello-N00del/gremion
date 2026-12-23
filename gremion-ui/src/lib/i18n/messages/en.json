@@ -1700,6 +1700,8 @@
   "api.rights.office_title_reserved": "This office title is linked to groups for the whole organisation. Only someone who manages the roles of the whole organisation can use it.",
   "api.rights.groups_not_reconciled": "The change is saved, but the groups of the people in the office could not be brought in line. The IT administration should check the groups.",
   "api.rights.standing_kept": "The person was in this committee already with another standing. It was left as it is. Change the standing at the membership.",
+  "api.rights.provisioning_incomplete": "The change is saved, but not every service of the committee is up to date yet. It is tried again automatically.",
+  "api.rights.provisioning_not_recorded": "The change is saved, but not every service of the committee is up to date yet. No automatic repeat is recorded: resend the invitation, or invite the person again if no invitation is open.",
   "api.moduleHasBeenSwitched": "A module that has been switched off ({v}) can only be switched on again via module administration or by the platform.",
   "api.retentionPeriodsMinutesFixed": "The retention periods for minutes are fixed and cannot be changed.",
   "api.deletionFailed": "Deletion failed.",

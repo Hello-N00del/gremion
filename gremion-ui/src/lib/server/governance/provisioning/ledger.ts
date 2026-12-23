@@ -161,6 +161,17 @@ export async function markResourceFailed(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
+/** For a change that a row which is not finished still has to get (an added member): the failure window starts again, so that a row the worker had
+ *  given up (GIVE_UP_AFTER_SECONDS) is taken up once more. Status, id, reason and backoff stay; the mark changes, so a pass that is running does not
+ *  mark the row finished over the change. False: there is no such row, or it is finished. */
+export async function keepResourceDue(orgUnitId: string, subsystem: Subsystem): Promise<boolean> {
+  const rows = await getDb()<Array<{ id: string }>>`
+    UPDATE provisioning_resources SET first_failed_at = NULL, updated_at = now()
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem} AND status <> 'ok'
+    RETURNING id`
+  return rows.length > 0
+}
+
 /** Puts a due row off for an hour. For a row whose module is off: nothing can finish it now, and without this it
  *  would stay due and the worker would run the whole unit every minute. The row, its id and its mark stay, so a
  *  module that is switched on later gets its room or folder within the hour (or at once, with the next pass the app

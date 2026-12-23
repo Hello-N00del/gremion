@@ -18,7 +18,100 @@ const h = vi.hoisted(() => ({
   audited: [] as { field: string; value: string }[],
   /** runs before a kernel write of this operation is carried out; may throw */
   before: new Map<string, () => Promise<void> | void>(),
+  /** the external systems of a committee, in the order they were asked: the removal outbox, the roster end and the member calls */
+  ext: {
+    trace: [] as string[],
+    marked: [] as string[],
+    fail: new Set<string>(),
+    /** the provisioning rows that are not "finished, with its resource", by `<committee>/<system>`; `givenUp`: the worker no longer takes it */
+    rows: new Map<string, { status: 'pending' | 'ok' | 'failed'; external_id: string | null; last_error: string | null; givenUp: boolean }>(),
+    /** the ledger refuses writes / reads */
+    ledgerDown: false,
+    ledgerUnreadable: false,
+    /** the client of the identity provider cannot be built, so no adapter is */
+    noAdapters: false,
+    modules: { messages: true, files: true } as Record<string, boolean>,
+    rosterDown: false,
+    /** the committees whose lock a removal took */
+    locked: [] as string[],
+    call(op: 'add' | 'remove', system: string, resource: string, user: string) {
+      if (this.fail.has(`${op} ${system}`)) throw new Error('service down')
+      this.trace.push(`${op} ${system} ${resource} ${user}`)
+    },
+  },
 }))
+
+// The ledger, the removal outbox and the adapters stand in; the fan-out of the orchestrator is the real one.
+vi.mock('$lib/server/governance/provisioning/ledger', async (original) => {
+  const rowOf = (unitId: string, subsystem: string) =>
+    h.ext.rows.get(`${unitId}/${subsystem}`) ?? { status: 'ok' as const, external_id: `${subsystem}-of-${unitId}`, last_error: null, givenUp: false }
+  return {
+    ...(await original<object>()),
+    getResources: async (unitId: string) => {
+      if (h.ext.ledgerUnreadable) throw new Error('ledger unreadable')
+      return ['keycloak', 'matrix', 'nextcloud'].map((subsystem) => ({ org_unit_id: unitId, subsystem, ...rowOf(unitId, subsystem) }))
+    },
+    markResourceFailed: async (unitId: string, subsystem: string, error: string) => {
+      if (h.ext.ledgerDown) throw new Error('ledger down')
+      h.ext.marked.push(`${subsystem} ${error}`)
+      h.ext.rows.set(`${unitId}/${subsystem}`, { ...rowOf(unitId, subsystem), status: 'failed', last_error: error })
+    },
+    keepResourceDue: async (unitId: string, subsystem: string) => {
+      if (h.ext.ledgerDown) throw new Error('ledger down')
+      const row = rowOf(unitId, subsystem)
+      if (row.status === 'ok') return false
+      h.ext.rows.set(`${unitId}/${subsystem}`, { ...row, givenUp: false })
+      return true
+    },
+  }
+})
+vi.mock('$lib/server/module-gate', async (original) => ({
+  ...(await original<object>()),
+  enqueueModulesForCurrentTenant: async () => h.ext.modules,
+}))
+// The lock of a committee is in the process: a run that a test leaves hanging stands for a process that died, which holds no lock.
+vi.mock('$lib/server/governance/provisioning/mutex', () => ({
+  withUnitLock: async (unitId: string, run: () => Promise<unknown>) => {
+    h.ext.locked.push(unitId)
+    return run()
+  },
+}))
+vi.mock('$lib/server/governance/provisioning/member-remove-guard', async (original) => ({
+  ...(await original<object>()),
+  enqueueDormantRemoveOps: async (_unitId: string, userId: string, subsystems: string[]) => {
+    h.ext.trace.push(`queue ${userId} ${subsystems.join('+')}`)
+    return subsystems.map((s) => `op-${s}`)
+  },
+  activateRemoveOps: async (ids: string[]) => void h.ext.trace.push(`due ${ids.length}`),
+  dropRemoveOps: async (ids: string[]) => void h.ext.trace.push(`drop ${ids.length}`),
+}))
+vi.mock('$lib/server/governance/org-units-db', async (original) => ({
+  ...(await original<object>()),
+  getOrgUnit: async (id: string) => ({ id, wants_matrix_room: true, wants_nextcloud_folder: true }),
+  addOrgUnitMember: async () => ({}),
+  isMemberOf: async (unitId: string, subject: string) => {
+    if (h.ext.rosterDown) throw new Error('roster down')
+    const person = h.people.find((p) => p.subject === subject)
+    return h.memberships.some((m) => m.live && m.personId === person?.personId && m.orgUnitId === h.units.get(unitId)?.orgUnitId)
+  },
+}))
+vi.mock('$lib/server/keycloak-admin', async (original) => ({
+  ...(await original<object>()),
+  getKeycloakAdminClientForCurrentTenant: () => {
+    if (h.ext.noAdapters) throw new Error('no admin client')
+    return {
+      addUserToGroup: async (user: string, group: string) => h.ext.call('add', 'keycloak', group, user),
+      removeUserFromGroup: async (user: string, group: string) => h.ext.call('remove', 'keycloak', group, user),
+    }
+  },
+}))
+vi.mock('$lib/server/modules/runtime-registry', async (original) => {
+  const adapter = (system: string) => ({
+    addMember: async (resource: string, user: string) => h.ext.call('add', system, resource, user),
+    removeMember: async (resource: string, user: string) => h.ext.call('remove', system, resource, user),
+  })
+  return { ...(await original<object>()), buildModuleProvisioningSubsystems: () => ({ matrix: adapter('matrix'), nextcloud: adapter('nextcloud') }) }
+})
 
 vi.mock('$lib/server/db', () => ({ getDb: () => ({}) }))
 vi.mock('$lib/server/rate-limit', () => ({ requireInviteRateLimit: () => null }))
@@ -187,6 +280,7 @@ vi.mock('$lib/server/roster/write-fence', async (original) => ({
       endMembership: async (id: string) => {
         await before('endMembership')
         h.memberships.find((m) => m.id === id)!.live = false
+        h.ext.trace.push('end membership')
       },
     }),
 }))
@@ -212,6 +306,7 @@ import { portDeps, resetPortDepsForTest } from '$lib/server/roster/kernel-port'
 import { KernelWriteError } from '$lib/server/roster/kernel-writes'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { inviteDeps, inviteMember, listPending, resendInvite, revokeInvite, type InviteActor, type InviteKc } from './invite'
+import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { POST as invitePOST } from '../../../routes/api/members/invite/+server'
 import { POST as resendPOST } from '../../../routes/api/members/invite/[id]/resend/+server'
 import { POST as revokePOST } from '../../../routes/api/members/invite/[id]/revoke/+server'
@@ -315,6 +410,9 @@ beforeEach(() => {
   Object.assign(h, { rows: [], people: [], memberships: [], grants: [], clock: 0, claims: 0, scopeUnreadable: false, audited: [] })
   h.before.clear()
   h.units.clear()
+  Object.assign(h.ext, { trace: [], marked: [], locked: [], ledgerDown: false, ledgerUnreadable: false, noAdapters: false, modules: { messages: true, files: true }, rosterDown: false })
+  h.ext.fail.clear()
+  h.ext.rows.clear()
   for (const [id, kernelId] of [[U1, randomUUID()], [U2, randomUUID()]] as const) h.units.set(id, { appUnitId: id, orgUnitId: kernelId, bodyId: 'body', kindKey: 'committee', state: 'active' })
   dir = directory()
   inviteDeps.kc = () => dir.kc
@@ -653,5 +751,260 @@ describe('the text of the resend limit', () => {
     expect(text('en')).toContain('manages persons for the whole organisation')
     expect(text('de')).toContain('Nimmst du eine nie angenommene Einladung zurück, wird das Konto deaktiviert.')
     expect(text('de')).toContain('Personen für die ganze Organisation verwaltet')
+  })
+})
+
+// ---- the external systems of the committee ------------------------------------------------------------------------------------
+
+const SYSTEMS = ['keycloak', 'matrix', 'nextcloud']
+const calls = (op: 'add' | 'remove') => h.ext.trace.filter((l) => l.startsWith(`${op} `))
+const callsFor = (op: 'add' | 'remove', user: string, systems = SYSTEMS) => systems.map((s) => `${op} ${s} ${s}-of-${U1} ${user}`)
+const subject = () => [...dir.users.values()][0]!.id
+
+describe('a placement reaches the group, the room and the folder of the committee', () => {
+  it('for a new account', async () => {
+    expect(await invite()).toMatchObject({ result: 'created', warnings: [] })
+    expect(calls('add')).toEqual(callsFor('add', subject()))
+  })
+
+  it('for an account that is there already and is placed directly', async () => {
+    const u = dir.add(ADDRESS, { credentials: true })
+    expect(await invite()).toMatchObject({ result: 'existing_placed', warnings: [] })
+    expect(calls('add')).toEqual(callsFor('add', u.id))
+  })
+
+  it('again at a resend', async () => {
+    const first = await invite()
+    h.ext.trace.length = 0
+    expect(await resendInvite(actor, first.inviteId!)).toMatchObject({ result: 'resent', warnings: [] })
+    expect(calls('add')).toEqual(callsFor('add', subject()))
+  })
+
+  it('at the run that resumes after the answer of the placement was lost', async () => {
+    h.before.set('startMembership', () => {
+      h.before.delete('startMembership')
+      h.memberships.push({ id: 'unanswered', personId: h.people[0]!.personId, orgUnitId: h.units.get(U1)!.orgUnitId, kind: 'initiative_member', voting: true, live: true, at: ++h.clock })
+      throw new KernelWriteError('kernel_timeout', 502, { outcomeUnknown: true })
+    })
+    expect(await invite()).toMatchObject({ result: 'partial', code: 'outcome_unknown' })
+    expect(await invite()).toMatchObject({ result: 'created' })
+    expect(calls('add')).toEqual(callsFor('add', subject()))
+  })
+
+  it('and nothing is asked of them for a person who is placed nowhere', async () => {
+    expect(await invite(body(null))).toMatchObject({ result: 'created', warnings: [] })
+    expect(h.ext.trace).toEqual([])
+  })
+
+  const behind = [{ code: 'provisioning_incomplete' }]
+  const unrecorded = [{ code: 'provisioning_incomplete', detail: 'repeat_not_recorded' }]
+  const ledgerRow = (system: string) => h.ext.rows.get(`${U1}/${system}`)
+  const failedRow = (system: string, lastError: string, over: { external_id?: string | null; givenUp?: boolean } = {}) =>
+    h.ext.rows.set(`${U1}/${system}`, { status: 'failed', external_id: `${system}-of-${U1}`, last_error: lastError, givenUp: true, ...over })
+
+  it('a service that fails leaves the placement, is recorded for the worker and is named in the answer; a repeat makes it up', async () => {
+    h.ext.fail.add('add nextcloud')
+    const first = await invite()
+    expect(first).toMatchObject({ result: 'created', steps: { placement: 'ok', mail: 'ok' }, warnings: [{ code: 'provisioning_incomplete' }] })
+    expect(calls('add')).toEqual(callsFor('add', subject(), ['keycloak', 'matrix']))
+    expect(h.ext.marked).toEqual(['nextcloud member add: service down'])
+    expect([row().state, liveMemberships().length, dir.mails().length]).toEqual(['applied', 1, 1])
+    expect(ledgerRow('nextcloud')).toMatchObject({ status: 'failed', givenUp: false })
+
+    h.ext.fail.clear()
+    h.ext.trace.length = 0
+    // the add is made now; the answer still names the row, which is failed until the worker's pass has run
+    expect((await resendInvite(actor, first.inviteId!)).warnings).toEqual(behind)
+    expect(calls('add')).toEqual(callsFor('add', subject()))
+
+    h.ext.rows.clear() // the worker's pass finished the row
+    expect(await resendInvite(actor, first.inviteId!)).toMatchObject({ result: 'resent', warnings: [] })
+  })
+
+  it('a row the worker had given up is named in the answer and taken up again, with the add where the resource is there', async () => {
+    failedRow('nextcloud', 'member add: service down')
+    h.ext.fail.add('add nextcloud')
+    expect((await invite()).warnings).toEqual(behind)
+    expect(calls('add')).toEqual(callsFor('add', subject(), ['keycloak', 'matrix']))
+    expect(h.ext.marked).toEqual(['nextcloud member add: service down'])
+    expect(ledgerRow('nextcloud')).toMatchObject({ status: 'failed', givenUp: false })
+  })
+
+  it.each([
+    ['that was never finished', 'ensure: service down', 'half-made'],
+    ['that was never made', 'ensure: service down', null],
+  ])('a resource %s is not asked to add, is named in the answer and stays for the worker', async (_what, lastError, externalId) => {
+    failedRow('nextcloud', lastError, { external_id: externalId })
+    expect((await invite()).warnings).toEqual(behind)
+    expect(calls('add')).toEqual(callsFor('add', subject(), ['keycloak', 'matrix']))
+    expect(ledgerRow('nextcloud')).toMatchObject({ status: 'failed', givenUp: false, last_error: lastError })
+  })
+
+  it('a failed row of a module that is switched off owes nothing', async () => {
+    h.ext.modules = { messages: false, files: true }
+    failedRow('matrix', 'ensure: service down', { external_id: null })
+    expect((await invite()).warnings).toEqual([])
+    expect(ledgerRow('matrix')).toMatchObject({ givenUp: true })
+  })
+
+  it('a ledger that cannot be read is a warning, and the add is queued on the identity row', async () => {
+    h.ext.ledgerUnreadable = true
+    expect((await invite()).warnings).toEqual(behind)
+    expect(calls('add')).toEqual([])
+    expect(ledgerRow('keycloak')).toMatchObject({ status: 'failed', givenUp: false })
+  })
+
+  it('a ledger that can neither be read nor written promises no repeat', async () => {
+    h.ext.ledgerUnreadable = true
+    h.ext.ledgerDown = true
+    expect((await invite()).warnings).toEqual(unrecorded)
+  })
+
+  it('systems that cannot be reached at all promise no repeat', async () => {
+    h.ext.noAdapters = true
+    expect((await invite()).warnings).toEqual(unrecorded)
+    expect(row().state).toBe('applied')
+  })
+
+  it('the same request again, while the invitation is good, names a service that is still behind', async () => {
+    h.ext.fail.add('add nextcloud')
+    await invite()
+    h.ext.trace.length = 0
+    expect(await invite()).toMatchObject({ result: 'existing_placed', warnings: behind })
+    expect(calls('add')).toEqual(callsFor('add', subject(), ['keycloak', 'matrix']))
+  })
+
+  it('the committee add route answers for its own fan-out as before', async () => {
+    failedRow('nextcloud', 'member add: service down')
+    expect(await addMember(U1, 'account-1', 'unelected', null, null)).toMatchObject({ overall: 'ok' })
+    expect(calls('add')).toEqual(callsFor('add', 'account-1', ['keycloak', 'matrix']))
+    expect(ledgerRow('nextcloud')).toMatchObject({ givenUp: true })
+  })
+
+  it('a failure that cannot be recorded either is still a warning, not an error, and promises no repeat', async () => {
+    h.ext.fail.add('add matrix')
+    h.ext.ledgerDown = true
+    const answer = await invite()
+    expect(answer).toMatchObject({ result: 'created' })
+    expect(answer.warnings).toEqual(unrecorded)
+    // the systems after the failing one are still asked
+    expect(calls('add')).toEqual(callsFor('add', subject(), ['keycloak', 'nextcloud']))
+    expect(row().state).toBe('applied')
+  })
+
+  it('a direct placement completes an unfinished invitation although a service failed', async () => {
+    h.before.set('startMembership', () => {
+      h.before.delete('startMembership')
+      throw new KernelWriteError('kernel_unavailable', 503)
+    })
+    await invite()
+    expect(row().state).toBe('failed')
+    dir.users.get(subject())!.credentials = true
+    h.ext.fail.add('add matrix')
+    expect(await invite()).toMatchObject({ result: 'existing_placed', warnings: [{ code: 'provisioning_incomplete' }] })
+    expect(row().state).toBe('applied')
+  })
+
+  it('the route sends the warning with its own text', async () => {
+    h.ext.fail.add('add matrix')
+    const user = { id: actor.id, roles: [], groups: [], loa: 2, authTime: actor.authTime, email: actor.email }
+    const request = new Request('http://localhost/api/members/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) })
+    const answer = (await (await invitePOST({ locals: { user }, params: {}, request, url: new URL(request.url) } as never)).json()) as { warnings: unknown[] }
+    const text = (c: unknown) => (c as Record<string, string>)['api.rights.provisioning_incomplete']
+    expect(answer.warnings).toEqual([{ code: 'provisioning_incomplete', error: expect.stringMatching(/./) }])
+    expect([text(de), text(en)]).toContain((answer.warnings[0] as { error: string }).error)
+  })
+
+  it('the route sends a text without a promise when no repeat is recorded', async () => {
+    h.ext.fail.add('add matrix')
+    h.ext.ledgerDown = true
+    const user = { id: actor.id, roles: [], groups: [], loa: 2, authTime: actor.authTime, email: actor.email }
+    const request = new Request('http://localhost/api/members/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) })
+    const answer = (await (await invitePOST({ locals: { user }, params: {}, request, url: new URL(request.url) } as never)).json()) as { warnings: { error: string }[] }
+    const text = (c: unknown) => (c as Record<string, string>)['api.rights.provisioning_not_recorded']
+    expect(answer.warnings).toEqual([{ code: 'provisioning_incomplete', detail: 'repeat_not_recorded', error: expect.stringMatching(/./) }])
+    expect([text(de), text(en)]).toContain(answer.warnings[0]!.error)
+  })
+})
+
+describe('taking an invitation back takes the person out of the group, the room and the folder', () => {
+  /** an invitation with a committee, and the trace of the invite forgotten */
+  async function invited(over: Record<string, unknown> = {}) {
+    const first = await invite(body(U1, over))
+    h.ext.trace.length = 0
+    return { id: first.inviteId!, user: subject() }
+  }
+
+  it('the removal is queued before the membership ends and carried out after it', async () => {
+    const { id, user } = await invited()
+    expect((await revokeInvite(actor, id)).warnings).toEqual([])
+    expect(h.ext.trace).toEqual([`queue ${user} keycloak+matrix+nextcloud`, 'end membership', 'due 3', ...callsFor('remove', user)])
+    expect(h.ext.locked).toEqual([U1])
+  })
+
+  it('a removal that is refused leaves nothing queued', async () => {
+    const { id, user } = await invited()
+    h.before.set('endMembership', () => {
+      throw new KernelWriteError('last_council_admin', 409, { problem: 'last-council-admin' } as never)
+    })
+    await expect(revokeInvite(actor, id)).rejects.toMatchObject({ code: 'last_council_admin' })
+    expect(h.ext.trace).toEqual([`queue ${user} keycloak+matrix+nextcloud`, 'drop 3'])
+  })
+
+  it('a removal with an unknown outcome stays queued for the worker', async () => {
+    const { id, user } = await invited()
+    h.before.set('endMembership', () => {
+      throw new KernelWriteError('kernel_timeout', 502, { outcomeUnknown: true })
+    })
+    await expect(revokeInvite(actor, id)).rejects.toMatchObject({ code: 'kernel_timeout' })
+    expect(h.ext.trace).toEqual([`queue ${user} keycloak+matrix+nextcloud`])
+  })
+
+  it('another live membership of the committee keeps the access', async () => {
+    const { id } = await invited()
+    h.memberships.push({ id: 'other', personId: h.people[0]!.personId, orgUnitId: h.units.get(U1)!.orgUnitId, kind: 'non_voting_helper', voting: false, live: true, at: ++h.clock })
+    expect((await revokeInvite(actor, id)).warnings).toEqual([])
+    expect(liveMemberships().map((m) => m.id)).toEqual(['other'])
+    expect(calls('remove')).toEqual([])
+  })
+
+  it('a roster that cannot be asked leaves the removal to the worker, says so and logs the class of the error', async () => {
+    const { id } = await invited()
+    h.ext.rosterDown = true
+    expect((await revokeInvite(actor, id)).warnings).toEqual([{ code: 'provisioning_incomplete' }])
+    expect([row().state, calls('remove')]).toEqual(['revoked', []])
+    expect(h.ext.trace).toContain('due 3')
+    expect(logged.filter((l) => l.includes('code roster_unreadable, Error'))).toHaveLength(1)
+    expect(logged.join('\n')).not.toContain('roster down')
+  })
+
+  it('a service that fails is recorded for the worker and named in the answer', async () => {
+    const { id, user } = await invited()
+    h.ext.fail.add('remove nextcloud')
+    expect((await revokeInvite(actor, id)).warnings).toEqual([{ code: 'provisioning_incomplete' }])
+    expect(calls('remove')).toEqual(callsFor('remove', user, ['keycloak', 'matrix']))
+    expect(h.ext.marked).toEqual(['nextcloud member remove: service down'])
+    expect(row().state).toBe('revoked')
+  })
+
+  it('a removal failure that cannot be recorded either is still a warning, and the invitation ends revoked', async () => {
+    const { id } = await invited()
+    h.ext.fail.add('remove matrix')
+    h.ext.ledgerDown = true
+    expect((await revokeInvite(actor, id)).warnings).toEqual([{ code: 'provisioning_incomplete' }])
+    expect([row().state, liveMemberships().length]).toEqual(['revoked', 0])
+  })
+
+  it('nothing is queued for an invitation that placed nobody, nor by a repeat', async () => {
+    const unplaced = await invite(body(null))
+    await revokeInvite(actor, unplaced.inviteId!)
+    expect(h.ext.trace).toEqual([])
+
+    dir.users.get(subject())!.enabled = true
+    const { id } = await invited()
+    await revokeInvite(actor, id)
+    h.ext.trace.length = 0
+    await revokeInvite(actor, id)
+    expect(h.ext.trace).toEqual([])
   })
 })

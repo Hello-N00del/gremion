@@ -77,6 +77,7 @@
   .err { font-size: 13px; padding: 8px 12px; border-radius: 6px; background: var(--rust-soft, #fde8e8); color: var(--rust-ink, #b00); border: 1px solid var(--rust, #e0a0a0); margin: 12px 0; }
   .create { display: flex; gap: 8px; margin: 18px 0; max-width: 520px; }
   .create input { flex: 1; padding: 8px 11px; border: 1px solid var(--border, #ccc); border-radius: 6px; font-size: 14px; background: var(--surface, #fff); color: inherit; }
+  @media (pointer: coarse) { .create input { min-width: 0; } }
   .create button, .del { cursor: pointer; }
   .create button { padding: 8px 16px; border: 1px solid var(--accent, #345); border-radius: 6px; background: var(--accent, #345); color: var(--paper, #fff); font-size: 14px; }
   .rows { border: 1px solid var(--border, #ddd); border-radius: 8px; overflow: hidden; }

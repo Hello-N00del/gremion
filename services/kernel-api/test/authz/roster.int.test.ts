@@ -413,6 +413,40 @@ describe('memberships', () => {
     expect(back.statusCode).toBe(200)
     expect((await w.db.admin`SELECT participation_kind FROM idt.membership WHERE membership_id = ${id}::uuid`)[0]!.participation_kind).toBe('non_voting_helper')
   })
+  it('correctMembership: dates that make an ended voting membership live again need a basis and write the ledger row; other date corrections ask for none', async () => {
+    const unit = await insertOrgUnit(w.db.admin, w.db.customerId, w.bodyA, 'committee', 'Rueckkehr')
+    const made = await post(`/api/v1/bodies/${w.bodyA}/memberships`, 'ca', placement('p5', { orgUnitId: unit, validUntil: await dayOffset(w.db.admin, -1) }))
+    expect(made.statusCode, made.body).toBe(201)
+    const id = made.json().id as string
+    const url = `/api/v1/memberships/${id}`
+    const rows = () => changes(`membership_id = '${id}'::uuid`)
+    // over before and after: no basis, no further row
+    expect((await patch(url, 'ca', { validUntil: await dayOffset(w.db.admin, -2) })).statusCode).toBe(200)
+    const refused = await patch(url, 'ca', { validUntil: await dayOffset(w.db.admin, 30) })
+    expect([refused.statusCode, type(refused)]).toEqual([422, 'basis-required'])
+    expect((await rows()).length).toBe(1)
+    const again = await patch(url, 'ca', { validUntil: await dayOffset(w.db.admin, 30), basis: { kind: 'decision' } })
+    expect(again.statusCode, again.body).toBe(200)
+    expect(again.json().changeId).toBeTruthy()
+    const last = (await rows()).at(-1)!
+    expect([last.kind, last.basis_kind, last.before, last.after]).toEqual(['voting', 'decision', { voting: false, participation_kind: 'elected_member' }, { voting: true, participation_kind: 'elected_member' }])
+    // live already: a longer term asks for none
+    expect((await patch(url, 'ca', { validUntil: await dayOffset(w.db.admin, 60) })).statusCode).toBe(200)
+    expect((await rows()).length).toBe(2)
+    // a window that starts tomorrow runs the ended term again too: the basis is named then, and bringing its start to today asks for none
+    const second = await post(`/api/v1/bodies/${w.bodyA}/memberships`, 'ca', placement('p6', { orgUnitId: unit, validUntil: await dayOffset(w.db.admin, -1) }))
+    expect(second.statusCode, second.body).toBe(201)
+    const laterUrl = `/api/v1/memberships/${second.json().id}`
+    const laterRows = () => changes(`membership_id = '${second.json().id}'::uuid`)
+    const later = { validFrom: await dayOffset(w.db.admin, 1), validUntil: await dayOffset(w.db.admin, 30) }
+    const unnamed = await patch(laterUrl, 'ca', later)
+    expect([unnamed.statusCode, type(unnamed)]).toEqual([422, 'basis-required'])
+    const named = await patch(laterUrl, 'ca', { ...later, basis: { kind: 'decision' } })
+    expect(named.statusCode, named.body).toBe(200)
+    expect(named.json().changeId).toBeTruthy()
+    expect((await patch(laterUrl, 'ca', { validFrom: await dayOffset(w.db.admin, 0) })).statusCode).toBe(200)
+    expect((await laterRows()).length).toBe(2)
+  })
   it('END NOW: dead on the very next decision (date today AND the instant); a planned end today stays live to midnight', async () => {
     const a = await post(`/api/v1/bodies/${w.bodyA}/memberships`, 'ca', placement('plain'))
     const now = await post(`/api/v1/memberships/${a.json().id}/end`, 'ca', { endReason: 'removed', now: true })

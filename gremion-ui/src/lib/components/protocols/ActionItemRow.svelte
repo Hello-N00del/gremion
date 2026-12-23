@@ -95,7 +95,7 @@
     <div class="flex flex-wrap items-end gap-3">
       <div class="flex flex-col gap-0.5">
         <label for="{uid}-due" class="text-xs text-ink-muted">{$t('protocols.dueBy')}</label>
-        <Input id="{uid}-due" bind:value={draft.due_date as string} type="date" class="w-40" />
+        <Input id="{uid}-due" bind:value={draft.due_date as string} type="date" class="w-40 pointer-coarse:w-48" />
       </div>
       <div class="flex flex-col gap-0.5">
         <label for="{uid}-assignee" class="text-xs text-ink-muted">{$t('protocols.responsible')}</label>

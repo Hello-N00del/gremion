@@ -1700,6 +1700,8 @@
   "api.rights.office_title_reserved": "Dieser Amtstitel ist mit Gruppen für die ganze Organisation verbunden. Ihn kann nur vergeben, wer die Rollen der ganzen Organisation verwaltet.",
   "api.rights.groups_not_reconciled": "Die Änderung ist gespeichert, aber die Gruppen der Personen im Amt konnten nicht angeglichen werden. Die IT-Administration sollte die Gruppen prüfen.",
   "api.rights.standing_kept": "Die Person war in diesem Gremium schon mit einem anderen Status eingetragen. Der Eintrag bleibt, wie er ist. Ändere den Status an der Mitgliedschaft.",
+  "api.rights.provisioning_incomplete": "Die Änderung ist gespeichert, aber noch nicht jeder Dienst des Gremiums ist angepasst. Das wird automatisch erneut versucht.",
+  "api.rights.provisioning_not_recorded": "Die Änderung ist gespeichert, aber noch nicht jeder Dienst des Gremiums ist angepasst. Ein automatischer neuer Versuch ist nicht vorgemerkt: Sende die Einladung erneut, oder lade die Person noch einmal ein, wenn keine Einladung offen ist.",
   "api.moduleHasBeenSwitched": "Ein ausgeschaltetes Modul ({v}) kann nur über die Modulverwaltung oder durch die Plattform wieder eingeschaltet werden.",
   "api.retentionPeriodsMinutesFixed": "Die Löschfristen für Protokolle sind fest vorgegeben und können nicht geändert werden.",
   "api.deletionFailed": "Löschung fehlgeschlagen.",

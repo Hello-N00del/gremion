@@ -64,8 +64,10 @@ describe('tenant-provision.ts: reconcile always carries the purger-connect and k
     expect(bodyOf('reconcileOne')).toMatch(/reconcilePurgerConnect\(\s*\w+\s*,\s*server\s*,\s*tenant\.id\s*,\s*verifyOnly\s*\)/)
   })
 
-  it('reconcileOne passes the report through reconcileKernelAppReader with the tenant id and the verb mode (user management U3)', () => {
-    expect(bodyOf('reconcileOne')).toMatch(/reconcileKernelAppReader\(\s*\w+\s*,\s*server\s*,\s*tenant\.id\s*,\s*verifyOnly\s*\)/)
+  it('reconcileOne passes the report through reconcileKernelAppReader with the tenant id, the verb mode and the app login (user management U3)', () => {
+    expect(bodyOf('reconcileOne')).toMatch(
+      /reconcileKernelAppReader\(\s*\w+\s*,\s*server\s*,\s*tenant\.id\s*,\s*verifyOnly\s*,\s*\(\)\s*=>\s*appLoginPassword\(\s*tenantSecretsDir\(\)\s*,\s*tenant\.slug\s*\)\s*\)/,
+    )
   })
 
   it('reconcileOne passes the report through reconcileKernelApiSeed with the tenant, the live deps and the verb mode', () => {

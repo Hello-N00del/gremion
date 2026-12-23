@@ -19,17 +19,22 @@ import {
   kernelDbName,
   kernelRoles,
 } from '../../src/lifecycle/index.js'
-import type { ModuleServer } from '../../src/lifecycle/index.js'
+import type { PurgeServer } from '../../src/lifecycle/index.js'
 import { connect, connectAs } from '../harness/db.js'
 import { uuidv7 } from '../harness/lifecycle.js'
 
-function kernelServer(): ModuleServer & { close(): Promise<void> } {
+function kernelServer(): PurgeServer & { close(): Promise<void> } {
   const admin = connect('t020_test_admin', { max: 2 })
   const pools: Sql[] = []
   return {
     admin,
     open(database) {
       const sql = connect(database, { max: 2, connection: { search_path: 'pg_catalog' } })
+      pools.push(sql)
+      return sql
+    },
+    login(database, user, password) {
+      const sql = connectAs(database, user, password, { connection: { search_path: 'pg_catalog' } })
       pools.push(sql)
       return sql
     },
@@ -302,9 +307,14 @@ describe('ensureKernelAppReader (user management U3: the explicit set of the app
       }
     }
     await setFlag("CREATE TABLE public.rollout_flag (key text PRIMARY KEY, value text NOT NULL); INSERT INTO public.rollout_flag (key, value) VALUES ('roster.source', 'app')")
-    expect(await kernelAppReaderProblemsFor(server, T)).toEqual([])
+    // the flag is read through the customer's app login
+    const appPassword = () => pw
+    expect(await kernelAppReaderProblemsFor(server, T, { appPassword })).toEqual([])
+    expect((await kernelAppReaderProblemsFor(server, T)).join('\n')).toMatch(/roster\.source was not read/)
     await setFlag("UPDATE public.rollout_flag SET value = 'kernel' WHERE key = 'roster.source'")
-    expect((await kernelAppReaderProblemsFor(server, T)).join('\n')).toMatch(/idt\.roster_change: table is absent/)
+    const red = (await kernelAppReaderProblemsFor(server, T, { appPassword })).join('\n')
+    expect(red).toMatch(/idt\.roster_change: table is absent/)
+    expect(red).not.toMatch(/was not read/)
     // an explicit answer still wins over the flag
     expect(await kernelAppReaderProblemsFor(server, T, { requirePresent: false })).toEqual([])
   })

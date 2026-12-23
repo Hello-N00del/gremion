@@ -50,5 +50,11 @@
   .dt { position: relative; display: inline-flex; align-items: center; gap: 6px; }
   .dt input[type='text'] { width: 11.5em; padding: 6px 8px; border: 1px solid var(--border, #ccc); border-radius: 6px; font-size: 13px; background: var(--surface, #fff); color: inherit; }
   .cal { padding: 6px 10px; border: 1px solid var(--border, #ccc); border-radius: 6px; background: var(--surface, #fff); color: inherit; font-size: 13px; cursor: pointer; }
+  /* With a coarse pointer the text is larger (app.css, #219) and the field grows with it: where the calendar button
+     does not fit beside it, the button wraps below. */
+  @media (pointer: coarse) {
+    .dt { flex-wrap: wrap; }
+    .dt input[type='text'] { min-width: 0; max-width: 100%; }
+  }
   .native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 </style>

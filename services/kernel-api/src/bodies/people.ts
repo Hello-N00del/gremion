@@ -9,7 +9,8 @@
 //  - A voting membership and an office always name a committee (unit_required).
 //  - AN ARCHIVED COMMITTEE TAKES NOBODY: a placement and a correction lock the committee against its archive (lockCommittee).
 //  - STATUTE-BOUND CHANGES (the vote, an office taken up or ended) write idt.roster_change and return its `changeId`; conferring the
-//    vote on a correction names its basis (basis_required).
+//    vote on a correction names its basis (basis_required). Dates that make an ended voting membership run again confer it too, also
+//    from a later day on.
 //  - "END NOW" (`now: true`) stores the true day in valid_until / ended_on AND the instant in ended_at: rights end at once. A planned
 //    end (a date only) leaves ended_at NULL and is live to the end of that day (idt.is_live). A successor that starts on the day a
 //    predecessor ended now shifts the predecessor to the day before (roster_change note succession_day_shift); when the predecessor
@@ -302,7 +303,9 @@ export function peopleOps(c: Core) {
     /**
      * Corrects a membership. Only the columns that really change are written (the derived-grant triggers fire on the columns of the SET
      * list). Conferring the vote names its basis; a non-voting helper who gets the vote becomes an initiative member in the same call
-     * (kind and flag together), and the reverse for an initiative member who loses it. One roster_change row for the vote.
+     * (kind and flag together), and the reverse for an initiative member who loses it. A correction of the dates that makes an ended voting
+     * membership run again (idt.is_live on its end and its end instant; the start may lie ahead) gives the vote like `voting: true`: basis
+     * and roster_change row. One row for the vote.
      */
     correctMembership: (
       ctx: OpCtx,
@@ -313,9 +316,9 @@ export function peopleOps(c: Core) {
         const at = one(await tx<{ org_unit_id: string | null }[]>`SELECT org_unit_id::text FROM idt.membership WHERE customer_id = ${ctx.customerId}::uuid AND membership_id = ${membershipId}::uuid`, `membership ${membershipId}`)
         const committee = at.org_unit_id === null ? null : await lockCommittee(tx, ctx.customerId, at.org_unit_id)
         const m = one(
-          await tx<{ body_id: string; org_unit_id: string | null; person_id: string; participation_kind: ParticipationKind; voting: boolean; valid_from: string; valid_until: string | null; wahlperiode_id: string | null; row_version: number; dead: boolean }[]>`
+          await tx<{ body_id: string; org_unit_id: string | null; person_id: string; participation_kind: ParticipationKind; voting: boolean; valid_from: string; valid_until: string | null; wahlperiode_id: string | null; row_version: number; dead: boolean; over: boolean }[]>`
             SELECT body_id, org_unit_id, person_id, participation_kind, voting, valid_from::text AS valid_from, valid_until::text AS valid_until, wahlperiode_id, row_version::int AS row_version,
-                   (ended_at IS NOT NULL AND ended_at <= now()) AS dead
+                   (ended_at IS NOT NULL AND ended_at <= now()) AS dead, (valid_until IS NOT NULL AND valid_until < current_date) AS over
               FROM idt.membership WHERE customer_id = ${ctx.customerId}::uuid AND membership_id = ${membershipId}::uuid FOR UPDATE`,
           `membership ${membershipId}`,
         )
@@ -340,13 +343,16 @@ export function peopleOps(c: Core) {
         const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => next[k] !== m[k])
         if (changed.length === 0) throw new BodiesError('INVALID', `the correction of membership ${membershipId} changes nothing`)
         if (committee === 'archived' && !m.dead) await refuseRevival(tx, next.valid_until, `membership ${membershipId}`)
+        // the term ran out with the vote, and the corrected end is today or later: the vote is given again, now or from the corrected start on
+        const votesAgain = m.voting && next.voting && m.over && !m.dead && (next.valid_until === null || next.valid_until >= (await today(tx)))
+        if (votesAgain && basis === null) throw new GrantError('basis_required', 'making an ended voting membership live again names what it is based on')
         const CAST: Record<keyof typeof next, string> = { voting: 'boolean', participation_kind: 'text', valid_from: 'date', valid_until: 'date', wahlperiode_id: 'uuid' }
         const v = await updateColumns(tx, 'idt.membership', 'membership_id', membershipId, ctx.customerId, changed.map((k) => ({ column: k, value: next[k], cast: CAST[k] })), by(ctx.actor))
         await c.emit(tx, ctx, 'membership.corrected', v, membershipId, { membership_id: membershipId, changed, valid_from: next.valid_from, valid_until: next.valid_until, voting: next.voting })
-        const changeId = votingChanges
+        const changeId = votingChanges || votesAgain
           ? await recordChange(tx, ctx, {
               bodyId: m.body_id, orgUnitId: m.org_unit_id, kind: 'voting', personId: m.person_id, membershipId,
-              before: { voting: m.voting, participation_kind: m.participation_kind }, after: { voting: next.voting, participation_kind: next.participation_kind }, basis,
+              before: { voting: m.voting && !votesAgain, participation_kind: m.participation_kind }, after: { voting: next.voting, participation_kind: next.participation_kind }, basis,
             })
           : null
         return { membershipId, rowVersion: v, changeId }

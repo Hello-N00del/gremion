@@ -9,6 +9,8 @@
 //  - AUTHORITY is the right idt.role.manage, decided by the PDP's scope form: in the unit a unit role is owned by (a committee
 //    admin reaches their committee only), customer-wide for a role with no unit (a customer-wide administrator only). A person
 //    who manages roles elsewhere but not here is refused with unit_scope, a person who manages none with forbidden.
+//  - A CUSTOMER-WIDE role is also created, changed and retired only by who may grant it at customer level, the rule of grants.ts
+//    (TRD-113: a customer-level role they hold includes it), else granter_role_mismatch. A unit role does not ask for this.
 //  - A bundle never holds a statute-bound right (statute_bound_refused: they are roster facts). A right only a customer-wide
 //    administrator may put into a bundle (fin.*, the retained readers) is refused otherwise with admin_reach. A privileged right in
 //    a bundle needs a fresh step-up. Admins only manage: the actor need not hold the rights they put into a bundle.
@@ -20,7 +22,7 @@
 //    may do cannot be retired, and cannot become privileged while a group names it (role_in_use): the roster trigger accepts only a
 //    role that is not privileged and carries no privileged right.
 import { randomBytes } from 'node:crypto'
-import { capabilityDef, isPrivilegedCapability, privilegedRole, roleDef } from './catalogue.ts'
+import { capabilityDef, isPrivilegedCapability, privilegedRole, roleDef, roleIncludes } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { customerWideGrantRoles, decideScopedInTx, type EnabledModules } from './pdp.ts'
 import { dbRefusal, holdsCapabilityAnywhere, holdsRoleOpen, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
@@ -94,10 +96,16 @@ function requireStepUp(claims: Record<string, unknown>, deps: RoleDeps): void {
   requireStepUpClaims(claims, now(deps))
 }
 
-/** idt.role.manage in the owning committee, or customer-wide for a role with no owner. */
-async function requireRoleAuthority(tx: Sql, deps: RoleDeps, customerId: string, personId: string, owner: string | null): Promise<void> {
+/** idt.role.manage in the owning committee; for a role with no owner customer-wide, and the reach to grant it at customer level. */
+async function requireRoleAuthority(tx: Sql, deps: RoleDeps, customerId: string, personId: string, role: Pick<RoleRow, 'owner_org_unit_id' | 'scope_level'>): Promise<void> {
+  const owner = role.owner_org_unit_id
   const d = await decideScopedInTx(tx, deps.enabledModules, { customerId, subject: { personId }, capability: 'idt.role.manage', scope: owner === null ? 'customer' : { unit: owner } })
-  if (d.allow) return
+  if (d.allow) {
+    if (owner !== null || role.scope_level !== 'customer') return
+    // the rule asks the scope of a customer-defined role only, not its key (a role being created has none yet)
+    if ((await customerWideGrantRoles(tx, personId)).some((r) => roleIncludes(r, 'role', '', undefined, { scopeLevel: 'customer' }))) return
+    throw new GrantError('granter_role_mismatch', 'no role the actor holds includes a customer-wide role')
+  }
   if (await holdsCapabilityAnywhere(tx, personId, 'idt.role.manage')) {
     throw new GrantError('unit_scope', owner === null ? 'a customer-wide role is managed by a customer-wide administrator only' : 'the actor manages roles of other committees, not of this one')
   }
@@ -201,7 +209,7 @@ export async function createRoleInTx(tx: Sql, deps: RoleDeps, customerId: string
     const unit = await tx<{ org_unit_id: string }[]>`SELECT org_unit_id::text FROM idt.org_unit WHERE org_unit_id = ${owner}::uuid`
     if (!unit[0]) throw new GrantError('unknown_body', 'no such committee in this customer')
   }
-  await requireRoleAuthority(tx, deps, customerId, personId, owner)
+  await requireRoleAuthority(tx, deps, customerId, personId, { owner_org_unit_id: owner, scope_level: owner === null ? 'customer' : 'body' })
   await checkBundleChange(tx, deps, actor, personId, null, keys)
   const privileged = keys.some((k) => isPrivilegedCapability(k))
   const roleKey = `${keyPrefix}_${randomBytes(6).toString('hex')}`
@@ -240,7 +248,7 @@ export async function updateRoleInTx(tx: Sql, deps: RoleDeps, customerId: string
   const personId = await personBySub(tx, actor.claims)
   const cur = await loadEditable(tx, roleKey)
   // the owner and the scope are fixed at creation: the input has no field for them, and the row is written without them
-  await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
+  await requireRoleAuthority(tx, deps, customerId, personId, cur)
   if (cur.state === 'retired') throw new GrantError('not_open', 'the role is retired')
   if (input.labelDe !== undefined || input.labelEn !== undefined) checkLabels(input.labelDe ?? cur.label_de, input.labelEn ?? cur.label_en)
   const keys = input.capabilityKeys === undefined ? [...cur.capability_keys].sort() : checkBundleKeys(input.capabilityKeys)
@@ -269,7 +277,7 @@ export async function retireRole(sql: Sql, deps: RoleDeps, customerId: string, a
   return inCustomerTx(sql, customerId, async (tx) => {
     const personId = await personBySub(tx, actor.claims)
     const cur = await loadEditable(tx, roleKey)
-    await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
+    await requireRoleAuthority(tx, deps, customerId, personId, cur)
     if (cur.state === 'retired') throw new GrantError('not_open', 'the role is already retired')
     // the same second factor as revoking a grant of this role (grants.ts revokeGrant)
     if (privilegedRole(cur.role_key, cur)) requireStepUp(actor.claims, deps)

@@ -93,10 +93,11 @@
 </script>
 
 <div class={cn('min-w-0', className)}>
-  <div class="relative flex items-center gap-2">
+  <div class="date-row relative flex items-center gap-2">
     <input
       {id}
       class={cn(control, 'w-full min-w-0 flex-1 aria-invalid:border-rust')}
+      class:day-text={dateOnly}
       type="text"
       inputmode="text"
       autocomplete="off"
@@ -133,3 +134,14 @@
     </p>
   {/if}
 </div>
+
+<style>
+  /* With a coarse pointer the text is 16px or the larger text size setting (app.css, #219), and the dialog puts two of
+     these fields side by side. A date field keeps the room for its format hint ("DD.MM.YYYY" is under 6.5em), counted
+     in em of the input plus its padding and border and never wider than the box; where the button does not fit beside
+     it, the button wraps below. */
+  @media (pointer: coarse) {
+    .date-row { flex-wrap: wrap; }
+    .day-text { flex-basis: calc(6.5em + 1.5rem + 2px); min-width: min(100%, calc(6.5em + 1.5rem + 2px)); }
+  }
+</style>

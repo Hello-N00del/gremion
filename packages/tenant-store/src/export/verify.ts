@@ -21,11 +21,15 @@ export interface ManifestFile {
   rows: number
   bytes: number
   sha256: string
+  /** What the reader has to know about this file's content (a roster table that is no longer the current one). */
+  note?: string
 }
 export interface ExportManifest {
   schema_version: number
   tenant: { slug: string }
   generated_at: string
+  /** Where the roster lives (rollout flag `roster.source`): the app's tables, or the kernel model (absent in older exports: app). */
+  roster_source?: 'app' | 'kernel'
   files: ManifestFile[]
   modules: { id: string; status: 'exported' | 'excluded'; reason?: string }[]
   excluded_systems: { system: string; reason: string }[]

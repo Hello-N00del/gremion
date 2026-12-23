@@ -417,6 +417,24 @@ describe('tenant export (TRD-149/150/151)', () => {
     for (const e of left) expect(e.reason.length).toBeGreaterThan(10)
   })
 
+  it('a customer whose roster is in the kernel model: the manifest says so and marks the app roster files', async () => {
+    const seed = connect(IDT_DB, { max: 1 })
+    try {
+      await seed.unsafe(`
+        CREATE TABLE IF NOT EXISTS committee_roles (id int PRIMARY KEY);
+        CREATE TABLE rollout_flag (key text PRIMARY KEY, value text NOT NULL);
+        INSERT INTO rollout_flag VALUES ('roster.source', 'kernel');
+      `)
+      const { manifest, verify } = await exportTenant({ slug: 'acme', outDir: fresh(), kernel: asReader(IDT_DB), modules: [], kernelTables: ['committee_roles'] })
+      expect(verify.ok).toBe(true)
+      expect(manifest.roster_source).toBe('kernel')
+      expect(manifest.files.filter((f) => f.note !== undefined).map((f) => f.path)).toEqual(['kernel/committee_roles.csv', 'kernel/committee_roles.json'])
+    } finally {
+      await seed.unsafe('DROP TABLE IF EXISTS rollout_flag')
+      await seed.end()
+    }
+  })
+
   it('a database without the kernel model exports the rest and names the roster tables as not there', async () => {
     const dir = fresh()
     const { manifest, verify } = await exportTenant({ slug: 'acme', outDir: dir, kernel, modules: [], kernelTables: ['org_units'], idtTables: ['person'] })

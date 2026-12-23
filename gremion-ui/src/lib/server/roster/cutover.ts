@@ -8,7 +8,8 @@
 //   flip            ONE transaction under the EXCLUSIVE roster lock: the backfill, the check, the council-admin condition, the post-flip snapshot and
 //                   the flag `roster.source = kernel`. Everything or nothing: a blocked backfill, a failed check or a missing council admin
 //                   rolls the whole transaction back and the flag is untouched.
-//   rollback        back to `app`, only while the kernel model is exactly as the flip left it (row counts AND a content hash per table)
+//   rollback        back to `app`, only while the kernel model is exactly as the flip left it (row counts AND a content hash per table; what the kernel
+//                   API's sweep moves by date is not part of the hash)
 //   force-rollback  back to `app` WITHOUT that check, for the one case where the kernel database was restored from the pre-cutover dump
 //
 // KEYCLOAK IS READ BEFORE the transaction of a preview, a run or a flip opens: no lock is held while it answers.
@@ -79,16 +80,24 @@ export interface CutoverOutcome {
   projection?: ProjectionSummary
 }
 
+/**
+ * Per table: the primary key and the columns the content hash reads. They are NAMED, so a column a later release adds does not change the hash of a
+ * flip made before it. Not read: generated columns, and on a grant what the kernel API's sweep moves by date alone, with no act of anybody:
+ * `state` (scheduled, active, expired), the profile generated from it, `updated_at`, `updated_by_kind`, `updated_by` and `row_version`.
+ * A revocation writes `revoked_at`, `revoked_by_kind`, `revoked_by` and `revoke_reason`, which are read.
+ */
 const SNAPSHOT_TABLES = [
-  ['person', 'person_id'],
-  ['body', 'body_id'],
-  ['org_unit', 'org_unit_id'],
-  ['seat', 'seat_id'],
-  ['membership', 'membership_id'],
-  ['tenure', 'tenure_id'],
-  ['authz_grant', 'grant_id'],
-  ['roster_change', 'change_id'],
+  ['person', 'person_id', ['person_id', 'customer_id', 'idp_subject', 'display_name', 'email', 'account_state', 'pseudonym', 'invited_at', 'activated_at', 'disabled_at', 'erased_at', 'erasure_trigger_kind', 'erasure_request_ref', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version']],
+  ['body', 'body_id', ['body_id', 'customer_id', 'kind_key', 'kind_level', 'name', 'short_name', 'parent_body_id', 'state', 'archived_at', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version']],
+  ['org_unit', 'org_unit_id', ['org_unit_id', 'customer_id', 'body_id', 'parent_org_unit_id', 'kind_key', 'kind_level', 'name', 'state', 'archived_at', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version', 'app_unit_id', 'member_role_key']],
+  ['seat', 'seat_id', ['seat_id', 'customer_id', 'body_id', 'org_unit_id', 'title', 'seat_kind', 'fill_mode', 'delegating_body_id', 'conferred_role_key', 'holder_cardinality', 'voting', 'state', 'retired_at', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version', 'app_seat_id', 'grace_days']],
+  ['membership', 'membership_id', ['membership_id', 'customer_id', 'body_id', 'org_unit_id', 'person_id', 'participation_kind', 'voting', 'body_adopts_beschluesse', 'valid_from', 'valid_until', 'wahlperiode_id', 'end_reason', 'warning_codes', 'source', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version', 'ended_at']],
+  ['tenure', 'tenure_id', ['tenure_id', 'customer_id', 'body_id', 'seat_id', 'seat_holder_cardinality', 'person_id', 'wahlperiode_id', 'starts_on', 'planned_end_on', 'ended_on', 'end_reason', 'source', 'mandate_beschluss_ref', 'warning_codes', 'public_released_at', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version', 'ended_at']],
+  ['authz_grant', 'grant_id', ['grant_id', 'customer_id', 'body_id', 'subject_person_id', 'grant_kind', 'role_key', 'capability_key', 'resource_kind', 'resource_id', 'valid_from', 'valid_until', 'granter_kind', 'granted_by', 'source', 'mandate_beschluss_ref', 'origin_membership_id', 'origin_tenure_id', 'revoked_at', 'revoked_by_kind', 'revoked_by', 'revoke_reason', 'created_at', 'created_by_kind', 'created_by']],
+  ['roster_change', 'change_id', ['change_id', 'customer_id', 'body_id', 'org_unit_id', 'kind', 'person_id', 'membership_id', 'tenure_id', 'before', 'after', 'basis_kind', 'basis_ref', 'basis_note', 'actor_kind', 'actor_id', 'at']],
 ] as const
+
+const ROLE_COLUMNS = ['role_key', 'customer_id', 'label_de', 'label_en', 'scope_level', 'privileged', 'capability_keys', 'applicable_body_kinds', 'origin', 'state', 'created_at', 'created_by_kind', 'created_by', 'updated_at', 'updated_by_kind', 'updated_by', 'row_version', 'owner_org_unit_id']
 
 export interface TableSnapshot {
   count: number
@@ -102,12 +111,13 @@ export interface TableSnapshot {
  */
 export async function snapshotIn(tx: PgTransaction): Promise<Record<string, TableSnapshot>> {
   const out: Record<string, TableSnapshot> = {}
-  const one = async (name: string, from: string, pk: string) => {
-    const rows = (await tx.unsafe(`SELECT count(*)::int AS n, coalesce(md5(string_agg(t::text, '' ORDER BY ${pk})), '') AS h FROM ${from} t`)) as unknown as { n: number; h: string }[]
+  const one = async (name: string, from: string, pk: string, columns: readonly string[]) => {
+    const row = columns.map((c) => `t.${c}`).join(', ')
+    const rows = (await tx.unsafe(`SELECT count(*)::int AS n, coalesce(md5(string_agg(ROW(${row})::text, '' ORDER BY ${pk})), '') AS h FROM ${from} t`)) as unknown as { n: number; h: string }[]
     out[name] = { count: rows[0]!.n, hash: rows[0]!.h }
   }
-  for (const [t, pk] of SNAPSHOT_TABLES) await one(t, `idt.${t}`, pk)
-  await one('role', `(SELECT * FROM idt.role WHERE origin = 'customer_defined') `, 'role_key')
+  for (const [t, pk, columns] of SNAPSHOT_TABLES) await one(t, `idt.${t}`, pk, columns)
+  await one('role', `(SELECT * FROM idt.role WHERE origin = 'customer_defined') `, 'role_key', ROLE_COLUMNS)
   return out
 }
 

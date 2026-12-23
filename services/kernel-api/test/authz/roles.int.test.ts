@@ -255,6 +255,32 @@ describe('retireRole', () => {
   })
 })
 
+describe('a customer-wide role: the reach of granting it (grants.ts, TRD-113)', () => {
+  const stored = async (key: string) => (await w.db.admin`SELECT capability_keys, label_en, state, owner_org_unit_id, scope_level FROM idt.role WHERE role_key = ${key}`)[0]
+  const wide = (sub: string) => createRole(w.db.app, deps, w.db.customerId, actor(sub), { labelDe: 'Weit', labelEn: 'Wide', capabilityKeys: ['content.view'] })
+  it('an it_admin does not create, change or retire one (granter_role_mismatch), nothing written; a council admin does', async () => {
+    const before = await roleCount()
+    expect(await outcome(wide('sub-it'))).toEqual(['granter_role_mismatch', 403])
+    expect(await roleCount()).toBe(before)
+    const r = await wide('sub-ca')
+    const row = await stored(r.roleKey)
+    for (const change of [{ capabilityKeys: ['content.view', 'idt.person.manage'] }, { capabilityKeys: [] }, { labelEn: 'Mine' }]) {
+      expect(await outcome(updateRole(w.db.app, deps, w.db.customerId, actor('sub-it'), r.roleKey, change))).toEqual(['granter_role_mismatch', 403])
+    }
+    expect(await outcome(retireRole(w.db.app, deps, w.db.customerId, actor('sub-it'), r.roleKey))).toEqual(['granter_role_mismatch', 403])
+    expect(await stored(r.roleKey)).toEqual(row)
+    const up = await updateRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), r.roleKey, { labelEn: 'Renamed', capabilityKeys: ['gov.nonpublic.read'] })
+    expect([up.labelEn, up.scopeLevel, up.ownerOrgUnitId]).toEqual(['Renamed', 'customer', null])
+    expect((await retireRole(w.db.app, deps, w.db.customerId, actor('sub-ca'), r.roleKey)).state).toBe('retired')
+  })
+  it('an it_admin still creates, changes and retires a role a committee owns', async () => {
+    const r = await create('sub-it')
+    expect([r.ownerOrgUnitId, r.scopeLevel]).toEqual([u1, 'body'])
+    expect((await updateRole(w.db.app, deps, w.db.customerId, actor('sub-it'), r.roleKey, { labelEn: 'By IT', capabilityKeys: ['brd.card.own'] })).labelEn).toBe('By IT')
+    expect((await retireRole(w.db.app, deps, w.db.customerId, actor('sub-it'), r.roleKey)).state).toBe('retired')
+  })
+})
+
 describe('retireRole and the state of the seat', () => {
   it('a retired seat without a live tenure no longer keeps its bundle in use; a retired seat that still has a live tenure does', async () => {
     const mk = () => inCustomerTx(w.db.app, w.db.customerId, (tx) => createRoleInTx(tx, deps, w.db.customerId, actor('sub-ca'), { unitId: u1, labelDe: 'B', labelEn: 'B', capabilityKeys: ['gov.nonpublic.read'] }, 'ofc'))

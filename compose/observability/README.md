@@ -339,7 +339,7 @@ rule or alert consumes these series here (the twelve conditions are pinned); the
 roll-up and an "older than 8 days or failed" alert are TASK-099 / TASK-123.
 
 Deferred, named residuals of this unit (platform migration 0005 is frozen by the
-lock, so each needs a later migration or a SCHEMA change):
+lock, so each needs a later migration or a data-model change):
 
 - **Scoped database role.** `footprint.sh` (the `plt.job_run` write) and the
   collector's `emit_job_last_run` (the per-minute read) reach `gremion_platform`
@@ -349,10 +349,11 @@ lock, so each needs a later migration or a SCHEMA change):
   platform file (TASK-043d / TASK-089 claim that chain). No injection path today:
   every value is a psql `:'var'` bind and the SQL text is constant.
 - **`job_run` is not tied to its parent definition.** `job_run.scope` and
-  `customer_id` are not checked against the parent `scheduled_job` row (the DDL is
-  SCHEMA-gremion.md DB-PLT-JOB-RUN verbatim). Raise it against that SCHEMA entry;
-  the fix is a `BEFORE INSERT` trigger or a composite foreign key in a forward
-  migration.
+  `customer_id` are not checked against the parent `scheduled_job` row: the DDL of
+  `plt.job_run` (DB-PLT-JOB-RUN) in
+  `packages/tenant-store/src/lifecycle/platform-migrations/0005_plt_scheduled_job.sql`
+  has no such constraint. The fix is a `BEFORE INSERT` trigger or a composite
+  foreign key in a forward migration.
 - **No supporting indexes.** Nothing leads with `customer_id`, and there is no
   `(scheduled_job_id, finished_at DESC, job_run_id DESC)` index for the
   collector's per-definition `DISTINCT ON` (it runs every minute). The tables

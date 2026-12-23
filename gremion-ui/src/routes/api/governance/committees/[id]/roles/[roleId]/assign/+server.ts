@@ -11,7 +11,7 @@ import {
 import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
 import { electionBelongsToUnit, holderRefusal } from '$lib/server/governance/holder-checks'
-import { forbidden, recordNewAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { forbidden, recordNewAudit, refuse, rosterSource, sourceUnreadable, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
 import { errorToken } from '$lib/server/roster/error-token'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
@@ -37,9 +37,9 @@ const assignSchema = z.object({
 
 // Giving an office is ONE step (replaceAssignment): in kernel mode the holder before and the holder after change in one kernel write, so a refusal
 // (same_day_restart, a fresh login, self_grant) leaves the old holder exactly as he was. After a refusal NOTHING app-side happens: no group
-// reconcile, no notification, no audit entry of success. Behaviour of app mode named: the holder must be an active member of the committee
-// (holder_not_member), an elected office takes an elected member only (holder_not_elected) and a Helios election must be an election of this
-// committee (election_unknown); the base accepted any Keycloak id and any election text.
+// reconcile, no notification, no audit entry of success. In kernel mode the holder must be an active member of the committee (holder_not_member),
+// an elected office takes an elected member only (holder_not_elected) and a Helios election must be an election of this committee
+// (election_unknown). App mode takes any Keycloak id and any election text.
 export const POST: RequestHandler = async (event) => {
   const { params, request, locals } = event
   const session = await locals.auth()
@@ -66,12 +66,17 @@ export const POST: RequestHandler = async (event) => {
     return json({ success: false, error: 'Not found' }, { status: 404 })
   }
 
-  // Who may hold the office (before anything is written)
+  const source = await rosterSource()
+  if (source === null) return sourceUnreadable()
+
+  // Who may hold the office, in kernel mode (before anything is written)
   const members = await listOrgUnitMembers(params.id)
-  const refusal = holderRefusal(role, parsed.data.userKeycloakId, members)
-  if (refusal) return refuse(refusal, 422)
-  if (parsed.data.heliosElectionId !== null && !(await electionBelongsToUnit(parsed.data.heliosElectionId, params.id))) {
-    return refuse('election_unknown', 422)
+  if (source === 'kernel') {
+    const refusal = holderRefusal(role, parsed.data.userKeycloakId, members)
+    if (refusal) return refuse(refusal, 422)
+    if (parsed.data.heliosElectionId !== null && !(await electionBelongsToUnit(parsed.data.heliosElectionId, params.id))) {
+      return refuse('election_unknown', 422)
+    }
   }
 
   const existing = await getActiveAssignment(params.roleId)
@@ -144,14 +149,13 @@ export const POST: RequestHandler = async (event) => {
   }
 
   const memberIds = members.map((m) => m.user_keycloak_id)
-  // the holder is a member now (holder_not_member): listed once
-  await scheduleNotifications(assignment, [...new Set([parsed.data.userKeycloakId, ...memberIds])])
+  await scheduleNotifications(assignment, [parsed.data.userKeycloakId, ...memberIds])
 
   // The acts: the holder before ends (only when somebody held it), the office is given. Ids and a result code only. In kernel mode a start on a
   // later day leaves the holder in office until then: the end is recorded as `scheduled`, and as `start_unread` when the day could not be
   // compared. In app mode the holder is archived at once.
   if (existing) {
-    const later = (await rosterSource()) === 'kernel' ? await startsLater(parsed.data.startDate) : false
+    const later = source === 'kernel' ? await startsLater(parsed.data.startDate) : false
     const ended = later === null ? 'start_unread' : later ? 'scheduled' : 'replaced'
     await recordNewAudit({ userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${existing.user_keycloak_id}:${ended}` })
   }

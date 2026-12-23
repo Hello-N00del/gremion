@@ -296,6 +296,21 @@ describe('rollback', () => {
     expect((await rollbackCutover(depsFor(c))).tables).toEqual(expect.arrayContaining(['tenure']))
   })
 
+  it('after grants moved by their date, as the kernel API sweep moves them (scheduled to active, active to expired), the rollback succeeds', async () => {
+    const c = await seedCustomer()
+    const later = await legacy.seat({ unit: c.committee, name: 'Deputy', method: 'helios', elected: true })
+    await legacy.assignment({ seat: later, sub: c.p.member, start: 'current_date + 10', end: 'current_date + 100' })
+    expect(await flipCutover(depsFor(c))).toMatchObject({ result: 'ok' })
+    // the statements of the sweep (services/kernel-api/src/authz/sweep.ts) without their date condition: here the days have not passed
+    const activated = await inKernel(getDb(), customerId, (tx) => tx`UPDATE idt.authz_grant SET state = 'active', updated_by_kind = 'system', updated_by = NULL
+      WHERE state = 'scheduled' AND source = 'seat_tenure' RETURNING grant_id`)
+    const expired = await inKernel(getDb(), customerId, (tx) => tx`UPDATE idt.authz_grant SET state = 'expired', updated_by_kind = 'system', updated_by = NULL
+      WHERE state = 'active' AND source = 'seat_tenure' AND valid_until IS NOT NULL RETURNING grant_id`)
+    expect((activated as unknown as unknown[]).length).toBeGreaterThan(0)
+    expect((expired as unknown as unknown[]).length).toBeGreaterThan(0)
+    expect(await rollbackCutover(depsFor(c))).toMatchObject({ result: 'ok' })
+  })
+
   it('likewise after a grant revoke', async () => {
     const c = await flippedWorld()
     await inKernel(getDb(), customerId, (tx) => tx`UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = 'system', revoke_reason = 'manual', updated_by_kind = 'system'

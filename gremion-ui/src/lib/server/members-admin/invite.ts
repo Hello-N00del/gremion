@@ -17,6 +17,9 @@
 //      a retry, a resend or a revoke.
 //      An invited administrator whose account existed already gets the second factor as a required action on the account, as a new account has it,
 //      before the admin grant is given.
+//      A placed person is then added to the committee's external systems, as the committee add route does (also for a membership that was there
+//      already, so a resend, a resumed run or the same request again repeats it). A system that fails, or that the ledger holds as failed, leaves
+//      the placement: the answer warns, and says whether the worker has the add in its queue or only a repeat of the request makes it.
 //   D. The realm roles of the person, for every invitee.
 //   E. The mail, last. The row notes `sending` before the call and `sent` after it: a run that finds either note does not send again by itself, so
 //      one intended send is one mail; a resend is the person asking for another one.
@@ -32,6 +35,7 @@
 // A RESEND serves every open invitation that has not been accepted: pending (a run that died), failed, and applied (sent, the person has no
 // credential yet). It applies the stored choices again with the resender's own rights, moves the expiry and counts; past MAX_RESENDS it is refused.
 // A REVOKE ends what this invitation placed and nothing else, and switches the account off only when the person has no credential and holds nothing.
+// A membership it ends is taken out of the committee's external systems as the committee remove route does, unless the person holds another one.
 // On an invitation that is revoked already, a repeat ends what is recorded and looks again for noted writes without an id, counting only records
 // made before the revoke took the row: what was made later was given since. A logout a revoke still owes is made up by the repeat.
 import { z } from 'zod'
@@ -42,6 +46,8 @@ import { can } from '$lib/rights/can'
 import { loadFacts } from '$lib/rights/load'
 import type { RightCheckUser } from '$lib/rights/check'
 import type { RightKey, Scope } from '@gremion/rights'
+import { addPlacedMember, endPlacedMember } from '$lib/server/governance/provisioning/orchestrator'
+import type { ProvisioningReport } from '$lib/server/governance/provisioning/types'
 import { getKeycloakAdminClientForCurrentTenant, KcAdminError, KcInviteError, KcUserExistsError, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { kernelRightsWrites } from '$lib/server/roster/kernel-rights-writes'
 import { KernelWriteError, resolveKernelWritesConfig, type KernelWrites, type ParticipationKind } from '$lib/server/roster/kernel-writes'
@@ -311,7 +317,12 @@ interface Run {
   code: string | null
   skipped: SkippedChoice[]
   warnings: Warning[]
+  /** an external system of the committee is behind; the placement stands (kept apart: it does not leave the invitation unfinished) */
+  unprovisioned: Behind | null
 }
+
+/** `queued`: the worker repeats the change; `unrecorded`: nothing does so by itself. */
+type Behind = 'queued' | 'unrecorded'
 
 const PARTICIPATION: Record<Standing, { kind: ParticipationKind; voting: boolean }> = {
   elected: { kind: 'elected_member', voting: true },
@@ -374,7 +385,22 @@ async function findUnanswered(placed: Placed, sel: Selections, unit: UnitRef | n
   return found
 }
 
-const untouched = (skipped: SkippedChoice[] = []): Run => ({ steps: { account: 'skipped', mail: 'skipped', placement: 'skipped', roles: 'skipped' }, code: null, skipped, warnings: [] })
+const untouched = (skipped: SkippedChoice[] = []): Run => ({ steps: { account: 'skipped', mail: 'skipped', placement: 'skipped', roles: 'skipped' }, code: null, skipped, warnings: [], unprovisioned: null })
+
+/** A change of the external systems after the roster's: null when every one followed. It never undoes or fails the change. */
+async function behind(change: () => Promise<ProvisioningReport>): Promise<Behind | null> {
+  try {
+    const report = await change()
+    if (report.overall === 'ok') return null
+    return report.subsystems.some((s) => s.status === 'failed' && !s.willRetry) ? 'unrecorded' : 'queued'
+  } catch (err) {
+    console.error(`[invite] the services of a committee could not be updated (code provisioning_incomplete, ${causeOf(err)})`)
+    return 'unrecorded'
+  }
+}
+
+const provisioningWarnings = (state: Behind | null): Warning[] =>
+  state === null ? [] : [{ code: 'provisioning_incomplete', ...(state === 'unrecorded' ? { detail: 'repeat_not_recorded' } : {}) }]
 
 /**
  * Applies the checked choices. `existed`: this call did not make the account. A failure of a known kind is answered in the run (the row is completed
@@ -455,6 +481,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
         await adopt('membership', existing.id)
         if (existing.kind !== kind || existing.voting !== voting) run.warnings.push({ code: 'standing_kept' })
       }
+      run.unprovisioned = await behind(() => addPlacedMember(c.unit!.appUnitId, target.subject))
     }
 
     if (c.seat !== null) {
@@ -578,7 +605,7 @@ async function answer(actor: InviteActor, c: Checked, run: Run, inviteId: string
     steps: run.steps,
     ...(run.code === null ? {} : { code: run.code, message: inviteText(run.code) }),
     skipped: run.skipped,
-    warnings: [...run.warnings, ...(written ? [] : [{ code: 'audit_failed' } as const])],
+    warnings: [...run.warnings, ...provisioningWarnings(run.unprovisioned), ...(written ? [] : [{ code: 'audit_failed' } as const])],
   }
 }
 
@@ -732,7 +759,12 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
     if (open.state === 'applied') {
       // the same request again while the invitation is good: nothing to do. Anything else is a resend the admin asks for
       if (sameChoices(c.sel, open) && open.expiresAt.getTime() > Date.now()) {
-        return answer(actor, c, untouched(), open.id, 'existing_placed')
+        const repeat = untouched()
+        // nothing is written again; the committee's systems are still asked, so this answer does not read as done while one is behind
+        if (c.unit !== null && person !== null && (await liveMembership(person.personId, c.unit.orgUnitId)) !== null) {
+          repeat.unprovisioned = await behind(() => addPlacedMember(c.unit!.appUnitId, found.id))
+        }
+        return answer(actor, c, repeat, open.id, 'existing_placed')
       }
       throw new InviteRefusal('resend_available', 409, open.id)
     }
@@ -854,12 +886,17 @@ async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, si
     await fenced((kw) => kw.endTenure(placed.tenureId!, { now: true, endReason: 'removed' }))
     await note('office.end', [placed.tenureId!, personId])
   }
+  let unprovisioned = false
   if (membership) {
-    await fenced((kw) => kw.endMembership(placed.membershipId!, { now: true, endReason: 'removed' }))
+    const end = async () => {
+      await fenced((kw) => kw.endMembership(placed.membershipId!, { now: true, endReason: 'removed' }))
+    }
+    if (unit === null) await end()
+    else unprovisioned = (await endPlacedMember(unit.appUnitId, row.kcUserId, end)).overall !== 'ok'
     await note('member.unplace', [placed.membershipId!, personId])
   }
 
-  const warnings: Warning[] = []
+  const warnings: Warning[] = unprovisioned ? [{ code: 'provisioning_incomplete' }] : []
   if (!repeat && (await markRevoked(row))) {
     delete placed.revoking
     if (!(await audit({ actor: actor.id, field: 'member.invite', scopeId, parts: [row.id], result: 'revoked' }))) warnings.push({ code: 'audit_failed' })
