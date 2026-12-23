@@ -8,6 +8,7 @@
 load 'test_helper/host'
 
 OP='8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
+CUSTOMER='0192f0c4-0000-7000-8000-00000000c001'
 
 setup() {
     setup_host_root
@@ -69,13 +70,33 @@ teardown() {
 
 # shim_docker — `docker compose ... run ... tenant-create <verb> ...` appends
 # `tc <verb> <slug>` to the step order and answers as the container would;
-# `ps -q` and `compose config --services` are stable unless a test says not.
+# the two kernel-api runs append `run kernel-migrate|catalogue-sync <id>` and
+# keep their whole argv in run-argv.log; `ps -q` and `compose config
+# --services` are stable unless a test says not. stop-after-<step> kills the
+# creating shell right after that step (a stop, not a failed step).
 shim_docker() {
     shim docker '
+stop_after() {
+  [ -f "$GREMION_ROOT/stop-after-$1" ] || return 0
+  rm -f "$GREMION_ROOT/stop-after-$1"
+  kill -KILL "$(cat "$GREMION_ROOT/create.pid")"
+}
+kernel_run() {
+  key="$1"; shift
+  id="$*"; id="${id##*--customer }"; id="${id%% *}"
+  printf "run %s %s\n" "$key" "$id" >> "$ORDER"
+  printf "%s\n" "$*" >> "$GREMION_ROOT/run-argv.log"
+  [ -f "$GREMION_ROOT/fail-$key" ] && exit 1
+  echo "$key done $id" >> "$GREMION_ROOT/kernel.ledger"
+  stop_after "$key"
+  exit 0
+}
 case " $* " in
   *" exec "*" psql "*)
     # oac.record_access (TRD-092): the record id
     cat > /dev/null; echo "0192f0c4-0000-7000-8000-0000000000ac"; exit 0 ;;
+  *" run "*" kernel-api-migrate "*) kernel_run kernel-migrate "$@" ;;
+  *" run "*" kernel-api "*) kernel_run catalogue-sync "$@" ;;
   *" run "*" tenant-create "*)
     all="$*"
     # the bootstrap-provisioner scratch mount (TASK-043b F1), before the args go
@@ -127,6 +148,18 @@ case " $* " in
           i=0; while [ ! -s "$GREMION_ROOT/launcher.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
           kill -s "$(cat "$GREMION_ROOT/bootstrap-signal")" "$(cat "$GREMION_ROOT/launcher.pid")"
         fi ;;
+      status)
+        if [ -f "$GREMION_ROOT/customer-status" ]; then st="$(cat "$GREMION_ROOT/customer-status")"
+        elif [ -f "$GREMION_ROOT/active" ]; then st=active; else st=provisioning; fi
+        printf "{\"slug\":\"%s\",\"customerId\":\"0192f0c4-0000-7000-8000-00000000c001\",\"status\":\"%s\"}\n" "$slug" "$st" ;;
+      adopt-kernel-roster)
+        if [ -f "$GREMION_ROOT/adopt-answer" ]; then cat "$GREMION_ROOT/adopt-answer"
+        else
+          # idempotent like the real verb: a customer that is there already answers already_kernel
+          if grep -qx roster "$GREMION_ROOT/kernel.ledger" 2>/dev/null; then st=already_kernel; else st=adopted; echo roster >> "$GREMION_ROOT/kernel.ledger"; fi
+          printf "{\"verb\":\"adopt-kernel-roster\",\"slug\":\"%s\",\"roster\":{\"status\":\"%s\",\"projection\":{\"projected\":2,\"failed\":0,\"totpRequired\":0}}}\n" "$slug" "$st"
+        fi
+        stop_after adopt ;;
       render-router)
         printf "# tenant-%s.yml\nhttp:\n  routers:\n    tenant-%s:\n      rule: \"Host(\`x\`)\"\n    tenant-%s.kc:\n      rule: \"x\"\n" "$slug" "$slug" "$slug" ;;
       init)
@@ -166,7 +199,7 @@ refute_state_secrets() {
 # the function the executor's handler calls; the verb `gremion-tenant create`
 # is decommissioned (A7 below). These cases drive the library function itself.
 lib_create() {   # <customer_create args...>
-    run bash -c 'set -euo pipefail; . "$1/common.sh"; . "$1/customer-ops.sh"; shift; setup_paths; customer_create "$@"' _ \
+    run bash -c 'set -euo pipefail; . "$1/common.sh"; . "$1/customer-ops.sh"; shift; setup_paths; echo $$ > "${GREMION_ROOT}/create.pid"; customer_create "$@"' _ \
         "${REL}/infra/host/lib" "$@"
 }
 create() {
@@ -195,9 +228,14 @@ create() {
     [ "${lines[1]}" = "vendor-mail realm-smtp --realm alpha-rat --tenant alpha_rat" ]
     [ "${lines[2]}" = "tc record-step alpha-rat" ]
     [ "${lines[3]}" = "tc phase-b alpha-rat" ]
-    [ "${lines[4]}" = "tc render-router alpha-rat" ]
-    [ "${lines[5]}" = "tc activate alpha-rat" ]
-    [ "${#lines[@]}" -eq 6 ]
+    [ "${lines[4]}" = "tc status alpha-rat" ]
+    [ "${lines[5]}" = "run kernel-migrate ${CUSTOMER}" ]
+    [ "${lines[6]}" = "run catalogue-sync ${CUSTOMER}" ]
+    [ "${lines[7]}" = "tc adopt-kernel-roster alpha-rat" ]
+    [ "${lines[8]}" = "tc render-router alpha-rat" ]
+    [ "${lines[9]}" = "tc activate alpha-rat" ]
+    [ "${#lines[@]}" -eq 10 ]
+    [[ "$output" != *"@@executor-"* ]]
     grep -qF '    tenant-alpha-rat.kc:' "${GREMION_ROOT}/etc/edge/tenant-alpha-rat.yml"
     assert_recorded docker '--operator 8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
     assert_recorded docker '--enable calendar,vault'
@@ -231,9 +269,13 @@ STUB
     [ "${lines[1]}" = "mail realm-smtp --realm alpha-rat --tenant alpha_rat" ]
     [ "${lines[2]}" = "tc record-step alpha-rat" ]
     [ "${lines[3]}" = "tc phase-b alpha-rat" ]
-    [ "${lines[4]}" = "tc render-router alpha-rat" ]
-    [ "${lines[5]}" = "tc activate alpha-rat" ]
-    [ "${#lines[@]}" -eq 6 ]
+    [ "${lines[4]}" = "tc status alpha-rat" ]
+    [ "${lines[5]}" = "run kernel-migrate ${CUSTOMER}" ]
+    [ "${lines[6]}" = "run catalogue-sync ${CUSTOMER}" ]
+    [ "${lines[7]}" = "tc adopt-kernel-roster alpha-rat" ]
+    [ "${lines[8]}" = "tc render-router alpha-rat" ]
+    [ "${lines[9]}" = "tc activate alpha-rat" ]
+    [ "${#lines[@]}" -eq 10 ]
     [[ "$output" != *"vendor-mail"* ]]
     # the descriptor rides record-step and phase B (the container reads no mail.env) -- and ONLY those
     [ "$(grep -c -- '--sender-json' "$SHIM_LOG")" -eq 2 ] || { cat "$SHIM_LOG"; return 1; }
@@ -271,6 +313,135 @@ STUB
     create
     [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
     [ "$(find "${GREMION_ROOT}/etc/edge" -name '*tenant-alpha-rat*' | wc -l)" -eq 1 ]
+}
+
+# stopped_then_rerun <step> -- the creating shell is killed right after <step>; the same create run again ends
+# active, on the new user management, with every step of the block run again and nothing made twice.
+stopped_then_rerun() {
+    touch "${GREMION_ROOT}/stop-after-$1"
+    create
+    [ "$status" -ne 0 ] || { echo "the create was not stopped: $output"; return 1; }
+    [ ! -e "${GREMION_ROOT}/active" ] || { echo "active after a stop"; return 1; }
+    : > "$ORDER"
+    create
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    [ -e "${GREMION_ROOT}/active" ]
+    [[ "$output" != *"@@executor-"* ]] || { echo "an open point after the rerun: $output"; return 1; }
+    [ "$(grep -c -e '^run kernel-migrate ' -e '^run catalogue-sync ' -e '^tc adopt-kernel-roster ' "$ORDER")" -eq 3 ] || { steps; return 1; }
+    [ "$(grep -cx roster "${GREMION_ROOT}/kernel.ledger")" -eq 1 ]
+    [ "$(sort "${GREMION_ROOT}/created.log" | tr '\n' ' ')" = "accounts broker database principal realm " ] || { cat "${GREMION_ROOT}/created.log"; return 1; }
+}
+
+@test "a create stopped after the kernel migration re-runs to the same state" { stopped_then_rerun kernel-migrate; }
+@test "a create stopped after the catalogue sync re-runs to the same state" { stopped_then_rerun catalogue-sync; }
+@test "a create stopped after the adoption re-runs to the same state (the adoption answers already_kernel)" { stopped_then_rerun adopt; }
+
+@test "a step of the user management that fails does not fail the creation: router and activation run, one line names the step and the command" {
+    touch "${GREMION_ROOT}/fail-catalogue-sync"
+    create
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    [ -e "${GREMION_ROOT}/active" ]
+    [ "$(grep -c '^@@executor-open catalogue-sync .*repeat with: gremion-tenant adopt-kernel-roster alpha-rat --reason <text>$' <<< "$output")" -eq 1 ] || { echo "$output"; return 1; }
+    assert_absent 'adopt-kernel-roster' "$ORDER" "no adoption after a failed sync"
+}
+
+@test "a second create of a customer that is active runs no migration, sync or adoption" {
+    touch "${GREMION_ROOT}/fail-kernel-migrate"
+    create
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    rm -f "${GREMION_ROOT}/fail-kernel-migrate"
+    : > "$ORDER"
+    create
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    assert_absent '^run |adopt-kernel-roster' "$ORDER" "an existing customer was switched by a rerun of its creation"
+    [[ "$output" == *"@@executor-note "*"already active"* ]] || { echo "$output"; return 1; }
+}
+
+# ── gremion-tenant adopt-kernel-roster: the repeat command ──────────────────
+ADOPT_REASON="unit-test reason text"
+adopt_verb() {   # [verb args...]
+    shim flock '[ -f "$GREMION_ROOT/lock-held" ] && exit 1; exit 0'
+    echo "${CUSTOMER_IS:-active}" > "${GREMION_ROOT}/customer-status"
+    run "$LAUNCHER" adopt-kernel-roster alpha-rat "$@"
+}
+
+@test "adopt-kernel-roster: --reason is required (exit 2) and nothing runs" {
+    adopt_verb
+    [ "$status" -eq 2 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"adopt-kernel-roster needs --reason"* ]] || { echo "$output"; return 1; }
+    [ ! -s "$ORDER" ]
+}
+
+@test "adopt-kernel-roster: the access is recorded before any container starts, then status, migration, sync, adoption" {
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    run steps
+    [ "${lines[0]}" = "tc status alpha-rat" ]
+    [ "${lines[1]}" = "run kernel-migrate ${CUSTOMER}" ]
+    [ "${lines[2]}" = "run catalogue-sync ${CUSTOMER}" ]
+    [ "${lines[3]}" = "tc adopt-kernel-roster alpha-rat" ]
+    [ "${#lines[@]}" -eq 4 ]
+    local record run_line
+    record="$(grep -n 'action=host_adopt_kernel_roster' "$SHIM_LOG" | head -n 1)"
+    run_line="$(grep -n ' run --rm ' "$SHIM_LOG" | head -n 1)"
+    [ -n "$record" ] && [ -n "$run_line" ] || { cat "$SHIM_LOG"; return 1; }
+    [ "${record%%:*}" -lt "${run_line%%:*}" ] || { echo "a container ran before the access record"; cat "$SHIM_LOG"; return 1; }
+}
+
+@test "adopt-kernel-roster: the two kernel-api runs carry the whole node command, --retire-dump on the migration, and no secret" {
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local argv="${GREMION_ROOT}/run-argv.log"
+    [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER} --retire-dump\$" "$argv"
+    assert_present "--label org.gremion.events-metrics= kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
+    refute_state_secrets
+}
+
+@test "adopt-kernel-roster takes the host lock: busy -> exit 3, nothing recorded, nothing run" {
+    touch "${GREMION_ROOT}/lock-held"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 3 ] || { echo "status=$status $output"; return 1; }
+    [ ! -s "$ORDER" ]
+    assert_absent 'host_adopt_kernel_roster' "$SHIM_LOG" "recorded while the host was busy"
+}
+
+# refused_for <status> -- only an active customer is switched by this verb
+refused_for() {
+    CUSTOMER_IS="$1" adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 2 ] || { echo "status=$status $output"; steps; return 1; }
+    [[ "$output" == *"$2"* ]] || { echo "$output"; return 1; }
+    assert_absent '^run |adopt-kernel-roster' "$ORDER" "a $1 customer was switched"
+}
+@test "adopt-kernel-roster refuses a customer that is still being created and says to repeat the creation" { refused_for provisioning 'repeat its creation'; }
+@test "adopt-kernel-roster refuses a suspended customer" { refused_for suspended 'suspended'; }
+
+# stops_at <step> -- exit 1 naming the step
+stops_at() {
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; steps; return 1; }
+    [[ "$output" == *"stopped at step $1"* ]] || { echo "$output"; return 1; }
+}
+@test "adopt-kernel-roster: a failed migration exits 1 naming the step; no sync, no adoption" {
+    touch "${GREMION_ROOT}/fail-kernel-migrate"
+    stops_at kernel-migrate
+    assert_absent 'catalogue-sync|adopt-kernel-roster' "$ORDER" "a step ran after the failed migration"
+}
+@test "adopt-kernel-roster: a failed catalogue sync exits 1 naming the step; no adoption" {
+    touch "${GREMION_ROOT}/fail-catalogue-sync"
+    stops_at catalogue-sync
+    assert_absent 'adopt-kernel-roster' "$ORDER" "adopted after a failed sync"
+}
+@test "adopt-kernel-roster: an answer of pending exits 1 although the container verb exits 0" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"pending","code":"catalogue_not_synced","next":"x"}}' > "${GREMION_ROOT}/adopt-answer"
+    stops_at roster
+    [[ "$output" == *"pending catalogue_not_synced"* ]] || { echo "$output"; return 1; }
+}
+@test "adopt-kernel-roster: already_kernel is exit 0" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"already_kernel"}}' > "${GREMION_ROOT}/adopt-answer"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
 }
 
 @test "stalwart create: the container calls carry NO --sender-json (byte-identical to before)" {

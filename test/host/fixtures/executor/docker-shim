@@ -144,7 +144,7 @@ maybe_hang() {
 # kernel_run <key> <argv...> -- one kernel-api run: recorded, hung or failed on request
 kernel_run() {
     local key="$1" id; shift
-    id="${*##*--customer }"; id="${id%% *}"
+    id="$*"; id="${id##*--customer }"; id="${id%% *}"
     order "run ${key} ${id}"
     printf '%s\n' "$*" >> "$R/run-argv.log"
     maybe_hang "$key" "$(request_label "$@")"
