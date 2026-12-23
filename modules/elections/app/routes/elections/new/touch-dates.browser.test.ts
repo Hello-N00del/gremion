@@ -1,0 +1,112 @@
+/**
+ * Step 4 of the election wizard with a coarse pointer (real Chromium): the start and end fields have the larger
+ * touch text (#219). They stand side by side only where both fit; otherwise the second goes below the first.
+ */
+import '../../../app.css'
+import '@fontsource/inter/400.css'
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
+import { tick } from 'svelte'
+import { cdp, page as vpage } from 'vitest/browser'
+
+vi.mock('$app/navigation', () => ({ goto: () => Promise.resolve() }))
+
+import Page from './+page.svelte'
+
+let asserted = 0
+
+async function emulateTouch(enabled: boolean) {
+  await cdp().send('Emulation.setTouchEmulationEnabled', enabled ? { enabled, maxTouchPoints: 5 } : { enabled })
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ user_keycloak_id: 'u1', email: 'a@example.org', name: 'A' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
+  )
+})
+afterEach(async () => {
+  cleanup()
+  vi.unstubAllGlobals()
+  document.documentElement.style.removeProperty('--base-font-size')
+  await emulateTouch(false)
+})
+afterAll(() => {
+  // A guard that asserted nothing passes vacuously.
+  if (asserted === 0) throw new Error('election schedule suite asserted nothing')
+})
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+
+async function openScheduleStep() {
+  render(Page, { props: { data: { committees: [{ id: 'c1', name: 'Committee' }] } as never } })
+  await fireEvent.input(byId('title'), { target: { value: 'Election' } })
+  await fireEvent.input(byId('shortName'), { target: { value: 'election' } })
+  await fireEvent.change(byId('committee'), { target: { value: 'c1' } })
+  await next()
+  await fireEvent.input(byId('q-0'), { target: { value: 'Who?' } })
+  for (const [i, answer] of Array.from(document.querySelectorAll('.wiz-ans-row input')).entries()) {
+    await fireEvent.input(answer, { target: { value: `Option ${i + 1}` } })
+  }
+  await next()
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled())
+  await next()
+  await document.fonts.ready
+  await tick()
+  const start = byId<HTMLInputElement>('startsAt')
+  const end = byId<HTMLInputElement>('endsAt')
+  return { start, end, row: start.closest('.wiz-row2') as HTMLElement }
+}
+
+/** The width the field needs to show all of its parts at its current text size. */
+function neededWidth(field: HTMLInputElement): number {
+  field.style.width = 'max-content'
+  const width = field.getBoundingClientRect().width
+  field.style.removeProperty('width')
+  return width
+}
+
+describe('election wizard: the schedule fields with a coarse pointer', () => {
+  for (const base of [14, 18]) {
+    // 830 px: the side rail is back beside the card.
+    for (const width of [320, 375, 500, 540, 640, 830, 1024]) {
+      test(`${width} px, base ${base} px: the fields stay inside the card and are not squeezed`, async () => {
+        await vpage.viewport(width, 800)
+        await emulateTouch(true)
+        document.documentElement.style.setProperty('--base-font-size', `${base}px`)
+        expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer is coarse').toBe(true)
+        const { start, end, row } = await openScheduleStep()
+        const card = row.closest('.wiz-card') as HTMLElement
+        // The card must stay on the page (fields that cannot shrink widen it), and the fields inside the card.
+        const page = card.closest('.wiz') as HTMLElement
+        const pageRight = page.getBoundingClientRect().right - parseFloat(getComputedStyle(page).paddingRight)
+        expect(card.getBoundingClientRect().right, 'card right edge').toBeLessThanOrEqual(pageRight + 0.5)
+        const content = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - 1
+        const stacked = end.getBoundingClientRect().top >= start.getBoundingClientRect().bottom
+        for (const field of [start, end]) {
+          expect(parseFloat(getComputedStyle(field).fontSize), 'field font size').toBeGreaterThanOrEqual(16)
+          expect(field.getBoundingClientRect().right, 'field right edge').toBeLessThanOrEqual(content + 0.5)
+          expect(field.getBoundingClientRect().width, 'field width').toBeGreaterThanOrEqual(neededWidth(field) - 0.5)
+        }
+        if (width >= 1024) expect(stacked, 'side by side on a wide screen').toBe(false)
+        asserted++
+      })
+    }
+  }
+
+  test('with a mouse the two fields keep their two columns', async () => {
+    await vpage.viewport(375, 800)
+    expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer is fine').toBe(false)
+    const { start, end, row } = await openScheduleStep()
+    expect(getComputedStyle(row).gridTemplateColumns.split(' ')).toHaveLength(2)
+    expect(end.getBoundingClientRect().top).toBe(start.getBoundingClientRect().top)
+    asserted++
+  })
+})

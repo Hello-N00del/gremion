@@ -114,3 +114,12 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* The larger touch text (app.css, #219) must not push the button off a phone: the row wraps, so both fields keep
+     a usable width. A style rule, not a utility class, as in the create row one level up. */
+  @media (pointer: coarse) {
+    form { flex-wrap: wrap; }
+    form input { flex-basis: 12em; min-width: 0; }
+  }
+</style>
