@@ -384,6 +384,24 @@ test('fresh-init-proof: a non-zero exit is a failure even with ok lines printed'
   assert.ok(p.failed > 0, JSON.stringify(p))
 })
 
+const LONG_WARNINGS = 'warning: unrelated noise\n'.repeat(100)
+
+test('fresh-init-proof: a failed run keeps every FAIL line in detail, ahead of a long stderr', () => {
+  const stdout = '  ok a\nFAIL b: expected x\nFAIL c: expected y\n[fresh-init] FAILED\n'
+  const p = judgeFreshInit({ code: 1, stdout, stderr: LONG_WARNINGS })
+  assert.equal(p.collected, 3)
+  assert.equal(p.passed, 1)
+  assert.equal(p.failed, 2)
+  assert.match(p.detail, /FAIL b: expected x[\s\S]*FAIL c: expected y[\s\S]*warning: unrelated noise/)
+})
+
+test('fresh-init-proof: an untrusted exit 0 keeps its FAIL line in detail, ahead of a long stderr', () => {
+  const stdout = 'FAIL b: expected x\n[fresh-init] all post-conditions hold\n'
+  const p = judgeFreshInit({ code: 0, stdout, stderr: LONG_WARNINGS })
+  assert.equal(p.unparseable, true)
+  assert.match(p.detail, /FAIL b: expected x[\s\S]*warning: unrelated noise/)
+})
+
 // TASK-028 intake round 3 (verify-r1/r2 HIGH 2): gremion-ui's integration
 // config has NO default for GREMION_PRODUCTION_STACK (D2) and refuses to load
 // while it is unset. This suite is a whole-tree caller: it points DATABASE_URL
