@@ -21,11 +21,11 @@
 // client reference the seam, never the clients directly.
 
 import type { RequestEvent } from '@sveltejs/kit'
-import type { SyncResponse, MatrixMessage } from '../matrix-client'
+import type { SyncResponse, MatrixMessage, MatrixEventInfo } from '../matrix-client'
 import type { MintTokenOptions } from '../livekit-client'
 import type { MatrixCreds } from '../matrix-creds'
 
-export type { SyncResponse, MatrixMessage, MatrixRoom } from '../matrix-client'
+export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo } from '../matrix-client'
 export type { MintTokenOptions } from '../livekit-client'
 export type { MatrixCreds } from '../matrix-creds'
 
@@ -47,6 +47,10 @@ export interface MatrixClientPort {
   sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
+  /** Read one event of a room as the user; null when there is none. */
+  getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null>
+  /** Redact an event as the user. */
+  redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
   /** Set/clear the typing indicator for a user in a room. */
   sendTyping(userToken: string, roomId: string, userId: string, typing: boolean): Promise<void>
   /** Upload media as the user → the mxc:// URI. */

@@ -27,6 +27,7 @@ import type {
   LivekitPort,
   MatrixClientPort,
   MatrixCreds,
+  MatrixEventInfo,
   MatrixMessage,
   MessagesBackendPort,
   MintTokenOptions,
@@ -226,6 +227,21 @@ class ServiceMatrixClient implements MatrixClientPort {
 
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }> {
     return this.leaf.leafJson('messages.list', '/api/v1/messages/list', { userToken, roomId, from }, true)
+  }
+
+  // Not an operation of its own: messages.list with an eventId reads that one event.
+  async getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    const res = await this.leaf.leafJson<{ event?: MatrixEventInfo | null }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, eventId },
+      true,
+    )
+    return res.event ?? null
+  }
+
+  async redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
+    await this.leaf.leafJson('messages.redact', '/api/v1/messages/redact', { userToken, roomId, eventId, reason })
   }
 
   async sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {

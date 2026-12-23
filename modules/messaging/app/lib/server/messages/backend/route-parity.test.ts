@@ -25,6 +25,8 @@ const { matrixClient, synapseClient, mintToken, roomNameFromMatrixId, dmRoomName
       sendMessage: vi.fn(),
       setReadMarker: vi.fn(),
       sendTyping: vi.fn(),
+      getEvent: vi.fn(),
+      redactEvent: vi.fn(),
       uploadMedia: vi.fn(),
       downloadMedia: vi.fn(),
       createRoom: vi.fn(),
@@ -142,12 +144,12 @@ describe('messages backend seam — MESSAGES_BACKEND unset → inprocess delegat
 
   // Every kernel messages+video client ACCESSOR the routes drive through the seam
   // resolves through getMessagesBackend() and lands on its delegated kernel method.
-  // These rows are a SUPERSET of the leaf's 14 route-parity ops
-  // (services/messages/src/operations.ts): several ops fan out to multiple
+  // These rows cover 13 of the leaf's 15 route-parity ops
+  // (modules/messaging/src/operations.ts): several ops fan out to multiple
   // accessors — messages.rooms → getJoinedRooms + unreadMessageCountsByRoom,
   // video.meeting-room → createRoom + inviteUser + joinRoom (+ synapse.forceJoinRoom),
-  // auth.matrix-device → synapse.deleteDevice — so the accessor count (16) exceeds
-  // the op count (14). The remaining route-level ops (video.openid-token /
+  // auth.matrix-device → synapse.deleteDevice — so the accessor count (19) exceeds
+  // the op count (15). The remaining route-level ops (video.openid-token /
   // video.widget-action) are covered by their own route tests, not here.
   const OP_DELEGATION: ReadonlyArray<{ op: string; run: (b: import('./index').MessagesBackendPort) => unknown; spy: () => ReturnType<typeof vi.fn> }> = [
     { op: 'messages.sync', run: (b) => b.matrix().sync('t', 's'), spy: () => matrixClient.sync },
@@ -158,6 +160,8 @@ describe('messages backend seam — MESSAGES_BACKEND unset → inprocess delegat
     { op: 'messages.send', run: (b) => b.matrix().sendMessage('t', '!r', { msgtype: 'm.text', body: 'hi' }), spy: () => matrixClient.sendMessage },
     { op: 'messages.read', run: (b) => b.matrix().setReadMarker('t', '!r', '$e'), spy: () => matrixClient.setReadMarker },
     { op: 'messages.typing', run: (b) => b.matrix().sendTyping('t', '!r', '@u', true), spy: () => matrixClient.sendTyping },
+    { op: 'messages.list(eventId)', run: (b) => b.matrix().getEvent('t', '!r', '$e'), spy: () => matrixClient.getEvent },
+    { op: 'messages.redact', run: (b) => b.matrix().redactEvent('t', '!r', '$e'), spy: () => matrixClient.redactEvent },
     { op: 'messages.media.upload', run: (b) => b.matrix().uploadMedia('t', new ArrayBuffer(1), 'image/png', 'f'), spy: () => matrixClient.uploadMedia },
     { op: 'messages.media.download', run: (b) => b.matrix().downloadMedia('mxc://s/x'), spy: () => matrixClient.downloadMedia },
     { op: 'auth.matrix-token', run: (b) => b.matrix().getMatrixToken('jwt'), spy: () => matrixClient.getMatrixToken },
