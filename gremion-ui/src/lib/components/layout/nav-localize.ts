@@ -31,7 +31,7 @@ export const NAV_LABEL_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   Kalender: 'nav.item.calendar',
   Aufgaben: 'nav.item.tasks',
   Dokumente: 'nav.item.documents',
-  'Matrix · Chat': 'nav.item.chat',
+  Chat: 'nav.item.chat',
   'Gremien & Referate': 'nav.item.committees',
   'Protokolle & Beschlüsse': 'nav.item.minutes',
   'Abstimmungen & Wahlen': 'nav.item.votesElections',

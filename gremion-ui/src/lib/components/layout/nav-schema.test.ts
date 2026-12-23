@@ -36,7 +36,7 @@ const NAV_SCHEMA_GOLDEN: NavItem[] = [
     { kind: 'item', href: '/calendar',  label: 'Kalender',      icon: 'calendar',  role: Role.Guest, moduleId: 'calendar' },
     { kind: 'item', href: '/tasks',     label: 'Aufgaben',      icon: 'checklist', role: Role.Member, moduleId: 'board' },
     { kind: 'item', href: '/files',     label: 'Dokumente',     icon: 'folder',    role: Role.Member, moduleId: 'files' },
-    { kind: 'item', href: '/messages',  label: 'Matrix · Chat', icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
+    { kind: 'item', href: '/messages',  label: 'Chat', icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
   ] },
   { kind: 'section', label: 'Gremien', termKey: 'gremien', children: [
     { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
@@ -94,7 +94,7 @@ describe('navSchema initial shape', () => {
       'Kalender',
       'Aufgaben',
       'Dokumente',
-      'Matrix · Chat',
+      'Chat',
     ]);
   });
 
@@ -151,7 +151,7 @@ describe('filterNavForSession — member (mitglied, no elevated groups)', () => 
   });
 
   test('Arbeitsbereich shows the member workspace entries and Gremien the votes entry', () => {
-    expect(sectionChildren(nav, 'Arbeitsbereich')).toEqual(['Übersicht', 'Kalender', 'Aufgaben', 'Dokumente', 'Matrix · Chat']);
+    expect(sectionChildren(nav, 'Arbeitsbereich')).toEqual(['Übersicht', 'Kalender', 'Aufgaben', 'Dokumente', 'Chat']);
     expect(sectionChildren(nav, 'Gremien')).toContain('Abstimmungen & Wahlen');
   });
 

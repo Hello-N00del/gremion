@@ -6,7 +6,7 @@
      TopBar owns the wrapper (data-topbar-slot="chips", hidden below the rail breakpoint, where the same
      chip lives in the navigation drawer); this component owns what is drawn inside it. -->
 <span class="mx-chip" title={$t('messaging.matrixSynced')}>
-  <span class="pulse" aria-hidden="true"></span> Matrix
+  <span class="pulse" aria-hidden="true"></span> {$t('nav.item.chat')}
 </span>
 
 <style>

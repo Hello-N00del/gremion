@@ -31,7 +31,7 @@ gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/ | { kind: 'item', href:
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/calendar | { kind: 'item', href: '/calendar',  label: 'Kalender',      icon: 'calendar',  role: Role.Guest, moduleId: 'calendar' },
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/tasks | { kind: 'item', href: '/tasks',     label: 'Aufgaben',      icon: 'checklist', role: Role.Member, moduleId: 'board' },
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files | { kind: 'item', href: '/files',     label: 'Dokumente',     icon: 'folder',    role: Role.Member, moduleId: 'files' },
-gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | { kind: 'item', href: '/messages',  label: 'Matrix · Chat', icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | { kind: 'item', href: '/messages',  label: 'Chat',          icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/committees | { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/protokolle | { kind: 'item', href: '/protokolle',  label: 'Protokolle & Beschlüsse', icon: 'file', role: Role.Guest },
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/portal | { kind: 'item', href: '/portal', label: 'Portal-Verwaltung', icon: 'globe', role: Role.CouncilAdmin },
