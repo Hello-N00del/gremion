@@ -151,17 +151,24 @@ describe('the floating call card on a phone held sideways', () => {
       await viewport(width, windowHeight)
       await openCall()
       drag(-10000, -10000)
+      // The default place is 24px from the right: both controls fail if the drag never reached the card.
+      await vi.waitFor(() => expect(card().getBoundingClientRect().left, 'control: dragged left').toBeLessThan(16))
       await expectCardInWindow()
       drag(10000, 10000)
+      await vi.waitFor(() =>
+        expect(window.innerWidth - card().getBoundingClientRect().right, 'control: dragged right').toBeLessThan(16),
+      )
       await expectCardInWindow()
     })
   }
 
   test('a position stored upright is brought back inside when the card opens sideways', async () => {
-    await viewport(900, 294)
+    const windowHeightSideways = 294
+    await viewport(900, windowHeightSideways)
     callStore.pipPosition = { x: 24, y: 535 }
     await openCall()
     await expectCardInWindow()
+    expect(callStore.pipPosition.y, 'the stored position is brought back too').toBeLessThan(windowHeightSideways)
   })
 
   test('turned from upright to sideways: the card comes back inside and the frame is not remounted', async () => {
