@@ -22,6 +22,8 @@
 //      stale upsert delivered AFTER a delete cannot resurrect the row.
 //   3. UNKNOWN-TENANT ACK-SKIP — an event for a tenant the leaf does not know
 //      (resolveStore → undefined) is logged + acked, never retried, never crashes.
+//   4. SLOW DATABASE — the event waits in a queue for its tenant and is retried in
+//      the background (src/retry-on-timeout.ts); other tenants are not held back.
 
 import {
   STREAMS,
@@ -30,6 +32,7 @@ import {
   type EventEnvelope,
   type OrgUnitEvent,
 } from '@gremion/ports/broker'
+import { createTenantRetry } from './retry-on-timeout.js'
 import type { Sql } from './tenant-store.js'
 
 /** The consumer name used as the dedup key in finance.event_consumption. */
@@ -146,28 +149,35 @@ export interface OrgUnitConsumerDeps {
   /** Resolve the mirror store for a tenant id; undefined → unknown tenant → ack-skip. */
   resolveStore: (tenantId: string) => OrgUnitMirrorStore | undefined | Promise<OrgUnitMirrorStore | undefined>
   log?: (msg: string) => void
+  /** True once queued events must no longer be retried; absent → never. */
+  isStopped?: () => boolean
 }
 
 /**
  * Wire the org-unit mirror consumer onto a broker (InMemoryBroker in tests,
  * NatsBroker in prod). Returns the subscription so callers can unsubscribe on
- * shutdown. Every branch acks (never throws out of the handler): a malformed
- * event, an unknown tenant, a duplicate, or a stale event are all no-ops.
+ * shutdown. A malformed event, an unknown tenant, a duplicate, and a stale event
+ * are all no-ops. A slow database queues the event for its tenant and the handler
+ * returns at once; any other error of a tenant without a queue is thrown.
  */
 export function wireOrgUnitConsumer(deps: OrgUnitConsumerDeps): BrokerSubscription {
   const log = deps.log ?? ((m: string) => console.info(m))
+  // The whole work for one event, so a retry repeats the tenant check as well as the write.
+  const deliver = createTenantRetry(async (tenantId: string, op: OrgUnitMirrorOp) => {
+    const store = await deps.resolveStore(tenantId)
+    if (store === undefined) {
+      log(`[org-unit-consumer] unknown tenant "${tenantId}" for event ${op.eventId} — ack-skip`)
+      return
+    }
+    await store.apply(op)
+  }, deps.isStopped ?? (() => false))
   return deps.broker.subscribe(ORGUNIT_CONSUMER_PATTERN, async (env: EventEnvelope) => {
     const op = parseOrgUnitOp(env)
     if (op === null) {
       log(`[org-unit-consumer] ignoring malformed/unknown event ${env.eventId} (type=${env.eventType}) — ack-skip`)
       return
     }
-    const store = await deps.resolveStore(env.tenantId)
-    if (store === undefined) {
-      log(`[org-unit-consumer] unknown tenant "${env.tenantId}" for event ${env.eventId} — ack-skip`)
-      return
-    }
-    await store.apply(op)
+    await deliver(env.tenantId, op)
   })
 }
 
@@ -234,9 +244,17 @@ export async function startOrgUnitConsumer(deps: OrgUnitConsumerBootDeps): Promi
   const error = deps.error ?? ((m: string, err: unknown) => console.error(m, err))
   const broker = await deps.connect()
   let subscription: BrokerSubscription
+  // True once this consumer is gone. A re-boot wires a new one, which reads the
+  // stream again, so the retries of this one must not run beside it.
+  let gone = false
   try {
     await broker.ensureStream(STREAMS.ORGUNIT.name, STREAMS.ORGUNIT.subjects)
-    subscription = wireOrgUnitConsumer({ broker, resolveStore: deps.resolveStore, log })
+    subscription = wireOrgUnitConsumer({
+      broker,
+      resolveStore: deps.resolveStore,
+      log,
+      isStopped: () => gone || deps.isStopped(),
+    })
     // A returned subscription is not a LIVE one — `ready` is where that verdict
     // lands, and it is the only place it does.
     await subscription.ready
@@ -254,6 +272,7 @@ export async function startOrgUnitConsumer(deps: OrgUnitConsumerBootDeps): Promi
   // crash-loop the leaf's whole HTTP surface against a broker that is usually
   // about to come back on its own.
   void subscription.closed.catch(async (err: unknown) => {
+    gone = true
     if (deps.isStopped()) {
       log('[org-unit-consumer] subscription ended during shutdown — expected, not a fault')
       return
@@ -271,6 +290,7 @@ export async function startOrgUnitConsumer(deps: OrgUnitConsumerBootDeps): Promi
   })
   return {
     async close(): Promise<void> {
+      gone = true
       subscription.unsubscribe()
       await broker.close()
     },
