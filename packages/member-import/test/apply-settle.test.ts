@@ -125,3 +125,14 @@ describe('settle', () => {
     expect(t.calls.filter((c) => c.startsWith('member:'))).toEqual([])
   })
 })
+
+describe('the roster moved away under the run', () => {
+  it('is reported by its own code, not as a failed membership', async () => {
+    const t = new FakeTarget()
+    t.addMembership = async () => {
+      // what the kernel store throws when the roster source is no longer the one it was chosen for
+      throw Object.assign(new Error('the roster source is no longer the kernel model'), { name: 'RosterSourceChanged' })
+    }
+    await expect(applyImport(report(), roles(), t, report().sha256)).rejects.toMatchObject({ row: 2, code: 'roster_source_changed', message: 'row 2: roster_source_changed' })
+  })
+})

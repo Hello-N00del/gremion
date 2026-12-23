@@ -233,7 +233,8 @@ export interface BoardLocationPort {
  * the customer in app mode, fully working.
  */
 export type RosterAdoption =
-  | { status: 'already_kernel' }
+  /** `projection`: a repeat of the verb on a customer that is there already projects the administrators again */
+  | { status: 'already_kernel'; projection?: { projected: number; failed: number; totpRequired: number } }
   | { status: 'adopted'; runId: string; admins: Record<string, number>; projection: { projected: number; failed: number; totpRequired: number } | null }
   | { status: 'pending'; code: 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'; next: string }
   | { status: 'refused'; code: string; quarantined: number }

@@ -40,7 +40,8 @@
      of the card's control (WCAG 2.2 SC 2.4.11 Focus Not Obscured, SC 1.4.10
      Reflow), and on a tall viewport it still rests at the bottom edge (DDG
      section 5 "unmittelbar erreichbar"). -->
-<div class="flex min-h-dvh flex-col">
+<!-- No app shell here: the column keeps the card out of the top and side insets; the footer takes the bottom. -->
+<div class="flex min-h-dvh flex-col" style="padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);">
   {#if forbidden}
     <main class="flex flex-1 items-center justify-center bg-paper p-4">
       <div class="w-full max-w-sm rounded-lg border border-border bg-surface p-6 text-center shadow-xs">

@@ -8,6 +8,9 @@ import { listRoles, listHistory, getActiveAssignment } from '$lib/server/governa
 import { getResources } from '$lib/server/governance/provisioning/ledger'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
+import { rosterControls } from '../roster-controls.server'
+import { groupMemberSetting } from '$lib/server/members-admin/terms'
 
 // The label the customer's kind catalogue gives this unit's kind, for the page's running text
 // ("Fachbereich löschen"). Only a name: a catalogue that cannot be read leaves the page with the
@@ -42,6 +45,10 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   const isMember = await isMemberOf(params.id, user.id)
   const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
   const kindCatalogLabel = await catalogLabelOf(committee.kind)
+  // Set only when the roster is in the kernel: the page then shows its new elements.
+  const controls = await rosterControls(user.id, params.id)
+  // what the ordinary members of a group may do, for a person who manages this committee's roles
+  const groupSetting = controls?.editRoles ? await groupMemberSetting(params.id) : null
 
   const memberIds = members.map((m) => m.user_keycloak_id)
   const assignedIds = rolesWithAssignment
@@ -53,11 +60,16 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   const userMap: Record<string, string> = {}
   await Promise.allSettled(
     allIds.map(async (id) => {
+      // an erased person has no account: a marker, never a lookup and never an id
+      if (id === ASSIGNED_BY_ERASED) {
+        userMap[id] = m['api.deletedMember']()
+        return
+      }
       try {
         const kcUser = await getKeycloakAdminClient(locals.tenant).getUser(id)
         userMap[id] = [kcUser.firstName, kcUser.lastName].filter(Boolean).join(' ') || kcUser.username
       } catch {
-        userMap[id] = id
+        userMap[id] = controls ? m['members.admin.committee.person_unknown']() : id
       }
     })
   )
@@ -80,6 +92,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     resources: resources.map((r) => ({
       subsystem: r.subsystem, status: r.status, last_error: r.last_error, updated_at: r.updated_at
     })),
-    user, isAdmin, kindCatalogLabel
+    user, isAdmin, kindCatalogLabel,
+    ...(controls ? { roster: 'kernel' as const, rights: controls } : {}),
+    ...(groupSetting ? { groupSetting } : {})
   }
 }

@@ -20,11 +20,11 @@ import { portDeps } from '$lib/server/roster/kernel-port'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import type { Warning } from './errors'
 import { failure, success } from './errors'
-import { commit, deny, refuse, type Entered } from './flow'
+import { appRefusal, commit, deny, refuse, type Entered } from './flow'
 import { NOT_OFFERED_ROLES, ROSTER_ROLES } from './roles'
-import { authorise, locateGrant, locateUnit, reachFor, ROLE_KEY, scopeIdOf, type Denied, type UnitRef } from './scope'
-import { peopleOf, personByHandle } from './people'
-import { customerScopeId } from './audit'
+import { authorise, locateGrant, locateUnit, reachFor, ROLE_KEY, scopeIdOf, type Denied, type GrantRow, type UnitRef } from './scope'
+import { handleWarnings, noGaps, peopleOf, personByHandle, type HandleGaps } from './people'
+import { audit, customerScopeId } from './audit'
 
 type Ev = Parameters<typeof authorise>[0]
 
@@ -71,13 +71,32 @@ export interface GrantOut {
   /** the grant follows a membership or an office and ends with it: end that instead */
   derived: boolean
   admin: boolean
+  /** a repeated revoke of an admin grant: it was closed already, only the realm roles were brought in line again */
+  alreadyClosed?: boolean
 }
 
 const DERIVED = new Set(['membership_default', 'seat_tenure'])
 
-export async function grantOutOf(v: GrantView, unitId: string | null): Promise<GrantOut> {
-  const p = (await peopleOf([v.subjectPersonId])).get(v.subjectPersonId)
-  return { id: v.grantId, kind: v.grantKind, key: v.key, unitId, person: { handle: p?.handle ?? null, displayName: p?.displayName ?? null }, validFrom: v.validFrom, validUntil: v.validUntil, state: v.state, derived: DERIVED.has(v.source), admin: v.grantKind === 'role' && isAdminRole(v.key) }
+/** What an answer about one grant is made of. */
+type GrantFields = Pick<GrantView, 'grantId' | 'subjectPersonId' | 'grantKind' | 'key' | 'source' | 'validFrom' | 'validUntil'> & { state: string }
+
+/**
+ * The answer about a grant that was WRITTEN: what the write returned, and the person behind it. The person is read after the write, so a read that fails
+ * is a warning (`answer_incomplete`) beside an answer without the person, never a failure of the act.
+ */
+async function grantOutOf(v: GrantFields, unitId: string | null): Promise<{ grant: GrantOut; warnings: Warning[] }> {
+  const warnings: Warning[] = []
+  let p: { handle: string | null; displayName: string | null } | undefined
+  try {
+    const gaps = noGaps()
+    p = (await peopleOf([v.subjectPersonId], gaps)).get(v.subjectPersonId)
+    warnings.push(...handleWarnings(gaps))
+  } catch {
+    console.error('[members-admin] the person of a written grant could not be read (code answer_incomplete)')
+    warnings.push({ code: 'answer_incomplete' })
+  }
+  const grant: GrantOut = { id: v.grantId, kind: v.grantKind, key: v.key, unitId, person: { handle: p?.handle ?? null, displayName: p?.displayName ?? null }, validFrom: v.validFrom, validUntil: v.validUntil, state: v.state, derived: DERIVED.has(v.source), admin: v.grantKind === 'role' && isAdminRole(v.key) }
+  return { grant, warnings }
 }
 
 interface GrantSql {
@@ -93,12 +112,14 @@ interface GrantSql {
 }
 
 /** The most grants one list answers with. A longer list is cut AFTER this many and says so (`truncated`): never silently. */
-export const GRANT_LIST_LIMIT = 500
+const GRANT_LIST_LIMIT = 500
 
 export interface GrantList {
   grants: GrantOut[]
   /** more live grants matched than the list holds */
   truncated: boolean
+  /** persons whose handle could not be looked up */
+  gaps: HandleGaps
 }
 
 /**
@@ -127,7 +148,8 @@ export async function readGrants(o: { unit?: UnitRef; /** the customer-wide gran
   )
   const truncated = found.length > GRANT_LIST_LIMIT
   const rows = truncated ? found.slice(0, GRANT_LIST_LIMIT) : found
-  const people = await peopleOf(rows.map((r) => r.person_id))
+  const gaps = noGaps()
+  const people = await peopleOf(rows.map((r) => r.person_id), gaps)
   const out = rows.map<GrantOut>((r) => ({
     id: r.grant_id,
     kind: r.grant_kind,
@@ -140,11 +162,11 @@ export async function readGrants(o: { unit?: UnitRef; /** the customer-wide gran
     derived: DERIVED.has(r.source),
     admin: r.grant_kind === 'role' && isAdminRole(r.key),
   }))
-  return { grants: out, truncated }
+  return { grants: out, truncated, gaps }
 }
 
-/** The warnings of a list: it is cut at the limit and says so. */
-export const listWarnings = (l: GrantList): Warning[] => (l.truncated ? [{ code: 'list_truncated' }] : [])
+/** The warnings of a list: it is cut at the limit, or a person in it has no handle for a reason the page should know. */
+export const listWarnings = (l: GrantList): Warning[] => [...(l.truncated ? [{ code: 'list_truncated' } as const] : []), ...handleWarnings(l.gaps)]
 
 // ---- GET ---------------------------------------------------------------------------------------------------------------------
 
@@ -157,11 +179,11 @@ export async function listGrants(site: string, e: Entered, event: Ev, q: { unitI
   if (q.unitId !== null) {
     const u = await locateUnit(q.unitId)
     const denied = await authorise(event, e.user, 'idt.grant.read', u.scope, site)
-    if (denied !== null || u.row === null) return deny(denied ?? { code: 'forbidden', scopeId: await customerScopeId() })
+    if (denied !== null || u.row === null) return deny(denied ?? { code: 'forbidden' })
     unit = u.row
   } else {
     const reach = await reachFor(e.user, 'idt.grant.read')
-    if (!reach.customerWide) return deny({ code: reach.units.length > 0 ? 'unit_scope' : 'forbidden', scopeId: await customerScopeId() })
+    if (!reach.customerWide) return deny({ code: reach.units.length > 0 ? 'unit_scope' : 'forbidden' })
   }
   let personId: string | undefined
   if (q.handle !== null) {
@@ -211,18 +233,20 @@ export async function issueFlow(site: string, e: Entered, event: Ev, raw: Record
   if (!parsed.success || opts.shapeOk === false) return failure('bad_request', 400)
   const i = parsed.data
   if (i.kind === 'role' ? !ROLE_KEY.test(i.key) : !RIGHT_KEY_PATTERN.test(i.key)) return failure('bad_request', 400)
-  if (i.kind === 'role' && NOT_OFFERED_ROLES.has(i.key)) return failure('initiative_lead_not_offered', 422)
+  // the refusals below are the app's own; each is on record like one of the kernel
+  const refused = async (code: string, status = 422) => appRefusal(e, field, code, status, await scopeIdOf(scope), [i.key])
+  if (i.kind === 'role' && NOT_OFFERED_ROLES.has(i.key)) return refused('initiative_lead_not_offered')
   const admin = i.kind === 'role' && isAdminRole(i.key)
   const unitRef = unit?.row ?? null
   // an admin grant has a fixed shape: a customer role customer-wide, the committee admin in one committee. The kernel judges the rest.
-  if (admin && (i.key === COMMITTEE_ADMIN_ROLE) !== (unitRef !== null)) return failure('role_scope', 422)
-  if (i.kind === 'role' && !admin && unitRef === null && ROSTER_ROLES.has(i.key)) return failure('role_scope', 422)
+  if (admin && (i.key === COMMITTEE_ADMIN_ROLE) !== (unitRef !== null)) return refused('role_scope')
+  if (i.kind === 'role' && !admin && unitRef === null && ROSTER_ROLES.has(i.key)) return refused('role_scope')
   // The realm role of a customer-wide admin is projected when the grant is given and when it is taken back, never by the clock: a grant that ends on its
   // own would leave the role in Keycloak, one that starts later would never get it. Until a time-driven projection exists, the window is refused.
-  if (admin && unitRef === null && (i.validUntil != null || (i.validFrom !== undefined && Date.parse(i.validFrom) > Date.now()))) return failure('admin_window_unsupported', 422)
+  if (admin && unitRef === null && (i.validUntil != null || (i.validFrom !== undefined && Date.parse(i.validFrom) > Date.now()))) return refused('admin_window_unsupported')
 
   const target = await personByHandle(i.handle)
-  if (target === null) return failure('unknown_subject', 422)
+  if (target === null) return refused('unknown_subject')
   const facts = await loadFacts(e.user)
   const granterRole = granterRoleOf(facts, unitRef)
   const scopeId = await scopeIdOf(scope)
@@ -247,10 +271,12 @@ export async function issueFlow(site: string, e: Entered, event: Ev, raw: Record
         ...(i.validUntil !== undefined ? { validUntil: i.validUntil } : {}),
       }),
     after: admin ? (v) => projectAfterAdminChange(v.subjectPersonId) : undefined,
+    onUnknown: admin ? () => projectAfterAdminChange(target.personId) : undefined,
     parts: (v) => [v.grantId, v.subjectPersonId, v.key],
   })
   if (!out.ok) return out.response
-  return success(await grantOutOf(out.value, unitRef?.appUnitId ?? null), out.warnings, 201)
+  const answer = await grantOutOf(out.value, unitRef?.appUnitId ?? null)
+  return success(answer.grant, [...out.warnings, ...answer.warnings], 201)
 }
 
 // ---- POST (take back) --------------------------------------------------------------------------------------------------------
@@ -259,24 +285,55 @@ export async function issueFlow(site: string, e: Entered, event: Ev, raw: Record
 export async function revokeFlow(site: string, e: Entered, event: Ev, grantId: string, opts: { adminOnly?: boolean } = {}): Promise<Response> {
   const located = await locateGrant(grantId)
   const row = located.row
-  const field = row === null ? 'right.revoke' : row.kind === 'role' && isAdminRole(row.key) ? 'admin.revoke' : row.kind === 'role' ? 'role.revoke' : 'right.revoke'
+  const field = row === null ? 'right.revoke' : revokeField(row.kind, row.key)
   const denied = await authorise(event, e.user, 'idt.grant.manage', located.scope, site)
   if (denied !== null) return refuse(e, field, denied, row ? [row.grantId] : [])
   const grant = row!
   // the admins route takes back admin grants only
   if (opts.adminOnly === true && field !== 'admin.revoke') return refuse(e, field, { code: 'forbidden', scopeId: await scopeIdOf(located.scope) }, [grant.grantId])
   const admin = field === 'admin.revoke'
+  const scopeId = await scopeIdOf(located.scope)
+  if (admin && !OPEN_STATES.has(grant.state)) return repeatAdminRevoke(e, grant, scopeId)
   const out = await commit<GrantView>({
     actor: e.actor,
     field,
-    scopeId: await scopeIdOf(located.scope),
+    scopeId,
     refusedParts: [grant.grantId],
     write: (_kw, rights) => rights().revokeAuthzGrant(grant.grantId),
     after: admin ? (v) => projectAfterAdminChange(v.subjectPersonId) : undefined,
+    onUnknown: admin ? () => projectAfterAdminChange(grant.personId) : undefined,
     parts: (v) => [v.grantId, v.subjectPersonId, v.key],
   })
   if (!out.ok) return out.response
-  return success(await grantOutOf(out.value, grant.appUnitId), out.warnings)
+  const answer = await grantOutOf(out.value, grant.appUnitId)
+  return success(answer.grant, [...out.warnings, ...answer.warnings])
+}
+
+const OPEN_STATES: ReadonlySet<string> = new Set(['scheduled', 'active'])
+
+/**
+ * A revoke of an admin grant that is closed already: an earlier call took it back and its projection failed, or its answer was lost. The kernel is not
+ * asked (nothing is left to write); the realm roles of the person are projected again, which is safe to repeat. The right was asked as for the revoke.
+ * For a customer admin role the projection ends the sessions too: the earlier call may have removed the realm role and failed only at that step.
+ */
+async function repeatAdminRevoke(e: Entered, grant: GrantRow, scopeId: string): Promise<Response> {
+  const projected = await projectAfterAdminChange(grant.personId, { endSessions: CUSTOMER_ADMIN_ROLES.includes(grant.key) })
+  const warnings: Warning[] = [...(projected.warnings ?? [])]
+  const written = await audit({ actor: e.actor, field: 'admin.revoke', scopeId, parts: [grant.grantId, grant.personId, grant.key], result: projected.result ?? 'ok' })
+  if (!written) warnings.push({ code: 'audit_failed' })
+  const answer = await grantOutOf(
+    { grantId: grant.grantId, subjectPersonId: grant.personId, grantKind: grant.kind, key: grant.key, source: grant.source, state: grant.state, validFrom: grant.validFrom, validUntil: grant.validUntil },
+    grant.appUnitId,
+  )
+  return success({ ...answer.grant, alreadyClosed: true }, [...warnings, ...answer.warnings])
+}
+
+const revokeField = (kind: 'role' | 'capability', key: string): string => (kind === 'role' ? (isAdminRole(key) ? 'admin.revoke' : 'role.revoke') : 'right.revoke')
+
+/** kernel org_unit id -> app id of the committee */
+async function committeeIds(): Promise<Map<string, string>> {
+  const rows = await rosterRead({}, async (tx) => (await tx`SELECT org_unit_id::text AS org_unit_id, coalesce(app_unit_id, org_unit_id)::text AS app_unit_id FROM idt.org_unit`) as unknown as { org_unit_id: string; app_unit_id: string }[])
+  return new Map(rows.map((r) => [r.org_unit_id, r.app_unit_id]))
 }
 
 const revokeAllSchema = z.object({ handle: z.string().min(1).max(255) }).strict()
@@ -292,7 +349,9 @@ export async function revokeAllFlow(e: Entered, raw: Record<string, unknown>): P
   if (!reach.customerWide && reach.units.length === 0) return refuse(e, 'right.revoke', { code: 'forbidden', scopeId }, [], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)
   const target = await personByHandle(parsed.data.handle)
-  if (target === null) return failure('unknown_subject', 422)
+  if (target === null) return appRefusal(e, 'right.revoke', 'unknown_subject', 422, scopeId, ['all'])
+  // the committees of the model, read before the write: each closed grant is recorded in the scope of its committee
+  const committees = await committeeIds()
   const out = await commit<{ closed: GrantView[]; remaining: number }>({
     actor: e.actor,
     field: 'right.revoke',
@@ -303,8 +362,19 @@ export async function revokeAllFlow(e: Entered, raw: Record<string, unknown>): P
       return { closed: r.grants, remaining: r.remainingDerived.length }
     },
     // an admin grant may have been among them: the realm roles follow whatever was closed
-    after: () => projectAfterAdminChange(target.personId),
+    // nothing closed: a repeat of an earlier call, which may still owe the logout. Only a customer-wide caller closes the grants that have a realm role
+    after: (v) => projectAfterAdminChange(target.personId, { endSessions: reach.customerWide && v.closed.length === 0 }),
+    onUnknown: () => projectAfterAdminChange(target.personId),
     parts: (v) => [target.personId, 'all', String(v.closed.length)],
+    // one entry per closed grant, under the field a single revoke of it takes; when nothing was open, the one entry that says so
+    entries: (v) =>
+      v.closed.length === 0
+        ? [{ scopeId, parts: [target.personId, 'all', '0'] }]
+        : v.closed.map((g) => ({
+            field: revokeField(g.grantKind, g.key),
+            scopeId: (g.resourceKind === 'org_unit' && g.resourceId !== null ? committees.get(g.resourceId) : undefined) ?? scopeId,
+            parts: [g.grantId, target.personId, g.key],
+          })),
   })
   if (!out.ok) return out.response
   return success({ closed: out.value.closed.length, remainingDerived: out.value.remaining }, out.warnings)
@@ -315,13 +385,14 @@ export async function revokeAllFlow(e: Entered, raw: Record<string, unknown>): P
 /**
  * The realm roles of the person follow the grant (roster/realm-projection.ts), OUTSIDE any transaction. A `sessions_not_ended` is tried once more with
  * `endSessions: true`; what still fails is reported (a warning, the audit result `projection_failed`) and the grant STAYS: a grant that was written is
- * never answered "failed". The next call of the projection (any admin change of that person) retries.
+ * never answered "failed". The next call of the projection (any admin change of that person) retries the roles. It ends the sessions only when it removes
+ * a role or is asked to (`endSessions`): a repeat of a revoke asks.
  */
-export async function projectAfterAdminChange(personId: string): Promise<{ result?: string; warnings?: Warning[] }> {
+export async function projectAfterAdminChange(personId: string, opts: { endSessions?: boolean } = {}): Promise<{ result?: string; warnings?: Warning[] }> {
   const run = (endSessions: boolean) => portDeps.project(personId, { ...portDeps.projection, ...(endSessions ? { endSessions: true } : {}) })
   let detail: string | null = null
   try {
-    await run(false)
+    await run(opts.endSessions === true)
   } catch (err) {
     const code = err instanceof ProjectionError ? err.code : 'keycloak_failed'
     if (code === 'sessions_not_ended') {

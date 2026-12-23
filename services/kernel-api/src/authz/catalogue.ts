@@ -123,6 +123,14 @@ export const ROSTER_ROLE_KEYS: ReadonlySet<string> = new Set(['member', 'helper'
 /** The customer-wide administrator roles: holding one is customer-wide admin reach. */
 export const CUSTOMER_ADMIN_ROLE_KEYS: ReadonlySet<string> = new Set(['council_admin', 'it_admin'])
 export const isPrivilegedCapability = (key: string): boolean => CAP_BY_KEY.get(key)?.privileged ?? false
+/**
+ * The one answer to "is this role privileged" (issuing, revoking and retiring it, and an office that confers it, then ask for a fresh
+ * step-up): the catalogue for a built-in role; for a role the database holds, its row's flag or a privileged right among its keys.
+ */
+export function privilegedRole(roleKey: string, row?: { privileged: boolean; capability_keys: readonly string[] } | null): boolean {
+  if (ROLE_BY_KEY.has(roleKey)) return isPrivilegedRole(roleKey)
+  return !!row && (row.privileged || row.capability_keys.some((k) => isPrivilegedCapability(k)))
+}
 export const moduleOfCapability = (key: string): string | null | undefined => CAP_BY_KEY.get(key)?.moduleKey
 
 /** Every module key the catalogue names (what the sweep watches for enabled -> disabled). */

@@ -17,8 +17,8 @@ import { rosterWrite, RosterPortError } from '$lib/server/roster/write-fence'
 import { kernelRightsWrites, type KernelRightsWrites } from '$lib/server/roster/kernel-rights-writes'
 import type { KernelWrites } from '$lib/server/roster/kernel-writes'
 import type { RightCheckUser } from '$lib/rights/check'
-import { audit } from './audit'
-import { failedWrite, failure, textOf, type Warning } from './errors'
+import { audit, ScopeUnreadableError } from './audit'
+import { failedWrite, failure, type Warning } from './errors'
 import type { Denied } from './scope'
 
 export interface Entered {
@@ -49,6 +49,16 @@ export async function objectBody(request: Request): Promise<Record<string, unkno
   return body as Record<string, unknown>
 }
 
+/** Runs a flow of a rights route. A scope that cannot be read is answered 503: nothing was written, the request can be repeated. */
+export async function answering(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run()
+  } catch (err) {
+    if (err instanceof ScopeUnreadableError) return failure('roster_unreadable', 503, { retryable: true })
+    throw err
+  }
+}
+
 /** A denied READ: the 403, no audit entry (a read is not one of the guarded acts). */
 export function deny(denied: { code: string; scopeId?: string }): Response {
   return failure(denied.code, 403)
@@ -64,6 +74,12 @@ export async function refuse(e: Entered, field: string, denied: Denied | { code:
   return failure(denied.code, 403)
 }
 
+/** A refusal the app decides itself, for a well formed request of a caller who holds the right: audited once as `<field>.refused`, as a refusal of the kernel is. */
+export async function appRefusal(e: Entered, field: string, code: string, status: number, scopeId: string, parts: readonly string[] = []): Promise<Response> {
+  await audit({ actor: e.actor, field: `${field}.refused`, scopeId, parts, result: code })
+  return failure(code, status)
+}
+
 export interface CommitArgs<T> {
   actor: string
   field: string
@@ -77,10 +93,12 @@ export interface CommitArgs<T> {
   via?: () => Promise<T>
   /** after the write, outside the fence: the realm roles. Returns the result code for the entry (default `ok`) and the warnings. */
   after?: (value: T) => Promise<{ result?: string; warnings?: Warning[] }>
+  /** when the outcome of the write is unknown (it may have been made): a follow-up that is safe to run either way, the projection of the realm roles */
+  onUnknown?: () => Promise<unknown>
   /** the ids the entry names, after the write */
   parts: (value: T) => readonly string[]
-  /** several entries instead of one (a bulk act: one per committee touched); each names its own scope */
-  entries?: (value: T) => readonly { scopeId: string; parts: readonly string[] }[]
+  /** several entries instead of one (a bulk act: one per thing changed); each names its own scope and, when it differs from the act's, its own field */
+  entries?: (value: T) => readonly { field?: string; scopeId: string; parts: readonly string[] }[]
 }
 
 export type Committed<T> = { ok: true; value: T; warnings: Warning[] } | { ok: false; response: Response; /** the code of the failure (`STEP_UP_REQUIRED` included) */ code: string }
@@ -103,6 +121,7 @@ export async function commit<T>(a: CommitArgs<T>): Promise<Committed<T>> {
   } catch (err) {
     const failed = failedWrite(err)
     if (failed === null) throw err
+    if (failed.outcomeUnknown && a.onUnknown) await a.onUnknown().catch(() => console.error(`[members-admin] a follow-up of ${a.field} failed (code after_write_failed)`))
     if (!failed.stepUp) {
       // an unknown outcome stands as the act itself: the kernel may have done it
       await audit({ actor: a.actor, field: failed.outcomeUnknown ? a.field : `${a.field}.refused`, scopeId: a.scopeId, parts: a.refusedParts, result: failed.code })
@@ -119,14 +138,14 @@ export async function commit<T>(a: CommitArgs<T>): Promise<Committed<T>> {
     } catch {
       console.error(`[members-admin] a follow-up of ${a.field} failed (code after_write_failed); the write stands`)
       result = 'after_write_failed'
+      warnings.push({ code: 'after_write_failed' })
     }
   }
-  const entries = a.entries ? a.entries(value) : [{ scopeId: a.scopeId, parts: a.parts(value) }]
+  const entries: ReturnType<NonNullable<CommitArgs<T>['entries']>> = a.entries ? a.entries(value) : [{ scopeId: a.scopeId, parts: a.parts(value) }]
   let allWritten = true
-  for (const en of entries) if (!(await audit({ actor: a.actor, field: a.field, scopeId: en.scopeId, parts: en.parts, result }))) allWritten = false
+  for (const en of entries) if (!(await audit({ actor: a.actor, field: en.field ?? a.field, scopeId: en.scopeId, parts: en.parts, result }))) allWritten = false
   if (!allWritten) warnings.push({ code: 'audit_failed' })
   return { ok: true, value, warnings }
 }
 
 /** The text of a code, for a page that shows a warning. */
-export { textOf }

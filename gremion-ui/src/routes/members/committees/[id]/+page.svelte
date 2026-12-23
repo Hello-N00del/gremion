@@ -8,8 +8,47 @@
   import { DateTimeFieldDe } from '$lib/components/ui/date-field'
   import { buildRevokeRequest } from '$lib/governance/recall-action'
   import { unitKindLabel } from '$lib/governance/unit-kind-label'
+  import { onMount } from 'svelte'
+  import Icon from '$lib/components/ui/Icon.svelte'
+  import BasisFields from '$lib/components/members/BasisFields.svelte'
+  import GroupMemberSetting from './GroupMemberSetting.svelte'
+  import BulkEndDialog, { type BulkEndInput, type OfficeHolder } from '$lib/components/members/BulkEndDialog.svelte'
+  import TermBadge from '$lib/components/members/TermBadge.svelte'
+  import { basisBody, basisProblem, emptyBasis, type BasisInput } from '$lib/components/members/basis'
+  import { FIELD, answerText, isStepUp, warningTexts, type AnswerBody } from '$lib/components/members/member-answers'
+  import { leaveForStepUp, takeKept, toUrl } from '$lib/components/members/step-up-return'
 
-  let { data }: { data: PageData } = $props()
+  let { data, navigate = toUrl }: { data: PageData; navigate?: (url: string) => void } = $props()
+
+  // Where the roster is kept (user management). `kernel`: a standing is chosen for every added person, the roster shows who votes, and the roster
+  // controls follow the right in this committee. Otherwise the page is as it always was and the old role decides.
+  const kernel = $derived(data.roster === 'kernel')
+  const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
+
+  // Phones, kernel roster: a row stacks its cells (the voting column would not fit beside the others) and its controls are 44 px targets.
+  const stack = $derived(kernel ? 'max-sm:block max-sm:py-1' : '')
+  const touch = $derived(kernel ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]' : '')
+
+  // What a write that was done still has to say.
+  let rosterNotices = $state<string[]>([])
+
+  // The trip to the second factor and back: what was typed waits in the tab, one mark per committee.
+  const keptName = $derived(`committee.${data.committee.id}`)
+  let cameBack = $state(false)
+  /** True when the answer is a missing fresh login and the page leaves for it. Back from there without it, the page says so instead of going again. */
+  function leftForStepUp(status: number, body: AnswerBody, kept: object): boolean {
+    if (!isStepUp(status, body)) return false
+    if (cameBack) return false
+    leaveForStepUp(keptName, kept, `/members/committees/${data.committee.id}`, navigate)
+    return true
+  }
+  const failureText = (status: number, body: AnswerBody, fallback: string): string => {
+    if (isStepUp(status, body) && cameBack) {
+      cameBack = false
+      return $t('members.admin.detail.step_up_unconfirmed')
+    }
+    return answerText(status, body, $t, fallback)
+  }
 
   // The roster is shown from local state that starts as the loaded data (a writable $derived):
   // a successful add, remove, assign or recall updates the rows at once, and the next load
@@ -23,7 +62,8 @@
   let memberResults = $state<Array<{ id: string; name: string; email: string }>>([])
   let memberSearchLoading = $state(false)
   let memberAddError = $state('')
-  // The search finds any part of a name or an e-mail address, from one character on (GET /api/users).
+  // The search finds any part of a name or an e-mail address, from one character on. In the app it is GET /api/users; on the kernel roster it is this
+  // committee's own lookup, which answers whoever may add members here.
   const MEMBER_SEARCH_MAX = 10
   // What the last finished search came to. The panel reports on a search only once it ran for the term
   // in the field: 'empty' = nothing was typed, 'none' = nobody matches, 'all-members' = everyone who
@@ -55,7 +95,10 @@
     memberSearchAbort = controller
     memberSearchLoading = true
     try {
-      const res = await fetch(`/api/users?search=${encodeURIComponent(term)}&slim=true&max=${MEMBER_SEARCH_MAX}`, { signal: controller.signal })
+      const lookup = kernel
+        ? `/members/committees/${data.committee.id}/candidates?search=${encodeURIComponent(term)}&max=${MEMBER_SEARCH_MAX}`
+        : `/api/users?search=${encodeURIComponent(term)}&slim=true&max=${MEMBER_SEARCH_MAX}`
+      const res = await fetch(lookup, { signal: controller.signal })
       if (mine !== memberSearchSeq) return
       if (!res.ok) { memberAddError = $t('members.searchFailed2', { status: res.status }); return }
       const body = await res.json()
@@ -69,7 +112,7 @@
         .map((u) => ({
           id: u.id,
           email: u.email ?? '',
-          name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || u.email || u.id,
+          name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || u.email || (kernel ? $t('members.admin.committee.person_unknown') : u.id),
         }))
       memberSearchCapped = hits.length >= MEMBER_SEARCH_MAX
       memberSearchOutcome = memberResults.length > 0 ? '' : hits.length > 0 ? 'all-members' : 'none'
@@ -87,16 +130,42 @@
     }
   }
 
+  // ── Standing (kernel roster): chosen on purpose, never preset ─────────────
+  type Standing = '' | 'elected' | 'voting' | 'non_voting'
+  let standing = $state<Standing>('')
+  let addBasis = $state<BasisInput>(emptyBasis())
+  // an elected member names the basis of the election; a note or a reference without a kind would be lost, so it asks for the kind too
+  const addBasisRules = $derived({ kind: standing === 'elected' || addBasis.note.trim() !== '' || addBasis.ref.trim() !== '' })
+  const standingReady = $derived(standing === 'non_voting' || (standing !== '' && basisProblem(addBasis, addBasisRules) === null))
+
+  function addBody(userKeycloakId: string) {
+    if (!kernel) return { userKeycloakId, membershipType: newMemberType, termStart: null, termEnd: null }
+    const basis = standing === 'non_voting' ? null : basisBody(addBasis)
+    return {
+      userKeycloakId,
+      membershipType: standing === 'elected' ? 'elected' : 'unelected',
+      voting: standing !== 'non_voting',
+      termStart: null,
+      termEnd: null,
+      ...(basis ? { basis } : {}),
+    }
+  }
+
   async function addMemberById(userKeycloakId: string) {
+    if (kernel && !standingReady) return
     memberAddError = ''
+    rosterNotices = []
+    const sent = addBody(userKeycloakId)
     const res = await fetch(`/api/governance/committees/${data.committee.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userKeycloakId, membershipType: newMemberType, termStart: null, termEnd: null }),
+      body: JSON.stringify(sent),
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
-      memberAddError = body?.error ?? $t('settings.errorWithStatus', { status: res.status })
+      const found = memberResults.find((u) => u.id === userKeycloakId)
+      if (leftForStepUp(res.status, body, { add: { found, standing, basis: addBasis } })) return
+      memberAddError = failureText(res.status, body, $t('settings.errorWithStatus', { status: res.status }))
       return
     }
     // F1-FIX-10-K / K2#7: a 207 means the member row exists but provisioning
@@ -105,6 +174,7 @@
     if (result?.success === false) {
       memberAddError = result.error ?? $t('members.provisioningIncomplete')
     }
+    rosterNotices = warningTexts(result ?? {}, $t)
     // The member row exists (201, or 207 with a provisioning problem): list it now.
     const added = memberResults.find((u) => u.id === userKeycloakId)
     if (!members.some((m) => m.user_keycloak_id === userKeycloakId)) {
@@ -112,10 +182,11 @@
         id: `new-${userKeycloakId}`,
         org_unit_id: data.committee.id,
         user_keycloak_id: userKeycloakId,
-        membership_type: newMemberType,
+        membership_type: sent.membershipType as 'elected' | 'unelected' | 'employee',
         term_start: null,
         term_end: null,
-        voting: true,
+        // the kernel request names the vote; in the app a new member votes
+        voting: 'voting' in sent ? sent.voting : true,
         joined_at: new Date(),
         displayName: added?.name ?? userKeycloakId,
       }]
@@ -162,10 +233,13 @@
       if (res.ok) {
         // K2#7: 207 + success:false = removed, but provisioning failed somewhere.
         if (body?.success === false) removeError = body.error ?? $t('members.provisioningIncomplete')
+        rosterNotices = warningTexts(body, $t)
         members = members.filter((m) => m.user_keycloak_id !== memberId)
         await invalidateAll()
       } else {
-        removeError = body?.error ?? $t('members.memberCouldNotBe', { status: res.status })
+        const name = members.find((m) => m.user_keycloak_id === memberId)?.displayName ?? ''
+        if (leftForStepUp(res.status, body, { remove: { id: memberId, name } })) return
+        removeError = failureText(res.status, body, $t('members.memberCouldNotBe', { status: res.status }))
       }
     } catch {
       removeError = $t('members.connectionErrorPleaseTry')
@@ -202,6 +276,7 @@
         const recalledRoleId = recallTarget.roleId
         roles = roles.map((r) => (r.id === recalledRoleId ? { ...r, currentAssignment: null } : r))
         recallTarget = null
+        rosterNotices = warningTexts(body, $t)
         if (body?.groupsReconciled === false) {
           // The recall is recorded; only the module-group cleanup failed.
           alert($t('members.removalSavedButMember'))
@@ -209,7 +284,8 @@
         await invalidateAll()
       } else {
         const body = await res.json().catch(() => ({}))
-        recallError = body?.error ?? $t('members.removalFromOfficeFailed', { status: res.status })
+        if (leftForStepUp(res.status, body, { recall: { ...recallTarget, reason: recallReason } })) return
+        recallError = failureText(res.status, body, $t('members.removalFromOfficeFailed', { status: res.status }))
       }
     } catch {
       recallError = $t('members.connectionErrorPleaseTry')
@@ -261,9 +337,11 @@
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body?.data) {
-        assignError = body?.error ?? $t('members.assignmentFailed', { status: res.status })
+        if (leftForStepUp(res.status, body, { assign: { ...target, userId, start: assignStart, end: assignEnd } })) return
+        assignError = failureText(res.status, body, $t('members.assignmentFailed', { status: res.status }))
         return
       }
+      rosterNotices = warningTexts(body, $t)
       const holder = members.find((m) => m.user_keycloak_id === userId)
       roles = roles.map((r) =>
         r.id === target.roleId
@@ -291,6 +369,7 @@
       if (res.status === 207) {
         const body = await res.json().catch(() => ({}))
         deleteError = body?.error ?? $t('members.partialFailureDuringDeletion')
+        rosterNotices = warningTexts(body, $t)
         return
       }
       if (res.ok) {
@@ -298,13 +377,89 @@
         return
       }
       const body = await res.json().catch(() => ({}))
-      deleteError = body?.error ?? $t('members.deletionFailed', { status: res.status })
+      if (leftForStepUp(res.status, body, { deleteUnit: true })) return
+      deleteError = failureText(res.status, body, $t('members.deletionFailed', { status: res.status }))
     } catch {
       deleteError = $t('members.connectionErrorPleaseTry')
     } finally {
       deleting = false
     }
   }
+
+  // Who votes, by person (kernel roster: an office holder is a member, so his row reads it from here too).
+  const votingOf = $derived(new Map(members.map((m) => [m.user_keycloak_id, m.voting])))
+
+  // The people an office can be given to. In the kernel an office that is filled by election takes elected members only; the server refuses the rest.
+  const assignElectedOnly = $derived(kernel && (roles.find((r) => r.id === assignTarget?.roleId)?.is_elected ?? false))
+  const assignCandidates = $derived(assignElectedOnly ? members.filter((m) => m.membership_type === 'elected') : members)
+
+  // ── Ending offices (kernel roster): one dialog for one term or for many ─────
+  const held = $derived<OfficeHolder[]>(
+    roles.flatMap((r) => (r.currentAssignment ? [{ tenureId: r.currentAssignment.id, office: r.name, name: r.currentAssignment.displayName ?? '' }] : []))
+  )
+  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: boolean } | null>(null)
+
+  async function bulkEnded(notices: string[]) {
+    bulk = null
+    rosterNotices = notices
+    await invalidateAll()
+  }
+
+  // Back from the second factor: the same dialog, filled in as it was left.
+  interface Kept {
+    bulk?: BulkEndInput
+    add?: { found?: { id: string; name: string; email: string }; standing: Standing; basis: BasisInput }
+    assign?: { roleId: string; roleName: string; userId: string; start: string; end: string }
+    recall?: { roleId: string; roleName: string; holderName: string; reason: string }
+    remove?: { id: string; name: string }
+    deleteUnit?: boolean
+    groupRole?: string
+  }
+  // the group setting as it was chosen before the trip to the second factor
+  let groupChoice = $state<string | undefined>()
+
+  async function groupSaved(notices: string[]) {
+    groupChoice = undefined
+    rosterNotices = notices
+    await invalidateAll()
+  }
+
+  onMount(() => {
+    if (data.roster !== 'kernel') return
+    const kept = takeKept<Kept>(`committee.${data.committee.id}`)
+    if (kept === null) return
+    cameBack = true
+    const back = $t('members.admin.detail.step_up_back')
+    if (kept.bulk) {
+      bulk = { preselected: [], initial: kept.bulk, back: true }
+      rosterNotices = [back]
+    } else if (kept.add?.found) {
+      showAddMember = true
+      memberResults = [kept.add.found]
+      standing = kept.add.standing
+      addBasis = kept.add.basis
+      rosterNotices = [back]
+    } else if (kept.assign) {
+      assignTarget = { roleId: kept.assign.roleId, roleName: kept.assign.roleName }
+      assignUserId = kept.assign.userId
+      assignStart = kept.assign.start
+      assignEnd = kept.assign.end
+      assignError = back
+    } else if (kept.recall) {
+      recallTarget = { roleId: kept.recall.roleId, roleName: kept.recall.roleName, holderName: kept.recall.holderName }
+      recallReason = kept.recall.reason
+      recallError = back
+    } else if (kept.remove) {
+      removeTarget = kept.remove
+      rosterNotices = [back]
+    } else if (kept.deleteUnit) {
+      deleteDialogOpen = true
+      rosterNotices = [back]
+    } else if (kept.groupRole !== undefined) {
+      groupChoice = kept.groupRole
+      rosterNotices = [back]
+    }
+  })
 
   // Build a combined roster: one row per role (with holder or vacant) + members without a role
   const rosterRows = $derived(() => {
@@ -323,6 +478,8 @@
       displayName: r.currentAssignment?.displayName ?? null,
       endDate: r.currentAssignment?.end_date ?? null,
       status: r.currentAssignment?.status ?? null,
+      tenureId: r.currentAssignment?.id ?? null,
+      graceDays: r.grace_period_days,
       vacant: !r.currentAssignment,
     }))
 
@@ -337,6 +494,8 @@
         displayName: m.displayName,
         endDate: null,
         status: null,
+        tenureId: null,
+        graceDays: 0,
         vacant: false,
       }))
 
@@ -411,15 +570,32 @@
   {#if assignNotice}
     <p class="mb-4 text-sm text-rust" role="status">{assignNotice}</p>
   {/if}
+  {#each rosterNotices as notice (notice)}
+    <p class="mb-4 text-sm text-ink-muted" role="status">{notice}</p>
+  {/each}
+
+  {#if kernel && data.groupSetting}
+    {#key groupChoice}
+      <GroupMemberSetting
+        unitId={data.committee.id}
+        current={data.groupSetting.current}
+        ownRoles={data.groupSetting.roles}
+        initial={groupChoice}
+        cameBack={groupChoice !== undefined}
+        onSaved={groupSaved}
+        onStepUp={(choice) => leaveForStepUp(keptName, { groupRole: choice }, `/members/committees/${data.committee.id}`, navigate)}
+      />
+    {/key}
+  {/if}
 
   <!-- ── Roster header + add-member toggle ─────────────────────────────────── -->
-  {#if data.isAdmin}
+  {#if canEditRoster}
     <div class="mb-3 flex items-center justify-between gap-3">
       <h2 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">{$t('members.membersOffices')}</h2>
       <button
         type="button"
         onclick={() => { showAddMember = !showAddMember; if (!showAddMember) { memberSearch = ''; memberResults = []; clearMemberSearchReport() } }}
-        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 {touch}"
       >
         {showAddMember ? $t('members.close') : $t('members.addMember')}
       </button>
@@ -432,25 +608,46 @@
             type="text"
             bind:value={memberSearch}
             placeholder={$t('members.searchNameEmail')}
-            class="flex-1 rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
+            class="flex-1 rounded-md border border-border-strong bg-paper px-3 py-2 text-sm {kernel ? 'min-w-0 min-h-[var(--touch-target-min)] max-sm:text-base' : ''}"
             oninput={clearMemberSearchReport}
             onkeydown={(e) => e.key === 'Enter' && searchUsers()}
           />
-          <select bind:value={newMemberType} lang={$lang} class="rounded-md border border-border-strong bg-paper px-2 py-2 text-sm">
-            <option value="unelected">{$t('governance.member.type.unelected')}</option>
-            <option value="elected">{$t('governance.member.type.elected')}</option>
-            <option value="employee">{$t('governance.member.type.employee')}</option>
-          </select>
+          {#if !kernel}
+            <select bind:value={newMemberType} lang={$lang} class="rounded-md border border-border-strong bg-paper px-2 py-2 text-sm">
+              <option value="unelected">{$t('governance.member.type.unelected')}</option>
+              <option value="elected">{$t('governance.member.type.elected')}</option>
+              <option value="employee">{$t('governance.member.type.employee')}</option>
+            </select>
+          {/if}
           <button
             type="button"
             onclick={searchUsers}
             disabled={memberSearchLoading}
-            class="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
+            class="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}"
           >
             {memberSearchLoading ? '…' : $t('members.search')}
           </button>
         </div>
 
+        {#if kernel}
+          <label class="flex flex-col gap-1 text-sm font-medium" for="add-standing" lang={$lang}>
+            {$t('members.admin.committee.standing')}
+            <select id="add-standing" class={FIELD} bind:value={standing}>
+              <option value="">{$t('members.pleaseSelect')}</option>
+              <option value="elected">{$t('members.admin.committee.standing.elected')}</option>
+              <option value="voting">{$t('members.admin.committee.standing.voting')}</option>
+              <option value="non_voting">{$t('members.admin.committee.standing.non_voting')}</option>
+            </select>
+          </label>
+          {#if standing === 'elected' || standing === 'voting'}
+            <BasisFields id="add-basis" bind:value={addBasis} rules={addBasisRules} />
+          {/if}
+          {#if standing === ''}
+            <p class="text-sm text-ink-muted">{$t('members.admin.committee.choose_standing')}</p>
+          {:else if standing === 'elected' && addBasis.kind === ''}
+            <p class="text-sm text-ink-muted">{$t('members.admin.committee.elected_needs_basis')}</p>
+          {/if}
+        {/if}
         {#if memberAddError}
           <p class="text-xs text-rust">{memberAddError}</p>
         {/if}
@@ -461,12 +658,15 @@
               <li class="flex items-center justify-between gap-3 px-3 py-2">
                 <div class="min-w-0">
                   <div class="text-sm font-medium truncate">{r.name}</div>
-                  <div class="text-xs text-ink-muted truncate">{r.email || r.id}</div>
+                  <div class="text-xs text-ink-muted truncate">{r.email || (kernel ? '' : r.id)}</div>
                 </div>
                 <button
                   type="button"
                   onclick={() => addMemberById(r.id)}
-                  class="rounded-md border border-accent/40 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/10"
+                  disabled={kernel && !standingReady}
+                  class="rounded-md border border-accent/40 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/10 disabled:opacity-50 {kernel
+                    ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]'
+                    : ''}"
                 >
                   {$t('members.add')}
                 </button>
@@ -487,24 +687,39 @@
     {/if}
   {/if}
 
+  {#if kernel && canEditRoster && held.length > 0}
+    <div class="mb-3 flex justify-end" lang={$lang}>
+      <button
+        type="button"
+        class="min-h-[var(--touch-target-min)] rounded-md border border-border px-3 text-sm font-medium hover:bg-surface-2"
+        onclick={() => (bulk = { preselected: [] })}
+      >
+        {$t('members.admin.detail.bulk.open')}
+      </button>
+    </div>
+  {/if}
+
   <!-- ── Roster table (members + roles merged) ─────────────────────────────── -->
   <div class="rounded-xl border border-border overflow-hidden mb-6">
-    <table class="w-full text-sm">
-      <thead>
+    <table class="w-full text-sm {kernel ? 'max-sm:block' : ''}">
+      <thead class={kernel ? 'max-sm:sr-only' : ''}>
         <tr class="border-b border-border bg-surface-2/40">
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.name')}</th>
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.role')}</th>
+          {#if kernel}
+            <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.admin.committee.col_voting')}</th>
+          {/if}
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted hidden sm:table-cell" lang={$lang}>{$t('members.col.until')}</th>
-          {#if data.isAdmin}
+          {#if canEditRoster}
             <th class="px-4 py-2.5 text-right font-medium text-ink-muted" lang={$lang}>{$t('members.col.actions')}</th>
           {/if}
         </tr>
       </thead>
-      <tbody>
+      <tbody class={kernel ? 'max-sm:block' : ''}>
         {#each rosterRows() as row, i (i)}
-          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''}">
+          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''} {kernel ? 'max-sm:block max-sm:py-2' : ''}">
             <!-- Name -->
-            <td class="px-4 py-3">
+            <td class="px-4 py-3 {stack}">
               {#if row.vacant}
                 <span class="italic text-ink-muted" lang={$lang}>{$t('members.role.vacant')}</span>
               {:else}
@@ -513,12 +728,26 @@
             </td>
 
             <!-- Role -->
-            <td class="px-4 py-3 text-ink-muted">
+            <td class="px-4 py-3 text-ink-muted {stack}">
               {#if row.role}
                 <span class="inline-flex items-center gap-1.5">
                   {row.role}
-                  {#if row.status === 'grace'}
+                  {#if kernel && row.tenureId}
+                    <TermBadge
+                      plannedEndOn={row.endDate}
+                      graceDays={row.graceDays}
+                      name={row.role}
+                      onEndNow={canEditRoster ? () => (bulk = { preselected: [row.tenureId!] }) : undefined}
+                    />
+                  {:else if row.status === 'grace'}
                     <span class="text-amber-500 text-xs" lang={$lang}>{$t('members.role.grace')}</span>
+                  {/if}
+                  {#if kernel && data.rights?.editRoles && row.roleId}
+                    <a
+                      href="/members/offices/{encodeURIComponent(row.roleId)}"
+                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent hover:underline"
+                      aria-label={$t('members.admin.committee.rights_of', { office: row.role })}
+                      lang={$lang}>{$t('members.admin.committee.rights')}</a>
                   {/if}
                 </span>
               {:else}
@@ -526,6 +755,18 @@
               {/if}
             </td>
 
+            {#if kernel}
+              <td class="px-4 py-3 text-ink-muted {stack}" lang={$lang}>
+                {#if row.memberId && votingOf.has(row.memberId)}
+                  <span class="inline-flex items-center gap-1">
+                    <Icon name={votingOf.get(row.memberId) ? 'check' : 'x'} size={12} aria-hidden="true" />
+                    {votingOf.get(row.memberId) ? $t('members.admin.committee.votes') : $t('members.admin.committee.no_vote')}
+                  </span>
+                {:else}
+                  <span class="text-ink-muted/50">—</span>
+                {/if}
+              </td>
+            {/if}
             <!-- Until -->
             <td class="px-4 py-3 text-ink-muted hidden sm:table-cell">
               {#if row.endDate}
@@ -536,11 +777,11 @@
             </td>
 
             <!-- Actions -->
-            {#if data.isAdmin}
-              <td class="px-4 py-3 text-right">
+            {#if canEditRoster}
+              <td class="px-4 py-3 text-right {stack} {kernel ? 'max-sm:text-left' : ''}">
                 {#if row.vacant && row.roleId}
                   <button
-                    class="text-xs text-accent hover:underline disabled:opacity-50"
+                    class="text-xs text-accent hover:underline disabled:opacity-50 {touch}"
                     disabled={members.length === 0}
                     title={members.length === 0 ? $t('members.addMemberFirst') : ''}
                     onclick={() => openAssign(row.roleId!, row.role!)}
@@ -548,12 +789,12 @@
                 {:else if !row.vacant && row.memberId}
                   {#if row.roleId}
                     <button
-                      class="mr-3 text-xs text-rust hover:underline"
+                      class="mr-3 text-xs text-rust hover:underline {touch}"
                       onclick={() => openRecall(row.roleId!, row.role!, row.displayName ?? '')}
                     >{$t('members.removeFromOffice')}</button>
                   {/if}
                   <button
-                    class="text-xs text-rust hover:underline disabled:opacity-50"
+                    class="text-xs text-rust hover:underline disabled:opacity-50 {touch}"
                     disabled={removingId === row.memberId}
                     lang={$lang}
                     aria-label={`${$t('members.action.remove')}: ${row.displayName ?? ''}`}
@@ -567,7 +808,7 @@
 
         {#if rosterRows().length === 0}
           <tr>
-            <td colspan="4" class="px-4 py-6 text-center text-sm text-ink-muted" lang={$lang}>
+            <td colspan={kernel ? 5 : 4} class="px-4 py-6 text-center text-sm text-ink-muted" lang={$lang}>
               {$t('members.empty.members')}
             </td>
           </tr>
@@ -579,7 +820,7 @@
   <!-- "Amt zuweisen" sits on a vacant office row only. When there is no vacant office the member rows
        show nothing but "Entfernen", so an admin (IT admins included: it-admin contains council-admin)
        is told which of the two cases this is instead of finding the action missing. -->
-  {#if data.isAdmin && officeAssignHint}
+  {#if canEditRoster && officeAssignHint}
     <p class="mb-6 -mt-3 text-xs text-ink-muted" data-testid="office-assign-hint">{officeAssignHint}</p>
   {/if}
 
@@ -615,6 +856,18 @@
         </div>
       {/each}
     </div>
+  {/if}
+
+  {#if bulk}
+    <BulkEndDialog
+      holders={held}
+      preselected={bulk.preselected}
+      initial={bulk.initial}
+      cameBack={bulk.back ?? false}
+      onClose={() => (bulk = null)}
+      onDone={bulkEnded}
+      onStepUp={(input) => leaveForStepUp(keptName, { bulk: input }, `/members/committees/${data.committee.id}`, navigate)}
+    />
   {/if}
 
   <!-- ── Remove-member confirmation ───────────────────────────────────────── -->
@@ -730,10 +983,13 @@
           <label for="assign-member" class="text-sm font-medium">{$t('error.role.member')}</label>
           <select id="assign-member" bind:value={assignUserId} class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm">
             <option value="">{$t('members.selectMember')}</option>
-            {#each members as m (m.user_keycloak_id)}
+            {#each assignCandidates as m (m.user_keycloak_id)}
               <option value={m.user_keycloak_id}>{m.displayName}</option>
             {/each}
           </select>
+          {#if assignElectedOnly}
+            <p class="text-sm text-ink-muted" lang={$lang}>{$t('members.admin.committee.elected_only')}</p>
+          {/if}
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="space-y-1">

@@ -74,6 +74,8 @@ export const RATE_LIMITS = {
   newsletterSendNow: { limit: 3, windowMs: ONE_HOUR_MS },
   /** `/api/search` (the command palette) — user-id-keyed, 60/minute. */
   search: { limit: 60, windowMs: ONE_MINUTE_MS },
+  /** `/api/members/invite` (invite, resend, revoke) — user-id-keyed, 60/hour. */
+  invite: { limit: 60, windowMs: ONE_HOUR_MS },
 } as const
 
 /**
@@ -213,6 +215,19 @@ export function requireSearchRateLimit(tenantId: string, userId: string): Respon
   const { limit, windowMs } = RATE_LIMITS.search
   if (!checkAndIncrement(`${tenantId}|search:${userId}`, limit, windowMs)) {
     return tooManyRequests(60, searchRateLimitMessage())
+  }
+  return null
+}
+
+/**
+ * Invitation gate — keyed on the tenant and the authenticated user's id; one budget for invite, resend and revoke. An invitation
+ * makes an account and sends a mail, so a script or a stuck page is stopped; a term's turnover of a whole committee fits.
+ * Call AFTER the sign-in check so the bucket only tracks signed-in people.
+ */
+export function requireInviteRateLimit(userId: string): Response | null {
+  const { limit, windowMs } = RATE_LIMITS.invite
+  if (!checkAndIncrement(`${currentTenantId()}|invite:${userId}`, limit, windowMs)) {
+    return tooManyRequests(60, m['api.invite.rate_limited']())
   }
   return null
 }

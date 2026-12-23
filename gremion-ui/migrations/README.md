@@ -383,7 +383,7 @@ data-plane file against the control-plane chain, or the reverse.
 
 ## What is here, what is not
 
-**42 data-plane migrations ship in this repository**, and they apply in this
+**43 data-plane migrations ship in this repository**, and they apply in this
 order:
 
 | File | What it does |
@@ -430,6 +430,7 @@ order:
 | `0067_protocol_approval.sql` | Minutes: who submitted a protocol and who approved (published) it, with the times: `protocols.submitted_by`, `submitted_at`, `approved_by` and `approved_at`. The server refuses a publish by the person who submitted or created the protocol. Nullable and not backfilled: protocols submitted or published before keep NULL. Additive, expand-only; kernel-only (written here, not ported). |
 | `0068_rollout_and_shadow.sql` | User management: the per-customer rollout flags (`rollout_flag`: `roster.source` app or kernel, `rights.mode.<module>` shadow or decide), the shadow-check log (`rights_shadow_log`), the roster cutover run record (`roster_cutover_run`), and `legacy_roster_freeze()`: a trigger on the four legacy roster tables and on `org_units` that refuses a write with `roster_frozen` once a customer's roster lives in the kernel model (inert until then, so the serving colour notices nothing); plus the nullable `scheduled_notifications.tenure_id`. Kernel-only (written here, not ported). |
 | `0069_audit_scope_index.sql` | An expression index on `audit_log (left(new_value, 36))` for the members pages' audit reader: the first 36 characters of `new_value` are the scope id. Exception: some entries write JSON in `new_value`, so the index does not serve them and a reader resolves their scope another way: `mandate.revoked` carries the committee id as `orgUnitId` inside the JSON; the resolution challenge entries and `protocol_resolution.decided` carry a `resolutionId` and no committee id (resolve it through `protocol_resolutions.protocol_id` and `protocols.committee_id`); `protocol.submission_withdrawn` carries a `protocolId` (resolve it through `protocols.committee_id`). Additive, expand-only; kernel-only (written here, not ported). |
+| `0070_member_invite.sql` | User management: `member_invite`, one row per invitation made from inside the app: the Keycloak account id (never an address or a name), the mail language, the committee, standing, office and roles chosen, who invited, the expiry, the state and what the invitation placed. A partial unique index allows one open invitation per account. Personal references and their retention: RC-IDT-INVITE in the retention catalogue. Additive, expand-only; kernel-only (written here, not ported). |
 
 Plus **5 control-plane migrations** in
 [`../migrations-control/`](../migrations-control/): `001_tenant_registry.sql`,
@@ -449,7 +450,7 @@ imposes on a pre-existing database are in
 ### Migrations that exist in the product and not here
 
 The reference product chain has **58** data-plane files; 31 of them ship
-here (the 32nd to 42nd files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068` and `0069`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
+here (the 32nd to 43rd files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069` and `0070`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
 (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`) and content (`044`–`047`)
 belong to their modules, which now carry their own chains under
 `modules/finance/migrations` and `modules/content/migrations` (own databases,

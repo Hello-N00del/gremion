@@ -1,7 +1,8 @@
 import { error, redirect } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import {
   HeliosClient,
   deriveLifecycle,
@@ -11,15 +12,18 @@ import {
 import { ElectionDb } from '$lib/server/elections/election-db'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin))) {
-    error(403, m['elections.onlyCouncilAdminsMay']())
-  }
+  if (!user) error(403, m['elections.onlyCouncilAdminsMay']())
 
   const uuid = params.id
+  // the row names the committee the right is asked in; a refused caller gets the 403 whether or not there is a row
   const row = await ElectionDb.findByHeliosUuid(uuid)
+  if (!(await checkRight(event, user, { right: 'elections.manage', scope: { unit: row?.org_unit_id ?? '' }, legacy: [Role.CouncilAdmin, Role.ITAdmin], site: 'modules/elections/app/routes/elections/[id]/manage/+page.server.ts#load:load:1', module: 'elections' }))) {
+    error(403, m['elections.onlyCouncilAdminsMay']())
+  }
   if (!row) error(404, m['elections.electionNotFound']())
 
   let election: HeliosElection
@@ -56,16 +60,18 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 }
 
 export const actions: Actions = {
-  freeze: async ({ params, locals }) => {
+  freeze: async (event) => {
+    const { params, locals } = event
     const session = await locals.auth()
     const user = session?.user as SessionUser | undefined
-    if (!user || (!hasRole(user.roles, Role.CouncilAdmin) && !hasRole(user.roles, Role.ITAdmin))) {
-      error(403, 'Forbidden')
-    }
+    if (!user) error(403, 'Forbidden')
 
     const uuid = params.id
     // Only an election tracked for this customer (committee_elections) may be frozen, as the page loads check
     const row = await ElectionDb.findByHeliosUuid(uuid)
+    if (!(await checkRight(event, user, { right: 'elections.manage', scope: { unit: row?.org_unit_id ?? '' }, legacy: [Role.CouncilAdmin, Role.ITAdmin], site: 'modules/elections/app/routes/elections/[id]/manage/+page.server.ts#action:freeze:1', module: 'elections' }))) {
+      error(403, 'Forbidden')
+    }
     if (!row) error(404, m['elections.electionNotFound']())
 
     try {

@@ -53,6 +53,38 @@ describe('export file names (MED-1)', () => {
   })
 })
 
+// User management: the roster of a customer may live in the kernel model (schema idt). The export names the roster
+// tables one by one, so a table a later migration adds must be put on one of the two lists, or this fails.
+describe('IDT_EXPORT_TABLES matches the kernel-api migration chain', () => {
+  it('pins the exported roster tables, and every other idt table of the chain is named with a reason', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const { IDT_EXPORT_TABLES, IDT_UNEXPORTED_TABLES } = await import('./export.js')
+    const root = join(__dirname, '..', '..', '..', '..')
+    const register = JSON.parse(readFileSync(join(root, 'scripts', 'migrations', 'ranges.json'), 'utf-8')) as { chains: { id: string; dirs: string[] }[] }
+    const tables = new Set<string>()
+    for (const dir of register.chains.find((c) => c.id === 'kernel-api')!.dirs) {
+      const abs = join(root, dir)
+      for (const f of existsSync(abs) ? readdirSync(abs).filter((n) => n.endsWith('.sql')) : []) {
+        const sql = readFileSync(join(abs, f), 'utf-8').replace(/--[^\n]*/g, '')
+        for (const m of sql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?idt\.([a-z_][a-z0-9_]*)/gi)) tables.add(m[1]!.toLowerCase())
+      }
+    }
+    expect(tables.size, 'the migration scan found the kernel model').toBeGreaterThan(10)
+    expect([...IDT_EXPORT_TABLES]).toEqual(['person', 'body', 'org_unit', 'seat', 'membership', 'tenure', 'role', 'authz_grant', 'roster_change'])
+    expect([...IDT_EXPORT_TABLES, ...IDT_UNEXPORTED_TABLES.map((t) => t.table)].sort()).toEqual([...tables].sort())
+    for (const t of IDT_UNEXPORTED_TABLES) expect(t.reason.length, t.table).toBeGreaterThan(10)
+  })
+})
+
+// The purge keeps the roster records of the kernel model: no timer rule names an idt table, and the reason says so.
+describe('the purge and the kernel model', () => {
+  it('no purge rule touches an idt table; the RC-IDT-GRANT residual covers the grants of the kernel model', async () => {
+    const { PURGE_RESIDUAL, PURGE_RULES } = await import('../lifecycle/purge.js')
+    expect(PURGE_RULES.filter((r) => r.table.startsWith('idt.'))).toEqual([])
+    expect(PURGE_RESIDUAL.find((r) => r.catalogueRow === 'RC-IDT-GRANT')?.reason).toContain('idt.authz_grant')
+  })
+})
+
 // Linux customer proof: KERNEL_EXPORT_TABLES still named committee_groups (dropped in 0010) and
 // committee_members (renamed to org_unit_members in 0010), so every export of a real customer failed
 // "table public.committee_groups does not exist". The list must name only tables the kernel chain

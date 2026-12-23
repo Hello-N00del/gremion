@@ -7,7 +7,7 @@ import { checkBundleChange, checkUnitMemberRole, createRoleInTx, holdsMembership
 import { holdsRoleOpen } from '../authz/shared.ts'
 import { BodiesError } from './errors.ts'
 import { by, expectVersion, one, type Core, type OpCtx, type Written } from './core.ts'
-import { recordChange, requireUnit, updateColumns } from './roster.ts'
+import { endMembershipRow, endTenureRow, requireUnit, updateColumns, type MembershipEndReason, type MembershipRow, type TenureEndReason, type TenureRow } from './roster.ts'
 
 const roleDeps = (ctx: OpCtx): RoleDeps => {
   if (!ctx.enabledModules) throw new BodiesError('INVALID', 'the module registry is needed to decide the rights of a role')
@@ -42,24 +42,20 @@ export function structureOps(c: Core) {
     const a = by(ctx.actor)
     const kids = one(await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM idt.org_unit WHERE customer_id = ${ctx.customerId}::uuid AND parent_org_unit_id = ${unitId}::uuid AND state = 'active'`, 'child units').n
     if (kids > 0) throw new BodiesError('CONFLICT', `org unit ${unitId} still has ${kids} active child unit(s)`)
-    const members = await tx<{ membership_id: string; person_id: string; voting: boolean; valid_until: string; row_version: number }[]>`
-      UPDATE idt.membership SET valid_until = greatest(current_date, valid_from), end_reason = coalesce(end_reason, 'removed'), ended_at = now(), updated_by_kind = ${a.kind}, updated_by = ${a.id}
+    // row by row through the enders of a single removal: a row that has not started is withdrawn (parked, one free day each), and every row
+    // keeps the end reason it already carries
+    const members = await tx<(MembershipRow & { end_reason: MembershipEndReason | null })[]>`
+      SELECT membership_id::text, body_id::text, org_unit_id::text, person_id::text, participation_kind, voting, valid_from::text AS valid_from, end_reason FROM idt.membership
        WHERE customer_id = ${ctx.customerId}::uuid AND org_unit_id = ${unitId}::uuid AND (valid_until IS NULL OR valid_until >= current_date) AND (ended_at IS NULL OR ended_at > now())
-       RETURNING membership_id::text, person_id::text, voting, valid_until::text AS valid_until, row_version::int AS row_version`
-    for (const m of members) {
-      await c.emit(tx, ctx, 'membership.ended', m.row_version, m.membership_id, { membership_id: m.membership_id, body_id: bodyId, person_id: m.person_id, valid_until: m.valid_until, end_reason: 'removed' })
-      if (m.voting) await recordChange(tx, ctx, { bodyId, orgUnitId: unitId, kind: 'voting', personId: m.person_id, membershipId: m.membership_id, before: { voting: true }, after: { voting: false, ended_on: m.valid_until, now: true } })
-    }
-    const holders = await tx<{ tenure_id: string; seat_id: string; person_id: string; seat_kind: string; ended_on: string; row_version: number }[]>`
-      UPDATE idt.tenure AS t SET ended_on = greatest(current_date, t.starts_on), end_reason = coalesce(t.end_reason, 'removed'), ended_at = now(), updated_by_kind = ${a.kind}, updated_by = ${a.id}
-        FROM idt.seat AS s
-       WHERE t.customer_id = ${ctx.customerId}::uuid AND s.customer_id = t.customer_id AND s.seat_id = t.seat_id AND s.org_unit_id = ${unitId}::uuid
-         AND (t.ended_on IS NULL OR t.ended_on >= current_date) AND (t.ended_at IS NULL OR t.ended_at > now())
-       RETURNING t.tenure_id::text, t.seat_id::text, t.person_id::text, s.seat_kind, t.ended_on::text AS ended_on, t.row_version::int AS row_version`
-    for (const t of holders) {
-      await c.emit(tx, ctx, 'tenure.ended', t.row_version, t.tenure_id, { tenure_id: t.tenure_id, seat_id: t.seat_id, seat_kind: t.seat_kind, body_id: bodyId, person_id: t.person_id, ended_on: t.ended_on, end_reason: 'removed' })
-      await recordChange(tx, ctx, { bodyId, orgUnitId: unitId, kind: 'office_end', personId: t.person_id, tenureId: t.tenure_id, before: { seat_id: t.seat_id }, after: { ended_on: t.ended_on, end_reason: 'removed', now: true } })
-    }
+       ORDER BY membership_id FOR UPDATE`
+    for (const m of members) await endMembershipRow(c, tx, ctx, m, { now: true, endReason: m.end_reason ?? 'removed', reasonInLedger: true })
+    const holders = await tx<(TenureRow & { end_reason: TenureEndReason | null })[]>`
+      SELECT t.tenure_id::text, t.body_id::text, s.org_unit_id::text, t.seat_id::text, t.person_id::text, s.seat_kind, t.starts_on::text AS starts_on, t.end_reason,
+             t.ended_on::text AS ended_on, (t.planned_end_on + s.grace_days)::text AS planned_until
+        FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id AND s.customer_id = t.customer_id
+       WHERE t.customer_id = ${ctx.customerId}::uuid AND s.org_unit_id = ${unitId}::uuid AND (t.ended_on IS NULL OR t.ended_on >= current_date) AND (t.ended_at IS NULL OR t.ended_at > now())
+       ORDER BY t.tenure_id FOR UPDATE OF t`
+    for (const t of holders) await endTenureRow(c, tx, ctx, t, { now: true, endReason: t.end_reason ?? 'removed' })
     const seats = await tx<{ seat_id: string; row_version: number }[]>`
       UPDATE idt.seat SET state = 'retired', retired_at = now(), updated_by_kind = ${a.kind}, updated_by = ${a.id}
        WHERE customer_id = ${ctx.customerId}::uuid AND org_unit_id = ${unitId}::uuid AND state = 'active' RETURNING seat_id::text, row_version::int AS row_version`
@@ -250,7 +246,7 @@ export function structureOps(c: Core) {
           const unit = one(
             await tx<{ can_hold_seats: boolean; state: string }[]>`
               SELECT k.can_hold_seats, u.state FROM idt.org_unit u JOIN idt.org_unit_kind k ON k.customer_id = u.customer_id AND k.kind_key = u.kind_key AND k.level = u.kind_level
-               WHERE u.customer_id = ${ctx.customerId}::uuid AND u.org_unit_id = ${i.orgUnitId}::uuid AND u.body_id = ${i.bodyId}::uuid`,
+               WHERE u.customer_id = ${ctx.customerId}::uuid AND u.org_unit_id = ${i.orgUnitId}::uuid AND u.body_id = ${i.bodyId}::uuid FOR SHARE OF u`,
             `org unit ${i.orgUnitId} of body ${i.bodyId}`,
           )
           if (unit.state !== 'active' || !unit.can_hold_seats) throw new BodiesError('INVALID', `org unit ${i.orgUnitId} cannot hold seats (archived, or its kind does not allow seats)`)
@@ -307,7 +303,7 @@ export function structureOps(c: Core) {
           const unit = one(
             await tx<{ can_hold_seats: boolean; state: string }[]>`
               SELECT k.can_hold_seats, u.state FROM idt.org_unit u JOIN idt.org_unit_kind k ON k.customer_id = u.customer_id AND k.kind_key = u.kind_key AND k.level = u.kind_level
-               WHERE u.customer_id = ${ctx.customerId}::uuid AND u.org_unit_id = ${i.orgUnitId!}::uuid AND u.body_id = ${s.body_id}::uuid`,
+               WHERE u.customer_id = ${ctx.customerId}::uuid AND u.org_unit_id = ${i.orgUnitId!}::uuid AND u.body_id = ${s.body_id}::uuid FOR SHARE OF u`,
             `org unit ${i.orgUnitId} of body ${s.body_id}`,
           )
           if (unit.state !== 'active' || !unit.can_hold_seats) throw new BodiesError('INVALID', `org unit ${i.orgUnitId} cannot hold seats`)

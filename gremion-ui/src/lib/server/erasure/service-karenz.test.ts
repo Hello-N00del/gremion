@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock('$lib/server/config', () => ({ readConfig: () => ({ modules: h.modules }) }))
 vi.mock('$lib/server/module-karenz/platform', () => ({ listKarenz: h.listKarenz }))
+// the roster's refusal reads the tenant database (erasure.kernel.integration.test.ts proves it); here it refuses nobody
+vi.mock('./kernel-person', async (orig) => ({ ...(await orig<typeof import('./kernel-person')>()), refuseErasure: vi.fn(async () => {}) }))
 vi.mock('$lib/server/db', async (orig) => ({
   ...(await orig<typeof import('$lib/server/db')>()),
   getDb: () => {

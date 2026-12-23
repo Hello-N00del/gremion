@@ -56,6 +56,14 @@
 //                             filename after the erasure committed (republishForErasure). A sink that
 //                             cannot be reached is a residual of the report: the person stays legible there.
 //
+//   User management (roster.source = app | kernel; idt.* through kernel-person.ts)
+//     The subject's person in the kernel model is blanked (name, address, subject; state `erased`), every
+//     membership and tenure ends at once and every grant is revoked, in BOTH roster modes. With the roster
+//     in the kernel model the elected memberships are recorded from idt, and the legacy roster tables,
+//     frozen since the cutover, are scrubbed as above under the writer name `erasure`. The account id is
+//     also taken out of rights_shadow_log.user_id, rollout_flag.set_by, roster_cutover_run.started_by and
+//     member_invite (the person's own invites are deleted).
+//
 // NOT touched, by design: audit_log (hash chain, TRD-160 redaction layer) and
 // the protocol/Beschluss register (open conflict, TRD section 2.4). The external
 // identities themselves are the separate `identity` step (identity-hook.ts),
@@ -66,11 +74,15 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import { enqueueMemberRemoveOps } from '$lib/server/governance/provisioning/member-ops'
 import type { Subsystem } from '$lib/server/governance/provisioning/types'
 import { republishRetainedForSubject, type RepublishResult } from '$lib/server/module-karenz/retained/serve'
+import { setRosterWriter, withRosterWriteLock } from '$lib/server/roster/cutover-lock'
 import { getTenant, type TenantContext } from '$lib/server/tenant/context'
+import { eraseKernelCopy, eraseKernelPerson, keepKernelRecords, kernelPersonOf, tableExists } from './kernel-person'
 import { safeFailureReason, subjectRef } from './orchestrator'
 
 export const KERNEL_MODULE_ID = 'kernel'
 export const ERASED_MARKER = 'erased'
+/** Stands for an erased inviter: member_invite.invited_by is a uuid and not nullable. */
+const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000'
 
 const PROTOCOL_RECORD = "council record (RC-GOV-PROT, record period): redaction is TRD-160's, not this seam's"
 const REGISTER_RECORD = "Beschluss register (record period): redaction is TRD-160's, not this seam's"
@@ -133,14 +145,24 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
     async erase({ db, tenantId, subjectId }) {
       // The orchestrator never passes null to a connection-requiring hook; guard anyway.
       if (db === null) return { status: 'skipped', reason: 'no database connection' }
-      const { counts, residuals } = await db.begin(async (tx) => {
+      // One transaction, under the shared roster lock: a cutover flip is ordered before or behind it, and the
+      // roster source is read fresh behind the lock. A refusal or a failure leaves nothing half done.
+      const { counts, residuals } = await db.begin((raw) => withRosterWriteLock(raw as unknown as PgTransaction, async (source) => {
+        const tx = raw
         const c: Record<string, number> = {}
+        const left: ErasureResidual[] = []
+        const inKernel = source === 'kernel'
+        const personId = await kernelPersonOf(tx as unknown as PgTransaction, tenantId, subjectId)
+        if (inKernel) await setRosterWriter(tx as unknown as PgTransaction, 'erasure')
+        // the records and the units come from the model BEFORE its memberships are ended
+        const kernel = inKernel && personId !== null ? await keepKernelRecords(tx as unknown as PgTransaction, personId) : { unitIds: [] as string[], records: 0 }
 
         // HIGH-1: queue the external removals BEFORE the membership rows go, in this tx.
         // Same subsystem filter as removeUserEverywhere: any ledger row with an external
         // id still holds a live external resource (the drain is 404-tolerant for the rest).
-        const units = await tx<{ org_unit_id: string }[]>`
+        const legacyUnits = await tx<{ org_unit_id: string }[]>`
           SELECT DISTINCT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${subjectId}`
+        const units = [...new Set([...legacyUnits.map((u) => u.org_unit_id), ...kernel.unitIds])].map((id) => ({ org_unit_id: id }))
         const resources = units.length === 0 ? [] : await tx<{ org_unit_id: string; subsystem: Subsystem }[]>`
           SELECT org_unit_id, subsystem FROM provisioning_resources
           WHERE external_id IS NOT NULL AND org_unit_id IN ${tx(units.map((u) => u.org_unit_id))}
@@ -157,12 +179,13 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
         ).count
 
         // HIGH-2 (RC-IDT-TENURE): the governance record survives, the person does not.
-        c.governance_membership_record = (
+        c.governance_membership_record = kernel.records + (
           await tx`
             INSERT INTO governance_membership_record
               (source, org_unit_id, caucus_id, membership_type, voting, term_start, term_end, joined_at)
             SELECT 'org_unit_members', org_unit_id, NULL, membership_type, voting, term_start, term_end, joined_at
             FROM org_unit_members WHERE user_keycloak_id = ${subjectId} AND membership_type = 'elected'
+              AND NOT (org_unit_id = ANY (${kernel.unitIds}::uuid[]))
             UNION ALL
             SELECT 'caucus_membership', council_org_unit_id, caucus_id, NULL, NULL, term_start, term_end, joined_at
             FROM caucus_membership WHERE user_keycloak_id = ${subjectId}`
@@ -201,15 +224,41 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
         // Module Karenz: the mail ledger of a switch-off holds the holder's user id. Operative data.
         c.module_karenz_notice = (await tx`DELETE FROM module_karenz_notice WHERE user_id = ${subjectId}`).count
 
+        // User management: the other places that hold the account id, then the person in the kernel model.
+        c.rights_shadow_log = (await tx`UPDATE rights_shadow_log SET user_id = NULL WHERE user_id::text = ${subjectId}`).count
+        c.rollout_flag = (await tx`UPDATE rollout_flag SET set_by = ${ERASED_MARKER} WHERE set_by = ${subjectId}`).count
+        c.roster_cutover_run = (await tx`UPDATE roster_cutover_run SET started_by = ${ERASED_MARKER} WHERE started_by = ${subjectId}`).count
+        c.member_invite = 0
+        c.member_invite_invited_by = 0
+        if (await tableExists(tx as unknown as PgTransaction, 'public', 'member_invite')) {
+          c.member_invite = (await tx`DELETE FROM member_invite WHERE kc_user_id::text = ${subjectId}`).count
+          c.member_invite_invited_by = (await tx`UPDATE member_invite SET invited_by = ${NO_ACCOUNT} WHERE invited_by::text = ${subjectId}`).count
+        }
+        c.idt_person_erased = 0
+        if (personId !== null) {
+          if (inKernel) {
+            await eraseKernelPerson(tx as unknown as PgTransaction, personId)
+            c.idt_person_erased = 1
+          } else if (await eraseKernelCopy(tx as unknown as PgTransaction, personId)) {
+            c.idt_person_erased = 1
+          } else {
+            left.push({
+              table: 'idt.person',
+              column: 'idp_subject',
+              rows: 1,
+              reason: 'the only council admin of the kernel-model copy: name and address are blanked, the account row stays until another person holds the role (a later cutover run reads name and address again while the account exists)',
+            })
+          }
+        }
+
         // What stays, said out loud (MED-3): counted inside the same tx, after the writes.
-        const left: ErasureResidual[] = []
         for (const col of KERNEL_RESIDUAL_COLUMNS) {
           const [{ n }] = await tx<{ n: number }[]>`
             SELECT count(*)::int AS n FROM ${tx(col.table)} WHERE ${tx(col.column)}::text = ${subjectId}`
           if (n > 0) left.push({ ...col, rows: n })
         }
         return { counts: c, residuals: left }
-      })
+      }))
       // After the commit: a sealed copy that was published keeps the person legible in the sink until it is
       // published again redacted. A failure here never undoes the erasure; it is a residual of the report.
       try {

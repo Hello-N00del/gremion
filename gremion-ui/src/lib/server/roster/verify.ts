@@ -10,6 +10,7 @@
 //   seats          committee_roles
 //   memberships    org_unit_members
 //   tenures        role_assignments + role_assignment_history
+//   tenures.superseded  the history rows the run parked (given by the run) against the parked rows: they are part of `tenures`
 //   grants.<role>  the live grants the membership triggers derive, per role (member, helper, initiative_member): from the legacy
 //                  membership type and voting flag (the group setting is NULL after the backfill, so every initiative_member derives `member`)
 //   grants.office  the live office grants: the open assignments whose planned end plus the grace days is not past
@@ -23,7 +24,7 @@ import { kernelRead } from './kernel-read'
 import { ADMINISTRATION_BODY_KIND, ADMIN_REALM_ROLES, SEAT_GRACE_MAX, type AdminRoleKey } from './mapping'
 import type { KernelTx } from './system-writer'
 
-export interface VerifyDiff {
+interface VerifyDiff {
   metric: string
   legacy: number
   idt: number
@@ -40,6 +41,8 @@ export interface VerifyOptions {
   admins?: ReadonlyMap<AdminRoleKey, readonly string[]>
   /** every further subject that must have a person: the holders whose account is disabled */
   people?: readonly string[]
+  /** how many history rows the run holds as superseded; left out = that metric is not compared */
+  superseded?: number
 }
 
 const n = async (tx: KernelTx, q: Promise<unknown>): Promise<number> => Number(((await q) as { c: string | number }[])[0]?.c ?? 0)
@@ -82,6 +85,14 @@ export async function verifyIn(tx: KernelTx, opts: VerifyOptions = {}): Promise<
     (await n(tx, tx`SELECT count(*) AS c FROM role_assignments`)) + (await n(tx, tx`SELECT count(*) AS c FROM role_assignment_history`)),
     await n(tx, tx`SELECT count(*) AS c FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id WHERE s.app_seat_id IN ${SEATS} AND NOT ('backfill_orphan' = ANY(t.warning_codes))`),
   )
+
+  if (opts.superseded !== undefined) {
+    put(
+      'tenures.superseded',
+      opts.superseded,
+      await n(tx, tx`SELECT count(*) AS c FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id WHERE s.app_seat_id IN ${SEATS} AND 'backfill_superseded' = ANY(t.warning_codes) AND NOT ('backfill_orphan' = ANY(t.warning_codes))`),
+    )
+  }
 
   // the derived grants, per derived role
   const memberGrants = (role: string) =>

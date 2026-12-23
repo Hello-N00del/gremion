@@ -23,8 +23,9 @@ set -euo pipefail
 #
 # WHAT IT READS. The control registry (`tenant`) for the customers, each customer's kernel database
 # (t_<hex>__kernel) for its Nextcloud ledger rows (provisioning_resources) and the folder bindings that a
-# module switch-off keeps (module_karenz_item, kind file_binding), and Nextcloud's own folder and group
-# lists, through the Nextcloud container's own admin credentials. curl runs inside the Nextcloud container
+# module switch-off keeps (module_karenz_item, kind file_binding), and, for a group that several folders share,
+# a unit's roster (org_unit_members, or idt.membership once the customer's roster.source is kernel), and
+# Nextcloud's own folder and group lists, through the Nextcloud container's own admin credentials. curl runs inside the Nextcloud container
 # and reads those credentials from a config on its stdin; they are on no argv of this program.
 #
 # WHAT --apply DOES, per folder and idempotently (a re-run finds the state and does nothing, or finishes
@@ -373,6 +374,28 @@ process_ref() {
     printf 'DONE %s unit %s folder %s: in the namespace\n' "$slug" "$unit" "$fid"
 }
 
+# unit_roster <kernel db> <unit id> -- the user ids on a unit's roster, one per line, read from where the customer's
+# roster lives: the live memberships of the kernel model (idt.membership) once rollout_flag says
+# roster.source = kernel, else the app table. A database without rollout_flag is at app. Dies when it cannot be read.
+unit_roster() {
+    local kdb="$1" unit="$2" there source=""
+    there="$(pg "$kdb" "SELECT to_regclass('public.rollout_flag') IS NOT NULL")" \
+        || die "the roster source of ${kdb} could not be read" "$GREMION_EXIT_ASSERT"
+    if [[ "$there" == t ]]; then
+        source="$(pg "$kdb" "SELECT value FROM rollout_flag WHERE key = 'roster.source'")" \
+            || die "the roster source of ${kdb} could not be read" "$GREMION_EXIT_ASSERT"
+    fi
+    if [[ "$source" == kernel ]]; then
+        pg "$kdb" "SELECT p.idp_subject FROM idt.membership m
+                     JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id
+                     JOIN idt.person p ON p.person_id = m.person_id
+                    WHERE u.app_unit_id = :'unit'::uuid AND p.idp_subject IS NOT NULL
+                      AND idt.is_live(m.valid_from, m.valid_until, m.ended_at)" -v "unit=${unit}"
+    else
+        pg "$kdb" "SELECT user_keycloak_id::text FROM org_unit_members WHERE org_unit_id = :'unit'" -v "unit=${unit}"
+    fi
+}
+
 # copy_members <kernel db> <unit> <old group> <new group> <folders sharing the old group> -- the members of the
 # old group into the new one. When the old group is carried by several folders or the unit id occurs in
 # several customers, only the members on this unit's roster are copied. Read back afterwards.
@@ -383,8 +406,7 @@ copy_members() {
     listed="$(group_members "$old")" || die "the members of ${old} could not be read; nothing was removed" "$GREMION_EXIT_ASSERT"
     while IFS= read -r uid; do if [[ -n "$uid" ]]; then want+=("$uid"); fi; done <<< "$listed"
     if [[ "$shared" -gt 1 ]]; then
-        roster="$(pg "$kdb" "SELECT user_keycloak_id::text FROM org_unit_members WHERE org_unit_id = :'unit'" -v "unit=${unit}")" \
-            || die "the roster of unit ${unit} could not be read" "$GREMION_EXIT_ASSERT"
+        roster="$(unit_roster "$kdb" "$unit")" || die "the roster of unit ${unit} could not be read" "$GREMION_EXIT_ASSERT"
     fi
     if [[ "$shared" -gt 1 && -n "$roster" && ${#want[@]} -gt 0 ]]; then
         for uid in "${want[@]}"; do if grep -qxF "$uid" <<< "$roster"; then n_matched=$((n_matched + 1)); fi; done

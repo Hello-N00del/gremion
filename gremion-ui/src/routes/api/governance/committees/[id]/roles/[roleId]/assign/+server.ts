@@ -4,16 +4,27 @@ import type { RequestHandler } from './$types'
 import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
+import { getDb } from '$lib/server/db'
 import {
   getActiveAssignment, getRoleInUnit, replaceAssignment, scheduleNotifications
 } from '$lib/server/governance/governance-db'
 import { listOrgUnitMembers } from '$lib/server/governance/org-units-db'
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
 import { electionBelongsToUnit, holderRefusal } from '$lib/server/governance/holder-checks'
-import { forbidden, recordAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { forbidden, recordNewAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
+
+/** Is the day after the database's current date (the date the roster judges a start by)? A failed read counts as not: the act is done. */
+async function startsLater(day: string): Promise<boolean> {
+  try {
+    const rows = (await getDb()`SELECT ${day}::date > current_date AS later`) as unknown as { later: boolean }[]
+    return rows[0]?.later === true
+  } catch {
+    return false
+  }
+}
 
 const assignSchema = z.object({
   userKeycloakId: z.string().min(1),
@@ -62,7 +73,6 @@ export const POST: RequestHandler = async (event) => {
   }
 
   const existing = await getActiveAssignment(params.roleId)
-  const source = await rosterSource()
   let assignment
   try {
     assignment = await replaceAssignment(existing, {
@@ -135,11 +145,13 @@ export const POST: RequestHandler = async (event) => {
   // the holder is a member now (holder_not_member): listed once
   await scheduleNotifications(assignment, [...new Set([parsed.data.userKeycloakId, ...memberIds])])
 
-  // The acts: the holder before ends (only when somebody held it), the office is given. Ids and a result code only.
+  // The acts: the holder before ends (only when somebody held it), the office is given. Ids and a result code only. In kernel mode a start on a
+  // later day leaves the holder in office until then: the end is recorded as `scheduled`. In app mode the holder is archived at once.
   if (existing) {
-    await recordAudit(source, { userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${existing.user_keycloak_id}:replaced` })
+    const later = (await rosterSource()) === 'kernel' && (await startsLater(parsed.data.startDate))
+    await recordNewAudit({ userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${existing.user_keycloak_id}:${later ? 'scheduled' : 'replaced'}` })
   }
-  await recordAudit(source, { userId: user.id, field: 'office.assign', oldValue: null, newValue: `${params.id}:${params.roleId}:${parsed.data.userKeycloakId}:ok` })
+  await recordNewAudit({ userId: user.id, field: 'office.assign', oldValue: null, newValue: `${params.id}:${params.roleId}:${parsed.data.userKeycloakId}:ok` })
 
   return json(withWarnings({ success: true, data: assignment, groupsReconciled }), { status: 201 })
 }

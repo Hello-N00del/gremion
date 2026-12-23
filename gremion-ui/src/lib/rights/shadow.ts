@@ -4,10 +4,11 @@
 // what the check returned, and it must not make a request fail. The table is `rights_shadow_log` (app migration 0068); a row holds
 // ids and keys only: the site, the module, the right, the scope kind, the person's id (the session's user id, a uuid; never a name
 // or an address) and the two answers. `tag` names the comparison that produced the row, so the rows that are counted apart
-// (`legacy_or_can` admissions, `with_roster` comparisons) are not mixed into the plain shadow counts.
+// (`legacy_or_can` admissions, `with_roster` comparisons, `target_rule` rows of a rule that judges the target beside a site's own gate) are not mixed
+// into the plain shadow counts, and the dedupe below never drops one kind for another.
 import { getDb } from '$lib/server/db'
 
-export type ShadowTag = 'shadow' | 'legacy_or_can' | 'with_roster'
+export type ShadowTag = 'shadow' | 'legacy_or_can' | 'with_roster' | 'target_rule'
 
 export interface ShadowEntry {
   site: string

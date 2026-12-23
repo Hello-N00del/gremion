@@ -28,7 +28,7 @@ export type RolloutKey = RosterSourceKey | RightsModeKey
 export type RolloutValue<K extends RolloutKey> = K extends RosterSourceKey ? RosterSource : RightsMode
 
 /** How long a process may keep a flag it has read. */
-export const ROLLOUT_CACHE_MS = 5_000
+const ROLLOUT_CACHE_MS = 5_000
 
 const MODULE_ID = /^[a-z][a-z0-9_-]{0,39}$/
 const ROSTER_VALUES: readonly string[] = ['app', 'kernel']

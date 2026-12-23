@@ -20,7 +20,7 @@ import { createUnit, ensureOfficeIn, placeMemberIn, withStructureTx } from '../r
 import type { GremionBlueprint } from './org-blueprint'
 
 /** The audit principal of a seed: a service, never a person (audit_log accepts `<token>-service`). */
-export const SEED_ACTOR = 'seed-service'
+const SEED_ACTOR = 'seed-service'
 
 /** Grace days of an office a seed makes (the same as the app seed). */
 const SEED_GRACE_PERIOD_DAYS = 14
@@ -100,6 +100,8 @@ export async function seedPeopleKernel(bp: GremionBlueprint, userMap: ReadonlyMa
 /** Every blueprint membership, if absent; the touched units are re-armed so the worker adds the members to the external systems. */
 export async function seedMembershipsKernel(bp: GremionBlueprint, userMap: Map<string, string>, orgUnitMap: Map<string, string>): Promise<ProvisioningReport[]> {
   const touched = new Set<string>()
+  // every membership that was not added, by outcome, with the units it concerns (blueprint keys, never a person)
+  const notAdded = new Map<string, string[]>()
   for (const m of bp.memberships) {
     const orgUnitId = orgUnitMap.get(m.orgUnitKey)
     const userId = userMap.get(m.userKey)
@@ -116,6 +118,10 @@ export async function seedMembershipsKernel(bp: GremionBlueprint, userMap: Map<s
       }),
     )
     if (r.outcome === 'added') touched.add(orgUnitId)
+    else notAdded.set(r.outcome, [...(notAdded.get(r.outcome) ?? []), m.orgUnitKey])
+  }
+  if (notAdded.size > 0) {
+    console.warn(`[seed] memberships not added: ${[...notAdded].map(([outcome, units]) => `${outcome} x${units.length} (${[...new Set(units)].join(', ')})`).join('; ')}`)
   }
   if (touched.size > 0) {
     await getDb()`

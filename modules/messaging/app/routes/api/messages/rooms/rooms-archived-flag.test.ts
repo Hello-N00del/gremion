@@ -37,10 +37,13 @@ vi.mock('$lib/server/messages/admin/room-admin', () => ({
   createRoom: vi.fn(),
 }))
 // F1-FIX-04 (H18): the auto-join candidates are the rooms of the caller's own
-// org units (provisioning ledger x org_unit_members), no longer every server
+// org units (the roster port, then the provisioning ledger), no longer every server
 // room -- so the candidate list now comes from the kernel DB. The tests below
 // feed their former listAllRoomIds fixture through that source instead.
 const unitRoomState = vi.hoisted(() => ({ rooms: [] as string[] }))
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnitIdsForUser: async () => ['unit-1'],
+}))
 vi.mock('$lib/server/db', () => ({
   getDb: () => (strings: TemplateStringsArray) =>
     Promise.resolve(

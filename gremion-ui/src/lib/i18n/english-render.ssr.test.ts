@@ -17,6 +17,12 @@ import ConvergenceBanner from '$lib/components/dashboard/ConvergenceBanner.svelt
 import ModuleOffNotice from '$lib/components/ModuleOffNotice.svelte'
 import TabRetention from '../../routes/settings/tabs/TabRetention.svelte'
 import MembersPage from '../../routes/members/+page.svelte'
+import AdminLevelPanel from '$lib/components/members/AdminLevelPanel.svelte'
+import BasisFields from '$lib/components/members/BasisFields.svelte'
+import GrantPanel from '$lib/components/members/GrantPanel.svelte'
+import GroupMemberSetting from '../../routes/members/committees/[id]/GroupMemberSetting.svelte'
+import TermBadge from '$lib/components/members/TermBadge.svelte'
+import VotingToggle from '$lib/components/members/VotingToggle.svelte'
 import ProtocolsPage from '../../routes/protokolle/+page.svelte'
 import { INSTANCE_STATE_META } from '$lib/instance-status'
 import { paraglideMiddleware } from './paraglide/server.js'
@@ -62,6 +68,13 @@ const AREAS: Array<[string, unknown, Record<string, unknown>]> = [
   // Kernel surfaces only: this test also runs with the feature modules deselected (vitest.deselection.config.ts), where a
   // module's component does not exist. A module's own pages are covered by the two ratchets and the catalogue guards.
   ['members page (admin)', MembersPage, { data: { isAdmin: true, members: [{ id: 'ada', name: 'Ada Lovelace', email: 'ada@example.org', enabled: true, roles: ['Member', 'Admin'], scopes: ['Manage members'], memberships: [], placed: true }] } }],
+  // the member administration of the kernel roster (the pages with a dialog are not rendered here, see the note above)
+  ['group member setting', GroupMemberSetting, { unitId: 'u1', current: 'cr_000000000001', ownRoles: [{ key: 'cr_000000000001', labelDe: 'Workshop', labelEn: 'Workshop', rights: [{ labelDe: 'Create events', labelEn: 'Create events' }] }], onSaved: () => {}, onStepUp: () => {} }],
+  ['member term badge (in grace)', TermBadge, { plannedEndOn: '2999-01-01', startsOn: '2998-01-01', graceDays: 14, name: 'Chair' }],
+  ['member vote', VotingToggle, { membershipId: 'm1', voting: false, unitName: 'Council', canManage: true, onChanged: () => {}, onStepUp: () => {} }],
+  ['member basis fields', BasisFields, { id: 'b', value: { kind: '', ref: 'x', note: 'ada@example.org' }, counter: true }],
+  ['member individual rights', GrantPanel, { truncated: true, onChanged: () => {}, onStepUp: () => {}, grants: [{ id: 'g1', key: 'idt.audit.read', labelDe: 'Protokoll lesen', labelEn: 'Read the change log', unitId: null, unitName: null, grantedBy: 'Ada Lovelace', grantedBySystem: false, validFrom: '2026-01-02T00:00:00Z', validUntil: '2027-01-02T00:00:00Z', canRevoke: true }] }],
+  ['member admin roles', AdminLevelPanel, { handle: 'ada', admins: [], appoint: { council: true, units: [{ id: 'c1', name: 'Council' }] }, initial: { appoint: { level: 'customer' } }, onChanged: () => {}, onStepUp: () => {} }],
   ...(['draft', 'submitted', 'published'] as const).map((status): [string, unknown, Record<string, unknown>] => [
     `minutes list (${status})`,
     ProtocolsPage,

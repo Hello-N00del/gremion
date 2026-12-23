@@ -62,6 +62,11 @@ const TEXT = {
   audit_failed: () => m['api.rights.audit_failed'](),
   projection_failed: () => m['api.rights.projection_failed'](),
   bundle_not_set: () => m['api.rights.bundle_not_set'](),
+  answer_incomplete: () => m['api.rights.answer_incomplete'](),
+  after_write_failed: () => m['api.rights.after_write_failed'](),
+  handles_incomplete: () => m['api.rights.handles_incomplete'](),
+  office_title_reserved: () => m['api.rights.office_title_reserved'](),
+  groups_not_reconciled: () => m['api.rights.groups_not_reconciled'](),
   unauthorized: () => m['api.rights.unauthorized'](),
   not_found: () => m['api.rights.not_found'](),
   no_person: () => m['api.rights.no_person'](),
@@ -69,7 +74,6 @@ const TEXT = {
   failed: () => m['api.rights.failed'](),
 } as const
 
-export type RightsCode = keyof typeof TEXT
 
 /** The text of a code in the language of the request; a code this layer has no text for reads as the generic failure. */
 export function textOf(code: string): string {
@@ -78,7 +82,7 @@ export function textOf(code: string): string {
 }
 
 export interface Warning {
-  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated'
+  code: 'audit_failed' | 'projection_failed' | 'bundle_not_set' | 'list_truncated' | 'answer_incomplete' | 'after_write_failed' | 'handles_incomplete' | 'groups_not_reconciled'
   /** a detail that is a code, never a message: `sessions_not_ended`, `keycloak_failed`, ... */
   detail?: string
 }

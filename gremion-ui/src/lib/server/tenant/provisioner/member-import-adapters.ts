@@ -210,7 +210,7 @@ export async function applySeedOps(ops: readonly SeedOp[], w: SeedWriters): Prom
 }
 
 /** The legacy way (app mode): today's SQL, byte for byte. */
-export const legacySeedWriters: SeedWriters = {
+const legacySeedWriters: SeedWriters = {
   async unit(op, parentId) {
     return getDb().begin(async (tx) => {
       const unit = await createOrgUnit(tx, {

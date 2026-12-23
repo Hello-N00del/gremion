@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=about-gremion.md sha256=88220a942dece425d008a06c3321c9cccc335b56e0196bb8002b42bfff7fa2d2 -->
+<!-- i18n-sync: source=about-gremion.md sha256=3a4cc3de0b21047177a78a12d3a44ee5f7832ce6e3c2080d0693aae71542fb56 -->
 [English](./about-gremion.md) | **Deutsch**
 
 # Über Gremion
@@ -25,8 +25,8 @@ Der verteidigbare, neuartige Kern von Gremion ist die Schicht für **bindende En
 Gremion richtet sich an **personenbasierte, mandatierte Governance-Gremien**, also Gremien mit gewählten oder berufenen Mitgliedern, Anträgen, Beschlüssen und geprüfter Mittelbindung:
 
 - Studierendenräte
-- Kommunale Vertretungen und Gemeinderäte
-- NGOs, Genossenschaften und Vereine
+- Kommunale Vertretungen und Gemeinderäte: als Vorlage gebaut, in der Einrichtung noch nicht wählbar
+- NGOs, Genossenschaften und Vereine: geplant
 
 Jedes Deployment ist eine **Vertikale**, die Konfiguration, i18n, Seed-Daten und Theme über Kernel und Governance-Modul legt:
 
@@ -133,7 +133,7 @@ Gremion ist der offene Kern einer Produktfamilie. Das Ziel sind Module und Verti
 |------|-----------|------|
 | **gremion** (dieses Repo) | öffentlich, AGPL-3.0-only | Der Kernel + Modul-SDK + eine Referenz-Core-Shell. Startet eigenständig. |
 | Modulquellen | heute in diesem Repository, unter `modules/` | Siehe unten; ein Repository pro Modul ist das Ziel, nicht der heutige Stand. |
-| Vertikalen und die Hosting-Control-Plane | privat | Deployment-spezifische Konfiguration, Seed-Daten und Theming; Hosting / Provisioning / Abrechnung. |
+| Vertikalen und das Control Panel | heute in diesem Repository, unter `verticals/` und `apps/control-panel` | Jede Vertikale besteht aus Daten: Baum der Organisationseinheiten, Rollen und Wortlaut einer Gremienart. Das Control Panel ist die Betreiberoberfläche für Kundenanfragen. |
 
 **Die Modulquellen liegen heute in diesem Repository.** `modules/` enthält elf Module: board, calendar, content, elections, files, finance, handover, messaging, publishing, vault und votes. Kein Modulverzeichnis hat eine eigene Lizenzdatei, und kein `package.json` eines Moduls nennt eine Lizenz; die Lizenzdatei über ihnen ist die [`LICENSE`](../LICENSE) im Wurzelverzeichnis (AGPL-3.0), und das `package.json` im Wurzelverzeichnis nennt `AGPL-3.0-only`. Das betrifft nur den Modulcode; die Upstream-Systeme, die diese Module umhüllen (das Helios-Overlay, Nextcloud, der Matrix-Homeserver, LiveKit), behalten ihre eigenen Lizenzen, die im [Lizenzregister](compliance/licence-register.md) (englisch) festgehalten sind. `finance` und `vault` sind vom Standard-Build und vom Standard-Deployment ausgenommen ([`modules/disabled.json`](../modules/disabled.json)); das ist eine Build-Voreinstellung und keine Lizenzaussage. Die Modulquellen sind eingefrorene Kopien einer Extraktionsquelle (siehe [ops/extraction-source.md](./ops/extraction-source.md), englisch) und keine veröffentlichten Pakete. `@gremion/db` und `@gremion/ports` werden ab 0.1.0 auf npm veröffentlicht.
 
@@ -167,6 +167,6 @@ Die Architektur ist ein **modularer Monolith mit Extraktion nach Bedarf**, auf G
 
 Klar benannt, weil man sonst das Gegenteil annehmen würde:
 
-- **Nicht das vollständige Schema des Produkts.** Hier werden 42 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Produkt plus die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068` und `0069`; **27 fehlen** somit. Alle gehören zu Funktionsmodulen, die nicht Teil des Kernels sind und ihr Schema in ihren eigenen Modulbäumen führen (`modules/<id>/migrations/`), nämlich Finanzen (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`) und Inhalte (`044`–`047`), oder zur Übergabe (`050`–`052`), die in keinem Tree von Release 1 ausgeliefert wird. Keine Migration der Governance-Seite des Produkts fehlt hier mehr: Der Port-back vom 2026-09-15 hat `003`, `034`, `049` und `053`–`058` hereingeholt, die Herkunft steht in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md) (englisch). Die Lücken in den Dateinamen stammen aus der größeren Kette und sind keine Beschädigung; was hier ist und was nicht, steht in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md) (englisch).
+- **Nicht das vollständige Schema des Produkts.** Hier werden 43 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Produkt plus die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069` und `0070`; **27 fehlen** somit. Alle gehören zu Funktionsmodulen, die nicht Teil des Kernels sind und ihr Schema in ihren eigenen Modulbäumen führen (`modules/<id>/migrations/`), nämlich Finanzen (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), Inhalte (`044`–`047`) und Übergabe (`050`–`052`). Keine Migration der Governance-Seite des Produkts fehlt hier mehr: Der Port-back vom 2026-09-15 hat `003`, `034`, `049` und `053`–`058` hereingeholt, die Herkunft steht in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md) (englisch). Die Lücken in den Dateinamen stammen aus der größeren Kette und sind keine Beschädigung; was hier ist und was nicht, steht in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md) (englisch).
 - **Der Vertrag des Laufzeit-Registers ist nicht eingefroren.** `lib/server/modules/runtime-registry.ts` und die Form des Manifests sind die Naht des Modul-SDK und können sich weiterhin ohne Auslauffrist ändern. Einen SHA fixieren.
 - **`gremion-ui` und `gremion-public` sind eine nicht normative Referenz-Shell.** Sie sind die Shell, mit der der Kernel herausgelöst wurde, kein ratifizierter UI-Vertrag. Ein Deployment darf sie frei ersetzen; nichts in den Garantien des Kernels hängt von ihrem Markup ab.

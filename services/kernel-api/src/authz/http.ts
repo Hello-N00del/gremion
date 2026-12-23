@@ -84,7 +84,7 @@ export function toApiGrant(g: GrantRow) {
 }
 
 /** An open grant that follows its membership or tenure: the roster row it follows (kind and id) and the role it confers. */
-export function toApiDerived(g: DerivedGrantRow) {
+function toApiDerived(g: DerivedGrantRow) {
   const base = toApiGrant(g)
   const origin = g.origin_membership_id ? { originKind: 'membership' as const, originId: g.origin_membership_id } : { originKind: 'tenure' as const, originId: g.origin_tenure_id! }
   return {

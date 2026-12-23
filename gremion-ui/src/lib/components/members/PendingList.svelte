@@ -1,0 +1,249 @@
+<script lang="ts">
+  // The open invitations: who was invited, into which committee, by whom, until when, and where it stands. Sending again is
+  // one press; taking one back is asked first. The list is read again after every answer that may have changed it.
+  import { onMount, tick } from 'svelte'
+  import { invalidateAll } from '$app/navigation'
+  import Pill from '$lib/components/pills/Pill.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
+  import { lang, t } from '$lib/i18n'
+  import { formatDate } from '$lib/i18n/format'
+  import { StepUpGate } from '../../../routes/members/roles/step-up-gate.svelte'
+  import type { Warning } from '../../../routes/members/roles/rights-client'
+  import InviteOutcome from './InviteOutcome.svelte'
+  import { postInvite, type Chosen, type InviteData } from './invite-client'
+
+  interface Row {
+    inviteId: string
+    name: string | null
+    unitId: string | null
+    unitName: string | null
+    standing: 'elected' | 'voting' | 'non_voting' | null
+    roleKeys: string[]
+    admin: boolean
+    state: string
+    invitedAt: string
+    expiresAt: string
+    expired: boolean
+    resendCount: number
+    errorText: string | null
+    invitedBy: { name: string | null }
+  }
+  interface Props {
+    invites: Row[]
+    directoryUnavailable: boolean
+    truncated: boolean
+    error: { message: string | null } | null
+    maxResends: number
+    lifespanSeconds: number
+  }
+
+  let { invites, directoryUnavailable, truncated, error, maxResends, lifespanSeconds }: Props = $props()
+
+  let busy = $state(false)
+  let alert = $state('')
+  let status = $state<string[]>([])
+  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; expiresAt: number } | null>(null)
+  let outcomeBox = $state<ReturnType<typeof InviteOutcome> | null>(null)
+  /** the invitation a confirmed second sign-in was about */
+  let confirmed = $state<string | null>(null)
+
+  let revoking = $state<Row | null>(null)
+  let revokeError = $state('')
+  let revokeReturned = $state(false)
+
+  const resendGate = new StepUpGate<{ inviteId: string }>(() => 'invite.resend', () => '/members/pending')
+  const revokeGate = new StepUpGate<{ inviteId: string }>(() => 'invite.revoke', () => '/members/pending')
+
+  /** the invitation the person came back from the second sign-in for: only for it is another demand shown, not followed */
+  let returnedFor: string | null = null
+
+  const nameOf = (r: Row) => r.name ?? $t('members.admin.invite.pending.noName')
+
+  onMount(() => {
+    const resend = resendGate.restore()
+    if (resend) confirmed = returnedFor = resend.value.inviteId
+    const revoke = revokeGate.restore()
+    if (revoke) {
+      revoking = invites.find((r) => r.inviteId === revoke.value.inviteId) ?? null
+      revokeReturned = revoking !== null
+    }
+  })
+
+  function clear() {
+    alert = ''
+    status = []
+    outcome = null
+    confirmed = null
+  }
+
+  async function resend(row: Row) {
+    if (busy) return
+    busy = true
+    clear()
+    if (row.inviteId !== returnedFor) resendGate.passed()
+    const reply = await postInvite<InviteData>(`/api/members/invite/${encodeURIComponent(row.inviteId)}/resend`)
+    busy = false
+    if (reply.kind === 'step_up') {
+      resendGate.required({ inviteId: row.inviteId })
+      // back from the sign-in and asked again: said, and going there once more is the person's choice
+      if (resendGate.missing) alert = $t('members.admin.invite.pending.stepUpMissing')
+      return
+    }
+    if (reply.kind === 'unknown') {
+      alert = $t('members.admin.invite.pending.unknown')
+    } else if (reply.kind === 'refused') {
+      alert = reply.message ?? $t('members.admin.invite.failed')
+    } else {
+      resendGate.passed()
+      returnedFor = null
+      const chosen = { unit: row.unitId !== null, roles: row.roleKeys.length + (row.admin ? 1 : 0) }
+      outcome = { data: reply.data, chosen, warnings: reply.warnings, expiresAt: Date.now() + lifespanSeconds * 1000 }
+    }
+    await invalidateAll()
+    await tick()
+    outcomeBox?.focus()
+  }
+
+  function askRevoke(row: Row) {
+    clear()
+    revokeError = ''
+    revokeReturned = false
+    revokeGate.passed()
+    revoking = row
+  }
+
+  async function revoke() {
+    const row = revoking
+    if (!row || busy) return
+    busy = true
+    revokeError = ''
+    revokeReturned = false
+    const reply = await postInvite<{ accountDisabled: boolean }>(`/api/members/invite/${encodeURIComponent(row.inviteId)}/revoke`)
+    busy = false
+    if (reply.kind === 'step_up') {
+      revokeGate.required({ inviteId: row.inviteId })
+      if (revokeGate.missing) revokeError = $t('members.admin.invite.pending.stepUpMissing')
+      return
+    }
+    if (reply.kind === 'refused') {
+      revokeError = reply.message ?? $t('members.admin.invite.failed')
+      return
+    }
+    revokeGate.passed()
+    revoking = null
+    if (reply.kind === 'unknown') {
+      alert = $t('members.admin.invite.pending.unknown')
+    } else {
+      const off = reply.warnings.some((w) => w.detail === 'account_not_disabled')
+      status = [
+        $t('members.admin.invite.pending.revoked'),
+        ...(reply.data.accountDisabled ? [$t('members.admin.invite.pending.accountOff')] : []),
+        ...(off ? [$t('members.admin.invite.pending.accountStillOn')] : []),
+        ...reply.warnings.filter((w) => w.detail !== 'account_not_disabled').map((w) => w.error ?? $t('members.admin.invite.failed')),
+      ]
+    }
+    await invalidateAll()
+  }
+</script>
+
+<div class="min-w-0" lang={$lang}>
+  {#if outcome}
+    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} expiresAt={outcome.expiresAt} roleName={() => $t('members.admin.invite.skippedRole')} listed />
+  {/if}
+  {#if alert}
+    <p class="mb-3 text-sm text-rust" role="alert">{alert}</p>
+  {/if}
+  {#if resendGate.missing}
+    <div class="mb-3">
+      <Button type="button" variant="outline" size="sm" onclick={() => resendGate.again()}>{$t('members.admin.invite.stepUpAgain')}</Button>
+    </div>
+  {/if}
+  {#if status.length > 0}
+    <div class="mb-3 text-sm text-ink-muted" role="status">
+      {#each status as line, i (i)}
+        <p>{line}</p>
+      {/each}
+    </div>
+  {/if}
+  {#if directoryUnavailable}
+    <p class="mb-3 text-sm text-ink-muted">{$t('members.admin.invite.pending.directoryUnavailable')}</p>
+  {/if}
+  {#if truncated}
+    <p class="mb-3 text-sm text-ink-muted">{$t('members.admin.invite.pending.truncated')}</p>
+  {/if}
+
+  {#if error}
+    <p class="text-sm text-rust" role="alert">{error.message ?? $t('members.admin.invite.pending.loadFailed')}</p>
+  {:else if invites.length === 0}
+    <p class="empty-state">{$t('members.admin.invite.pending.empty')}</p>
+  {:else}
+    <ul class="set-list">
+      {#each invites as r (r.inviteId)}
+        <li class="set-item flex-wrap">
+          <div class="grow basis-56 break-words">
+            <div class="t">{nameOf(r)}</div>
+            <div class="d">
+              {r.unitName ?? $t('members.admin.invite.pending.noUnit')}{#if r.standing}
+                · {$t(`members.admin.invite.standing.${r.standing}`)}{/if}{#if r.admin}
+                · {$t('members.admin.invite.pending.admin')}{/if}
+            </div>
+            <div class="d">
+              {$t('members.admin.invite.pending.invitedOn', { date: formatDate(r.invitedAt, $lang), name: r.invitedBy.name ?? $t('members.admin.invite.pending.unknownPerson') })}
+            </div>
+            <div class="d">{$t('members.admin.invite.pending.expires', { date: formatDate(r.expiresAt, $lang) })}</div>
+            {#if r.errorText}
+              <div class="d">{r.errorText}</div>
+            {/if}
+            {#if r.resendCount >= maxResends}
+              <div class="d">{$t('members.admin.invite.pending.resendLimit')}</div>
+            {/if}
+            {#if confirmed === r.inviteId}
+              <div class="d" role="status">{$t('members.admin.invite.pending.stepUpResend')}</div>
+            {/if}
+          </div>
+          {#if r.state === 'failed'}
+            <Pill tone="danger">{$t('members.admin.invite.pending.incomplete')}</Pill>
+          {:else if r.state === 'pending'}
+            <Pill tone="warn">{$t('members.admin.invite.pending.unfinished')}</Pill>
+          {:else}
+            <Pill icon="mail">{$t('members.admin.invite.pending.waiting')}</Pill>
+          {/if}
+          {#if r.expired}
+            <Pill tone="warn">{$t('members.admin.invite.pending.expired')}</Pill>
+          {/if}
+          {#if r.resendCount < maxResends}
+            <Button variant="outline" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.resendNamed', { name: nameOf(r) })} onclick={() => resend(r)}>
+              {$t('members.admin.invite.pending.resend')}
+            </Button>
+          {/if}
+          <Button variant="ghost" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.revokeNamed', { name: nameOf(r) })} onclick={() => askRevoke(r)}>
+            {$t('members.admin.invite.pending.revoke')}
+          </Button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <Dialog open={revoking !== null} lang={$lang} onClose={() => !busy && (revoking = null)} class="max-h-[90dvh] overflow-y-auto">
+    <DialogHeader>
+      <DialogTitle class="text-rust">{$t('members.admin.invite.pending.revokeTitle')}</DialogTitle>
+    </DialogHeader>
+    <p class="text-sm text-ink-muted">{$t('members.admin.invite.pending.revokeBody', { name: revoking ? nameOf(revoking) : '' })}</p>
+    {#if revokeReturned}
+      <p class="text-sm text-ink-muted" role="status">{$t('members.admin.invite.pending.stepUpRevoke')}</p>
+    {/if}
+    {#if revokeError}
+      <p class="text-sm text-rust" role="alert">{revokeError}</p>
+    {/if}
+    {#if revokeGate.missing}
+      <div>
+        <Button type="button" variant="outline" size="sm" onclick={() => revokeGate.again()}>{$t('members.admin.invite.stepUpAgain')}</Button>
+      </div>
+    {/if}
+    <DialogFooter class="gap-2">
+      <Button variant="outline" disabled={busy} onclick={() => (revoking = null)}>{$t('members.admin.invite.pending.cancel')}</Button>
+      <Button variant="destructive" disabled={busy} onclick={revoke}>{$t('members.admin.invite.pending.revokeConfirm')}</Button>
+    </DialogFooter>
+  </Dialog>
+</div>

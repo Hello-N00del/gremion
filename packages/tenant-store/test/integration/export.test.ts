@@ -28,6 +28,8 @@ const RUN_DB = 'trd149_run'
 const OTHER_DB = 'trd149_other'
 const SPARE_ROLE = 'trd149_spare_reader'
 const TENANT_OWNER = 'trd149_tenant_owner'
+/** A customer's kernel database with a part of the kernel model (schema idt), under row-level security. */
+const IDT_DB = 'trd149_idt'
 const MARKER = `/tmp/trd149-pwned-${process.pid}`
 let kernel: ReturnType<typeof connect>
 let fin: ReturnType<typeof connect>
@@ -58,14 +60,14 @@ beforeAll(async () => {
   mkdirSync(SCRATCH, { recursive: true })
   const admin = connect('t020_test_admin', { max: 1 })
   try {
-    for (const db of [KERNEL_DB, MOD_DB, EVIL_DB, EMPTY_DB, PLANT_DB, RUN_DB, OTHER_DB]) {
+    for (const db of [KERNEL_DB, MOD_DB, EVIL_DB, EMPTY_DB, PLANT_DB, RUN_DB, OTHER_DB, IDT_DB]) {
       await admin.unsafe(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`)
       await admin.unsafe(`CREATE DATABASE ${db}`)
     }
     for (const db of [RUN_DB, OTHER_DB]) await admin.unsafe(`REVOKE CONNECT ON DATABASE ${db} FROM PUBLIC`)
     await admin.unsafe(`DROP ROLE IF EXISTS ${TENANT_OWNER}`)
     await admin.unsafe(`CREATE ROLE ${TENANT_OWNER} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE`)
-    reader = await ensureExportReader(admin, { databases: [KERNEL_DB, MOD_DB, EVIL_DB, EMPTY_DB, PLANT_DB] })
+    reader = await ensureExportReader(admin, { databases: [KERNEL_DB, MOD_DB, EVIL_DB, EMPTY_DB, PLANT_DB, IDT_DB] })
   } finally {
     await admin.end()
   }
@@ -392,6 +394,35 @@ describe('tenant export (TRD-149/150/151)', () => {
     for (const e of kernelExcluded) expect(exported.has(key(e))).toBe(false)
     // and the data of an excluded table is not in the files
     expect(manifest.files.some((f) => f.table === 'calendar_events')).toBe(false)
+  })
+
+  it('the kernel model is exported from its own schema, also from a table under row-level security; a table it lacks is named', async () => {
+    const seed = connect(IDT_DB, { max: 1 })
+    await seed.unsafe(`
+      CREATE TABLE IF NOT EXISTS org_units (id int PRIMARY KEY, name text);
+      CREATE SCHEMA IF NOT EXISTS idt;
+      CREATE TABLE IF NOT EXISTS idt.person (person_id int PRIMARY KEY, display_name text);
+      CREATE TABLE IF NOT EXISTS idt.outbox (id int PRIMARY KEY);
+      ALTER TABLE idt.person ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE idt.person FORCE ROW LEVEL SECURITY;
+      INSERT INTO idt.person VALUES (1, 'Ada Beispiel') ON CONFLICT DO NOTHING;
+    `)
+    await seed.end()
+    const dir = fresh()
+    const { manifest, verify } = await exportTenant({ slug: 'acme', outDir: dir, kernel: asReader(IDT_DB), modules: [], kernelTables: ['org_units'], idtTables: ['person', 'membership'] })
+    expect(verify.ok).toBe(true)
+    expect(JSON.parse(readFileSync(join(dir, 'kernel/idt.person.json'), 'utf8'))).toEqual([{ person_id: 1, display_name: 'Ada Beispiel' }])
+    const left = manifest.excluded_tables.filter((e) => e.scope === 'kernel' && e.schema === 'idt')
+    expect(left.map((e) => e.table).sort()).toEqual(['membership', 'outbox'])
+    for (const e of left) expect(e.reason.length).toBeGreaterThan(10)
+  })
+
+  it('a database without the kernel model exports the rest and names the roster tables as not there', async () => {
+    const dir = fresh()
+    const { manifest, verify } = await exportTenant({ slug: 'acme', outDir: dir, kernel, modules: [], kernelTables: ['org_units'], idtTables: ['person'] })
+    expect(verify.ok).toBe(true)
+    expect(manifest.files.map((f) => f.table)).toEqual(['org_units', 'org_units'])
+    expect(manifest.excluded_tables).toContainEqual(expect.objectContaining({ scope: 'kernel', schema: 'idt', table: 'person' }))
   })
 
   it('the check fails, naming the file, when a written file is deleted before it', async () => {

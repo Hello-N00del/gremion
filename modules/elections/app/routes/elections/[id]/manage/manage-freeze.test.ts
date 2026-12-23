@@ -43,9 +43,13 @@ describe('manage page: freeze action', () => {
     expect(freeze).toHaveBeenCalledWith('e-own')
   })
 
-  it('a caller without an admin role is refused before the lookup', async () => {
+  // the row is read first (it names the committee the right is asked in), so the refusal must not tell the two apart
+  it.each([
+    ['tracked', { helios_uuid: 'e-own', org_unit_id: 'ou1' }],
+    ['not tracked', null],
+  ])('a caller without an admin role is refused alike for an election that is %s', async (_label, row) => {
+    findByHeliosUuid.mockResolvedValue(row)
     await expect(call('e-own', { user: { id: 'u2', roles: [Role.Member] } })).rejects.toMatchObject({ status: 403 })
-    expect(findByHeliosUuid).not.toHaveBeenCalled()
     expect(freeze).not.toHaveBeenCalled()
   })
 })

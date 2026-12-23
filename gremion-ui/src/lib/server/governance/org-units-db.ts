@@ -369,6 +369,8 @@ export interface AddOrgUnitMemberData {
   voting?: boolean
   /** Kernel mode: what a change of the vote of a live member is based on (the kernel refuses conferring the vote without one: `basis_required`). */
   basis?: { kind: 'election' | 'decision' | 'paper'; ref?: string; note?: string }
+  /** An explicit API call: in kernel mode the vote must be named (`voting_required`) and a term that ended before today is refused (`term_end_past`). */
+  readonly requireExplicit?: boolean
 }
 
 export async function addOrgUnitMember(data: AddOrgUnitMemberData): Promise<OrgUnitMember>

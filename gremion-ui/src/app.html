@@ -18,7 +18,9 @@
          Keep in step with `--paper` there. -->
     <meta name="theme-color" content="#fafaf7" />
 
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- viewport-fit=cover (#220): without it every env(safe-area-inset-*) is 0. With it the page reaches the
+         screen edges, so whatever sits at an edge pads itself by the inset. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- #177: fonts are self-hosted via @fontsource (imported in routes/+layout.svelte).
          No third-party Google Fonts request (GDPR) and nothing for the CSP to block. -->
     <!-- This is the app's only hand-written inline script. Under the nonce-based CSP

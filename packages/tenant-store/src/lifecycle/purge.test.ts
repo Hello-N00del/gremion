@@ -28,12 +28,19 @@ function windowDaysOf(line: string): number[] {
 }
 
 describe('PURGE_RULES against the retention catalogue', () => {
-  it('covers two kernel tables and the platform job log (the categories with a window AND a table)', () => {
+  it('covers three kernel tables and the platform job log (the categories with a window AND a table)', () => {
     expect(PURGE_RULES.map((r) => `${r.scope}:${r.table}`).sort()).toEqual([
       'kernel:event_consumption',
+      'kernel:rights_shadow_log',
       'kernel:scheduled_notifications',
       'platform:plt.job_run',
     ])
+  })
+
+  it('the shadow log of the rights check is kept 90 days, and its catalogue row calls that an operational default', () => {
+    const rule = PURGE_RULES.find((r) => r.table === 'rights_shadow_log')
+    expect(rule).toMatchObject({ catalogueRow: 'RC-K1-SHADOW', windowDays: 90, startEvent: 'at' })
+    expect(rowLine('RC-K1-SHADOW')).toContain('operational default')
   })
 
   it.each(PURGE_RULES.map((r) => [r.id, r] as const))('%s: its window is the one the catalogue row states', (_id, rule) => {

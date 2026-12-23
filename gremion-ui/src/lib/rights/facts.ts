@@ -3,10 +3,10 @@
 // in $lib/rights is imported by client code.
 import { RIGHTS, type Facts } from '@gremion/rights'
 
-export type { Facts, GrantFact, RoleFact, Scope } from '@gremion/rights'
+export type { Facts, Scope } from '@gremion/rights'
 
 /** The catalogue module keys (plt.module.module_key vocabulary: 'messaging', 'publishing', ...) that hold at least one right. */
-export const CATALOGUE_MODULE_KEYS: readonly string[] = Object.freeze([...new Set(RIGHTS.flatMap((r) => (r.moduleKey === null ? [] : [r.moduleKey])))].sort())
+const CATALOGUE_MODULE_KEYS: readonly string[] = Object.freeze([...new Set(RIGHTS.flatMap((r) => (r.moduleKey === null ? [] : [r.moduleKey])))].sort())
 
 /**
  * Facts.disabledModules is the COMPLEMENT of the enabled set: every catalogue module key that is not served to this customer, a

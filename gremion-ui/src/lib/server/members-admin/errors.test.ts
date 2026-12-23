@@ -62,7 +62,9 @@ describe('success and failure', () => {
     for (const c of codes) {
       expect(typeof (de as Record<string, string>)[`api.rights.${c}`]).toBe('string')
       expect(typeof (en as Record<string, string>)[`api.rights.${c}`]).toBe('string')
-      expect((await body(failure(c, 400))).error, c).toBeTypeOf('string')
+      // the text of the code itself: a code without an entry of its own in errors.ts answers the generic failure text and fails here
+      const own = [(de as Record<string, string>)[`api.rights.${c}`], (en as Record<string, string>)[`api.rights.${c}`]]
+      expect(own, c).toContain((await body(failure(c, 400))).error)
     }
     for (const c of codes) expect((de as Record<string, string>)[`api.rights.${c}`], c).not.toMatch(/\bSie\b|\bIhre?\b|\bIhnen\b/)
   })

@@ -1,0 +1,171 @@
+{
+  "modules/elections/app/routes/api/elections/+server.ts#GET:GET:1": {
+    "right": "elections.view",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/api/elections/+server.ts#GET:GET:2": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/api/elections/+server.ts#POST:POST:1": {
+    "right": "elections.view",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/api/elections/+server.ts#POST:POST:2": {
+    "right": "elections.create",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/+page.server.ts#load:load:1": {
+    "right": "elections.view",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/+page.server.ts#load:load:2": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/new/+page.server.ts#load:load:1": {
+    "right": "elections.view",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/new/+page.server.ts#load:load:2": {
+    "right": "elections.create",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1": {
+    "right": "elections.view",
+    "scope": "customer",
+    "decisions": {
+      "guest": false,
+      "member": true,
+      "finance": true,
+      "council-admin": true,
+      "vorstand": true,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:2": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/[id]/manage/+page.server.ts#load:load:1": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  },
+  "modules/elections/app/routes/elections/[id]/manage/+page.server.ts#action:freeze:1": {
+    "right": "elections.manage",
+    "scope": "unit",
+    "decisions": {
+      "guest": false,
+      "member": false,
+      "finance": false,
+      "council-admin": true,
+      "vorstand": false,
+      "it-admin": true,
+      "auditor": false
+    }
+  }
+}

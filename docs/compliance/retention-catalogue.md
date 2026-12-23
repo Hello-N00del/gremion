@@ -331,6 +331,7 @@ matches it.
 | RC-K1-CACHE | Cache entries holding personal data (application cache tier) | entry written | Art. 5(1)(e), 25; TRD-436: tenant-prefixed keys, short TTL, personal data only if unavoidable | **TTL at most 1 hour**; purged at once on an erasure request for the person the key names. Enforced in the cache configuration, not as a window row (§1.4) | [A] The cache exists to shed peak load; an entry older than an hour no longer serves that purpose better than a fresh read. Entries without personal data are outside this catalogue [D R20-D31] |
 | RC-K1-HTTP | HTTP caching of public pages and PDFs | response cached | Art. 5(1)(e) | follows the public record it caches; revalidated on redaction | [D R20-D31] |
 | RC-K1-PLUMB | Outbox, inbox, applied-version and scheduled-task rows per context (`rp-<ctx>-plumbing`) | published, redelivery horizon passed, or job done/cancelled/dead; for applied-version rows also source aggregate erased | Art. 5(1)(e), 25 | **7 days** after the start event (for scheduled tasks the schema's '+ grace' is this 7-day value, not the 30-day grace) | [A] Covers the de-duplication and inspection period; after a broker loss the outbox is the replay source, and with no backups in the pilot that is its only purpose beyond delivery |
+| RC-K1-SHADOW | Shadow log of the rights check (`rp-idt-shadow`): where the new check answered differently from the old one, with the account id of the person who was checked | row written | Art. 5(1)(c), 5(1)(e) | **90 days** | [A] An operational default, not a legal period: the log is read to decide whether a module can move to the new check, and older rows no longer tell that. An erasure takes the account id out at once |
 | RC-K1-SESS | Working sessions: file edit sessions (`rp-fil-editsession`), call sessions (`rp-msg-callsession`) | closed or expired | Art. 5(1)(e), 25 | **24 hours** (edit session); **7 days** (call session metadata) | [A] |
 | RC-K1-DRAFT | Protocol autosaves (`rp-gov-autosave`), attendance forecasts (`rp-gov-forecast`), branding drafts (`rp-idt-drafts`) | protocol recorded; meeting closed; draft superseded or discarded | Art. 5(1)(e) | **on event** (autosave, forecast); **grace** (branding draft) | [A] |
 | RC-K1-RCPT | Ballot receipts (`rp-gov-ballot-receipt`), unverified public-submitter tokens (`rp-gov-public-submitter-unverified`) | poll tallied; token expiry | Art. 5(1)(e); ballot secrecy | **on event** | settled by purpose |
@@ -399,6 +400,7 @@ Profiles and start events are those of the schema's table comments (`<DB-id> | <
 | RC-IDT-GRANT | Authorisation grants, expired or revoked (`rp-idt-grant`, `rp-idt-grant-history`) | valid_until or revoked_at | Art. 5(2) | **audit window** | [A-G] |
 | RC-IDT-CORR | Corrections (`rp-idt-correction`) | target record purged | Art. 16, 5(2) | with the target | settled |
 | RC-IDT-IMPORT | Import jobs (`rp-idt-import`) | terminal state | Art. 5(1)(e) | **grace** (files and rows: RC-K1-IMPORT) | [A-G] |
+| RC-IDT-INVITE | Invitations made from inside the app (`rp-idt-invite`; app table `member_invite`: the account id of the invited and of the inviting person, the choices made, a free-text basis note) | accepted, revoked or expired; an erasure request of the invited or the inviting person | Art. 5(1)(e), 17 | **grace**; on an erasure request the invited person's rows are deleted and the inviter's id is overwritten, **on event** | [A-G] |
 
 ### 7.3 Meetings, minutes and resolutions (gov)
 
@@ -622,7 +624,7 @@ owner named.
 | A-D8 | Superseded by [D R29-I6]: 30 days for every log class, pseudonymised logs included (formerly the documented tier 14/30, 30/90, 90/180) | DPO question 8 |
 | A-D11 | Newsletter consent evidence kept for the audit window | DPO question 11 |
 | A-MOD | **Resolved 2026-10-30.** The default profiles of RC-MOD-DATA and RC-MOD-EXPORT run on the 30-day grace after a module is switched off (profile ids from [D R29-I24] stay) | The DSB's quick answer of 2026-10-30, question 14 (relayed by the operator; the full written catalogue follows), accepted in full; §3 re-dated. The reading date at the top stays 2026-09-25 until a written answer arrives (§3 step 2) |
-| A | Unlabelled [A] rows (trace, cache TTL, plumbing, working sessions, drafts, import rows, unread notifications, contact forms, verification-artefact deletion) | Operator confirmation; re-dated with the rest |
+| A | Unlabelled [A] rows (trace, cache TTL, plumbing, rights shadow log, working sessions, drafts, import rows, unread notifications, contact forms, verification-artefact deletion) | Operator confirmation; re-dated with the rest |
 
 ---
 

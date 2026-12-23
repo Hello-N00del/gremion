@@ -11,7 +11,8 @@ import { RosterPreconditionError, kernelWrite, systemWriter } from './system-wri
 import { applyKernelChain } from './testing/apply-kernel-chain'
 import { createThrowawayDb } from './testing/throwaway-db'
 import { accounts, fakeKc, legacy, realmKc, resetRosterWorld, sub } from './testing/backfill-world'
-import { inKernel } from './testing/idt-fixture'
+import { inKernel, seedKernelBase } from './testing/idt-fixture'
+import { listHistory } from '../governance/governance-db'
 
 const ACTOR = '0192f3e0-1a2b-7c3d-8e4f-0123456789a1'
 let customerId: string
@@ -56,6 +57,23 @@ const tenuresOf = (seat: string) =>
     `SELECT p.idp_subject AS sub, t.starts_on::text AS starts, t.ended_on::text AS ended, t.warning_codes AS codes FROM idt.tenure t JOIN idt.person p ON p.person_id = t.person_id WHERE t.seat_id = (SELECT seat_id FROM idt.seat WHERE app_seat_id = $1) ORDER BY t.starts_on`,
     [seat],
   )
+
+/** The rows of one office by start day: subject (null = the erased placeholder), parked (a start before 1911), warning codes. */
+const officeRows = async (seat: string): Promise<[string | null, boolean, string[]][]> => (await tenuresOf(seat)).map((t) => [t.sub, t.starts < '1911-01-01', t.codes])
+const parkedNotes = async () => (await rows<{ before: unknown }>(`SELECT before FROM idt.roster_change WHERE basis_note = 'superseded_record_parked' ORDER BY change_id`)).map((r) => r.before)
+
+/** A kernel model as before any run; the legacy roster is kept. */
+async function resetKernelModel(): Promise<void> {
+  const schema = getDb()
+  await schema.unsafe('DROP SCHEMA IF EXISTS idt CASCADE')
+  await applyKernelChain(schema)
+  await seedKernelBase(schema, customerId)
+  await inKernel(schema, customerId, async (tx) => {
+    await tx`INSERT INTO idt.org_unit_kind (kind_key, customer_id, level, label_de, label_en, can_hold_seats, origin, created_by_kind, updated_by_kind)
+             VALUES ('verwaltung', ${customerId}, 'body', 'verwaltung', 'administration', true, 'vendor_default', 'system', 'system')
+             ON CONFLICT (kind_key) DO NOTHING`
+  })
+}
 
 /** A small customer: one council with a committee, a group, offices, and the people of every kind. */
 async function seedCustomer() {
@@ -706,34 +724,86 @@ describe('a successor that was recorded late, and an office given twice to one p
     const c = await seedCustomer()
     const id = await archive(c.seats.chair, c.p.chair, 'current_date - 10')
     await legacy.assignment({ seat: c.seats.chair, sub: c.p.prev, start: 'current_date - 20', end: 'current_date + 300' })
-    const r = await run(kcFor(c))
-    expect(r.state).toBe('blocked')
-    expect(r.quarantined).toEqual([{ table: 'role_assignment_history', id, code: 'successor_starts_first' }])
+    const r = await settles(kcFor(c))
+    expect(r.superseded).toEqual([{ table: 'role_assignment_history', id, code: 'successor_starts_first' }])
+    expect(r.remapped.superseded).toBe(1)
+    expect(r.counts['tenures.superseded']).toEqual({ legacy: 1, idt: 1 })
+    expect(await officeRows(c.seats.chair)).toEqual([[c.p.chair, true, ['backfill_superseded']], [c.p.prev, false, []]])
+    expect(await parkedNotes()).toEqual([{ record: id, startsOn: await day(-10), endedOn: await day(0), plannedEndOn: await day(100) }])
   })
 
-  it('an office revoked and given again to the same person from the same day never collides silently: the run is blocked and names the revoked row', async () => {
+  it('a correction with the same start day (another person): preview and run count the row; the legacy history shows it, the kernel history does not (a named difference)', async () => {
+    const c = await seedCustomer()
+    const id = await archive(c.seats.chair, c.p.chair, 'current_date - 30')
+    await legacy.assignment({ seat: c.seats.chair, sub: c.p.prev, start: 'current_date - 30', end: 'current_date + 300' })
+    const kc = kcFor(c)
+    const preview = await run(kc, { dryRun: true })
+    expect([preview.state, preview.remapped.superseded]).toEqual(['verified', 1])
+    expect(preview.superseded).toEqual([{ table: 'role_assignment_history', id, code: 'same_day_restart' }])
+    await settles(kc)
+    expect((await listHistory(c.committee)).filter((x) => x.role_id === c.seats.chair).map((x) => x.user_keycloak_id)).toEqual([c.p.chair])
+    const [grants] = await rows<{ n: string }>(`SELECT count(*) AS n FROM idt.authz_grant g JOIN idt.tenure t ON t.tenure_id = g.origin_tenure_id WHERE 'backfill_superseded' = ANY(t.warning_codes) AND g.state IN ('scheduled', 'active')`)
+    expect(Number(grants!.n)).toBe(0)
+    expect((await kernelListHistory(c.committee, { db: getDb(), customerId })).filter((x) => x.user_keycloak_id === c.p.chair)).toEqual([])
+    expect((await kernelGetActiveAssignment(c.seats.chair, { db: getDb(), customerId }))?.user_keycloak_id).toBe(c.p.prev)
+  })
+
+  it('a correction made after a run had written the first holder: the written row moves into the parked window, and the model equals a fresh backfill', async () => {
     const c = await seedCustomer()
     const kc = kcFor(c)
-    const id = await archive(c.seats.chair, c.p.chair, 'current_date - 60', 'current_date + 100', 'recalled')
-    await legacy.assignment({ seat: c.seats.chair, sub: c.p.chair, start: 'current_date - 60', end: 'current_date + 300' })
-    for (const again of [1, 2]) {
-      const r = await run(kc)
-      expect(r.state, `run ${again}`).toBe('blocked')
-      expect(r.quarantined, `run ${again}`).toEqual([{ table: 'role_assignment_history', id, code: 'same_day_restart' }])
-    }
+    const live = await legacy.assignment({ seat: c.seats.sec, sub: c.p.chair, start: 'current_date - 30', end: 'current_date + 300' })
+    await settles(kc)
+    await getDb()`DELETE FROM role_assignments WHERE id = ${live}`
+    const id = await legacy.history({ seat: c.seats.sec, sub: c.p.chair, start: 'current_date - 30', end: 'current_date + 300', reason: 'removed', createdAt: 'now()' })
+    await legacy.assignment({ seat: c.seats.sec, sub: c.p.prev, start: 'current_date - 30', end: 'current_date + 300' })
+    const r = await settles(kc)
+    expect(r.superseded.map((x) => x.id)).toEqual([id])
+    const incremental = await officeRows(c.seats.sec)
+    expect(incremental).toEqual([[c.p.chair, true, ['backfill_superseded']], [c.p.prev, false, []]])
+    await resetKernelModel()
+    await settles(kc)
+    expect(await officeRows(c.seats.sec)).toEqual(incremental)
   })
 
-  it('and the same two rows after a run that had written the first one', async () => {
+  it('an office revoked and given again to the same person from the same day: the revoked row is parked, the live one is held', async () => {
+    const c = await seedCustomer()
+    const id = await archive(c.seats.chair, c.p.chair, 'current_date - 60', 'current_date + 100', 'recalled')
+    await legacy.assignment({ seat: c.seats.chair, sub: c.p.chair, start: 'current_date - 60', end: 'current_date + 300' })
+    const r = await settles(kcFor(c))
+    expect(r.superseded).toEqual([{ table: 'role_assignment_history', id, code: 'same_day_restart' }])
+    expect(await officeRows(c.seats.chair)).toEqual([[c.p.chair, true, ['backfill_superseded']], [c.p.chair, false, []]])
+  })
+
+  it('and the same two rows after a run had written the first one; when the second is taken back, the parked row is left as an orphan', async () => {
     const c = await seedCustomer()
     const kc = kcFor(c)
     expect((await run(kc)).state).toBe('verified')
-    const id = await archive(c.seats.chair, c.p.chair, 'current_date - 60')
+    await archive(c.seats.chair, c.p.chair, 'current_date - 60')
     await legacy.assignment({ seat: c.seats.chair, sub: c.p.chair, start: 'current_date - 60', end: 'current_date + 300' })
-    const r = await run(kc)
-    expect(r.quarantined).toEqual([{ table: 'role_assignment_history', id, code: 'same_day_restart' }])
-    // the second assignment is taken back: nothing of the blocked run stands in the way
+    expect((await settles(kc)).remapped.superseded).toBe(1)
     await getDb()`DELETE FROM role_assignments WHERE role_id = ${c.seats.chair}`
-    await settles(kc)
+    expect((await settles(kc)).remapped.superseded).toBe(0)
+    expect((await officeRows(c.seats.chair)).filter(([, parked]) => parked).map(([, , codes]) => [...codes].sort())).toEqual([['backfill_orphan', 'backfill_superseded']])
+  })
+
+  it('a parked row whose holder was erased since goes to the placeholder person', async () => {
+    const c = await seedCustomer()
+    await archive(c.seats.sec, c.p.outsider, 'current_date - 30')
+    await legacy.assignment({ seat: c.seats.sec, sub: c.p.prev, start: 'current_date - 30', end: 'current_date + 300' })
+    await settles(kcFor(c))
+    await getDb()`UPDATE role_assignment_history SET user_keycloak_id = NULL WHERE user_keycloak_id = ${c.p.outsider}`
+    await settles(fakeKc({ users: accounts(...Object.values(c.p).filter((x) => x !== c.p.gone && x !== c.p.outsider)), roles: { 'council-admin': [c.p.admin], 'it-admin': [c.p.itAdmin] } }))
+    expect((await officeRows(c.seats.sec)).map(([s, parked]) => [s, parked])).toEqual([[null, true], [c.p.prev, false]])
+  })
+
+  it('a conflict among rows of the live table still blocks', async () => {
+    const c = await seedCustomer()
+    const id = await legacy.assignment({ seat: c.seats.sec, sub: c.p.chair, start: 'current_date - 30', end: 'current_date - 30', status: 'vacated' })
+    await legacy.assignment({ seat: c.seats.sec, sub: c.p.prev, start: 'current_date - 30', end: 'current_date + 300' })
+    const r = await run(kcFor(c))
+    expect(r.state).toBe('blocked')
+    expect(r.superseded).toEqual([])
+    expect(r.quarantined).toEqual([{ table: 'role_assignments', id, code: 'same_day_restart' }])
   })
 })
 

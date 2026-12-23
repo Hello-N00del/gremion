@@ -143,14 +143,13 @@
 
 <!-- The route renders without the app shell (files.slot.ts bareRoutes), so this page owns the whole viewport:
      100dvh follows a phone's visible area as the address bar moves (100vh is taller than what is visible). The
-     env() insets only take effect where the viewport meta asks for viewport-fit=cover (app.html does not, the
-     app shell does not want it); without it the browser already keeps the page out of a notch and the home
-     indicator, and the insets are 0. They are kept so the page stays correct if that changes. min-height: 0 lets the
-     iframe fill the remaining flex height on short viewports. -->
+     app.html asks for viewport-fit=cover, so this page keeps itself out of the notch and the home indicator with the
+     env() insets (0px on screens without them). min-height: 0 lets the iframe fill the remaining flex height on
+     short viewports. -->
 <div
   data-testid="editor-root"
   class="flex flex-col bg-paper"
-  style="height: 100dvh; min-height: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);"
+  style="height: 100dvh; min-height: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);"
 >
   <header data-testid="editor-bar" class="flex items-center gap-3 px-3 border-b bg-paper shrink-0" style="min-height: 44px;">
     <span class="text-sm font-medium truncate flex-1 min-w-0">{displayName}</span>

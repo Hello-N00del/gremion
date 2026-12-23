@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter } from '$lib/server/members-admin/flow'
+import { answering, enter } from '$lib/server/members-admin/flow'
 import { revokeFlow } from '$lib/server/members-admin/grants'
 
 // User management (U17): POST /api/rights/grants/[id]/revoke. The grant is resolved to its committee on the server. A grant that follows a membership or an
@@ -7,5 +7,5 @@ import { revokeFlow } from '$lib/server/members-admin/grants'
 export const POST: RequestHandler = async (event) => {
   const e = await enter(event)
   if (e instanceof Response) return e
-  return revokeFlow('gremion-ui/src/routes/api/rights/grants/[id]/revoke/+server.ts#POST:POST:1', e, event, event.params.id)
+  return answering(() => revokeFlow('gremion-ui/src/routes/api/rights/grants/[id]/revoke/+server.ts#POST:POST:1', e, event, event.params.id))
 }

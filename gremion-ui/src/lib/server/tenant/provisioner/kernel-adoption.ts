@@ -4,6 +4,9 @@
 // the deploy and the CD data step run; the provisioner never runs that chain. So adoption answers with a stable PENDING code until the model is
 // ready, leaves the customer in app mode (fully working) and says which command comes next.
 //
+// A REPEAT on a customer that is on the kernel roster moves nothing and projects the realm roles of its administrators again: what failed at the move
+// (the projection runs after it and never undoes it) is made up for by running the verb once more.
+//
 // WHAT IT DOES once the model is ready: exactly the cutover of an existing customer, run by the system. The backfill (roster/backfill.ts) copies the
 // anchors, members and offices the customer has into the kernel model, makes the persons and the customer-scoped grants of every holder of an admin
 // realm role (the two first administrators the provisioner always creates hold `council-admin` and `it-admin` directly: `ensureAdmins`), checks both sides
@@ -23,17 +26,30 @@ import { getRolloutFresh } from '$lib/server/rollout'
 import { flipCutover, type CutoverDeps, type CutoverOutcome } from '$lib/server/roster/cutover'
 import { diagnose, failureToken } from '$lib/server/roster/diagnostics'
 import { rosterRead } from '$lib/server/roster/ids'
+import { ADMINISTRATION_BODY_KIND, ADMIN_REALM_ROLES } from '$lib/server/roster/mapping'
 import { assertCatalogueReady, RosterPreconditionError, type KernelWriteOptions } from '$lib/server/roster/system-writer'
 import { KernelRosterUnavailableError } from '$lib/server/roster/types'
 import type { PgTransaction } from '$lib/server/db/tx'
+import { projectWithFollowUp } from './project-roles'
 
 /** The audit actor of a run the provisioner starts: a service principal, never a person and never a made-up Keycloak id. */
 export const PROVISIONER_ACTOR = 'provisioner-service'
 
-export type PendingCode = 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'
+type PendingCode = 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'
+
+/** How the realm-role projection of the persons of a run ended. */
+export interface ProjectionCount {
+  projected: number
+  failed: number
+  totpRequired: number
+}
+
+/** What to say about a projection that did not reach everybody; '' when there is nothing to say. */
+export const projectionNote = (p: ProjectionCount | null | undefined, command: string): string =>
+  p && p.failed > 0 ? `the realm roles of ${p.failed} administrator(s) could not be brought in line: run ${command} again` : ''
 
 export type RosterAdoption =
-  | { status: 'already_kernel' }
+  | { status: 'already_kernel'; projection?: ProjectionCount }
   | { status: 'adopted'; runId: string; admins: Record<string, number>; projection: { projected: number; failed: number; totpRequired: number } | null }
   /** the kernel model is not ready: the customer stays in app mode, fully working; `next` names the command to run once it is */
   | { status: 'pending'; code: PendingCode; next: string }
@@ -41,6 +57,12 @@ export type RosterAdoption =
   | { status: 'refused'; code: string; quarantined: number }
   /** an unexpected failure (Keycloak, the database): the code is a token, never a message */
   | { status: 'failed'; code: string }
+
+/** The log line of the `adopt-kernel-roster` verb. */
+export function adoptionLine(slug: string, r: RosterAdoption): string {
+  const note = r.status === 'adopted' || r.status === 'already_kernel' ? projectionNote(r.projection, `adopt-kernel-roster ${slug}`) : ''
+  return `adopt-kernel-roster ${slug}: ${r.status}${'code' in r ? ` (${r.code})` : ''}${note ? `; ${note}` : ''}`
+}
 
 export interface AdoptDeps {
   /** the Keycloak client of this customer's realm (read: users, role members, groups; write: the realm role mappings of the projection) */
@@ -66,8 +88,7 @@ export async function adoptKernelRoster(deps: AdoptDeps): Promise<RosterAdoption
   try {
     // 1. the source, read fresh; a customer that is on the kernel roster needs nothing (and must not leave a refused run in the audit trail)
     if ((await getRolloutFresh('roster.source', getDb() as unknown as PgTransaction)) === 'kernel') {
-      log('roster: this customer already reads its roster from the kernel model; nothing to do')
-      return { status: 'already_kernel' }
+      return await projectAgain(deps)
     }
     // 2. the app role's access to idt, then the question whether the model is there at all (a raw "no such schema" must not become a failed run)
     await deps.ensureAppReader?.()
@@ -81,6 +102,41 @@ export async function adoptKernelRoster(deps: AdoptDeps): Promise<RosterAdoption
     const d = diagnose(err)
     console.error('[kernel-adoption] the roster could not be moved to the kernel model:', JSON.stringify(d))
     log(`roster: adoption failed (${failureToken(d)}); the customer stays in app mode, run ${deps.nextCommand} again`)
+    return { status: 'failed', code: failureToken(d) }
+  }
+}
+
+/** A customer that is on the kernel roster: nothing moves; every holder of a customer-wide admin role is projected again. */
+async function projectAgain(deps: AdoptDeps): Promise<RosterAdoption> {
+  const log = deps.log ?? (() => {})
+  log('roster: this customer already reads its roster from the kernel model; nothing to move')
+  try {
+    await deps.ensureAppReader?.()
+    const read = { ...(deps.kernel?.db ? { db: deps.kernel.db } : {}), ...(deps.kernel?.customerId ? { customerId: deps.kernel.customerId } : {}) }
+    const admins = await rosterRead(read, async (tx) =>
+      (await tx`
+        SELECT DISTINCT g.subject_person_id::text AS person_id FROM idt.authz_grant g JOIN idt.body b ON b.body_id = g.body_id AND b.kind_key = ${ADMINISTRATION_BODY_KIND}
+         WHERE g.grant_kind = 'role' AND g.resource_id IS NULL AND g.role_key = ANY(${ADMIN_REALM_ROLES.map((r) => r.roleKey)}::text[])
+           AND g.state IN ('scheduled', 'active') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`) as unknown as { person_id: string }[],
+    )
+    const count: ProjectionCount = { projected: 0, failed: 0, totpRequired: 0 }
+    for (const { person_id } of admins) {
+      try {
+        const r = await projectWithFollowUp(person_id, { kc: deps.kc, read })
+        count.projected += 1
+        if (r.totpRequired) count.totpRequired += 1
+      } catch {
+        count.failed += 1 // counted and named below; a Keycloak message can carry a name
+      }
+    }
+    log(`roster: the realm roles of ${count.projected} of ${admins.length} administrator(s) are in line`)
+    const note = projectionNote(count, deps.nextCommand)
+    if (note) log(`roster: ${note}`)
+    return { status: 'already_kernel', projection: count }
+  } catch (err) {
+    const d = diagnose(err)
+    console.error('[kernel-adoption] the administrators could not be projected again:', JSON.stringify(d))
+    log(`roster: the administrators could not be projected again (${failureToken(d)}); the customer stays on the kernel roster, run ${deps.nextCommand} again`)
     return { status: 'failed', code: failureToken(d) }
   }
 }
@@ -104,6 +160,8 @@ function pend(code: PendingCode, deps: AdoptDeps): RosterAdoption {
 
 function outcomeOf(out: CutoverOutcome, deps: AdoptDeps): RosterAdoption {
   if (out.result === 'ok') {
+    const note = projectionNote(out.projection, deps.nextCommand)
+    if (note) deps.log?.(`roster: ${note}`)
     return { status: 'adopted', runId: out.runId, admins: out.report?.admins ?? {}, projection: out.projection ?? null }
   }
   // a refusal that is only the model not being ready (a race with the probe above)

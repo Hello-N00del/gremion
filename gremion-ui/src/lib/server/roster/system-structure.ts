@@ -46,13 +46,13 @@ export async function withStructureTx<T>(fn: (tx: KernelTx, source: RosterSource
   )
 }
 
-export interface UnitRef {
+interface UnitRef {
   bodyId: string
   orgUnitId: string
 }
 
 /** The kernel unit (and its body) of a committee anchor id, or null. */
-export async function unitRefIn(tx: KernelTx, appUnitId: string): Promise<UnitRef | null> {
+async function unitRefIn(tx: KernelTx, appUnitId: string): Promise<UnitRef | null> {
   const rows = (await tx`SELECT body_id::text AS body_id, org_unit_id::text AS org_unit_id FROM idt.org_unit WHERE app_unit_id = ${appUnitId}::uuid AND state = 'active'`) as unknown as { body_id: string; org_unit_id: string }[]
   return rows[0] ? { bodyId: rows[0].body_id, orgUnitId: rows[0].org_unit_id } : null
 }
@@ -91,7 +91,7 @@ export async function createUnit(data: CreateOrgUnitInput, inAnchorTx?: (tx: Ker
 // ---- offices ------------------------------------------------------------------------------------------------------
 
 /** The key of the bundle role of an office made without a legacy seat: `ofc_` and 12 random hex characters. */
-export const newOfficeRoleKey = (): string => `ofc_${randomBytes(6).toString('hex')}`
+const newOfficeRoleKey = (): string => `ofc_${randomBytes(6).toString('hex')}`
 
 export interface OfficeInput {
   /** the committee anchor id */
@@ -124,7 +124,7 @@ export async function ensureOfficeIn(tx: KernelTx, i: OfficeInput): Promise<{ se
 
 // ---- people -------------------------------------------------------------------------------------------------------
 
-export interface PersonInput {
+interface PersonInput {
   /** the Keycloak subject */
   sub: string
   name: string
@@ -134,7 +134,7 @@ export interface PersonInput {
 }
 
 /** The database's current day, as YYYY-MM-DD. */
-export async function todayIn(tx: KernelTx): Promise<string> {
+async function todayIn(tx: KernelTx): Promise<string> {
   return ((await tx`SELECT current_date::text AS today`) as unknown as { today: string }[])[0]!.today
 }
 

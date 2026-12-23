@@ -85,7 +85,7 @@ export interface GrantView {
   rowVersion: number
 }
 
-export interface DerivedGrantView {
+interface DerivedGrantView {
   grantId: string
   bodyId: string
   subjectPersonId: string
@@ -100,7 +100,7 @@ export interface DerivedGrantView {
   state: 'scheduled' | 'active'
 }
 
-export interface RevokeAllView {
+interface RevokeAllView {
   grants: GrantView[]
   remainingDerived: DerivedGrantView[]
 }
@@ -192,19 +192,19 @@ function asRevokeAll(b: unknown): RevokeAllView | null {
 
 // ---- the client -------------------------------------------------------------------------------------------------------
 
-export interface CreateRoleInput {
+interface CreateRoleInput {
   /** the KERNEL org_unit id of the committee that owns the role; absent = a customer-wide role */
   unitId?: string
   labelDe: string
   labelEn: string
   capabilityKeys: readonly string[]
 }
-export interface UpdateRoleInput {
+interface UpdateRoleInput {
   labelDe?: string
   labelEn?: string
   capabilityKeys?: readonly string[]
 }
-export interface IssueGrantInput {
+interface IssueGrantInput {
   /** the KERNEL body id */
   bodyId: string
   subjectPersonId: string

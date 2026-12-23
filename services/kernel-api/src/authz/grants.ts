@@ -15,7 +15,7 @@
 //  - operator: granter_kind='operator', source='control_panel'. No HTTP caller
 //    at P1 (lane note C4): exercised through the service layer only.
 // A self-grant is always refused (FLOW-IDN-003 self-escalation).
-import { capabilityDef, CUSTOMER_ADMIN_ROLE_KEYS, isPrivilegedCapability, isPrivilegedRole, ROSTER_ROLE_KEYS, roleDef, roleIncludes } from './catalogue.ts'
+import { capabilityDef, CUSTOMER_ADMIN_ROLE_KEYS, isPrivilegedCapability, privilegedRole, ROSTER_ROLE_KEYS, roleDef, roleIncludes } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { emitGrantEvent, type GrantRow } from './events.ts'
 import { customerWideGrantRoles, decideInTx, type EnabledModules } from './pdp.ts'
@@ -107,12 +107,13 @@ async function holdsCommitteeManage(tx: Sql, personId: string, bodyId: string): 
 interface RoleRow {
   scope_level: 'body' | 'customer'
   privileged: boolean
+  capability_keys: string[]
   owner_org_unit_id: string | null
   state: string
   origin: string
 }
 async function loadRoleRow(tx: Sql, key: string): Promise<RoleRow | null> {
-  const rows = await tx<RoleRow[]>`SELECT scope_level, privileged, owner_org_unit_id::text, state, origin FROM idt.role WHERE role_key = ${key}`
+  const rows = await tx<RoleRow[]>`SELECT scope_level, privileged, capability_keys, owner_org_unit_id::text, state, origin FROM idt.role WHERE role_key = ${key}`
   return rows[0] ?? null
 }
 
@@ -161,7 +162,7 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
     if (req.grantKind === 'role' ? !vendorRole && !(customerRole && customerRole.origin === 'customer_defined' && customerRole.state === 'active') : !capabilityDef(req.key)) {
       throw new GrantError('unknown_key', `${req.grantKind} ${req.key} is not in the catalogue`)
     }
-    const privileged = req.grantKind === 'role' ? (vendorRole ? isPrivilegedRole(req.key) : customerRole!.privileged) : isPrivilegedCapability(req.key)
+    const privileged = req.grantKind === 'role' ? privilegedRole(req.key, customerRole) : isPrivilegedCapability(req.key)
     // (3) the roster facts and the roster's own roles are never granted by hand (the database guard is the second line)
     if (req.grantKind === 'capability' && capabilityDef(req.key)!.statuteBound) throw new GrantError('statute_bound_refused', `${req.key} is a fact of the roster, never granted`)
     if (req.grantKind === 'role' && source === 'customer_admin' && ROSTER_ROLE_KEYS.has(req.key)) throw new GrantError('statute_bound_refused', `role ${req.key} comes from the roster only`)
@@ -305,9 +306,9 @@ export async function revokeGrant(sql: Sql, deps: GrantDeps, customerId: string,
     if (!g) throw new GrantError('not_open', 'no such grant in this customer')
     const who = await authoriseManager(tx, deps, customerId, revoker, g.body_id, g.resource_id ? { kind: g.resource_kind!, id: g.resource_id } : null)
     await assertRevokeIncluded(tx, who, g.body_id, g)
-    // a customer-defined role is privileged as its row says; the vendor catalogue knows the built-in roles only
+    // the vendor catalogue knows the built-in roles only: a customer-defined one is read from its row
     const customerRole = g.role_key && !roleDef(g.role_key) ? await loadRoleRow(tx, g.role_key) : null
-    const privileged = g.role_key ? (customerRole ? customerRole.privileged : isPrivilegedRole(g.role_key)) : g.capability_key ? isPrivilegedCapability(g.capability_key) : false
+    const privileged = g.role_key ? privilegedRole(g.role_key, customerRole) : g.capability_key ? isPrivilegedCapability(g.capability_key) : false
     if (privileged) requireStepUp(revoker, deps)
     // after the authority checks, so a caller without authority learns nothing of the grant's origin
     if (DERIVED_SOURCES.has(g.source) && (g.state === 'scheduled' || g.state === 'active')) {

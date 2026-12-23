@@ -22,7 +22,7 @@ import type { Sql } from '@gremion/db'
 /** The repository root: this file sits at gremion-ui/src/lib/server/roster/testing/. */
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../..')
 
-export const KERNEL_API_CHAIN = 'kernel-api'
+const KERNEL_API_CHAIN = 'kernel-api'
 
 export interface ChainFile {
   /** `0004_idt_role_capability.sql` */

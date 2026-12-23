@@ -4,21 +4,28 @@
 // teardown rolls the delete back). In kernel mode the kernel's archive is one more step, and it can neither be rolled back nor be asked twice with
 // the same meaning, so the ORDER is chosen so that every step that can still REFUSE comes before the first destruction outside the database:
 //
-//   0. (before anything is held) the lookups: the kernel unit and its state, the people an archive ends or withdraws (an open or future membership
-//      or tenure). The installed modules are asked about their rows (the route did, outside any lock).
+//   0. (before anything is held) the lookups: the kernel unit and its state, the people an archive ends or withdraws (every membership or tenure
+//      that is not over). The installed modules are asked about their rows (the route did, outside any lock). Members and offices, those booked for a
+//      later day included, block the delete (2b): what the archive still ends is a row nobody counts, such as an office whose term and grace ran out
+//      without being closed, or a placement made since.
 //   1. DORMANT removal rows for those people in the durable outbox (own transaction; `next_attempt_at` a few minutes ahead, so the worker does not
 //      act yet). Their purpose: whatever happens after the archive, the access of an ended placement to Keycloak, Matrix and Nextcloud follows
 //      within the worker's next pass, without a migration and without trusting this process to stay alive.
 //   2. ONE transaction under the shared roster lock, as the `structure` writer:
 //        a. the unit row is locked (FOR UPDATE: records that point at it wait);
-//        b. the dependents are counted (live members and live offices block, as in app mode: nobody loses a seat by this delete; the rest as before);
+//        b. the dependents are counted (members and offices, live or booked for later, block, as in app mode: nobody loses a seat by this delete; the
+//           rest as before);
 //        c. the anchor DELETE is tried in a savepoint and taken back: the foreign key nobody anticipated fails HERE, before anything irreversible;
 //        d. the KERNEL ARCHIVE: its own authorizer, the fresh login and the last-council-admin guard decide. A refusal rolls everything back;
 //        --- the point of no return: the unit is archived in the kernel ---
-//        e. the dormant rows are made due (they commit on their own: the transaction may still roll back);
-//        f. the anchor is DELETEd for real (uncommitted) and the external resources are torn down (children first, Keycloak last); a failure rolls
-//           the delete back and answers 207.
-//   3. the transaction commits: the anchor is gone (the ledger and the pending ops with it). The boards of the unit are cleaned up after.
+//        e. the dormant rows are owed their activation. It has to commit on its own (a rollback must not take it back) and this transaction holds
+//           its connection, so it is made the moment the transaction has ended (step 3);
+//        f. the ledger is read, the anchor is DELETEd for real (uncommitted) and the external resources are torn down (children first, Keycloak
+//           last); a failure rolls the delete back and answers 207.
+//   3. the transaction ends. Committed: the anchor is gone (the ledger and the pending ops with it). Rolled back after the archive: the dormant rows
+//      are made due now (2e). The boards of the unit are cleaned up after a commit.
+//
+// Everything the transaction reads or writes, it does on its own connection: it never asks the pool for a second one while it holds one.
 //
 // CRASH POINTS (each one is a test; `repeat` = the same DELETE again, which skips the archive when the unit is archived already):
 //   before 2d            nothing happened outside the database: the dormant rows are dropped (a PROVEN refusal: the kernel's own 4xx answer, or the
@@ -27,10 +34,13 @@
 //   2d outcome unknown   the archive may have been made (an unknown outcome, or a 503: a connection lost AT the kernel's commit answers 503 too).
 //                        The transaction rolls back, the dormant rows stay: if it was made, they wake and the worker removes the people from the
 //                        resources; if not, they are superseded. The answer says `outcomeUnknown` where the client knows it. Repeat: completes.
-//   after 2d, before 2e  the unit is archived, the anchor stays (the transaction died), the rows are dormant: the worker's pass after `DORMANT_MINUTES`
-//                        removes the people (and reconcileRemovals repairs the Keycloak group at once). Repeat: no archive, completes.
-//   2f teardown failed   207, the anchor stays, the rows are due: the worker removes the people, the failed resource is retried by the repeat.
+//   after 2d, before 2e  the unit is archived, the anchor stays (the process died with the transaction open), the rows are dormant: the worker's pass
+//                        after `DORMANT_MINUTES` removes the people (and reconcileRemovals repairs the Keycloak group at once). Repeat: no archive,
+//                        completes. An activation that fails leaves the same state.
+//   2f teardown failed   207, the anchor stays, the rows are due once the transaction is rolled back: the worker removes the people, the failed
+//                        resource is retried by the repeat.
 //   after 2f, before 3   the resources are gone, the anchor stays (the ledger rows still name them): the repeat's teardown is 404-tolerant, completes.
+//                        The rows are due after an error; after a process death they are dormant and wake by themselves.
 import { getDb } from '$lib/server/db'
 import type { PgTransaction } from '$lib/server/db/tx'
 import { json } from '@sveltejs/kit'
@@ -62,7 +72,7 @@ export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRef
   let rows: string[] = []
   for (const subject of prep.subjects) rows = rows.concat(await enqueueDormantRemoveOps(unitId, subject, subsystems))
   // whether the archive may have been made: `no` (not asked, or definitely refused), `maybe` (asked, the outcome is unknown), `yes`
-  let archived: 'no' | 'maybe' | 'yes' = 'no'
+  let archived = 'no' as 'no' | 'maybe' | 'yes'
   try {
     await getDb().begin(async (tx) => {
       await withRosterWriteLock(tx, async (source) => {
@@ -96,15 +106,11 @@ export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRef
           if (isProvenRefusal(err)) archived = 'no'
           throw err
         }
-        // the point of no return: from here the rows are due (a failure to say so leaves them dormant: the worker wakes them)
-        try {
-          await activateRemoveOps(rows)
-        } catch {
-          console.error('[committee-delete] the removal rows could not be made due after the archive (code activate_failed); they wake up on their own')
-        }
+        // the point of no return. The ledger is read here: the DELETE below takes its rows with it
+        const held = await getResources(unitId, tx)
         // the real DELETE (CASCADE clears the unit's own rows, org-unit-dependents.ts); nothing is committed yet
         await deleteOrgUnitAnchor(tx, unitId)
-        const report = await deprovisionOrgUnit(unitId)
+        const report = await deprovisionOrgUnit(unitId, undefined, held)
         if (report.subsystems.some((s) => s.status === 'failed')) {
           // Keep the unit so the teardown can be retried: the rollback puts the row back. The roster is archived; a repeat completes.
           throw new RollbackWith(json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 }))
@@ -115,6 +121,14 @@ export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRef
     // nothing was ended (a refusal, a missing row, a foreign key, the dependents, any error before the archive): the dormant rows go.
     // After an archive that may have been made they stay: the worker decides by the roster.
     if (archived === 'no') await dropRemoveOps(rows)
+    // 2e: the archive was made and the delete was rolled back: the rows are due now (a failure to say so leaves them dormant, the worker wakes them)
+    if (archived === 'yes') {
+      try {
+        await activateRemoveOps(rows)
+      } catch {
+        console.error('[committee-delete] the removal rows could not be made due after the archive (code activate_failed); they wake up on their own')
+      }
+    }
     if (err instanceof RollbackWith) return err.response
     throw err
   }

@@ -100,6 +100,7 @@ import {
 import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
 import { customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
+import { adoptionLine, projectionNote } from '../src/lib/server/tenant/provisioner/kernel-adoption'
 import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
 import { fixtureIdentities } from '../src/lib/server/tenant/provisioner/fixture-identities'
 import { frontendUrlFor } from '../src/lib/server/tenant/provisioner/realm-doc'
@@ -834,7 +835,7 @@ async function cmdPhase(which: 'a' | 'b'): Promise<void> {
       console.log(JSON.stringify({ phase: 'a', slug, customerId: r.customer.id, token: r.customer.token, ran: r.run.ran }))
     } else {
       const r = await createPhaseB(spec, deps)
-      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}; roster ${r.roster === null ? 'not asked' : r.roster.status}${r.roster?.status === 'pending' ? ` (${r.roster.code}: run ${r.roster.next} after the kernel-api chain)` : ''}${r.roster?.status === 'not_asked' ? ` (${r.roster.code}: run ${r.roster.next} to switch it)` : ''}`)
+      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}; roster ${r.roster === null ? 'not asked' : r.roster.status}${r.roster?.status === 'pending' ? ` (${r.roster.code}: run ${r.roster.next} after the kernel-api chain)` : ''}${r.roster?.status === 'not_asked' ? ` (${r.roster.code}: run ${r.roster.next} to switch it)` : ''}${r.roster?.status === 'adopted' && (r.roster.projection?.failed ?? 0) > 0 ? `; ${projectionNote(r.roster.projection, `adopt-kernel-roster ${slug}`)}` : ''}`)
       // `roster` is part of the create's report: a customer that is not on the kernel roster yet says why and which command comes next; a customer that was
       // already active when phase B began is never switched by it (`not_asked`, naming the explicit command)
       console.log(JSON.stringify({ phase: 'b', slug, enabled: r.enabled, reloaded: r.reloaded, activated: r.activated, ran: r.run.ran, roster: r.roster }))
@@ -842,7 +843,6 @@ async function cmdPhase(which: 'a' | 'b'): Promise<void> {
   })
 }
 
-// create-harden H3: the host's last create step, after the router is written.
 // The move of a customer's roster to the kernel model, as an operation of its own: phase B asks for it too, but only while the customer is still being
 // created (it never switches a customer that was already active: that is this verb, run by the operator), and a new customer's kernel model only
 // exists once the kernel-api chain has run (deploy / CD data step). Idempotent; a customer that is already there is left alone.
@@ -850,13 +850,14 @@ async function cmdAdoptKernelRoster(): Promise<void> {
   const slug = slugArg('adopt-kernel-roster')
   await withLive({}, async (deps) => {
     const r = await adoptKernelRosterBySlug(slug, deps)
-    log(`adopt-kernel-roster ${slug}: ${r.roster.status}${'code' in r.roster ? ` (${r.roster.code})` : ''}`)
+    log(adoptionLine(slug, r.roster))
     console.log(JSON.stringify({ verb: 'adopt-kernel-roster', slug, roster: r.roster }))
     // a pending or refused move is a state to act on, not a crash: the customer works in app mode; failed is a non-zero exit
     if (r.roster.status === 'failed') process.exitCode = 1
   })
 }
 
+// create-harden H3: the host's last create step, after the router is written.
 async function cmdActivate(): Promise<void> {
   const slug = slugArg('activate')
   await withLive({}, async (deps) => {

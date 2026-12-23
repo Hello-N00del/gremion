@@ -11,8 +11,7 @@ import { z } from 'zod'
 import { failure, success } from './errors'
 import { deny, type Entered } from './flow'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, issueFlow, listWarnings, readGrants, revokeFlow } from './grants'
-import { authorise, locateUnit, reachFor, type UnitRef } from './scope'
-import { customerScopeId } from './audit'
+import { authorise, locateUnit, reachFor } from './scope'
 import { loadFacts } from '$lib/rights/load'
 
 type Ev = Parameters<typeof authorise>[0]
@@ -27,7 +26,7 @@ export async function listAdmins(site: string, e: Entered, event: Ev, unitId: st
     return success(list.grants, listWarnings(list))
   }
   const reach = await reachFor(e.user, 'idt.grant.read')
-  if (!reach.customerWide && reach.units.length === 0) return deny({ code: 'forbidden', scopeId: await customerScopeId() })
+  if (!reach.customerWide && reach.units.length === 0) return deny({ code: 'forbidden' })
   const units = reach.customerWide ? [...(await loadFacts(e.user)).unitBody.keys()] : reach.units
   const list = await readGrants({ ...(reach.customerWide ? { customer: true } : {}), units, adminOnly: true })
   return success(list.grants, listWarnings(list))
@@ -66,8 +65,10 @@ const revokeSchema = z.object({ grantId: z.string().uuid() }).strict()
 /** DELETE admins `{ grantId }`: takes an ADMIN grant back (any other grant id is refused like an unknown one). */
 export async function revokeAdminFlow(site: string, e: Entered, event: Ev, raw: Record<string, unknown>): Promise<Response> {
   const parsed = revokeSchema.safeParse(raw)
-  if (!parsed.success) return failure('bad_request', 400)
+  // a request that names no grant: who may take no grant back at all hears that first; the shape is for those who may
+  if (!parsed.success) {
+    const reach = await reachFor(e.user, 'idt.grant.manage')
+    return !reach.customerWide && reach.units.length === 0 ? deny({ code: 'forbidden' }) : failure('bad_request', 400)
+  }
   return revokeFlow(site, e, event, parsed.data.grantId, { adminOnly: true })
 }
-
-export type { UnitRef }

@@ -1,4 +1,6 @@
 import { getDb } from '../db'
+import { getRollout } from '../rollout'
+import { kernelOrgUnitIdsForUser } from '../roster/read'
 
 export interface CommitteeElection {
   readonly id: string
@@ -41,10 +43,14 @@ export const ElectionDb = {
 
   /**
    * Elections visible to a user: those of every org-unit the user is a member of.
-   * Membership (org_unit_members) is the source of truth — the redesign dropped
-   * org_units.keycloak_group_id, so visibility no longer keys off Keycloak groups.
+   * Membership is read where roster.source says the roster is kept (not from
+   * Keycloak groups): the legacy table org_unit_members, or the kernel model
+   * through the roster reader.
    */
   async findVisibleToUser(userKeycloakId: string): Promise<readonly CommitteeElection[]> {
+    if ((await getRollout('roster.source')) === 'kernel') {
+      return ElectionDb.findByOrgUnitIds([...(await kernelOrgUnitIdsForUser(userKeycloakId))])
+    }
     const sql = getDb()
     return sql<CommitteeElection[]>`
       SELECT ce.*

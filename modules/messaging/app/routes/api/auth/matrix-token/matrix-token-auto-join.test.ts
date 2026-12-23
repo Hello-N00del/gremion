@@ -25,12 +25,15 @@ vi.mock('$lib/server/messages/admin/room-admin', () => ({
   getRoomArchiveMarker: h.marker,
   createRoom: vi.fn(),
 }))
+// the roster port names the caller's units (here: one unit per known person, keyed by their id); the ledger names their rooms
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnitIdsForUser: async (userId: string) => (userId in h.unitRooms ? [userId] : []),
+}))
 vi.mock('$lib/server/db', () => ({
   getDb: () => (strings: TemplateStringsArray, ...values: unknown[]) => {
-    const q = strings.join('?')
-    if (q.includes('provisioning_resources')) {
-      const userId = values.find((v) => typeof v === 'string' && v in h.unitRooms) as string | undefined
-      return Promise.resolve((userId ? h.unitRooms[userId]! : []).map((roomId) => ({ roomId })))
+    if (strings.join('?').includes('provisioning_resources')) {
+      const units = values.find(Array.isArray) as string[]
+      return Promise.resolve(units.flatMap((u) => h.unitRooms[u] ?? []).map((roomId) => ({ roomId })))
     }
     return Promise.resolve([])
   },

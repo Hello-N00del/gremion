@@ -7,11 +7,14 @@
 //   membership   the LIVE membership of the person in the committee, as the legacy pair (type, voting): legacyMembershipType inverts planMembership's kind
 //                for every role a vertical can define, so a rerun never sees `role_changed` where nothing changed
 //   addMembership person, membership, derived grant (the trigger), in ONE transaction under the shared roster lock; INSERT IF ABSENT: a person who is
-//                already placed, disabled or erased is never changed, reactivated or duplicated, and the row says what happened (AddOutcome). The Keycloak
-//                lookup happens BEFORE the transaction opens.
-//   settle       AFTER the commits: projectRealmRoles per placed person. A failure leaves the membership, is reported per row by code, and a rerun settles
-//                every placed row of the list again (also the unchanged ones), which repairs it. Imported members keep the realm role `member` (the
-//                import's account step assigns it; the projection only ADDS `member` while the rights mode of the kernel is shadow).
+//                already placed or disabled is never changed, reactivated or duplicated, and an account that is switched off is never placed, whether the
+//                model holds its person or not; the row says what happened (AddOutcome). The Keycloak lookup happens BEFORE the transaction opens.
+//                An ERASED person cannot be recognised: erasing clears the account id from the person row, so an account that still exists is placed
+//                as a new person.
+//   settle       AFTER the commits: projectRealmRoles per placed person, with its follow-up when only the logout failed (project-roles.ts). A failure
+//                leaves the membership, is reported per row by code, and a rerun settles every placed row of the list again (also the unchanged ones),
+//                which repairs it. Imported members keep the realm role `member` (the import's account step assigns it; the projection only ADDS
+//                `member` while the rights mode of the kernel is shadow).
 //   applySeed    units are the anchor AND the kernel unit in one transaction (roster/system-structure.ts), offices are seats
 //
 // NO NAME OR ADDRESS is ever logged or put in a code: the person's data travels from Keycloak to the database and nowhere else.
@@ -24,11 +27,12 @@ import { getKeycloakAdminClientForCurrentTenant, type KeycloakAdminClient } from
 import { getRolloutFresh } from '$lib/server/rollout'
 import { personIdOf, rosterRead } from '$lib/server/roster/ids'
 import { displayNameOf } from '$lib/server/roster/mapping'
-import { ProjectionError, projectRealmRoles, type ProjectionKc } from '$lib/server/roster/realm-projection'
+import { ProjectionError, type ProjectionKc } from '$lib/server/roster/realm-projection'
 import type { KernelWriteOptions } from '$lib/server/roster/system-writer'
 import { createUnit, ensureOfficeIn, placeMemberIn, withStructureTx } from '$lib/server/roster/system-structure'
 import { legacyMembershipType } from '$lib/server/roster/view'
 import { applySeedOps, listAnchorUnits, listKinds, SEAT_GRACE_PERIOD_DAYS, sqlOrgStore, type OrgStore, type SeedWriters } from './member-import-adapters'
+import { projectWithFollowUp } from './project-roles'
 
 export interface KernelStoreDeps {
   /** the customer realm's admin client: the account of a placed person is read from it, and the realm projection writes through it */
@@ -37,7 +41,7 @@ export interface KernelStoreDeps {
   kernel?: KernelWriteOptions
 }
 
-/** The roster source changed between the choice of this store and a write (a rollback): the row is not written, the run says so. */
+/** The roster source changed between the choice of this store and a write (a rollback): the row is not written, the run says so (`roster_source_changed`). */
 export class RosterSourceChanged extends Error {
   override name = 'RosterSourceChanged'
   constructor() {
@@ -85,13 +89,12 @@ export function kernelOrgStore(deps: KernelStoreDeps): OrgStore {
     },
 
     async skips(userId) {
-      // before ensureAccount: that call re-asserts the realm role and may send an invite mail, and a person who is disabled or erased is left alone
-      return rosterRead(readOpts(deps.kernel), async (tx) => {
-        const rows = (await tx`SELECT account_state FROM idt.person WHERE idp_subject = ${userId}`) as unknown as { account_state: string }[]
-        if (rows[0]?.account_state === 'disabled') return 'person_disabled'
-        if (rows[0]?.account_state === 'erased') return 'person_erased'
-        return null
-      })
+      // before ensureAccount: that call re-asserts the realm role and may send an invite mail; a disabled person and a switched-off account are left alone
+      const disabled = await rosterRead(readOpts(deps.kernel), async (tx) =>
+        ((await tx`SELECT 1 FROM idt.person WHERE idp_subject = ${userId} AND account_state = 'disabled'`) as unknown as unknown[]).length > 0,
+      )
+      if (disabled) return 'person_disabled'
+      return (await deps.kc.getUser(userId)).enabled === false ? 'account_disabled' : null
     },
 
     async membership(bodyId, userId): Promise<ExistingMembership | null> {
@@ -109,18 +112,20 @@ export function kernelOrgStore(deps: KernelStoreDeps): OrgStore {
     async addMembership({ bodyId, userId, role }) {
       // Keycloak first: the transaction below holds one pool connection and waits for nothing outside the database
       const account = await deps.kc.getUser(userId)
+      // also for a person the model holds already: placeMemberIn judges the account only where it makes the person
+      if (account.enabled === false) return 'skipped_account_disabled'
       const placed = await withStructureTx(async (tx, source) => {
         if (source !== 'kernel') throw new RosterSourceChanged()
         return placeMemberIn(tx, {
           appUnitId: bodyId,
-          person: { sub: userId, name: displayNameOf(account), email: account.email, enabled: account.enabled !== false },
+          person: { sub: userId, name: displayNameOf(account), email: account.email, enabled: true },
           membershipType: role.membership_type,
           voting: role.voting,
         })
       }, deps.kernel)
       if (placed.outcome === 'added') return 'added'
       if (placed.outcome === 'present') return 'present'
-      // a person who is disabled or erased, an account that is off: nothing was written and nothing was changed
+      // a person who is disabled: nothing was written and nothing was changed
       return `skipped_${placed.outcome}` as const
     },
 
@@ -137,7 +142,7 @@ export function kernelOrgStore(deps: KernelStoreDeps): OrgStore {
             failed.push({ row, code: 'person_unknown' })
             continue
           }
-          await projectRealmRoles(personId, { kc: deps.kc, ...(deps.kernel ? { read: readOpts(deps.kernel) } : {}) })
+          await projectWithFollowUp(personId, { kc: deps.kc, ...(deps.kernel ? { read: readOpts(deps.kernel) } : {}) })
         } catch (err) {
           // a code and nothing else: a Keycloak or database message can carry an address or a name
           failed.push({ row, code: err instanceof ProjectionError ? err.code : 'projection_error' })

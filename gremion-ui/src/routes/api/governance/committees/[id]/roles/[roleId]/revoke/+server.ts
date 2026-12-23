@@ -18,7 +18,7 @@ import {
 import { reconcileUserRoleGroups } from '$lib/server/governance/role-group-reconcile'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
-import { forbidden, recordAudit, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { forbidden, recordNewAudit, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
 
 // INV-3: a recall is only valid WITH a recorded free-text reason.
@@ -88,6 +88,6 @@ export const POST: RequestHandler = async (event) => {
   }
 
   // `mandate.revoked` (written by revokeMandate) carries the reason; this is the act's own entry: ids and a result code only
-  await recordAudit(await rosterSource(), { userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${assignment.user_keycloak_id}:recalled` })
+  await recordNewAudit({ userId: user.id, field: 'office.end', oldValue: null, newValue: `${params.id}:${params.roleId}:${assignment.user_keycloak_id}:recalled` })
   return json(withWarnings({ success: true, groupsReconciled }), { status: 200 })
 }

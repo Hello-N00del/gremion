@@ -983,7 +983,7 @@ check_postcondition_scope() {
 # `gremion-tenant` shimmed, against every way a reconcile can fail to produce a green report: all of them must end
 # non-zero, and only a report whose every check says ok:true may end 0. The line is found by its command, so a
 # rewrite that drops the command is caught by the floor (no line found) rather than passing vacuously.
-RECONCILE_GREEN='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect","ok":true},{"name":"kernel-api-nats-seed","ok":true}],"applied":[],"repairHost":[]}'
+RECONCILE_GREEN='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect","ok":true},{"name":"kernel-app-reader","ok":true},{"name":"kernel-api-nats-seed","ok":true}],"applied":[],"repairHost":[]}'
 # <scenario>: sets RC_OUT (stdout), RC_ERR (stderr) and RC_EXIT for the shim.
 reconcile_scenario() {
     RC_OUT=""; RC_ERR=""; RC_EXIT=0
@@ -998,8 +998,9 @@ reconcile_scenario() {
         check-without-ok) RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect"}]}' ;;
         red-check)        RC_OUT='{"realm":"acme","ok":false,"checks":[{"name":"purger-connect","ok":false}]}' ;;
         # a report that is green but lacks a named check: the check was never run (an older tenant-create), not passed
-        no-purger-check)  RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"kernel-api-nats-seed","ok":true}]}' ;;
-        no-seed-check)    RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect","ok":true}]}' ;;
+        no-purger-check)  RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"kernel-app-reader","ok":true},{"name":"kernel-api-nats-seed","ok":true}]}' ;;
+        no-seed-check)    RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect","ok":true},{"name":"kernel-app-reader","ok":true}]}' ;;
+        no-reader-check)  RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"purger-connect","ok":true},{"name":"kernel-api-nats-seed","ok":true}]}' ;;
         unrelated-check)  RC_OUT='{"realm":"acme","ok":true,"checks":[{"name":"realm-roles","ok":true}]}' ;;
         *) echo "unknown reconcile scenario: $1" >&2; return 1 ;;
     esac
@@ -1028,7 +1029,7 @@ check_reconcile_postcondition() {
         run_reconcile_line green "$line" && rc=0 || rc=$?
         [ "$rc" -ne "$RC_HARNESS_ERROR" ] || { echo "harness error: the reconcile shim could not be set up for 'green'" >&2; return 1; }
         [ "$rc" -eq 0 ] || { echo "upgrade: the reconcile Post-condition rejects a green report: ${line}" >&2; bad=1; }
-        for s in empty crash crash-after-json prose-only no-checks empty-checks check-without-ok red-check no-purger-check no-seed-check unrelated-check; do
+        for s in empty crash crash-after-json prose-only no-checks empty-checks check-without-ok red-check no-purger-check no-seed-check no-reader-check unrelated-check; do
             run_reconcile_line "$s" "$line" && rc=0 || rc=$?
             [ "$rc" -ne "$RC_HARNESS_ERROR" ] || { echo "harness error: the reconcile shim could not be set up for '${s}'" >&2; return 1; }
             if [ "$rc" -eq 0 ]; then

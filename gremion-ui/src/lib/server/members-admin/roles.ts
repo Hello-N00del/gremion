@@ -8,17 +8,14 @@ import { z } from 'zod'
 import { RIGHT_KEY_PATTERN } from '@gremion/rights'
 import { rosterRead } from '$lib/server/roster/ids'
 import type { RoleView } from '$lib/server/roster/kernel-rights-writes'
-import { customerScopeId } from './audit'
 import { failure, success } from './errors'
-import { commit, deny, objectBody, refuse, type Entered } from './flow'
+import { commit, deny, refuse, type Entered } from './flow'
 import { authorise, locateRole, locateUnit, reachFor, scopeIdOf, type Denied } from './scope'
 
 /** Roles that come from the roster, never handed out by hand (kernel ROSTER_ROLE_KEYS). */
 export const ROSTER_ROLES: ReadonlySet<string> = new Set(['member', 'helper', 'initiative_member', 'initiative_lead'])
 /** The bundle `initiative_lead` holds fewer rights than a member today: it is not offered anywhere in this layer until it is settled (residual for U19). */
 export const NOT_OFFERED_ROLES: ReadonlySet<string> = new Set(['initiative_lead'])
-
-const SITE = (route: string, method: string) => `gremion-ui/src/routes/api/rights/${route}/+server.ts#${method}:${method}:1`
 
 export interface RoleOut {
   key: string
@@ -36,7 +33,7 @@ export interface RoleOut {
   rowVersion: number
 }
 
-export function roleOut(v: RoleView, unitId: string | null): RoleOut {
+function roleOut(v: RoleView, unitId: string | null): RoleOut {
   return {
     key: v.roleKey,
     labelDe: v.labelDe,
@@ -84,17 +81,17 @@ export async function listRoles(site: string, e: Entered, event: Parameters<type
     // reading roles serves the role editor and the grant picker alike: either right in that committee opens it
     let denied = await authorise(event, e.user, 'idt.role.manage', u.scope, site)
     if (denied !== null && (await authorise(event, e.user, 'idt.grant.manage', u.scope, site)) === null) denied = null
-    if (denied !== null || u.row === null) return deny(denied ?? { code: 'forbidden', scopeId: await scopeIdOf(null) })
+    if (denied !== null || u.row === null) return deny(denied ?? { code: 'forbidden' })
     ownerKernelId = u.row.orgUnitId
   } else {
     const reach = await reachFor(e.user, 'idt.role.manage')
-    if (!reach.customerWide) return deny({ code: reach.units.length > 0 ? 'unit_scope' : 'forbidden', scopeId: await customerScopeId() })
+    if (!reach.customerWide) return deny({ code: reach.units.length > 0 ? 'unit_scope' : 'forbidden' })
   }
   const rows = await rosterRead({}, async (tx) =>
     (await tx`
       SELECT r.role_key, r.label_de, r.label_en, r.scope_level, r.privileged, r.capability_keys, r.origin, r.state, coalesce(ou.app_unit_id, ou.org_unit_id)::text AS owner_app, r.row_version
         FROM idt.role r LEFT JOIN idt.org_unit ou ON ou.org_unit_id = r.owner_org_unit_id
-       WHERE r.role_key NOT LIKE 'ofc\_%' AND r.role_key <> ALL(${[...NOT_OFFERED_ROLES]}::text[])
+       WHERE r.role_key NOT LIKE ${'ofc\\_%'} AND r.role_key <> ALL(${[...NOT_OFFERED_ROLES]}::text[])
          AND (${ownerKernelId}::uuid IS NULL OR r.owner_org_unit_id IS NULL AND r.origin = 'vendor_default' AND r.scope_level = 'body' OR r.owner_org_unit_id = ${ownerKernelId}::uuid)
        ORDER BY r.origin DESC, r.role_key`) as unknown as RoleRowSql[],
   )
@@ -161,5 +158,3 @@ export async function retireRoleFlow(site: string, e: Entered, event: Parameters
   if (!out.ok) return out.response
   return success(roleOut(out.value, role.ownerAppUnitId), out.warnings)
 }
-
-export { objectBody, SITE }

@@ -206,6 +206,64 @@ describe('the member import in kernel mode', () => {
     expect(second.projection).toEqual({ projected: 2, failed: [] })
     expect(await memberships()).toBe(2)
   })
+
+  it('a removed role whose second logout keeps failing is followed up in the same run: the sessions are ended and the row counts as projected', async () => {
+    await world()
+    const r = realm()
+    await run(r, LIST([['Ada Alpha', 'ada@example.org', 'member']]))
+    const ada = r.users[0]!
+    // an admin realm role nobody granted: the projection takes it away and ends the sessions before and after
+    r.projection.held.set(ada.id, new Set(['member', 'it-admin']))
+    let calls = 0
+    r.projection.kc.logoutUser = async () => {
+      calls += 1
+      // the logout before the removal works, the three attempts after it fail, the follow-up works
+      if (calls >= 2 && calls <= 4) throw new Error('Keycloak is down')
+    }
+    const again = await run(r, LIST([['Ada Alpha', 'ada@example.org', 'member']]))
+    expect(again.projection).toEqual({ projected: 1, failed: [] })
+    expect(calls).toBe(5)
+    expect([...r.projection.held.get(ada.id)!]).toEqual(['member'])
+  })
+
+  it('an account that is switched off is not placed: a new one is left alone before the account step, and so is one whose person exists already', async () => {
+    await world()
+    const r = realm()
+    // no person row yet
+    r.users.push({ id: sub(), email: 'ada@example.org', enabled: false })
+    // a person the model holds, unplaced, whose account was switched off
+    const ben = { id: sub(), email: 'ben@example.org', enabled: false }
+    r.users.push(ben)
+    await kernelWrite((tx) => systemWriter(tx).ensurePerson(ben.id, { name: 'Test Person', email: ben.email }))
+    const touched: string[] = []
+    const ensure = r.accounts.ensureAccount
+    r.accounts.ensureAccount = async (a) => {
+      touched.push(a.email)
+      return ensure(a)
+    }
+    const res = await run(r, LIST([['Ada Alpha', 'ada@example.org', 'member'], ['Ben Beta', 'ben@example.org', 'member']]))
+    expect(res.skipped).toEqual([{ row: 2, code: 'account_disabled' }, { row: 3, code: 'account_disabled' }])
+    expect(res.counts).toMatchObject({ created: 0, unchanged: 0 })
+    expect(touched).toEqual([])
+    expect(await memberships()).toBe(0)
+    // and the store itself refuses the write for such an account
+    const root = (await r.store().listBodies())[0]!
+    expect(await r.store().addMembership({ bodyId: root.id, userId: ben.id, role: vertical().roles.roles[0]! })).toBe('skipped_account_disabled')
+    expect(await memberships()).toBe(0)
+  })
+
+  it('an erased person is not recognised: erasing clears the account id, so an account that outlives it is placed as a new person', async () => {
+    await world()
+    const r = realm()
+    await run(r, LIST([['Ada Alpha', 'ada@example.org', 'member']]))
+    const ada = r.users[0]!
+    const personId = (await kernelRead(async (tx) => (await tx`SELECT person_id::text AS id FROM idt.person WHERE idp_subject = ${ada.id}`) as unknown as { id: string }[]))[0]!.id
+    await kernelWrite((tx) => systemWriter(tx).erasePerson(personId))
+    const res = await run(r, LIST([['Ada Alpha', 'ada@example.org', 'member']]))
+    expect(res.skipped).toBeUndefined()
+    expect(res.counts).toMatchObject({ created: 1 })
+    expect(await persons()).toBe(2)
+  })
 })
 
 describe('the source is read fresh', () => {
@@ -214,8 +272,16 @@ describe('the source is read fresh', () => {
     // the legacy store reads org_units: empty here
     expect(await app.listBodies()).toEqual([])
     await world()
-    const kernel = await orgStoreForCurrentTenant({ kc: { getUser: async () => ({}) } as never })
-    expect((await kernel.listBodies()).length).toBe(1)
+    const chosen = realm()
+    const account = sub()
+    chosen.users.push({ id: account, email: 'kay@example.org' })
+    const kernel = await orgStoreForCurrentTenant({ kc: { ...chosen.projection.kc, getUser: async () => ({ id: account, email: 'kay@example.org', enabled: true }) } as never })
+    const [body] = await kernel.listBodies()
+    // which store was chosen: only the kernel store settles and skips, and only it writes into the kernel model
+    expect([typeof app.settle, typeof app.skips, typeof kernel.settle, typeof kernel.skips]).toEqual(['undefined', 'undefined', 'function', 'function'])
+    expect(await kernel.addMembership({ bodyId: body!.id, userId: account, role: vertical().roles.roles[0]! })).toBe('added')
+    expect(await memberships()).toBe(1)
+    expect(Number(((await getDb()`SELECT count(*)::int AS n FROM org_unit_members`) as unknown as { n: number }[])[0]!.n)).toBe(0)
     // a rollback after the choice
     const r = realm()
     const store = r.store()

@@ -27,8 +27,8 @@ export interface AccountResult {
 
 /**
  * What `addMembership` may answer. A target that answers nothing (the legacy tables) is read as `added`. `present` is a membership that was there
- * already (never changed); `skipped_<reason>` is a row the target refused to place and left exactly as it found it (a person who is disabled or erased is
- * never reactivated, an account that is switched off is never placed): the row is reported by its code and counts as neither created nor unchanged.
+ * already (never changed); `skipped_<reason>` is a row the target refused to place and left exactly as it found it (a disabled person is never
+ * reactivated, an account that is switched off is never placed): the row is reported by its code and counts as neither created nor unchanged.
  */
 export type AddOutcome = 'added' | 'present' | `skipped_${string}`
 
@@ -48,8 +48,8 @@ export interface MemberImportTarget {
   /** Re-arm the projection rows of these bodies so the worker reconciles members. */
   rearm(bodyIds: readonly string[]): Promise<void>
   /**
-   * Optional, asked for an account that EXISTS before anything is done for it: a code when the person must not be touched at all (a disabled or erased
-   * person: no role mapping, no invite mail, no membership), else null. The row is reported under `skipped` with that code.
+   * Optional, asked for an account that EXISTS before anything is done for it: a code when the person must not be touched at all (a disabled person or
+   * a switched-off account: no role mapping, no invite mail, no membership), else null. The row is reported under `skipped` with that code.
    */
   skips?(userId: string): Promise<string | null>
   /**
@@ -76,7 +76,7 @@ export interface ImportResult {
   sha256: string
   counts: ImportCounts
   rows: ReportRow[]
-  /** Only when a target placed nothing for a row it refused (a disabled or erased person): row number and code, never a name or an address. */
+  /** Only when a target placed nothing for a row it refused (a disabled person, a switched-off account): row number and code, never a name or an address. */
   skipped?: { row: number; code: string }[]
   /** Only when the target settles after the commit: the rows whose realm roles could not be projected (the membership stands; run the import again). */
   projection?: { projected: number; failed: { row: number; code: string }[] }
@@ -89,7 +89,7 @@ export class ImportRefused extends Error {
   }
 }
 
-export type ApplyFailureCode = 'account_lookup_failed' | 'account_failed' | 'membership_failed'
+export type ApplyFailureCode = 'account_lookup_failed' | 'account_failed' | 'membership_failed' | 'roster_source_changed'
 
 /**
  * A port call failed while applying. Carries the row and a reason code ONLY: a
@@ -118,7 +118,8 @@ async function atRow<T>(row: number, code: ApplyFailureCode, call: () => Promise
   try {
     return await call()
   } catch (err) {
-    throw new ImportApplyError(row, code, statusOf(err))
+    // the one failure with a meaning of its own for the operator (it carries no address): the roster moved away under the run
+    throw new ImportApplyError(row, err instanceof Error && err.name === 'RosterSourceChanged' ? 'roster_source_changed' : code, statusOf(err))
   }
 }
 

@@ -34,7 +34,7 @@ import { kernelOrgUnitIdsWithOfficesForUser, kernelRosterFacts } from '../../ros
 import { kernelRead } from '../../roster/kernel-read'
 import type { RosterFacts } from '../../roster/types'
 import { getOrgUnit } from '../org-units-db'
-import { getResource } from './ledger'
+import { getResource, markResourceFailed } from './ledger'
 import { withUnitLock } from './mutex'
 import { defaultAdapters } from './orchestrator'
 import type { Adapters } from './types'
@@ -44,9 +44,9 @@ export const RECONCILE_ACTOR = 'provisioning-service'
 /** Removals per unit and pass. */
 export const RECONCILE_MAX_REMOVALS = 25
 /** Units visited per worker tick. */
-export const RECONCILE_UNITS_PER_TICK = 3
+const RECONCILE_UNITS_PER_TICK = 3
 
-export type ReconcileSkip = 'not_kernel' | 'unit_unknown' | 'no_group' | 'group_unreadable' | 'roster_unreadable' | 'source_changed'
+type ReconcileSkip = 'not_kernel' | 'unit_unknown' | 'no_group' | 'group_unreadable' | 'roster_unreadable' | 'source_changed'
 
 export interface ReconcileRemovalsReport {
   unitId: string
@@ -56,7 +56,7 @@ export interface ReconcileRemovalsReport {
   removed: string[]
   /** the subjects taken out and put back because they were placed meanwhile */
   readded: string[]
-  /** removals that failed (the next pass tries them again) */
+  /** removals that failed (the next pass tries them again) and put-backs that failed (the group row is marked, the additive sync adds the person) */
   failed: number
   /** the error behind `skipped` (for the unreadable cases) or behind the last failed removal, as a short message without subject ids; null when there is none */
   reason: string | null
@@ -79,8 +79,11 @@ export interface ReconcileRemovalsDeps {
 function reasonOf(err: unknown, subjects: readonly string[] = []): string {
   let msg = err instanceof Error ? err.message : String(err)
   for (const s of subjects) if (s) msg = msg.split(s).join('<subject>')
-  return msg.slice(0, 200)
+  return msg.replace(ANY_ID, '<id>').slice(0, 200)
 }
+
+/** A uuid in an error text: where the pass does not know whom a failed read was about, no id of it reaches the log. */
+const ANY_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 
 const skip = (unitId: string, skipped: ReconcileSkip, err?: unknown): ReconcileRemovalsReport =>
   ({ unitId, skipped, removed: [], readded: [], failed: 0, truncated: false, reason: err === undefined ? null : reasonOf(err) })
@@ -216,6 +219,8 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
         } catch (err) {
           report.failed++
           report.reason = reasonOf(err, [subject])
+          // this pass only removes, so the next one would not add the person back: the row is marked failed, and the additive sync runs
+          await markResourceFailed(unitId, 'keycloak', `member add: ${report.reason}`)
         }
         continue
       }
@@ -272,7 +277,7 @@ export async function reconcileRemovalsTick(deps: ReconcileTickDeps = {}): Promi
       logReport(report)
       reports.push(report)
     } catch (err) {
-      console.error(`[provisioning-reconcile] ${unitId} failed:`, err instanceof Error ? err.message : err)
+      console.error(`[provisioning-reconcile] ${unitId} failed:`, reasonOf(err))
     }
   }
   return reports

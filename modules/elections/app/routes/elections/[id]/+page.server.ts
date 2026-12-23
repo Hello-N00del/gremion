@@ -1,7 +1,8 @@
 import { error } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import {
   HeliosClient,
   deriveLifecycle,
@@ -28,10 +29,11 @@ export interface ElectionDetail {
   calendarLinked: boolean
 }
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async (event) => {
+  const { params, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
+  if (!user || !(await checkRight(event, user, { right: 'elections.view', scope: 'customer', legacy: Role.Member, site: 'modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1', module: 'elections' }))) {
     error(403, 'Forbidden')
   }
 
@@ -44,7 +46,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   const row = await ElectionDb.findByHeliosUuid(uuid)
   if (!row) error(404, m['elections.electionNotFound']())
 
-  const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+  const isAdmin = await checkRight(event, user, { right: 'elections.manage', scope: { unit: row.org_unit_id }, legacy: [Role.CouncilAdmin, Role.ITAdmin], site: 'modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:2', module: 'elections' })
   let isMember = false
   if (!isAdmin) {
     isMember = await isMemberOf(row.org_unit_id, user.id)

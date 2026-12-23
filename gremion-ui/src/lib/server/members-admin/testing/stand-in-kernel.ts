@@ -4,8 +4,8 @@
 // It does what the real kernel does to the kernel model (`idt.*`) for createRole, updateRole, retireRole, issueAuthzGrant, revokeAuthzGrant,
 // revokeAllAuthzGrants, updateSeat, correctMembership and endTenuresBulk, so the app's own reads (and can()) see the result on the very next request. It does NOT
 // re-implement the guardrails: a test SCRIPTS the refusal it wants (`script`, once, or `always`), and the route tests pin that the app passes each one
-// on 1:1. The one rule it keeps, because the real kernel keeps it at the same place (authz/grants.ts issueGrant: `account_state = 'active'`), is that
-// a grant to a person whose account is not active is refused `unknown-subject` (422).
+// on 1:1. It keeps two rules, because the real kernel keeps them at the same place (authz/grants.ts): issueGrant refuses a grant to a person whose
+// account is not active `unknown-subject` (422), and revokeGrant refuses a grant that is closed already `not-open` (409).
 //
 // Every other operation (the roster ones) is forwarded to the stand-in of the roster port (roster/testing/fake-kernel-api.ts), whose recorded calls stay
 // readable at `forwarded`. Every request body is checked against the schema of services/kernel-api/openapi/kernel-core.json before it is served.
@@ -19,7 +19,7 @@ import { requireTenant } from '../../tenant/context'
 import { kernelWrite, type KernelTx } from '../../roster/system-writer'
 import { startFakeKernel, type FakeKernel } from '../../roster/testing/fake-kernel-api'
 
-export interface RecordedCall {
+interface RecordedCall {
   op: string
   method: string
   path: string
@@ -27,7 +27,7 @@ export interface RecordedCall {
   headers: { host?: string; xForwardedHost?: string; xProxyTrust?: string; authorization?: string; contentType?: string }
 }
 
-export type Fault =
+type Fault =
   | { kind: 'problem'; status: number; type: string }
   | { kind: 'hang' }
   /** the write is committed, the connection is dropped: the answer is lost */
@@ -152,6 +152,8 @@ export async function startStandInKernel(): Promise<StandInKernel> {
         return { status: 201, body: await grantRow(tx, r.grant_id) }
       }
       case 'revokeAuthzGrant': {
+        const open = await tx`SELECT 1 FROM idt.authz_grant WHERE grant_id = ${id!}::uuid AND state IN ('scheduled', 'active')`
+        if ((open as unknown as unknown[]).length === 0) return { problem: [409, 'not-open'] }
         await tx`UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = 'person', revoked_by = ${actor}::uuid, revoke_reason = 'manual' WHERE grant_id = ${id!}::uuid AND state IN ('scheduled', 'active')`
         return { status: 200, body: await grantRow(tx, id!) }
       }

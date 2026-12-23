@@ -13,7 +13,8 @@
 // Lookups and Keycloak reads of the kernel branch run BEFORE the lock (`prepare`, only when the cached flag already says `kernel`), so the
 // transaction is not idle while a slow directory answers and never asks the pool for a second connection while it holds one (a pool full of such
 // transactions would wait for itself). When the cache was stale and the fence owns the transaction, the stale flag is forgotten, the transaction is
-// given up and the whole write starts again with the lookups before the lock. Only a caller's own transaction (`tx`) runs them inside the lock.
+// given up and the whole write starts again with the lookups before the lock. A caller's own transaction (`tx`) already holds a connection, so the
+// fence takes no second one for it: no cached flag read, `prepare` runs inside the lock and is handed `tx` to read on.
 //
 // What happens AFTER a kernel write (the realm projection, the audit entries) is the caller's, outside the transaction: a failure there never
 // makes a write that was done look failed.
@@ -48,6 +49,11 @@ export type RosterPortCode =
   | 'parent_root_not_supported'
   | 'mirror_write_failed'
   | 'holder_not_replaceable'
+  | 'voting_required'
+  | 'term_end_past'
+  | 'self_grant'
+  // office titles (governance/office-title.ts)
+  | 'office_title_reserved'
 
 const PORT_STATUS: Record<RosterPortCode, number> = {
   roster_frozen: 503,
@@ -70,6 +76,10 @@ const PORT_STATUS: Record<RosterPortCode, number> = {
   parent_root_not_supported: 409,
   mirror_write_failed: 502,
   holder_not_replaceable: 409,
+  voting_required: 422,
+  term_end_past: 422,
+  self_grant: 403,
+  office_title_reserved: 422,
 }
 
 /** A refusal of the roster port itself (not of the kernel): a stable code, a status, and for the retryable ones `retryable`. */
@@ -143,11 +153,13 @@ export interface RosterWarning {
    * `projection_failed`: the roster write stands, the realm roles of the person could not be brought in line; the next call retries.
    * `term_end_kept`: a placement of a person whose stored term has an end was asked with no end: the kernel keeps the stored end (an omitted end is
    * "no end given", not "remove the end"); `detail` is `membership`.
+   * `audit_failed`: the act was done and its audit entry could not be written.
    */
-  code: 'projection_failed' | 'term_end_kept'
-  /** projection_failed: keycloak_failed | realm_role_missing | sessions_not_ended; term_end_kept: membership */
+  code: 'projection_failed' | 'term_end_kept' | 'audit_failed'
+  /** projection_failed: keycloak_failed | realm_role_missing | sessions_not_ended | projection_error; term_end_kept: membership; audit_failed: the field of the entry */
   detail: string
-  personId: string
+  /** the person the warning is about; an `audit_failed` warning names no person */
+  personId?: string
 }
 
 const warnings = new WeakMap<object, RosterWarning[]>()
@@ -178,8 +190,9 @@ export interface RosterWriteHandlers<T, P> {
   app(tx: PgTransaction): Promise<T>
   /** the kernel branch makes no kernel call (it only notes that the source is `kernel`): no signed-in request is needed for it */
   noKernelCall?: boolean
-  /** `kernel`: lookups and directory reads; run before the lock when the cached flag says `kernel`, inside it otherwise */
-  prepare?(): Promise<P>
+  /** `kernel`: lookups and directory reads; run before the lock when the cached flag says `kernel`, inside it otherwise. With a caller's transaction it
+   *  gets that `tx` and reads on it, never through the pool */
+  prepare?(tx?: PgTransaction): Promise<P>
   /** `kernel`: the writes, as the signed-in person. `tx` holds the shared lock and nothing else: read nothing through it */
   kernel(kw: KernelWrites, prepared: P): Promise<T>
 }
@@ -197,7 +210,7 @@ const MAX_STALE_RESTARTS = 2
 export async function rosterWrite<T, P = undefined>(tx: PgTransaction | undefined, h: RosterWriteHandlers<T, P>): Promise<T> {
   for (let restarts = 0; ; restarts++) {
     let prepared: Prepared<P> | undefined
-    if (h.prepare && (await getRollout('roster.source')) === 'kernel') {
+    if (!tx && h.prepare && (await getRollout('roster.source')) === 'kernel') {
       // an error here counts only if the lock then confirms `kernel`: a customer that was rolled back to `app` in between never needed the lookup
       prepared = await h.prepare().then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }))
     }
@@ -210,7 +223,7 @@ export async function rosterWrite<T, P = undefined>(tx: PgTransaction | undefine
           invalidateRolloutCache('roster.source')
           throw new StaleSource()
         }
-        if (prepared === undefined) prepared = h.prepare ? await h.prepare().then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error })) : { ok: true as const, value: undefined as P }
+        if (prepared === undefined) prepared = h.prepare ? await h.prepare(tx).then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error })) : { ok: true as const, value: undefined as P }
         if (!prepared.ok) throw prepared.error
         return h.kernel(kw, prepared.value)
       })

@@ -173,6 +173,54 @@ describe('flip', () => {
   })
 })
 
+describe('an admin role that changes in Keycloak between the run and the flip', () => {
+  /** A customer whose holders can be changed between two calls. */
+  function changing(c: Customer) {
+    const roles: Record<string, string[]> = { 'council-admin': [c.p.admin, c.p.admin2] }
+    return { roles, deps: { kc: fakeKc({ users: accounts(...Object.values(c.p)), roles }), actorId: ACTOR, projectionKc: realmKc().kc } satisfies CutoverDeps }
+  }
+
+  const changes: [string, (roles: Record<string, string[]>, c: Customer) => void][] = [
+    ['a holder removed', (roles, c) => (roles['council-admin'] = [c.p.admin])],
+    ['a holder added', (roles, c) => (roles['it-admin'] = [c.p.member])],
+    ['a holder moved to another role', (roles, c) => Object.assign(roles, { 'council-admin': [c.p.admin], vorstand: [c.p.admin2] })],
+  ]
+  for (const [name, change] of changes) {
+    it(`${name}: the flip is refused (admin_roles_changed) and writes nothing; after a new run it goes through`, async () => {
+      const c = await seedCustomer()
+      const { roles, deps } = changing(c)
+      expect((await runCutover(deps)).result).toBe('ok')
+      change(roles, c)
+      const grants = await idtCount('authz_grant')
+      const out = await flipCutover(deps)
+      expect(out).toMatchObject({ result: 'refused:admin_roles_changed', code: 'admin_roles_changed' })
+      expect(await flag()).toBe('app')
+      expect(await idtCount('authz_grant')).toBe(grants)
+      expect((await audits('roster.cutover.flip'))[0]!.new_value).toContain(':refused:admin_roles_changed')
+      expect((await runCutover(deps)).result).toBe('ok')
+      expect((await flipCutover(deps)).result).toBe('ok')
+    })
+  }
+
+  it('the same holders in another order are no change', async () => {
+    const c = await seedCustomer()
+    const { roles, deps } = changing(c)
+    expect((await runCutover(deps)).result).toBe('ok')
+    roles['council-admin'] = [c.p.admin2, c.p.admin]
+    expect((await flipCutover(deps)).result).toBe('ok')
+  })
+
+  it('an admin role the projection takes away after a flip is audited (ids and role names only)', async () => {
+    const c = await seedCustomer()
+    // the account carries a role in the realm that the holder lists of the flip do not name
+    const realm = realmKc({ [c.p.admin]: ['council-admin', 'it-admin'] })
+    const out = await flipCutover({ ...depsFor(c), projectionKc: realm.kc })
+    expect(out.result).toBe('ok')
+    const [person] = (await inKernel(getDb(), customerId, (tx) => tx`SELECT person_id::text AS id FROM idt.person WHERE idp_subject = ${c.p.admin}`)) as unknown as { id: string }[]
+    expect((await audits('admin.revoke')).map((a) => a.new_value)).toContain(`${out.report!.administrationBodyId}:${person!.id}:projection_removed:it-admin`)
+  })
+})
+
 describe('flip: the check inside the lock', () => {
   it('a kernel model that does not equal the legacy roster (a voting member without a committee) is not flipped: blocked, the diff is named, the flag is untouched', async () => {
     const c = await seedCustomer()

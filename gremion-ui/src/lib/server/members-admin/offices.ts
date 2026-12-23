@@ -12,12 +12,16 @@
 import { z } from 'zod'
 import { RIGHT_KEY_PATTERN, rightDef } from '@gremion/rights'
 import { LOA, evaluateStepUp } from '$lib/auth/step-up'
+import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { portCreateRole } from '$lib/server/roster/kernel-port'
 import { rosterRead } from '$lib/server/roster/ids'
 import { RosterPortError } from '$lib/server/roster/write-fence'
 import { env } from '$env/dynamic/private'
+import { can } from '$lib/rights/can'
+import { listActiveRoleNamesForUser } from '$lib/server/governance/governance-db'
+import { reconcileUserRoleGroups, unionRoleGroupGrants } from '$lib/server/governance/role-group-reconcile'
 import { failure, stepUpRequired, success, type Warning } from './errors'
-import { commit, deny, refuse, type Entered } from './flow'
+import { appRefusal, commit, deny, refuse, type Entered } from './flow'
 import { authoriseAll, authoriseAny, locateSeat, locateUnit, scopeIdOf } from './scope'
 
 type Ev = Parameters<typeof authoriseAll>[0]
@@ -49,7 +53,7 @@ interface SeatSql {
   app_unit_id: string
 }
 
-export async function readOffices(o: { orgUnitId: string } | { seatId: string }): Promise<OfficeOut[]> {
+async function readOffices(o: { orgUnitId: string } | { seatId: string }): Promise<OfficeOut[]> {
   const orgUnitId = 'orgUnitId' in o ? o.orgUnitId : null
   const seatId = 'seatId' in o ? o.seatId : null
   const rows = await rosterRead({}, async (tx) =>
@@ -65,6 +69,52 @@ export async function readOffices(o: { orgUnitId: string } | { seatId: string })
     return { id: r.app_seat_id ?? r.seat_id, seatId: r.seat_id, unitId: r.app_unit_id, title: r.title, graceDays: Number(r.grace_days), state: r.state, roleKey: r.conferred_role_key, rights, bundleEmpty: rights.length === 0, holders: Number(r.holders) }
   })
 }
+
+/** The directory a rename brings in line (overridable in tests). */
+export const officeGroups = { kc: () => getKeycloakAdminClientForCurrentTenant() }
+
+/** The flat groups a module maps a title to; a title is stored trimmed and cut to 200 characters, so it is asked for as given and as stored. */
+const groupsOfTitle = (title: string): string[] => unionRoleGroupGrants([title, title.trim().slice(0, 200)])
+
+/**
+ * A title that a module maps to flat groups holds for the whole customer, whichever committee the office belongs to: only who manages roles
+ * customer-wide gives or renames an office to it. The same rule stands in the governance layer (`assertOfficeTitleAllowed`); the two are to be joined.
+ */
+const officeTitleGate = (title: string, isCustomerWide: boolean): boolean => isCustomerWide || groupsOfTitle(title).length === 0
+
+/**
+ * After a rename: the flat groups of the people who hold the office follow the titles. The reconcile works over the titles that exist now, so the
+ * groups of the OLD title that nothing else gives a person are taken back here. Returns false when this could not be done for everybody.
+ */
+async function reconcileRenamed(seatId: string, oldTitle: string): Promise<boolean> {
+  let complete = true
+  try {
+    const holders = await rosterRead({}, async (tx) =>
+      (await tx`
+        SELECT DISTINCT p.idp_subject FROM idt.tenure t JOIN idt.person p ON p.person_id = t.person_id
+         WHERE t.seat_id = ${seatId}::uuid AND p.idp_subject IS NOT NULL AND idt.is_live(t.starts_on, t.ended_on, t.ended_at)`) as unknown as { idp_subject: string }[],
+    )
+    const kc = officeGroups.kc()
+    for (const { idp_subject: subject } of holders) {
+      try {
+        await reconcileUserRoleGroups(subject, kc)
+        const kept = new Set(unionRoleGroupGrants(await listActiveRoleNamesForUser(subject)))
+        const stale = new Set(groupsOfTitle(oldTitle).filter((g) => !kept.has(g)))
+        if (stale.size === 0) continue
+        for (const g of await kc.listUserGroups(subject)) if (stale.has(g.name)) await kc.removeUserFromGroup(subject, g.id)
+      } catch {
+        complete = false
+      }
+    }
+  } catch {
+    complete = false
+  }
+  if (!complete) console.error('[members-admin] the groups of the holders of a renamed office could not all be brought in line (code groups_not_reconciled)')
+  return complete
+}
+
+/** The reads that follow a write (overridable in tests). */
+export const officeReads = { offices: readOffices, seat: locateSeat }
 
 /** GET offices?unitId= : the offices of a committee. Needs the right to edit them or to assign them (structure, role or membership management). */
 export async function listOffices(site: string, e: Entered, event: Ev, unitId: string | null): Promise<Response> {
@@ -107,8 +157,9 @@ export async function createOfficeFlow(site: string, e: Entered, event: Ev, raw:
   if (denied !== null || u.row === null) return refuse(e, 'office.create', denied ?? { code: 'forbidden', scopeId: await scopeIdOf(null) }, [], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)
   const i = parsed.data
-  if (bundleNeedsFreshLogin(i.capabilityKeys, e)) return stepUpRequired()
   const unit = u.row
+  if (!officeTitleGate(i.name, await can(e.user, 'idt.role.manage', 'customer'))) return appRefusal(e, 'office.create', 'office_title_reserved', 422, unit.appUnitId)
+  if (bundleNeedsFreshLogin(i.capabilityKeys, e)) return stepUpRequired()
 
   const made = await commit<{ id: string }>({
     actor: e.actor,
@@ -131,18 +182,37 @@ export async function createOfficeFlow(site: string, e: Entered, event: Ev, raw:
   })
   if (!made.ok) return made.response
   const warnings: Warning[] = [...made.warnings]
+  // The office stands from here on: nothing below turns the answer into a failure.
+  if (i.capabilityKeys && i.capabilityKeys.length > 0) warnings.push(...(await setFirstBundle(e, unit.appUnitId, made.value.id, i.capabilityKeys)))
+  const out = await readBack(async () => (await officeReads.offices({ seatId: (await officeReads.seat(made.value.id)).row?.seatId ?? made.value.id }))[0])
+  if (out === undefined) warnings.push({ code: 'answer_incomplete' })
+  return success(out ?? { id: made.value.id, unitId: unit.appUnitId, title: i.name }, warnings, 201)
+}
 
-  if (i.capabilityKeys && i.capabilityKeys.length > 0) {
-    const seat = (await locateSeat(made.value.id)).row
-    const keys = i.capabilityKeys
-    const set = seat === null ? null : await commit({ actor: e.actor, field: 'office.update', scopeId: unit.appUnitId, refusedParts: [seat.seatId], write: (kw) => kw.updateSeat(seat.seatId, { capabilityKeys: keys }), parts: (w) => [w.id] })
-    // the office stands; the page learns WHY its bundle is not set (a fresh login that went stale between the two steps reads STEP_UP_REQUIRED)
-    if (set === null) warnings.push({ code: 'bundle_not_set', detail: 'office_unknown' })
-    else if (!set.ok) warnings.push({ code: 'bundle_not_set', detail: set.code })
-    else warnings.push(...set.warnings)
+/** A read after a write that was done: undefined (and a line in the log) when it cannot be made. */
+async function readBack<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await read()
+  } catch {
+    console.error('[members-admin] a written office could not be read back (code answer_incomplete)')
+    return undefined
   }
-  const out = (await readOffices({ seatId: (await locateSeat(made.value.id)).row?.seatId ?? made.value.id }))[0]
-  return success(out ?? { id: made.value.id }, warnings, 201)
+}
+
+/** The bundle of a new office, the second step of its creation. The page learns WHY it is not set (a fresh login that went stale between the two steps reads STEP_UP_REQUIRED). */
+async function setFirstBundle(e: Entered, unitId: string, officeId: string, keys: string[]): Promise<Warning[]> {
+  const notSet = (detail: string): Warning[] => [{ code: 'bundle_not_set', detail }]
+  const located = await readBack(() => officeReads.seat(officeId))
+  if (located === undefined) return notSet('office_unreadable')
+  const seat = located.row
+  if (seat === null) return notSet('office_unknown')
+  try {
+    const set = await commit({ actor: e.actor, field: 'office.update', scopeId: unitId, refusedParts: [seat.seatId], write: (kw) => kw.updateSeat(seat.seatId, { capabilityKeys: keys }), parts: (w) => [w.id] })
+    return set.ok ? set.warnings : notSet(set.code)
+  } catch {
+    console.error('[members-admin] the bundle of a new office could not be set (code bundle_not_set)')
+    return notSet('failed')
+  }
 }
 
 export async function updateOfficeFlow(site: string, e: Entered, event: Ev, officeId: string, raw: Record<string, unknown>): Promise<Response> {
@@ -157,6 +227,8 @@ export async function updateOfficeFlow(site: string, e: Entered, event: Ev, offi
   if (!parsed.success) return failure('bad_request', 400)
   const seat = located.row!
   const u = parsed.data
+  const renamed = u.title !== undefined && u.title !== seat.title
+  if (renamed && !officeTitleGate(u.title!, await can(e.user, 'idt.role.manage', 'customer'))) return appRefusal(e, 'office.update', 'office_title_reserved', 422, seat.appUnitId, [seat.seatId])
   const out = await commit({
     actor: e.actor,
     field: 'office.update',
@@ -166,5 +238,12 @@ export async function updateOfficeFlow(site: string, e: Entered, event: Ev, offi
     parts: (w) => [w.id],
   })
   if (!out.ok) return out.response
-  return success((await readOffices({ seatId: seat.seatId }))[0] ?? null, out.warnings)
+  const warnings: Warning[] = [...out.warnings]
+  // the groups follow a title: asked only when the old or the new one carries any
+  if (u.title !== undefined && (groupsOfTitle(seat.title).length > 0 || groupsOfTitle(u.title).length > 0) && !(await reconcileRenamed(seat.seatId, seat.title))) warnings.push({ code: 'groups_not_reconciled' })
+  const after = await readBack(async () => (await officeReads.offices({ seatId: seat.seatId }))[0] ?? null)
+  if (after !== undefined) return success(after, warnings)
+  // what is known without the read: the office as it was found, with what the request changed
+  const known = { id: seat.appSeatId ?? seat.seatId, seatId: seat.seatId, unitId: seat.appUnitId, title: u.title ?? seat.title, graceDays: u.graceDays ?? seat.graceDays, state: seat.state, roleKey: seat.conferredRoleKey }
+  return success(known, [...warnings, { code: 'answer_incomplete' }])
 }

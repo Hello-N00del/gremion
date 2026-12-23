@@ -291,6 +291,40 @@ describe('a failure after the first step: the person has no access, the answer n
   })
 })
 
+describe('what the audit entry says about an enable that stopped halfway', () => {
+  const stops: [string, () => void, string][] = [
+    ['the realm roles cannot be projected', () => (h.project = async () => { throw new ProjectionError('keycloak_failed', 'x') }), 'partial:keycloak_failed'],
+    ['an admin role is held through a group', () => (h.project = async () => ({ inheritedKept: ['it-admin'] })), 'partial:admin_role_inherited'],
+    ['Keycloak does not enable the account', () => kc.updateUser.mockRejectedValueOnce(new Error('no')), 'partial:keycloak_failed'],
+  ]
+  for (const [name, arrange, result] of stops) {
+    it(`${name}: the person is active in the roster already, the entry says ${result}`, async () => {
+      asCouncilAdmin()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      arrange()
+      expect((await run(['council-admin'], { enabled: true })).status).not.toBe(200)
+      expect(h.calls[0]).toBe('state=active')
+      expect(h.audits.map((a) => a.newValue)).toEqual([`${BODY}:${PERSON}:${result}`])
+    })
+  }
+
+  it('an enable refused before anything changed stays `refused:<code>`', async () => {
+    asCouncilAdmin()
+    h.setState = async () => { throw new RosterWriteError('person_not_enableable', 'x') }
+    expect((await run(['council-admin'], { enabled: true })).status).toBe(409)
+    expect(h.audits.map((a) => a.newValue)).toEqual([`${BODY}:${PERSON}:refused:person_not_enableable`])
+  })
+})
+
+describe('the shadow row of the target rule', () => {
+  it('carries a tag of its own, so it is told apart from the row of the caller\'s gate', async () => {
+    asCouncilAdmin()
+    h.facts['uuid-anna'] = factsOf(['it_admin'])
+    await run(['council-admin'], { enabled: false })
+    expect(h.logged).toEqual([expect.objectContaining({ tag: 'target_rule', oldAllow: true, newAllow: false })])
+  })
+})
+
 describe('who may change whom, in shadow AND in decide', () => {
   for (const mode of ['shadow', 'decide'] as const) {
     describe(`rights.mode.kernel = ${mode}`, () => {

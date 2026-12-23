@@ -1,7 +1,8 @@
 import { error } from '@sveltejs/kit'
 import type { PageServerLoad } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import { HeliosClient, deriveLifecycle, type ElectionLifecycle } from '$lib/server/elections/helios-client'
 import { ElectionDb, type CommitteeElection } from '$lib/server/elections/election-db'
 import { retainedViewsForPage } from '$lib/server/module-karenz/retained/views'
@@ -18,14 +19,16 @@ export interface ElectionListRow {
   calendarLinked: boolean
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
+  if (!user || !(await checkRight(event, user, { right: 'elections.view', scope: 'customer', legacy: Role.Member, site: 'modules/elections/app/routes/elections/+page.server.ts#load:load:1', module: 'elections' }))) {
     error(403, 'Forbidden')
   }
 
-  const isAdmin = hasRole(user.roles, Role.CouncilAdmin) || hasRole(user.roles, Role.ITAdmin)
+  // the list of every committee's elections and the button for a new one: the right for the whole customer
+  const isAdmin = await checkRight(event, user, { right: 'elections.manage', scope: 'customer', legacy: [Role.CouncilAdmin, Role.ITAdmin], site: 'modules/elections/app/routes/elections/+page.server.ts#load:load:2', module: 'elections' })
 
   // Module Karenz (Task 19): the sealed result copies of an earlier period, read-only, for the roles that may read
   // retained records. They survive the final deletion of the module's data, so a module switched on afresh shows them.

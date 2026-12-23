@@ -31,6 +31,7 @@ import {
   requireUnsubscribeRateLimit,
   requireNewsletterSendNowRateLimit,
   requireSearchRateLimit,
+  requireInviteRateLimit,
 } from './rate-limit'
 import type { ClientAddress } from '$lib/server/client-ip'
 // The vi.mock above replaces runWithTenant with a string-keyed test double
@@ -70,6 +71,7 @@ describe('T3.1 rate-limit tiers', () => {
       expect(RATE_LIMITS.setup.limit).toBe(5)
       expect(RATE_LIMITS.unsubscribe.limit).toBe(10)
       expect(RATE_LIMITS.newsletterSendNow.limit).toBe(3)
+      expect(RATE_LIMITS.invite).toEqual({ limit: 60, windowMs: 60 * 60 * 1000 })
       // The setup, unsubscribe and send-now tiers share a 1-hour window (the palette search has its own, below).
       const oneHour = 60 * 60 * 1000
       expect(RATE_LIMITS.setup.windowMs).toBe(oneHour)
@@ -230,5 +232,16 @@ describe('per-tenant bucket isolation', () => {
     runWithTenant('a', () => drain(() => requireNewsletterSendNowRateLimit(userId), 3))
     runWithTenant('a', () => expect(requireNewsletterSendNowRateLimit(userId)).not.toBeNull())
     runWithTenant('b', () => expect(requireNewsletterSendNowRateLimit(userId)).toBeNull())
+  })
+})
+
+describe('invitations (60/hour, keyed on the tenant and the person)', () => {
+  it('allows 60 calls of one person, then 429s the 61st; another person and another tenant have their own budget', async () => {
+    for (let i = 0; i < 60; i++) expect(requireInviteRateLimit('person-a')).toBeNull()
+    const blocked = requireInviteRateLimit('person-a')
+    expect(blocked!.status).toBe(429)
+    expect(await blocked!.json()).toMatchObject({ success: false })
+    expect(requireInviteRateLimit('person-b')).toBeNull()
+    runWithTenant('other-tenant', () => expect(requireInviteRateLimit('person-a')).toBeNull())
   })
 })

@@ -20,7 +20,7 @@
 //    may do cannot be retired, and cannot become privileged while a group names it (role_in_use): the roster trigger accepts only a
 //    role that is not privileged and carries no privileged right.
 import { randomBytes } from 'node:crypto'
-import { capabilityDef, isPrivilegedCapability, isPrivilegedRole, roleDef } from './catalogue.ts'
+import { capabilityDef, isPrivilegedCapability, privilegedRole, roleDef } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { customerWideGrantRoles, decideScopedInTx, type EnabledModules } from './pdp.ts'
 import { dbRefusal, holdsCapabilityAnywhere, holdsRoleOpen, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
@@ -158,8 +158,7 @@ export function requireStepUpForKeys(actor: RoleActor, deps: RoleDeps, keys: rea
 /**
  * The office rule (usermgmt A15): taking up, ending, or lengthening an office whose bundle holds a privileged right is handled like issuing or
  * revoking the same role directly, so a signed-in person needs a fresh second factor for it (insufficient_user_authentication, 401). Privileged
- * is what grants.ts means for a role: the vendor catalogue for a built-in role, for a customer-defined one its row's flag or a privileged right
- * among its keys. No role (a seat with no bundle) is not privileged.
+ * is catalogue.ts privilegedRole, the rule grants.ts and retireRole use. No role (a seat with no bundle) is not privileged.
  *
  * Only a PERSON has a login: the system writer and the operator surfaces (backfill, cutover, projection) pass. A person whose claims are absent
  * counts as not fresh (fail closed). Call it after the authority and state checks and before the first write of the operation; it reads the
@@ -181,12 +180,10 @@ export async function requireStepUpForOffice(
   if (await roleIsPrivileged(tx, roleKey)) requireStepUpClaims(claims, nowSeconds)
 }
 
-/** Is the role privileged, as grants.ts means it: a built-in role by the catalogue, a customer-defined one by its row's flag or a privileged right among its keys? */
-async function roleIsPrivileged(tx: Sql, roleKey: string): Promise<boolean> {
-  if (roleDef(roleKey)) return isPrivilegedRole(roleKey)
-  const rows = await tx<{ privileged: boolean; capability_keys: string[] }[]>`SELECT privileged, capability_keys FROM idt.role WHERE role_key = ${roleKey}`
-  const r = rows[0]
-  return r !== undefined && (r.privileged || r.capability_keys.some((k) => isPrivilegedCapability(k)))
+/** privilegedRole (catalogue.ts) for a role key, reading the row of a customer-defined one. */
+export async function roleIsPrivileged(tx: Sql, roleKey: string): Promise<boolean> {
+  const rows = roleDef(roleKey) ? [] : await tx<{ privileged: boolean; capability_keys: string[] }[]>`SELECT privileged, capability_keys FROM idt.role WHERE role_key = ${roleKey}`
+  return privilegedRole(roleKey, rows[0])
 }
 
 /**
@@ -275,7 +272,7 @@ export async function retireRole(sql: Sql, deps: RoleDeps, customerId: string, a
     await requireRoleAuthority(tx, deps, customerId, personId, cur.owner_org_unit_id)
     if (cur.state === 'retired') throw new GrantError('not_open', 'the role is already retired')
     // the same second factor as revoking a grant of this role (grants.ts revokeGrant)
-    if (cur.privileged) requireStepUp(actor.claims, deps)
+    if (privilegedRole(cur.role_key, cur)) requireStepUp(actor.claims, deps)
     // an active seat that confers it (with a holder or not), a retired seat that still has a live holder, and any group that names it keep it in
     // use: end the tenures and retire the seat, or change the bundle of the seat or the group, first
     const seats = await tx<{ n: number }[]>`
@@ -324,7 +321,7 @@ export async function checkUnitMemberRole(tx: Sql, unitId: string, unitKind: str
     SELECT capability_keys, privileged, scope_level, origin, state, owner_org_unit_id::text AS owner FROM idt.role WHERE role_key = ${roleKey}`
   const r = rows[0]
   const ok = r !== undefined && UNIT_ROLE_KEY.test(roleKey) && r.origin === 'customer_defined' && r.state === 'active' && r.scope_level === 'body' && r.owner === unitId
-    && !r.privileged && !r.capability_keys.some((k) => isPrivilegedCapability(k))
+    && !privilegedRole(roleKey, r)
   if (!ok) throw new GrantError('unit_member_role_invalid', `${roleKey} is not a role this group may give its members`)
   return [...r.capability_keys]
 }

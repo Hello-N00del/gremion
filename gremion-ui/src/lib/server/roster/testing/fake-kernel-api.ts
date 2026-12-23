@@ -13,7 +13,7 @@ import { evictTenantPool, getPoolForTenant } from '../../db/pool-registry'
 import { requireTenant } from '../../tenant/context'
 import { kernelWrite, systemWriter, type KernelTx } from '../system-writer'
 
-export interface RecordedCall {
+interface RecordedCall {
   op: string
   method: string
   path: string
@@ -21,7 +21,7 @@ export interface RecordedCall {
   headers: { host?: string; xForwardedHost?: string; xProxyTrust?: string; authorization?: string }
 }
 
-export type Fault =
+type Fault =
   | { kind: 'problem'; status: number; type: string }
   /** the answer never comes */
   | { kind: 'hang' }

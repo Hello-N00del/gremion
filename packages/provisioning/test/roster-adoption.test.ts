@@ -98,6 +98,22 @@ describe('the create asks for the move at the very end of phase B', () => {
     expect((await provisioningStatus('musterstadt', d)).complete).toBe(true)
   })
 
+  it('the net logs the class and the code of what was thrown, never the message, and reports the code as its token', async () => {
+    const w = world()
+    const d = withRoster(w, Object.assign(new TypeError('connection to db.example refused for user@example.org'), { code: '42P01' }))
+    const lines: string[] = []
+    d.log = (line) => void lines.push(line)
+    const { b } = await createAll(w, d)
+    expect(b.roster).toEqual({ status: 'failed', code: 'db_42p01' })
+    const said = lines.find((l) => l.startsWith('roster:'))!
+    expect(said).toContain('TypeError')
+    expect(said).toContain('42P01')
+    expect(said).not.toMatch(/@|example/)
+
+    const again = withRoster(w, Object.assign(new Error('no control row'), { name: 'ProvisioningError', code: 'PRECONDITION' }))
+    expect((await adoptKernelRosterBySlug('musterstadt', again)).roster).toEqual({ status: 'failed', code: 'precondition' })
+  })
+
   it('a port set without the port reports nothing and moves nothing', async () => {
     const w = world()
     const { b } = await createAll(w, deps(w))

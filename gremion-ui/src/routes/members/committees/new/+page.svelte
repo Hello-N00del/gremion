@@ -18,6 +18,15 @@
   // empty and shows its placeholder; a lang on a filled field would also switch the spell checker.
   let nameBlank = $state(true)
   let descriptionBlank = $state(true)
+
+  // An unknown outcome names the committee it began. The id goes back with the next submit, which then completes that committee instead of making a
+  // second one; it stays until the page is left, also when a later answer does not name it again.
+  const idOf = (answer: unknown): string => {
+    const id = (answer as { committeeId?: unknown } | null | undefined)?.committeeId
+    return typeof id === 'string' ? id : ''
+  }
+  let keptId = $state('')
+  const committeeId = $derived(idOf(form) || keptId)
 </script>
 
 <PageTitle title={$t('members.new.title')} />
@@ -29,7 +38,18 @@
     <p class="text-sm text-rust mb-4">{form.error}</p>
   {/if}
 
-  <form method="POST" use:enhance class="space-y-4">
+  <form
+    method="POST"
+    use:enhance={() =>
+      async ({ result, update }) => {
+        if (result.type === 'failure') keptId = idOf(result.data) || keptId
+        await update()
+      }}
+    class="space-y-4"
+  >
+    {#if committeeId}
+      <input type="hidden" name="committeeId" value={committeeId} />
+    {/if}
     <div>
       <label for="name" class="block text-sm font-medium mb-1">
         <span lang={$lang}>{$t('members.new.name')}</span> <span class="text-rust">*</span>

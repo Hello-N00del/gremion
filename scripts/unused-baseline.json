@@ -1,0 +1,3739 @@
+{
+  "findings": [
+    {
+      "kind": "dependencies",
+      "file": "packages/provisioning/package.json",
+      "name": "@gremion/module-catalogue"
+    },
+    {
+      "kind": "dependencies",
+      "file": "packages/provisioning/package.json",
+      "name": "@gremion/nats-auth"
+    },
+    {
+      "kind": "devDependencies",
+      "file": "gremion-public/package.json",
+      "name": "@types/dompurify"
+    },
+    {
+      "kind": "devDependencies",
+      "file": "gremion-ui/package.json",
+      "name": "@types/node-cron"
+    },
+    {
+      "kind": "devDependencies",
+      "file": "modules/publishing/package.json",
+      "name": "yaml"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/auth.ts",
+      "name": "PROVIDER_ID"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/auth.ts",
+      "name": "SESSION_EXPIRED"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/auth.ts",
+      "name": "claimsFromTokens"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/config.ts",
+      "name": "OPS_REALM"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/gate.ts",
+      "name": "OPERATOR_ROLE"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/host-class.ts",
+      "name": "SECONDARY_CORE"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/host-class.ts",
+      "name": "SECONDARY_OPT_IN"
+    },
+    {
+      "kind": "exports",
+      "file": "apps/control-panel/src/lib/server/lifecycle.ts",
+      "name": "lifecycleArgs"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "ALLOY_READONLY_HOST"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "CEILING_S"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "HERE"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "LOKI_CLASSES"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "PROM_COMPACTION_S"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "PUBLISHED"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "RECORD_PREFIX"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "opsReferencePattern"
+    },
+    {
+      "kind": "exports",
+      "file": "compose/observability/checks.mjs",
+      "name": "promWorstCaseSeconds"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-public/src/lib/server/portal-absent.ts",
+      "name": "PORTAL_ABSENT_MESSAGE"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-public/src/lib/server/public-db.ts",
+      "name": "getPublicDb"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-public/src/lib/validate.ts",
+      "name": "parsePage"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-public/src/lib/validate.ts",
+      "name": "parseYear"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/auth.ts",
+      "name": "signOut"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/auth/step-up.ts",
+      "name": "ACR_TO_LOA"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/layout/nav-active.ts",
+      "name": "NAV_ALIASES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/layout/nav-constants.ts",
+      "name": "NAV_DRAWER_MAX_WIDTH"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/layout/nav-constants.ts",
+      "name": "NAV_MOTION_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/layout/nav-labels.ts",
+      "name": "NAV_LABEL_KEYS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/layout/nav-localize.ts",
+      "name": "NAV_SOURCE_LANG"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/primitives/guard/primitive-roles.mjs",
+      "name": "FLAGGED_ROLES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/primitives/guard/primitive-roles.mjs",
+      "name": "FLAGGED_TAGS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/primitives/guard/primitive-roles.mjs",
+      "name": "PRIMITIVES_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/ui/date-field/index.ts",
+      "name": "formatDateDe"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/ui/date-field/index.ts",
+      "name": "formatLocalInputDe"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/ui/date-field/index.ts",
+      "name": "parseDateDe"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/components/ui/date-field/index.ts",
+      "name": "parseDateTimeDe"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/governance/recall-action.ts",
+      "name": "recallReasonRequired"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/governance/resolution-plausibility.ts",
+      "name": "notQuorateMessage"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/governance/resolution-plausibility.ts",
+      "name": "votesExceedAttendanceMessage"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/governance/support-threshold.ts",
+      "name": "FRACTION_EPSILON"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/german-literal.testkit.ts",
+      "name": "GERMAN_CATALOGUE_WORDS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/german-markup.testkit.ts",
+      "name": "USER_FACING"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/german-markup.testkit.ts",
+      "name": "declaredTexts"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/german-markup.testkit.ts",
+      "name": "expressionTexts"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/german-words.testkit.ts",
+      "name": "germanStemRe"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/locale.ts",
+      "name": "SUPPORTED_LOCALES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/server/locale-preference-port.ts",
+      "name": "LOCALE_PREFERENCE_BACKENDS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/i18n/server/person-id.ts",
+      "name": "rememberedPersonMapper"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/modules/availability.ts",
+      "name": "MODULE_FACTS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/modules/availability.ts",
+      "name": "UNAVAILABLE_LABEL"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/modules/migration-ownership.ts",
+      "name": "CROSS_CUTTING_MODULE_TABLES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/modules/migration-ownership.ts",
+      "name": "CROSS_CUTTING_REASON"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/access-records-db.ts",
+      "name": "_resetAccessDbForTests"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/access-records.ts",
+      "name": "MAX_LIMIT"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/auth/callback-recovery.ts",
+      "name": "RECOVERABLE_CALLBACK_ERRORS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/backup/hostd-client.ts",
+      "name": "DEFAULT_BACKUP_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/backup/hostd-client.ts",
+      "name": "backupsNotManagedReason"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/backup/hostd-client.ts",
+      "name": "hostdUnreachableReason"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/boundary/route-coverage.ts",
+      "name": "KERNEL_EXTRA_ROUTES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/boundary/route-coverage.ts",
+      "name": "KERNEL_PREFIXES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/config.ts",
+      "name": "PLACEHOLDER_MARKER"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "DB_STARTUP_ATTEMPTS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/erasure/kernel-hook.ts",
+      "name": "ERASED_MARKER"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/erasure/kernel-hook.ts",
+      "name": "KERNEL_RESIDUAL_COLUMNS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/events/consumer-state.ts",
+      "name": "cancelWorkerRestarts"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/events/consumer-state.ts",
+      "name": "getWorkerStates"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/events/consumer-state.ts",
+      "name": "messageOf"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/decision-rule.ts",
+      "name": "resolveDecisionRule"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/org-unit-event-outbox.ts",
+      "name": "GIVE_UP_AFTER_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/org-unit-event-outbox.ts",
+      "name": "fetchDueRows"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/org-unit-event-outbox.ts",
+      "name": "markOutboxFailed"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/org-unit-event-outbox.ts",
+      "name": "markOutboxOk"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/org-units-db.ts",
+      "name": "orgUnitsDb"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/governance/sub-org-types-db.ts",
+      "name": "parseSubOrgType"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-gate.ts",
+      "name": "MODULE_STATE_UNAVAILABLE_BODY"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-karenz/notices.ts",
+      "name": "moduleLabelOf"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-karenz/retained/finalized-period.test-util.ts",
+      "name": "DAY"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-karenz/retained/serve.ts",
+      "name": "ERASED"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-karenz/retained/views.ts",
+      "name": "retainedHref"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-off-response.ts",
+      "name": "MODULE_OFF_PREFIX"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-switch/leaf-guards.ts",
+      "name": "runsAsLeaf"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-switch/reconciler.ts",
+      "name": "_resetModuleSwitchReconcilerForTests"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/module-switch/store.ts",
+      "name": "DEFAULT_LEASE_S"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/protocols/resolution-text.ts",
+      "name": "resolutionTextRequiredMessage"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/rate-limit.ts",
+      "name": "searchRateLimitMessage"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/search/fold.ts",
+      "name": "foldText"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/search/palette-search.ts",
+      "name": "RESULT_CAP"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/seed/blueprint-schema.ts",
+      "name": "blueprintDocumentSchema"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/seed/seed.ts",
+      "name": "seedCaucuses"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/seed/seed.ts",
+      "name": "seedOrgSchema"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/health.ts",
+      "name": "SATELLITE_MODULE"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/health.ts",
+      "name": "createProbeCache"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/host-mismatch-log.ts",
+      "name": "MAX_LOGGED_HOST_CHARS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/instance-state.ts",
+      "name": "readinessToInstanceState"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/council-verify.ts",
+      "name": "COUNCIL_CLIENT"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/council-verify.ts",
+      "name": "COUNCIL_SWITCH_ROLES"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts",
+      "name": "CONTAINER_SECRETS_PREFIX"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts",
+      "name": "inProvisioningContext"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/kc-admin-api.ts",
+      "name": "INVITE_MARK"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/kc-admin-api.ts",
+      "name": "STEPUP_2FA_SECOND_FACTOR"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts",
+      "name": "LEGACY_SECRET_CLIENTS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/realm-doc.ts",
+      "name": "TEMPLATE_SENTINEL_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/realm-doc.ts",
+      "name": "assertSmtpConfiguredForEmailLogin"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile-reensure.ts",
+      "name": "kernelApiSeedPort"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "BEARER_CLIENT_IDS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "HOST_REPAIRED_CHECKS"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/request-verify.ts",
+      "name": "OPERATOR_ROLE"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/resolve.ts",
+      "name": "isProxyTrusted"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/tenant/slug.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/waiting-page.ts",
+      "name": "waitingLocale"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/server/waiting-page.ts",
+      "name": "waitingPageHtml"
+    },
+    {
+      "kind": "exports",
+      "file": "gremion-ui/src/lib/stores/font-size.ts",
+      "name": "FONT_SIZE_MAP"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BOARD_LOCATION_CACHE_TTL_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BOARD_MOVE_STALE_S"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BoardLocationUnreadableError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BoardMovingError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BoardUnavailableError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "getBoardLocation"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "createBoard"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "createBoardWithStacks"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "createCard"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "createStack"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "deleteCard"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "listBoardsForOrgUnits"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "listPromotedActionItemIds"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "moveCard"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "promoteActionItem"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/board-db.ts",
+      "name": "updateCard"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/app/lib/server/board/stage-timing.ts",
+      "name": "SLOW_CARD_REQUEST_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/src/app.ts",
+      "name": "MIGRATIONS_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/board/src/store/tenant-db.ts",
+      "name": "RETRY_AFTER_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/app/lib/server/calendar/caldav-client.ts",
+      "name": "vtimezone"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/app/lib/server/calendar/caldav-sync.ts",
+      "name": "MAX_ATTEMPTS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/app/lib/server/calendar/calendar-db.ts",
+      "name": "listImportedCalendars"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/app/lib/server/calendar/calendar-db.ts",
+      "name": "markImportedCalendarSynced"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/caldav/pusher.ts",
+      "name": "DEFAULT_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/caldav/sync.ts",
+      "name": "MAX_ATTEMPTS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/http/guard.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/nats-broker.ts",
+      "name": "DEFAULT_STREAM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/scheduler.ts",
+      "name": "TICK_INTERVAL_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/store/calendar-color.ts",
+      "name": "FALLBACK_COLOR"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "deleteRecurrence"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "getRecurrence"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "insertRecurrence"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/app/lib/server/content/ids.ts",
+      "name": "isContentId"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/app/lib/server/content/publish-errors.ts",
+      "name": "TENANT_IDENTITY_MISMATCH_CODE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/app/lib/server/content/publish-errors.ts",
+      "name": "TENANT_IDENTITY_MISMATCH_MESSAGE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/app/lib/server/events/content-audit-consumer.ts",
+      "name": "_resetStartedForTests"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/http/guard.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/kernel-client.ts",
+      "name": "MailSendError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/nats-broker.ts",
+      "name": "DEFAULT_STREAM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/scheduler.ts",
+      "name": "STUCK_PUBLISHING_MINUTES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/scheduler.ts",
+      "name": "TICK_INTERVAL_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/content/src/store/publish-ops.ts",
+      "name": "PUBLISH_OP_GIVE_UP_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/backend/index.ts",
+      "name": "isHeliosUnavailable"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/backend/service-client.ts",
+      "name": "VotesServiceError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/karenz.ts",
+      "name": "ELECTION_ARCHIVE_ITEM_KIND"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/karenz.ts",
+      "name": "ELECTION_ITEM_KIND"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/karenz.ts",
+      "name": "ELECTION_RESULTS_EXTRACTOR_ID"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/elections/app/lib/server/elections/karenz.ts",
+      "name": "electionRunningReason"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/files/app/lib/files/editor-close.ts",
+      "name": "EDITOR_TAB_PARAM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/files/app/lib/server/files/backend/service-client.ts",
+      "name": "FilesServiceError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/files/app/lib/server/files/folder-access.ts",
+      "name": "isNotThereForYou"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/files/app/lib/server/files/unit-folders.ts",
+      "name": "listAllUnitFolders"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/files/src/http/auth.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/http/guard.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/nats-broker.ts",
+      "name": "DEFAULT_STREAM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/org-unit-consumer.ts",
+      "name": "ORGUNIT_CONSUMER_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/org-unit-consumer.ts",
+      "name": "ORGUNIT_MIRROR_CONSUMER"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/org-unit-consumer.ts",
+      "name": "parseOrgUnitOp"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/finance/src/storage/index.ts",
+      "name": "storage"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/access.ts",
+      "name": "HANDOVER_ADMIN_ROLE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/audit.ts",
+      "name": "HANDOVER_SIGNED_FIELD"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/contributions.ts",
+      "name": "PROVIDER_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/contributions.ts",
+      "name": "SECTION_ITEM_CAP"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/erasure.ts",
+      "name": "HANDOVER_MODULE_ID"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/integration.testkit.ts",
+      "name": "APP_ROLE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/integration.testkit.ts",
+      "name": "OWNER_ROLE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/integration.testkit.ts",
+      "name": "asTenant"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/roles.ts",
+      "name": "seeing"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/roles.ts",
+      "name": "trackBoundToUnits"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/app/lib/server/handover/screen.testkit.ts",
+      "name": "SECTION"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/app.ts",
+      "name": "MIGRATIONS_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/http/routes/support.ts",
+      "name": "sendError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/http/routes/support.ts",
+      "name": "sendJson"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/logic/event-state.ts",
+      "name": "GATE_FROM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/logic/event-state.ts",
+      "name": "PARTY_KINDS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/logic/section-types.ts",
+      "name": "isValidGuidedType"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/contributions.ts",
+      "name": "MAX_PAYLOAD_CHARS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/contributions.ts",
+      "name": "MAX_SECTIONS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "ISO_RE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "NO_SUCCESSOR_CODE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "checkText"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "viewIn"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "viewOf"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/people.ts",
+      "name": "MAX_EXTRA_NAMES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/people.ts",
+      "name": "checkExtraNames"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/people.ts",
+      "name": "pseudonymOf"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/snapshots.ts",
+      "name": "REDACTION_REASONS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/snapshots.ts",
+      "name": "buildDocument"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/snapshots.ts",
+      "name": "joinDocument"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/tenant-db.ts",
+      "name": "RETRY_AFTER_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/handover/src/store/tracks.ts",
+      "name": "deriveTrackKey"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/admin/archive-power-levels.ts",
+      "name": "CALL_MEMBER_EVENT_TYPES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/admin/archive-power-levels.ts",
+      "name": "CREATE_ROOM_DEFAULTS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/admin/room-admin.ts",
+      "name": "ROOM_ARCHIVE_MARKER_TYPE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/admin/room-admin.ts",
+      "name": "probeMatrix"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "MessagesServiceError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/backend/service-client.ts",
+      "name": "REQUEST_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/livekit-client.ts",
+      "name": "assertRoomInTenantNamespace"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
+      "name": "validateOpenIDToken"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
+      "name": "evictMatrixToken"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
+      "name": "matrixClient"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/matrix-namespace.ts",
+      "name": "SLUG_RE"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/media-url.ts",
+      "name": "signMedia"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/synapse-admin.ts",
+      "name": "synapseAdmin"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/server/messages/unread-cache.ts",
+      "name": "UNREAD_CACHE_TTL_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/stores/call-store.svelte.ts",
+      "name": "startDmCall"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/app/lib/stores/matrix.ts",
+      "name": "totalUnread"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/src/http/auth.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/messaging/src/http/deps.ts",
+      "name": "REQUIRED_LEAF_SECRETS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/app/lib/server/events/newsletter-audit-consumer.ts",
+      "name": "_resetStartedForTests"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/app/lib/server/newsletter/draft-path.ts",
+      "name": "newsletterTenantSegment"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/app/lib/server/newsletter/erasure.ts",
+      "name": "PUBLISHING_RESIDUALS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "ALLOW_LOOPBACK_LINKS_VAR"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "buildRecipientList"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "injectUnsubscribeFooter"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "requireUsableLinkBase"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/http/guard.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/kernel-client.ts",
+      "name": "MailSendError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/nats-broker.ts",
+      "name": "DEFAULT_STREAM"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/scheduler.ts",
+      "name": "PURGE_EVERY_TICKS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/publishing/src/scheduler.ts",
+      "name": "TICK_INTERVAL_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/server/vault/tree.ts",
+      "name": "COUNCIL_KIND"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/bytes.ts",
+      "name": "aesGcmSeal"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/constants.ts",
+      "name": "SUBKEY_NAMES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/entry.ts",
+      "name": "entryContext"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/keystore.ts",
+      "name": "keyStoreContext"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/unlock.ts",
+      "name": "seedContext"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/app/lib/vault/crypto/wrap-pk.ts",
+      "name": "pkWrapContext"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/http/body.ts",
+      "name": "MAX_BODY_BYTES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/http/guard.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/http/scope.ts",
+      "name": "ACTOR_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/store/reach.ts",
+      "name": "OPEN_AS_COUNCIL_MINUTES"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/store/reach.ts",
+      "name": "isUnitId"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/vault/src/store/tenant-db.ts",
+      "name": "RETRY_AFTER_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/app/lib/server/polls/polls-client.ts",
+      "name": "PollAccessError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/app/lib/server/polls/polls-client.ts",
+      "name": "withClosedFlag"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/app/lib/server/polls/tenant-scope.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/app/lib/server/polls/tenant-scope.ts",
+      "name": "readTitle"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/helios/helios-client.ts",
+      "name": "HeliosUnavailableError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/http/auth.ts",
+      "name": "SLUG_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/polls/polls-client.ts",
+      "name": "withClosedFlag"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/polls/tenant-scope.ts",
+      "name": "PollAccessError"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/polls/tenant-scope.ts",
+      "name": "TENANT_ID_PATTERN"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/polls/tenant-scope.ts",
+      "name": "pollAccessStatus"
+    },
+    {
+      "kind": "exports",
+      "file": "modules/votes/src/polls/tenant-scope.ts",
+      "name": "readTitle"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/allowances.mjs",
+      "name": "ALLOWANCES_PATH"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/env.mjs",
+      "name": "GEN_SENTINEL"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/env.mjs",
+      "name": "TEMPLATE_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/env.mjs",
+      "name": "TEMPLATE_NAMES"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/env.mjs",
+      "name": "parseEnv"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/env.mjs",
+      "name": "readEnvMap"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/fixture-env.mjs",
+      "name": "FIXTURE_DOMAIN"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/fixture-env.mjs",
+      "name": "FIXTURE_ENV_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/fixture-env.mjs",
+      "name": "FIXTURE_STACK"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/lib/fixture-env.mjs",
+      "name": "groupValue"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/suite.mjs",
+      "name": "REPO_ROOT"
+    },
+    {
+      "kind": "exports",
+      "file": "ops/vendor-mail/suite.mjs",
+      "name": "VENDOR_MAIL_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/backoff.ts",
+      "name": "RELAY_BACKOFF_CAP_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/consumer.ts",
+      "name": "CONSUMER_MAX_ACK_PENDING"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/db.ts",
+      "name": "BindingError"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/recovery.ts",
+      "name": "KNOWN_STREAMS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/relay.ts",
+      "name": "TRANSPORT_BACKOFF_CAP_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/relay.ts",
+      "name": "isTimeoutError"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/events/src/relay.ts",
+      "name": "isTransportError"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/fastify-service-template/src/media-types.ts",
+      "name": "mediaTypeEssence"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/fastify-service-template/src/scaffold.ts",
+      "name": "handlerFileName"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/fastify-service-template/src/spec.ts",
+      "name": "HTTP_METHODS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/fixture.ts",
+      "name": "MINI_ASYNC"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/hand-client-scan.ts",
+      "name": "normalizeDartSource"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/hand-client-scan.ts",
+      "name": "suffixPatterns"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/pipeline.ts",
+      "name": "GENERATOR_IGNORE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/pipeline.ts",
+      "name": "hashChangedAtSameVersion"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/registry.ts",
+      "name": "KNOWN_STATUSES"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/repo-root.ts",
+      "name": "findRepoRoot"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/tools.ts",
+      "name": "DEFAULT_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients-dart/src/tools.ts",
+      "name": "DOCKER_PUB_CACHE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/generated-clients/src/repo-root.ts",
+      "name": "findRepoRoot"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/module-catalogue/src/validate.ts",
+      "name": "WITHHOLD_ENTRY"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/broker-ops.ts",
+      "name": "withRetry"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/ensure.ts",
+      "name": "ACCOUNTS_FILE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/ensure.ts",
+      "name": "LOADED_MARKER"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/flows.ts",
+      "name": "patternMatches"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/flows.ts",
+      "name": "patternsOverlap"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/permissions.ts",
+      "name": "MODULE_PUBLISH_DENY"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/permissions.ts",
+      "name": "flowFor"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/nats-auth/src/render.ts",
+      "name": "HEADER"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/provisioning/src/customer.ts",
+      "name": "assertBoardServerAnswers"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/actors.ts",
+      "name": "SERVICE_ACTOR_RE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/loki.ts",
+      "name": "renderLokiLimits"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/registry.ts",
+      "name": "LOKI_COMPACTION_MIN"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/registry.ts",
+      "name": "LOKI_DELETE_DELAY_MIN"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/registry.ts",
+      "name": "LOKI_INDEX_PERIOD_MIN"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/retention/src/registry.ts",
+      "name": "LOKI_OVERHEAD_MIN"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/storage/src/assertMountedRoot.ts",
+      "name": "resolveMountRoot"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/dump/ledger.ts",
+      "name": "RELEASE_REF"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/dump/safefs.ts",
+      "name": "madeSince"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/dump/safefs.ts",
+      "name": "unsafePath"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/dump/take.ts",
+      "name": "SPACE_FACTOR"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/dump/take.ts",
+      "name": "sha256OfFd"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/export/csv.ts",
+      "name": "cell"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/export/csv.ts",
+      "name": "csvField"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/export/csv.ts",
+      "name": "guardedCell"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/enablement-reader.ts",
+      "name": "EnablementReaderError"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/enablement-reader.ts",
+      "name": "enablementReaderPrivilegeProblems"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/karenz.ts",
+      "name": "blockModuleDatabase"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/karenz.ts",
+      "name": "unblockModuleDatabase"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/platform.ts",
+      "name": "PLATFORM_OWNER_MARK"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/scram.ts",
+      "name": "SCRAM_ITERATIONS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/upgrade.ts",
+      "name": "DEFAULT_DDL_LOCK_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/lifecycle/upgrade.ts",
+      "name": "DEFAULT_LOCK_WAIT_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/manifest.ts",
+      "name": "sha256Hex"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "BASELINE_CONTRACT_AFTER"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "CONTRACT_AFTER_LINE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "MANUAL_DUMP_LINE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "PHASES"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "PHASE_LINE"
+    },
+    {
+      "kind": "exports",
+      "file": "packages/tenant-store/src/runner.ts",
+      "name": "PRE_TASK_075_RELEASE_REF"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/ci-local/lib/discover.mjs",
+      "name": "DEFAULT_EXCLUDE_DIRS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/ci-local/lib/manifest.mjs",
+      "name": "REPOS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/ci-local/lib/parse-output.mjs",
+      "name": "PARSERS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/env/ci-placeholders.mjs",
+      "name": "CI_PLACEHOLDER_FILE"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/lib/image-surfaces.mjs",
+      "name": "G9_SERVICES"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/lib/image-surfaces.mjs",
+      "name": "composeSurfaces"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/migrations/pre-apply.mjs",
+      "name": "migrationNumber"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/harness.mjs",
+      "name": "freePort"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/harness.mjs",
+      "name": "gitHead"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/harness.mjs",
+      "name": "requireDocker"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/render.mjs",
+      "name": "TEMPLATE_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/render.mjs",
+      "name": "judgeRenders"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/tools.mjs",
+      "name": "DIGEST_REF_RE"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/release/lib/tools.mjs",
+      "name": "whichCosign"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/boundary-lint/suite.mjs",
+      "name": "REPO_ROOT"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/boundary-lint/suite.mjs",
+      "name": "tsxInstalled"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/census.mjs",
+      "name": "buildOnly"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/census.mjs",
+      "name": "composeHealth"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/census.mjs",
+      "name": "imageProbed"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/census.mjs",
+      "name": "isOneShot"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/inspect.mjs",
+      "name": "BUILD_KEYS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/render.mjs",
+      "name": "TEMPLATE_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/census/suite.mjs",
+      "name": "BLAST_RADIUS_PATH"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/isolation-evidence.mjs",
+      "name": "ISOLATION_OUT_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/isolation-evidence.mjs",
+      "name": "IsolationEvidenceRefused"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/isolation-evidence.mjs",
+      "name": "buildIsolationEvidence"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/isolation-evidence.mjs",
+      "name": "isolationEvidencePath"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/skips.mjs",
+      "name": "ALLOWED_SKIPS_PATH"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/lib/skips.mjs",
+      "name": "KNOWN_PLATFORMS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/build-absence.mjs",
+      "name": "ALLOWANCES_PATH"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/build-absence.mjs",
+      "name": "MIN_JUDGED_APP"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/colour-suffix.mjs",
+      "name": "envLines"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/colour-suffix.mjs",
+      "name": "imageDerivedNames"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/colour-suffix.mjs",
+      "name": "vacuityProblem"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/drift.mjs",
+      "name": "DRIFT_KEYS"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/drift.mjs",
+      "name": "TEMPLATE_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/drift.mjs",
+      "name": "valuesOf"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/harness.mjs",
+      "name": "renderProblems"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/render/suite.mjs",
+      "name": "judgeRenders"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/fixtures.mjs",
+      "name": "gremionUiVitestBin"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/isolation-tenant.mjs",
+      "name": "PG_URL_VAR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/isolation-tenant.mjs",
+      "name": "pinFilesPart"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/isolation-tenant.mjs",
+      "name": "prepareOverlay"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/isolation-tenant.mjs",
+      "name": "serverWithDatabase"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/observability.mjs",
+      "name": "OBSERVABILITY_DIR"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/unit.mjs",
+      "name": "BATS_PIPELINE_FILES"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/unit.mjs",
+      "name": "BATS_PIPELINE_PART"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/unit.mjs",
+      "name": "batsWindowsRunId"
+    },
+    {
+      "kind": "exports",
+      "file": "scripts/verify/suites/unit.mjs",
+      "name": "loadModuleSourceScan"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/app/build.ts",
+      "name": "UnmappedRouteError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/app/config.ts",
+      "name": "moduleSecretsFrom"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/app/deps.ts",
+      "name": "NotWiredError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/app/gate.ts",
+      "name": "GATE_RETRY_AFTER_SECONDS"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/authz/catalogue.ts",
+      "name": "moduleOfCapability"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/authz/http.ts",
+      "name": "KernelDbNotWiredError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/authz/http.ts",
+      "name": "toApiGrant"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/authz/orgunit/index.ts",
+      "name": "decideInOrgUnitTx"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/authz/orgunit/org-unit.ts",
+      "name": "decideInOrgUnitTx"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/bodies/preference.ts",
+      "name": "readPreference"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/handlers/bodies.ts",
+      "name": "NO_PERSON"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/migrate/lock.ts",
+      "name": "MigrationLockError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/migrate/migrate.ts",
+      "name": "DEFAULT_DDL_LOCK_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/migrate/migrate.ts",
+      "name": "DEFAULT_LOCK_WAIT_TIMEOUT_MS"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/migrate/migrate.ts",
+      "name": "MIGRATED_STATUSES"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/migrate/migrate.ts",
+      "name": "MIGRATED_STATUSES_EXPLICIT"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/outbox/catalogue.ts",
+      "name": "ASYNCAPI_INFO"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/outbox/nats.ts",
+      "name": "KERNEL_API_NATS_IDENTITY"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/registry/declarations.ts",
+      "name": "MODULE_KEY"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/registry/declarations.ts",
+      "name": "SEMVER"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/context.ts",
+      "name": "NoTenantContextError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/hook.ts",
+      "name": "RETRY_AFTER_SUSPENDED"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/hook.ts",
+      "name": "constantTimeEqual"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/hook.ts",
+      "name": "isTokenRefusal"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/secrets.ts",
+      "name": "ALLOW_ENV_SECRET_REFS_VAR"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/secrets.ts",
+      "name": "SECRET_PREFIX"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/target.ts",
+      "name": "TargetError"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/tokens.ts",
+      "name": "ACCEPTED_ALGORITHMS"
+    },
+    {
+      "kind": "exports",
+      "file": "services/kernel-api/src/tenancy/tokens.ts",
+      "name": "CLOCK_TOLERANCE_SECONDS"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/committee/CommitteeCard.svelte",
+      "name": "gremion-ui/src/lib/components/committee/CommitteeCard.svelte"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/index.ts",
+      "name": "gremion-ui/src/lib/components/ui/index.ts"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/select/index.ts",
+      "name": "gremion-ui/src/lib/components/ui/select/index.ts"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/select/select.svelte",
+      "name": "gremion-ui/src/lib/components/ui/select/select.svelte"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/separator/index.ts",
+      "name": "gremion-ui/src/lib/components/ui/separator/index.ts"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/separator/separator.svelte",
+      "name": "gremion-ui/src/lib/components/ui/separator/separator.svelte"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/skeleton/index.ts",
+      "name": "gremion-ui/src/lib/components/ui/skeleton/index.ts"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/skeleton/skeleton.svelte",
+      "name": "gremion-ui/src/lib/components/ui/skeleton/skeleton.svelte"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/tooltip/index.ts",
+      "name": "gremion-ui/src/lib/components/ui/tooltip/index.ts"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/components/ui/tooltip/tooltip.svelte",
+      "name": "gremion-ui/src/lib/components/ui/tooltip/tooltip.svelte"
+    },
+    {
+      "kind": "files",
+      "file": "gremion-ui/src/lib/server/seed/seed-protocols.ts",
+      "name": "gremion-ui/src/lib/server/seed/seed-protocols.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/finance/src/kernel-client.ts",
+      "name": "modules/finance/src/kernel-client.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/entries.ts",
+      "name": "modules/vault/src/store/entries.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/erase.ts",
+      "name": "modules/vault/src/store/erase.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/keys.ts",
+      "name": "modules/vault/src/store/keys.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/log.ts",
+      "name": "modules/vault/src/store/log.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/reconcile.ts",
+      "name": "modules/vault/src/store/reconcile.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/recovery.ts",
+      "name": "modules/vault/src/store/recovery.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/rotation.ts",
+      "name": "modules/vault/src/store/rotation.ts"
+    },
+    {
+      "kind": "files",
+      "file": "modules/vault/src/store/units.ts",
+      "name": "modules/vault/src/store/units.ts"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/members.ts",
+      "name": "ImportCounts"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/module-availability.ts",
+      "name": "UnavailableCode"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/request-state.ts",
+      "name": "RequestPhase"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/auth.ts",
+      "name": "CookieOptions"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "BetriebPanelResult"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "BetriebQuery"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "BetriebRow"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "Display"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "Level"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/betrieb.ts",
+      "name": "Unit"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/codemap.ts",
+      "name": "StaleStep"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/config.ts",
+      "name": "Executor"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/customers.ts",
+      "name": "StepKind"
+    },
+    {
+      "kind": "types",
+      "file": "apps/control-panel/src/lib/server/modules.ts",
+      "name": "ModuleInfo"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/components/dashboard/types.ts",
+      "name": "SignerState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/components/layout/nav-schema.ts",
+      "name": "ModuleNavSlot"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/governance/protocol-lifecycle.ts",
+      "name": "LifecycleRefusal"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/governance/protocol-status.ts",
+      "name": "ProtocolStatusTone"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/i18n/server/locale-preference-port.ts",
+      "name": "LocalePreferenceBackendName"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/modules/availability.ts",
+      "name": "ModuleFacts"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/modules/types.ts",
+      "name": "ModuleHandoverDeclaration"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/modules/types.ts",
+      "name": "ModuleProcessing"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/modules/types.ts",
+      "name": "ModuleRealmFragment"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/backup/backup-trigger.ts",
+      "name": "BackupRunState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/backup/hostd-client.ts",
+      "name": "BackupResultLine"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/backup/hostd-client.ts",
+      "name": "TriggerState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/boundary/engine.ts",
+      "name": "LintViolation"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/client-ip.ts",
+      "name": "ClientIpReason"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/config.ts",
+      "name": "ProcessingOverride"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "CalendarEvent"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "Committee"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "EventRecurrence"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "NewsPost"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "Protocol"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "ProtocolActionItem"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "ProtocolAttendance"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/db.ts",
+      "name": "ProtocolResolution"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/events/consumer-state.ts",
+      "name": "WorkerFaultCode"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/events/consumer-state.ts",
+      "name": "WorkerPhase"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/decision-rule.ts",
+      "name": "DecisionRuleStrategy"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/org-schema.ts",
+      "name": "OrgKindDef"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/org-unit-event-outbox.ts",
+      "name": "OrgUnitSnapshot"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/provisioning/types.ts",
+      "name": "MemberOpStatus"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/resolution-challenges-db.ts",
+      "name": "ChallengeStatus"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/resolution-decision.ts",
+      "name": "AcclamationDecisionInput"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/resolution-decision.ts",
+      "name": "AdoptionMajorityRule"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/resolution-decision.ts",
+      "name": "MajorityRuleParams"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/resolution-decision.ts",
+      "name": "TallyDecisionInput"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusActor"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusApprovalMeta"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusAuthorityTier"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusBuiltStage"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusDistinctnessResult"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusSignerStageDef"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusStageInput"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/governance/second-locus.ts",
+      "name": "SecondLocusStageState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/keycloak-admin.ts",
+      "name": "KcCredential"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/members/member-view.ts",
+      "name": "MemberMembership"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-gate.ts",
+      "name": "ModuleOffReason"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-karenz/platform.ts",
+      "name": "KarenzMark"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-karenz/retained/fake-db.test-util.ts",
+      "name": "FakeKey"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-karenz/retained/fake-db.test-util.ts",
+      "name": "FakeRecord"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-karenz/store.ts",
+      "name": "NoticeState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-karenz/store.ts",
+      "name": "StepState"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-switch/karenz-view.ts",
+      "name": "RetainedCopy"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/module-switch/store.ts",
+      "name": "SwitchAction"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "DashApprovalRow"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "DashApprovalsContext"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "DashApprovalsResult"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "EventSearchRow"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "SecondLocusAuthorityTier"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/modules/runtime-registry.ts",
+      "name": "SecondLocusSignerStageDef"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/profile/account-actions.ts",
+      "name": "AccountActionKey"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/profile/account-actions.ts",
+      "name": "KcActionStatus"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/profile/own-name.ts",
+      "name": "NameField"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/profile/own-name.ts",
+      "name": "NameFieldError"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/search/palette-search.ts",
+      "name": "SearchHit"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/search/palette-search.ts",
+      "name": "SearchKind"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintAssignment"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintCaucus"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintKind"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintMembership"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintOrgUnit"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintRole"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "BlueprintUser"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "CaucusPolicy"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "ElectionMethod"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "MembershipType"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "OrgUnitKind"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "RealmRole"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/seed/org-blueprint.ts",
+      "name": "Visibility"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/health.ts",
+      "name": "HealthCheck"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/health.ts",
+      "name": "HealthCheckName"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts",
+      "name": "DeleteDbExecutor"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts",
+      "name": "DeleteKc"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/lifecycle.ts",
+      "name": "DeleteRegistry"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/realm-doc.ts",
+      "name": "ProvisionerSecretClient"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "FleetRow"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "KernelDbCheckName"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "NamedCheck"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "ReconcileCheckName"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts",
+      "name": "ReportCheck"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/registry.ts",
+      "name": "ResourceStatus"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/reserved-hosts.ts",
+      "name": "ControlPanelEnv"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/lib/server/tenant/tenant-domain.ts",
+      "name": "TenantDomainWriteDeps"
+    },
+    {
+      "kind": "types",
+      "file": "gremion-ui/src/routes/systemstatus/signals.ts",
+      "name": "HeadlineTone"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "Board"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "BoardLocation"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "Card"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "CreateBoardInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "CreateCardInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "CreateStackInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "CreatedBoard"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "Deck"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "MoveCardTarget"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "PromoteActionItemInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/backend/index.ts",
+      "name": "Stack"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/app/lib/server/board/stage-timing.ts",
+      "name": "CardStage"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/router.ts",
+      "name": "RouteHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/routes.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/board/src/http/routes.ts",
+      "name": "ApiHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "CaldavOperation"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "CreateEventInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "DbCalDavQueueEntry"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "DbCommitteeCalendarSettings"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "DbEventType"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "RecurrenceFrequency"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/backend/index.ts",
+      "name": "UpdateEventInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/calendar-db.ts",
+      "name": "CaldavOperation"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/calendar-db.ts",
+      "name": "DbImportedCalendar"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/app/lib/server/calendar/calendar-db.ts",
+      "name": "RecurrenceFrequency"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/caldav/pusher.ts",
+      "name": "FetchImpl"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/caldav/tenant-drain.ts",
+      "name": "DrainEnv"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/routes.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/routes.ts",
+      "name": "ApiHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/http/routes.ts",
+      "name": "TenantHealth"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/shutdown.ts",
+      "name": "ClosableServer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/shutdown.ts",
+      "name": "DrainSummary"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/caldav-queue.ts",
+      "name": "CaldavOperation"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/events.ts",
+      "name": "DbRecurrence"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/events.ts",
+      "name": "RecurrenceFrequency"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "CaldavOperation"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "DbCommitteeCalendarSettings"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "DbEventType"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "ListEventsFilter"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "RecurrenceFrequency"
+    },
+    {
+      "kind": "types",
+      "file": "modules/calendar/src/store/index.ts",
+      "name": "UpdateEventInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "ChannelId"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "ChannelStatus"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "ClaimResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "DeliveryClaim"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "MailingList"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "MailingListMember"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "MediaRole"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "Post"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "PostChannel"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "PostMedia"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "PostRecipient"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "Publication"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/backend/index.ts",
+      "name": "PublishOp"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/channels/types.ts",
+      "name": "ChannelPreview"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/channels/types.ts",
+      "name": "PortalArtifact"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/app/lib/server/content/recipient-groups.ts",
+      "name": "PickableGroup"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/http/routes.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/http/routes.ts",
+      "name": "ApiHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/instagram/adapter.ts",
+      "name": "InstagramAdapter"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/kernel-client.ts",
+      "name": "OutgoingMail"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/kernel-client.ts",
+      "name": "SentMail"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/link-base.ts",
+      "name": "LinkBaseFault"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/migrate-only.ts",
+      "name": "MigrateOnlyCounts"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/migrate-only.ts",
+      "name": "OpenStoreFn"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/publish-channel.ts",
+      "name": "ChannelStatus"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/shutdown.ts",
+      "name": "ClosableServer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/shutdown.ts",
+      "name": "DrainSummary"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "ChannelRow"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "ChannelStatus"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "ClaimResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "DeliveryClaim"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "DueChannel"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "MailingListMember"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "PostMedia"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "PostRecipient"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "Publication"
+    },
+    {
+      "kind": "types",
+      "file": "modules/content/src/store/index.ts",
+      "name": "PublishOp"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/backend/index.ts",
+      "name": "CreatePollInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/backend/index.ts",
+      "name": "VoteItem"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/backend/index.ts",
+      "name": "VotesListResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/backend/port.ts",
+      "name": "VoteItem"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/helios-client.ts",
+      "name": "HeliosAnswerResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/helios-client.ts",
+      "name": "HeliosQuestionResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/elections/app/lib/server/elections/helios-pause.ts",
+      "name": "HeliosPauseResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/files/app/lib/server/files/backend/index.ts",
+      "name": "DavEntry"
+    },
+    {
+      "kind": "types",
+      "file": "modules/files/app/lib/server/files/backend/index.ts",
+      "name": "UploadChunkInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/files/app/lib/server/files/backend/index.ts",
+      "name": "UploadChunkResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/files/src/http/auth.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/bank/sepa-backend.ts",
+      "name": "SepaBackend"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/bank/sepa-backend.ts",
+      "name": "SepaPayment"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/fints/client.ts",
+      "name": "FintsCredentials"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/http/routes.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/shutdown.ts",
+      "name": "ClosableServer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/shutdown.ts",
+      "name": "DrainSummary"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/stop-consumer.ts",
+      "name": "CancellableRestarts"
+    },
+    {
+      "kind": "types",
+      "file": "modules/finance/src/stop-consumer.ts",
+      "name": "ClosableConsumer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/gate-view.ts",
+      "name": "GapCode"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotGap"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotItem"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotQuestion"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotRetention"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotSection"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "SnapshotStep"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/snapshot-document.ts",
+      "name": "Text"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/handover/track-card.ts",
+      "name": "ContributionModule"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "ErasureAnswer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "LeafContributionInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "LeafCreateEvent"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "LeafGap"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "LeafSignatory"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/events-client.ts",
+      "name": "PartyKind"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/tracks-client.ts",
+      "name": "LeafCreateTrack"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/tracks-client.ts",
+      "name": "LeafTrackPatch"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/tracks-client.ts",
+      "name": "SectionSourceKind"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/backend/tracks-client.ts",
+      "name": "TrackBindingView"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/contributions.ts",
+      "name": "ContributionActor"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/integration.testkit.ts",
+      "name": "Api"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/pdf.ts",
+      "name": "PlacedLine"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/proposal.ts",
+      "name": "ProposeOptions"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/proposal.ts",
+      "name": "ProposedPerson"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/app/lib/server/handover/roles.ts",
+      "name": "EventSeen"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/http/router.ts",
+      "name": "RouteHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/logic/secret-guard.ts",
+      "name": "SecretReason"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/logic/snapshot.ts",
+      "name": "SnapshotLeaf"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/store/contributions.ts",
+      "name": "ContributionSectionInput"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/store/contributions.ts",
+      "name": "ContributionStatus"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/store/events.ts",
+      "name": "SectionRow"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/store/tracks.ts",
+      "name": "TrackBinding"
+    },
+    {
+      "kind": "types",
+      "file": "modules/handover/src/store/tracks.ts",
+      "name": "TrackRow"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/admin/room-admin.ts",
+      "name": "ArchivedRoomEntry"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/admin/room-admin.ts",
+      "name": "RoomOverviewEntry"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/admin/room-admin.ts",
+      "name": "RoomOverviewState"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "LivekitPort"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "MatrixCreds"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "MatrixMessage"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "MatrixRoom"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "MintTokenOptions"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "SynapseAdminPort"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/index.ts",
+      "name": "SyncResponse"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/backend/port.ts",
+      "name": "MatrixRoom"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/livekit-jwt.ts",
+      "name": "OpenIDToken"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
+      "name": "MatrixRoom"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/stores/call-store.svelte.ts",
+      "name": "CallStatus"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/app/lib/stores/call-store.svelte.ts",
+      "name": "PipPosition"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/src/http/auth.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/src/livekit/livekit-jwt.ts",
+      "name": "SfuRequest"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/src/matrix/matrix-client.ts",
+      "name": "MatrixMessage"
+    },
+    {
+      "kind": "types",
+      "file": "modules/messaging/src/matrix/matrix-client.ts",
+      "name": "SyncResponse"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/app/lib/server/newsletter/backend/index.ts",
+      "name": "GroupMemberFetcher"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/app/lib/server/newsletter/backend/port.ts",
+      "name": "Recipient"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/app/lib/server/newsletter/csv-import.ts",
+      "name": "CsvMember"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "LinkBaseCheckOptions"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/dispatch.ts",
+      "name": "LinkBaseSource"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/routes.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/routes.ts",
+      "name": "ApiHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/http/routes.ts",
+      "name": "TenantHealth"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/kernel-client.ts",
+      "name": "OutgoingMail"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/kernel-client.ts",
+      "name": "SentMail"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/migrate-only.ts",
+      "name": "MigrateOnlyCounts"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/migrate-only.ts",
+      "name": "OpenStoreFn"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/shutdown.ts",
+      "name": "ClosableServer"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/shutdown.ts",
+      "name": "DrainSummary"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/store/index.ts",
+      "name": "ClaimResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/publishing/src/store/index.ts",
+      "name": "MailingListMember"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/app/lib/vault/vault-view.ts",
+      "name": "VaultUnitView"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/api.ts",
+      "name": "ApiContext"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/api.ts",
+      "name": "ApiHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/guard.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/router.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/router.ts",
+      "name": "MatchResult"
+    },
+    {
+      "kind": "types",
+      "file": "modules/vault/src/http/router.ts",
+      "name": "RouteHandler"
+    },
+    {
+      "kind": "types",
+      "file": "modules/votes/app/lib/server/polls/running-polls-cache.ts",
+      "name": "KnownCount"
+    },
+    {
+      "kind": "types",
+      "file": "modules/votes/app/lib/server/polls/running-polls-cache.ts",
+      "name": "ReadInFlight"
+    },
+    {
+      "kind": "types",
+      "file": "modules/votes/src/http/auth.ts",
+      "name": "TenantHeaders"
+    },
+    {
+      "kind": "types",
+      "file": "modules/votes/src/polls/polls-client.ts",
+      "name": "NcPollOption"
+    },
+    {
+      "kind": "types",
+      "file": "packages/fastify-service-template/src/spec.ts",
+      "name": "HttpMethod"
+    },
+    {
+      "kind": "types",
+      "file": "packages/nats-auth/src/flows.ts",
+      "name": "StreamName"
+    },
+    {
+      "kind": "types",
+      "file": "packages/retention/src/registry.ts",
+      "name": "LogSink"
+    },
+    {
+      "kind": "types",
+      "file": "packages/tenant-store/src/lifecycle/enablement-reader.ts",
+      "name": "EnablementReaderErrorCode"
+    },
+    {
+      "kind": "types",
+      "file": "packages/tenant-store/src/lifecycle/platform.ts",
+      "name": "LiveKarenzState"
+    },
+    {
+      "kind": "types",
+      "file": "packages/tenant-store/src/phase.ts",
+      "name": "Phase"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/authz/orgunit/index.ts",
+      "name": "OrgUnitDecision"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/authz/orgunit/index.ts",
+      "name": "OrgUnitDenyReason"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/authz/orgunit/index.ts",
+      "name": "OrgUnitInput"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/bodies/scope/index.ts",
+      "name": "ScopeBody"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/bodies/scope/index.ts",
+      "name": "ScopeOrgUnit"
+    },
+    {
+      "kind": "types",
+      "file": "services/kernel-api/src/tenancy/context.ts",
+      "name": "Caller"
+    }
+  ]
+}

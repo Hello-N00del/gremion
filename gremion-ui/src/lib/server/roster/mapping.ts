@@ -41,7 +41,6 @@ export const ADMIN_REALM_ROLES = [
   { realmRole: 'auditor', roleKey: 'auditor' },
   { realmRole: 'vorstand', roleKey: 'vorstand' },
 ] as const
-export type AdminRealmRole = (typeof ADMIN_REALM_ROLES)[number]['realmRole']
 export type AdminRoleKey = (typeof ADMIN_REALM_ROLES)[number]['roleKey']
 
 /** The realm role every placed person holds while the old checks still decide. */
@@ -225,8 +224,15 @@ export interface TenurePlan {
   /** the end before it was shifted */
   shiftedFrom: string | null
   /** a plan that cannot be written for a reason found here (shiftSuccessions): reported with this code */
-  refused: 'same_day_restart' | 'successor_starts_first' | null
+  refused: SuccessionConflict | null
+  /**
+   * An archived record a later one stands in for (a correction with the same start day, or a successor recorded with an earlier start): it is
+   * PARKED, not held on any day, its own dates kept in the ledger, and it blocks nothing. Only history rows; the code says which conflict it was.
+   */
+  superseded: SuccessionConflict | null
 }
+
+type SuccessionConflict = 'same_day_restart' | 'successor_starts_first'
 
 export interface LegacyAssignment {
   id: string
@@ -284,6 +290,7 @@ export function planLiveTenure(a: LegacyAssignment, today: string): TenurePlan {
     late: false,
     shiftedFrom: null,
     refused: null,
+    superseded: null,
   }
   if (a.status === 'active' || a.status === 'grace') {
     // grace is DERIVED in kernel mode (planned end passed, grace days still running), never stored
@@ -323,6 +330,7 @@ export function planHistoryTenure(h: LegacyHistory): TenurePlan {
     late: false,
     shiftedFrom: null,
     refused: null,
+    superseded: null,
   }
 }
 
@@ -338,44 +346,51 @@ function dayBefore(iso: string): string {
  *
  *   1. A LATE SUCCESSOR. The office was handed over earlier than it was recorded: a row that was recorded AFTER another one was archived starts before that
  *      day. The archived one ends the day before that start (`shifted` and `late`). Where that day lies before its own start it has no day left: it
- *      is refused, as `same_day_restart` when both start on the same day, else as `successor_starts_first`. Only an ARCHIVED row gives way, and only to one recorded
+ *      is superseded, as `same_day_restart` when both start on the same day, else as `successor_starts_first`. Only an ARCHIVED row gives way, and only to one recorded
  *      after it: two live rows are no succession, the database refuses them.
  *   2. SAME-DAY SUCCESSION. A tenure that ends on the day another one starts ends the day before, exactly as startTenure does; a predecessor that itself
- *      started on that day is refused (`same_day_restart`).
+ *      started on that day has no day left (`same_day_restart`).
  *   3. ONE PERSON, ONE START DAY, TWICE (revoked and assigned again). The kernel model finds a tenure by seat, person and start day, so two such rows would be
- *      written as one. The earlier one is refused (`same_day_restart`), never merged.
+ *      written as one. The earlier one has no day of its own (`same_day_restart`), never merged.
  *
- * A refused plan is not written; the caller reports its row. Any other overlap is left to the database, which refuses it.
+ * A row with no day left is `superseded` when it is an archived (history) row: the caller parks it, it takes no days and blocks nothing. A row of the
+ * live table may still be held: it is `refused`, not written, and the caller reports it (the run is blocked). Any other overlap is left to the database,
+ * which refuses it.
  */
 export function shiftSuccessions(plans: TenurePlan[]): void {
   const FOREVER = '9999-12-31'
+  const standing = (p: TenurePlan) => p.refused === null && p.superseded === null
+  const giveUp = (p: TenurePlan, code: SuccessionConflict) => {
+    if (p.table === 'role_assignment_history') p.superseded = code
+    else p.refused = code
+  }
   // the latest record first: the end of a later row is final before an earlier one is measured against it
   for (let i = plans.length - 1; i >= 0; i--) {
     const prev = plans[i]!
     if (prev.table !== 'role_assignment_history' || prev.endedOn === null) continue
-    const inTheWay = plans.slice(i + 1).filter((next) => next.refused === null && next.startsOn <= prev.endedOn! && (next.endedOn ?? FOREVER) >= prev.startsOn)
+    const inTheWay = plans.slice(i + 1).filter((next) => standing(next) && next.startsOn <= prev.endedOn! && (next.endedOn ?? FOREVER) >= prev.startsOn)
     if (inTheWay.length === 0) continue
     const start = inTheWay.map((next) => next.startsOn).sort()[0]!
     if (start <= prev.startsOn) {
-      prev.refused = start === prev.startsOn ? 'same_day_restart' : 'successor_starts_first'
+      giveUp(prev, start === prev.startsOn ? 'same_day_restart' : 'successor_starts_first')
       continue
     }
     endTheDayBefore(prev, start)
   }
 
-  const sorted = plans.filter((p) => p.refused === null).sort((p, q) => (p.startsOn === q.startsOn ? (p.endedOn ?? FOREVER).localeCompare(q.endedOn ?? FOREVER) : p.startsOn.localeCompare(q.startsOn)))
+  const sorted = plans.filter(standing).sort((p, q) => (p.startsOn === q.startsOn ? (p.endedOn ?? FOREVER).localeCompare(q.endedOn ?? FOREVER) : p.startsOn.localeCompare(q.startsOn)))
   for (let i = 0; i + 1 < sorted.length; i++) {
     const prev = sorted[i]!
     if (prev.endedOn === null || !sorted.slice(i + 1).some((next) => next.startsOn === prev.endedOn)) continue
-    if (dayBefore(prev.endedOn) < prev.startsOn) prev.refused = 'same_day_restart'
+    if (dayBefore(prev.endedOn) < prev.startsOn) giveUp(prev, 'same_day_restart')
     else endTheDayBefore(prev, prev.endedOn)
   }
 
   const seen = new Set<string>()
   for (const p of [...plans].reverse()) {
-    if (p.refused !== null) continue
+    if (!standing(p)) continue
     const key = `${p.subject ?? ''}|${p.startsOn}`
-    if (seen.has(key)) p.refused = 'same_day_restart'
+    if (seen.has(key)) giveUp(p, 'same_day_restart')
     seen.add(key)
   }
 }

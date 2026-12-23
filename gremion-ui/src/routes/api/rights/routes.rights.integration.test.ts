@@ -17,6 +17,9 @@ import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { startRightsWorld, type Person, type RightsWorld, type Unit } from '$lib/server/members-admin/testing/world'
 import { RosterPortError } from '$lib/server/roster/write-fence'
 import { auditSeam } from '$lib/server/members-admin/audit'
+import { officeGroups, officeReads } from '$lib/server/members-admin/offices'
+import { _resetRuntimeRegistryForTests, registerRoleGroupGrantResolver } from '$lib/server/modules/runtime-registry'
+import { peopleDeps } from '$lib/server/members-admin/people'
 import { commit } from '$lib/server/members-admin/flow'
 
 import { GET as rolesGET, POST as rolesPOST } from './roles/+server'
@@ -65,6 +68,8 @@ const audits = async (field: string) =>
   (await getDb()`SELECT user_id, field, new_value FROM audit_log WHERE field = ${field} AND id > ${floor} ORDER BY id`) as unknown as { user_id: string; field: string; new_value: string }[]
 const auditCount = async () => Number(((await getDb()`SELECT count(*)::int AS n FROM audit_log WHERE id > ${floor}`) as unknown as { n: number }[])[0]!.n)
 const tenureLive = (id: string) => kernelRead(async (tx) => ((await tx`SELECT 1 FROM idt.tenure WHERE tenure_id = ${id}::uuid AND idt.is_live(starts_on, ended_on, ended_at)`) as unknown as unknown[]).length > 0)
+// ending offices in bulk names its written reason (the rule itself is pinned in lib/server/members-admin/terms.integration.test.ts)
+const basis = { kind: 'decision', note: 'Beschluss 7' }
 
 let council: Person
 let u1: Unit
@@ -240,6 +245,13 @@ describe('roles', () => {
     expect(keys).toContain('body_admin')
     expect(keys).not.toContain('initiative_lead')
     expect(keys.some((k) => k.startsWith('ofc_'))).toBe(false)
+    // only the office bundles are left out: a role whose key merely starts like theirs is listed
+    await kernelWrite(async (tx) => {
+      await tx`INSERT INTO idt.role (role_key, customer_id, label_de, label_en, scope_level, privileged, capability_keys, owner_org_unit_id, origin, state, created_by_kind, updated_by_kind)
+               VALUES ('ofcx_000000000001', idt.current_customer_id(), 'x', 'x', 'body', false, '{}', ${u1.unitId}, 'customer_defined', 'active', 'system', 'system')`
+    })
+    const wider = ((await json(await call(rolesGET, admin1, '/api/rights/roles', { query: `?unitId=${u1.appUnitId}` }, 'GET'))).data as { key: string }[]).map((x) => x.key)
+    expect(wider).toContain('ofcx_000000000001')
     // the other committee's list is refused for a committee admin of U1; the customer-wide one too
     expect((await call(rolesGET, admin1, '/api/rights/roles', { query: `?unitId=${u2.appUnitId}` }, 'GET')).status).toBe(403)
     expect((await call(rolesGET, admin1, '/api/rights/roles', {}, 'GET')).status).toBe(403)
@@ -326,7 +338,7 @@ describe('step-up, an unknown outcome, the fresh login', () => {
     expect(await audits('role.create.refused')).toHaveLength(0)
   })
 
-  it('a 2xx the contract does not declare and a hang are an unknown outcome as well, never a success and never repeated', async () => {
+  it('a 2xx the contract does not declare is an unknown outcome as well, never a success and never repeated', async () => {
     w.kernel.script('createRole', { kind: 'garbage' })
     const r = await call(rolesPOST, council, '/api/rights/roles', { body: { labelDe: 'a', labelEn: 'a', capabilityKeys: [] } })
     expect([r.status, (await json(r)).outcomeUnknown]).toEqual([502, true])
@@ -409,7 +421,7 @@ describe('grants and admins', () => {
     expect(await inUnit(target, 'idt.audit.read')).toBe(false)
     expect((await call(officePATCH, admin1, `/api/rights/offices/${off.seatId}`, { params: { id: off.seatId }, body: { capabilityKeys: ['idt.audit.read'] } }, 'PATCH')).status).toBe(200)
     expect(await inUnit(target, 'idt.audit.read')).toBe(true)
-    const ended = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [off.tenureId], now: true } })
+    const ended = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [off.tenureId], now: true, basis } })
     expect(ended.status).toBe(200)
     expect(await inUnit(target, 'idt.audit.read')).toBe(false)
   })
@@ -690,8 +702,8 @@ describe('the vote and the end of offices', () => {
     const o1 = await w.office(u1, { holder: target })
     const o2 = await w.office(u2, { holder: nobody })
     const kernelCalls = w.kernel.calls.length
-    const mixed = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, o2.tenureId], now: true } })
-    const unknown = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, randomUUID()], now: true } })
+    const mixed = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, o2.tenureId], now: true, basis } })
+    const unknown = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, randomUUID()], now: true, basis } })
     expect([mixed.status, unknown.status]).toEqual([403, 403])
     expect(await json(mixed)).toMatchObject({ code: 'unit_scope' })
     expect(await json(unknown)).toMatchObject({ code: 'unit_scope' })
@@ -712,7 +724,7 @@ describe('the vote and the end of offices', () => {
   it('end-bulk for a council admin across committees: every tenure ends, one entry per tenure in the scope of its committee with the changeId', async () => {
     const o1 = await w.office(u1, { holder: target })
     const o2 = await w.office(u2, { holder: nobody })
-    const r = await call(endBulk, council, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, o2.tenureId], now: true, endReason: 'term_end' } })
+    const r = await call(endBulk, council, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o1.tenureId, o2.tenureId], now: true, endReason: 'term_end', basis } })
     expect(r.status).toBe(200)
     const sent = w.kernel.calls.find((c) => c.op === 'endTenuresBulk')!
     expect(sent.body).toMatchObject({ tenureIds: [o1.tenureId, o2.tenureId], now: true, endReason: 'term_end' })
@@ -727,18 +739,18 @@ describe('the vote and the end of offices', () => {
     const o = await w.office(u1, { holder: target, capabilityKeys: ['idt.membership.manage'] })
     w.kernel.script('endTenuresBulk', { kind: 'problem', status: 401, type: 'insufficient-user-authentication' })
     const before = await auditCount()
-    const r = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true }, loa: 1 })
+    const r = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true, basis }, loa: 1 })
     expect([r.status, await r.json()]).toEqual([401, { error: 'STEP_UP_REQUIRED', requiredLoa: 2 }])
     expect(await tenureLive(o.tenureId!)).toBe(true)
     expect(await auditCount()).toBe(before)
-    expect((await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true } })).status).toBe(200)
+    expect((await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true, basis } })).status).toBe(200)
     expect(await tenureLive(o.tenureId!)).toBe(false)
   })
 
   it('a person ending their own office: the app adds no rule of its own, the kernel is asked (and its answer stands)', async () => {
     const o = await w.office(u1, { holder: admin1 })
     w.kernel.script('endTenuresBulk', { kind: 'problem', status: 403, type: 'self-grant' })
-    const r = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true } })
+    const r = await call(endBulk, admin1, '/api/rights/tenures/end-bulk', { body: { tenureIds: [o.tenureId], now: true, basis } })
     expect([r.status, (await json(r)).problem]).toEqual([403, 'self_grant'])
     expect(w.kernel.calls.filter((c) => c.op === 'endTenuresBulk')).toHaveLength(1)
     expect(await tenureLive(o.tenureId!)).toBe(true)
@@ -784,5 +796,370 @@ describe('what an ordinary member of a group may do (A14)', () => {
     const s = await set('helper')
     expect([s.status, await s.json()]).toEqual([401, { error: 'STEP_UP_REQUIRED', requiredLoa: 2 }])
     expect(await auditCount()).toBe(before)
+  })
+})
+
+describe('an admin revoke that was not followed through is completed by repeating it', () => {
+  const appoint = async (body: Record<string, unknown>) => (await json(await call(adminsPOST, council, '/api/rights/admins', { body }))).data.id as string
+  const takeBack = (id: string, who: Person = council) => call(adminsDELETE, who, '/api/rights/admins', { body: { grantId: id } }, 'DELETE')
+  /** the projection fails while `fn` runs */
+  async function withoutDirectory<T>(fn: () => Promise<T>): Promise<T> {
+    const project = portDeps.project
+    portDeps.project = async () => {
+      throw new ProjectionError('keycloak_failed', 'down')
+    }
+    try {
+      return await fn()
+    } finally {
+      portDeps.project = project
+    }
+  }
+
+  it('the projection failed: the repeat of the closed grant writes nothing in the kernel, projects again and answers 200 with the grant', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    const first = await withoutDirectory(() => takeBack(id))
+    expect(first.status).toBe(200)
+    expect((await json(first)).warnings).toEqual([expect.objectContaining({ code: 'projection_failed' })])
+    w.projections.length = 0
+    w.kernel.calls.length = 0
+
+    const again = await takeBack(id)
+    expect(again.status).toBe(200)
+    const body = await json(again)
+    expect(body.data).toMatchObject({ id, key: 'it_admin', admin: true, state: 'revoked', alreadyClosed: true, person: { handle: target.handle } })
+    expect(body.warnings).toBeUndefined()
+    expect(w.projections).toEqual([target.personId])
+    expect(w.kernel.calls).toHaveLength(0)
+    const scope = w.administrationBodyId
+    expect((await audits('admin.revoke')).map((a) => a.new_value)).toEqual([`${scope}:${id}:${target.personId}:it_admin:projection_failed`, `${scope}:${id}:${target.personId}:it_admin:ok`])
+    expect(await audits('admin.revoke.refused')).toHaveLength(0)
+
+    // the plain revoke route is the same act, and a repeat that fails again says so
+    const third = await withoutDirectory(() => call(grantRevoke, council, `/api/rights/grants/${id}/revoke`, { params: { id } }))
+    expect(third.status).toBe(200)
+    expect((await json(third)).warnings).toEqual([expect.objectContaining({ code: 'projection_failed', detail: 'keycloak_failed' })])
+  })
+
+  it('a committee admin grant repeats the same way, in the committee scope; a person without the right is refused and nothing is projected', async () => {
+    const id = await appoint({ handle: target.handle, level: 'unit', unitId: u1.appUnitId })
+    expect((await takeBack(id, admin1)).status).toBe(200)
+    w.projections.length = 0
+    expect((await takeBack(id, nobody)).status).toBe(403)
+    expect(w.projections).toHaveLength(0)
+    const again = await takeBack(id, admin1)
+    expect(again.status).toBe(200)
+    expect((await json(again)).data).toMatchObject({ id, unitId: u1.appUnitId, state: 'revoked', alreadyClosed: true })
+    expect(w.projections).toEqual([target.personId])
+    expect((await audits('admin.revoke')).at(-1)!.new_value).toBe(`${u1.appUnitId}:${id}:${target.personId}:body_admin:ok`)
+  })
+
+  it('a grant that is no admin grant and is closed already stays `not_open`', async () => {
+    const id = (await json(await call(grantsPOST, council, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' } }))).data.id as string
+    const revoke = () => call(grantRevoke, council, `/api/rights/grants/${id}/revoke`, { params: { id } })
+    expect((await revoke()).status).toBe(200)
+    const again = await revoke()
+    expect([again.status, (await json(again)).code]).toEqual([409, 'not_open'])
+    expect(w.projections).toHaveLength(0)
+  })
+
+  it('the answer of a revoke was lost: the realm roles are projected all the same, and the repeat answers 200', async () => {
+    const id = await appoint({ handle: target.handle, level: 'customer', role: 'it_admin' })
+    w.projections.length = 0
+    w.kernel.script('revokeAuthzGrant', { kind: 'commit_then_drop' })
+    const first = await takeBack(id)
+    expect([first.status, (await json(first)).outcomeUnknown]).toEqual([502, true])
+    expect(w.projections).toEqual([target.personId])
+    expect((await audits('admin.revoke')).map((a) => a.new_value.split(':').at(-1))).toEqual(['outcome_unknown'])
+    expect((await takeBack(id)).status).toBe(200)
+    expect(w.projections).toEqual([target.personId, target.personId])
+  })
+
+  it('the answer of an admin grant and of a revoke-all was lost: projected as well; the repeat of the revoke-all closes nothing and projects again', async () => {
+    w.kernel.script('issueAuthzGrant', { kind: 'commit_then_drop' })
+    const granted = await call(adminsPOST, council, '/api/rights/admins', { body: { handle: target.handle, level: 'customer', role: 'it_admin' } })
+    expect(granted.status).toBe(502)
+    expect(w.projections).toEqual([target.personId])
+    w.projections.length = 0
+    w.kernel.script('revokeAllAuthzGrants', { kind: 'commit_then_drop' })
+    const all = await call(revokeAll, council, '/api/rights/grants/revoke-all', { body: { handle: target.handle } })
+    expect(all.status).toBe(502)
+    expect(w.projections).toEqual([target.personId])
+    const again = await call(revokeAll, council, '/api/rights/grants/revoke-all', { body: { handle: target.handle } })
+    expect(again.status).toBe(200)
+    expect((await json(again)).data).toEqual({ closed: 0, remainingDerived: 0 })
+    expect(w.projections).toEqual([target.personId, target.personId])
+  })
+})
+
+describe('revoke-all leaves one entry per closed grant', () => {
+  const give = async (body: Record<string, unknown>) => (await json(await call(grantsPOST, council, '/api/rights/grants', { body: { handle: target.handle, ...body } }))).data.id as string
+  const takeAll = (who: Person) => call(revokeAll, who, '/api/rights/grants/revoke-all', { body: { handle: target.handle } })
+  const values = async (field: string) => (await audits(field)).map((a) => a.new_value).sort()
+
+  it('each in the scope of its committee, the admin roles as admin.revoke, the others under the field of a single revoke', async () => {
+    const customerAdmin = await give({ kind: 'role', key: 'it_admin' })
+    const committeeAdmin = await give({ unitId: u2.appUnitId, kind: 'role', key: 'body_admin' })
+    const right = await give({ unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' })
+    const own = (await json(await call(rolesPOST, council, '/api/rights/roles', { body: { unitId: u1.appUnitId, labelDe: 'R', labelEn: 'R', capabilityKeys: [] } }))).data.key as string
+    const role = await give({ unitId: u1.appUnitId, kind: 'role', key: own })
+
+    const r = await takeAll(council)
+    expect(r.status).toBe(200)
+    expect((await json(r)).data).toEqual({ closed: 4, remainingDerived: 0 })
+    expect(await values('admin.revoke')).toEqual(
+      [`${w.administrationBodyId}:${customerAdmin}:${target.personId}:it_admin:ok`, `${u2.appUnitId}:${committeeAdmin}:${target.personId}:body_admin:ok`].sort(),
+    )
+    expect(await values('right.revoke')).toEqual([`${u1.appUnitId}:${right}:${target.personId}:idt.members.view:ok`])
+    expect(await values('role.revoke')).toEqual([`${u1.appUnitId}:${role}:${target.personId}:${own}:ok`])
+  })
+
+  it('a committee admin takes all back: the entry is in the committee, where that admin reads it', async () => {
+    const id = await give({ unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' })
+    expect((await takeAll(admin1)).status).toBe(200)
+    const read = (await json(await call(auditGET, admin1, '/api/rights/audit', { query: `?unitId=${u1.appUnitId}` }, 'GET'))).data as { field: string; value: string }[]
+    expect(read.filter((e) => e.field === 'right.revoke').map((e) => e.value)).toEqual([`${u1.appUnitId}:${id}:${target.personId}:idt.members.view:ok`])
+  })
+
+  it('nothing to close: one entry says so', async () => {
+    expect((await takeAll(council)).status).toBe(200)
+    expect(await values('right.revoke')).toEqual([`${w.administrationBodyId}:${target.personId}:all:0:ok`])
+  })
+})
+
+describe('the administration body cannot be read', () => {
+  const read = auditSeam.readAdministrationBody
+  const down = () => {
+    auditSeam.readAdministrationBody = async () => {
+      throw new Error('connection lost')
+    }
+  }
+  afterEach(() => {
+    auditSeam.readAdministrationBody = read
+  })
+
+  it('a write answers 503 before anything is written, and no entry is filed under the nil uuid', async () => {
+    const role = (await json(await call(rolesPOST, council, '/api/rights/roles', { body: { labelDe: 'a', labelEn: 'a', capabilityKeys: [] } }))).data.key as string
+    const before = await auditCount()
+    w.kernel.calls.length = 0
+    down()
+    const writes: [string, unknown, string, Opts, string][] = [
+      ['admins POST', adminsPOST, '/api/rights/admins', { body: { handle: target.handle, level: 'customer', role: 'it_admin' } }, 'POST'],
+      ['revoke-all', revokeAll, '/api/rights/grants/revoke-all', { body: { handle: target.handle } }, 'POST'],
+      ['roles POST', rolesPOST, '/api/rights/roles', { body: { labelDe: 'b', labelEn: 'b', capabilityKeys: [] } }, 'POST'],
+      ['roles PATCH', rolePATCH, `/api/rights/roles/${role}`, { params: { key: role }, body: { labelDe: 'x' } }, 'PATCH'],
+      ['retire', roleRetire, `/api/rights/roles/${role}/retire`, { params: { key: role } }, 'POST'],
+    ]
+    for (const [name, h, path, o, method] of writes) {
+      const r = await call(h, council, path, o, method)
+      expect([name, r.status, (await json(r)).code]).toEqual([name, 503, 'roster_unreadable'])
+    }
+    expect(w.kernel.calls).toHaveLength(0)
+    expect(await auditCount()).toBe(before)
+  })
+
+  it('the audit list answers an error, not a list without the customer entries', async () => {
+    down()
+    const r = await call(auditGET, council, '/api/rights/audit', {}, 'GET')
+    expect([r.status, (await json(r)).success]).toEqual([503, false])
+  })
+
+  it('a committee act and a refused read need no such read', async () => {
+    down()
+    expect((await call(grantsPOST, admin1, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' } })).status).toBe(201)
+    expect((await call(rolesGET, nobody, '/api/rights/roles', {}, 'GET')).status).toBe(403)
+    expect((await call(grantsGET, nobody, '/api/rights/grants', {}, 'GET')).status).toBe(403)
+    expect((await call(adminsGET, nobody, '/api/rights/admins', {}, 'GET')).status).toBe(403)
+  })
+})
+
+describe('a write that was done is never answered as failed by what is read after it', () => {
+  const reads = { ...officeReads }
+  const people = peopleDeps.readPersons
+  afterEach(() => {
+    Object.assign(officeReads, reads)
+    peopleDeps.readPersons = people
+  })
+  const lost = async (): Promise<never> => {
+    throw new Error('connection lost')
+  }
+  const codes = (b: { warnings?: { code: string; detail?: string }[] }) => (b.warnings ?? []).map((x) => (x.detail ? `${x.code}:${x.detail}` : x.code))
+
+  it('a grant and its revoke: what the write returned, without the person, and a warning', async () => {
+    peopleDeps.readPersons = lost
+    const r = await call(grantsPOST, admin1, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' } })
+    expect(r.status).toBe(201)
+    const granted = await json(r)
+    expect(granted.data).toMatchObject({ kind: 'capability', key: 'idt.members.view', unitId: u1.appUnitId, person: { handle: null, displayName: null } })
+    expect(codes(granted)).toEqual(['answer_incomplete'])
+    const rev = await call(grantRevoke, admin1, `/api/rights/grants/${granted.data.id}/revoke`, { params: { id: granted.data.id } })
+    expect(rev.status).toBe(200)
+    expect(codes(await json(rev))).toEqual(['answer_incomplete'])
+    expect(await audits('right.revoke')).toHaveLength(1)
+  })
+
+  it('a new office: 201 with its id, committee and title and a warning; a new office with a bundle says the bundle is not set', async () => {
+    officeReads.offices = lost
+    const r = await call(officesPOST, council, '/api/rights/offices', { body: { unitId: u1.appUnitId, name: 'Schriftfuehrung' } })
+    expect(r.status).toBe(201)
+    const made = await json(r)
+    expect(made.data).toMatchObject({ unitId: u1.appUnitId, title: 'Schriftfuehrung' })
+    expect(typeof made.data.id).toBe('string')
+    expect(codes(made)).toEqual(['answer_incomplete'])
+
+    officeReads.seat = lost
+    const withBundle = await call(officesPOST, council, '/api/rights/offices', { body: { unitId: u1.appUnitId, name: 'Archiv', capabilityKeys: ['idt.members.view'] } })
+    expect(withBundle.status).toBe(201)
+    expect(codes(await json(withBundle))).toEqual(['bundle_not_set:office_unreadable', 'answer_incomplete'])
+  })
+
+  it('an edited office: 200 with what is known and a warning', async () => {
+    const off = await w.office(u1)
+    officeReads.offices = lost
+    const r = await call(officePATCH, admin1, `/api/rights/offices/${off.seatId}`, { params: { id: off.seatId }, body: { title: 'Kassenpruefung', graceDays: 7 } }, 'PATCH')
+    expect(r.status).toBe(200)
+    const body = await json(r)
+    expect(body.data).toMatchObject({ seatId: off.seatId, unitId: u1.appUnitId, title: 'Kassenpruefung', graceDays: 7 })
+    expect(codes(body)).toEqual(['answer_incomplete'])
+  })
+
+  it('a follow-up that throws is told to the caller as well as to the audit', async () => {
+    const out = await w.as(council.sub, () =>
+      commit({
+        actor: council.sub,
+        field: 'role.create',
+        scopeId: u1.appUnitId,
+        refusedParts: [],
+        write: (_kw, rights) => rights().createRole({ unitId: u1.unitId, labelDe: 'a', labelEn: 'a', capabilityKeys: [] }),
+        after: async () => {
+          throw new Error('follow-up down')
+        },
+        parts: () => [],
+      }),
+    )
+    expect(out.ok && out.warnings.map((x) => x.code)).toEqual(['after_write_failed'])
+    expect((await audits('role.create')).at(-1)!.new_value.endsWith(':after_write_failed')).toBe(true)
+  })
+})
+
+describe('a list says when it could not name everybody', () => {
+  const lookup = peopleDeps.usernameOf
+  afterEach(() => {
+    peopleDeps.usernameOf = lookup
+  })
+
+  it('the directory fails: the grant list, the admin list, the audit list and a new grant answer with the warning handles_incomplete', async () => {
+    await call(grantsPOST, council, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' } })
+    const byHandle = peopleDeps.resolveHandle
+    peopleDeps.usernameOf = async () => {
+      throw new Error('directory down')
+    }
+    const lists: [string, unknown, string, Opts][] = [
+      ['grants', grantsGET, '/api/rights/grants', { query: `?unitId=${u1.appUnitId}` }],
+      ['admins', adminsGET, '/api/rights/admins', {}],
+      ['audit', auditGET, '/api/rights/audit', {}],
+    ]
+    for (const [name, h, path, o] of lists) {
+      const r = await json(await call(h, council, path, o, 'GET'))
+      expect([name, r.warnings?.map((x) => x.code)]).toEqual([name, ['handles_incomplete']])
+    }
+    const made = await json(await call(grantsPOST, council, '/api/rights/grants', { body: { handle: target.handle, unitId: u1.appUnitId, kind: 'capability', key: 'idt.audit.read' } }))
+    expect(made.warnings?.map((x) => x.code)).toEqual(['handles_incomplete'])
+    expect(peopleDeps.resolveHandle).toBe(byHandle)
+  })
+})
+
+describe('an office title that a module maps to groups for the whole customer', () => {
+  const groups = new Map<string, Set<string>>()
+  const kcDep = officeGroups.kc
+  let broken = false
+  beforeEach(() => {
+    groups.clear()
+    broken = false
+    registerRoleGroupGrantResolver((name) => (name === 'Finanzreferat' ? ['grp-money'] : []))
+    officeGroups.kc = () =>
+      ({
+        listUserGroups: async (sub: string) => {
+          if (broken) throw new Error('directory down')
+          return [...(groups.get(sub) ?? [])].map((name) => ({ id: `id-${name}`, name }))
+        },
+        listGroups: async () => [{ id: 'id-grp-money', name: 'grp-money' }],
+        addUserToGroup: async (sub: string, id: string) => void groups.set(sub, new Set([...(groups.get(sub) ?? []), id.slice(3)])),
+        removeUserFromGroup: async (sub: string, id: string) => void groups.get(sub)?.delete(id.slice(3)),
+      }) as never
+  })
+  afterEach(() => {
+    officeGroups.kc = kcDep
+    _resetRuntimeRegistryForTests()
+  })
+  const create = (who: Person, name: string) => call(officesPOST, who, '/api/rights/offices', { body: { unitId: u1.appUnitId, name } })
+  const patch = (who: Person, id: string, body: Record<string, unknown>) => call(officePATCH, who, `/api/rights/offices/${id}`, { params: { id }, body }, 'PATCH')
+
+  it('a committee admin cannot create an office with it (422 office_title_reserved, nothing written, audited); a customer-wide role manager can', async () => {
+    const r = await create(admin1, '  Finanzreferat ')
+    expect([r.status, (await json(r)).code]).toEqual([422, 'office_title_reserved'])
+    expect(w.kernel.calls).toHaveLength(0)
+    expect(w.kernel.forwarded).toHaveLength(0)
+    expect((await audits('office.create.refused')).map((a) => a.new_value)).toEqual([`${u1.appUnitId}:office_title_reserved`])
+    expect((await create(council, 'Finanzreferat')).status).toBe(201)
+  })
+
+  it('nor rename one to it; other edits of such an office stay open to the committee admin', async () => {
+    const plain = await w.office(u1, { title: 'Kasse' })
+    const r = await patch(admin1, plain.seatId, { title: 'Finanzreferat' })
+    expect([r.status, (await json(r)).code]).toEqual([422, 'office_title_reserved'])
+    expect(w.kernel.calls).toHaveLength(0)
+    expect((await audits('office.update.refused')).at(-1)!.new_value).toBe(`${u1.appUnitId}:${plain.seatId}:office_title_reserved`)
+    const mapped = await w.office(u1, { title: 'Finanzreferat' })
+    expect((await patch(admin1, mapped.seatId, { title: 'Finanzreferat', graceDays: 3 })).status).toBe(200)
+  })
+
+  it('a rename brings the groups of the people in the office in line, the groups of the old title included; other groups stay', async () => {
+    const off = await w.office(u1, { title: 'Kasse', holder: target })
+    groups.set(target.sub, new Set(['hand-made']))
+    const to = await patch(council, off.seatId, { title: 'Finanzreferat' })
+    expect((await json(to)).warnings).toBeUndefined()
+    expect([...groups.get(target.sub)!].sort()).toEqual(['grp-money', 'hand-made'])
+    const from = await patch(admin1, off.seatId, { title: 'Kasse' })
+    expect(from.status).toBe(200)
+    expect((await json(from)).warnings).toBeUndefined()
+    expect([...groups.get(target.sub)!]).toEqual(['hand-made'])
+  })
+
+  it('the groups cannot be changed: the rename stands and the answer says so', async () => {
+    const off = await w.office(u1, { title: 'Kasse', holder: target })
+    broken = true
+    const r = await patch(council, off.seatId, { title: 'Finanzreferat' })
+    expect(r.status).toBe(200)
+    expect((await json(r)).warnings?.map((x) => x.code)).toEqual(['groups_not_reconciled'])
+  })
+})
+
+describe('the right comes before the shape, and a refusal the app decides itself is on record', () => {
+  it('a person with no right gets 403 for a malformed revoke of an admin, somebody with the right 400; nothing is audited', async () => {
+    const before = await auditCount()
+    const none = await call(adminsDELETE, nobody, '/api/rights/admins', { body: {} }, 'DELETE')
+    expect([none.status, (await json(none)).code]).toEqual([403, 'forbidden'])
+    expect((await call(adminsDELETE, admin1, '/api/rights/admins', { body: { grantId: 'x' } }, 'DELETE')).status).toBe(400)
+    expect(await auditCount()).toBe(before)
+  })
+
+  it('each is audited once as `<field>.refused` with its code, as a refusal of the kernel is', async () => {
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
+    const cases: [unknown, string, Record<string, unknown>, string, string, string][] = [
+      [grantsPOST, 'POST', { handle: target.handle, unitId: u1.appUnitId, kind: 'role', key: 'initiative_lead' }, 'role.grant.refused', 'initiative_lead_not_offered', `${u1.appUnitId}:initiative_lead`],
+      [grantsPOST, 'POST', { handle: target.handle, kind: 'role', key: 'member' }, 'role.grant.refused', 'role_scope', `${w.administrationBodyId}:member`],
+      [adminsPOST, 'POST', { handle: target.handle, level: 'customer', role: 'it_admin', validUntil: tomorrow }, 'admin.grant.refused', 'admin_window_unsupported', `${w.administrationBodyId}:it_admin`],
+      [grantsPOST, 'POST', { handle: 'nobody-there', unitId: u1.appUnitId, kind: 'capability', key: 'idt.members.view' }, 'right.grant.refused', 'unknown_subject', `${u1.appUnitId}:idt.members.view`],
+      [revokeAll, 'POST', { handle: 'nobody-there' }, 'right.revoke.refused', 'unknown_subject', `${w.administrationBodyId}:all`],
+    ]
+    for (const [handler, method, body, field, code, start] of cases) {
+      const r = await call(handler, council, '/api/rights/x', { body }, method)
+      expect((await json(r)).code).toBe(code)
+      expect((await audits(field)).at(-1)!.new_value).toBe(`${start}:${code}`)
+    }
+    const role = await call(memberRolePATCH, council, `/api/rights/groups/${u1.appUnitId}/member-role`, { params: { unitId: u1.appUnitId }, body: { memberRoleKey: 'helper' } }, 'PATCH')
+    expect((await json(role)).code).toBe('not_a_group')
+    expect((await audits('org_unit.member_role.refused')).map((a) => a.new_value)).toEqual([`${u1.appUnitId}:helper:not_a_group`])
+    expect(w.kernel.calls).toHaveLength(0)
   })
 })

@@ -151,7 +151,7 @@ describe('offices: history rows', () => {
 })
 
 describe('same-day succession', () => {
-  const plan = (o: Partial<TenurePlan>): TenurePlan => ({ table: 'role_assignment_history', id: ID(30), roleId: ID(2), subject: 'u', startsOn: '2026-01-01', plannedEndOn: null, endedOn: null, endReason: null, endedAt: null, archivedAt: null, createdAt: 'x', electionRef: null, source: 'appointment', recalled: false, cutShort: false, shifted: false, late: false, shiftedFrom: null, refused: null, ...o })
+  const plan = (o: Partial<TenurePlan>): TenurePlan => ({ table: 'role_assignment_history', id: ID(30), roleId: ID(2), subject: 'u', startsOn: '2026-01-01', plannedEndOn: null, endedOn: null, endReason: null, endedAt: null, archivedAt: null, createdAt: 'x', electionRef: null, source: 'appointment', recalled: false, cutShort: false, shifted: false, late: false, shiftedFrom: null, refused: null, superseded: null, ...o })
 
   it('the predecessor ends the day before when its end equals the successor start', () => {
     const prev = plan({ id: ID(31), startsOn: '2026-01-01', endedOn: '2026-06-01', endReason: 'term_end' })
@@ -161,11 +161,29 @@ describe('same-day succession', () => {
     expect(next.shifted).toBe(false)
   })
 
-  it('a predecessor that started that same day would end before it began: refused as same_day_restart, not written', () => {
+  it('an archived predecessor that started that same day would end before it began: it is a superseded record (same_day_restart), not a refusal', () => {
     const prev = plan({ id: ID(33), startsOn: '2026-06-01', endedOn: '2026-06-01', endReason: 'removed' })
     const next = plan({ id: ID(34), startsOn: '2026-06-01' })
     shiftSuccessions([prev, next])
-    expect(prev.refused).toBe('same_day_restart')
+    expect(prev).toMatchObject({ superseded: 'same_day_restart', refused: null, shifted: false, endedOn: '2026-06-01' })
+    expect(next).toMatchObject({ superseded: null, refused: null })
+  })
+
+  it('a row of the live table is never superseded: the same conflict refuses it', () => {
+    const prev = plan({ id: ID(35), table: 'role_assignments', startsOn: '2026-06-01', endedOn: '2026-06-01', endReason: 'removed' })
+    const next = plan({ id: ID(36), table: 'role_assignments', startsOn: '2026-06-01' })
+    shiftSuccessions([prev, next])
+    expect([prev.refused, prev.superseded, next.superseded]).toEqual(['same_day_restart', null, null])
+  })
+
+  it('a superseded record takes no days: it neither moves nor supersedes the records around it', () => {
+    const earlier = plan({ id: ID(37), startsOn: '2026-01-01', endedOn: '2026-06-01', endReason: 'term_end' })
+    const mistake = plan({ id: ID(38), startsOn: '2026-06-01', endedOn: '2026-06-03', endReason: 'removed' })
+    const corrected = plan({ id: ID(39), table: 'role_assignments', startsOn: '2026-06-01' })
+    shiftSuccessions([earlier, mistake, corrected])
+    expect(mistake.superseded).toBe('same_day_restart')
+    expect(earlier).toMatchObject({ superseded: null, refused: null, endedOn: '2026-05-31', shifted: true })
+    expect(corrected).toMatchObject({ superseded: null, refused: null, endedOn: null })
   })
 
   it('a successor recorded late (it starts before the day the predecessor was archived): the predecessor ends the day before that start, marked as late', () => {
@@ -185,19 +203,19 @@ describe('same-day succession', () => {
     expect([a.refused, b.refused, c.refused]).toEqual([null, null, null])
   })
 
-  it('a successor that starts before the predecessor did: the predecessor cannot end before it began, it is refused with a code of its own', () => {
+  it('a successor that starts before the predecessor did: the predecessor cannot end before it began, it is superseded with a code of its own', () => {
     const prev = plan({ id: ID(46), startsOn: '2026-06-01', endedOn: '2026-06-10', endReason: 'removed' })
     const next = plan({ id: ID(47), table: 'role_assignments', startsOn: '2026-05-20' })
     shiftSuccessions([prev, next])
-    expect(prev).toMatchObject({ refused: 'successor_starts_first', endedOn: '2026-06-10', shifted: false })
-    expect(next.refused).toBeNull()
+    expect(prev).toMatchObject({ superseded: 'successor_starts_first', refused: null, endedOn: '2026-06-10', shifted: false })
+    expect([next.refused, next.superseded]).toEqual([null, null])
   })
 
   it('a row that was archived BEFORE the other one is never its successor: an earlier holder inside a later, backdated term is refused, the later term keeps its end', () => {
     const first = plan({ id: ID(48), startsOn: '2026-03-01', endedOn: '2026-03-20', endReason: 'removed' })
     const backdated = plan({ id: ID(49), startsOn: '2026-01-01', endedOn: '2026-06-30', endReason: 'term_end' })
     shiftSuccessions([first, backdated])
-    expect(first.refused).toBe('successor_starts_first')
+    expect(first.superseded).toBe('successor_starts_first')
     expect(backdated).toMatchObject({ endedOn: '2026-06-30', shifted: false, refused: null })
   })
 
@@ -208,16 +226,17 @@ describe('same-day succession', () => {
     expect([a, b].map((p) => [p.endedOn, p.refused])).toEqual([[null, null], [null, null]])
   })
 
-  it('two rows with the same person and the same start day (revoked and assigned again) are never written as one: the earlier one is refused', () => {
+  it('two rows with the same person and the same start day (revoked and assigned again) are never written as one: an archived earlier one is superseded, a live one refused', () => {
     const live = (id: number) => plan({ id: ID(id), table: 'role_assignments', startsOn: '2026-01-01' })
     const past = (id: number, endedOn: string) => plan({ id: ID(id), startsOn: '2026-01-01', endedOn, endReason: 'removed' })
     for (const [earlier, later] of [[past(52, '2026-06-10'), live(53)], [past(54, '2026-06-10'), past(55, '2026-08-10')], [live(56), live(57)], [past(58, '2026-06-10'), past(59, '2026-06-10')]] as const) {
       shiftSuccessions([earlier, later])
-      expect([earlier.refused, later.refused]).toEqual(['same_day_restart', null])
+      const code = earlier.table === 'role_assignment_history' ? earlier.superseded : earlier.refused
+      expect([code, later.refused, later.superseded]).toEqual(['same_day_restart', null, null])
     }
     const erased = [past(60, '2026-06-10'), past(61, '2026-08-10')].map((p) => ({ ...p, subject: null }))
     shiftSuccessions(erased)
-    expect(erased.map((p) => p.refused)).toEqual(['same_day_restart', null])
+    expect(erased.map((p) => [p.superseded, p.refused])).toEqual([['same_day_restart', null], [null, null]])
   })
 
   it('tenures that do not touch are left alone (a genuine overlap is the database\'s to refuse)', () => {

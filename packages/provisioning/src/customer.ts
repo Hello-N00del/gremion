@@ -322,12 +322,20 @@ async function adoptRoster(c: CustomerRef, deps: Pick<ProvisioningDeps, 'roster'
   if (!deps.roster) return null
   try {
     return await deps.roster.adoptKernelRoster(c)
-  } catch {
-    // the port reports its own failures as a value; this is the net under it (never the message: it may name a person)
-    deps.log?.(`roster: the move of ${c.slug} to the kernel model failed unexpectedly; it stays in app mode`)
-    return { status: 'failed', code: 'error' }
+  } catch (err) {
+    // the port reports its own failures as a value; this is the net under it. The class and the code of the error are logged and no more: a message
+    // may name a person
+    const code = shaped((err as { code?: unknown } | null)?.code)
+    const cls = err instanceof Error ? (shaped(err.name) ?? 'Error') : typeof err
+    deps.log?.(`roster: the move of ${c.slug} to the kernel model failed unexpectedly (${cls}${code ? `, code ${code}` : ''}); it stays in app mode`)
+    if (code === null) return { status: 'failed', code: 'error' }
+    // five characters of digits and capitals with a digit among them is a database SQLSTATE
+    return { status: 'failed', code: /^(?=.*[0-9])[0-9A-Z]{5}$/.test(code) ? `db_${code.toLowerCase()}` : code.toLowerCase() }
   }
 }
+
+/** A name or code that is safe to log: letters, digits and underscores only. */
+const shaped = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(v) ? v : null)
 
 export async function adoptKernelRosterBySlug(slug: string, deps: Pick<ProvisioningDeps, 'control' | 'roster' | 'log'>): Promise<{ customer: CustomerRef; roster: RosterAdoption }> {
   const c = await requireCustomer(deps as ProvisioningDeps, slug)

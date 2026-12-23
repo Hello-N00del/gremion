@@ -308,10 +308,33 @@ export function kernelListHistory(orgUnitId: string, opts: Opts = {}): Promise<r
         JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id
         JOIN idt.person p ON p.person_id = t.person_id
        WHERE u.app_unit_id = ${orgUnitId} AND t.starts_on <= current_date AND NOT ${tenureHeld(tx, undefined)}
-         -- an office withdrawn before it started is parked on a day of 1900-1910 by the kernel (bodies/roster.ts PARKED_BEFORE) and was never held
+         -- an office withdrawn before it started is parked on a day of 1900-1910 by the kernel (bodies/roster.ts PARKED_BEFORE) and was never held;
+         -- the backfill parks a superseded record there too (a named difference: the legacy history still lists it)
          AND NOT (t.ended_at IS NOT NULL AND t.starts_on < '1911-01-01'::date)
        ORDER BY 8 DESC, t.tenure_id DESC`
     return rows.map(({ end_reason, recalled, ...r }): RoleAssignmentHistory => ({ ...r, ended_reason: endedReasonOf(end_reason, recalled) }))
+  })
+}
+
+/**
+ * The placements of a unit that start on a later day: the people (subject, else person id) with a membership booked, and the number of office
+ * tenures booked. Neither is live yet, so the roster facts do not hold them.
+ */
+export function kernelPlacedLater(orgUnitId: string, opts: Opts = {}): Promise<{ members: string[]; offices: number }> {
+  return rosterRead(opts, async (tx) => {
+    const members = await tx<{ who: string }[]>`
+      SELECT DISTINCT coalesce(p.idp_subject, p.person_id::text) AS who
+        FROM idt.membership m
+        JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id
+        JOIN idt.person p ON p.person_id = m.person_id
+       WHERE u.app_unit_id = ${orgUnitId} AND m.ended_at IS NULL AND m.valid_from > current_date AND (m.valid_until IS NULL OR m.valid_until >= m.valid_from)`
+    const offices = await tx<{ n: number }[]>`
+      SELECT count(*)::int AS n
+        FROM idt.tenure t
+        JOIN idt.seat s ON s.seat_id = t.seat_id AND s.seat_kind = 'office'
+        JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id
+       WHERE u.app_unit_id = ${orgUnitId} AND t.ended_at IS NULL AND t.starts_on > current_date AND (t.ended_on IS NULL OR t.ended_on >= t.starts_on)`
+    return { members: members.map((r) => r.who), offices: offices[0]?.n ?? 0 }
   })
 }
 

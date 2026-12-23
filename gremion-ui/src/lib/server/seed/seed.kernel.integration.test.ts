@@ -1,14 +1,14 @@
 // The blueprint seed in KERNEL mode (user management, U14), over a real database with the kernel chain applied: there is no signed-in person, so the
 // roster is written through the system writer, the anchor and the kernel unit of a committee together, and the legacy roster tables stay empty. A rerun
 // writes nothing twice, and a model that is not ready is refused before a single Keycloak account exists.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runSeed } from './seed'
 import { STURA_BLUEPRINT } from './stura-fixture'
 import { getDb } from '../db'
 import type { Adapters, ProvisioningSubsystem } from '../governance/provisioning/types'
 import { resetRolloutCacheForTest, setRollout } from '../rollout'
 import { kernelRead } from '../roster/kernel-read'
-import { RosterPreconditionError } from '../roster/system-writer'
+import { kernelWrite, RosterPreconditionError, systemWriter } from '../roster/system-writer'
 import { applyKernelChain } from '../roster/testing/apply-kernel-chain'
 import { resetRosterWorld } from '../roster/testing/backfill-world'
 
@@ -120,5 +120,34 @@ describe('runSeed in kernel mode', () => {
     const roleMap = await seedRoles(STURA_BLUEPRINT, idMap)
     await seedAssignments(STURA_BLUEPRINT, roleMap, userMap)
     expect({ person: await count('person'), grant: await count('authz_grant'), membership: await count('membership'), seat: await count('seat'), tenure: await count('tenure') }).toEqual(before)
+  })
+
+  it('says which memberships it did not add and why, by outcome and unit key, never by person', async () => {
+    await setRollout('roster.source', 'kernel', 'test')
+    const kc = fakeKc()
+    await runSeed(STURA_BLUEPRINT, { kc: kc as never, adapters: adapters(), password: 'pw' })
+    const first = STURA_BLUEPRINT.memberships[0]!
+    const sub = kc.existing.get(first.userKey)!
+    await kernelWrite(async (tx) => {
+      const w = systemWriter(tx)
+      const personId = await w.ensurePerson(sub, { name: 'Test Person', email: 'kept@example.org' })
+      await w.endAllForUser(personId)
+      await w.setPersonState(personId, 'disabled')
+    })
+    const units = (await getDb()`SELECT id::text AS id, name FROM org_units`) as unknown as { id: string; name: string }[]
+    const idMap = new Map(STURA_BLUEPRINT.orgUnits.map((o) => [o.key, units.find((u) => u.name === o.name)!.id]))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const { seedMemberships } = await import('./seed')
+      await seedMemberships(STURA_BLUEPRINT, new Map(kc.existing), idMap, adapters())
+      const line = warn.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[seed] memberships not added'))!
+      expect(line).toContain('person_disabled')
+      expect(line).toContain('present')
+      expect(line).toContain(first.orgUnitKey)
+      expect(line).not.toContain('@')
+      expect(line).not.toContain(sub)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

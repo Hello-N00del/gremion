@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=controller-processor-split.md sha256=4a5452f8fc8eef61b5fdb9297af12105513640c7f095789b5901a26b795c3f50 -->
+<!-- i18n-sync: source=controller-processor-split.md sha256=a1f8859221f3c685e19cbd4b9c57ee9d93c0307571b17bda938779d6ddaf40ef -->
 [English](./controller-processor-split.md) | **Deutsch**
 
 # Rollenverteilung: Verantwortliche:r und Auftragsverarbeiter
@@ -332,8 +332,8 @@ Gremion-Projekt keinen Auftragsverarbeiter. Konkret muss er:
 - Dieses Repository enthält den Kernel (`gremion-ui`), die Fachmodule unter `modules/` und die
   Host-Werkzeuge unter `infra/`. Der gehostete Dienst wird separat betrieben; was die Betreiber:in
   auf dem Host fährt, steht in `docs/ops/`.
-- Das Repository enthält nicht das vollständige Produktschema: Hier liegen 42 Datenebenen-Migrationen,
-  die neueste trägt die Nummer 0069, und 27 der 58 Migrationen des Referenzprodukts fehlen
+- Das Repository enthält nicht das vollständige Produktschema: Hier liegen 43 Datenebenen-Migrationen,
+  die neueste trägt die Nummer 0070, und 27 der 58 Migrationen des Referenzprodukts fehlen
   (`README.md`, „What the kernel does not contain yet“). Die hier mitgelieferten Referenz-Web-Shells
   sind nicht normativ.
 - Die in §7 beschriebene Löschgarantie wird derzeit **nicht erfüllt**; der Defekt ist

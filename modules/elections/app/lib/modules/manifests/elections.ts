@@ -26,6 +26,6 @@ export const electionsManifest: ModuleManifest = {
   // TASK-205b (TASK-058 Q10): the StuRa manifest owned /elections, /polls and /votes together. After the
   // module split elections owns /elections only; /votes, /polls and the merged rail entry belong to the votes
   // module (manifests/votes.ts), which hides Helios items while this module is off.
-  pages: [{ segment: 'elections', minRole: Role.Member }],
+  pages: [{ segment: 'elections', minRole: Role.Member, right: 'elections.view' }],
   routePrefixes: ['/elections', '/api/elections'],
 }

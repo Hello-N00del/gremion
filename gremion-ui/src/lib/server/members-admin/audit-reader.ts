@@ -17,7 +17,7 @@ import { getDb } from '$lib/server/db'
 import { loadFacts } from '$lib/rights/load'
 import { customerScopeId } from './audit'
 import { rosterRead } from '$lib/server/roster/ids'
-import { handlesOfSubjects } from './people'
+import { handlesOfSubjects, handleWarnings, noGaps, type HandleGaps } from './people'
 import { authorise, isUuid, locateUnit, reachOf } from './scope'
 import { deny, type Entered } from './flow'
 import { failure, success } from './errors'
@@ -62,13 +62,13 @@ const parseLimit = (v: string | null): number => {
  * uuid after the scope that is the Keycloak id of a person of the kernel model is replaced by that person's handle, or by `person` when no handle can be had.
  * (The kernel model decides which ids are persons; any other id is returned as it is.)
  */
-async function subjectTokens(values: readonly string[]): Promise<Map<string, string>> {
+async function subjectTokens(values: readonly string[], gaps: HandleGaps): Promise<Map<string, string>> {
   const tokens = [...new Set(values.flatMap((v) => v.split(':').slice(1).filter(isUuid).map((t) => t.toLowerCase())))]
   if (tokens.length === 0) return new Map()
   const known = (await rosterRead({}, async (tx) =>
     (await tx`SELECT idp_subject FROM idt.person WHERE idp_subject = ANY(${tokens}::text[])`) as unknown as { idp_subject: string }[],
   )).map((r) => r.idp_subject.toLowerCase())
-  const handles = await handlesOfSubjects(known)
+  const handles = await handlesOfSubjects(known, gaps)
   return new Map(known.map((s) => [s, handles.get(s) ?? 'person']))
 }
 
@@ -95,8 +95,9 @@ export async function listAudit(site: string, e: Entered, event: Ev, q: { unitId
   const before = q.before === null ? undefined : Number(q.before)
   if (before !== undefined && (!Number.isInteger(before) || before < 1)) return failure('bad_request', 400)
   const rows = await readAuditScoped(scopeIds, { limit: parseLimit(q.limit), ...(before !== undefined ? { before } : {}) })
-  const handles = await handlesOfSubjects(rows.map((r) => r.userId))
-  const subjects = await subjectTokens(rows.map((r) => r.newValue))
+  const gaps = noGaps()
+  const handles = await handlesOfSubjects(rows.map((r) => r.userId), gaps)
+  const subjects = await subjectTokens(rows.map((r) => r.newValue), gaps)
   const out: AuditOut[] = rows.map((r) => ({
     id: Number(r.id),
     at: new Date(r.createdAt).toISOString(),
@@ -104,5 +105,5 @@ export async function listAudit(site: string, e: Entered, event: Ev, q: { unitId
     actor: handles.get(r.userId) ?? null,
     value: r.newValue.includes('@') ? `${r.newValue.slice(0, 36)}:redacted` : maskSubjects(r.newValue, subjects),
   }))
-  return success(out)
+  return success(out, handleWarnings(gaps))
 }

@@ -81,15 +81,38 @@ describe('pending: the kernel model is not ready', () => {
 })
 
 describe('already on the kernel roster', () => {
-  it('does nothing and says so: no run, no audit entry (a refused flip would write one)', async () => {
-    const a = deps({ council: sub(), it: sub() })
+  it('moves nothing and says so: no run, no audit entry (a refused flip would write one); the administrators are projected again', async () => {
+    const council = sub()
+    const a = deps({ council, it: sub() })
     expect((await adoptKernelRoster(a.deps)).status).toBe('adopted')
     const floor = await auditFloor()
     const before = await runs()
+    a.realm.held.get(council)!.delete('council-admin')
     const again = await adoptKernelRoster(a.deps)
-    expect(again).toEqual({ status: 'already_kernel' })
+    expect(again).toMatchObject({ status: 'already_kernel', projection: { projected: 2, failed: 0 } })
+    expect(a.realm.held.get(council)?.has('council-admin')).toBe(true)
     expect(await runs()).toBe(before)
     expect(await auditSince(floor)).toEqual([])
+  })
+
+  it('a projection that fails is named in the log line, at the move and on the repeat, and the next repeat makes up for it', async () => {
+    const a = deps({ council: sub(), it: sub() })
+    const add = a.deps.kc.addRequiredActions.bind(a.deps.kc)
+    a.deps.kc.addRequiredActions = async () => {
+      throw new Error('Keycloak is down for anna@example.org')
+    }
+    const lines = () => a.log.mock.calls.flat().join('\n')
+    const first = await adoptKernelRoster(a.deps)
+    expect(first).toMatchObject({ status: 'adopted', projection: { failed: 2 } })
+    expect(lines()).toContain(`the realm roles of 2 administrator(s) could not be brought in line: run ${COMMAND} again`)
+    a.log.mockClear()
+    expect(await adoptKernelRoster(a.deps)).toMatchObject({ status: 'already_kernel', projection: { projected: 0, failed: 2 } })
+    expect(lines()).toContain('could not be brought in line')
+    expect(lines()).not.toContain('@')
+    a.deps.kc.addRequiredActions = add
+    a.log.mockClear()
+    expect(await adoptKernelRoster(a.deps)).toMatchObject({ status: 'already_kernel', projection: { projected: 2, failed: 0 } })
+    expect(lines()).not.toContain('could not be brought in line')
   })
 })
 

@@ -41,10 +41,15 @@ nothing of the adoption for it and reports `roster.status` `not_asked` with the 
 command to run (`adopt-kernel-roster <slug>`), which stays the deliberate act and works for an active customer. While the kernel-api chain and its catalogue sync have not run for the
 customer (the deploy applies them, not the create) the answer is `pending` with a code (`idt_missing`,
 `catalogue_not_synced`, `kinds_missing`): the customer works in app mode, and the verb is run once the chain
-has run. It is idempotent: a customer on the kernel roster is left alone and the answer says so. In kernel mode
+has run. It is idempotent: on a customer on the kernel roster it moves nothing, the answer says so
+(`already_kernel`), and the realm roles of its administrators are projected again. When a projection does not
+reach everybody, the log line of the verb says for how many; run the verb again. In kernel mode
 `seed-vertical` and `import-apply` write the roster through the kernel model; a row of an import list for a
-person who is disabled or erased is reported under `skipped` (never reactivated), and a realm projection that
-failed is reported per row under `projection.failed`: running the import again repairs it.
+disabled person or for an account that is switched off is reported under `skipped` (never reactivated, never
+placed). An erased person is not recognised by the import: erasing clears the account id from the person row, so
+a Keycloak account that still exists is placed as a new person. Remove the account of an erased person, or leave
+its row out of the list. A realm projection that failed is reported per row under `projection.failed`: running
+the import again repairs it.
 
 <!-- gremion-tenant decommission note (R31-I4) -->
 ## Decommission note: `gremion-tenant` no longer creates customers

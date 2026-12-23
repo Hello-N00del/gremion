@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter, objectBody } from '$lib/server/members-admin/flow'
+import { answering, enter, objectBody } from '$lib/server/members-admin/flow'
 import { endBulkFlow } from '$lib/server/members-admin/terms'
 
 // User management (U17): POST /api/rights/tenures/end-bulk `{ tenureIds (1..200), now: true | endedOn, endReason?, basis? }`: ends office tenures, all or nothing.
@@ -8,5 +8,5 @@ export const POST: RequestHandler = async (event) => {
   if (e instanceof Response) return e
   const body = await objectBody(event.request)
   if (body instanceof Response) return body
-  return endBulkFlow('gremion-ui/src/routes/api/rights/tenures/end-bulk/+server.ts#POST:POST:1', e, event, body)
+  return answering(() => endBulkFlow('gremion-ui/src/routes/api/rights/tenures/end-bulk/+server.ts#POST:POST:1', e, event, body))
 }

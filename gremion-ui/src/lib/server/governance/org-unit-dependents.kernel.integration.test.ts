@@ -16,7 +16,7 @@ import { getOrgUnitDependents, type ModuleRefCounts } from './org-unit-dependent
 import {
   endKernelMembership, prepareKernel, seedKernelMembership, seedKernelOffice, seedKernelPerson, seedKernelUnit, setRosterMode,
 } from './testing/kernel-mode'
-import { inKernel } from '../roster/testing/idt-fixture'
+import { inKernel, seedSeat, seedTenure } from '../roster/testing/idt-fixture'
 
 const NO_MODULES: ModuleRefCounts = { boards: null, events: null, finance: 0 }
 let customerId: string
@@ -74,6 +74,20 @@ describe('getOrgUnitDependents: members and live offices through the roster port
     const d = await getOrgUnitDependents(getDb(), u.anchor.id, NO_MODULES)
     expect(d.members).toBe(0)
     expect(d.offices).toBe(0)
+  })
+
+  it('kernel mode counts people placed for a later start as well: a delete would withdraw what is already arranged', async () => {
+    const u = await seedKernelUnit(customerId)
+    const [member, holder] = await Promise.all([1, 2].map(() => seedKernelPerson(customerId)))
+    await seedKernelMembership(customerId, u, member!, { validFrom: 'current_date + 10' })
+    await inKernel(getDb(), customerId, async (tx) => {
+      const seatId = await seedSeat(tx, customerId, { bodyId: u.bodyId, unitId: u.unitId, title: 'Later office' })
+      await seedTenure(tx, customerId, { bodyId: u.bodyId, seatId, personId: holder!.personId, startsOn: 'current_date + 10' })
+    })
+    await setRosterMode('kernel')
+    expect(await getOrgUnitDependents(getDb(), u.anchor.id, NO_MODULES)).toMatchObject({ members: 1, offices: 1 })
+    const onTx = await getDb().begin((tx) => getOrgUnitDependents(tx, u.anchor.id, NO_MODULES))
+    expect(onTx).toMatchObject({ members: 1, offices: 1 })
   })
 
   it('the other counts (children, protocols, ...) stay on the anchor tables in kernel mode', async () => {

@@ -37,7 +37,7 @@ export function subjectOf(request: FastifyRequest): string | null {
 }
 
 /** What a refusal of the domain is on the wire. */
-export function writeProblem(deps: Pick<WriteDeps, 'log'>, request: FastifyRequest, reply: FastifyReply, err: unknown): FastifyReply {
+function writeProblem(deps: Pick<WriteDeps, 'log'>, request: FastifyRequest, reply: FastifyReply, err: unknown): FastifyReply {
   if (err instanceof GrantError) return problem(reply, err.code, err.status, err.message)
   if (err instanceof AuthzInputError) return problem(reply, 'bad-request', 400, err.message)
   if (err instanceof BodiesError) {

@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter, objectBody } from '$lib/server/members-admin/flow'
+import { answering, enter, objectBody } from '$lib/server/members-admin/flow'
 import { setMemberRoleFlow } from '$lib/server/members-admin/groups'
 
 // User management (U17, amendment A14): PATCH /api/rights/groups/[unitId]/member-role `{ memberRoleKey }`: what an ordinary member of this group may do. null (the
@@ -9,5 +9,5 @@ export const PATCH: RequestHandler = async (event) => {
   if (e instanceof Response) return e
   const body = await objectBody(event.request)
   if (body instanceof Response) return body
-  return setMemberRoleFlow('gremion-ui/src/routes/api/rights/groups/[unitId]/member-role/+server.ts#PATCH:PATCH:1', e, event, event.params.unitId, body)
+  return answering(() => setMemberRoleFlow('gremion-ui/src/routes/api/rights/groups/[unitId]/member-role/+server.ts#PATCH:PATCH:1', e, event, event.params.unitId, body))
 }

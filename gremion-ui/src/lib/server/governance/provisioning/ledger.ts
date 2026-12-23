@@ -58,9 +58,11 @@ export async function detachResource(
   await sql`DELETE FROM provisioning_resources WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
-export async function getResources(orgUnitId: string): Promise<readonly ProvisioningResource[]> {
-  return getDb()<ProvisioningResource[]>`
-    SELECT * FROM provisioning_resources WHERE org_unit_id = ${orgUnitId}`
+/** The ledger rows of a unit. `tx`: the caller's transaction, so that a caller that holds one asks the pool for no second connection. */
+export async function getResources(orgUnitId: string, tx?: PgTransaction): Promise<readonly ProvisioningResource[]> {
+  const sql = getRunner(tx, getDb)
+  return (await sql`
+    SELECT * FROM provisioning_resources WHERE org_unit_id = ${orgUnitId}`) as unknown as ProvisioningResource[]
 }
 
 export async function getResource(

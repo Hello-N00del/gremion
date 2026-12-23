@@ -109,7 +109,8 @@
 <a
   lang={$lang}
   href="#main-content"
-  class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50
+  class="sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem_+_env(safe-area-inset-left,_0px))]
+         focus:top-[calc(1rem_+_env(safe-area-inset-top,_0px))] focus:z-50
          focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-paper"
 >
   {$t('a11y.skip')}

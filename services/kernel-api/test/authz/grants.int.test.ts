@@ -537,3 +537,18 @@ describe('capability revokes honour the role_scope rule of the grant body (081 r
     expect(r.closed.map((x) => x.grant_id).sort()).toEqual([legacy, other].sort())
   })
 })
+
+describe('an administrator role goes to an active person only', () => {
+  it('an administrator grant to a disabled person is refused with unknown_subject (422) and writes nothing; to the same person enabled it is taken', async () => {
+    const target = uuidv7()
+    await insertPerson(w.db.admin, w.db.customerId, target, 'sub-disabled-target')
+    await w.db.admin`UPDATE idt.person SET account_state = 'disabled', disabled_at = now() WHERE person_id = ${target}::uuid`
+    const admin = () => issueGrant(w.db.app, deps, w.db.customerId, claims('sub-carol'), base({ bodyId: w.verwaltung, subjectPersonId: target, key: 'council_admin', granterRole: 'council_admin' }))
+    const before = await count(w)
+    const e = await refused(admin())
+    expect([e.code, e.status]).toEqual(['unknown_subject', 422])
+    expect(await count(w)).toBe(before)
+    await w.db.admin`UPDATE idt.person SET account_state = 'active', disabled_at = NULL WHERE person_id = ${target}::uuid`
+    expect((await admin()).state).toBe('active')
+  })
+})

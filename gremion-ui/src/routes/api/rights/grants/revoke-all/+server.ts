@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { enter, objectBody } from '$lib/server/members-admin/flow'
+import { answering, enter, objectBody } from '$lib/server/members-admin/flow'
 import { revokeAllFlow } from '$lib/server/members-admin/grants'
 
 // User management (U17): POST /api/rights/grants/revoke-all `{ handle }` takes back every open grant of a person that does not follow the roster (always asks
@@ -9,5 +9,5 @@ export const POST: RequestHandler = async (event) => {
   if (e instanceof Response) return e
   const body = await objectBody(event.request)
   if (body instanceof Response) return body
-  return revokeAllFlow(e, body)
+  return answering(() => revokeAllFlow(e, body))
 }

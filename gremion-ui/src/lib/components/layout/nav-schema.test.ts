@@ -4,8 +4,18 @@ import { MODULE_MANIFESTS } from '../../modules/registry';
 import { makeAuthHelpers } from '../../auth/group-helpers';
 import { Role } from '../../auth';
 
+// An entry with a right and no role is not decided by this role filter: rights/nav (filterNavByRights, the next step of the
+// server pipeline) decides it. The role tests below look at what the role filter decides, so those entries are left out.
+const byRoleOnly = (nav: NavItem[]): NavItem[] =>
+  nav.flatMap((i): NavItem[] => {
+    if (i.right !== undefined && i.role === undefined) return [];
+    if (i.kind !== 'section') return [i];
+    const children = byRoleOnly(i.children);
+    return children.length === 0 ? [] : [{ ...i, children }];
+  });
+
 const filterFor = (groups: string[], roles: Role[]) =>
-  filterNavForSession(navSchema, makeAuthHelpers({ user: { groups } }), roles);
+  byRoleOnly(filterNavForSession(navSchema, makeAuthHelpers({ user: { groups } }), roles));
 
 const topLabels = (nav: NavItem[]) => nav.map((i) => i.label);
 
@@ -40,6 +50,8 @@ const NAV_SCHEMA_GOLDEN: NavItem[] = [
   ] },
   { kind: 'section', label: 'Verwaltung', children: [
     { kind: 'item', href: '/members',  label: 'Mitglieder',    icon: 'badge',    role: Role.Member },
+    { kind: 'item', href: '/members/roles', label: 'Rollen', icon: 'key', right: 'idt.role.manage' },
+    { kind: 'item', href: '/members/offices', label: 'Ämter', icon: 'shield', right: 'idt.role.manage' },
     { kind: 'item', href: '/messages/manage', label: 'Räume', icon: 'matrix', role: Role.CouncilAdmin, moduleId: 'messages' },
     { kind: 'item', href: '/settings', label: 'Einstellungen', icon: 'settings', role: Role.ITAdmin },
     { kind: 'item', href: '/systemstatus', label: 'Systemstatus', icon: 'activity', role: Role.ITAdmin },
@@ -66,12 +78,12 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('is exactly 15 items across 4 sections (kernel rail + the composed module entries)', () => {
+  test('is exactly 17 items across 4 sections (kernel rail + the composed module entries)', () => {
     // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(4: committees, protokolle,
-    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(4: members, Räume, settings, systemstatus).
+    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(6: members, roles, offices, Räume, settings, systemstatus).
     const items = navSchema.flatMap((s) => (s.kind === 'section' ? s.children : [s]));
     expect(navSchema.length).toBe(4);
-    expect(items.length).toBe(15);
+    expect(items.length).toBe(17);
   });
 
   test('Arbeitsbereich carries Übersicht and the workspace entries of the composed modules', () => {

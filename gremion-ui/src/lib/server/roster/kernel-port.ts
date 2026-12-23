@@ -27,6 +27,8 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import type { AddOrgUnitMemberData, OrgUnitMember } from '../governance/org-units-db'
 import type { ArchiveReason, CommitteeRole, RoleAssignment } from '../governance/governance-db'
 import { rosterRead, unitIdFor } from './ids'
+import { nameCustomerOn } from './tx-read'
+import { errorToken } from './error-token'
 import { KernelWriteError, type KernelWrites, type RosterBasis } from './kernel-writes'
 import { displayNameOf, fillModeOf, graceDaysOf, isUuid, noEmailAddress, participationKindOf, usableEmail } from './mapping'
 import { projectRealmRoles, ProjectionError, type ProjectionDeps } from './realm-projection'
@@ -116,7 +118,10 @@ function projectAfter(personId: string, unitId: string): () => Promise<void> {
     try {
       await run(false)
     } catch (err) {
-      const code = err instanceof ProjectionError ? err.code : 'keycloak_failed'
+      // only the projection's own errors speak of the directory; anything else (a read of the model, of the flag) is named as what it is
+      const code = err instanceof ProjectionError ? err.code : 'projection_error'
+      const cause = err instanceof ProjectionError ? err.cause : err
+      console.error(`[roster] the realm roles could not follow a roster write (code ${code}, ${errorToken(cause)})`)
       if (code === 'sessions_not_ended') {
         // the role is gone, only the last logout failed: ask once more for the logout alone. If that fails too the code stays exactly this one
         try {
@@ -152,6 +157,7 @@ interface LivePlacement {
   validFrom: string
   /** yyyy-mm-dd, or null for an open end */
   validUntil: string | null
+  createdAt: Date
 }
 
 interface PlacementLookup {
@@ -163,8 +169,10 @@ interface PlacementLookup {
   live: LivePlacement[]
 }
 
-async function lookupPlacement(appUnitId: string, subject: string, opts: { needAccount: boolean }): Promise<PlacementLookup> {
-  const found = await rosterRead({}, async (tx) => {
+/** `on`: the caller's own transaction, when it has one: everything is read on it, so no second pool connection is asked for. */
+async function lookupPlacement(appUnitId: string, subject: string, opts: { needAccount: boolean }, on?: PgTransaction): Promise<PlacementLookup> {
+  if (on) await nameCustomerOn(on)
+  const found = await rosterRead(on ? { tx: on } : {}, async (tx) => {
     const today = ((await tx`SELECT current_date::text AS d`) as unknown as { d: string }[])[0]!.d
     const unit = await unitIdFor(appUnitId, { tx })
     if (unit === null) return { today, unit: null, person: null, live: [] as LivePlacement[] }
@@ -172,11 +180,11 @@ async function lookupPlacement(appUnitId: string, subject: string, opts: { needA
     const person = people[0] ? { personId: people[0].person_id, accountState: people[0].account_state } : null
     const live = person
       ? ((await tx`
-          SELECT m.membership_id, m.participation_kind AS kind, m.voting, m.valid_from::text AS valid_from, m.valid_until::text AS valid_until FROM idt.membership m
+          SELECT m.membership_id, m.participation_kind AS kind, m.voting, m.valid_from::text AS valid_from, m.valid_until::text AS valid_until, m.created_at FROM idt.membership m
            WHERE m.person_id = ${person.personId} AND m.org_unit_id = ${unit.orgUnitId}
              AND (idt.is_live(m.valid_from, m.valid_until, m.ended_at)
                   OR (m.ended_at IS NULL AND m.valid_from > current_date AND (m.valid_until IS NULL OR m.valid_until >= m.valid_from)))
-           ORDER BY idt.is_live(m.valid_from, m.valid_until, m.ended_at) DESC, m.voting DESC, m.valid_from, m.membership_id`) as unknown as { membership_id: string; kind: string; voting: boolean; valid_from: string; valid_until: string | null }[]).map((r) => ({ membershipId: r.membership_id, kind: r.kind, voting: r.voting, validFrom: r.valid_from, validUntil: r.valid_until }))
+           ORDER BY idt.is_live(m.valid_from, m.valid_until, m.ended_at) DESC, m.voting DESC, m.valid_from, m.membership_id`) as unknown as { membership_id: string; kind: string; voting: boolean; valid_from: string; valid_until: string | null; created_at: Date }[]).map((r) => ({ membershipId: r.membership_id, kind: r.kind, voting: r.voting, validFrom: r.valid_from, validUntil: r.valid_until, createdAt: r.created_at }))
       : []
     return { today, unit, person, live }
   })
@@ -200,8 +208,9 @@ async function ensuredPerson(kw: KernelWrites, look: PlacementLookup, subject: s
   return e.personId
 }
 
-async function readMember(membershipId: string): Promise<OrgUnitMember | null> {
-  return rosterRead({}, async (tx) => {
+async function readMember(membershipId: string, on?: PgTransaction): Promise<OrgUnitMember | null> {
+  if (on) await nameCustomerOn(on)
+  return rosterRead(on ? { tx: on } : {}, async (tx) => {
     const rows = (await tx`
       SELECT m.membership_id AS id, u.app_unit_id AS org_unit_id, p.idp_subject AS user_keycloak_id, m.participation_kind, m.valid_from AS term_start,
              m.valid_until AS term_end, m.voting, m.created_at AS joined_at
@@ -222,12 +231,23 @@ interface PlacementResult {
   membershipId: string | null
   inserted: boolean
   personId: string | null
+  /** what the membership holds after this write, as far as the write itself knows it: answered when the row cannot be read back */
+  held: Pick<OrgUnitMember, 'membership_type' | 'voting' | 'term_start' | 'term_end' | 'joined_at'>
 }
 
+const dateOf = (day: string | null): Date | null => (day === null ? null : new Date(day))
+
 async function placeInKernel(kw: KernelWrites, look: PlacementLookup, data: AddOrgUnitMemberData, mode: 'upsert' | 'if_absent', after: After): Promise<PlacementResult> {
+  if (data.requireExplicit) {
+    // the vote is given or withheld on purpose; a term that ended before today would be accepted by the kernel and make a membership that is never live
+    if (data.voting === undefined) throw new RosterPortError('voting_required')
+    const until = dayOf(data.termEnd)
+    if (until !== null && until < look.today) throw new RosterPortError('term_end_past')
+  }
   const existing = look.live[0]
   if (existing) {
-    if (mode === 'if_absent') return { membershipId: existing.membershipId, inserted: false, personId: look.person?.personId ?? null }
+    const stored = { membership_type: legacyMembershipType(existing.kind), voting: existing.voting, term_start: dateOf(existing.validFrom), term_end: dateOf(existing.validUntil), joined_at: existing.createdAt }
+    if (mode === 'if_absent') return { membershipId: existing.membershipId, inserted: false, personId: look.person?.personId ?? null, held: stored }
     // the legacy upsert overwrote the membership type; the kernel has no route that changes a kind but the vote: say so, never ignore it
     if (legacyMembershipType(existing.kind) !== data.membershipType) throw new RosterPortError('membership_type_change_unsupported')
     // an omitted flag keeps the stored one, as the legacy upsert did; a given term date that differs from the stored one is corrected in the same call
@@ -242,7 +262,8 @@ async function placeInKernel(kw: KernelWrites, look: PlacementLookup, data: AddO
     }
     // a repeated call is how a projection that failed after an earlier write is retried
     if (look.person) after.push(projectAfter(look.person.personId, data.orgUnitId))
-    return { membershipId: existing.membershipId, inserted: false, personId: look.person?.personId ?? null }
+    const held = { ...stored, voting: data.voting ?? existing.voting, term_start: dateOf(from ?? existing.validFrom), term_end: dateOf(until ?? existing.validUntil) }
+    return { membershipId: existing.membershipId, inserted: false, personId: look.person?.personId ?? null, held }
   }
   const personId = await ensuredPerson(kw, look, data.userKeycloakId)
   const voting = data.voting ?? true
@@ -262,21 +283,17 @@ async function placeInKernel(kw: KernelWrites, look: PlacementLookup, data: AddO
     after.push(auditAfter({ userId: actor, field: 'member.place', oldValue: null, newValue: `${data.orgUnitId}:${personId}:self` }))
   }
   after.push(projectAfter(personId, data.orgUnitId))
-  return { membershipId: w.id, inserted: true, personId }
+  const held = { membership_type: data.membershipType, voting, term_start: dateOf(dayOf(data.termStart) ?? look.today), term_end: dateOf(dayOf(data.termEnd)), joined_at: new Date() }
+  return { membershipId: w.id, inserted: true, personId, held }
 }
 
-/** A member the legacy shape cannot be read back for (the read failed after the write): what the caller asked for, honestly. */
-function memberFromInput(data: AddOrgUnitMemberData, membershipId: string): OrgUnitMember {
-  return {
-    id: membershipId,
-    org_unit_id: data.orgUnitId,
-    user_keycloak_id: data.userKeycloakId,
-    membership_type: data.membershipType,
-    term_start: null,
-    term_end: null,
-    voting: data.voting ?? true,
-    joined_at: new Date(),
-  }
+/**
+ * The follow-ups of a placement or a removal. With a caller's own transaction they are started and not awaited: they read through the pool, and the
+ * caller still holds a connection of it.
+ */
+function followUp(after: After, callerTx: PgTransaction | undefined): Promise<void> {
+  const done = runAfter(after)
+  return callerTx ? Promise.resolve() : done
 }
 
 /** addOrgUnitMember: an upsert. `app` is the legacy SQL. */
@@ -284,13 +301,19 @@ export async function portAddMember(tx: PgTransaction | undefined, data: AddOrgU
   const after: After = []
   const r = await rosterWrite<PlacementResult | { legacy: OrgUnitMember }, PlacementLookup>(tx, {
     app: async (t) => ({ legacy: await app(t) }),
-    prepare: () => lookupPlacement(data.orgUnitId, data.userKeycloakId, { needAccount: true }),
+    prepare: (on) => lookupPlacement(data.orgUnitId, data.userKeycloakId, { needAccount: true }, on),
     kernel: async (kw, look) => placeInKernel(kw, look, data, 'upsert', after),
   })
   if ('legacy' in r) return r.legacy
-  await runAfter(after)
-  const row = r.membershipId === null ? null : await readMember(r.membershipId).catch(() => null)
-  return row ?? memberFromInput(data, r.membershipId ?? '')
+  await followUp(after, tx)
+  const row =
+    r.membershipId === null
+      ? null
+      : await readMember(r.membershipId, tx).catch((err: unknown) => {
+          console.error(`[roster] the written membership could not be read back (code read_back_failed, ${errorToken(err)}); the write stands`)
+          return null
+        })
+  return row ?? { id: r.membershipId ?? '', org_unit_id: data.orgUnitId, user_keycloak_id: data.userKeycloakId, ...r.held }
 }
 
 /** addOrgUnitMemberIfAbsent: never changes an existing row. True when a row was inserted. */
@@ -298,11 +321,11 @@ export async function portAddMemberIfAbsent(tx: PgTransaction | undefined, data:
   const after: After = []
   const r = await rosterWrite<PlacementResult | { legacy: boolean }, PlacementLookup>(tx, {
     app: async (t) => ({ legacy: await app(t) }),
-    prepare: () => lookupPlacement(data.orgUnitId, data.userKeycloakId, { needAccount: true }),
+    prepare: (on) => lookupPlacement(data.orgUnitId, data.userKeycloakId, { needAccount: true }, on),
     kernel: async (kw, look) => placeInKernel(kw, look, data, 'if_absent', after),
   })
   if ('legacy' in r) return r.legacy
-  await runAfter(after)
+  await followUp(after, tx)
   return r.inserted
 }
 
@@ -325,7 +348,7 @@ export async function portRemoveMember(tx: PgTransaction | undefined, unitId: st
   const after: After = []
   await rosterWrite<void, PlacementLookup>(tx, {
     app,
-    prepare: () => lookupPlacement(unitId, subject, { needAccount: false }),
+    prepare: (on) => lookupPlacement(unitId, subject, { needAccount: false }, on),
     kernel: async (kw, look) => {
       if (look.person === null) return
       let ended = 0
@@ -344,7 +367,7 @@ export async function portRemoveMember(tx: PgTransaction | undefined, unitId: st
       after.push(projectAfter(look.person.personId, unitId))
     },
   })
-  await runAfter(after)
+  await followUp(after, tx)
 }
 
 // ---- offices ----------------------------------------------------------------------------------------------------------------
@@ -512,6 +535,17 @@ async function prepareReplace(data: CreateAssignmentInput, existing: RoleAssignm
 const dayBefore = (day: string): string => ymd(new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000))
 
 /**
+ * The refusals of a new tenure that are known before anything is asked of the kernel. Asked before the predecessor is closed as its own write, so
+ * that a start that would be refused for one of them closes nobody.
+ */
+function refuseKnownBeforehand(p: TenurePrep, data: CreateAssignmentInput): void {
+  if (actorSubject() === data.userKeycloakId) throw new RosterPortError('self_grant')
+  if (p.person !== null) return
+  if (p.account === null) throw new RosterPortError('person_unknown')
+  if (!p.account.enabled) throw new RosterPortError('account_disabled')
+}
+
+/**
  * Gives an office to another person (or renews the same one) in ONE step. `app`: nothing is written here, the caller runs today's two calls
  * (archive the holder, create the successor) in today's order. `kernel`: the holder before and the holder after change in the kernel's own
  * transaction (`succession: true` ends the open predecessor the day before the new start), so the holder is never gone while the successor is refused
@@ -524,8 +558,10 @@ const dayBefore = (day: string): string => ymd(new Date(Date.parse(`${day}T00:00
  *     is the right thing and only shortens him. A tenure with no planned end is handed over by succession.
  *   * an open tenure that is neither the holder the caller named nor a lapsed one is somebody else's (a future holder already recorded, a holder the
  *     caller did not read): it is refused (`holder_not_replaceable`, 409), never cut short.
- * The close of a lapsed predecessor is its own kernel write: when the start is refused afterwards (a fresh login is asked for BEFORE the close, because
- * the kernel asks it for the close as well), he stays closed on his own last day, which changes nobody's rights.
+ * The close of a lapsed predecessor is its own kernel write. What is known to refuse the start (oneself; for a person the model does not
+ * hold yet, a missing or switched-off account) is refused
+ * before it, and a fresh login is asked for before it, because the kernel asks it for the close as well. When the start is refused for another
+ * reason afterwards, the predecessor stays closed on his own last day, which changes nobody's rights.
  *
  * What the dates mean (kernel mode):
  *   * the new start lies in the FUTURE: the old holder stays held until the day before (or until his own end, when that is earlier); the successor is
@@ -550,7 +586,10 @@ export async function portReplaceHolder(existing: RoleAssignment | null, data: C
         const lapsed = open.effectiveEnd !== null && open.effectiveEnd < p.today
         if (!isHolder && !lapsed) throw new RosterPortError('holder_not_replaceable', { startsOn: open.startsOn })
         if (open.effectiveEnd === null || dayBefore(start) <= open.effectiveEnd) succession = true
-        else await kw.endTenure(open.tenureId, { endedOn: open.effectiveEnd, endReason: 'term_end' })
+        else {
+          refuseKnownBeforehand(p, data)
+          await kw.endTenure(open.tenureId, { endedOn: open.effectiveEnd, endReason: 'term_end' })
+        }
       }
       return { assignment: await startTenureInKernel(kw, p, data, succession) }
     },

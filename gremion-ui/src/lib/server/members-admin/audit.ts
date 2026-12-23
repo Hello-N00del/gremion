@@ -17,17 +17,29 @@ import { kernelRead } from '$lib/server/roster/kernel-read'
 
 const TOKEN = /^[A-Za-z0-9_.-]{1,80}$/
 
-/** Overridable in tests: how an entry is stored. */
-export const auditSeam: { write: typeof writeAuditEntry } = { write: writeAuditEntry }
+/** Overridable in tests: how an entry is stored, and how the administration body is read. */
+export const auditSeam: { write: typeof writeAuditEntry; readAdministrationBody: () => Promise<string | null> } = {
+  write: writeAuditEntry,
+  readAdministrationBody: () => kernelRead((tx) => readAdministrationBodyId(tx)),
+}
 
 const safePart = (p: string): string => (TOKEN.test(p) ? p : 'x')
 
-/** The scope of an act on the customer level: the administration body; the nil uuid when the model has none (or cannot be read). */
+/** The scope of an act on the customer level could not be read. The routes answer 503 (flow.ts `answering`). */
+export class ScopeUnreadableError extends Error {
+  override name = 'ScopeUnreadableError'
+}
+
+/**
+ * The scope of an act on the customer level: the administration body; the nil uuid when the model has none. A read that fails THROWS: an entry filed
+ * under another id is one no reader finds. Every write resolves its scope before the kernel is asked, so nothing is written then.
+ */
 export async function customerScopeId(): Promise<string> {
   try {
-    return (await kernelRead((tx) => readAdministrationBodyId(tx))) ?? NIL_UUID
+    return (await auditSeam.readAdministrationBody()) ?? NIL_UUID
   } catch {
-    return NIL_UUID
+    console.error('[members-admin] the administration body could not be read (code scope_unreadable)')
+    throw new ScopeUnreadableError('the administration body could not be read')
   }
 }
 

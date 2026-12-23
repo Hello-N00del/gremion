@@ -4,11 +4,13 @@ import type { RequestHandler } from './$types'
 import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
+import { can } from '$lib/rights/can'
 import { listRoles, createRole, getActiveAssignment } from '$lib/server/governance/governance-db'
 import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
-import { forbidden, recordAudit, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { assertOfficeTitleAllowed } from '$lib/server/governance/office-title'
+import { forbidden, recordNewAudit, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 
 const createRoleSchema = z.object({
   name: z.string().min(1).max(200),
@@ -65,12 +67,14 @@ export const POST: RequestHandler = async (event) => {
   }
   let role
   try {
+    // a title that carries groups for the whole customer is given out by a customer-wide role manager only
+    await assertOfficeTitleAllowed(parsed.data.name, await can(user, 'idt.role.manage', 'customer'))
     role = await createRole({ orgUnitId: params.id, ...parsed.data })
   } catch (err) {
     const failure = writeFailure(err)
     if (failure) return failure
     throw err
   }
-  await recordAudit(await rosterSource(), { userId: user.id, field: 'office.create', oldValue: null, newValue: `${params.id}:${role.id}:ok` })
+  await recordNewAudit({ userId: user.id, field: 'office.create', oldValue: null, newValue: `${params.id}:${role.id}:ok` })
   return json(withWarnings({ success: true, data: role }), { status: 201 })
 }

@@ -17,7 +17,8 @@
 //   - the notes of an end (a recall, a day shift, a cut end) are written when an earlier run's open row is ended, not only when a row is inserted
 //   - a row an earlier run already CLOSED follows a successor that has since started on its end day: its end moves to the day before, with the shift note
 //   - a successor recorded late ends its predecessor the day before its own start; where that leaves the predecessor no day, or where one person has two rows from
-//     the same start day, the row is quarantined with a code (mapping.ts shiftSuccessions)
+//     the same start day, a HISTORY row is superseded: it is parked (the window before 1911, which no dated read shows), its own dates kept in a note, and it
+//     blocks nothing. A row of the live table that is left without a day is quarantined with a code (mapping.ts shiftSuccessions)
 //   - the accounts are followed: an account that was disabled or deleted in Keycloak makes the person disabled (a deleted one loses name and address too), one
 //     that is back makes it active again. This happens AFTER the admin grants of the others are written, and the last council admin is never disabled or
 //     stripped: the database refuses it and the run is blocked with that code
@@ -41,6 +42,7 @@
 //   remapped.successionShifts same-day successions whose predecessor now ends the day before
 //   remapped.lateSuccessions successors recorded late (they start before the day the predecessor was archived): the predecessor ends the day before that start
 //   remapped.recalled        recalled holders (kept as a roster_change note)
+//   remapped.superseded      history rows a later record stands in for, parked; `superseded` names each with its row id and conflict code
 //   remapped.endCutShort     tenures closed at the archive (or backfill) day because their planned end lay in the future
 //   remapped.electionRefText election references that are not a uuid (kept as a note)
 //   disabledAdmins           holders of an admin realm role whose account is disabled, per role: no grant, and they are left out of the admin_grants check on both sides
@@ -78,11 +80,11 @@ import { NOTE_BACKFILL_PERSON, assertCatalogueReady, kernelWrite, systemWriter, 
 import { verifyIn, type VerifyResult } from './verify'
 
 /** The note a tenure gets when its planned end lay in the future and the close-at-archive rule cut it short. */
-export const NOTE_END_CUT_AT_ARCHIVE = 'end_cut_at_archive'
+const NOTE_END_CUT_AT_ARCHIVE = 'end_cut_at_archive'
 
 export type KcSource = Pick<KeycloakAdminClient, 'getUser' | 'listRealmRoleMembers'> & Partial<Pick<KeycloakAdminClient, 'listGroups' | 'getGroupMembers' | 'listRealmRoleGroups' | 'listSubGroups'>>
 
-export interface KcPerson {
+interface KcPerson {
   id: string
   username: string
   email: string
@@ -122,7 +124,7 @@ export interface BackfillDeps {
   concurrency?: number
 }
 
-export interface Remapped {
+interface Remapped {
   kinds: number
   noEmail: number
   noKcUser: number
@@ -136,12 +138,15 @@ export interface Remapped {
   recalled: number
   endCutShort: number
   electionRefText: number
+  superseded: number
 }
 
 export interface BackfillReport {
   state: 'verified' | 'blocked'
   counts: Record<string, { legacy: number; idt: number }>
   quarantined: { table: string; id: string; code: string }[]
+  /** history rows a later record stands in for: parked, blocking nothing (the code says which conflict made it so) */
+  superseded: { table: string; id: string; code: string }[]
   remapped: Remapped
   staffGroups: { group: string; withoutRole: number }[]
   /** enabled realm-role holders per admin role: the ones that get the grant (ids are never listed) */
@@ -163,14 +168,14 @@ export interface BackfillReport {
 
 // ---- legacy rows ------------------------------------------------------------------------------------------------
 
-export interface LegacyUnit {
+interface LegacyUnit {
   id: string
   name: string
   parent_id: string | null
   kind: string
   created_at: string
 }
-export interface LegacySeat {
+interface LegacySeat {
   id: string
   org_unit_id: string
   name: string
@@ -182,7 +187,7 @@ interface LegacyMemberRow extends LegacyMember {
   id: string
   joined_at: string
 }
-export interface LegacySnapshot {
+interface LegacySnapshot {
   today: string
   units: LegacyUnit[]
   members: LegacyMemberRow[]
@@ -194,7 +199,7 @@ export interface LegacySnapshot {
 const D = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`
 
 /** The legacy roster as it stands, dates as ISO text and instants as the database's own text. Read on the caller's transaction. */
-export async function readLegacy(tx: KernelTx): Promise<LegacySnapshot> {
+async function readLegacy(tx: KernelTx): Promise<LegacySnapshot> {
   const [{ today }] = (await tx`SELECT current_date::text AS today`) as unknown as { today: string }[]
   const units = (await tx`SELECT id::text AS id, name, parent_id::text AS parent_id, kind, created_at::text AS created_at FROM org_units ORDER BY created_at, id`) as unknown as LegacyUnit[]
   const members = (await tx.unsafe(
@@ -214,7 +219,7 @@ export async function readLegacy(tx: KernelTx): Promise<LegacySnapshot> {
 }
 
 /** The subjects of the three legacy tables (an erased holder has none). */
-export function legacySubjects(s: LegacySnapshot): Set<string> {
+function legacySubjects(s: LegacySnapshot): Set<string> {
   const out = new Set<string>()
   for (const m of s.members) out.add(m.user_keycloak_id)
   for (const a of s.assignments) out.add(a.user_keycloak_id)
@@ -365,7 +370,7 @@ const dbCode = (err: unknown): string => {
   return m ?? (typeof e?.code === 'string' ? e.code : 'error')
 }
 
-const zero = (): Remapped => ({ kinds: 0, noEmail: 0, noKcUser: 0, disabledAccounts: 0, termDates: 0, manualElected: 0, electedDiffers: 0, graceClamped: 0, successionShifts: 0, lateSuccessions: 0, recalled: 0, endCutShort: 0, electionRefText: 0 })
+const zero = (): Remapped => ({ kinds: 0, noEmail: 0, noKcUser: 0, disabledAccounts: 0, termDates: 0, manualElected: 0, electedDiffers: 0, graceClamped: 0, successionShifts: 0, lateSuccessions: 0, recalled: 0, endCutShort: 0, electionRefText: 0, superseded: 0 })
 
 /** Runs the backfill. `dryRun` rolls everything back and still returns the full report (preview). */
 export async function runBackfill(deps: BackfillDeps): Promise<BackfillReport> {
@@ -403,6 +408,7 @@ async function backfillIn(tx: KernelTx, deps: BackfillDeps, kc: KcDirectory): Pr
 
   const c = zero()
   const quarantined: BackfillReport['quarantined'] = []
+  const superseded: BackfillReport['superseded'] = []
 
   // ---- persons: the subjects of the three tables, the holders of the five admin roles, the shared placeholder ----
   const everyone = new Map<string, KcPerson | null>()
@@ -463,12 +469,13 @@ async function backfillIn(tx: KernelTx, deps: BackfillDeps, kc: KcDirectory): Pr
     }
     walk(root)
     const here: BackfillReport['quarantined'] = []
+    const parked: BackfillReport['superseded'] = []
     const counters = zero()
     try {
       // the savepoint's OWN handle carries every query of the root: a refused query records its error on the scope it ran in, so a
       // query run on the outer handle would fail the whole transaction at its end even though the refusal was handled here
       await tx.savepoint(async (sp) => {
-        await backfillRoot(sp, { root, tree, seatsOf, membersOf, seatUnit, livePlans, historyPlans, election, personOf, placeholder, today: legacy.today }, here, counters)
+        await backfillRoot(sp, { root, tree, seatsOf, membersOf, seatUnit, livePlans, historyPlans, election, personOf, placeholder, today: legacy.today, parked }, here, counters)
         if (here.length > 0) throw new RootQuarantined()
       })
     } catch (err) {
@@ -477,13 +484,15 @@ async function backfillIn(tx: KernelTx, deps: BackfillDeps, kc: KcDirectory): Pr
     }
     // the numbers describe the data whether or not the root could be written
     quarantined.push(...here)
+    superseded.push(...parked)
     for (const k of Object.keys(counters) as (keyof Remapped)[]) c[k] += counters[k]
   }
 
   // ---- a row of an earlier run whose legacy row is gone: ended at once, never counted ----
   await w.endOrphans({
     memberships: new Set(legacy.members.map((m) => `${m.user_keycloak_id}|${m.org_unit_id}`)),
-    tenures: new Set([...livePlans, ...historyPlans].map((p) => `${p.roleId}|${p.subject ?? ''}|${p.startsOn}`)),
+    tenures: new Set([...livePlans, ...historyPlans].filter((p) => p.superseded === null).map((p) => `${p.roleId}|${p.subject ?? ''}|${p.startsOn}`)),
+    superseded: new Set(superseded.map((p) => p.id)),
   })
 
   // ---- the admin realm roles become customer-scoped grants in the administration body ----
@@ -559,11 +568,12 @@ async function backfillIn(tx: KernelTx, deps: BackfillDeps, kc: KcDirectory): Pr
 
   // ---- the check: the same counts from both sides ----
   const adminIds = new Map<AdminRoleKey, string[]>([...enabledHolders].map(([k, v]) => [k, v.map((u) => u.id)]))
-  const verify = await verifyIn(tx, { admins: adminIds, people: [...kc.holders.values()].flat().map((u) => u.id) })
+  const verify = await verifyIn(tx, { admins: adminIds, people: [...kc.holders.values()].flat().map((u) => u.id), superseded: superseded.length })
   return {
     state: quarantined.length === 0 && verify.ok ? 'verified' : 'blocked',
     counts: verify.counts,
     quarantined,
+    superseded,
     remapped: c,
     staffGroups: kc.staffGroups,
     admins,
@@ -589,6 +599,8 @@ interface RootCtx {
   personOf: Map<string, string>
   placeholder: string | null
   today: string
+  /** collects the history rows of this root that are superseded */
+  parked: BackfillReport['superseded']
 }
 
 /** Runs one row in its own savepoint (the writer it gets is bound to that savepoint); a refusal of the database is reported against the row and the run goes on. */
@@ -667,13 +679,28 @@ async function backfillRoot(tx: KernelTx, x: RootCtx, here: BackfillReport['quar
   for (const [roleId, plans] of bySeat) {
     const seatId = seatOf.get(roleId)
     shiftSuccessions(plans)
-    // WRITE ORDER: the plans that end go first (by start day), the open ones last. A seat's tenures may not overlap, and an earlier run left the
-    // holder of an office that has since changed hands OPEN: the successor can only be written once that holder's end has been.
-    plans.sort((a, b) => (a.endedOn === null ? 1 : 0) - (b.endedOn === null ? 1 : 0) || a.startsOn.localeCompare(b.startsOn) || a.id.localeCompare(b.id))
+    // WRITE ORDER: the superseded records first (an earlier run's row of one gives its days up), then the plans that end (by start day), the open ones
+    // last. A seat's tenures may not overlap, and an earlier run left the holder of an office that has since changed hands OPEN: the successor can only be
+    // written once that holder's end has been.
+    const rank = (p: TenurePlan) => (p.superseded !== null ? 0 : p.endedOn !== null ? 1 : 2)
+    plans.sort((a, b) => rank(a) - rank(b) || a.startsOn.localeCompare(b.startsOn) || a.id.localeCompare(b.id))
     const unitId = unitOf.get(x.seatUnit.get(roleId)!) ?? null
     const holderOf = (p: TenurePlan): string | null => (p.subject === null ? x.placeholder : (x.personOf.get(p.subject) ?? null))
-    const legacyRows = new Set(plans.map((p) => `${holderOf(p)}|${p.startsOn}`))
+    const legacyRows = new Set(plans.filter((p) => p.superseded === null).map((p) => `${holderOf(p)}|${p.startsOn}`))
     for (const p of plans) {
+      if (p.superseded !== null) {
+        c.superseded++
+        x.parked.push({ table: p.table, id: p.id, code: p.superseded })
+        const personId = holderOf(p)
+        if (!seatId || !personId) {
+          here.push({ table: p.table, id: p.id, code: !seatId ? 'parent_quarantined' : 'person_missing' })
+          continue
+        }
+        await row(tx, p.table, p.id, here, (rw) =>
+          rw.parkSupersededTenure({ record: p.id, bodyId, seatId, personId, startsOn: p.startsOn, plannedEndOn: p.plannedEndOn, endedOn: p.shiftedFrom ?? p.endedOn, endReason: p.endReason, archivedAt: p.archivedAt, createdAt: p.createdAt, source: p.source, legacyRows, erased: p.subject === null }),
+        )
+        continue
+      }
       if (p.recalled) c.recalled++
       if (p.shifted) c[p.late ? 'lateSuccessions' : 'successionShifts']++
       if (p.cutShort) c.endCutShort++

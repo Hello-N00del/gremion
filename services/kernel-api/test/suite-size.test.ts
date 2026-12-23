@@ -58,6 +58,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // TASK-081 G3: the PDP-backed WriteAuthorizer's table and its pre-database refusals
     'test/authz/write-authorizer.test.ts': 8,
     'test/authz/stepup-realm.test.ts': 2,
+    // usermgmt: the one rule for a privileged role
+    'test/authz/role-privileged.test.ts': 2,
     'test/suite-size.test.ts': 6,
   },
   integration: {
@@ -86,7 +88,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // U4: the guardrails of the grant path and the role domain
     'test/authz/guardrails.int.test.ts': 18,
     'test/authz/roles.int.test.ts': 23,
-    'test/authz/grants.int.test.ts': 47,
+    'test/authz/grants.int.test.ts': 48,
     'test/authz/http.int.test.ts': 16,
     'test/authz/module-off.int.test.ts': 88,
     'test/authz/pdp.int.test.ts': 12,
@@ -102,6 +104,11 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/sweep-derived.int.test.ts': 1,
     // usermgmt A15: a fresh login for an office with a privileged right
     'test/authz/office-stepup.int.test.ts': 20,
+    // usermgmt: how rows of the roster end, what a binding asks for, placements beside an archive
+    'test/authz/roster-ending.int.test.ts': 13,
+    'test/authz/ensure-standing.int.test.ts': 6,
+    'test/authz/archive-race.int.test.ts': 7,
+    'test/authz/role-privileged.int.test.ts': 1,
     // TASK-115: body and unit scope, the shared org unit check, the body isolation matrix
     'test/isolation/body/matrix.int.test.ts': 7,
     'test/isolation/body/org-unit.int.test.ts': 14,

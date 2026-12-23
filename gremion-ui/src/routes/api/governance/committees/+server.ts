@@ -6,7 +6,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import { listOrgUnits, getOrgUnit } from '$lib/server/governance/org-units-db'
 import { createCommittee, deleteCommittee } from '$lib/server/roster/unit-writer'
-import { forbidden, recordAudit, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { forbidden, recordNewAudit, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
@@ -97,10 +97,8 @@ export const POST: RequestHandler = async (event) => {
     if (failure) return failure
     throw err
   }
-  const source = await rosterSource()
-
   const report = await provisionOrgUnit(unit.id)
-  await recordAudit(source, { userId: user.id, field: 'org_unit.create', oldValue: null, newValue: `${unit.id}:committee:${report.overall}` })
+  const audit = () => recordNewAudit({ userId: user.id, field: 'org_unit.create', oldValue: null, newValue: `${unit.id}:committee:${report.overall}` })
 
   if (report.overall === 'failed') {
     const kcErr = report.subsystems.find((s) => s.subsystem === 'keycloak')?.error
@@ -114,11 +112,14 @@ export const POST: RequestHandler = async (event) => {
     try { await deleteCommittee(unit.id) } catch (delErr) {
       console.error('[api/governance/committees] org_unit row cleanup failed after provisioning failure:', delErr)
     }
+    // after the clean-up: the entry never stands between a failed provisioning and it
+    await audit()
     return json(
       { success: false, error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) },
       { status: 502 }
     )
   }
 
+  await audit()
   return json(withWarnings({ success: true, data: { unit, report } }), { status: 201 })
 }

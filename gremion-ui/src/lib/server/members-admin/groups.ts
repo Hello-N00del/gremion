@@ -9,7 +9,7 @@ import { rosterRead } from '$lib/server/roster/ids'
 import { setGroupMemberRole } from '$lib/server/roster/unit-writer'
 import { audit } from './audit'
 import { failedWrite, failure, success } from './errors'
-import { refuse, type Entered } from './flow'
+import { appRefusal, refuse, type Entered } from './flow'
 import { NOT_OFFERED_ROLES } from './roles'
 import { authorise, locateUnit } from './scope'
 
@@ -26,19 +26,23 @@ export async function setMemberRoleFlow(site: string, e: Entered, event: Ev, uni
   const unit = u.row
   if (!parsed.success) return failure('bad_request', 400)
   const key = parsed.data.memberRoleKey
-  if (unit.kindKey !== 'group') return failure('not_a_group', 422)
-  if (key !== null && NOT_OFFERED_ROLES.has(key)) return failure('initiative_lead_not_offered', 422)
+  const refused = (code: string) => appRefusal(e, 'org_unit.member_role', code, 422, unit.appUnitId, [key ?? 'none'])
+  if (unit.kindKey !== 'group') return refused('not_a_group')
+  if (key !== null && NOT_OFFERED_ROLES.has(key)) return refused('initiative_lead_not_offered')
   if (key !== null && !BUILT_IN.has(key)) {
     const owned = await rosterRead({}, async (tx) => ((await tx`SELECT 1 FROM idt.role WHERE role_key = ${key} AND owner_org_unit_id = ${unit.orgUnitId}::uuid AND state = 'active' AND scope_level = 'body' AND origin = 'customer_defined'`) as unknown as unknown[]).length > 0)
-    if (!owned) return failure('member_role_invalid', 422)
+    if (!owned) return refused('member_role_invalid')
   }
+  let written: unknown
   try {
-    await setGroupMemberRole(unit.appUnitId, key)
+    written = await setGroupMemberRole(unit.appUnitId, key)
   } catch (err) {
     const failed = failedWrite(err)
     if (failed === null) throw err
     if (!failed.stepUp) await audit({ actor: e.actor, field: failed.outcomeUnknown ? 'org_unit.member_role' : 'org_unit.member_role.refused', scopeId: unit.appUnitId, parts: [key ?? 'none'], result: failed.code })
     return failed.response
   }
-  return success({ unitId: unit.appUnitId, memberRoleKey: key })
+  // the port writes the audit entry: only an explicit "not written" is a warning
+  const audited = typeof written === 'object' && written !== null && 'audited' in written ? written.audited : written
+  return success({ unitId: unit.appUnitId, memberRoleKey: key }, audited === false ? [{ code: 'audit_failed' }] : [])
 }

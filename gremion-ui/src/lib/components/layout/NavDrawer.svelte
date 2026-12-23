@@ -143,7 +143,12 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: min(calc(100vw - 48px), var(--nav-drawer-max));
+    width: min(calc(100vw - 48px), calc(var(--nav-drawer-max) + env(safe-area-inset-left, 0px)));
+    padding-left: env(safe-area-inset-left, 0px);
+    /* Borders, not padding: they stay put while the drawer scrolls, so no entry passes under the status
+       bar or the home indicator. Transparent, so the drawer's own background fills them. */
+    border-top: env(safe-area-inset-top, 0px) solid transparent;
+    border-bottom: env(safe-area-inset-bottom, 0px) solid transparent;
     display: flex;
     flex-direction: column;
     background: var(--surface);

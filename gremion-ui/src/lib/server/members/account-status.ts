@@ -23,7 +23,7 @@ import { ADMIN_REALM_ROLES } from '$lib/server/roster/mapping'
 import type { ProjectionResult } from '$lib/server/roster/realm-projection'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 
-export type StatusStep = 'person_state' | 'keycloak' | 'logout' | 'projection'
+type StatusStep = 'person_state' | 'keycloak' | 'logout' | 'projection'
 
 export interface StatusKc {
   updateUser(id: string, data: { enabled: boolean }): Promise<void>
@@ -42,9 +42,10 @@ export interface StatusDeps {
 
 export type StatusOutcome =
   | { ok: true }
-  | { ok: false; status: 409 | 500 | 502; code: string; step: StatusStep }
+  /** `partial`: an enable that stopped AFTER the person was made active in the roster: the account in Keycloak is still off */
+  | { ok: false; status: 409 | 500 | 502; code: string; step: StatusStep; partial?: true }
 
-export const isLastCouncilAdmin = (err: unknown): boolean => err instanceof Error && err.message.includes('last_council_admin')
+const isLastCouncilAdmin = (err: unknown): boolean => err instanceof Error && err.message.includes('last_council_admin')
 
 const ADMIN_REALM_NAMES: ReadonlySet<string> = new Set(ADMIN_REALM_ROLES.map((r) => r.realmRole))
 
@@ -151,15 +152,15 @@ export async function enableInKernel(personId: string, subject: string, deps: St
   } catch (err) {
     // the account stays disabled in Keycloak, and the answer says where it stopped
     report(`[account-status] projection failed (${classOf(err)})`)
-    return { ok: false, status: 502, code: projectionCode(err), step: 'projection' }
+    return { ok: false, status: 502, code: projectionCode(err), step: 'projection', partial: true }
   }
   // an admin role the person holds through a group or a composite role is not the projection's to take away: enabling would hand it back
-  if (projected.inheritedKept.some((r) => ADMIN_REALM_NAMES.has(r))) return { ok: false, status: 409, code: 'admin_role_inherited', step: 'projection' }
+  if (projected.inheritedKept.some((r) => ADMIN_REALM_NAMES.has(r))) return { ok: false, status: 409, code: 'admin_role_inherited', step: 'projection', partial: true }
   try {
     await deps.kc.updateUser(subject, { enabled: true })
   } catch (err) {
     report(`[account-status] keycloak failed (${classOf(err)})`)
-    return { ok: false, status: 502, code: 'keycloak_failed', step: 'keycloak' }
+    return { ok: false, status: 502, code: 'keycloak_failed', step: 'keycloak', partial: true }
   }
   return { ok: true }
 }

@@ -44,7 +44,8 @@ async function auditChange(actorId: string, enabled: boolean, scope: string, who
 
 const answerOf = (out: StatusOutcome): Response =>
   out.ok ? json({ ok: true, success: true }) : refuse(out.code, out.status, { code: out.code, step: out.step })
-const resultOf = (out: StatusOutcome): string => (out.ok ? 'ok' : out.status === 409 ? `refused:${out.code}` : `failed:${out.step}`)
+/** `partial:<code>`: an enable that stopped after the person was made active; `refused:<code>` and `failed:<step>` otherwise. */
+const resultOf = (out: StatusOutcome): string => (out.ok ? 'ok' : out.partial ? `partial:${out.code}` : out.status === 409 ? `refused:${out.code}` : `failed:${out.step}`)
 
 // WI-4B admin action: enable/disable a member's account by opaque handle.
 //
@@ -131,7 +132,7 @@ export const PATCH: RequestHandler = async (event) => {
   } else {
     const oldRefuses = await rankRefuses()
     if (inKernel && !newRuleUnread && oldRefuses !== (newRefusal !== null)) {
-      await shadowLog({ site: TARGET_RULE_SITE, module: 'kernel', right: 'idt.person.manage', scopeKind: 'customer', userId: user.id, oldAllow: !oldRefuses, newAllow: newRefusal === null })
+      await shadowLog({ site: TARGET_RULE_SITE, module: 'kernel', right: 'idt.person.manage', scopeKind: 'customer', userId: user.id, oldAllow: !oldRefuses, newAllow: newRefusal === null, tag: 'target_rule' })
     }
     if (oldRefuses) return refuse(m['api.noPermissionAccount']())
   }

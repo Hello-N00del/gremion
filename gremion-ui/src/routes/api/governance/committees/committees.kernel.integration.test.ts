@@ -6,7 +6,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { getDb } from '$lib/server/db'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { addOrgUnitMember, listOrgUnitMembers } from '$lib/server/governance/org-units-db'
+import { getRollout, resetRolloutCacheForTest, setRollout } from '$lib/server/rollout'
 import { kernelRead } from '$lib/server/roster/kernel-read'
+import { unitIdFor } from '$lib/server/roster/ids'
 import { createCommittee } from '$lib/server/roster/unit-writer'
 import { kernelWrite, systemWriter } from '$lib/server/roster/system-writer'
 import { getResources } from '$lib/server/governance/provisioning/ledger'
@@ -20,11 +22,14 @@ const h = vi.hoisted(() => ({
   activate: null as null | ((ids: readonly string[]) => Promise<void>),
 }))
 
-vi.mock('$lib/rights/can', () => ({
-  canStrict: async (u: { id: string }, right: string, scope: unknown) => h.grants.has(`${u.id}|${right}|${typeof scope === 'object' && scope !== null ? (scope as { unit: string }).unit : String(scope)}`),
-  can: async () => false,
-  isVoting: async () => false,
-  holdsOffice: async () => false,
+vi.mock('$lib/rights/can', () => {
+  const holds = async (u: { id: string }, right: string, scope: unknown) => h.grants.has(`${u.id}|${right}|${typeof scope === 'object' && scope !== null ? (scope as { unit: string }).unit : String(scope)}`)
+  return { canStrict: holds, can: holds, isVoting: async () => false, holdsOffice: async () => false }
+})
+// the role-group resolver a module registers: one office title carries customer-wide groups
+vi.mock('$lib/server/modules/runtime-registry', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/modules/runtime-registry')>()),
+  resolveRoleGroupGrants: (name: string) => (name === 'Mapped Title' ? ['ref-example'] : []),
 }))
 vi.mock('$lib/server/keycloak-admin', async (orig) => {
   const real = await orig<typeof import('$lib/server/keycloak-admin')>()
@@ -246,12 +251,22 @@ describe('members/[userId] DELETE in kernel mode', () => {
     const sub = w.account()
     await run(admin, () => addOrgUnitMember({ orgUnitId: a.id, userKeycloakId: sub, membershipType: 'unelected', termStart: null, termEnd: null, voting: false }))
     grant(admin, 'idt.membership.manage', a.id)
-    h.activate = async () => {
-      throw new Error('process died')
-    }
-    await expect(run(admin, () => memberDELETE(ev(admin, { id: a.id, userId: sub }, undefined, 'DELETE')))).rejects.toThrow('process died')
+    // the request stops at the activation and never gets further while the state is looked at: what a dead process leaves behind
+    let reached!: () => void
+    let die!: (e: Error) => void
+    const atActivation = new Promise<void>((r) => (reached = r))
+    h.activate = () =>
+      new Promise<void>((_, reject) => {
+        die = reject
+        reached()
+      })
+    const stopped = run(admin, () => memberDELETE(ev(admin, { id: a.id, userId: sub }, undefined, 'DELETE')))
+    await atActivation
     expect(await listOrgUnitMembers(a.id)).toEqual([])
     expect((await opsOf(a.id)).map((o) => o.due)).toEqual([false])
+    // let the stopped request go (it holds the unit's in-process lock, which a dead process would not)
+    die(new Error('process died'))
+    await stopped
     // the rows wake up: the worker's drain finds the person no longer placed and removes it from the resource
     await getDb()`UPDATE provisioning_member_ops SET next_attempt_at = now() - interval '1 second' WHERE org_unit_id = ${a.id}::uuid`
     const removed: string[] = []
@@ -267,6 +282,30 @@ describe('members/[userId] DELETE in kernel mode', () => {
   })
 })
 
+describe('a removal whose rows cannot be made due', () => {
+  it('is still answered as done: the failure is logged (activate_failed), the fan-out and the audit entry follow', async () => {
+    const admin = w.account()
+    const a = await unit(admin)
+    await resource(a.id, 'matrix')
+    const sub = w.account()
+    await run(admin, () => addOrgUnitMember({ orgUnitId: a.id, userKeycloakId: sub, membershipType: 'unelected', termStart: null, termEnd: null, voting: false }))
+    grant(admin, 'idt.membership.manage', a.id)
+    h.activate = async () => {
+      throw new Error('the outbox is not reachable')
+    }
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const floor = await auditFloor()
+    const res = await run(admin, () => memberDELETE(ev(admin, { id: a.id, userId: sub }, undefined, 'DELETE')))
+    // the test has no matrix adapter, so the fan-out reports that subsystem: a 207 with the report, never an error
+    expect([200, 207]).toContain(res.status)
+    expect(log.mock.calls.flat().join(' ')).toContain('activate_failed')
+    log.mockRestore()
+    expect(await listOrgUnitMembers(a.id)).toEqual([])
+    expect((await auditSince(floor, 'member.unplace')).map((r) => r.user_id)).toEqual([admin])
+    expect((await opsOf(a.id)).map((o) => o.due)).toEqual([false])
+  })
+})
+
 describe('assign in kernel mode', () => {
   async function office() {
     const admin = w.account()
@@ -279,6 +318,18 @@ describe('assign in kernel mode', () => {
   const addMember = (admin: string, unitId: string, sub: string, type: 'elected' | 'unelected' = 'unelected') =>
     run(admin, () => addOrgUnitMember({ orgUnitId: unitId, userKeycloakId: sub, membershipType: type, termStart: null, termEnd: null, voting: type === 'elected' }))
   const dates = () => ({ startDate: new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10), endDate: new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10) })
+
+  it('a hand-over that starts on a later day is audited as scheduled: the holder before is still in office', async () => {
+    const { admin, a, role } = await office()
+    const [holder, next] = [w.account(), w.account()]
+    await addMember(admin, a.id, holder)
+    await addMember(admin, a.id, next)
+    expect((await run(admin, () => assignPOST(ev(admin, { id: a.id, roleId: role.id }, { userKeycloakId: holder, ...dates() })))).status).toBe(201)
+    const floor = await auditFloor()
+    const later = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10)
+    expect((await run(admin, () => assignPOST(ev(admin, { id: a.id, roleId: role.id }, { userKeycloakId: next, startDate: later, endDate: dates().endDate })))).status).toBe(201)
+    expect((await auditSince(floor, 'office.end')).map((r) => r.new_value)).toEqual([`${a.id}:${role.id}:${holder}:scheduled`])
+  })
 
   it('a committee admin gives the office in his own committee (201) and not in another one (403)', async () => {
     const { admin, a, role } = await office()
@@ -356,7 +407,12 @@ describe('PATCH rename and move in kernel mode', () => {
     await getDb().unsafe(`CREATE TRIGGER u10b_mirror_trg BEFORE UPDATE OF name ON org_units FOR EACH ROW EXECUTE FUNCTION u10b_mirror_refuse()`)
     try {
       await getDb()`INSERT INTO u10b_mirror_fail (id) VALUES (${a.id}::uuid)`
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const res = await run(admin, () => PATCH(ev(admin, { id: a.id }, { name: 'Umbenannt' }, 'PATCH')))
+      // the cause is logged by its class and code, never its message
+      expect(log.mock.calls.flat().join(' ')).toContain('mirror_write_failed, PostgresError P0001')
+      expect(log.mock.calls.flat().join(' ')).not.toContain('scripted mirror failure')
+      log.mockRestore()
       expect(res.status).toBe(502)
       expect(await body(res)).toMatchObject({ code: 'mirror_write_failed', retryable: true })
       expect((await idtState(a.id))[0]!.name).toBe('Umbenannt')
@@ -419,6 +475,20 @@ describe('PATCH rename and move in kernel mode', () => {
   })
 })
 
+const daysFromNow = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+
+/** A person in an office of the unit whose term (no grace) ran out long ago without being closed; answers their subject. */
+async function lapsedOfficeIn(appUnitId: string): Promise<string> {
+  const person = await w.person()
+  const at = (await unitIdFor(appUnitId))!
+  await kernelWrite(async (tx) => {
+    const writer = systemWriter(tx)
+    const { seatId } = await writer.upsertSeat({ appSeatId: null, bodyId: at.bodyId, unitId: at.orgUnitId, title: 'Past office', fillMode: 'appointment', graceDays: 0, roleKey: null })
+    await writer.startTenure({ bodyId: at.bodyId, seatId, personId: person.personId, startsOn: daysFromNow(-100), plannedEndOn: daysFromNow(-60) })
+  })
+  return person.sub
+}
+
 describe('DELETE of a committee in kernel mode: every refusal comes before the first destruction', () => {
   async function deletable(withMember = false) {
     const admin = w.account()
@@ -426,18 +496,14 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     grant(admin, 'idt.structure.manage', a.id)
     await resource(a.id, 'keycloak')
     await resource(a.id, 'matrix')
-    let future: string | null = null
-    if (withMember) {
-      // a placement that starts in the future: no live member blocks the delete, but the archive withdraws it
-      future = w.account()
-      await run(admin, () => addOrgUnitMember({ orgUnitId: a.id, userKeycloakId: future!, membershipType: 'unelected', termStart: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), termEnd: null, voting: false }))
-    }
-    return { admin, a, future }
+    // an office whose term and grace ran out and that was never closed: nobody holds it, so it blocks nothing, but the archive ends the row
+    const former = withMember ? await lapsedOfficeIn(a.id) : null
+    return { admin, a, former }
   }
   const del = (admin: string, id: string) => run(admin, () => DELETE(ev(admin, { id }, undefined, 'DELETE')))
 
   it('the order: the archive comes after the anchor delete is made and BEFORE the teardown; a clean run ends with the anchor gone, the kernel unit archived and the rows due', async () => {
-    const { admin, a, future } = await deletable(true)
+    const { admin, a, former } = await deletable(true)
     const order: string[] = []
     h.deprovision = async () => {
       order.push(`teardown:archived=${(await idtState(a.id))[0]!.state === 'archived'}`)
@@ -448,7 +514,17 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(order).toEqual(['teardown:archived=true'])
     expect(await getOrgUnit(a.id)).toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    expect(future).not.toBeNull()
+    expect(former).not.toBeNull()
+  })
+
+  it('a placement booked for a later day blocks the delete as in app mode: 409, no kernel call', async () => {
+    const { admin, a } = await deletable()
+    const later = w.account()
+    await run(admin, () => addOrgUnitMember({ orgUnitId: a.id, userKeycloakId: later, membershipType: 'unelected', termStart: daysFromNow(30), termEnd: null, voting: false }))
+    w.kernel.calls.length = 0
+    expect((await del(admin, a.id)).status).toBe(409)
+    expect(w.kernel.calls).toEqual([])
+    expect(await getOrgUnit(a.id)).not.toBeNull()
   })
 
   it('a live member blocks the delete as in app mode: 409, no kernel call, nothing archived, no rows left behind', async () => {
@@ -531,7 +607,7 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
   })
 
   it('a 503 customer-unavailable after the archive committed proves nothing: the unit is archived, the anchor stays, the dormant rows STAY; the repeat completes', async () => {
-    const { admin, a, future } = await deletable(true)
+    const { admin, a, former } = await deletable(true)
     h.deprovision = async () => ({ subsystems: [{ status: 'ok' }] })
     w.kernel.script('updateOrgUnit', { kind: 'commit_then_problem', status: 503, type: 'customer-unavailable' })
     const res = await del(admin, a.id)
@@ -539,7 +615,7 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
     const rows = await opsOf(a.id)
-    expect(rows.filter((o) => o.user_keycloak_id === future).length).toBeGreaterThan(0)
+    expect(rows.filter((o) => o.user_keycloak_id === former).length).toBeGreaterThan(0)
     expect(rows.every((o) => !o.due)).toBe(true)
     w.kernel.calls.length = 0
     expect((await del(admin, a.id)).status).toBe(200)
@@ -548,7 +624,7 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
   })
 
   it('the process dies AFTER the teardown and BEFORE the commit: the resources are gone, the anchor and its ledger rows stay, the rows are due; the repeat (404-tolerant) completes', async () => {
-    const { admin, a, future } = await deletable(true)
+    const { admin, a, former } = await deletable(true)
     const gone: string[] = []
     // the real teardown over adapters that remove a resource and do not mind a second removal (the adapters are 404-tolerant), then the process "dies"
     const adapters = { keycloak: { removeResource: async (e: string) => void gone.push(e) }, matrix: { removeResource: async (e: string) => void gone.push(e) }, nextcloud: { removeResource: async (e: string) => void gone.push(e) } }
@@ -566,7 +642,7 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     expect((await getResources(a.id)).map((r) => r.subsystem).sort()).toEqual(['keycloak', 'matrix'])
     expect((await idtState(a.id))[0]!.state).toBe('archived')
     // nobody keeps access: the rows for the withdrawn placement are due (activated before the teardown)
-    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === future).every((o) => o.due)).toBe(true)
+    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === former).every((o) => o.due)).toBe(true)
     // the repeat: no second archive, the teardown meets resources that are gone already and still completes
     dies = false
     w.kernel.calls.length = 0
@@ -577,7 +653,7 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
   })
 
   it('the process dies between the archive and the activation of the rows: the unit is archived, the anchor stays, the rows are dormant and wake by themselves; the repeat completes', async () => {
-    const { admin, a, future } = await deletable(true)
+    const { admin, a, former } = await deletable(true)
     h.activate = async () => {
       throw new Error('process died')
     }
@@ -589,13 +665,13 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
     await expect(del(admin, a.id)).rejects.toThrow('process died')
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    expect((await opsOf(a.id)).map((o) => [o.user_keycloak_id, o.due])).toEqual(expect.arrayContaining([[future, false]]))
+    expect((await opsOf(a.id)).map((o) => [o.user_keycloak_id, o.due])).toEqual(expect.arrayContaining([[former, false]]))
     // the worker's next pass (the rows have woken): the person is not placed any more, so the resource releases them
     await getDb()`UPDATE provisioning_member_ops SET next_attempt_at = now() - interval '1 second' WHERE org_unit_id = ${a.id}::uuid`
     const removed: string[] = []
     const { drainDueMemberOps } = await import('$lib/server/governance/provisioning/worker')
     await run(admin, () => drainDueMemberOps({ matrix: { removeMember: async (_e: string, u: string) => void removed.push(u) }, keycloak: { removeMember: async (_e: string, u: string) => void removed.push(u) } } as never))
-    expect(removed).toContain(future)
+    expect(removed).toContain(former)
     // the repeat
     h.activate = null
     h.deprovision = async () => ({ subsystems: [{ status: 'ok' }] })
@@ -606,13 +682,13 @@ describe('DELETE of a committee in kernel mode: every refusal comes before the f
   })
 
   it('the teardown fails after the archive: 207, the anchor stays (the delete is rolled back), the rows are due so nobody keeps access; the repeat completes', async () => {
-    const { admin, a, future } = await deletable(true)
+    const { admin, a, former } = await deletable(true)
     h.deprovision = async () => ({ subsystems: [{ status: 'failed' }] })
     const res = await del(admin, a.id)
     expect(res.status).toBe(207)
     expect(await getOrgUnit(a.id)).not.toBeNull()
     expect((await idtState(a.id))[0]!.state).toBe('archived')
-    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === future).every((o) => o.due)).toBe(true)
+    expect((await opsOf(a.id)).filter((o) => o.user_keycloak_id === former).every((o) => o.due)).toBe(true)
     h.deprovision = async () => ({ subsystems: [{ status: 'ok' }] })
     w.kernel.calls.length = 0
     expect((await del(admin, a.id)).status).toBe(200)
@@ -664,5 +740,60 @@ describe('creating a committee or a group in kernel mode', () => {
     const sub = w.account()
     const res = await run(sub, () => detailGET({ ...(ev(sub, { id: a.id }, undefined, 'GET') as object), locals: { auth: async () => ({ user: { id: sub, roles: ['member'], groups: [] } }) } } as never))
     expect(res.status).toBe(200)
+  })
+})
+
+describe('an office title that carries customer-wide groups', () => {
+  const office = (admin: string, id: string, name: string) => run(admin, () => rolesPOST(ev(admin, { id }, { name, isElected: false })))
+
+  it('is refused to a role manager of the committee only (422 office_title_reserved, no kernel call) and created by a customer-wide one', async () => {
+    const admin = w.account()
+    const a = await unit(admin)
+    grant(admin, 'idt.role.manage', a.id)
+    w.kernel.calls.length = 0
+    const refused = await office(admin, a.id, 'Mapped Title')
+    expect(refused.status).toBe(422)
+    expect(await body(refused)).toMatchObject({ code: 'office_title_reserved' })
+    expect(w.kernel.calls).toEqual([])
+    expect((await office(admin, a.id, 'Protokoll')).status).toBe(201)
+    grant(admin, 'idt.role.manage', 'customer')
+    expect((await office(admin, a.id, 'Mapped Title')).status).toBe(201)
+  })
+})
+
+describe('a process whose cached flag still says `app` after a flip', () => {
+  /** the cache holds `app`; the database says `kernel` (the flip, as another process committed it) */
+  async function staleApp() {
+    await setRollout('roster.source', 'app', 'test')
+    resetRolloutCacheForTest()
+    expect(await getRollout('roster.source')).toBe('app')
+    await getDb()`UPDATE rollout_flag SET value = 'kernel', set_by = 'other process' WHERE key = 'roster.source'`
+  }
+  /** the gate reads the same cached flag, so the old gate decides: the caller holds the old role */
+  const asCouncilAdmin = (admin: string, event: unknown) => ({ ...(event as object), request: (event as { request: Request }).request, locals: { auth: async () => ({ user: { id: admin, roles: ['council-admin'], groups: [], email: 'x@example.org', name: 'x' } }) } }) as never
+
+  it('a rename still asks the kernel: the fence decides on the fresh value', async () => {
+    const admin = w.account()
+    const a = await unit(admin)
+    w.kernel.calls.length = 0
+    await staleApp()
+    expect((await run(admin, () => PATCH(asCouncilAdmin(admin, ev(admin, { id: a.id }, { name: 'Umbenannt' }, 'PATCH'))))).status).toBe(200)
+    expect(ops()).toEqual(['updateOrgUnit'])
+    expect((await idtState(a.id))[0]!.name).toBe('Umbenannt')
+    expect((await getOrgUnit(a.id))!.name).toBe('Umbenannt')
+  })
+
+  it('a placement without the vote is still refused (voting_required) and nothing is placed', async () => {
+    const admin = w.account()
+    const a = await unit(admin)
+    const sub = w.account()
+    w.kernel.calls.length = 0
+    await staleApp()
+    const res = await run(admin, () => membersPOST(asCouncilAdmin(admin, ev(admin, { id: a.id }, { userKeycloakId: sub }))))
+    expect(res.status).toBe(422)
+    expect(await body(res)).toMatchObject({ code: 'voting_required' })
+    expect(w.kernel.calls.filter((c) => c.op === 'startMembership')).toEqual([])
+    resetRolloutCacheForTest()
+    expect(await listOrgUnitMembers(a.id)).toEqual([])
   })
 })

@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
 import { createRoleFlow, listRoles } from '$lib/server/members-admin/roles'
-import { enter, objectBody } from '$lib/server/members-admin/flow'
+import { answering, enter, objectBody } from '$lib/server/members-admin/flow'
 
 // User management (U17): GET /api/rights/roles[?unitId=] lists the roles a committee can use (or, customer-wide, the whole catalogue);
 // POST creates a role `{ unitId?, labelDe, labelEn, capabilityKeys }` (no unitId = a customer-wide role). Order: signed in, roster.source
@@ -11,7 +11,7 @@ export const GET: RequestHandler = async (event) => {
   const e = await enter(event)
   if (e instanceof Response) return e
   const unitId = event.url.searchParams.get('unitId')
-  return listRoles(SITE('GET'), e, event, unitId)
+  return answering(() => listRoles(SITE('GET'), e, event, unitId))
 }
 
 export const POST: RequestHandler = async (event) => {
@@ -19,5 +19,5 @@ export const POST: RequestHandler = async (event) => {
   if (e instanceof Response) return e
   const body = await objectBody(event.request)
   if (body instanceof Response) return body
-  return createRoleFlow(SITE('POST'), e, event, body)
+  return answering(() => createRoleFlow(SITE('POST'), e, event, body))
 }

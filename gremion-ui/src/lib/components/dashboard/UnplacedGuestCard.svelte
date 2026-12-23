@@ -5,8 +5,13 @@
   // Unplaced guest (Task 3.3, screen 27): invited, not yet assigned to a
   // Gremium. The parent gates rendering on `unplaced`; this component only
   // owns the empty-state markup + styling.
-  let { gremiumSingular, councilAdmin }: { gremiumSingular: string; councilAdmin: string } =
-    $props()
+  // `councilAdmins`: whom to ask, by name. Null (the roster is not in the kernel,
+  // or the names could not be read) leaves the card without that line.
+  let {
+    gremiumSingular,
+    councilAdmin,
+    councilAdmins = null,
+  }: { gremiumSingular: string; councilAdmin: string; councilAdmins?: string[] | null } = $props()
 </script>
 
 <div class="card empty-state unplaced-card">
@@ -15,6 +20,13 @@
   <div class="sub">
     {$t('dashboard.accessActiveButNot', { gremiumSingular, councilAdmin, gremiumSingular2: gremiumSingular })}
   </div>
+  {#if councilAdmins !== null}
+    <div class="sub unplaced-contacts" data-testid="unplaced-contacts">
+      {councilAdmins.length > 0
+        ? $t('invite.unplaced.contacts', { names: councilAdmins.join(', ') })
+        : $t('invite.unplaced.noContact', { councilAdmin })}
+    </div>
+  {/if}
   <div class="unplaced-actions">
     <a class="btn btn-sm" href="/settings"><Icon name="settings" size={14} /> {$t('dashboard.profileAccount')}</a>
   </div>
@@ -33,6 +45,10 @@
   }
   .unplaced-card {
     margin-top: 8px;
+  }
+  .unplaced-contacts {
+    margin-top: 8px;
+    overflow-wrap: anywhere;
   }
   .unplaced-actions {
     display: flex;

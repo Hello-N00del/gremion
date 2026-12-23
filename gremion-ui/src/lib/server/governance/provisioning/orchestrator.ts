@@ -19,6 +19,7 @@ import { enqueueMemberRemoveOps } from './member-ops'
 import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal } from './member-remove-guard'
 import { getRollout } from '../../rollout'
 import { setRosterWriter, takeRosterLock, withRosterWriteLock } from '../../roster/cutover-lock'
+import { errorToken } from '../../roster/error-token'
 import { personIdOf } from '../../roster/ids'
 import { ProjectionError, projectRealmRoles, type ProjectionDeps } from '../../roster/realm-projection'
 import { kernelAllOrgUnitIdsForUser } from '../../roster/read'
@@ -335,11 +336,12 @@ export async function releaseSubsystem(
  *  semantics hang off it), so it must be removed LAST. */
 const TEARDOWN_ORDER: Subsystem[] = ['nextcloud', 'matrix', 'keycloak']
 
-/** Tear down every provisioned resource for an org-unit. */
+/** Tear down every provisioned resource for an org-unit. `held`: the ledger rows, when the caller has read them on its own transaction
+ *  (it holds a pool connection, or has deleted the unit row on it); else they are read here. */
 export async function deprovisionOrgUnit(
-  unitId: string, adapters: Adapters = defaultAdapters()
+  unitId: string, adapters: Adapters = defaultAdapters(), held?: readonly ProvisioningResource[]
 ): Promise<ProvisioningReport> {
-  const resources = await getResources(unitId)
+  const resources = held ?? await getResources(unitId)
   const bySubsystem = new Map(resources.map((r) => [r.subsystem, r]))
   const results: SubsystemResult[] = []
   for (const subsystem of TEARDOWN_ORDER) {
@@ -403,12 +405,13 @@ export async function addMember(
   unitId: string, userId: string, membershipType: MembershipType,
   termStart: string | null, termEnd: string | null,
   adapters: Adapters = defaultAdapters(),
-  opts: Pick<AddOrgUnitMemberData, 'voting' | 'basis'> = {}
+  opts: Pick<AddOrgUnitMemberData, 'voting' | 'basis' | 'requireExplicit'> = {}
 ): Promise<ProvisioningReport> {
   await addOrgUnitMember({
     orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd,
     ...(opts.voting !== undefined ? { voting: opts.voting } : {}),
-    ...(opts.basis ? { basis: opts.basis } : {})
+    ...(opts.basis ? { basis: opts.basis } : {}),
+    ...(opts.requireExplicit ? { requireExplicit: true } : {})
   })
   return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters))
 }
@@ -469,7 +472,12 @@ async function removeInKernel(unitId: string, userId: string, subs: readonly Sub
     if (isProvenRefusal(err)) await dropRemoveOps(rows)
     throw err
   }
-  await activateRemoveOps(rows)
+  // the removal is done: a failure to make the rows due never turns it into an error, they wake up on their own
+  try {
+    await activateRemoveOps(rows)
+  } catch (err) {
+    console.error(`[provisioning] the removal rows could not be made due after the removal (code activate_failed, ${errorToken(err)}); they wake up on their own`)
+  }
 }
 
 /** What removeUserEverywhere needs from outside: the realm-role projection (Keycloak), replaceable in tests. */

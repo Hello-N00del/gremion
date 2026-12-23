@@ -3,6 +3,7 @@
 // Names are not looked up here for display: the lists carry the display name the kernel model holds (an erased person has none).
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { resolveHandle } from '$lib/server/members/resolve-handle'
+import type { Warning } from './errors'
 import { personIdOf, rosterRead } from '$lib/server/roster/ids'
 
 export interface PeopleDeps {
@@ -10,6 +11,14 @@ export interface PeopleDeps {
   resolveHandle(handle: string): Promise<string | null>
   /** Keycloak id -> user name, or null when the directory does not know it */
   usernameOf(subject: string): Promise<string | null>
+  /** the kernel model's persons of these ids */
+  readPersons(personIds: readonly string[]): Promise<PersonRow[]>
+}
+
+interface PersonRow {
+  person_id: string
+  idp_subject: string | null
+  display_name: string | null
 }
 
 export const peopleDeps: PeopleDeps = {
@@ -22,6 +31,8 @@ export const peopleDeps: PeopleDeps = {
       throw err
     }
   },
+  readPersons: (ids) =>
+    rosterRead({}, async (tx) => (await tx`SELECT person_id::text AS person_id, idp_subject, display_name FROM idt.person WHERE person_id = ANY(${[...ids]}::uuid[])`) as unknown as PersonRow[]),
 }
 
 const HANDLE = /^[^\s/\\]{1,255}$/
@@ -42,10 +53,26 @@ export interface PersonOut {
 
 const MAX_LOOKUPS = 200
 
-/** handles of Keycloak subjects, each looked up once; a failed lookup is null (the list still answers) */
-export async function handlesOfSubjects(subjects: readonly string[]): Promise<Map<string, string | null>> {
+/** What one answer could not name: lookups the directory did not answer, and accounts past the limit of one request. */
+export interface HandleGaps {
+  failed: number
+  cut: number
+}
+export const noGaps = (): HandleGaps => ({ failed: 0, cut: 0 })
+
+/** The warning of an answer with gaps (`handles_incomplete`), and one line in the log for it: counts only, never an id or a name. */
+export function handleWarnings(gaps: HandleGaps): Warning[] {
+  if (gaps.failed === 0 && gaps.cut === 0) return []
+  console.error(`[members-admin] an answer misses handles: ${gaps.failed} lookup(s) failed in the directory, ${gaps.cut} account(s) past the lookup limit (code handles_incomplete)`)
+  return [{ code: 'handles_incomplete' }]
+}
+
+/** handles of Keycloak subjects, each looked up once; a failed lookup is null (the list still answers) and is counted in `gaps` */
+export async function handlesOfSubjects(subjects: readonly string[], gaps: HandleGaps = noGaps()): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>()
-  const todo = [...new Set(subjects)].slice(0, MAX_LOOKUPS)
+  const all = [...new Set(subjects)]
+  const todo = all.slice(0, MAX_LOOKUPS)
+  gaps.cut += all.length - todo.length
   for (let i = 0; i < todo.length; i += 8) {
     await Promise.all(
       todo.slice(i, i + 8).map(async (s) => {
@@ -53,6 +80,7 @@ export async function handlesOfSubjects(subjects: readonly string[]): Promise<Ma
           const u = await peopleDeps.usernameOf(s)
           out.set(s, u === null || u.includes('@') ? null : u)
         } catch {
+          gaps.failed += 1
           out.set(s, null)
         }
       }),
@@ -63,14 +91,12 @@ export async function handlesOfSubjects(subjects: readonly string[]): Promise<Ma
 }
 
 /** Persons of the kernel model by id: the handle and the display name. An erased person has neither. */
-export async function peopleOf(personIds: readonly string[]): Promise<Map<string, PersonOut>> {
+export async function peopleOf(personIds: readonly string[], gaps: HandleGaps = noGaps()): Promise<Map<string, PersonOut>> {
   const ids = [...new Set(personIds)]
   const out = new Map<string, PersonOut>()
   if (ids.length === 0) return out
-  const rows = await rosterRead({}, async (tx) =>
-    (await tx`SELECT person_id::text AS person_id, idp_subject, display_name FROM idt.person WHERE person_id = ANY(${ids}::uuid[])`) as unknown as { person_id: string; idp_subject: string | null; display_name: string | null }[],
-  )
-  const handles = await handlesOfSubjects(rows.flatMap((r) => (r.idp_subject === null ? [] : [r.idp_subject])))
+  const rows = await peopleDeps.readPersons(ids)
+  const handles = await handlesOfSubjects(rows.flatMap((r) => (r.idp_subject === null ? [] : [r.idp_subject])), gaps)
   for (const r of rows) out.set(r.person_id, { handle: r.idp_subject === null ? null : (handles.get(r.idp_subject) ?? null), displayName: r.display_name })
   for (const id of ids) if (!out.has(id)) out.set(id, { handle: null, displayName: null })
   return out

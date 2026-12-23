@@ -19,11 +19,12 @@ import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibil
 import { listRoles } from '$lib/server/governance/governance-db'
 import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/governance/provisioning/orchestrator'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
-import { forbidden, recordAudit, refuse, rosterSource, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
+import { forbidden, recordAudit, recordNewAudit, refuse, rosterSource, sourceUnreadable, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { deleteCommitteeInKernel } from '$lib/server/governance/committee-delete'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 import { renameOrMoveCommittee } from '$lib/server/roster/unit-writer'
 import { RosterPortError } from '$lib/server/roster/write-fence'
+import { errorToken } from '$lib/server/roster/error-token'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const updateSchema = z.object({
@@ -78,6 +79,7 @@ export const PATCH: RequestHandler = async (event) => {
     return json({ success: false, error: parsed.error.issues.map((i) => i.message).join(', ') }, { status: 400 })
   }
   const source = await rosterSource()
+  if (source === null) return sourceUnreadable()
   const { parentId, ...rest } = parsed.data
   let patch = { ...rest } as { name?: string; description?: string | null; visibility?: 'all_members' | 'committee_only'; parentId?: string | null }
   let moved = false
@@ -101,10 +103,12 @@ export const PATCH: RequestHandler = async (event) => {
       moved = true
     }
   }
-  // KERNEL FIRST for a new name or a new parent: the kernel model owns structure; the anchor row is its mirror. Description and visibility never call the kernel.
-  if (source === 'kernel' && (patch.name !== undefined || moved)) {
+  // KERNEL FIRST for a new name or a new parent: the kernel model owns structure; the anchor row is its mirror. Description and visibility never call the
+  // kernel. Every name change goes through the fence, which reads the source fresh: the cached `source` above never decides whether the kernel is asked.
+  let decided: 'app' | 'kernel' = 'app'
+  if (patch.name !== undefined || moved) {
     try {
-      await renameOrMoveCommittee(params.id, { ...(patch.name !== undefined ? { name: patch.name } : {}), ...(moved ? { parentId: patch.parentId as string | null } : {}) })
+      decided = await renameOrMoveCommittee(params.id, { ...(patch.name !== undefined ? { name: patch.name } : {}), ...(moved ? { parentId: patch.parentId as string | null } : {}) })
     } catch (err) {
       const failure = writeFailure(err)
       if (failure) return failure
@@ -118,14 +122,14 @@ export const PATCH: RequestHandler = async (event) => {
   } catch (err) {
     if (err instanceof OrgUnitCycleError) return refuse('org_unit_cycle', 409)
     // the kernel accepted and the mirror did not: say so. The same PATCH again finds the kernel done and completes the mirror.
-    if (source === 'kernel' && (patch.name !== undefined || moved)) {
-      console.error('[committee PATCH] the kernel model was changed but the anchor mirror could not be written (code mirror_write_failed)')
+    if (decided === 'kernel') {
+      console.error(`[committee PATCH] the kernel model was changed but the anchor mirror could not be written (code mirror_write_failed, ${errorToken(err)})`)
       return writeFailure(new RosterPortError('mirror_write_failed', { kernelDone: 'true' }))!
     }
     throw err
   }
   if (!updated) return json({ success: false, error: 'Not found' }, { status: 404 })
-  await recordAudit(source, {
+  await recordNewAudit({
     userId: user.id, field: 'org_unit.update', oldValue: null,
     newValue: `${params.id}:${[patch.name !== undefined ? 'name' : null, moved ? 'parent' : null, patch.description !== undefined ? 'description' : null, patch.visibility !== undefined ? 'visibility' : null].filter(Boolean).join(',')}:ok`
   })
@@ -164,6 +168,7 @@ export const DELETE: RequestHandler = async (event) => {
   }
 
   const source = await rosterSource()
+  if (source === null) return sourceUnreadable()
   if (source === 'kernel') {
     // KERNEL MODE: the order of committee-delete.ts (every step that can still refuse comes before the first destruction outside the database)
     let refusal: Response | null

@@ -31,7 +31,7 @@ const executableOf = (abs: string) =>
 
 describe('committed migration manifests are not stale', () => {
   it('migrations/manifest.json covers all 42 data-plane files', () => {
-    expect(assertManifestFresh('migrations', 42)).toBe(42)
+    expect(assertManifestFresh('migrations', 43)).toBe(43)
   })
 
   it('migrations-control/manifest.json covers all 5 control files', () => {

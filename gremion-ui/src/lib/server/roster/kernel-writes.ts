@@ -81,7 +81,7 @@ const NOTHING_WRITTEN_503 = new Set(['customer-unavailable', 'registry-unavailab
 
 /** The one step-up problem type: the kernel's checkStepUp. */
 const STEP_UP_TYPE = 'insufficient-user-authentication'
-export const STEP_UP_REQUIRED = 'STEP_UP_REQUIRED'
+const STEP_UP_REQUIRED = 'STEP_UP_REQUIRED'
 
 const PROBLEM_URN = /^urn:gremion:problem:([a-z0-9-]+)$/
 
@@ -254,19 +254,19 @@ export interface RosterBasis {
 }
 
 /** An end: now (today and the instant, every right ends on the next request) or a planned last day. */
-export type EndWhen = { now: true } | { endedOn: string }
+type EndWhen = { now: true } | { endedOn: string }
 
 export interface Written {
   id: string
   rowVersion: number
   changeId?: string
 }
-export interface SeatWritten {
+interface SeatWritten {
   id: string
   rowVersion: number
   conferredRoleKey: string | null
 }
-export interface EnsuredPerson {
+interface EnsuredPerson {
   personId: string
   accountState: 'invited' | 'active' | 'disabled'
   created: boolean

@@ -5,7 +5,8 @@
 // classified; delete.integration.test.ts reads pg_constraint and fails on one that
 // is in neither list.
 //
-//   The members and the live offices come from the roster port (idt in kernel mode, the legacy tables in app mode).
+//   The members and the live offices come from the roster port (idt in kernel mode, the legacy tables in app mode). A placement that starts on a
+//   later day counts in both modes.
 //
 //   Refused while rows exist (named in the 409 text):
 //     org_unit_members   the roster                    sub-groups (org_units.parent_id)
@@ -32,7 +33,7 @@
 // row and counts the kernel tables.
 import type { PgTransaction, SqlRunner } from '../db/tx'
 import { getRolloutFresh } from '../rollout'
-import { kernelRosterFacts } from '../roster/read'
+import { kernelPlacedLater, kernelRosterFacts } from '../roster/read'
 import { kernelRosterFactsOn } from '../roster/tx-read'
 import { getDataProvider } from '../modules/runtime-registry'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -141,13 +142,15 @@ const isTransaction = (sql: SqlRunner): sql is PgTransaction => typeof (sql as {
 /**
  * The roster part of the answer: the members and the live offices of the unit. Which source answers is read fresh on the
  * runner given (never cached): `kernel` asks the roster port (a live membership, an office held now, grace included, by
- * idt.is_live); on the delete route's transaction the model is read ON it, so no second connection is opened while the
+ * idt.is_live, and the placements booked for a later day, which the legacy rows count as well); on the delete route's transaction the model is read ON it, so no second connection is opened while the
  * route holds the unit row. `app` counts the legacy tables on the same runner, exactly as before.
  */
 async function rosterDependents(sql: SqlRunner, orgUnitId: string): Promise<{ members: number; offices: number }> {
   if ((await getRolloutFresh('roster.source', sql)) === 'kernel') {
+    // on a transaction the facts name the customer on it first: the second read runs on the same one
     const facts = isTransaction(sql) ? await kernelRosterFactsOn(sql, orgUnitId) : await kernelRosterFacts(orgUnitId)
-    return { members: facts.members.length, offices: facts.holders.length }
+    const later = await kernelPlacedLater(orgUnitId, isTransaction(sql) ? { tx: sql } : {})
+    return { members: new Set([...facts.members.map((x) => x.userId), ...later.members]).size, offices: facts.holders.length + later.offices }
   }
   // app branch: the legacy roster tables
   const rows = await sql<{ members: number; offices: number }[]>`

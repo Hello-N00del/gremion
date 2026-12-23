@@ -2,7 +2,6 @@
 // `app` (the old gate decides, as before the cutover), can() answers nothing and the shadow log is silent. A route test mocks the three modules with
 // these factories and still exercises the legacy gate. Test code only.
 export const rolloutAsApp = (actual: Record<string, unknown>) => ({ ...actual, getRollout: async () => 'app', getRolloutFresh: async () => 'app' })
-export const rolloutAsKernel = (actual: Record<string, unknown>) => ({ ...actual, getRollout: async () => 'kernel', getRolloutFresh: async () => 'kernel' })
 export const canNothing = () => ({
   canStrict: async () => false,
   can: async () => false,

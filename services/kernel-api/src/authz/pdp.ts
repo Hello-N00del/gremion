@@ -47,7 +47,7 @@ export interface DecideInput {
 }
 
 /** The scope form of a question: a committee (its body is read from the database) or the customer as a whole. */
-export type DecideScope = { unit: string } | 'customer'
+type DecideScope = { unit: string } | 'customer'
 
 export interface DecideScopedInput {
   customerId: string

@@ -16,7 +16,7 @@ export interface RosterFacts {
   holders: RosterHolder[]
 }
 
-export interface RosterHolder {
+interface RosterHolder {
   seatId: string
   userId: string
   /** The planned end has passed and the grace period still runs. */

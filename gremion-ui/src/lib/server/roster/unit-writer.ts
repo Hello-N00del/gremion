@@ -15,7 +15,8 @@
 //      removed). A failure of which the outcome is UNKNOWN (a timeout, a lost answer, an ambiguous 5xx) proves nothing: the kernel is asked again
 //      which unit it holds. It holds one: the write was done and the run is complete (no orphan, no anchor without its unit). It holds none: the
 //      anchor STAYS and the call answers `outcome_unknown` with the committee id; calling again with that `id` finds what is there and completes
-//      it. Deleting the anchor of a write that may still land would leave an `idt.org_unit` with no anchor.
+//      it. Deleting the anchor of a write that may still land would leave an `idt.org_unit` with no anchor. An unexpected error (a read of the model
+//      that fails) is answered the same way: `outcome_unknown` with the committee id, the anchor kept, unless the kernel holds the unit already.
 //
 // Everything phase B READS (the unit the kernel holds, the parent, the body to use) is read in `prepare`, before the lock: the transaction that holds
 // the roster lock holds one pool connection and asks for no second one, so a pool full of such transactions can never wait for itself.
@@ -28,6 +29,7 @@ import type { PgTransaction } from '$lib/server/db/tx'
 import { deleteBoardsAfterCommit, deleteOrgUnitAnchor, insertOrgUnitAnchor, type CreateOrgUnitInput, type OrgUnit } from '../governance/org-units-db'
 import { enqueueOrgUnitEvent } from '../governance/org-unit-event-outbox'
 import { setRosterWriter, withRosterWriteLock } from './cutover-lock'
+import { errorToken } from './error-token'
 import { rosterRead, unitIdFor } from './ids'
 import { KernelWriteError, kernelWrites } from './kernel-writes'
 import { bodyKindOf, clampName, unitKindOf } from './mapping'
@@ -217,7 +219,11 @@ export async function createCommittee(data: CreateCommitteeInput, opts: CreateCo
         }
       }
     }
-    throw err
+    if (err instanceof KernelWriteError || err instanceof RosterPortError) throw err
+    // anything else (a failed read of the model, say): the anchor is committed, so the caller is told which committee to complete
+    console.error(`[unit-writer] the kernel step of a committee failed (code committee_incomplete, ${errorToken(err)}); the anchor stays`)
+    if (await kernelHasUnit(id).catch(() => false)) return unit
+    throw new RosterPortError('outcome_unknown', { committeeId: id })
   }
 }
 
@@ -226,8 +232,13 @@ export async function createCommittee(data: CreateCommitteeInput, opts: CreateCo
  * under the `structure` writer. The boards are cleaned up after the commit, as `deleteOrgUnit(id)` does.
  */
 export async function deleteCommittee(id: string): Promise<void> {
+  // app or kernel is decided once, behind the lock: in `app` mode the anchor goes in that same transaction
+  let decided = 'kernel' as 'app' | 'kernel'
   await rosterWrite<void, { orgUnitId: string | null }>(undefined, {
-    app: async () => undefined,
+    app: async (tx) => {
+      decided = 'app'
+      await deleteOrgUnitAnchor(tx, id)
+    },
     prepare: async () => {
       const unit = await unitIdFor(id)
       if (unit === null) return { orgUnitId: null }
@@ -238,12 +249,16 @@ export async function deleteCommittee(id: string): Promise<void> {
       if (prep.orgUnitId !== null) await kw.updateOrgUnit(prep.orgUnitId, { state: 'archived' })
     },
   })
-  await getDb().begin(async (tx) => {
-    await withRosterWriteLock(tx, async (source) => {
-      if (source === 'kernel') await setRosterWriter(tx, 'structure')
-      await deleteOrgUnitAnchor(tx, id)
+  if (decided === 'kernel') {
+    await getDb().begin(async (tx) => {
+      await withRosterWriteLock(tx, async (source) => {
+        // the flag moved back to `app` after the archive: the anchor is not deleted on a decision that no longer holds
+        if (source !== 'kernel') throw new RosterPortError('roster_frozen')
+        await setRosterWriter(tx, 'structure')
+        await deleteOrgUnitAnchor(tx, id)
+      })
     })
-  })
+  }
   await deleteBoardsAfterCommit(id)
 }
 
@@ -256,14 +271,15 @@ export async function deleteCommittee(id: string): Promise<void> {
  * `parent_other_body` (the kernel's parent key is (parent, body): a unit moves inside its body only), `unit_not_in_kernel`. A root (`parentId: null`)
  * is refused for a unit that has a parent: it would need a body of its own (`parent_root_not_supported`). The kernel keeps what it already holds: a
  * repeat of a PATCH whose mirror write failed finds the kernel done (name and parent equal) and asks it nothing, so the repeat completes the mirror.
- * Resolves true when the kernel was asked.
+ * Resolves the source the fence decided on (read fresh inside the lock): `kernel` means the kernel model holds the new name and parent now.
  */
-export async function renameOrMoveCommittee(unitId: string, patch: { name?: string; parentId?: string | null }): Promise<boolean> {
-  let asked = false
+export async function renameOrMoveCommittee(unitId: string, patch: { name?: string; parentId?: string | null }): Promise<'app' | 'kernel'> {
+  let decided: 'app' | 'kernel' = 'kernel'
   type Prep = { orgUnitId: string; name?: string; parentOrgUnitId?: string | null } | null
   await rosterWrite<void, Prep>(undefined, {
     app: async () => {
       if (patch.parentId !== undefined) throw new RosterPortError('roster_not_cut_over')
+      decided = 'app'
     },
     prepare: async () => {
       const unit = await unitIdFor(unitId)
@@ -293,10 +309,9 @@ export async function renameOrMoveCommittee(unitId: string, patch: { name?: stri
     kernel: async (kw, prep) => {
       if (prep === null) return
       await kw.updateOrgUnit(prep.orgUnitId, { ...(prep.name !== undefined ? { name: prep.name } : {}), ...(prep.parentOrgUnitId !== undefined ? { parentOrgUnitId: prep.parentOrgUnitId } : {}) })
-      asked = true
     },
   })
-  return asked
+  return decided
 }
 
 /** What a committee delete in kernel mode needs from the kernel model, read BEFORE the transaction that holds the unit row. */
@@ -336,8 +351,9 @@ export async function archiveCommitteeInKernel(prep: KernelDeletePrep): Promise<
 /**
  * What an ordinary member of a GROUP may do (amendment A14): the kernel writes and re-derives it in one transaction. The kernel writes no audit
  * entries, so the change is recorded here once it answered. `null` is the default (the member bundle). Kernel mode only.
+ * Resolves false when the change was made and its audit entry could not be written (the caller says so in its answer), else true.
  */
-export async function setGroupMemberRole(unitId: string, memberRoleKey: string | null): Promise<void> {
+export async function setGroupMemberRole(unitId: string, memberRoleKey: string | null): Promise<boolean> {
   let audit = false
   await rosterWrite<void, { orgUnitId: string }>(undefined, {
     app: async () => {
@@ -353,15 +369,17 @@ export async function setGroupMemberRole(unitId: string, memberRoleKey: string |
       audit = true
     },
   })
-  if (!audit) return
+  if (!audit) return true
   const actor = actorSubject()
   if (actor === null) {
     console.error('[unit-writer] no actor for the audit entry org_unit.member_role (code audit_no_actor)')
-    return
+    return false
   }
   try {
     await portDeps.audit({ userId: actor, field: 'org_unit.member_role', oldValue: null, newValue: `${unitId}:${memberRoleKey ?? 'none'}:ok` })
-  } catch {
-    console.error('[unit-writer] the audit entry org_unit.member_role could not be written (code audit_failed); the change stands')
+  } catch (err) {
+    console.error(`[unit-writer] the audit entry org_unit.member_role could not be written (code audit_failed, ${errorToken(err)}); the change stands`)
+    return false
   }
+  return true
 }

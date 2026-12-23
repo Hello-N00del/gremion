@@ -31,7 +31,7 @@ export function isProvenRefusal(err: unknown): boolean {
 }
 
 /** How long a dormant row sleeps: longer than any removal takes, shorter than anybody should keep access after a crash. */
-export const DORMANT_MINUTES = 5
+const DORMANT_MINUTES = 5
 
 /** Writes one dormant `remove` op per subsystem (own transaction) and returns their ids. */
 export async function enqueueDormantRemoveOps(orgUnitId: string, userKeycloakId: string, subsystems: readonly Subsystem[]): Promise<string[]> {

@@ -13,6 +13,10 @@
 //
 // KEYCLOAK IS READ BEFORE the transaction of a preview, a run or a flip opens: no lock is held while it answers.
 //
+// THE FIVE ADMIN ROLES between a run and the flip: a verified run keeps one digest per role of who held it (never an id). The flip compares the holders
+// it has just read with that and, where they differ, is refused as `admin_roles_changed`: a new run is asked for. What the projection after a
+// committed flip takes away is audited like what it adds. A flip with no verified run before it compares nothing.
+//
 // EVERY ACTION is audited: `roster.cutover.<action>` (`force-rollback` is `roster.cutover.rollback` with the result `forced`), the new
 // value `<administration body id>:<run id>:<result>`, ids and codes only. The body id is the all-zero uuid while no administration body exists
 // yet (a preview or a refused first run) or the kernel model is missing; where it could not be READ for another reason the entry is still written, with
@@ -25,6 +29,7 @@
 // roster is stale and frozen, so a rollback (clean or forced) sets every module that is in `decide` back to `shadow` IN THE SAME TRANSACTION
 // (each audited `rights.mode.set`), and the old checks decide again. The alternative, refusing while a module decides, would leave a restored
 // customer with no way back through the product (the rights-mode route needs the administration body of the kernel model).
+import { createHash } from 'node:crypto'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { getDb } from '$lib/server/db'
 import { readAdministrationBodyId } from '$lib/rights/load'
@@ -32,7 +37,7 @@ import { getRolloutFresh, setRollout } from '$lib/server/rollout'
 import { requireTenant } from '$lib/server/tenant/context'
 import type { PgTransaction } from '$lib/server/db/tx'
 import { assertNoCutoverRunning, RosterLockError, setRosterWriter, takeRosterLock, withCutoverLock, withRosterWriteLock } from './cutover-lock'
-import { readDirectory, runBackfill, type BackfillReport, type KcSource } from './backfill'
+import { readDirectory, runBackfill, type BackfillReport, type KcDirectory, type KcSource } from './backfill'
 import { ADMIN_REALM_ROLES } from './mapping'
 import { projectRealmRoles, ProjectionError, type ProjectionKc, type ProjectionResult } from './realm-projection'
 import { diagnose, failureToken, logFailure } from './diagnostics'
@@ -54,7 +59,7 @@ export interface CutoverDeps {
   log?: (line: string) => void
 }
 
-export interface ProjectionSummary {
+interface ProjectionSummary {
   projected: number
   failed: number
   totpRequired: number
@@ -110,12 +115,25 @@ export function snapshotDiff(was: Record<string, TableSnapshot>, now: Record<str
   return Object.keys({ ...was, ...now }).filter((k) => was[k]?.count !== now[k]?.count || was[k]?.hash !== now[k]?.hash).sort()
 }
 
+// ---- the admin holders ----------------------------------------------------------------------------------------------
+
+/** role key -> a digest of the sorted subjects that hold the matching realm role: enough to see a change, without keeping an id. */
+type AdminHolders = Record<string, string>
+
+function adminHoldersOf(directory: KcDirectory): AdminHolders {
+  return Object.fromEntries(
+    ADMIN_REALM_ROLES.map(({ roleKey }) => [roleKey, createHash('sha256').update((directory.holders.get(roleKey) ?? []).map((u) => u.id).sort().join('\n')).digest('hex')]),
+  )
+}
+
+const sameHolders = (a: AdminHolders, b: AdminHolders): boolean => ADMIN_REALM_ROLES.every(({ roleKey }) => a[roleKey] === b[roleKey])
+
 // ---- the run rows ---------------------------------------------------------------------------------------------------
 
 interface RunRow {
   id: string
   state: 'running' | 'blocked' | 'verified' | 'flipped' | 'rolled_back'
-  counts: { snapshot?: Record<string, TableSnapshot>; metrics?: BackfillReport['counts'] } | null
+  counts: { snapshot?: Record<string, TableSnapshot>; metrics?: BackfillReport['counts']; adminHolders?: AdminHolders } | null
   report: unknown
   started_by: string | null
   started_at: string
@@ -272,6 +290,7 @@ async function run(deps: CutoverDeps, runId: string): Promise<CutoverOutcome> {
   })
   if (notStarted !== null) return finish(deps, 'run', runId, `refused:${notStarted}`)
   let report: BackfillReport | null = null
+  let holders: AdminHolders | null = null
   let refused: string | null = null
   let failure: unknown = null
   try {
@@ -279,7 +298,9 @@ async function run(deps: CutoverDeps, runId: string): Promise<CutoverOutcome> {
     const guard = async (tx: PgTransaction) => {
       if ((await takeRosterLock(tx)) === 'kernel') throw new AlreadyFlipped()
     }
-    report = await runBackfill({ kc: deps.kc, actorId: deps.actorId, guard, kernel: deps.kernel, log: deps.log })
+    const directory = await readDirectory(deps)
+    holders = adminHoldersOf(directory)
+    report = await runBackfill({ kc: deps.kc, actorId: deps.actorId, directory, guard, kernel: deps.kernel, log: deps.log })
   } catch (err) {
     refused = refusedOf(err)
     if (refused === null) failure = err
@@ -287,7 +308,7 @@ async function run(deps: CutoverDeps, runId: string): Promise<CutoverOutcome> {
   const state = report?.state ?? 'blocked'
   await sql`
     UPDATE roster_cutover_run
-       SET state = ${state}, counts = ${sql.json(({ metrics: report?.counts ?? null }) as never)},
+       SET state = ${state}, counts = ${sql.json(({ metrics: report?.counts ?? null, ...(state === 'verified' ? { adminHolders: holders } : {}) }) as never)},
            report = ${sql.json((report ? { ...report, adminSubjects: undefined } : { refused, error: failure === null ? null : diagnose(failure) }) as never)}, finished_at = now()
      WHERE id = ${runId}`
   if (failure !== null) throw failure
@@ -326,6 +347,8 @@ async function projectAdmins(report: BackfillReport, deps: CutoverDeps): Promise
       // between (or a role lost since). It is applied (the kernel model is the truth from the flip on) but never silent: audited, role names only.
       const addedAdmin = r.added.filter((n) => ADMIN_REALM_ROLES.some((a) => a.realmRole === n))
       if (addedAdmin.length > 0) await writeAuditEntry({ userId: deps.actorId, field: 'admin.grant', oldValue: null, newValue: `${report.administrationBodyId}:${personId}:projection_added:${addedAdmin.join('+')}` })
+      const removedAdmin = r.removed.filter((n) => ADMIN_REALM_ROLES.some((a) => a.realmRole === n))
+      if (removedAdmin.length > 0) await writeAuditEntry({ userId: deps.actorId, field: 'admin.revoke', oldValue: null, newValue: `${report.administrationBodyId}:${personId}:projection_removed:${removedAdmin.join('+')}` })
       if (r.totpRequired) summary.totpRequired++
     } catch (err) {
       summary.failed++
@@ -374,6 +397,8 @@ async function flip(deps: CutoverDeps, runId: string): Promise<CutoverOutcome> {
           if (err instanceof RosterLockError) throw new FlipStopped('refused:run_in_progress')
           throw err
         }
+        const lastRun = (await latestRun(tx, 'verified'))?.counts?.adminHolders
+        if (lastRun !== undefined && !sameHolders(lastRun, adminHoldersOf(directory))) throw new FlipStopped('refused:admin_roles_changed')
         await tx`SELECT set_config('gremion.customer_id', ${customerId}, true)`
         const report = await runBackfill({ kc: deps.kc, actorId: deps.actorId, tx, directory, log: deps.log })
         if (report.state !== 'verified') throw new FlipStopped('blocked', report)

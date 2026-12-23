@@ -261,6 +261,16 @@ describe('can()', () => {
   })
 })
 
+describe('idt.role.manage for the whole customer (what a reserved office title asks for)', () => {
+  it('a council_admin holds it at scope customer; a body_admin of one committee holds it there only', async () => {
+    await grant(await person('title-ca'), 'council_admin', VERWALTUNG, null)
+    await grant(await person('title-ba'), 'body_admin', BODY_A, { kind: 'org_unit', id: UNIT_A })
+    expect(await request(() => can(asUser('title-ca'), 'idt.role.manage', 'customer'))).toBe(true)
+    expect(await request(() => can(asUser('title-ba'), 'idt.role.manage', { unit: APP_A }))).toBe(true)
+    expect(await request(() => can(asUser('title-ba'), 'idt.role.manage', 'customer'))).toBe(false)
+  })
+})
+
 describe('the statute facts come from the roster, never from a grant', () => {
   it('a voting member votes in their unit (app id); a non-voting helper holding the member grant does not', async () => {
     const v = await person('vot')

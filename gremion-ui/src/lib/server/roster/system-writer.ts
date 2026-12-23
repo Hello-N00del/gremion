@@ -100,7 +100,7 @@ export async function assertCatalogueReady(tx: KernelTx): Promise<void> {
 
 export type AccountState = 'invited' | 'active' | 'disabled' | 'erased'
 
-export interface PersonResult {
+interface PersonResult {
   personId: string
   created: boolean
   /** the state of the person row as it is now (a row that was found is returned as it is) */
@@ -109,7 +109,7 @@ export interface PersonResult {
   emailFallback: boolean
 }
 
-export interface MembershipInput {
+interface MembershipInput {
   bodyId: string
   /** the committee: required */
   unitId: string | null
@@ -123,7 +123,7 @@ export interface MembershipInput {
   source?: 'import' | 'admin' | 'control_panel' | 'provisioning'
 }
 
-export interface TenureInput {
+interface TenureInput {
   bodyId: string
   seatId: string
   personId: string
@@ -150,7 +150,30 @@ export interface TenureInput {
   erased?: boolean
 }
 
-export interface SeatInput {
+/**
+ * A superseded record of an office (mapping.ts shiftSuccessions): it is written, or an earlier run's row is moved, into the parked window, where no
+ * dated read shows it. `record` is the id of the legacy history row: a later run finds the parked tenure by it, and the record's own dates are kept
+ * with it in the note.
+ */
+interface SupersededInput {
+  record: string
+  bodyId: string
+  seatId: string
+  personId: string
+  startsOn: string
+  plannedEndOn: string | null
+  endedOn: string | null
+  endReason: TenureEndReason | null
+  archivedAt: string | null
+  createdAt: string
+  source: 'election' | 'appointment'
+  /** the legacy rows that hold days, as TenureInput.legacyRows: a row one of them claims is never moved */
+  legacyRows: ReadonlySet<string>
+  /** the record has no holder (an erased person) */
+  erased: boolean
+}
+
+interface SeatInput {
   appSeatId: string | null
   bodyId: string
   /** the committee: required */
@@ -171,7 +194,7 @@ export interface SeatInput {
  */
 export type PlaceOutcome = 'added' | 'present' | 'person_disabled' | 'person_erased' | 'person_unknown' | 'same_day_restart' | 'scheduled'
 
-export interface ChangeInput {
+interface ChangeInput {
   bodyId: string
   unitId?: string | null
   kind: 'voting' | 'office_assign' | 'office_end' | 'term_shift' | 'note'
@@ -185,7 +208,7 @@ export interface ChangeInput {
   note?: string | null
 }
 
-export interface EndOptions {
+interface EndOptions {
   reason: 'term_end' | 'resigned' | 'removed' | 'data_correction' | 'succeeded'
   /** a planned end on this day (YYYY-MM-DD); without `now` */
   on?: string
@@ -223,6 +246,8 @@ export interface SystemWriter {
    * `movedEnd`: a tenure an earlier run had already CLOSED now ends on another day (a successor has since started on or before its end day, or was corrected).
    */
   startTenure(i: TenureInput): Promise<{ tenureId: string; created: boolean; closed: boolean; movedEnd: boolean }>
+  /** Idempotent by `record`. `created`: this call parked it (inserted or moved). */
+  parkSupersededTenure(i: SupersededInput): Promise<{ tenureId: string; created: boolean }>
   endMembership(membershipId: string, o: EndOptions): Promise<void>
   endTenure(tenureId: string, o: EndOptions): Promise<void>
   /** every open membership and tenure of the person ends at once (`now: true`) */
@@ -245,9 +270,10 @@ export interface SystemWriter {
   /**
    * The backfilled memberships and tenures whose legacy row no longer exists (a member removed, an assignment deleted after an earlier run) end at
    * once (data_correction) and carry the orphan code, so the cutover check does not count them. `keep` holds the keys of the legacy rows that exist:
-   * `<subject>|<legacy unit id>` for memberships, `<legacy office id>|<subject or empty>|<start day>` for tenures.
+   * `<subject>|<legacy unit id>` for memberships, `<legacy office id>|<subject or empty>|<start day>` for tenures, and `superseded` the ids of the
+   * history rows that are parked (a parked tenure whose record is no longer one of them gets the orphan code).
    */
-  endOrphans(keep: { memberships: ReadonlySet<string>; tenures: ReadonlySet<string> }): Promise<{ memberships: number; tenures: number }>
+  endOrphans(keep: { memberships: ReadonlySet<string>; tenures: ReadonlySet<string>; superseded: ReadonlySet<string> }): Promise<{ memberships: number; tenures: number }>
   recordChange(c: ChangeInput): Promise<string>
 }
 
@@ -270,15 +296,18 @@ async function freeBodyName(tx: KernelTx, wanted: string, tag: string): Promise<
 const MANDATE_COLUMN = 'mandate_beschluss_ref'
 
 /** The warning code of a backfilled row whose legacy row is gone: ended at once, never counted by the cutover check. */
-export const ORPHAN_CODE = 'backfill_orphan'
+const ORPHAN_CODE = 'backfill_orphan'
 
 /** The note that says the backfill made this person (no column of idt.person does): only such a person is ever blanked by a run. */
 export const NOTE_BACKFILL_PERSON = 'backfill_person'
 
 /** The note a withdrawn tenure gets (its dates are kept in `before`). */
-export const NOTE_ASSIGNMENT_WITHDRAWN = 'assignment_withdrawn'
+const NOTE_ASSIGNMENT_WITHDRAWN = 'assignment_withdrawn'
+/** The warning code of a parked, superseded record, and the note that names its legacy row and keeps its dates in `before`. */
+const SUPERSEDED_CODE = 'backfill_superseded'
+const NOTE_SUPERSEDED_PARKED = 'superseded_record_parked'
 /** the note of the kernel's own succession rule: a predecessor that ended now moves to the day before its successor starts */
-export const NOTE_SUCCESSION_DAY_SHIFT = 'succession_day_shift'
+const NOTE_SUCCESSION_DAY_SHIFT = 'succession_day_shift'
 
 /**
  * Where a row is parked that has to give up all of its days: the window, and its meaning, are the kernel API's (services/kernel-api/src/bodies/roster.ts
@@ -309,6 +338,15 @@ export function systemWriter(tx: KernelTx): SystemWriter {
     let address = noEmailAddress(sub)
     for (let n = 1; (await taken(address)) && n < 6; n++) address = noEmailAddress(sub).replace('@', `${n}@`)
     return { address, fallback: true }
+  }
+
+  /** The first day of the parked window the office has free. */
+  async function parkedDay(seatId: string): Promise<string> {
+    const rows = (await tx`
+      SELECT d::text AS d FROM (SELECT ${PARKED_FROM}::date + g.n AS d FROM generate_series(0, ${PARKED_DAYS}::int) AS g(n)) AS free
+       WHERE NOT EXISTS (SELECT 1 FROM idt.tenure o WHERE o.seat_id = ${seatId} AND daterange(o.starts_on, o.ended_on, '[]') @> free.d)
+       ORDER BY d LIMIT 1`) as unknown as { d: string }[]
+    return rows[0]!.d
   }
 
   /** A tenure without a legacy row leaves the days from `from` on to the row that has one (an open one ends today at the latest, as endOrphans ends it). */
@@ -686,6 +724,57 @@ export function systemWriter(tx: KernelTx): SystemWriter {
          WHERE grant_id = ${grantId} AND state IN ('scheduled', 'active') AND source = 'migration'`
     },
 
+    async parkSupersededTenure(i) {
+      const seat = (await tx`SELECT org_unit_id, holder_cardinality FROM idt.seat WHERE seat_id = ${i.seatId}`) as unknown as { org_unit_id: string | null; holder_cardinality: string }[]
+      if (!seat[0]) throw new RosterWriteError('seat_unknown', `seat ${i.seatId} does not exist`)
+      const unitId = requireUnit('an office tenure', seat[0].org_unit_id)
+      // parked by an earlier run: only the holder can still change (erased since), and a row left as an orphan is counted again
+      const parked = (await tx`
+        SELECT t.tenure_id::text AS tenure_id, t.person_id::text AS person_id, t.warning_codes FROM idt.tenure t
+          JOIN idt.roster_change c ON c.tenure_id = t.tenure_id AND c.basis_note = ${NOTE_SUPERSEDED_PARKED}
+         WHERE t.seat_id = ${i.seatId} AND c.before->>'record' = ${i.record} AND ${SUPERSEDED_CODE} = ANY(t.warning_codes)
+         LIMIT 1`) as unknown as { tenure_id: string; person_id: string; warning_codes: string[] }[]
+      if (parked[0]) {
+        if (parked[0].person_id !== i.personId || parked[0].warning_codes.includes(ORPHAN_CODE)) {
+          await tx`UPDATE idt.tenure SET person_id = ${i.personId}, warning_codes = array_remove(warning_codes, ${ORPHAN_CODE}), updated_by_kind = 'system' WHERE tenure_id = ${parked[0].tenure_id}`
+        }
+        return { tenureId: parked[0].tenure_id, created: false }
+      }
+      // the row an earlier run wrote for this record at its own dates: the same start day, claimed by no row that holds days
+      const written = ((await tx`
+        SELECT t.tenure_id::text AS tenure_id, t.person_id::text AS person_id FROM idt.tenure t
+         WHERE t.seat_id = ${i.seatId} AND t.starts_on = ${i.startsOn}::date
+         ORDER BY t.tenure_id`) as unknown as { tenure_id: string; person_id: string }[])
+        .find((t) => !i.legacyRows.has(`${t.person_id}|${i.startsOn}`) && (i.erased || t.person_id === i.personId))
+      const day = await parkedDay(i.seatId)
+      const reason = i.endReason ?? 'data_correction'
+      const endedAt = tx`least(coalesce(${i.archivedAt}::timestamptz, now()), now())`
+      const inserted = written
+        ? null
+        : ((await tx`
+            INSERT INTO idt.tenure (customer_id, body_id, seat_id, seat_holder_cardinality, person_id, starts_on, ended_on, end_reason, ended_at, source, warning_codes, created_at, created_by_kind, updated_by_kind)
+            VALUES (idt.current_customer_id(), ${i.bodyId}, ${i.seatId}, ${seat[0].holder_cardinality}, ${i.personId}, ${day}::date, ${day}::date, ${reason}, ${endedAt}, ${i.source},
+                    ARRAY[${SUPERSEDED_CODE}], ${i.createdAt}::timestamptz, 'system', 'system')
+            RETURNING tenure_id::text AS tenure_id`) as unknown as { tenure_id: string }[])[0]!.tenure_id
+      if (written) {
+        await tx`
+          UPDATE idt.tenure SET person_id = ${i.personId}, starts_on = ${day}::date, planned_end_on = NULL, ended_on = ${day}::date, end_reason = ${reason}, ended_at = coalesce(ended_at, ${endedAt}),
+                 warning_codes = array_append(array_remove(array_remove(warning_codes, ${ORPHAN_CODE}), ${SUPERSEDED_CODE}), ${SUPERSEDED_CODE}), updated_by_kind = 'system'
+           WHERE tenure_id = ${written.tenure_id}`
+      }
+      const tenureId = written?.tenure_id ?? inserted!
+      await w.recordChange({
+        bodyId: i.bodyId,
+        unitId,
+        kind: 'note',
+        personId: i.personId,
+        tenureId,
+        before: { record: i.record, startsOn: i.startsOn, endedOn: i.endedOn, plannedEndOn: i.plannedEndOn },
+        note: NOTE_SUPERSEDED_PARKED,
+      })
+      return { tenureId, created: true }
+    },
+
     async endOrphans(keep) {
       const ms = (await tx`
         SELECT m.membership_id, p.idp_subject, u.app_unit_id::text AS app_unit_id
@@ -701,12 +790,15 @@ export function systemWriter(tx: KernelTx): SystemWriter {
         memberships++
       }
       const ts = (await tx`
-        SELECT t.tenure_id, p.idp_subject, s.app_seat_id::text AS app_seat_id, t.starts_on::text AS starts_on, t.ended_on IS NULL AS open
+        SELECT t.tenure_id, p.idp_subject, s.app_seat_id::text AS app_seat_id, t.starts_on::text AS starts_on, t.ended_on IS NULL AS open,
+               ${SUPERSEDED_CODE} = ANY(t.warning_codes) AS parked,
+               (SELECT c.before->>'record' FROM idt.roster_change c WHERE c.tenure_id = t.tenure_id AND c.basis_note = ${NOTE_SUPERSEDED_PARKED} ORDER BY c.change_id DESC LIMIT 1) AS record
           FROM idt.tenure t JOIN idt.person p ON p.person_id = t.person_id JOIN idt.seat s ON s.seat_id = t.seat_id
-         WHERE s.app_seat_id IS NOT NULL AND NOT (${ORPHAN_CODE} = ANY(t.warning_codes))`) as unknown as { tenure_id: string; idp_subject: string | null; app_seat_id: string; starts_on: string; open: boolean }[]
+         WHERE s.app_seat_id IS NOT NULL AND NOT (${ORPHAN_CODE} = ANY(t.warning_codes))`) as unknown as { tenure_id: string; idp_subject: string | null; app_seat_id: string; starts_on: string; open: boolean; parked: boolean; record: string | null }[]
       let tenures = 0
       for (const t of ts) {
-        if (keep.tenures.has(`${t.app_seat_id}|${t.idp_subject ?? ''}|${t.starts_on}`)) continue
+        // a parked row holds none of its record's dates: its record decides
+        if (t.parked ? keep.superseded.has(t.record ?? '') : keep.tenures.has(`${t.app_seat_id}|${t.idp_subject ?? ''}|${t.starts_on}`)) continue
         if (t.open) {
           await tx`
             UPDATE idt.tenure SET ended_on = greatest(starts_on, current_date), end_reason = 'data_correction', ended_at = now(),

@@ -15,6 +15,7 @@ export function rosterFailureText(failure: RosterWriteFailure): string {
   if (body.error === 'STEP_UP_REQUIRED') return m['roster.error.stepUp']()
   if (body.outcomeUnknown === true) return m['roster.error.outcomeUnknown']()
   const code = typeof body.code === 'string' ? body.code : ''
+  if (code === 'office_title_reserved') return m['roster.error.officeTitleReserved']()
   if (NOT_ALLOWED.has(code) || failure.status === 403) return m['roster.error.notAllowed']()
   if (UNAVAILABLE.has(code)) return m['roster.error.unavailable']()
   if (CONFLICT.has(code)) return m['roster.error.conflict']()

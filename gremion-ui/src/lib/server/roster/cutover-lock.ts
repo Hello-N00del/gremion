@@ -34,7 +34,7 @@ import type { PgTransaction, SqlRunner } from '$lib/server/db/tx'
 export const ROSTER_LOCK_NAME = 'gremion:roster-cutover'
 
 /** A run still `running` after this long is taken as dead: it must not block the writers for ever. */
-export const CUTOVER_RUN_STALE_MINUTES = 30
+const CUTOVER_RUN_STALE_MINUTES = 30
 
 /** The writers the freeze trigger lets through (0068). */
 export type RosterWriter = 'erasure' | 'structure' | 'rollback'

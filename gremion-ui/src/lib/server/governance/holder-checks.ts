@@ -7,6 +7,7 @@
 //                         function, through the provider seam); when the module is off or cannot answer, the election is refused, never accepted silently
 import { getDataProvider } from '../modules/runtime-registry'
 import { moduleStateForCurrentTenant } from '../module-gate'
+import { errorToken } from '../roster/error-token'
 import type { OrgUnitMember } from './org-units-db'
 import type { CommitteeRole } from './governance-db'
 
@@ -27,7 +28,9 @@ export async function electionBelongsToUnit(heliosElectionId: string, unitId: st
   if (!provider) return false
   try {
     return (await provider(heliosElectionId)) === unitId
-  } catch {
+  } catch (err) {
+    // refused all the same, and seen: by class and code, never the message
+    console.error(`[holder-checks] the election could not be looked up (code election_lookup_failed, ${errorToken(err)})`)
     return false
   }
 }

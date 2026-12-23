@@ -8,7 +8,7 @@ import {
   endKernelMembership, prepareKernel, seedKernelMembership, seedKernelOffice, seedKernelPerson, seedKernelUnit, setRosterMode,
   type KernelPerson, type KernelUnit,
 } from '../testing/kernel-mode'
-import { ensureResourceRow, markResourceOk } from './ledger'
+import { ensureResourceRow, getResource, markResourceOk } from './ledger'
 import { RECONCILE_ACTOR, RECONCILE_MAX_REMOVALS, reconcileRemovals, reconcileRemovalsTick } from './reconcile-removals'
 import type { Adapters, ProvisioningSubsystem } from './types'
 
@@ -158,6 +158,27 @@ describe('reconcileRemovals', () => {
     const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
     expect(report.readded).toEqual([w.gone.subject])
     expect(f.added).toEqual([w.gone.subject])
+  })
+
+  it('a put-back that fails marks the group row failed, so the additive sync adds the person again', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject], { afterRemove: async (u) => { if (u === w.gone.subject) await seedKernelMembership(customerId, w.u, w.gone, AGAIN) } })
+    f.adapters.keycloak.addMember = async (_e, u) => { throw new Error(`no such user ${u}`) }
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ readded: [], failed: 1 })
+    expect(await getResource(w.u.anchor.id, 'keycloak')).toMatchObject({ status: 'failed', external_id: 'kc-group' })
+    const row = (await getResource(w.u.anchor.id, 'keycloak'))!
+    expect(`${row.last_error} ${report.reason}`).not.toContain(w.gone.subject)
+  })
+
+  it('the reason of a pass that could not run names no person: every id in the error text is replaced', async () => {
+    const w = await world()
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject, w.gone.subject])
+    f.kc.getGroupMembers.mockRejectedValueOnce(new Error('lookup failed for 3f8f0000-0000-4000-8000-000000000001'))
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ skipped: 'group_unreadable', reason: 'lookup failed for <id>' })
   })
 
   it('people the group holds for another reason stay: an office holder, a person with a live membership besides an ended one, a person the roster never recorded', async () => {

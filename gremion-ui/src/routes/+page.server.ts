@@ -6,6 +6,7 @@ import { getOrgUnitIdsWithOfficesForUser } from '$lib/server/governance/org-unit
 import { deriveHue } from '$lib/governance/committee-color'
 import { getDataProvider, type DashBudgetSummary } from '$lib/server/modules/runtime-registry'
 import { weekWindowEnd } from '$lib/components/dashboard/week-window'
+import { councilAdminNames } from './unplaced.server'
 
 // Dashboard "Auf deine Freigabe" card data. The sidebar/KPI `counts.approvals`
 // (root +layout.server.ts) is the GLOBAL pending count; this card instead
@@ -129,6 +130,7 @@ export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
     if (orgUnitIds !== null && orgUnitIds.length === 0) {
       return {
         unplaced: true,
+        councilAdmins: await councilAdminNames(),
         myApprovals: [],
         myApprovalsCount: 0,
         upcomingEvents: [],

@@ -14,7 +14,7 @@ import type { RightKey } from '@gremion/rights'
 import { checkRight, type RightCheckUser, type RightEvent } from '$lib/rights/check'
 import { can } from '$lib/rights/can'
 import { loadFacts } from '$lib/rights/load'
-import { rosterRead, unitIdFor } from '$lib/server/roster/ids'
+import { rosterRead } from '$lib/server/roster/ids'
 import { UUID } from '$lib/server/roster/kernel-writes'
 import { customerScopeId } from './audit'
 
@@ -32,7 +32,7 @@ export interface UnitRef {
 }
 
 /** The committee behind an app id (or a kernel id), or null. */
-export async function unitRef(id: string): Promise<UnitRef | null> {
+async function unitRef(id: string): Promise<UnitRef | null> {
   if (!isUuid(id)) return null
   return rosterRead({}, async (tx) => {
     const rows = (await tx`
@@ -110,6 +110,8 @@ export interface GrantRow {
   appUnitId: string | null
   state: string
   source: string
+  validFrom: string
+  validUntil: string | null
 }
 
 /** A grant by id: a grant restricted to a committee belongs to it, any other grant is customer-level (only a customer-wide manager reaches it). */
@@ -118,14 +120,14 @@ export async function locateGrant(id: unknown): Promise<Located<GrantRow>> {
   return rosterRead({}, async (tx) => {
     const rows = (await tx`
       SELECT g.grant_id::text, g.body_id::text AS body_id, g.subject_person_id::text AS person_id, g.grant_kind, coalesce(g.role_key, g.capability_key) AS key, g.state, g.source,
-             g.resource_kind, g.resource_id::text AS resource_id, coalesce(ou.app_unit_id, ou.org_unit_id)::text AS app_unit_id
+             g.valid_from, g.valid_until, g.resource_kind, g.resource_id::text AS resource_id, coalesce(ou.app_unit_id, ou.org_unit_id)::text AS app_unit_id
         FROM idt.authz_grant g LEFT JOIN idt.org_unit ou ON g.resource_kind = 'org_unit' AND ou.org_unit_id = g.resource_id
-       WHERE g.grant_id = ${id}::uuid`) as unknown as { grant_id: string; body_id: string; person_id: string; grant_kind: 'role' | 'capability'; key: string; state: string; source: string; resource_kind: string | null; resource_id: string | null; app_unit_id: string | null }[]
+       WHERE g.grant_id = ${id}::uuid`) as unknown as { grant_id: string; body_id: string; person_id: string; grant_kind: 'role' | 'capability'; key: string; state: string; source: string; valid_from: Date; valid_until: Date | null; resource_kind: string | null; resource_id: string | null; app_unit_id: string | null }[]
     const r = rows[0]
     if (!r) return NOT_FOUND
     // a grant that names a resource that is no committee (a meeting) is not one a committee admin reaches: it is judged as a customer-level grant
     const unit = r.resource_kind === 'org_unit' ? r.app_unit_id : null
-    return { scope: unitOrCustomer(unit), row: { grantId: r.grant_id, bodyId: r.body_id, personId: r.person_id, kind: r.grant_kind, key: r.key, appUnitId: unit, state: r.state, source: r.source } }
+    return { scope: unitOrCustomer(unit), row: { grantId: r.grant_id, bodyId: r.body_id, personId: r.person_id, kind: r.grant_kind, key: r.key, appUnitId: unit, state: r.state, source: r.source, validFrom: new Date(r.valid_from).toISOString(), validUntil: r.valid_until === null ? null : new Date(r.valid_until).toISOString() } }
   })
 }
 
@@ -149,32 +151,12 @@ export async function locateMembership(id: unknown): Promise<Located<MembershipR
   })
 }
 
-export interface TenureRow {
-  tenureId: string
-  appUnitId: string
-  personId: string
-}
-
-export async function locateTenure(id: unknown): Promise<Located<TenureRow>> {
-  if (!isUuid(id)) return NOT_FOUND
-  return rosterRead({}, async (tx) => {
-    const rows = (await tx`
-      SELECT t.tenure_id::text, t.person_id::text AS person_id, coalesce(ou.app_unit_id, ou.org_unit_id)::text AS app_unit_id
-        FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id JOIN idt.org_unit ou ON ou.org_unit_id = s.org_unit_id WHERE t.tenure_id = ${id}::uuid`) as unknown as { tenure_id: string; person_id: string; app_unit_id: string }[]
-    const r = rows[0]
-    if (!r) return NOT_FOUND
-    return { scope: { unit: r.app_unit_id }, row: { tenureId: r.tenure_id, appUnitId: r.app_unit_id, personId: r.person_id } }
-  })
-}
-
 /** A unit id named by the request itself (a body field or a query): the committee must exist, else denied like any unknown id. */
 export async function locateUnit(id: unknown): Promise<Located<UnitRef>> {
   if (!isUuid(id)) return NOT_FOUND
   const u = await unitRef(id)
   return u === null ? NOT_FOUND : { scope: { unit: u.appUnitId }, row: u }
 }
-
-export { unitIdFor }
 
 // ---- who may act there ------------------------------------------------------------------------------------------------------
 

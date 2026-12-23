@@ -105,6 +105,8 @@ export const baseNavSchema: NavTemplateEntry[] = [
   ] },
   { kind: 'section', label: 'Verwaltung', children: [
     { kind: 'item', href: '/members',  label: 'Mitglieder',    icon: 'badge',    role: Role.Member },
+    // The admin pages of the members section (manifests/governance.ts nav): shown by right (rights/nav).
+    { slot: 'module', moduleId: 'governance' },
     // TASK-009 lane B (FLOW-MSG-001): the messages module owns the Räume rail entry (/messages/manage).
     { slot: 'module', moduleId: 'messages' },
     { kind: 'item', href: '/settings', label: 'Einstellungen', icon: 'settings', role: Role.ITAdmin },
