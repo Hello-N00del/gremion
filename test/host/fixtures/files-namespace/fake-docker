@@ -5,7 +5,11 @@
 #   tenants.txt              control registry rows: "<tenant id> <slug>"
 #   ledger-<hex32>.txt       one customer's ledger: "<unit id> <folder id>:<group id> [<unit name>]"
 #   karenz-<hex32>.txt       its kept Karenz bindings, same shape (absent file = no such table)
-#   roster-<hex32>-<unit>.txt the user ids on a unit's roster
+#   roster-<hex32>-<unit>.txt the user ids on a unit's roster (app tables)
+#   rollout-<hex32>.txt      the value of roster.source in rollout_flag (absent file = no such table)
+#   rollout-unreadable-<hex32> present: reading the flag fails
+#   idt-roster-<hex32>-<unit>.txt the subjects with a live membership of the unit in the kernel model
+#   roster-reads.log         every roster read: "<hex32> app|idt <unit id>"; idt-roster.sql: the last idt query
 #   folders.json             Nextcloud's group folders: [{id, mount_point, groups: {gid: bits}}]
 #   groups.json              Nextcloud's groups: {gid: [user ids]}
 #   nc-changes.log           every change made to Nextcloud ("METHOD path body")
@@ -144,10 +148,21 @@ pgsql() {
         local hex="${BASH_REMATCH[1]}"
         [[ ! -f "$FAKE/db-missing-$hex" ]] || { echo "psql: error: database \"$db\" does not exist" >&2; return 2; }
         case "$sql" in
+            *"rollout_flag"*)
+                [[ ! -f "$FAKE/rollout-unreadable-$hex" ]] || { echo "psql: error: permission denied for table rollout_flag" >&2; return 2; }
+                if [[ "$sql" == *"to_regclass"* ]]; then
+                    if [[ -f "$FAKE/rollout-$hex.txt" ]]; then echo t; else echo f; fi
+                else cat "$FAKE/rollout-$hex.txt"; fi ;;
+            *"idt.membership"*)
+                printf '%s idt %s\n' "$hex" "${v[unit]}" >> "$FAKE/roster-reads.log"
+                printf '%s\n' "$sql" > "$FAKE/idt-roster.sql"
+                cat "$FAKE/idt-roster-$hex-${v[unit]}.txt" 2>/dev/null || true ;;
             *"to_regclass"*) if [[ -f "$FAKE/karenz-$hex.txt" ]]; then echo t; else echo f; fi ;;
             *"module_karenz_item i"*) cat "$FAKE/karenz-$hex.txt" ;;
             *"provisioning_resources r"*) cat "$FAKE/ledger-$hex.txt" ;;
-            *"org_unit_members"*) cat "$FAKE/roster-$hex-${v[unit]}.txt" 2>/dev/null || true ;;
+            *"org_unit_members"*)
+                printf '%s app %s\n' "$hex" "${v[unit]}" >> "$FAKE/roster-reads.log"
+                cat "$FAKE/roster-$hex-${v[unit]}.txt" 2>/dev/null || true ;;
             *"WITH l AS"*)
                 local old="${v[old]}" new="${v[new]}" l=0 k=0
                 printf 'UPDATE %s -> %s\n' "$old" "$new" >> "$FAKE/sql-changes.log"

@@ -141,6 +141,8 @@ export default {
         // Generated indexes load the module manifests and server registrations.
         'src/lib/modules/manifests/*.ts',
         'src/**/register.server.ts',
+        // The page rights test loads these lists by path.
+        'src/lib/rights/pending-pages/*.ts',
         // The inlang settings file loads the message format plugin by path.
         'src/lib/i18n/*-plugin.js',
         ...OVERLAY_COPIES,

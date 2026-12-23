@@ -18,7 +18,7 @@ describe('handoverManifest', () => {
       order: 110,
       toggleable: true,
       defaultEnabled: false,
-      pages: [{ segment: 'handover', minRole: Role.Member }],
+      pages: [{ segment: 'handover', minRole: Role.Member, right: 'handover.use' }],
       routePrefixes: ['/handover', '/api/handover'],
       status: { label: 'Übergabe' },
     })

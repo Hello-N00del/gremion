@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { readConfig, writeConfig } from '$lib/server/config'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight, type RightEvent } from '$lib/rights/check'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname } from 'node:path'
 import { env } from '$env/dynamic/private'
@@ -65,15 +65,17 @@ function readRecentRuns(limit = 20): BackupRun[] {
   }
 }
 
-function requireITAdmin(user: SessionUser | undefined): boolean {
-  return !!user && hasRole(user.roles, Role.ITAdmin)
+// async since the gate asks the shared rights check; every caller must await it (a bare call is a truthy promise)
+async function requireITAdmin(event: RightEvent, user: SessionUser | undefined): Promise<boolean> {
+  return !!user && (await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/backup/+server.ts#fn:requireITAdmin:1', module: 'kernel' }))
 }
 
 // GET — return recent backup runs with step durations
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!requireITAdmin(user)) {
+  if (!(await requireITAdmin(event, user))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 
@@ -114,10 +116,11 @@ function backupDeps(): BackupDeps {
 }
 
 // POST — trigger a backup run (hostd `backup` verb), or request an integrity check
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!requireITAdmin(user)) {
+  if (!(await requireITAdmin(event, user))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 

@@ -67,6 +67,7 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@gremion/db": "workspace:*",
     "@gremion/ports": "workspace:*",
+    "@gremion/rights": "workspace:*",
     "@gremion/storage": "workspace:*",
     "@gremion/tenancy-core": "workspace:*",
     "@gremion/tokens": "workspace:*",

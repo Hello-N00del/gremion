@@ -383,11 +383,6 @@
     {
       "kind": "exports",
       "file": "gremion-ui/src/lib/server/governance/org-units-db.ts",
-      "name": "getMemberCounts"
-    },
-    {
-      "kind": "exports",
-      "file": "gremion-ui/src/lib/server/governance/org-units-db.ts",
       "name": "orgUnitsDb"
     },
     {
@@ -944,11 +939,6 @@
       "kind": "exports",
       "file": "modules/handover/app/lib/server/handover/roles.ts",
       "name": "trackBoundToUnits"
-    },
-    {
-      "kind": "exports",
-      "file": "modules/handover/app/lib/server/handover/screen-actions.ts",
-      "name": "sessionOf"
     },
     {
       "kind": "exports",
@@ -2284,11 +2274,6 @@
       "kind": "types",
       "file": "gremion-ui/src/lib/modules/types.ts",
       "name": "ModuleHandoverDeclaration"
-    },
-    {
-      "kind": "types",
-      "file": "gremion-ui/src/lib/modules/types.ts",
-      "name": "ModulePage"
     },
     {
       "kind": "types",
@@ -3734,11 +3719,6 @@
       "kind": "types",
       "file": "services/kernel-api/src/bodies/scope/index.ts",
       "name": "ScopeOrgUnit"
-    },
-    {
-      "kind": "types",
-      "file": "services/kernel-api/src/bodies/service.ts",
-      "name": "BodiesService"
     },
     {
       "kind": "types",

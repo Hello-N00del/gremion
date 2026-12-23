@@ -9,8 +9,8 @@
 // No role beyond Member is needed (every member edits their own name); the route
 // is behind authGuard and SvelteKit's form-action origin check like the language switch.
 import { fail } from '@sveltejs/kit'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { KcAdminError } from '$lib/server/keycloak-admin'
 import { errorFields } from './error-fields'
 
@@ -73,7 +73,7 @@ export interface OwnNameEvent {
 
 export async function saveOwnName(event: OwnNameEvent, deps: OwnNameDeps) {
   const user = event.locals.user
-  if (!user || typeof user.id !== 'string' || user.id === '' || !hasRole(user.roles, Role.Member)) {
+  if (!user || typeof user.id !== 'string' || user.id === '' || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1', module: 'kernel' }))) {
     return fail(403, { profileName: { error: 'forbidden' as const } })
   }
   const parsed = parseNameForm(await event.request.formData())

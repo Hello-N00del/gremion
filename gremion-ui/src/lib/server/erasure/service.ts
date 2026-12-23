@@ -13,6 +13,8 @@ import {
 import { getErasureHook } from '$lib/server/modules/runtime-registry'
 import { KERNEL_MODULE_ID, kernelErasureHook } from './kernel-hook'
 import { IDENTITY_MODULE_ID, createIdentityErasureHook } from './identity-hook'
+import { kernelPersonOf, refuseErasure, tableExists } from './kernel-person'
+import type { PgTransaction } from '$lib/server/db/tx'
 import { runErasure, STALE_RUN_MS, subjectRef, type ErasureDeps, type ErasureReport } from './orchestrator'
 import { createPgReportStore, getErasureReport, listErasureReports } from './report-store'
 import { createSubjectResolver } from './subject'
@@ -85,24 +87,33 @@ const identityErasureHook = createIdentityErasureHook({
 
 /**
  * True when the TENANT's own database holds data of the id: a membership, a role
- * (history), a caucus seat, a queued remove-op, or an earlier erasure report of this
- * tenant. Used for a subject the realm no longer holds (subject.ts, case 2).
+ * (history), a caucus seat, a queued remove-op, an earlier erasure report of this
+ * tenant, a person in the kernel model, or an invite. Used for a subject the realm
+ * no longer holds (subject.ts, case 2).
  */
 export async function tenantHoldsSubjectData(sql: Sql, tenantId: string, subjectId: string): Promise<boolean> {
-  const [row] = await sql<{ found: boolean }[]>`
-    SELECT (
-      EXISTS (SELECT 1 FROM org_unit_members WHERE user_keycloak_id = ${subjectId})
-      OR EXISTS (SELECT 1 FROM role_assignments WHERE user_keycloak_id = ${subjectId})
-      OR EXISTS (SELECT 1 FROM role_assignment_history WHERE user_keycloak_id = ${subjectId})
-      OR EXISTS (SELECT 1 FROM caucus_membership WHERE user_keycloak_id = ${subjectId})
-      OR EXISTS (SELECT 1 FROM provisioning_member_ops WHERE user_keycloak_id = ${subjectId})
-      OR EXISTS (SELECT 1 FROM erasure_report WHERE tenant_id = ${tenantId} AND subject_ref = ${subjectRef(tenantId, subjectId)})
-    ) AS found`
-  return row.found
+  return (await sql.begin(async (raw) => {
+    const tx = raw as unknown as PgTransaction
+    const [row] = await tx<{ found: boolean }[]>`
+      SELECT (
+        EXISTS (SELECT 1 FROM org_unit_members WHERE user_keycloak_id = ${subjectId})
+        OR EXISTS (SELECT 1 FROM role_assignments WHERE user_keycloak_id = ${subjectId})
+        OR EXISTS (SELECT 1 FROM role_assignment_history WHERE user_keycloak_id = ${subjectId})
+        OR EXISTS (SELECT 1 FROM caucus_membership WHERE user_keycloak_id = ${subjectId})
+        OR EXISTS (SELECT 1 FROM provisioning_member_ops WHERE user_keycloak_id = ${subjectId})
+        OR EXISTS (SELECT 1 FROM erasure_report WHERE tenant_id = ${tenantId} AND subject_ref = ${subjectRef(tenantId, subjectId)})
+      ) AS found`
+    if (row!.found) return true
+    if ((await kernelPersonOf(tx, tenantId, subjectId)) !== null) return true
+    if (!(await tableExists(tx, 'public', 'member_invite'))) return false
+    const [invite] = await tx<{ found: boolean }[]>`SELECT EXISTS (SELECT 1 FROM member_invite WHERE kc_user_id::text = ${subjectId}) AS found`
+    return invite!.found
+  })) as boolean
 }
 
 export function defaultErasureDeps(): ErasureDeps {
   return {
+    preflight: (subjectId) => refuseErasure(getDb(), currentTenantId(), subjectId),
     // Module Karenz (Task 12): a module that is switched off for 30 days still holds the person in its
     // external stores (Nextcloud Polls, Matrix), so the modules with a live Karenz row are walked too. A
     // Karenz list that cannot be read is a failing step of its own in the report, never a silent omission.
@@ -141,14 +152,18 @@ export function defaultErasureDeps(): ErasureDeps {
  * Run an erasure for the current tenant. The subject ID is written to the Karenz erasure ledger FIRST
  * (module_karenz_erasure, id only): a run that fails midway has already erased part of the person, and a
  * module that comes back from a Karenz must replay it. A ledger that cannot be written stops the request
- * before any hook ran, so the retry is safe and nothing is half-done.
+ * before any hook ran, so the retry is safe and nothing is half-done. A request the roster refuses
+ * (deps.preflight: the only council admin) stops before the ledger, which a restore replays.
  */
 export async function startErasure(
   input: { subjectId: string; requestedBy: string },
   deps: ErasureDeps = defaultErasureDeps(),
   ledger: (subjectId: string) => Promise<void> = (subjectId) => recordKarenzErasure(getDb(), subjectId),
 ): Promise<ErasureReport> {
-  if (typeof input.subjectId === 'string' && input.subjectId.trim() !== '') await ledger(input.subjectId)
+  if (typeof input.subjectId === 'string' && input.subjectId.trim() !== '') {
+    await deps.preflight?.(input.subjectId)
+    await ledger(input.subjectId)
+  }
   return runErasure({ tenantId: currentTenantId(), ...input }, deps)
 }
 

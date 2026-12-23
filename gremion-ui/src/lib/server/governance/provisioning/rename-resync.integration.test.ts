@@ -42,7 +42,7 @@ describe('a unit rename reaches its Nextcloud folder', () => {
     await sql`DELETE FROM provisioning_resources`
     await sql`DELETE FROM org_unit_members`
     await sql`DELETE FROM committee_elections`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   it('marks the finished folder due again, hands the adapter the recorded id and the new name, and ends ok on the same id', async () => {

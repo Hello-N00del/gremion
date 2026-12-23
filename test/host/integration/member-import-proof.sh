@@ -101,6 +101,15 @@ kernel_db() {
     printf 't_%s__kernel' "${id//-/}"
 }
 k() { q "$(kernel_db)" "$1"; }
+# The customer's memberships, counted where its roster lives: org_unit_members, or idt.membership (an import writes
+# rows of source provisioning) once roster.source is kernel.
+memberships() {
+    if [[ "$(k "SELECT value FROM rollout_flag WHERE key = 'roster.source'")" == kernel ]]; then
+        k "SELECT count(*) FROM idt.membership WHERE source = 'provisioning'"
+    else
+        k "SELECT count(*) FROM org_unit_members"
+    fi
+}
 realm_users() { skc get users -r "$SLUG" --fields email -q max=1000 | jq -r '.[].email // empty' | grep -c '@import-proof.test$' || true; }
 dump_ledger() { local d; d="$(penv GREMION_MIGRATION_DUMP_DIR)"; [[ -n "$d" ]] || die "state.env names no GREMION_MIGRATION_DUMP_DIR"; docker run --rm -v "${d}:/d:ro" --entrypoint cat "$(docker inspect -f '{{.Config.Image}}' "$(svc state postgres)")" /d/ledger.jsonl 2>/dev/null || true; }
 dump_events() { dump_ledger | jq -r --arg db "$(kernel_db)" 'select(.database == $db) | .event' | tr '\n' ' '; }
@@ -174,7 +183,7 @@ phase_import_reject() {
     need_pooled
     local id st before_u before_m pre_dump
     pre_dump="$(dump_events)"
-    before_u="$(realm_users)"; before_m="$(k "SELECT count(*) FROM org_unit_members")"
+    before_u="$(realm_users)"; before_m="$(memberships)"
     id="$(import_args validate "$FIX/reject-all.csv" | submit import_members)" || { bad "import-reject: not queued"; return; }
     st="$(run_request "$id")" || true
     events "$id" | ledger "reject-${id}.events"
@@ -183,14 +192,14 @@ phase_import_reject() {
         && ok "import-reject: every rejected row is named by number and name with a reason" || bad "import-reject: rows not named"
     events "$id" | grep -q '@import-proof.test' && bad "import-reject: an e-mail address reached the event stream" || ok "import-reject: no e-mail address in the event stream"
     [[ "$(realm_users)" == "$before_u" ]] && ok "import-reject: no realm account was created" || bad "import-reject: realm accounts changed"
-    [[ "$(k "SELECT count(*) FROM org_unit_members")" == "$before_m" ]] && ok "import-reject: no membership was written" || bad "import-reject: memberships changed"
+    [[ "$(memberships)" == "$before_m" ]] && ok "import-reject: no membership was written" || bad "import-reject: memberships changed"
     [[ "$(dump_events)" == "$pre_dump" ]]         && ok "import-reject: no dump was taken for a list that never validated" || bad "import-reject: the dump ledger moved"
 }
 
 phase_import_validate() {
     need_pooled
     local id st sha mb
-    mb="$(k "SELECT count(*) FROM org_unit_members")"
+    mb="$(memberships)"
     realm_users > "$OUT/users-before"
     id="$(import_args validate "$FIX/members.csv" | submit import_members)" || { bad "import-validate: not queued"; return; }
     st="$(run_request "$id")" || true
@@ -198,7 +207,7 @@ phase_import_validate() {
     [[ "$st" == succeeded ]] && ok "import-validate: request ${id} succeeded" || { bad "import-validate: request is ${st:-unknown}"; return; }
     sha="$(events "$id" | sed -n 's/.*status=validated sha256=\([0-9a-f]\{64\}\).*/\1/p' | head -n1)"
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] && { printf '%s\n' "$sha" > "$OUT/sha256"; ok "import-validate: the events carry the list's sha256"; } || bad "import-validate: no sha256 in the events"
-    [[ "$(k "SELECT count(*) FROM org_unit_members")" == "$mb" ]] && ok "import-validate: wrote nothing" || bad "import-validate: memberships changed"
+    [[ "$(memberships)" == "$mb" ]] && ok "import-validate: wrote nothing" || bad "import-validate: memberships changed"
     printf '%s\n' "$mb" > "$OUT/members-before"
 }
 
@@ -216,7 +225,7 @@ phase_import_apply() {
     events "$id" | ledger "apply-${id}.events"
     [[ "$st" == succeeded ]] && ok "import-apply: request ${id} succeeded" || { bad "import-apply: request is ${st:-unknown}"; return; }
     rows="$(( $(wc -l < "$FIX/members.csv") - 1 ))"
-    [[ "$(( $(k "SELECT count(*) FROM org_unit_members") - $(cat "$OUT/members-before") ))" == "$rows" ]] \
+    [[ "$(( $(memberships) - $(cat "$OUT/members-before") ))" == "$rows" ]] \
         && ok "import-apply: ${rows} memberships created" || bad "import-apply: membership delta is not ${rows}"
     [[ "$(realm_users)" == "$rows" ]] && ok "import-apply: ${rows} realm accounts, one per distinct address" || bad "import-apply: realm accounts differ from ${rows}"
     local actions
@@ -229,7 +238,7 @@ phase_import_apply() {
         && "$(q gremion_platform "SELECT args ? 'csv' FROM plt.provisioning_request WHERE request_id = '${id}'")" == f ]] \
         && ok "import-apply: the member list is purged from the request row" || bad "import-apply: the request row still carries the list"
     events "$id" | grep -q '@import-proof.test' && bad "import-apply: an e-mail address reached the event stream" || ok "import-apply: no e-mail address in the event stream"
-    k "SELECT count(*) FROM org_unit_members" > "$OUT/members-after"
+    memberships > "$OUT/members-after"
     realm_users > "$OUT/users-after"
     echo "$id" > "$OUT/apply.id"
 }
@@ -243,7 +252,7 @@ phase_import_rerun() {
     st="$(run_request "$id")" || true
     events "$id" | ledger "rerun-${id}.events"
     [[ "$st" == succeeded ]] && ok "import-rerun: the same apply again succeeded" || { bad "import-rerun: request is ${st:-unknown}"; return; }
-    [[ "$(k "SELECT count(*) FROM org_unit_members")" == "$(cat "$OUT/members-after")" ]] && ok "import-rerun: 0 memberships created" || bad "import-rerun: memberships changed"
+    [[ "$(memberships)" == "$(cat "$OUT/members-after")" ]] && ok "import-rerun: 0 memberships created" || bad "import-rerun: memberships changed"
     [[ "$(realm_users)" == "$(cat "$OUT/users-after")" ]] && ok "import-rerun: 0 realm accounts created" || bad "import-rerun: realm accounts changed"
     events "$id" | grep -q 'import apply: status=applied created=0 .*accounts_created=0 invites_sent=0' \
         && ok "import-rerun: the first apply of the rerun already reports 0 created, 0 mails" || bad "import-rerun: the apply line is not a no-op"

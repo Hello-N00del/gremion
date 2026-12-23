@@ -24,7 +24,7 @@ describe('getQuorumContext', () => {
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols`
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   it('is quorate when a strict majority of eligible voters are present', async () => {

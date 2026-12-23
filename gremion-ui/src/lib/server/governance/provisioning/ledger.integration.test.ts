@@ -4,7 +4,7 @@ import { createOrgUnit } from '../org-units-db'
 import {
   ensureResourceRow, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
-  postponeResource, requestResync, GIVE_UP_AFTER_SECONDS
+  postponeResource, requestResync, GIVE_UP_AFTER_SECONDS, keepResourceDue
 } from './ledger'
 
 async function freshUnit() {
@@ -155,6 +155,25 @@ describe('provisioning ledger', () => {
     const row = rows[0]
     expect(row.first_failed_at).toBeNull()
     expect(row.attempts).toBe(0)
+  })
+
+  it('keepResourceDue takes a given-up row back into the queue, keeps what it holds and changes its mark; a finished row is left alone', async () => {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, 'matrix')
+    await markResourceFailed(u.id, 'matrix', 'member add: boom')
+    await getDb()`
+      UPDATE provisioning_resources SET first_failed_at = now() - make_interval(secs => ${GIVE_UP_AFTER_SECONDS + 60}), next_attempt_at = now() - interval '1 minute'
+      WHERE org_unit_id = ${u.id} AND subsystem = 'matrix'`
+    expect(await listDueOrgUnitIds()).not.toContain(u.id)
+    const mark = await getResourceMark(u.id, 'matrix')
+    expect(await keepResourceDue(u.id, 'matrix')).toBe(true)
+    expect(await listDueOrgUnitIds()).toContain(u.id)
+    expect(await getResource(u.id, 'matrix')).toMatchObject({ status: 'failed', attempts: 1, last_error: 'member add: boom', first_failed_at: null })
+    expect(await getResourceMark(u.id, 'matrix')).not.toBe(mark)
+
+    await markResourceOk(u.id, 'matrix', '!room:server')
+    expect(await keepResourceDue(u.id, 'matrix')).toBe(false)
+    expect(await keepResourceDue(u.id, 'nextcloud')).toBe(false)
   })
 
   it('detachResource removes the row (FLOW-MSG-001, TASK-009 lane B)', async () => {

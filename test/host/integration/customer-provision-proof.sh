@@ -1104,6 +1104,13 @@ phase_customer_create_check() {
     else bad "customer-create: Traefik routers are not enabled: ${rs}"; fi
     if edge_served_wait "$(host_of "$X")"; then ok "customer-create: $(host_of "$X") is served by gremion-ui through the edge (${EDGE_SHAPE})"
     else bad "customer-create: $(host_of "$X") is not served (${EDGE_SHAPE}; want 302/303 into /auth/login or 200 with gremion-ui's CSP)"; fi
+    # Phase B says where the new customer's roster is: moved to the kernel model, or still in the app tables with
+    # the command that moves it. A first create never answers refused, failed or not_asked.
+    local rid b
+    rid="$(cat "$OUT/ledger/request-${X}.id" 2>/dev/null)" || rid=""
+    b="$(q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '${rid}' AND message LIKE '{\"phase\":\"b\"%' ORDER BY at DESC, event_id DESC LIMIT 1")" || b=""
+    if jq -e --arg next "adopt-kernel-roster ${X}" '.roster.status == "adopted" or .roster.status == "already_kernel" or (.roster.status == "pending" and .roster.next == $next)' >/dev/null 2>&1 <<< "${b:-{\}}"; then ok "customer-create: phase B reports the roster ($(jq -c .roster <<< "$b"))"
+    else bad "customer-create: phase B roster was ${b:-silent}"; fi
 }
 
 phase_customer_create() {
@@ -1127,6 +1134,8 @@ phase_customer_rerun() {
     # The engine's phase lines are the request's events (plt.provisioning_request_event), not stdout.
     b="$(q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '${rid}' AND message LIKE '{\"phase\":\"b\"%' ORDER BY at DESC, event_id DESC LIMIT 1")"
     if [[ "$(jq -c '[.reloaded, .ran]' <<< "${b:-{\}}")" == '[false,[]]' ]]; then ok "customer-rerun: phase B ran nothing and did not reload the broker"; else bad "customer-rerun: phase B was ${b:-silent}"; fi
+    # an active customer's roster is never switched by a create: the answer names the command that does
+    if [[ "$(jq -c '.roster | [.status, .next]' <<< "${b:-{\}}")" == "[\"not_asked\",\"adopt-kernel-roster ${X}\"]" ]]; then ok "customer-rerun: phase B did not ask for the roster move (not_asked)"; else bad "customer-rerun: phase B roster was ${b:-silent}"; fi
     b="$(q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '${rid}' AND message LIKE '{\"phase\":\"a\"%' ORDER BY at DESC, event_id DESC LIMIT 1")"
     if [[ "$(jq -c '.ran' <<< "${b:-{\}}")" == '[]' ]]; then ok "customer-rerun: phase A ran nothing"; else bad "customer-rerun: phase A ran steps (${b:-silent})"; fi
 }

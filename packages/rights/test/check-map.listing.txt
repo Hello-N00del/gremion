@@ -1,0 +1,244 @@
+# The check map, site by site: site | module | right | scope | old gate.
+# Reviewed text: a change of any column (or a dropped or added site) must be read and regenerated with UPDATE_GOLDEN=1.
+gremion-ui/src/lib/modules/manifests/core.ts#page:dashboard | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/modules/manifests/core.ts#page:module-off | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/modules/manifests/core.ts#page:settings | kernel | idt.profile.edit | customer | hasRole member
+gremion-ui/src/lib/modules/manifests/core.ts#page:systemstatus | kernel | idt.system.read | customer | hasRole it-admin
+gremion-ui/src/lib/modules/manifests/governance.ts#page:members | kernel | idt.members.view | customer | hasRole member
+gremion-ui/src/lib/modules/manifests/governance.ts#page:committees | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/modules/manifests/governance.ts#page:portal | kernel | idt.portal.manage | customer | hasRole council-admin
+gremion-ui/src/lib/modules/manifests/governance.ts#page:protokolle | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/modules/manifests/governance.ts#page:beschluesse | kernel | idt.public.read | customer | any signed-in caller
+modules/board/app/lib/modules/manifests/board.ts#page:tasks | board | brd.board.use | customer | hasRole member
+modules/calendar/app/lib/modules/manifests/calendar.ts#page:calendar | calendar | cal.event.view | customer | any signed-in caller
+modules/content/app/lib/modules/manifests/content.ts#page:content | content | content.view | customer | hasRole member
+modules/content/app/lib/modules/manifests/content.ts#page:news | content | content.news.manage | customer | hasRole council-admin
+modules/elections/app/lib/modules/manifests/elections.ts#page:elections | elections | elections.view | customer | hasRole member
+modules/files/app/lib/modules/manifests/files.ts#page:files | files | files.use | customer | hasRole member
+modules/handover/app/lib/modules/manifests/handover.ts#page:handover | handover | handover.use | customer | hasRole member
+modules/messaging/app/lib/modules/manifests/messages.ts#page:messages | messaging | messages.use | customer | hasRole member
+modules/publishing/app/lib/modules/manifests/newsletter.ts#page:newsletter | publishing | newsletter.manage | unit | hasRole finance
+modules/vault/app/lib/modules/manifests/vault.ts#page:vault | vault | vault.use | customer | hasRole member
+modules/votes/app/lib/modules/manifests/votes.ts#page:polls | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/lib/modules/manifests/votes.ts#page:votes | votes | gov.votes.view | customer | hasRole member
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/ | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/calendar | calendar | cal.event.view | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/tasks | board | brd.board.use | customer | hasRole member
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files | files | files.use | customer | hasRole member
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | messaging | messages.use | customer | hasRole member
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/committees | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/protokolle | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/portal | kernel | idt.portal.manage | customer | hasRole council-admin
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/content | content | content.news.manage | customer | hasRole council-admin
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/members | kernel | idt.members.view | customer | hasRole member
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/settings | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/systemstatus | kernel | idt.system.read | customer | hasRole it-admin
+modules/handover/app/lib/modules/manifests/handover.ts#nav:/handover | handover | handover.use | customer | hasRole member
+modules/messaging/app/lib/modules/manifests/messages.ts#nav:/messages/manage | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/publishing/app/lib/modules/manifests/newsletter.ts#nav:/newsletter | publishing | newsletter.manage | unit | hasRole finance
+modules/vault/app/lib/modules/manifests/vault.ts#nav:/vault | vault | vault.use | customer | hasRole member
+modules/votes/app/lib/modules/manifests/votes.ts#nav:/votes | votes | gov.votes.view | customer | hasRole member
+gremion-ui/src/lib/server/access-records.ts#fn:mayReadAccessRecords:1 | kernel | idt.access_records.read | customer | hasRole council-admin
+gremion-ui/src/lib/server/erasure/route-guards.ts#fn:adminOrNull:1 | kernel | idt.erasure.manage | customer | hasRole it-admin
+gremion-ui/src/lib/server/governance/visibility.ts#fn:seesAllGovernance:1 | kernel | idt.structure.manage | customer | hasRole council-admin
+gremion-ui/src/lib/server/governance/visibility.ts#fn:canSeeOrgUnit:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/lib/server/module-karenz/retained/serve.ts#fn:canReadRetained:1 | kernel | idt.retained.read | customer | hasRole finance OR hasRole vorstand OR hasRole auditor
+gremion-ui/src/lib/server/module-switch/service.ts#fn:mayManageModules:1 | kernel | idt.module.switch | customer | hasRole council-admin
+gremion-ui/src/lib/server/tenant/provisioner/council-verify.ts#fn:councilAdminStanding:1 | kernel | idt.module.switch | customer | literal council-admin|it-admin
+gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1 | kernel | idt.profile.edit | customer | hasRole member
+gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1 | kernel | idt.profile.edit | customer | hasRole member
+gremion-ui/src/lib/server/search/palette-search.ts#fn:searchForPalette:1 | kernel | idt.search.admin | customer | hasRole council-admin OR hasRole it-admin
+gremion-ui/src/lib/auth/group-helpers.ts#fn:canApproveAny:1 | finance | fin.expense.approve | customer | group (none configured)
+gremion-ui/src/lib/auth/group-helpers.ts#fn:canEditBudget:1 | finance | fin.budget.edit | customer | group (none configured)
+gremion-ui/src/lib/auth/group-helpers.ts#fn:canApproveBudget:1 | finance | fin.budget.approve | customer | group (none configured)
+gremion-ui/src/lib/auth/group-helpers.ts#fn:canConfigureFints:1 | finance | fin.config.manage | customer | group (none configured)
+gremion-ui/src/lib/auth/group-helpers.ts#fn:canManageSubOrgs:1 | finance | fin.config.manage | customer | group (none configured)
+gremion-ui/src/routes/+layout.server.ts#layout:load:1 | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/routes/+layout.server.ts#layout:load:2 | finance | fin.expense.approve | customer | group (none configured)
+gremion-ui/src/routes/+page.server.ts#load:load:1 | kernel | idt.members.view | customer | hasRole member
+gremion-ui/src/routes/+page.server.ts#load:load:2 | finance | fin.expense.approve | customer | group (none configured)
+gremion-ui/src/routes/+page.server.ts#load:load:3 | finance | fin.ledger.read | customer | group admin
+gremion-ui/src/routes/+page.svelte#script:canApprove:1 | finance | fin.expense.approve | customer | group (none configured)
+gremion-ui/src/routes/+page.svelte#script:isStaff:1 | finance | fin.expense.approve | customer | group ref-finanzen|ref-finanzen-kv|ref-finanzen-hv|admin|it-admin
+gremion-ui/src/routes/beschluesse/+page.server.ts#load:load:1 | kernel | idt.beschluesse.manage | unit | hasRole council-admin
+gremion-ui/src/routes/committees/+page.server.ts#load:load:1 | kernel | idt.structure.manage | unit | literal council-admin|it-admin
+gremion-ui/src/routes/committees/+page.server.ts#load:load:2 | kernel | idt.structure.manage | customer | hasRole council-admin
+gremion-ui/src/routes/portal/+page.server.ts#load:load:1 | kernel | idt.portal.manage | customer | hasRole council-admin
+gremion-ui/src/routes/protokolle/+page.server.ts#load:load:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/members/+layout.server.ts#layout:load:1 | kernel | idt.members.view | customer | hasRole member
+gremion-ui/src/routes/members/+layout.server.ts#layout:load:2 | kernel | idt.membership.manage | customer | hasRole council-admin OR hasRole it-admin
+gremion-ui/src/routes/members/+page.server.ts#load:load:1 | kernel | idt.membership.manage | customer | hasRole council-admin OR hasRole it-admin
+gremion-ui/src/routes/members/committees/new/+page.server.ts#load:load:1 | kernel | idt.structure.manage | customer | hasRole council-admin
+gremion-ui/src/routes/members/committees/new/+page.server.ts#action:default:1 | kernel | idt.structure.manage | customer | hasRole council-admin
+gremion-ui/src/routes/members/committees/[id]/+layout.server.ts#layout:load:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/routes/members/committees/[id]/+page.server.ts#load:load:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/members/committees/[id]/protokolle/+page.svelte#script:isAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/members/committees/[id]/protokolle/new/+page.server.ts#load:load:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts#load:load:1 | kernel | idt.protocol.publish | unit | hasRole council-admin
+gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.svelte#script:isAdmin:1 | kernel | idt.protocol.publish | unit | hasRole council-admin
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1 | kernel | idt.profile.edit | customer | hasRole member
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:2 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/settings/+layout.server.ts#layout:load:3 | kernel | idt.module.switch | customer | hasRole council-admin
+gremion-ui/src/routes/settings/zugriffsprotokoll/+page.server.ts#load:load:1 | kernel | idt.access_records.read | customer | hasRole council-admin
+gremion-ui/src/routes/settings/compliance/print/+page.server.ts#load:load:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/settings/compliance/verzeichnis-print/+page.server.ts#load:load:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/committees/[id]/beschluesse/settings/+server.ts#PATCH:PATCH:1 | kernel | idt.beschluesse.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/committees/[id]/child-term/+server.ts#PATCH:PATCH:1 | kernel | idt.structure.manage | unit | literal council-admin|it-admin
+gremion-ui/src/routes/api/governance/committees/+server.ts#GET:GET:1 | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/routes/api/governance/committees/+server.ts#POST:POST:1 | kernel | idt.structure.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#GET:GET:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.structure.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.structure.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:2 | kernel | idt.audit.read | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#GET:GET:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#POST:POST:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/members/[userId]/+server.ts#DELETE:DELETE:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/provision/+server.ts#POST:POST:1 | kernel | idt.structure.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#GET:GET:1 | kernel | idt.members.view | unit | hasRole member
+gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#POST:POST:1 | kernel | idt.role.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/assign/+server.ts#POST:POST:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1 | kernel | idt.membership.manage | unit | hasRole council-admin
+gremion-ui/src/routes/api/settings/rights-shadow/+server.ts#GET:GET:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/rights-mode/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/roster-cutover/+server.ts#GET:GET:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/roster-cutover/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/groups/+server.ts#GET:GET:1 | kernel | idt.groups.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/groups/+server.ts#POST:POST:1 | kernel | idt.groups.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/groups/[id]/+server.ts#GET:GET:1 | kernel | idt.groups.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.groups.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1 | kernel | idt.person.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/users/+server.ts#GET:GET:1 | kernel | idt.person.manage | customer | hasRole council-admin
+gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1 | kernel | idt.protocol.publish | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/submit/+server.ts#POST:POST:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/withdraw/+server.ts#POST:POST:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:1 | files | files.use | customer | NOT (guest only (no other role))
+gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:2 | kernel | idt.members.view | customer | hasRole member
+gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/+server.ts#fn:requireMember:1 | kernel | idt.protocol.challenge | unit | hasRole member
+gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/[challengeId]/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/routes/api/settings/+server.ts#GET:GET:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/+server.ts#PATCH:PATCH:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/backup/+server.ts#fn:requireITAdmin:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/erasure/[id]/+server.ts#GET:GET:1 | kernel | idt.erasure.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#GET:GET:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#PATCH:PATCH:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/reset/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/verarbeitungsverzeichnis/+server.ts#fn:isAdmin:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/settings/wipe/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+gremion-ui/src/routes/api/setup/test-smtp/+server.ts#POST:POST:1 | kernel | idt.settings.manage | customer | hasRole it-admin
+modules/board/app/lib/server/board/scope.ts#fn:resolveBoardOrgUnitScope:1 | board | brd.scope.all | customer | literal it-admin
+modules/board/app/routes/api/board/+server.ts#GET:GET:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/api/board/+server.ts#POST:POST:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/api/board/[id]/+server.ts#GET:GET:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/api/board/[id]/cards/+server.ts#fn:gate:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/api/board/[id]/promotable/+server.ts#GET:GET:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/api/board/[id]/promote/+server.ts#POST:POST:1 | board | brd.board.use | customer | hasRole member
+modules/board/app/routes/tasks/+page.server.ts#load:load:1 | board | brd.board.use | customer | hasRole member
+modules/calendar/app/lib/server/calendar/event-authz.ts#fn:loadEventAuthzContext:1 | calendar | cal.event.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | calendar | cal.settings.shared | customer | hasRole it-admin
+modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | calendar | cal.automation.minutes | customer | hasRole member
+modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
+modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/events/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
+modules/calendar/app/routes/api/calendar/events/+server.ts#POST:POST:1 | calendar | cal.event.create | customer | hasRole member
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#PATCH:PATCH:1 | calendar | cal.event.create | customer | hasRole member
+modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#DELETE:DELETE:1 | calendar | cal.event.create | customer | hasRole member
+modules/calendar/app/routes/api/calendar/settings/committees/[id]/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
+modules/calendar/app/routes/api/calendar/settings/committees/[id]/+server.ts#PATCH:PATCH:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/settings/shared/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
+modules/calendar/app/routes/api/calendar/settings/shared/+server.ts#PATCH:PATCH:1 | calendar | cal.settings.shared | customer | hasRole it-admin
+modules/calendar/app/routes/calendar/+page.svelte#script:readonly:1 | calendar | cal.event.create | customer | NOT (guest only (no other role))
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentRead:1 | content | content.view | customer | hasRole member
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentAuthor:1 | content | content.author | unit | hasRole council-admin OR group admin|it-admin
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentPublish:1 | content | content.publish | unit | hasRole council-admin OR group admin|it-admin
+modules/content/app/lib/server/content/route-auth.ts#fn:requireContentPublishInstagram:1 | content | content.publish.instagram | unit | group (none configured)
+modules/content/app/routes/api/news/+server.ts#POST:POST:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/api/news/[id]/+server.ts#PATCH:PATCH:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/api/news/[id]/+server.ts#DELETE:DELETE:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/news/+page.server.ts#load:load:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/news/[id]/edit/+page.server.ts#load:load:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:save:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:publish:1 | content | content.news.manage | customer | hasRole council-admin
+modules/content/app/routes/news/[id]/edit/+page.server.ts#action:unpublish:1 | content | content.news.manage | customer | hasRole council-admin
+modules/elections/app/routes/api/elections/+server.ts#GET:GET:1 | elections | elections.view | customer | hasRole member
+modules/elections/app/routes/api/elections/+server.ts#GET:GET:2 | elections | elections.manage | unit | hasRole council-admin
+modules/elections/app/routes/api/elections/+server.ts#POST:POST:1 | elections | elections.view | customer | hasRole member
+modules/elections/app/routes/api/elections/+server.ts#POST:POST:2 | elections | elections.create | unit | hasRole council-admin
+modules/elections/app/routes/elections/+page.server.ts#load:load:1 | elections | elections.view | customer | hasRole member
+modules/elections/app/routes/elections/+page.server.ts#load:load:2 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/+page.server.ts#load:load:3 | elections | elections.create | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/new/+page.server.ts#load:load:1 | elections | elections.view | customer | hasRole member
+modules/elections/app/routes/elections/new/+page.server.ts#load:load:2 | elections | elections.create | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1 | elections | elections.view | customer | hasRole member
+modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:2 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/[id]/manage/+page.server.ts#load:load:1 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/elections/app/routes/elections/[id]/manage/+page.server.ts#action:freeze:1 | elections | elections.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1 | files | files.retained.read | customer | literal council-admin|vorstand|finance|auditor|it-admin
+modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | files | files.groups.manage | customer | hasRole council-admin OR hasRole it-admin
+modules/handover/app/lib/server/handover/access.ts#fn:createHandoverAccess:1 | handover | handover.admin | customer | literal it-admin
+modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | handover | handover.use | customer | hasRole member
+modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | handover | handover.use | customer | hasRole member
+modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | handover | handover.use | customer | hasRole member
+modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1 | messaging | messages.use | customer | hasRole member
+modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | messaging | messages.rooms.delete | customer | hasRole it-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/archive/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/unarchive/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/unit/+server.ts#GET:GET:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/api/video/meeting-room/+server.ts#POST:POST:1 | messaging | messages.use | customer | hasRole member
+modules/messaging/app/routes/api/video/token/+server.ts#POST:POST:1 | messaging | messages.use | customer | hasRole member
+modules/messaging/app/routes/messages/+page.svelte#script:canStartCall:1 | messaging | messages.use | customer | hasRole member
+modules/messaging/app/routes/messages/+page.svelte#script:isRoomAdmin:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/messages/+page.svelte#script:isITAdmin:1 | messaging | messages.rooms.delete | customer | hasRole it-admin
+modules/messaging/app/routes/messages/manage/+page.server.ts#load:load:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
+modules/messaging/app/routes/messages/manage/+page.svelte#script:isITAdmin:1 | messaging | messages.rooms.delete | customer | hasRole it-admin
+modules/publishing/app/routes/api/newsletter/+server.ts#GET:GET:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/+server.ts#POST:POST:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/+server.ts#GET:GET:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/+server.ts#POST:POST:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/[id]/+server.ts#DELETE:DELETE:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#POST:POST:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#GET:GET:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/lists/[id]/members/[memberId]/+server.ts#DELETE:DELETE:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/[id]/+server.ts#fn:requireFinance:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/[id]/preview/+server.ts#GET:GET:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/api/newsletter/[id]/schedule/+server.ts#POST:POST:1 | publishing | newsletter.send | unit | hasRole council-admin OR hasRole it-admin
+modules/publishing/app/routes/api/newsletter/[id]/send-now/+server.ts#POST:POST:1 | publishing | newsletter.send | unit | hasRole council-admin OR hasRole it-admin
+modules/publishing/app/routes/api/newsletter/[id]/wopi-token/+server.ts#GET:GET:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/lists/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/lists/[id]/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/new/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/[id]/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/publishing/app/routes/newsletter/[id]/preview/+page.server.ts#load:load:1 | publishing | newsletter.manage | unit | hasRole finance
+modules/votes/app/routes/api/polls/+server.ts#GET:GET:1 | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/routes/api/polls/+server.ts#POST:POST:1 | votes | gov.poll.create | unit | hasRole council-admin
+modules/votes/app/routes/api/polls/[id]/+server.ts#GET:GET:1 | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/routes/api/polls/[id]/+server.ts#POST:POST:1 | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/routes/api/polls/[id]/+server.ts#fn:managerOrRefusal:1 | votes | gov.poll.manage | unit | hasRole council-admin
+modules/votes/app/routes/api/polls/[id]/options/+server.ts#GET:GET:1 | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:1 | votes | gov.poll.use | customer | hasRole member
+modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:2 | votes | gov.poll.manage | unit | hasRole council-admin
+modules/votes/app/routes/votes/+page.server.ts#load:load:1 | votes | gov.votes.view | customer | hasRole member
+modules/votes/app/routes/votes/+page.server.ts#load:load:2 | votes | gov.poll.manage | unit | hasRole council-admin OR hasRole it-admin
+modules/votes/app/routes/votes/+page.server.ts#action:create:1 | votes | gov.poll.create | unit | hasRole council-admin
+modules/finance/src/http/routes.ts#fn:isFinanceConfigAdmin:1 | finance | fin.config.manage | customer | group admin|it-admin

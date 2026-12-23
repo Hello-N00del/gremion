@@ -30,7 +30,8 @@ function financeFlatGroupsForRole(roleName: string): readonly string[] {
 }
 
 const h = vi.hoisted(() => ({
-  createAssignment: vi.fn(),
+  replaceAssignment: vi.fn(),
+  writeAuditEntry: vi.fn(),
   getActiveAssignment: vi.fn(),
   getRoleInUnit: vi.fn(),
   archiveAssignment: vi.fn(),
@@ -46,7 +47,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('$lib/server/governance/governance-db', () => ({
-  createAssignment: h.createAssignment,
+  replaceAssignment: h.replaceAssignment,
   getActiveAssignment: h.getActiveAssignment,
   getRoleInUnit: h.getRoleInUnit,
   archiveAssignment: h.archiveAssignment,
@@ -60,6 +61,11 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClientForCurrentTenant: h.getKcClient,
 }))
+vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: h.writeAuditEntry }))
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
 
 const { POST } = await import('./+server')
 
@@ -104,11 +110,13 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/assign — flat-gr
     _resetRuntimeRegistryForTests()
     registerRoleGroupGrantResolver(financeFlatGroupsForRole)
 
-    h.createAssignment.mockResolvedValue({ id: 'assign-1', role_id: '00000000-0000-4000-8000-0000000000b1', user_keycloak_id: 'incoming' })
+    h.replaceAssignment.mockResolvedValue({ id: 'assign-1', role_id: '00000000-0000-4000-8000-0000000000b1', user_keycloak_id: 'incoming' })
     h.scheduleNotifications.mockResolvedValue(undefined)
-    h.listOrgUnitMembers.mockResolvedValue([])
+    h.writeAuditEntry.mockResolvedValue(undefined)
+    // the holder is an active member of the committee
+    h.listOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'incoming', membership_type: 'unelected' }])
     h.listAllRoleNames.mockResolvedValue(ALL_ROLE_NAMES)
-    h.getRoleInUnit.mockResolvedValue({ id: '00000000-0000-4000-8000-0000000000b1', org_unit_id: '00000000-0000-4000-8000-0000000000a1' })
+    h.getRoleInUnit.mockResolvedValue({ id: '00000000-0000-4000-8000-0000000000b1', org_unit_id: '00000000-0000-4000-8000-0000000000a1', is_elected: false })
     h.getActiveAssignment.mockResolvedValue(null)
     h.archiveAssignment.mockResolvedValue(undefined)
 
@@ -165,7 +173,8 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/assign — flat-gr
     const res = await POST(event(VALID_BODY))
     expect(res.status, await res.clone().text()).toBe(201)
 
-    expect(h.archiveAssignment).toHaveBeenCalledTimes(1)
+    expect(h.replaceAssignment).toHaveBeenCalledTimes(1)
+    expect(h.replaceAssignment.mock.calls[0]![0]).toMatchObject({ user_keycloak_id: 'outgoing' })
     expect(h.addUserToGroup).toHaveBeenCalledWith('incoming', 'g-base')
     expect(h.addUserToGroup).toHaveBeenCalledWith('incoming', 'g-hv')
     expect(h.removeUserFromGroup).toHaveBeenCalledWith('outgoing', 'g-base')
@@ -238,7 +247,7 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/assign — flat-gr
     expect(body.success).toBe(true)
     // TASK-206-A review round 2: reported, never a silent success.
     expect(body.groupsReconciled).toBe(false)
-    expect(h.createAssignment).toHaveBeenCalled()
+    expect(h.replaceAssignment).toHaveBeenCalled()
     expect(h.scheduleNotifications).toHaveBeenCalled()
     // Nothing could be granted since the group directory lookup itself failed.
     expect(h.addUserToGroup).not.toHaveBeenCalled()

@@ -70,6 +70,8 @@ export interface ErasureDeps {
    * answer null) when the identity provider cannot be asked.
    */
   resolveSubject(subjectId: string): Promise<ErasureSubject | null>
+  /** Throws when the request must not start at all: nothing is written and no module step runs (service.ts asks it first). */
+  preflight?(subjectId: string): Promise<void>
   store: ErasureReportStore
   now(): Date
 }

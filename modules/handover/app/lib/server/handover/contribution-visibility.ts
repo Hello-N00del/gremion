@@ -15,7 +15,7 @@
 //     that covers no unit at all is read by an admin only;
 //   - for everybody else the entry stays (module, section, status, time) and its content is withheld:
 //     `payload = WITHHELD_PAYLOAD`. The count is withheld too: a count would show that something is there.
-// Membership is the roster (org_unit_members), the narrowest reading of the providers' rules: it can only withhold
+// Membership is the roster (the roster port, access.ts), the narrowest reading of the providers' rules: it can only withhold
 // more than a provider would have shown, never less. An entry without content (unavailable, inactive, an empty
 // answer) is never touched and costs no lookup. A failing lookup is thrown, never read as "may see".
 //

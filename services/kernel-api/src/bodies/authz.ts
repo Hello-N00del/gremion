@@ -23,12 +23,19 @@ export interface WriteRequest {
   operation: string
   /** The body the write is scoped to, when it has one (customer-level writes: null). */
   bodyId: string | null
+  /** The committee the write is about, when it is about one: the question is then asked of that committee (and `bodyId` must be its body). */
+  orgUnitId?: string | null
   /** The write's OWN transaction (customer RLS context already set by the domain service): a PDP-backed authorizer decides on it, never on a second pooled connection. */
   sql: Sql
 }
 
 export interface WriteAuthorizer {
   authorize(req: WriteRequest): Promise<boolean>
+  /**
+   * Asked only after authorize said no: names why, when the reason is the actor's REACH (the person holds the right, but for other
+   * committees or another scope) rather than the lack of it. Null (or absent): plain forbidden.
+   */
+  refusal?(req: WriteRequest): Promise<'unit_scope' | null>
 }
 
 /** The unwired default (the served app binds the PDP, src/authz/write-authorizer.ts): nobody writes. */

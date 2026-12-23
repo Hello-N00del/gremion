@@ -127,7 +127,7 @@ describe('a customer-level role that names one unit is not customer-wide authori
   const NOW = () => Math.floor(Date.now() / 1000)
   const deps: GrantDeps = { enabledModules: reg.read }
   const claims = (sub: string): Granter => ({ kind: 'person', claims: { sub, acr: 'loa2', auth_time: NOW() - 10 } })
-  const issue = (sub: string) => issueGrant(w.db.app, deps, w.db.customerId, claims(sub), { bodyId: w.bodyA, subjectPersonId: w.persons.target!, grantKind: 'role', key: 'member', granterRole: 'council_admin' })
+  const issue = (sub: string) => issueGrant(w.db.app, deps, w.db.customerId, claims(sub), { bodyId: w.bodyA, subjectPersonId: w.persons.target!, grantKind: 'role', key: 'chair', granterRole: 'council_admin' })
   const rows = async () => Number((await w.db.admin`SELECT count(*)::int AS n FROM idt.authz_grant WHERE subject_person_id = ${w.persons.target!}::uuid`)[0]!.n)
 
   it('a council_admin whose only grant names one verwaltung unit cannot issue a grant in a body; nothing is written', async () => {

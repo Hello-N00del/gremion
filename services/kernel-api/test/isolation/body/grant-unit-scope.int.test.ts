@@ -55,8 +55,8 @@ describe('issue: a role held for one unit is not a role held', () => {
   it('allow twins: the standing council_admin issues it (201); the mixed person still issues what the standing it_admin carries', async () => {
     const g = await issueGrant(w.db.app, deps, w.db.customerId, claims('sub-caboth'), req())
     expect([g.state, g.role_key, g.body_id]).toEqual(['active', 'council_admin', w.verwaltung])
-    const m = await issueGrant(w.db.app, deps, w.db.customerId, claims('sub-mixed'), req({ key: 'member', bodyId: w.bodyB, granterRole: 'it_admin' }))
-    expect([m.state, m.role_key]).toEqual(['active', 'member'])
+    const m = await issueGrant(w.db.app, deps, w.db.customerId, claims('sub-mixed'), req({ key: 'chair', bodyId: w.bodyB, granterRole: 'it_admin' }))
+    expect([m.state, m.role_key]).toEqual(['active', 'chair'])
   })
 })
 
@@ -77,7 +77,7 @@ describe('revoke: a role held for one unit does not include what a council_admin
     const e = await refused(revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-mixed'), w.persons.victim!))
     expect([e.code, e.status]).toEqual(['granter_role_mismatch', 403])
     expect(await stateOf(id)).toBe('active')
-    const closed = await revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-caboth'), w.persons.victim!)
-    expect(closed.map((r) => r.grant_id)).toContain(id)
+    const res = await revokeAllForPerson(w.db.app, deps, w.db.customerId, claims('sub-caboth'), w.persons.victim!)
+    expect(res.closed.map((r) => r.grant_id)).toContain(id)
   })
 })

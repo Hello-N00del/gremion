@@ -24,7 +24,7 @@ export const handoverManifest: ModuleManifest = {
   order: 110,
   toggleable: true,
   defaultEnabled: false,
-  pages: [{ segment: 'handover', minRole: Role.Member }],
+  pages: [{ segment: 'handover', minRole: Role.Member, right: 'handover.use' }],
   routePrefixes: ['/handover', '/api/handover'],
   // The rail entry sits in the Gremien section, woven in at its anchor by composeNavSchema; moduleId hides it
   // while the module is off.

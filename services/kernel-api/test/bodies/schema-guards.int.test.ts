@@ -4,7 +4,9 @@
 //   6  membership.body_id is immutable; an org unit kind's may_adopt_beschluesse freezes once decided
 //   7  inbox_state_times_check mirrors the outbox form; TRUNCATE is refused on the never-delete tables
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildBodiesWorld, type BodiesWorld } from '../harness/bodies-world.ts'
+import { uuidv7 } from '../authz/db.ts'
+import { insertCustomRole, insertMembership, insertPerson, insertSeat, insertTenure, originGrants } from '../authz/world.ts'
+import { asCustomer, buildBodiesWorld, type BodiesWorld } from '../harness/bodies-world.ts'
 import type { Customer } from '../harness/scratch.ts'
 
 let w: BodiesWorld
@@ -93,9 +95,10 @@ describe('finding 6: membership.body_id is immutable, may_adopt_beschluesse free
     const two = await newBody('Mitgliedschaft Zwei')
     const [p] = await admin()<{ id: string }[]>`
       INSERT INTO idt.person (customer_id, display_name, email, pseudonym, created_by_kind, updated_by_kind) VALUES (${C.id}::uuid, 'Mia Mitglied', 'mia@example.org', 'p_guard_mia', 'system', 'system') RETURNING person_id::text AS id`
-    const [m] = await admin()<{ id: string }[]>`
+    // a membership writes its derived grant (migration 0008, SECURITY DEFINER as the owner role), so the writer carries the tenant context as the service does
+    const [m] = await asCustomer(admin(), C.id, (tx) => tx<{ id: string }[]>`
       INSERT INTO idt.membership (customer_id, body_id, person_id, participation_kind, voting, valid_from, source, created_by_kind, updated_by_kind)
-      VALUES (${C.id}::uuid, ${one}::uuid, ${p!.id}::uuid, 'elected_member', true, '2026-04-01', 'admin', 'system', 'system') RETURNING membership_id::text AS id`
+      VALUES (${C.id}::uuid, ${one}::uuid, ${p!.id}::uuid, 'elected_member', true, '2026-04-01', 'admin', 'system', 'system') RETURNING membership_id::text AS id`)
     const e = await raises(admin()`UPDATE idt.membership SET body_id = ${two}::uuid WHERE membership_id = ${m!.id}::uuid`)
     expect(e?.code).toBe('23514')
     expect(e?.message).toMatch(/body_id .*immutable/)
@@ -167,5 +170,55 @@ describe('finding 7: inbox state/time pairs mirror the outbox, TRUNCATE is refus
       }),
     )
     expect(e).toBeInstanceOf(Rollback)
+  })
+})
+
+describe('finding 8: a derived grant is closed under the customer context only, a hand-run end never passes silently', () => {
+  // The derive functions are SECURITY DEFINER and owned by the migrating (non-superuser) role under FORCE RLS: their
+  // closing UPDATE of the origin's grant sees zero rows without the tenant GUC, so the statement used to succeed and the
+  // grant stayed active. A superuser session without the context is exactly the "hand-run statement" the guards promise to hold for.
+  const endMembership = (id: string) => `UPDATE idt.membership SET valid_until = current_date, ended_at = now(), end_reason = 'removed' WHERE membership_id = '${id}'`
+  const endTenure = (id: string) => `UPDATE idt.tenure SET ended_on = current_date, ended_at = now(), end_reason = 'term_end' WHERE tenure_id = '${id}'`
+
+  async function person(tag: string): Promise<string> {
+    const id = uuidv7()
+    await asCustomer(admin(), C.id, (tx) => insertPerson(tx, C.id, id, `ctx-${tag}`))
+    return id
+  }
+
+  it('membership: the end without the context is refused and the grant stays; with the context the grant closes', async () => {
+    const body = await newBody('Kontext Mitgliedschaft')
+    const unit = await newUnit(body, 'Kontext Haushalt M')
+    const personId = await person('m')
+    const m = await asCustomer(admin(), C.id, (tx) => insertMembership(tx, C.id, { bodyId: body, orgUnitId: unit, personId, validFrom: '2026-01-01' }))
+    const grants = () => asCustomer(admin(), C.id, (tx) => originGrants(tx, { membershipId: m }))
+    expect((await grants()).map((g) => g.state)).toEqual(['active'])
+    const e = await raises(admin().unsafe(endMembership(m)))
+    expect(e?.code).toBe('23514')
+    expect(e?.message).toMatch(/customer context/)
+    expect((await grants()).map((g) => g.state)).toEqual(['active'])
+    expect(await admin()`SELECT ended_at FROM idt.membership WHERE membership_id = ${m}::uuid`).toEqual([{ ended_at: null }])
+    expect(await asCustomer(admin(), C.id, (tx) => raises(tx.unsafe(endMembership(m))))).toBeNull()
+    expect((await grants()).map((g) => g.state)).toEqual(['revoked'])
+  })
+
+  it('tenure: the same', async () => {
+    const body = await newBody('Kontext Amt')
+    const unit = await newUnit(body, 'Kontext Haushalt T')
+    const personId = await person('t')
+    const role = 'ofc_ctxguard0001'
+    const t = await asCustomer(admin(), C.id, async (tx) => {
+      await insertCustomRole(tx, C.id, role, { owner: unit })
+      const seatId = await insertSeat(tx, C.id, { bodyId: body, orgUnitId: unit, conferredRoleKey: role })
+      return insertTenure(tx, C.id, { bodyId: body, seatId, personId, startsOn: '2026-01-01' })
+    })
+    const grants = () => asCustomer(admin(), C.id, (tx) => originGrants(tx, { tenureId: t }))
+    expect((await grants()).map((g) => g.state)).toEqual(['active'])
+    const e = await raises(admin().unsafe(endTenure(t)))
+    expect(e?.code).toBe('23514')
+    expect(e?.message).toMatch(/customer context/)
+    expect((await grants()).map((g) => g.state)).toEqual(['active'])
+    expect(await asCustomer(admin(), C.id, (tx) => raises(tx.unsafe(endTenure(t))))).toBeNull()
+    expect((await grants()).map((g) => g.state)).toEqual(['revoked'])
   })
 })

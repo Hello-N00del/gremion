@@ -30,6 +30,8 @@
 //            export. A module with runtime.export null is listed under excluded, with the
 //            reason; so are Nextcloud files and Matrix history, which live
 //            outside Postgres and are not exported by this tool.
+//   roster   manifest.json names `roster_source`. Once it is `kernel`, the app's four
+//            roster tables stopped at the switch: their files carry a note saying so.
 // Every database is read in ONE repeatable-read, read-only transaction, so a
 // table pair is consistent, and never as a superuser (HIGH-1: tenant-defined
 // casts/functions would run with its rights): the caller connects as the
@@ -73,6 +75,56 @@ export const KERNEL_EXCLUDED_TABLES: readonly { table: string; reason: string }[
   { table: 'config_store', reason: 'tenant configuration may hold credentials; not personal or governance data' },
 ]
 
+/** Kernel tables left out on purpose: named with this reason in a database that has them (unlike the list above, never in one that does not). */
+export const KERNEL_UNEXPORTED_TABLES: readonly { table: string; reason: string }[] = [
+  {
+    table: 'member_invite',
+    reason: 'working records of the invitations made in the app (account ids, the chosen placement, where the delivery stands); what an invitation placed is exported with the roster (kernel/idt.*)',
+  },
+]
+
+/**
+ * The roster tables of the kernel model (schema idt, services/kernel-api/migrations), exported as
+ * kernel/idt.<table>: people, structure, offices, roles and grants, and the roster change ledger.
+ * A database the kernel chain has not reached has none of them; each missing one is named in
+ * excluded_tables. export.test.ts pins the list to the chain.
+ */
+export const IDT_EXPORT_TABLES = [
+  'person',
+  'body',
+  'org_unit',
+  'seat',
+  'membership',
+  'tenure',
+  'role',
+  'authz_grant',
+  'roster_change',
+] as const
+
+const PLUMBING = 'event and job plumbing of the kernel API, not tenant data'
+const PRODUCT_CATALOGUE = 'catalogue seeded by the product, the same for every customer'
+
+/** Every other table of the kernel model, with why it is not in the export (excluded_tables). */
+export const IDT_UNEXPORTED_TABLES: readonly { table: string; reason: string }[] = [
+  { table: 'applied_aggregate_version', reason: PLUMBING },
+  { table: 'inbox', reason: PLUMBING },
+  { table: 'job', reason: PLUMBING },
+  { table: 'outbox', reason: PLUMBING },
+  { table: 'capability', reason: PRODUCT_CATALOGUE },
+  { table: 'org_unit_kind', reason: PRODUCT_CATALOGUE },
+  { table: 'database_binding', reason: 'binds the database to its customer id; an installation detail' },
+  { table: 'customer_setting', reason: 'settings of the kernel API, not part of the roster export' },
+  { table: 'preference', reason: 'display preferences of the kernel API, not part of the roster export' },
+  { table: 'wahlperiode', reason: 'term periods of the kernel API, not part of the roster export' },
+]
+
+/** The app's roster tables: once `roster.source` is `kernel`, writes to them are refused (gremion-ui migration 0068). */
+const APP_ROSTER_TABLES: readonly string[] = ['committee_roles', 'role_assignments', 'role_assignment_history', 'org_unit_members']
+const AT_SWITCH_NOTE = 'the roster as it was at the switch to the kernel model; the current roster is in the kernel/idt.* files'
+
+const IDT_SCHEMA = 'idt'
+const IDT_ABSENT_REASON = 'this database has no such table (the kernel model is not set up in it); nothing to export'
+
 /** Systems outside Postgres that this tool never exports (named so the omission is visible, TRD-150). */
 export const ALWAYS_EXCLUDED_SYSTEMS: readonly { system: string; reason: string }[] = [
   { system: 'nextcloud-files', reason: 'file bytes live in Nextcloud/object storage, not in the tenant database; not exported by this tool (fetch with the storage tooling)' },
@@ -105,6 +157,8 @@ export interface ExportOptions {
   now?: () => Date
   /** Replaces the exported kernel list (tests). */
   kernelTables?: readonly string[]
+  /** Replaces the exported kernel-model list (tests). Default: IDT_EXPORT_TABLES, none when kernelTables is replaced. */
+  idtTables?: readonly string[]
 }
 
 export interface ExportResult {
@@ -282,6 +336,9 @@ async function exportDatabase(
   excludedTables: ExportManifest['excluded_tables'],
   excludedColumns: NonNullable<ExportManifest['excluded_columns']>,
   withhold: readonly string[] = [],
+  idtTables: readonly string[] = [],
+  /** Set for the kernel database: filled with its roster source. */
+  roster?: { source: NonNullable<ExportManifest['roster_source']> },
 ): Promise<ManifestFile[]> {
   // MED-3: schema.table (whole table) or schema.table.column.
   const withheldTables = new Set<string>()
@@ -330,16 +387,30 @@ async function exportDatabase(
       if (list.length === 0) throw new ExportError(`module ${scope}: its database has no table in any schema; refusing to record it as exported`)
     } else {
       if (withhold.length > 0) throw new ExportError(`${scope}: withhold applies to module databases only`)
-      list = tables.map((table) => ({ schema: 'public', table }))
+      const found = await catalogTables(tx)
+      // the kernel model: what this database has of the list is exported, the rest is named as not there
+      const present = new Set(found.map((t) => `${t.schema}.${t.table}`))
+      if (roster && present.has('public.rollout_flag')) {
+        // compared here, not in SQL: no value of a tenant table goes through an operator or a cast in the database
+        const flags = await tx<{ key: string; value: string }[]>`SELECT key, value FROM public.rollout_flag`
+        if (flags.some((f) => f.key === 'roster.source' && f.value === 'kernel')) roster.source = 'kernel'
+      }
+      for (const table of idtTables) if (!present.has(`${IDT_SCHEMA}.${table}`)) excludedTables.push({ scope, schema: IDT_SCHEMA, table, reason: IDT_ABSENT_REASON })
+      list = [
+        ...tables.map((table) => ({ schema: 'public', table })),
+        ...idtTables.filter((table) => present.has(`${IDT_SCHEMA}.${table}`)).map((table) => ({ schema: IDT_SCHEMA, table })),
+      ]
       // MED: the kernel database holds more tenant tables than the fixed list (calendar, boards,
       // notifications, governance membership records, ...). Every one that is not exported is NAMED
       // here, so the omission is visible (TRD-150) instead of silent.
       const exported = new Set(list.map((t) => `${t.schema}.${t.table}`))
       const named = new Set(excludedTables.filter((e) => e.scope === scope).map((e) => `${e.schema ?? 'public'}.${e.table}`))
-      for (const t of await catalogTables(tx)) {
+      for (const t of found) {
         const key = `${t.schema}.${t.table}`
         if (exported.has(key) || named.has(key)) continue
-        excludedTables.push({ scope, schema: t.schema, table: t.table, reason: t.schema === 'public' && t.table === LEDGER_TABLE ? LEDGER_REASON : UNLISTED_REASON })
+        const onPurpose = t.schema === IDT_SCHEMA ? IDT_UNEXPORTED_TABLES : t.schema === 'public' ? KERNEL_UNEXPORTED_TABLES : []
+        const unexported = onPurpose.find((u) => u.table === t.table)?.reason
+        excludedTables.push({ scope, schema: t.schema, table: t.table, reason: t.schema === 'public' && t.table === LEDGER_TABLE ? LEDGER_REASON : (unexported ?? UNLISTED_REASON) })
       }
     }
     const files: ManifestFile[] = []
@@ -374,7 +445,11 @@ export async function exportTenant(opts: ExportOptions): Promise<ExportResult> {
   const modules: ExportManifest['modules'] = []
   const excludedSystems: ExportManifest['excluded_systems'] = ALWAYS_EXCLUDED_SYSTEMS.map((s) => ({ ...s }))
 
-  files.push(...(await exportDatabase(opts.kernel, 'kernel', opts.kernelTables ?? KERNEL_EXPORT_TABLES, opts.outDir, excludedTables, excludedColumns)))
+  const idtTables = opts.idtTables ?? (opts.kernelTables ? [] : IDT_EXPORT_TABLES)
+  const roster: { source: NonNullable<ExportManifest['roster_source']> } = { source: 'app' }
+  const kernelFiles = await exportDatabase(opts.kernel, 'kernel', opts.kernelTables ?? KERNEL_EXPORT_TABLES, opts.outDir, excludedTables, excludedColumns, [], idtTables, roster)
+  const stopped = (f: ManifestFile): boolean => roster.source === 'kernel' && f.schema === 'public' && APP_ROSTER_TABLES.includes(f.table)
+  files.push(...kernelFiles.map((f) => (stopped(f) ? { ...f, note: AT_SWITCH_NOTE } : f)))
 
   for (const m of [...opts.modules].sort((a, b) => a.id.localeCompare(b.id))) {
     if (m.platformServer) {
@@ -399,6 +474,7 @@ export async function exportTenant(opts: ExportOptions): Promise<ExportResult> {
     schema_version: MANIFEST_SCHEMA_VERSION,
     tenant: { slug: opts.slug },
     generated_at: (opts.now?.() ?? new Date()).toISOString(),
+    roster_source: roster.source,
     files,
     modules,
     excluded_systems: excludedSystems,

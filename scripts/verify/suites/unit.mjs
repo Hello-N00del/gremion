@@ -245,7 +245,8 @@ function scriptTestFiles(root) {
   // and must never be swept into the real suite they are fixtures for.
   // gremion-ui/scripts/*.test.mjs joins (TASK-205a): the interim module overlay's own guard lives beside the
   // script it guards, outside root scripts/, and a node:test file nobody collects passes vacuously.
-  return [...globSync('scripts/**/*.test.mjs', { cwd: root }), ...globSync('gremion-ui/scripts/*.test.mjs', { cwd: root })]
+  // docker/keycloak/*.test.mjs: the guard of the e-mail theme bundles lives beside the theme it guards, for the same reason.
+  return [...globSync('scripts/**/*.test.mjs', { cwd: root }), ...globSync('gremion-ui/scripts/*.test.mjs', { cwd: root }), ...globSync('docker/keycloak/*.test.mjs', { cwd: root })]
     .filter((f) => !f.split(/[\\/]/).includes('__fixtures__'))
     .sort()
 }

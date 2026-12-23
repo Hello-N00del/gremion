@@ -112,7 +112,7 @@
   {/if}
   {#if unplaced}
     <!-- Unplaced guest (screen 27): invited, not yet assigned to a Gremium. -->
-    <UnplacedGuestCard {gremiumSingular} {councilAdmin} />
+    <UnplacedGuestCard {gremiumSingular} {councilAdmin} councilAdmins={data.councilAdmins ?? null} />
   {:else}
     <PageHead
       {nextMeeting}

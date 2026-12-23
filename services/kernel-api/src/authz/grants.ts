@@ -15,11 +15,11 @@
 //  - operator: granter_kind='operator', source='control_panel'. No HTTP caller
 //    at P1 (lane note C4): exercised through the service layer only.
 // A self-grant is always refused (FLOW-IDN-003 self-escalation).
-import { capabilityDef, isPrivilegedCapability, isPrivilegedRole, roleDef, roleIncludes } from './catalogue.ts'
+import { capabilityDef, CUSTOMER_ADMIN_ROLE_KEYS, isPrivilegedCapability, privilegedRole, ROSTER_ROLE_KEYS, roleDef, roleIncludes } from './catalogue.ts'
 import { GrantError } from './errors.ts'
 import { emitGrantEvent, type GrantRow } from './events.ts'
 import { customerWideGrantRoles, decideInTx, type EnabledModules } from './pdp.ts'
-import { checkStepUp } from './stepup.ts'
+import { dbRefusal, dbRefusalToken, DERIVED_SOURCES, nowSecondsOf, personBySub, requireStepUp as requireStepUpClaims } from './shared.ts'
 import { assertUuid, inCustomerTx, UUID, type Sql } from './tx.ts'
 import { uuidv7 } from './uuid.ts'
 
@@ -45,51 +45,87 @@ export interface IssueRequest {
   source?: 'customer_admin' | 'control_panel' | 'meeting_role'
 }
 
-const now = (d: GrantDeps) => (d.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))()
+const now = (d: GrantDeps) => nowSecondsOf(d)
 
 interface Actor {
   kind: 'person' | 'operator'
   id: string
 }
 
-async function personBySub(tx: Sql, claims: Record<string, unknown>): Promise<string> {
-  const sub = claims.sub
-  if (typeof sub !== 'string' || !sub) throw new GrantError('forbidden', 'the token carries no subject')
-  const rows = await tx<{ person_id: string }[]>`SELECT person_id::text FROM idt.person WHERE idp_subject = ${sub} AND account_state = 'active'`
-  const p = rows[0]
-  if (!p) throw new GrantError('forbidden', 'the token subject is not an active person of this customer')
-  return p.person_id
-}
-
 function requireStepUp(g: Granter, deps: GrantDeps): void {
   if (g.kind !== 'person') return
-  const v = checkStepUp(g.claims, now(deps))
-  if (!v.ok) throw new GrantError('insufficient_user_authentication', `a fresh step-up is required (${v.reason})`)
+  requireStepUpClaims(g.claims, now(deps))
 }
 
-/** The granter must be allowed to administer grants in this body (PDP idt.grant.manage); operators always are. */
-async function authoriseManager(tx: Sql, deps: GrantDeps, customerId: string, granter: Granter, bodyId: string): Promise<Actor> {
+/** A resource a grant is restricted to (a committee, a meeting): the unit-aware part of the authority question. */
+interface Resource {
+  kind: string
+  id: string
+}
+
+/**
+ * The granter must be allowed to administer grants in this body, and for a grant that names a resource (a committee) in that
+ * committee: the PDP's body form decides idt.grant.manage, where a standing grant of the body matches every committee and a grant
+ * restricted to one committee matches that committee only. Operators always are. A person who holds the right only for OTHER
+ * committees of this body (a committee admin) is refused with unit_scope, so the caller learns the reach is the problem; a person
+ * with no authority in the body at all is refused with forbidden, as before.
+ */
+async function authoriseManager(tx: Sql, deps: GrantDeps, customerId: string, granter: Granter, bodyId: string, resource?: Resource | null): Promise<Actor> {
   if (granter.kind === 'operator') {
     assertUuid(granter.operatorId, 'operatorId')
     return { kind: 'operator', id: granter.operatorId }
   }
   const personId = await personBySub(tx, granter.claims)
-  const d = await decideInTx(tx, deps.enabledModules, { customerId, subject: { personId }, bodyId, capability: 'idt.grant.manage' })
-  if (!d.allow) {
-    // a customer-level role held in the verwaltung administers grants in every body of this customer (decision 2026-10-22)
-    const wide = d.reason === 'no_grant' ? await customerWideGrantRoles(tx, personId) : []
-    if (wide.length === 0) throw new GrantError('forbidden', `granting is not allowed in this body (${d.reason})`)
-  }
+  await requireManager(tx, deps, customerId, personId, bodyId, resource)
   return { kind: 'person', id: personId }
 }
 
+async function requireManager(tx: Sql, deps: GrantDeps, customerId: string, personId: string, bodyId: string, resource?: Resource | null): Promise<void> {
+  const d = await decideInTx(tx, deps.enabledModules, { customerId, subject: { personId }, bodyId, capability: 'idt.grant.manage', ...(resource ? { resource } : {}) })
+  if (d.allow) return
+  // a customer-level role held in the verwaltung administers grants in every body of this customer (decision 2026-10-22)
+  const wide = d.reason === 'no_grant' ? await customerWideGrantRoles(tx, personId) : []
+  if (wide.length > 0) return
+  if (d.reason === 'no_grant' && (await holdsCommitteeManage(tx, personId, bodyId))) throw new GrantError('unit_scope', 'the granter administers other committees of this body, not this one')
+  throw new GrantError('forbidden', `granting is not allowed in this body (${d.reason})`)
+}
+
+/** Does the person hold idt.grant.manage in this body through a live grant that is restricted to one committee (a committee admin)? */
+async function holdsCommitteeManage(tx: Sql, personId: string, bodyId: string): Promise<boolean> {
+  const rows = await tx<{ n: number }[]>`
+    SELECT count(*)::int AS n
+      FROM idt.authz_grant g
+      LEFT JOIN idt.role r ON r.role_key = g.role_key AND r.state = 'active'
+     WHERE g.subject_person_id = ${personId}::uuid AND g.body_id = ${bodyId}::uuid AND g.resource_id IS NOT NULL
+       AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())
+       AND ((g.grant_kind = 'capability' AND g.capability_key = 'idt.grant.manage')
+         OR (g.grant_kind = 'role' AND r.role_key IS NOT NULL AND 'idt.grant.manage' = ANY (r.capability_keys)))`
+  return (rows[0]?.n ?? 0) > 0
+}
+
+/** A customer-defined role (a custom role, an office bundle) as the database holds it. */
+interface RoleRow {
+  scope_level: 'body' | 'customer'
+  privileged: boolean
+  capability_keys: string[]
+  owner_org_unit_id: string | null
+  state: string
+  origin: string
+}
+async function loadRoleRow(tx: Sql, key: string): Promise<RoleRow | null> {
+  const rows = await tx<RoleRow[]>`SELECT scope_level, privileged, capability_keys, owner_org_unit_id::text, state, origin FROM idt.role WHERE role_key = ${key}`
+  return rows[0] ?? null
+}
+
 /** TRD-091: the claimed role must be one the SERVER verifies the granter holds, live, in this body, or a customer-level role held in the verwaltung. A role grant that names a resource (held for one unit) is not a role the granter holds. */
-async function verifyGranterRole(tx: Sql, personId: string, bodyId: string, granterRole: string | undefined): Promise<void> {
+async function verifyGranterRole(tx: Sql, personId: string, bodyId: string, granterRole: string | undefined, resource?: Resource | null): Promise<void> {
   if (!granterRole) throw new GrantError('bad_request', 'granterRole is required')
   if ((await customerWideGrantRoles(tx, personId)).includes(granterRole)) return
+  // held for the whole body, or held for exactly the committee (resource) the grant is made for: a committee admin names the role they hold there
   const held = await tx<{ n: number }[]>`
     SELECT count(*)::int AS n FROM idt.authz_grant g
-     WHERE g.subject_person_id = ${personId}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.resource_id IS NULL AND g.role_key = ${granterRole}
+     WHERE g.subject_person_id = ${personId}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.role_key = ${granterRole}
+       AND (g.resource_id IS NULL OR (g.resource_kind = ${resource?.kind ?? null}::text AND g.resource_id = ${resource?.id ?? null}::uuid))
        AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
   if ((held[0]?.n ?? 0) === 0) throw new GrantError('granter_role_mismatch', 'the named granter role is not a role the granter holds in this body')
 }
@@ -99,8 +135,6 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
   assertUuid(req.subjectPersonId, 'subjectPersonId')
   if (req.grantKind !== 'role' && req.grantKind !== 'capability') throw new GrantError('bad_request', 'grantKind must be role or capability')
   if (typeof req.key !== 'string' || req.key.startsWith('platform.')) throw new GrantError('platform_level', 'platform-level roles and capabilities are never granted by a customer')
-  const privileged = req.grantKind === 'role' ? isPrivilegedRole(req.key) : isPrivilegedCapability(req.key)
-  if (req.grantKind === 'role' ? !roleDef(req.key) : !capabilityDef(req.key)) throw new GrantError('unknown_key', `${req.grantKind} ${req.key} is not in the catalogue`)
   const source = req.source ?? (granter.kind === 'operator' ? 'control_panel' : 'customer_admin')
   if (granter.kind === 'person' && source !== 'customer_admin') throw new GrantError('forbidden', 'a person grants with source customer_admin only')
   if (granter.kind === 'operator' && source !== 'control_panel' && source !== 'meeting_role') throw new GrantError('forbidden', 'an operator grants with source control_panel only')
@@ -112,13 +146,45 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
   const validFromMs = req.validFrom ? Date.parse(req.validFrom) : now(deps) * 1000
   if (Number.isNaN(validFromMs)) throw new GrantError('bad_request', 'validFrom is not a timestamp')
   return inCustomerTx(sql, customerId, async (tx) => {
-    const actor = await authoriseManager(tx, deps, customerId, granter, req.bodyId)
-    if (actor.kind === 'person') {
-      await verifyGranterRole(tx, actor.id, req.bodyId, req.granterRole)
-      // TRD-113/TRD-091: holding the role is not enough; it must include what is granted
-      if (!roleIncludes(req.granterRole!, req.grantKind, req.key)) throw new GrantError('granter_role_mismatch', `the granter role does not include ${req.grantKind} ${req.key}`)
+    // WHO: the actor, resolved from the token; an operator is exempt from the guardrails of a person
+    let actor: Actor
+    if (granter.kind === 'operator') {
+      assertUuid(granter.operatorId, 'operatorId')
+      actor = { kind: 'operator', id: granter.operatorId }
+    } else {
+      actor = { kind: 'person', id: await personBySub(tx, granter.claims) }
+      // (1) nobody grants themselves anything: every grant kind, every source, before any other question
+      if (actor.id === req.subjectPersonId) throw new GrantError('self_grant', 'a person never grants themselves')
     }
-    if (actor.kind === 'person' && actor.id === req.subjectPersonId) throw new GrantError('self_grant', 'a person never grants themselves')
+    // (2) WHAT: a catalogue key, or an active customer-defined role (a custom role, an office bundle) the database holds
+    const vendorRole = req.grantKind === 'role' ? roleDef(req.key) : undefined
+    const customerRole = req.grantKind === 'role' && !vendorRole ? await loadRoleRow(tx, req.key) : null
+    if (req.grantKind === 'role' ? !vendorRole && !(customerRole && customerRole.origin === 'customer_defined' && customerRole.state === 'active') : !capabilityDef(req.key)) {
+      throw new GrantError('unknown_key', `${req.grantKind} ${req.key} is not in the catalogue`)
+    }
+    const privileged = req.grantKind === 'role' ? privilegedRole(req.key, customerRole) : isPrivilegedCapability(req.key)
+    // (3) the roster facts and the roster's own roles are never granted by hand (the database guard is the second line)
+    if (req.grantKind === 'capability' && capabilityDef(req.key)!.statuteBound) throw new GrantError('statute_bound_refused', `${req.key} is a fact of the roster, never granted`)
+    if (req.grantKind === 'role' && source === 'customer_admin' && ROSTER_ROLE_KEYS.has(req.key)) throw new GrantError('statute_bound_refused', `role ${req.key} comes from the roster only`)
+    // (5) customer-wide administrator roles need a customer-wide administrator
+    if (actor.kind === 'person' && req.grantKind === 'role' && CUSTOMER_ADMIN_ROLE_KEYS.has(req.key) && (await customerWideGrantRoles(tx, actor.id)).length === 0) {
+      throw new GrantError('admin_reach', `role ${req.key} is granted by a customer-wide administrator only`)
+    }
+    // a grant for a committee names a committee of THIS body (the unit proof of decideInOrgUnit): without it a standing grant of the body
+    // would match a committee of another body, and the grant would mean nothing but confuse every reader
+    if (req.resource?.kind === 'org_unit') {
+      const inBody = await tx`SELECT 1 FROM idt.org_unit WHERE org_unit_id = ${req.resource.id}::uuid AND body_id = ${req.bodyId}::uuid`
+      if (inBody.length === 0) throw new GrantError('unit_scope', 'the committee does not belong to this body')
+    }
+    // (4) authority, unit-aware: idt.grant.manage in the committee the grant is for (a committee admin reaches their committee only), or customer-wide
+    await authoriseManager(tx, deps, customerId, granter, req.bodyId, req.resource ?? null)
+    if (actor.kind === 'person') {
+      await verifyGranterRole(tx, actor.id, req.bodyId, req.granterRole, req.resource ?? null)
+      // TRD-113/TRD-091: holding the role is not enough; it must include what is granted
+      if (!roleIncludes(req.granterRole!, req.grantKind, req.key, undefined, customerRole ? { scopeLevel: customerRole.scope_level } : undefined)) {
+        throw new GrantError('granter_role_mismatch', `the granter role does not include ${req.grantKind} ${req.key}`)
+      }
+    }
     if (privileged) requireStepUp(granter, deps)
     const person = await tx`SELECT 1 FROM idt.person WHERE person_id = ${req.subjectPersonId}::uuid AND account_state = 'active'`
     if (person.length === 0) throw new GrantError('unknown_subject', 'no such person in this customer')
@@ -136,10 +202,14 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
         throw new GrantError('module_not_enabled', `module ${def.moduleKey} is not enabled for this customer`)
       }
     } else {
-      const scope = roleDef(req.key)!.scopeLevel
+      const scope = vendorRole ? vendorRole.scopeLevel : customerRole!.scope_level
       const inVerwaltung = body[0]!.kind_key === 'verwaltung'
       if (scope === 'customer' && !inVerwaltung) throw new GrantError('role_scope', 'customer-level roles are granted in the verwaltung body only')
       if (scope === 'body' && inVerwaltung) throw new GrantError('role_scope', 'body-level roles are granted outside the verwaltung only')
+      // a role owned by one committee is held for that committee only (the database guard is the second line)
+      if (customerRole?.owner_org_unit_id && (req.resource?.kind !== 'org_unit' || req.resource.id !== customerRole.owner_org_unit_id)) {
+        throw new GrantError('role_owner_scope', `role ${req.key} is held for its own committee only`)
+      }
     }
     const live = await tx`SELECT 1 FROM idt.${tx.unsafe(req.grantKind === 'role' ? 'role' : 'capability')} WHERE ${tx.unsafe(req.grantKind === 'role' ? 'role_key' : 'capability_key')} = ${req.key} AND ${tx.unsafe(req.grantKind === 'role' ? "state = 'active'" : "state = 'available'")}`
     if (live.length === 0) throw new GrantError('unknown_key', `${req.key} is not available in this customer (run authz sync)`)
@@ -159,8 +229,7 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
                   granter_kind, granted_by::text, source, state, revoked_at, revoke_reason, row_version`
       row = rows[0]!
     } catch (e) {
-      if ((e as { code?: string }).code === '23514') throw new GrantError('constraint', (e as Error).message)
-      throw e
+      throw dbRefusal(e)
     }
     await emitGrantEvent(tx, 'granted', row)
     return row
@@ -170,16 +239,25 @@ export async function issueGrant(sql: Sql, deps: GrantDeps, customerId: string, 
 const GRANT_COLS = `grant_id::text, body_id::text, subject_person_id::text, grant_kind, role_key, capability_key, resource_kind, resource_id::text, valid_from, valid_until,
                   granter_kind, granted_by::text, source, state, revoked_at, revoke_reason, row_version`
 
+/** A refusal of the database's own revoke guards (check_violation, the token first in the message) becomes the typed error; anything else passes through. */
+function revokeRefusal(e: unknown): unknown {
+  return dbRefusalToken(e) ?? e
+}
+
 async function closeRows(tx: Sql, ids: string[], revoker: Actor | null, reason: string): Promise<GrantRow[]> {
   if (ids.length === 0) return []
   const kind = revoker?.kind ?? 'system'
   const by = revoker?.id ?? null
-  return tx.unsafe<GrantRow[]>(
-    `UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = $2, revoked_by = $3::uuid, revoke_reason = $4,
-            updated_by_kind = $2, updated_by = $3::uuid
-      WHERE grant_id = ANY ($1::uuid[]) AND state IN ('scheduled', 'active') RETURNING ${GRANT_COLS}`,
-    [ids, kind, by, reason] as never[],
-  )
+  try {
+    return await tx.unsafe<GrantRow[]>(
+      `UPDATE idt.authz_grant SET state = 'revoked', revoked_at = now(), revoked_by_kind = $2, revoked_by = $3::uuid, revoke_reason = $4,
+              updated_by_kind = $2, updated_by = $3::uuid
+        WHERE grant_id = ANY ($1::uuid[]) AND state IN ('scheduled', 'active') RETURNING ${GRANT_COLS}`,
+      [ids, kind, by, reason] as never[],
+    )
+  } catch (e) {
+    throw revokeRefusal(e)
+  }
 }
 
 /**
@@ -188,11 +266,14 @@ async function closeRows(tx: Sql, ids: string[], revoker: Actor | null, reason: 
  * rule issueGrant applies with the named granterRole. A capability grant is checked at the grant body's scope
  * (the verwaltung confers customer-level authority), as issueGrant does. Operators are exempt (control-panel authority).
  */
-async function assertRevokeIncluded(tx: Sql, actor: Actor, bodyId: string, g: { role_key: string | null; capability_key: string | null }): Promise<void> {
+async function assertRevokeIncluded(tx: Sql, actor: Actor, bodyId: string, g: { role_key: string | null; capability_key: string | null; resource_kind: string | null; resource_id: string | null }): Promise<void> {
   if (actor.kind !== 'person') return
+  // a customer-defined role (a custom role, an office bundle) is read from the database: the vendor catalogue does not know it
+  const customerRole = g.role_key && !roleDef(g.role_key) ? await loadRoleRow(tx, g.role_key) : null
   const held = await tx<{ role_key: string }[]>`
     SELECT DISTINCT g.role_key FROM idt.authz_grant g
-     WHERE g.subject_person_id = ${actor.id}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role' AND g.resource_id IS NULL
+     WHERE g.subject_person_id = ${actor.id}::uuid AND g.body_id = ${bodyId}::uuid AND g.grant_kind = 'role'
+       AND (g.resource_id IS NULL OR (g.resource_kind = ${g.resource_kind}::text AND g.resource_id = ${g.resource_id}::uuid))
        AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())`
   const roles = [...new Set([...held.map((h) => h.role_key), ...(await customerWideGrantRoles(tx, actor.id))])]
   const kind = g.role_key ? 'role' : 'capability'
@@ -203,23 +284,36 @@ async function assertRevokeIncluded(tx: Sql, actor: Actor, bodyId: string, g: { 
     if (body.length === 0) throw new GrantError('unknown_body', 'no such body in this customer')
     scope = body[0]!.kind_key === 'verwaltung' ? 'customer' : 'body'
   }
-  // A role that grants everything closes any capability unscoped: an operator or system source can leave a verwaltung
-  // capability no customer-scope role carries, and it must not survive a council_admin's revoke (or block revoke-all).
-  const includes = (r: string) => roleIncludes(r, kind, key, roleDef(r)?.grants === 'all' ? undefined : scope)
+  // A role that grants everything closes any capability grant, whatever key it names: an operator or system source can leave a
+  // capability no vendor role carries (a right the catalogue added after the row was written, fin.budget.edit, or a statute key that
+  // catalogue 1.2.0 took out of every bundle), and it must not survive a council_admin's revoke (or block revoke-all). A statute key
+  // can no longer be issued by anyone, so no role "includes" it: a grant that still names one is closed by whoever has the authority
+  // over its body (checked by the caller); closing it only removes a right that is inert in the decision point.
+  const includes = (r: string) => {
+    const reach = roleDef(r)?.grants
+    if (kind === 'capability' && (reach === 'all' || (capabilityDef(key)?.statuteBound === true && reach === 'body'))) return true
+    return roleIncludes(r, kind, key, scope, customerRole ? { scopeLevel: customerRole.scope_level } : undefined)
+  }
   if (!roles.some(includes)) throw new GrantError('granter_role_mismatch', `no role the revoker holds includes ${kind} ${key}${scope ? ` at ${scope} scope` : ''}`)
 }
 
 export async function revokeGrant(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, grantId: string): Promise<GrantRow> {
   assertUuid(grantId, 'grantId')
   return inCustomerTx(sql, customerId, async (tx) => {
-    const cur = await tx<{ body_id: string; role_key: string | null; capability_key: string | null; state: string }[]>`
-      SELECT body_id::text, role_key, capability_key, state FROM idt.authz_grant WHERE grant_id = ${grantId}::uuid`
+    const cur = await tx<{ body_id: string; role_key: string | null; capability_key: string | null; state: string; source: string; resource_kind: string | null; resource_id: string | null }[]>`
+      SELECT body_id::text, role_key, capability_key, state, source, resource_kind, resource_id::text FROM idt.authz_grant WHERE grant_id = ${grantId}::uuid`
     const g = cur[0]
     if (!g) throw new GrantError('not_open', 'no such grant in this customer')
-    const who = await authoriseManager(tx, deps, customerId, revoker, g.body_id)
+    const who = await authoriseManager(tx, deps, customerId, revoker, g.body_id, g.resource_id ? { kind: g.resource_kind!, id: g.resource_id } : null)
     await assertRevokeIncluded(tx, who, g.body_id, g)
-    const privileged = g.role_key ? isPrivilegedRole(g.role_key) : g.capability_key ? isPrivilegedCapability(g.capability_key) : false
+    // the vendor catalogue knows the built-in roles only: a customer-defined one is read from its row
+    const customerRole = g.role_key && !roleDef(g.role_key) ? await loadRoleRow(tx, g.role_key) : null
+    const privileged = g.role_key ? privilegedRole(g.role_key, customerRole) : g.capability_key ? isPrivilegedCapability(g.capability_key) : false
     if (privileged) requireStepUp(revoker, deps)
+    // after the authority checks, so a caller without authority learns nothing of the grant's origin
+    if (DERIVED_SOURCES.has(g.source) && (g.state === 'scheduled' || g.state === 'active')) {
+      throw new GrantError('derived_grant', 'a derived grant follows its membership or tenure; end that instead')
+    }
     const rows = await closeRows(tx, [grantId], who, 'manual')
     const row = rows[0]
     if (!row) throw new GrantError('not_open', 'the grant is already closed')
@@ -233,19 +327,43 @@ export async function revokeGrant(sql: Sql, deps: GrantDeps, customerId: string,
  * live role)? revokeAllForPerson asks this BEFORE it looks at the target, so a caller with no authority gets the same refusal whether or not
  * the target has any open grant (no existence oracle).
  */
-async function holdsAnyManageAuthority(tx: Sql, deps: GrantDeps, customerId: string, personId: string): Promise<boolean> {
+async function holdsAnyManageAuthority(tx: Sql, personId: string): Promise<boolean> {
   if ((await customerWideGrantRoles(tx, personId)).length > 0) return true
-  const bodies = await tx<{ body_id: string }[]>`
-    SELECT DISTINCT body_id::text FROM idt.authz_grant
-     WHERE subject_person_id = ${personId}::uuid AND grant_kind = 'role' AND state IN ('active', 'scheduled') AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now())`
-  for (const b of bodies) {
-    if ((await decideInTx(tx, deps.enabledModules, { customerId, subject: { personId }, bodyId: b.body_id, capability: 'idt.grant.manage' })).allow) return true
-  }
-  return false
+  // any live grant that carries idt.grant.manage, for a body or for one committee of it (a committee admin): the per-grant authority is checked below
+  const rows = await tx<{ n: number }[]>`
+    SELECT count(*)::int AS n
+      FROM idt.authz_grant g
+      LEFT JOIN idt.role r ON r.role_key = g.role_key AND r.state = 'active'
+     WHERE g.subject_person_id = ${personId}::uuid AND g.state IN ('active', 'scheduled') AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())
+       AND ((g.grant_kind = 'capability' AND g.capability_key = 'idt.grant.manage')
+         OR (g.grant_kind = 'role' AND r.role_key IS NOT NULL AND 'idt.grant.manage' = ANY (r.capability_keys)
+             AND (r.scope_level = 'body' OR EXISTS (SELECT 1 FROM idt.body b WHERE b.body_id = g.body_id AND b.kind_key = 'verwaltung'))))`
+  return (rows[0]?.n ?? 0) > 0
 }
 
-/** PRD-IDN-002: revoke every open grant of a person in one step-up window; one revoked event per grant. */
-export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, personId: string): Promise<GrantRow[]> {
+/** An open derived grant with the roster row it follows: the membership or the tenure, and the role it confers. */
+export interface DerivedGrantRow extends GrantRow {
+  origin_membership_id: string | null
+  origin_tenure_id: string | null
+}
+
+export interface RevokeAllResult {
+  /** the open grants that were closed, one revoked event each */
+  closed: GrantRow[]
+  /**
+   * Open derived grants (membership_default, seat_tenure) that were left open: they follow their membership or tenure, each with its
+   * origin (membership or tenure id) and role. Only those in bodies the revoker has grant authority over are listed.
+   */
+  remainingDerived: DerivedGrantRow[]
+}
+
+/**
+ * PRD-IDN-002: close every open grant of a person that is NOT derived from the roster, in one step-up window; one revoked event per
+ * closed grant. A derived grant (membership_default, seat_tenure) is left open and is never part of `closed`: it ends with its
+ * membership or tenure. The call does not fail because of it; the caller learns that some remain through `remainingDerived`.
+ * Authority, role inclusion and the last-council-admin rule apply to every grant that is closed.
+ */
+export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: string, revoker: Granter, personId: string): Promise<RevokeAllResult> {
   assertUuid(personId, 'personId')
   requireStepUp(revoker, deps)
   return inCustomerTx(sql, customerId, async (tx) => {
@@ -256,16 +374,33 @@ export async function revokeAllForPerson(sql: Sql, deps: GrantDeps, customerId: 
       who = { kind: 'operator', id: revoker.operatorId }
     } else {
       who = { kind: 'person', id: await personBySub(tx, revoker.claims) }
-      if (!(await holdsAnyManageAuthority(tx, deps, customerId, who.id))) throw new GrantError('forbidden', 'granting is not allowed for this person')
+      if (!(await holdsAnyManageAuthority(tx, who.id))) throw new GrantError('forbidden', 'granting is not allowed for this person')
     }
-    const open = await tx<{ grant_id: string; body_id: string; role_key: string | null; capability_key: string | null }[]>`
-      SELECT grant_id::text, body_id::text, role_key, capability_key FROM idt.authz_grant WHERE subject_person_id = ${personId}::uuid AND state IN ('scheduled', 'active') ORDER BY grant_id`
-    for (const bodyId of new Set(open.map((o) => o.body_id))) await authoriseManager(tx, deps, customerId, revoker, bodyId)
+    const open = await tx.unsafe<DerivedGrantRow[]>(
+      `SELECT ${GRANT_COLS}, origin_membership_id::text, origin_tenure_id::text FROM idt.authz_grant WHERE subject_person_id = $1::uuid AND state IN ('scheduled', 'active') ORDER BY grant_id`,
+      [personId] as never[],
+    )
+    const derived = open.filter((o) => DERIVED_SOURCES.has(o.source))
+    const closable = open.filter((o) => !DERIVED_SOURCES.has(o.source))
+    // the authority is unit-aware: a grant restricted to a committee is judged for that committee
+    const pairs = new Map(closable.map((o) => [`${o.body_id}|${o.resource_kind ?? ''}|${o.resource_id ?? ''}`, o]))
+    for (const o of pairs.values()) await authoriseManager(tx, deps, customerId, revoker, o.body_id, o.resource_id ? { kind: o.resource_kind!, id: o.resource_id } : null)
     // TRD-113: one grant the revoker's roles do not include refuses the whole call (nothing is closed)
-    for (const o of open) await assertRevokeIncluded(tx, who, o.body_id, o)
-    const rows = await closeRows(tx, open.map((o) => o.grant_id), who, 'manual')
-    for (const r of rows) await emitGrantEvent(tx, 'revoked', r)
-    return rows
+    for (const o of closable) await assertRevokeIncluded(tx, who, o.body_id, o)
+    // a derived grant is reported only where the revoker has authority: the count is no oracle for other bodies
+    const reportable = new Set<string>()
+    const keyOf = (o: DerivedGrantRow) => `${o.body_id}|${o.resource_kind ?? ''}|${o.resource_id ?? ''}`
+    for (const o of new Map(derived.map((d) => [keyOf(d), d])).values()) {
+      try {
+        await authoriseManager(tx, deps, customerId, revoker, o.body_id, o.resource_id ? { kind: o.resource_kind!, id: o.resource_id } : null)
+        reportable.add(keyOf(o))
+      } catch (e) {
+        if (!(e instanceof GrantError && (e.code === 'forbidden' || e.code === 'unit_scope'))) throw e
+      }
+    }
+    const closed = await closeRows(tx, closable.map((o) => o.grant_id), who, 'manual')
+    for (const r of closed) await emitGrantEvent(tx, 'revoked', r)
+    return { closed, remainingDerived: derived.filter((o) => reportable.has(keyOf(o))) }
   })
 }
 

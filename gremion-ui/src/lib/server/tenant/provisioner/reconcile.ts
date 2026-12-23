@@ -53,6 +53,7 @@ export const RECONCILE_CHECK_NAMES = [
   'gremion-ui-acr-mapper', // §4-1  acr protocol-mapper on gremion-ui
   'gremion-ui-sub-mapper', // §4-1  uid sub protocol-mapper on gremion-ui
   'gremion-ui-auth-time-mapper', // TASK-081  auth_time claim (user-session note AUTH_TIME) on gremion-ui: no claim, no fresh step-up
+  'gremion-ui-kernel-audience-mapper', // user management  audience gremion-kernel-api in the gremion-ui access token: the kernel API refuses the Bearer roster writes without it
   'bearer-clients-sub', // TASK-033-a  every client whose tokens reach the Bearer branch issues `sub` in its access token
   'gremion-ui-redirect-uris', // §4-4  exact per-tenant redirect URIs (#240)
   'gremion-ui-web-origins', // §4-4  exact per-tenant web-origins (#240)
@@ -87,6 +88,7 @@ export type KernelDbCheckName = (typeof KERNEL_DB_CHECK_NAMES)[number]
  *  contract list above. */
 export const REENSURE_CHECK_NAMES = [
   'purger-connect', // #89  the purger role holds CONNECT, schema USAGE and the purge-table grants on the customer's kernel database (the purge run logs in as it)
+  'kernel-app-reader', // user management (U3)  the app role's explicit grants on the kernel model idt.* (SELECT on twelve tables, INSERT and UPDATE on nine, never DELETE or TRUNCATE), asserted from its direct grants, so gremion-ui's roster access does not depend on the owner membership (TASK-192); the kernel API uses the same role and needs its own grants before that membership is removed
   'kernel-api-nats-seed', // #88  the kernel-api NATS seed of the customer exists and the broker serves its account
 ] as const
 export type ReensureCheckName = (typeof REENSURE_CHECK_NAMES)[number]
@@ -472,6 +474,33 @@ function isAuthTimeMapper(m: MapperRep): boolean {
   )
 }
 
+/**
+ * The audience mapper the base template's gremion-ui client carries (docker/keycloak/realm-export.base.json). The kernel API accepts a
+ * Bearer token only when its audience is gremion-kernel-api; the roster writes of the app (user management) call it with the signed-in
+ * person's access token. A realm made before the mapper existed never got it from the template; reconcile reports and repairs it.
+ */
+const KERNEL_AUDIENCE_MAPPER_REP = {
+  name: 'audience-gremion-kernel-api',
+  protocol: 'openid-connect',
+  protocolMapper: 'oidc-audience-mapper',
+  consentRequired: false,
+  config: {
+    'included.custom.audience': 'gremion-kernel-api',
+    'id.token.claim': 'false',
+    'access.token.claim': 'true',
+    'introspection.token.claim': 'true',
+  },
+}
+
+/** Is this mapper the kernel audience one, in the form the Bearer path needs (the audience reaches the access token)? */
+function isKernelAudienceMapper(m: MapperRep): boolean {
+  return (
+    m.protocolMapper === 'oidc-audience-mapper' &&
+    m.config?.['included.custom.audience'] === 'gremion-kernel-api' &&
+    m.config?.['access.token.claim'] === 'true'
+  )
+}
+
 /** The mapper reconcile adds when a Bearer client has no sub: the one the base template's gremion-ui carries. */
 const SUB_MAPPER_REP = {
   name: 'sub',
@@ -642,6 +671,7 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
     fail('gremion-ui-acr-mapper', 'gremion-ui client absent — acr mapper cannot be verified')
     fail('gremion-ui-sub-mapper', 'gremion-ui client absent — sub mapper cannot be verified')
     fail('gremion-ui-auth-time-mapper', 'gremion-ui client absent — auth_time mapper cannot be verified')
+    fail('gremion-ui-kernel-audience-mapper', 'gremion-ui client absent — the kernel audience mapper cannot be verified')
     fail('gremion-ui-redirect-uris', 'gremion-ui client absent — redirect URIs cannot be verified')
     fail('gremion-ui-web-origins', 'gremion-ui client absent — web-origins cannot be verified')
     fail('gremion-ui-pkce', 'gremion-ui client absent — PKCE cannot be verified')
@@ -668,6 +698,12 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
       pass('gremion-ui-auth-time-mapper')
     } else {
       fail('gremion-ui-auth-time-mapper', 'gremion-ui has no auth_time mapper (oidc-usersessionmodel-note-mapper AUTH_TIME -> auth_time in the access token): a privileged grant cannot pass its fresh step-up (TASK-081)')
+    }
+
+    if (mappers.some(isKernelAudienceMapper)) {
+      pass('gremion-ui-kernel-audience-mapper')
+    } else {
+      fail('gremion-ui-kernel-audience-mapper', 'gremion-ui has no audience mapper for gremion-kernel-api (oidc-audience-mapper, access token): the kernel API refuses the roster writes of the app')
     }
 
     const expected = expectedUiUris(base, apexDomain, tenantHost)
@@ -969,6 +1005,17 @@ export async function reconcileRealm(rawTransport: KcTransport, opts: ReconcileO
     if (existing?.id) await transport('PUT', `${path}/${existing.id}`, { ...AUTH_TIME_MAPPER_REP, id: existing.id })
     else await transport('POST', path, AUTH_TIME_MAPPER_REP)
     applied.push('gremion-ui-auth-time-mapper')
+  }
+
+  // The kernel audience mapper on gremion-ui: a drifted mapper of that name is updated in place (a second POST would 409 on the name),
+  // a missing one is added. The post-apply re-verify below reads the result.
+  if (failedNames.has('gremion-ui-kernel-audience-mapper') && ui?.id) {
+    const live = (await get<MapperRep[]>(`/clients/${ui.id}/protocol-mappers/models`)) ?? []
+    const existing = live.find((m) => m.name === KERNEL_AUDIENCE_MAPPER_REP.name && m.id)
+    const path = `/admin/realms/${realmSeg(realm)}/clients/${ui.id}/protocol-mappers/models`
+    if (existing?.id) await transport('PUT', `${path}/${existing.id}`, { ...KERNEL_AUDIENCE_MAPPER_REP, id: existing.id })
+    else await transport('POST', path, KERNEL_AUDIENCE_MAPPER_REP)
+    applied.push('gremion-ui-kernel-audience-mapper')
   }
 
   // Karenz phase 1: create the `vorstand` realm role when it is absent (a 409 means another writer won the race

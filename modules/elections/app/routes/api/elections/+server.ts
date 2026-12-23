@@ -1,7 +1,8 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights'
 import {
   HeliosClient,
   HeliosAppError,
@@ -48,14 +49,15 @@ function toListItem(
   }
 }
 
-export const GET: RequestHandler = async ({ locals }) => {
-  const session = await locals.auth()
+export const GET: RequestHandler = async (event) => {
+  const session = await event.locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
+  if (!user || !(await checkRight(event, user, { right: 'elections.view', scope: 'customer', legacy: Role.Member, site: 'modules/elections/app/routes/api/elections/+server.ts#GET:GET:1', module: 'elections' }))) {
     return json({ success: false, error: 'Forbidden' } satisfies ApiResponse<never>, { status: 403 })
   }
 
-  const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
+  // the list of every committee's elections: the right for the whole customer, one committee's manager does not get it
+  const isAdmin = await checkRight(event, user, { right: 'elections.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'modules/elections/app/routes/api/elections/+server.ts#GET:GET:2', module: 'elections' })
 
   // Admins see all elections; members see elections for org-units they belong to.
   const rows = isAdmin
@@ -126,17 +128,23 @@ function heliosErrorResponse(err: unknown): Response {
   )
 }
 
-export const POST: RequestHandler = async ({ request, locals, fetch }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request, locals, fetch } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) {
+  if (!user || !(await checkRight(event, user, { right: 'elections.view', scope: 'customer', legacy: Role.Member, site: 'modules/elections/app/routes/api/elections/+server.ts#POST:POST:1', module: 'elections' }))) {
     return json({ success: false, error: 'Forbidden' } satisfies ApiResponse<never>, { status: 403 })
   }
-  if (!hasRole(user.roles, Role.CouncilAdmin)) {
+  // read before the second gate: the election is created for the named committee, so that committee is asked. What the parser
+  // objects to is answered only after the gate, so a caller who may not create gets the 403 whatever the body is.
+  const parsed = parseJsonBody(request)
+  const named = ((await parsed.catch(() => null)) as { committeeId?: unknown } | null)?.committeeId
+  const unit = typeof named === 'string' ? named : ''
+  if (!(await checkRight(event, user, { right: 'elections.create', scope: { unit }, legacy: Role.CouncilAdmin, site: 'modules/elections/app/routes/api/elections/+server.ts#POST:POST:2', module: 'elections' }))) {
     return json({ success: false, error: 'Forbidden' } satisfies ApiResponse<never>, { status: 403 })
   }
+  const raw = await parsed
 
-  const raw = await parseJsonBody(request)
   // A malformed/missing body (or one without the required questions array)
   // returns a clean 400 instead of throwing a 500 when body.questions.map(...)
   // is dereferenced below. The cast is retained for the remaining fields so the

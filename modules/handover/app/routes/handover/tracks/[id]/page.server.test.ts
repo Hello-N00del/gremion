@@ -25,7 +25,7 @@ vi.mock('$lib/server/handover/access', () => {
   const access = { visibleUnitIds: async () => h.scope }
   return { handoverAccess: access, visibleUnitIds: access.visibleUnitIds }
 })
-vi.mock('$lib/server/db', () => ({ getDb: () => Object.assign(async () => h.roleRows, {}) }))
+vi.mock('$lib/server/handover/roster-reads', () => ({ allOffices: async () => h.roleRows.map((r) => ({ id: r.id, name: r.name, orgUnitId: r.org_unit_id })) }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: async () => null, listOrgUnits: async () => [{ id: UNIT, name: 'StuRa' }] }))
 
 import { load } from './+page.server'

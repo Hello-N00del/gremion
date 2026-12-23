@@ -4,7 +4,7 @@
 // homeserver through the Synapse admin join API, which ignores join rules. That
 // put Guests and strangers into committee_only unit rooms.
 // Now: a Guest is never auto-joined; a Member is joined only to the Matrix
-// rooms of the org units they belong to (provisioning ledger, org_unit_members).
+// rooms of the org units they belong to (the roster port, then the provisioning ledger).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Role } from '$lib/auth/types'
 
@@ -36,13 +36,15 @@ vi.mock('$lib/server/messages/admin/room-admin', () => ({
   getRoomArchiveMarker: h.marker,
   createRoom: vi.fn(),
 }))
-// The unit-room source is the kernel DB (provisioning ledger x org_unit_members).
+// the roster port names the caller's units (here: one unit per known person, keyed by their id); the ledger names their rooms
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnitIdsForUser: async (userId: string) => (userId in h.unitRooms ? [userId] : []),
+}))
 vi.mock('$lib/server/db', () => ({
   getDb: () => (strings: TemplateStringsArray, ...values: unknown[]) => {
-    const q = strings.join('?')
-    if (q.includes('provisioning_resources')) {
-      const userId = values.find((v) => typeof v === 'string' && v in h.unitRooms) as string | undefined
-      return Promise.resolve((userId ? h.unitRooms[userId]! : []).map((roomId) => ({ roomId })))
+    if (strings.join('?').includes('provisioning_resources')) {
+      const units = values.find(Array.isArray) as string[]
+      return Promise.resolve(units.flatMap((u) => h.unitRooms[u] ?? []).map((roomId) => ({ roomId })))
     }
     return Promise.resolve([])
   },

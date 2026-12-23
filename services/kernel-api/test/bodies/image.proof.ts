@@ -14,6 +14,7 @@ import { adminConnectOptionsFor } from '@gremion/nats-auth'
 import { jetstreamManager } from '@nats-io/jetstream'
 import { connect as natsConnect } from '@nats-io/transport-node'
 import { expect, it } from 'vitest'
+import { syncAuthzCatalogue } from '../../src/authz/sync.ts'
 import { operatorAuthorizer } from '../../src/bodies/authz.ts'
 import { createBodiesService } from '../../src/bodies/service.ts'
 import { kernelDatabaseOf } from '../../src/tenancy/target.ts'
@@ -68,6 +69,9 @@ it(`image proof ${process.env.T080_IMAGE_MODE}`, { timeout: 240_000 }, async () 
     const app = pgConnect(db, { user: `k_${hex}_app`, password: appPassword, max: 3 })
     try {
       const run = uuidv7().slice(-6) // re-runnable: body and unit names are unique per customer
+      // The derived-grant trigger (migration 0008) needs the role rows for the membership below, so the vendor catalogue
+      // sync (syncAuthzCatalogue) runs after migrate.
+      await syncAuthzCatalogue(app, { customerId: id, moduleIds: new Map(), enabledModules: new Set() })
       const svc = createBodiesService({ authorizer: operatorAuthorizer })
       const ctx = { sql: app, customerId: id, actor: { kind: 'operator' as const, id: uuidv7() } }
       const body = await svc.createBody(ctx, { kindKey: 'stura', name: `Studierendenrat ${run}`, shortName: 'StuRa' })

@@ -3,9 +3,19 @@
   import type { PageData } from './$types'
   import { lang, t } from '$lib/i18n'
   import { page } from '$app/state'
-  import { untrack } from 'svelte'
+  import { goto, invalidateAll } from '$app/navigation'
+  import { onMount, untrack } from 'svelte'
+  import { currentIntlTag } from '$lib/i18n/format'
+  import AdminLevelPanel, { type AdminInput } from '$lib/components/members/AdminLevelPanel.svelte'
+  import BulkEndDialog, { type BulkEndInput } from '$lib/components/members/BulkEndDialog.svelte'
+  import GrantPanel from '$lib/components/members/GrantPanel.svelte'
+  import TermBadge from '$lib/components/members/TermBadge.svelte'
+  import VotingToggle, { type VotingInput } from '$lib/components/members/VotingToggle.svelte'
+  import { BUTTON, answerText } from '$lib/components/members/member-answers'
+  import { leaveForStepUp, takeKept, toUrl } from '$lib/components/members/step-up-return'
+  import { termState } from '$lib/components/members/term-state'
 
-  let { data }: { data: PageData } = $props()
+  let { data, navigate = toUrl }: { data: PageData; navigate?: (url: string) => void } = $props()
 
   // The "all" chip is a sentinel the filter compares with; its text is the catalogue's.
   const ALL = '\u0000all'
@@ -19,6 +29,68 @@
     const handle = page.url.searchParams.get('member')
     if (handle) selected = untrack(() => data.members).find((m) => m.id === handle) ?? null
   })
+
+  // ── Member administration (kernel roster) ─────────────────────────────────
+  // The server reads a person's data when the address names them, so choosing a person puts them there. Without that data the panel is as it was.
+  const detail = $derived(data.memberAdmin && selected && data.memberDetail?.handle === selected.id ? data.memberDetail : null)
+  const STAY = { replaceState: true, noScroll: true, keepFocus: true }
+
+  interface Kept {
+    handle: string
+    vote?: VotingInput & { membershipId: string }
+    grant?: { id: string }
+    admin?: AdminInput
+    bulk?: BulkEndInput
+  }
+  // what came back from the second factor, for the panels of that one person
+  let resume = $state<Kept | null>(null)
+  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: boolean } | null>(null)
+  let notices = $state<string[]>([])
+
+  const resumed = $derived(resume !== null && resume.handle === selected?.id ? resume : null)
+  // A record parked before 1911 (a superseded or withdrawn one, roster_change) was never held: the committee history leaves it out, and so does this list.
+  const tenures = $derived((detail?.tenures ?? []).filter((x) => !(x.closed && x.startsOn < '1911-01-01')))
+  const endable = $derived(tenures.filter((x) => x.canEnd).map((x) => ({ tenureId: x.id, office: x.office, name: selected?.name ?? '' })))
+
+  function forget() {
+    resume = null
+    bulk = null
+    notices = []
+  }
+
+  function select(m: PageData['members'][number]) {
+    forget()
+    selected = m
+    if (data.memberAdmin) void goto(`/members?member=${encodeURIComponent(m.id)}`, STAY)
+  }
+
+  function close() {
+    forget()
+    selected = null
+    if (data.memberAdmin && page.url.searchParams.has('member')) void goto('/members', STAY)
+  }
+
+  function stepUp(kept: Omit<Kept, 'handle'>) {
+    if (!selected) return
+    leaveForStepUp('member', { handle: selected.id, ...kept }, `/members?member=${encodeURIComponent(selected.id)}`, navigate)
+  }
+
+  async function changed(said: string[]) {
+    bulk = null
+    notices = said
+    await invalidateAll()
+  }
+
+  onMount(() => {
+    if (data.roster !== 'kernel') return
+    const kept = takeKept<Kept>('member')
+    if (kept === null) return
+    resume = kept
+    notices = [$t('members.admin.detail.step_up_back')]
+    if (kept.bulk) bulk = { preselected: [], initial: kept.bulk, back: true }
+  })
+
+  const day = (iso: string): string => new Date(iso).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })
 
   // design roleHue (contracts.jsx): role-tag accent per friendly role.
   // Keyed by the label the server sends (member-view.ts), which is in the person's language.
@@ -54,7 +126,8 @@
       body: JSON.stringify({ enabled }),
     })
     if (!res.ok) {
-      alert($t('members.personSStatusCould'))
+      // the kernel roster says why it refused; the app's roster keeps the one sentence
+      alert(data.roster === 'kernel' ? answerText(res.status, await res.json().catch(() => ({})), $t, $t('members.personSStatusCould')) : $t('members.personSStatusCould'))
       return
     }
     const m = data.members.find((x) => x.id === handle)
@@ -74,6 +147,13 @@
   </div>
 </div>
 
+{#if data.canInvite}
+  <p class="mb-3 flex flex-wrap gap-x-4 text-base" lang={$lang}>
+    <a class="{BUTTON} inline-flex items-center underline" href="/members/invite">{$t('members.admin.invite.title')}</a>
+    <a class="{BUTTON} inline-flex items-center underline" href="/members/pending">{$t('members.admin.invite.openInvitations')}</a>
+  </p>
+{/if}
+
 {#if data.isAdmin}
   <div class="filter-row">
     {#each allRoles as r (r)}
@@ -91,7 +171,7 @@
   <ul class="member-list">
     {#each shown as m (m.id)}
       <li class="member-row" class:disabled={!m.enabled}>
-        <button class="member-main" onclick={() => (selected = m)}>
+        <button class="member-main" onclick={() => select(m)}>
           <span class="mav">{initials(m.name)}</span>
           <span class="who">
             <span class="member-name">{m.name}</span>
@@ -123,9 +203,9 @@
 {/if}
 
 {#if selected}
-  <button class="scrim" aria-label={$t('palette.hint.close')} onclick={() => (selected = null)}></button>
+  <button class="scrim" aria-label={$t('palette.hint.close')} onclick={close}></button>
   <aside class="detail-slideover" aria-label={$t('members.memberDetails')}>
-    <button class="close" onclick={() => (selected = null)} aria-label={$t('palette.hint.close')}>✕</button>
+    <button class="close" onclick={close} aria-label={$t('palette.hint.close')}>✕</button>
     <div class="detail-head">
       <span class="mav lg">{initials(selected.name)}</span>
       <div>
@@ -162,7 +242,114 @@
         {/each}
       </div>
     {/if}
+
+    {#if data.memberAdmin && data.detailFailed}
+      <p class="block text-sm text-rust" role="alert">{$t('members.admin.detail.load_failed')}</p>
+    {/if}
+    {#if detail}
+      {#each notices as notice (notice)}
+        <p class="block text-sm text-ink-muted" role="status">{notice}</p>
+      {/each}
+      {#key resumed}
+        <div class="block">
+          <div class="block-label mono">{$t('members.admin.detail.terms.title')}</div>
+          {#if tenures.length === 0}
+            <p class="text-sm text-ink-muted">{$t('members.admin.detail.terms.none')}</p>
+          {/if}
+          <ul class="flex flex-col gap-3">
+            {#each tenures as x (x.id)}
+              {@const state = termState(x)}
+              {@const end = x.endedOn ?? x.plannedEndOn}
+              <li class="flex flex-col gap-1 border-b border-border pb-2">
+                <span class="text-sm font-medium break-words">{x.office} · {x.unitName}</span>
+                <span class="text-sm text-ink-muted">
+                  {end ? $t('members.admin.detail.terms.range', { from: day(x.startsOn), to: day(end) }) : $t('members.admin.detail.since', { date: day(x.startsOn) })}
+                </span>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <TermBadge
+                    startsOn={x.startsOn}
+                    plannedEndOn={x.plannedEndOn}
+                    endedOn={x.endedOn}
+                    graceDays={x.graceDays}
+                    live={x.live}
+                    closed={x.closed}
+                    name={x.office}
+                    onEndNow={x.canEnd ? () => (bulk = { preselected: [x.id] }) : undefined}
+                  />
+                  {#if x.canEnd && (state === 'active' || state === 'pending')}
+                    <button
+                      type="button"
+                      class="rounded-md border border-border px-3 text-sm font-medium hover:bg-surface-2 {BUTTON}"
+                      aria-label={state === 'pending'
+                        ? $t('members.admin.detail.terms.withdraw_of', { name: x.office })
+                        : $t('members.admin.detail.terms.end_of', { name: x.office })}
+                      onclick={() => (bulk = { preselected: [x.id] })}
+                    >
+                      {state === 'pending' ? $t('members.admin.detail.terms.withdraw') : $t('members.admin.detail.terms.end')}
+                    </button>
+                  {/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </div>
+
+        {#if detail.memberships.length > 0}
+          <div class="block">
+            <div class="block-label mono">{$t('members.admin.committee.col_voting')}</div>
+            {#each detail.memberships as ms (ms.id)}
+              <div class="flex flex-col gap-1 border-b border-border py-2">
+                <span class="text-sm font-medium break-words">{ms.unitName}</span>
+                <VotingToggle
+                  membershipId={ms.id}
+                  voting={ms.voting}
+                  unitName={ms.unitName}
+                  canManage={ms.canManage}
+                  initial={resumed?.vote?.membershipId === ms.id ? resumed.vote : undefined}
+                  cameBack={resumed?.vote?.membershipId === ms.id}
+                  onChanged={changed}
+                  onStepUp={(input) => stepUp({ vote: { membershipId: ms.id, ...input } })}
+                />
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="block">
+          <GrantPanel
+            grants={detail.grants}
+            truncated={detail.truncated}
+            initial={resumed?.grant}
+            cameBack={resumed?.grant !== undefined}
+            onChanged={changed}
+            onStepUp={(grant) => stepUp({ grant })}
+          />
+        </div>
+        <div class="block">
+          <AdminLevelPanel
+            handle={detail.handle}
+            admins={detail.admins}
+            appoint={detail.appoint}
+            initial={resumed?.admin}
+            cameBack={resumed?.admin !== undefined}
+            onChanged={changed}
+            onStepUp={(admin) => stepUp({ admin })}
+          />
+        </div>
+      {/key}
+    {/if}
   </aside>
+  {#if detail && bulk}
+    <BulkEndDialog
+      holders={endable}
+      preselected={bulk.preselected}
+      initial={bulk.initial}
+      cameBack={bulk.back ?? false}
+      onClose={() => (bulk = null)}
+      onDone={changed}
+      onStepUp={(input) => stepUp({ bulk: input })}
+    />
+  {/if}
 {/if}
 
 <style>

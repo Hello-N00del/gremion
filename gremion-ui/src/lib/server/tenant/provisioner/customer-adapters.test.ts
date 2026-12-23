@@ -38,12 +38,15 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ createOrgUnit: vi.fn() }
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({ provisionOrgUnit: vi.fn() }))
 vi.mock('$lib/server/governance/provisioning/subsystems/keycloak', () => ({ createKeycloakSubsystem: vi.fn() }))
 vi.mock('$lib/server/tenant/context', () => ({ runWithTenant: vi.fn(), getTenant: vi.fn() }))
+const adoption = vi.hoisted(() => ({ adoptKernelRoster: vi.fn() }))
+vi.mock('./kernel-adoption', () => adoption)
 vi.mock('@gremion/nats-auth', async (orig) => ({ ...(await orig<Record<string, unknown>>()), ensureTenantAccount: vi.fn() }))
 const lc = vi.hoisted(() => ({
   ensureKernelDatabase: vi.fn(),
   ensureKernelPurgeGrants: vi.fn(),
   ensureKernelAuditAppendOnly: vi.fn(),
   kernelAuditAppendOnlyProblems: vi.fn(),
+  ensureKernelAppReaderFor: vi.fn(async (): Promise<{ absent: string[] }> => ({ absent: [] })),
   ensureGovernanceDatabase: vi.fn(),
   migrateGovernanceDatabase: vi.fn(),
   bindGovernanceDatabase: vi.fn(),
@@ -55,6 +58,7 @@ vi.mock('@gremion/tenant-store/lifecycle', async (orig) => ({
   ensureKernelPurgeGrants: lc.ensureKernelPurgeGrants,
   ensureKernelAuditAppendOnly: lc.ensureKernelAuditAppendOnly,
   kernelAuditAppendOnlyProblems: lc.kernelAuditAppendOnlyProblems,
+  ensureKernelAppReaderFor: lc.ensureKernelAppReaderFor,
   ensureGovernanceDatabase: lc.ensureGovernanceDatabase,
   migrateGovernanceDatabase: lc.migrateGovernanceDatabase,
   bindGovernanceDatabase: lc.bindGovernanceDatabase,
@@ -73,8 +77,8 @@ vi.mock('postgres', async (orig) => {
   }
 })
 
-const { customerAdapters, kernelServer, ensureKernelPostMigrationPrivileges, reconcileKernelAudit, inActiveContext } = await import('./customer-adapters')
-const { runWithTenant } = await import('$lib/server/tenant/context')
+const { customerAdapters, kernelServer, ensureKernelPostMigrationPrivileges, reconcileKernelAudit, inActiveContext, appLoginPassword } = await import('./customer-adapters')
+const { runWithTenant, getTenant } = await import('$lib/server/tenant/context')
 const { runMigrations, getDb } = await import('$lib/server/db')
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..')
@@ -469,6 +473,36 @@ describe('ensureKernelPostMigrationPrivileges: purge grants, then the append-onl
     await expect(ensureKernelPostMigrationPrivileges(server, T, () => {})).rejects.toThrow(/still holds DELETE/)
   })
 
+  // User management (U3): the app role's explicit access to the kernel model (idt.*) is asserted at provisioning too
+  it('asserts the app reader on idt after the audit post-condition, for this customer', async () => {
+    const order: string[] = []
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockImplementation(async () => (order.push('check'), []))
+    lc.ensureKernelAppReaderFor.mockImplementation(async () => (order.push('app-reader'), { absent: [] }))
+    await ensureKernelPostMigrationPrivileges(server, T, () => {})
+    expect(order).toEqual(['check', 'app-reader'])
+    expect(lc.ensureKernelAppReaderFor).toHaveBeenCalledWith(server, T)
+  })
+
+  it('idt tables the kernel-api chain has not created yet are logged, not fatal (it runs after this step on a new customer)', async () => {
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockResolvedValue([])
+    lc.ensureKernelAppReaderFor.mockResolvedValue({ absent: ['body', 'person'] })
+    const logs: string[] = []
+    await ensureKernelPostMigrationPrivileges(server, T, (m) => logs.push(m))
+    expect(logs.join(' | ')).toMatch(/app reader on idt: 2 table\(s\) not created yet/)
+  })
+
+  it('FAILS the step when the app reader cannot be asserted (a post-condition that does not hold is not a provisioned customer)', async () => {
+    lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: [] })
+    lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
+    lc.kernelAuditAppendOnlyProblems.mockResolvedValue([])
+    lc.ensureKernelAppReaderFor.mockRejectedValueOnce(new Error('the app role k_x_app is not the explicit reader'))
+    await expect(ensureKernelPostMigrationPrivileges(server, T, () => {})).rejects.toThrow(/explicit reader/)
+  })
+
   it('an absent purge table is logged, not fatal (the pre-existing behaviour)', async () => {
     lc.ensureKernelPurgeGrants.mockResolvedValue({ granted: [], absent: ['event_consumption'] })
     lc.ensureKernelAuditAppendOnly.mockResolvedValue({ revoked: ['audit_log', 'audit_log_chain_anchor'], absent: [] })
@@ -755,5 +789,76 @@ describe('customerAdapters.boardLocation: the flag is written in the own kernel 
     const { a } = adapters(kcFake(true))
     await expect(a.boardLocation.setModule(C)).rejects.toMatchObject({ code: 'CUSTOMER_STATE' })
     expect(reg.evictTenantRuntime).toHaveBeenCalledTimes(2)
+  })
+})
+
+// The move of the roster to the kernel model: the adapter picks the context by the customer's status like the board location does, hands the operation the
+// context's own Keycloak client, and asserts the app role's access to idt first (the system writer writes as that role).
+describe('customerAdapters.roster: adoption runs in the own context of the customer', () => {
+  const ANSWER = { status: 'pending', code: 'idt_missing', next: `adopt-kernel-roster ${C.slug}` } as const
+  const admin = { getUser: vi.fn(), listRealmRoleMembers: vi.fn() }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(runWithTenant).mockImplementation(async (_ctx, fn) => fn())
+    vi.mocked(getTenant).mockReturnValue({ id: C.id, kcAdminClient: admin } as never)
+    reg.contextForProvisioningTenant.mockResolvedValue({ id: C.id })
+    reg.resolveTenantById.mockResolvedValue({ id: C.id })
+    adoption.adoptKernelRoster.mockResolvedValue(ANSWER)
+  })
+
+  it('a provisioning customer is served through the provisioning context, an active one through the active context', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await expect(a.roster.adoptKernelRoster(C)).resolves.toEqual(ANSWER)
+    expect(reg.contextForProvisioningTenant).toHaveBeenCalledTimes(1)
+    expect(reg.resolveTenantById).not.toHaveBeenCalled()
+    vi.clearAllMocks()
+    vi.mocked(runWithTenant).mockImplementation(async (_ctx, fn) => fn())
+    vi.mocked(getTenant).mockReturnValue({ id: C.id, kcAdminClient: admin } as never)
+    reg.resolveTenantById.mockResolvedValue({ id: C.id })
+    adoption.adoptKernelRoster.mockResolvedValue(ANSWER)
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'active' })
+    await a.roster.adoptKernelRoster(C)
+    expect(reg.resolveTenantById).toHaveBeenCalledTimes(1)
+    expect(reg.contextForProvisioningTenant).not.toHaveBeenCalled()
+  })
+
+  it('hands over the context\'s own admin client, the next command with the slug, and nothing about a person', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await a.roster.adoptKernelRoster(C)
+    const given = adoption.adoptKernelRoster.mock.calls[0]![0] as { kc: unknown; nextCommand: string; ensureAppReader: () => Promise<void> }
+    expect(given.kc).toBe(admin)
+    expect(given.nextCommand).toBe(`adopt-kernel-roster ${C.slug}`)
+  })
+
+  it('asserts the app reader on idt for THIS customer first, and closes its server', async () => {
+    reg.getTenantById.mockResolvedValue({ id: C.id, slug: C.slug, status: 'provisioning' })
+    const { a } = adapters(kcFake(true))
+    await a.roster.adoptKernelRoster(C)
+    expect(lc.ensureKernelAppReaderFor).not.toHaveBeenCalled() // not before the operation asks
+    await (adoption.adoptKernelRoster.mock.calls[0]![0] as { ensureAppReader: () => Promise<void> }).ensureAppReader()
+    expect(lc.ensureKernelAppReaderFor).toHaveBeenCalledTimes(1)
+    expect(lc.ensureKernelAppReaderFor.mock.calls[0]).toEqual([expect.anything(), C.id])
+  })
+
+  it('a customer without a control row fails by name and runs nothing', async () => {
+    reg.getTenantById.mockResolvedValue(null)
+    const { a } = adapters(kcFake(true))
+    await expect(a.roster.adoptKernelRoster(C)).rejects.toThrow(/has no control row/)
+    expect(adoption.adoptKernelRoster).not.toHaveBeenCalled()
+  })
+})
+
+describe('appLoginPassword: the password the reconcile check of the app role logs in with', () => {
+  it('is the one of the database secret, decoded; null where there is no secret file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gremion-app-login-'))
+    try {
+      expect(appLoginPassword(dir, C.slug)).toBeNull()
+      writeFileSync(join(dir, `tenant_${C.slug}_db`), 'postgres://k_x_app:p%40ss@pgbouncer:6432/t_x__kernel\n')
+      expect(appLoginPassword(`${dir}/`, C.slug)).toBe('p@ss')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

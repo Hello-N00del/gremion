@@ -20,6 +20,11 @@ const { mockProvision, mockDeprovision } = vi.hoisted(() => ({
 const { mockWriteAuditEntry } = vi.hoisted(() => ({ mockWriteAuditEntry: vi.fn() }))
 const { mockLoadOrgSchema } = vi.hoisted(() => ({ mockLoadOrgSchema: vi.fn() }))
 
+// the unit project has no database: the rollout flag reads `app` (the old gate decides), can() answers nothing, the shadow log is silent
+vi.mock('$lib/server/rollout', async (orig) => (await import('$lib/server/governance/testing/route-gate')).rolloutAsApp(await orig()))
+vi.mock('$lib/rights/can', async () => (await import('$lib/server/governance/testing/route-gate')).canNothing())
+vi.mock('$lib/rights/shadow', async (orig) => (await import('$lib/server/governance/testing/route-gate')).shadowSilent(await orig()))
+vi.mock('$lib/server/roster/unit-writer', async () => (await import('$lib/server/governance/testing/route-gate')).committeeWriterMock((...a: never[]) => mockCreateOrgUnit(...a), (...a: never[]) => mockDeleteOrgUnit(...a)))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnits: mockListOrgUnits,
   createOrgUnit: mockCreateOrgUnit,
@@ -138,5 +143,38 @@ describe('members/committees/new action — tenant-catalog kinds + placement (#2
     expect(result.status).toBe(400)
     expect(result.data.error).toContain("kind 'committee' cannot be a root")
     expect(mockCreateOrgUnit).not.toHaveBeenCalled()
+  })
+})
+
+// U10b item 11: a failed roster write is a catalogue sentence, never a code; a write that may have been done hands the committee id back.
+describe('members/committees/new action — a failed roster write', () => {
+  async function failWith(err: unknown, fields: Record<string, string> = { name: 'Referat X', kind: 'council' }) {
+    mockCreateOrgUnit.mockRejectedValue(err)
+    return (await actions.default(actionEvent(fields))) as { status: number; data: { error: string; committeeId?: string; outcomeUnknown?: boolean } }
+  }
+
+  it('an unknown outcome: the sentence says to look first, and the committee id comes back for the repeat', async () => {
+    const { RosterPortError } = await import('$lib/server/roster/write-fence')
+    const { m } = await import('$lib/i18n/paraglide/messages.js')
+    const r = await failWith(new RosterPortError('outcome_unknown', { committeeId: '00000000-0000-7000-8000-000000000001' }))
+    expect(r.status).toBe(502)
+    expect(r.data).toEqual({ error: m['roster.error.outcomeUnknown'](), outcomeUnknown: true, committeeId: '00000000-0000-7000-8000-000000000001' })
+  })
+
+  it('a fresh login is required, a refusal of the kernel and an unreachable kernel each have their own sentence; none shows a code', async () => {
+    const { KernelWriteError } = await import('$lib/server/roster/kernel-writes')
+    const { m } = await import('$lib/i18n/paraglide/messages.js')
+    const up = await failWith(new KernelWriteError('STEP_UP_REQUIRED', 401, { problem: 'insufficient-user-authentication' }))
+    expect([up.status, up.data.error]).toEqual([401, m['roster.error.stepUp']()])
+    const no = await failWith(new KernelWriteError('unit_scope', 403, { problem: 'unit-scope' }))
+    expect([no.status, no.data.error]).toEqual([403, m['roster.error.notAllowed']()])
+    const down = await failWith(new KernelWriteError('kernel_unavailable', 503, { problem: 'customer-unavailable' }))
+    expect([down.status, down.data.error]).toEqual([503, m['roster.error.unavailable']()])
+    for (const r of [up, no, down]) expect(r.data.error).not.toMatch(/unit_scope|kernel_|STEP_UP/)
+  })
+
+  it('an error nobody maps stays an error', async () => {
+    mockCreateOrgUnit.mockRejectedValue(new Error('boom'))
+    await expect(actions.default(actionEvent({ name: 'Referat X', kind: 'council' }))).rejects.toThrow('boom')
   })
 })

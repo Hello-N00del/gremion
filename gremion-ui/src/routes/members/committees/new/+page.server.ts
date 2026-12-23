@@ -1,21 +1,25 @@
 // src/routes/members/committees/new/+page.server.ts
 import type { PageServerLoad, Actions } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth/types'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { redirect, fail } from '@sveltejs/kit'
-import { createOrgUnit, listOrgUnits, getOrgUnit, deleteOrgUnit } from '$lib/server/governance/org-units-db'
+import { listOrgUnits, getOrgUnit } from '$lib/server/governance/org-units-db'
+import { createCommittee, deleteCommittee } from '$lib/server/roster/unit-writer'
+import { rosterWriteFailure } from '$lib/server/roster/write-fence'
+import { rosterFailureText } from '$lib/server/governance/roster-failure-text'
+import { recordAudit, rosterSource } from '$lib/server/governance/committee-route'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
-import { getDb } from '$lib/server/db'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
-import { writeAuditEntry } from '$lib/server/audit-db'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.CouncilAdmin)) throw redirect(303, '/members')
+  if (!user || !(await checkRight(event, user, { right: 'idt.structure.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/members/committees/new/+page.server.ts#load:load:1', module: 'kernel', mode: 'with-roster' }))) throw redirect(303, '/members')
   // The kinds are the customer's own catalogue (org_unit_kind), in its sort order. Every unit goes to the
   // form with its kind: which of them may be the parent of the chosen kind is the catalogue's
   // allowedParentKinds, the rule validateCreatePlacement applies again when the form is submitted.
@@ -34,10 +38,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 const MAX_KIND_LABEL = 40
 
 export const actions: Actions = {
-  default: async ({ request, locals }) => {
+  default: async (event) => {
+    const { request, locals } = event
     const session = await locals.auth()
     const user = session?.user as SessionUser | undefined
-    if (!user || !hasRole(user.roles, Role.CouncilAdmin)) throw redirect(303, '/members')
+    if (!user || !(await checkRight(event, user, { right: 'idt.structure.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/members/committees/new/+page.server.ts#action:default:1', module: 'kernel', mode: 'with-roster' }))) throw redirect(303, '/members')
 
     const data = await request.formData()
     const name = (data.get('name') as string | null)?.trim()
@@ -47,6 +52,9 @@ export const actions: Actions = {
     const parentIdRaw = (data.get('parentId') as string | null)?.trim() || null
     const wantsMatrixRoom = data.get('wantsMatrixRoom') === 'on'
     const wantsNextcloudFolder = data.get('wantsNextcloudFolder') === 'on'
+    // the id an earlier answer `outcomeUnknown` named (the page sends it back to complete that committee, kernel mode); anything but a uuid is no id
+    const committeeIdRaw = (data.get('committeeId') as string | null)?.trim() || null
+    const committeeId = committeeIdRaw !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(committeeIdRaw) ? committeeIdRaw : null
 
     if (!name) return fail(400, { error: m['members.new.required']() })
     // P2.2 (#202): the kind is validated against the TENANT catalog, not a
@@ -76,16 +84,27 @@ export const actions: Actions = {
 
     // The modules the shared services may be used for: level 2 narrowed by level 1 (module-gate.ts).
     const modules = await enqueueModulesForCurrentTenant(locals)
-    const unit = await getDb().begin(async (tx) => {
-      const u = await createOrgUnit(tx, {
-        name, description, parentId, kind, kindLabel,
-        visibility: 'all_members', wantsMatrixRoom, wantsNextcloudFolder
-      })
-      await enqueueResources(tx, u.id, wantedSubsystems(u, modules))
-      return u
-    })
+    let unit
+    try {
+      unit = await createCommittee(
+        {
+          ...(committeeId ? { id: committeeId } : {}),
+          name, description, parentId, kind, kindLabel,
+          visibility: 'all_members', wantsMatrixRoom, wantsNextcloudFolder
+        },
+        { inAnchorTx: (tx, u) => enqueueResources(tx, u.id, wantedSubsystems(u, modules)), completes: committeeId !== null },
+      )
+    } catch (err) {
+      // a refusal of the kernel, the fence or the port: a catalogue sentence, never a code. A write that may have been done carries the committee id for the repeat.
+      const failure = rosterWriteFailure(err)
+      if (failure) {
+        const known = typeof failure.body.committeeId === 'string' ? { committeeId: failure.body.committeeId } : {}
+        return fail(failure.status, { error: rosterFailureText(failure), ...(failure.body.outcomeUnknown === true ? { outcomeUnknown: true } : {}), ...known })
+      }
+      throw err
+    }
     const report = await provisionOrgUnit(unit.id)
-    await writeAuditEntry({
+    await recordAudit(await rosterSource(), {
       userId: user.id, field: 'org_unit.create',
       oldValue: null, newValue: `${unit.id}:${kind}:${report.overall}`
     })
@@ -96,7 +115,10 @@ export const actions: Actions = {
       // Tear down any external resources that DID get created (e.g. Matrix room / Nextcloud folder)
       // before wiping the DB row. Best-effort: if deprovision itself fails, still clean up the row.
       try { await deprovisionOrgUnit(unit.id) } catch { /* best-effort teardown */ }
-      await deleteOrgUnit(unit.id) // nothing usable was provisioned; remove the empty row
+      // nothing usable was provisioned; remove the empty row (in kernel mode the kernel unit is archived first)
+      try { await deleteCommittee(unit.id) } catch (delErr) {
+        console.error('[members/committees/new] the committee could not be removed after the provisioning failure:', delErr instanceof Error ? delErr.name : '')
+      }
       return fail(502, { error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) })
     }
     throw redirect(303, `/members/committees/${unit.id}`)

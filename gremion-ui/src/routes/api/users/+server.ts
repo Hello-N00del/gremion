@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch, searchWords, SEARCH_MAX_WORDS } from '$lib/server/members/search-words'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -40,11 +40,12 @@ function boundedInt(raw: string | null, fallback: number, min: number, max: numb
   return Math.min(max, Math.max(min, n))
 }
 
-export const GET: RequestHandler = async ({ url, locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { url, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
   if (!user) return json({ success: false, error: m['api.notSigned']() }, { status: 401 })
-  if (!hasRole(user.roles, Role.CouncilAdmin)) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+  if (!(await checkRight(event, user, { right: 'idt.person.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/users/+server.ts#GET:GET:1', module: 'kernel' }))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
   if (!locals.tenant) return json({ success: false, error: 'Forbidden' }, { status: 403 })
 
   if (url.searchParams.has('export')) {

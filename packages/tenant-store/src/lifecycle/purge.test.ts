@@ -3,8 +3,11 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Sql } from '@gremion/db'
 import { dbWindowDays, parseLogRows } from '@gremion/retention'
 import { describe, expect, it } from 'vitest'
+import { KERNEL_APP_INSERT_UPDATE, KERNEL_APP_SELECT, kernelAppReaderProblemsFor } from './kernel-app-reader.js'
+import { kernelDbName, kernelRoles } from './kernel.js'
 import { PURGE_DEADLINE_MS, PURGE_RESIDUAL, PURGE_RULES, deleteBatchSql, purgeCutoff, refusalOf, type PurgeTableShape } from './purge.js'
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -28,12 +31,19 @@ function windowDaysOf(line: string): number[] {
 }
 
 describe('PURGE_RULES against the retention catalogue', () => {
-  it('covers two kernel tables and the platform job log (the categories with a window AND a table)', () => {
+  it('covers three kernel tables and the platform job log (the categories with a window AND a table)', () => {
     expect(PURGE_RULES.map((r) => `${r.scope}:${r.table}`).sort()).toEqual([
       'kernel:event_consumption',
+      'kernel:rights_shadow_log',
       'kernel:scheduled_notifications',
       'platform:plt.job_run',
     ])
+  })
+
+  it('the shadow log of the rights check is kept 90 days, and its catalogue row calls that an operational default', () => {
+    const rule = PURGE_RULES.find((r) => r.table === 'rights_shadow_log')
+    expect(rule).toMatchObject({ catalogueRow: 'RC-K1-SHADOW', windowDays: 90, startEvent: 'at' })
+    expect(rowLine('RC-K1-SHADOW')).toContain('operational default')
   })
 
   it.each(PURGE_RULES.map((r) => [r.id, r] as const))('%s: its window is the one the catalogue row states', (_id, rule) => {
@@ -232,5 +242,118 @@ describe('readShape', () => {
     const sql = src.slice(src.indexOf('const SHAPE_SQL = `'), src.indexOf('FROM pg_catalog.pg_class c WHERE'))
     expect(sql.match(/pg_catalog\.to_json\(ARRAY\(/g)?.length).toBe(4)
     expect(sql).not.toMatch(/^\s+ARRAY\(/m)
+  })
+})
+
+// The purge header's rule, for the reconcile check of the app role (kernel-app-reader.ts): a superuser session inside a customer database reads
+// the catalogue only. The one read of a customer's ROWS (the roster source) is made by the customer's own app login, and no server role is
+// created or changed for it.
+describe('kernelAppReaderProblemsFor reads the roster source through the customer\'s app login', () => {
+  const TENANT = '0190a0a0-0000-7000-8000-0000000000aa'
+  const DB = kernelDbName(TENANT)
+  const APP = kernelRoles(TENANT).app
+  const withPassword = { appPassword: () => 'app-pw' }
+  type Seen = { session: 'admin' | 'open' | 'login'; text: string; args: unknown[] }
+
+  function fake(opts: { absent?: string[]; flag?: string | null; noLogin?: boolean; superLogin?: boolean; loginFails?: boolean } = {}) {
+    const seen: Seen[] = []
+    const logins: { database: string; user: string; password: string }[] = []
+    const rows = (session: Seen['session'], text: string): unknown[] => {
+      if (text.includes('current_database()')) return [{ db: DB }]
+      if (text.includes('pg_roles') && text.includes('AS ok')) return [{ ok: true }]
+      if (text.includes('session_user::text')) return [{ session: 'reader', current: 'reader' }]
+      if (text.includes('pg_has_role')) return [{ bad: session === 'login' && opts.superLogin === true }]
+      if (text.includes('FROM public.rollout_flag')) return opts.flag == null ? [] : [{ key: 'rights.mode.board', value: 'kernel' }, { key: 'roster.source', value: opts.flag }]
+      if (text.includes('to_regclass')) return [{ ok: opts.flag !== null }]
+      if (text.includes('aclexplode(c.relacl)')) {
+        return KERNEL_APP_SELECT.filter((t) => !opts.absent?.includes(t)).map((t) => ({ t, app: KERNEL_APP_INSERT_UPDATE.includes(t) ? ['INSERT', 'SELECT', 'UPDATE'] : ['SELECT'], pub: [], appCols: [], pubCols: [] }))
+      }
+      if (text.includes('n.nspacl')) return [{ usage: true }]
+      return []
+    }
+    const session = (name: Seen['session']): Sql => {
+      const run = async (text: string, args: unknown[]) => {
+        seen.push({ session: name, text, args })
+        return rows(name, text)
+      }
+      const sql = Object.assign((strings: TemplateStringsArray, ...args: unknown[]) => run(strings.join('?'), args), {
+        unsafe: (text: string, args: unknown[] = []) => run(text, args),
+        begin: async (a: unknown, b?: (tx: unknown) => Promise<unknown>) => (typeof a === 'function' ? (a as (tx: unknown) => Promise<unknown>)(sql) : b!(sql)),
+        end: async () => {},
+      })
+      return sql as unknown as Sql
+    }
+    const server = {
+      admin: session('admin'),
+      open: () => session('open'),
+      ...(opts.noLogin
+        ? {}
+        : {
+            login: (database: string, user: string, password: string) => {
+              logins.push({ database, user, password })
+              if (opts.loginFails) throw Object.assign(new Error('password authentication failed for someone'), { name: 'PostgresError', code: '28P01' })
+              return session('login')
+            },
+          }),
+    }
+    const flagReads = () => seen.filter((s) => /FROM\s+public\.rollout_flag/i.test(s.text))
+    /** every statement that would change the server: none is made, by any session */
+    const changes = () => seen.filter((s) => /^\s*(CREATE|ALTER|DROP|GRANT|REVOKE|INSERT|UPDATE|DELETE)\b|pg_terminate_backend|pg_catalog\.format/i.test(s.text))
+    const byAdmin = () => seen.filter((s) => s.session === 'admin')
+    return { server, seen, logins, flagReads, changes, byAdmin }
+  }
+
+  const absentLine = /idt\.roster_change: table is absent/
+
+  it('a contract table is absent and the flag says kernel: red, only the app login reads the flag, and no role is touched', async () => {
+    const f = fake({ absent: ['roster_change'], flag: 'kernel' })
+    const problems = await kernelAppReaderProblemsFor(f.server, TENANT, withPassword)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(absentLine)
+    expect(f.flagReads().map((s) => s.session)).toEqual(['login'])
+    expect(f.logins).toEqual([{ database: DB, user: APP, password: 'app-pw' }])
+    expect([f.byAdmin(), f.changes()]).toEqual([[], []])
+  })
+
+  it('the flag says app: a table the kernel chain has not created yet is no problem', async () => {
+    const f = fake({ absent: ['roster_change'], flag: 'app' })
+    expect(await kernelAppReaderProblemsFor(f.server, TENANT, withPassword)).toEqual([])
+    expect(f.flagReads().map((s) => s.session)).toEqual(['login'])
+    expect([f.byAdmin(), f.changes()]).toEqual([[], []])
+  })
+
+  it('two checks side by side read the same, and share nothing that either one changes', async () => {
+    const f = fake({ absent: ['roster_change'], flag: 'app' })
+    expect(await Promise.all([1, 2].map(() => kernelAppReaderProblemsFor(f.server, TENANT, withPassword)))).toEqual([[], []])
+    expect([f.byAdmin(), f.changes()]).toEqual([[], []])
+  })
+
+  it.each([
+    ['a login that can become a superuser', { superLogin: true }, withPassword, /can become a superuser/],
+    ['a login that is refused', { loginFails: true }, withPassword, /PostgresError 28P01/],
+    ['no password of the app login', {}, { appPassword: () => null }, /no password/],
+    ['nothing that hands a password in', {}, {}, /no password/],
+    ['a secret that cannot be read', {}, { appPassword: () => { throw new TypeError('secret content') } }, /TypeError/],
+    ['a server that offers no login', { noLogin: true }, withPassword, /offers no login/],
+  ])('%s: the absent table is reported with the source as unread, never taken as app', async (_what, server, opts, why) => {
+    const f = fake({ absent: ['roster_change'], flag: 'app', ...server })
+    const problems = await kernelAppReaderProblemsFor(f.server, TENANT, opts)
+    expect(problems).toHaveLength(2)
+    expect(problems[0]).toMatch(absentLine)
+    expect(problems[1]).toMatch(/roster\.source was not read/)
+    expect(problems[1]).toMatch(why)
+    // the report carries the class and code of an error, not what it said
+    expect(problems.join()).not.toMatch(/authentication failed|secret content/)
+    expect(f.flagReads()).toEqual([])
+    expect([f.byAdmin(), f.changes()]).toEqual([[], []])
+  })
+
+  it('nothing is absent, or the database has no flag table: no password is asked for and nothing logs in', async () => {
+    for (const f of [fake({ flag: 'kernel' }), fake({ absent: ['roster_change'], flag: null })]) {
+      expect(await kernelAppReaderProblemsFor(f.server, TENANT, { appPassword: () => { throw new Error('not asked') } })).toEqual([])
+      expect(f.logins).toEqual([])
+      expect(f.flagReads()).toEqual([])
+      expect([f.byAdmin(), f.changes()]).toEqual([[], []])
+    }
   })
 })

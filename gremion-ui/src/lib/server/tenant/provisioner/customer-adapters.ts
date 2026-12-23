@@ -14,10 +14,11 @@ import { join } from 'node:path'
 import postgres from 'postgres'
 import { checkTenantHostDns, type EdgeAddresses } from '@gremion/edge-routers'
 import { ensureTenantAccount, withPlatformIdentities } from '@gremion/nats-auth'
-import type { AdminSpec, BoardLocationPort, ControlRow, CustomerRef, GovernancePostCondition, KernelPostCondition, ProvisioningDeps, SmtpReadBack } from '@gremion/provisioning'
+import type { AdminSpec, BoardLocationPort, ControlRow, CustomerRef, GovernancePostCondition, KernelPostCondition, ProvisioningDeps, RosterPort, SmtpReadBack } from '@gremion/provisioning'
 import {
   bindGovernanceDatabase,
   ensureGovernanceDatabase,
+  ensureKernelAppReaderFor,
   ensureKernelAuditAppendOnly,
   ensureKernelDatabase,
   ensureKernelPurgeGrants,
@@ -59,6 +60,7 @@ import {
 } from '$lib/server/tenant/registry'
 import { getDb } from '$lib/server/db'
 import { assertBoardLocationModule, setBoardLocationModule } from './board-location-flag'
+import { adoptKernelRoster } from './kernel-adoption'
 import { KcProvisionApi } from './kc-admin-api'
 import { assertBrandIdentityComplete, materializeConfig } from './materialize'
 import { ADMIN_CLIENT_ID, GREMION_ADMIN_SA_REALM_ROLES, ACCOUNT_CONSOLE_CLIENT_ID, UPDATE_EMAIL_ACTION, UPDATE_EMAIL_ACTION_CONFIG } from './pipeline'
@@ -128,6 +130,13 @@ const secretName = {
 }
 const containerRef = (name: string) => `file:${CONTAINER_SECRETS_PREFIX}/${name}`
 
+/** The password of the customer's own app login, from its database secret under `tenantSecretsDir`; null: there is none. */
+export function appLoginPassword(tenantSecretsDir: string, slug: string): string | null {
+  const path = `${tenantSecretsDir.replace(/\/$/, '')}/${secretName.db(slug)}`
+  if (!existsSync(path)) return null
+  return decodeURIComponent(new URL(readFileSync(path, 'utf-8').trim()).password) || null
+}
+
 /** scheme://authority and ?query of a postgres url, with the credentials dropped. */
 function authorityOf(url: string, what: string): { scheme: string; hostPort: string; query: string } {
   const m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]*@)?([^/?#]+)[^?#]*(\?[^#]*)?/i.exec(url)
@@ -155,6 +164,15 @@ export async function ensureKernelPostMigrationPrivileges(server: PurgeServer, t
   const problems = await kernelAuditAppendOnlyProblems(server, tenantId)
   if (problems.length) throw new Error(`kernel database ${dbName}: audit record is not append-only after the REVOKE: ${problems.join('; ')}`)
   log(`kernel database ${dbName}: audit record append-only (${a.revoked.join(', ')})`)
+  // User management (U3): the app role's explicit access to the kernel model (idt.*). On a new customer the
+  // kernel-api chain runs AFTER this step, so its tables may not exist yet: they are named, not fatal, and
+  // reconcile grants them once they do (the same call, the `kernel-app-reader` check).
+  const r = await ensureKernelAppReaderFor(server, tenantId)
+  log(
+    r.absent.length
+      ? `kernel database ${dbName}: app reader on idt: ${r.absent.length} table(s) not created yet (reconcile grants them after the kernel-api chain)`
+      : `kernel database ${dbName}: app reader asserted on idt`,
+  )
 }
 
 /**
@@ -308,7 +326,7 @@ export function firstBodyAdapters(keycloak: ProvisioningSubsystem): Adapters {
   return { keycloak, matrix: notWanted('matrix'), nextcloud: notWanted('nextcloud') }
 }
 
-export function customerAdapters(o: CustomerAdapterOptions): Pick<ProvisioningDeps, 'control' | 'config' | 'realm' | 'kernel' | 'governance' | 'domain' | 'storage' | 'firstBody' | 'broker'> & { boardLocation: BoardLocationPort } {
+export function customerAdapters(o: CustomerAdapterOptions): Pick<ProvisioningDeps, 'control' | 'config' | 'realm' | 'kernel' | 'governance' | 'domain' | 'storage' | 'firstBody' | 'broker'> & { boardLocation: BoardLocationPort; roster: RosterPort } {
   const log = o.log ?? (() => {})
   const hostPath = (name: string) => `${o.tenantSecretsDir.replace(/\/$/, '')}/${name}`
   const readSecretFile = (name: string): string | null => (existsSync(hostPath(name)) ? readFileSync(hostPath(name), 'utf-8').trim() : null)
@@ -693,6 +711,33 @@ export function customerAdapters(o: CustomerAdapterOptions): Pick<ProvisioningDe
         // create) is read, and a flag that is not `module` is a refusal that points at board-move
         if (t.status === 'active') return inActiveContext(c, () => assertBoardLocationModule(getDb()))
         return inProvisioningContext(c, () => setBoardLocationModule(getDb()))
+      },
+    },
+
+    // Moving the roster of a customer to the kernel model (user management): its own operation, called at the end of phase B for a customer that
+    // is still being created and by the `adopt-kernel-roster` verb (the only way to switch an active customer; phase B never asks for one). The context
+    // is the one the board location uses: a customer still being created through the provisioning context, a finished one through the active one. The Keycloak client is the context's own (the customer realm's admin service account).
+    roster: {
+      async adoptKernelRoster(c) {
+        const t = await tenantOf(c)
+        const run = () =>
+          adoptKernelRoster({
+            kc: getTenant().kcAdminClient,
+            // the system writer writes idt as the app role: its explicit grants (the `kernel-app-reader` check) are asserted first, so adoption does not
+            // depend on a reconcile having run. Tables the kernel-api chain has not created yet are named by the probe, not here.
+            ensureAppReader: async () => {
+              const server = kernelServer(o.kernelAdminUrl)
+              try {
+                const r = await ensureKernelAppReaderFor(server, c.id)
+                if (r.absent.length) log(`kernel database ${kernelDbName(c.id)}: app reader on idt: ${r.absent.length} table(s) not created yet`)
+              } finally {
+                await server.close()
+              }
+            },
+            nextCommand: `adopt-kernel-roster ${c.slug}`,
+            log,
+          })
+        return t.status === 'active' ? inActiveContext(c, run) : inProvisioningContext(c, run)
       },
     },
 

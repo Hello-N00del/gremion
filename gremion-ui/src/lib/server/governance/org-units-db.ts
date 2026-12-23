@@ -18,10 +18,21 @@
 // It is a no-op when NATS_URL is unset. The relay (./register.server) publishes it
 // so the finance org_unit_mirror stays in sync.
 import { getDb } from '../db'
+import { getRollout } from '../rollout'
+import {
+  kernelIsMemberOf,
+  kernelListOrgUnitMembers,
+  kernelListOrgUnitMembersMany,
+  kernelMemberCounts,
+  kernelOrgUnitIdsForUser,
+  kernelOrgUnitIdsForUsers,
+  kernelOrgUnitIdsWithOfficesForUser,
+} from '../roster/read'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { getRunner as genericGetRunner, unpackTxArgs, type PgTransaction, type SqlRunner } from '$lib/server/db/tx'
 import { loadOrgSchema, type OrgSchema } from './org-schema'
 import { enqueueOrgUnitEvent, type OrgUnitEventInput } from './org-unit-event-outbox'
+import { portAddMember, portAddMemberIfAbsent, portAnchorWrite, portRemoveMember } from '../roster/kernel-port'
 
 /** Governance-pool-defaulting runner (was reverse-imported from finance, P0.1).
  *  getDb is passed as a factory to preserve the lazy `tx ?? pool()` short-circuit. */
@@ -103,6 +114,8 @@ function upsertedEvent(u: Pick<OrgUnit, 'id' | 'name' | 'kind' | 'parent_id'>): 
 }
 
 export interface CreateOrgUnitInput {
+  /** The id of the anchor row, when the caller minted it (a new committee: org_units.id equals the kernel's org_unit_id and app_unit_id). Default: the table's own. */
+  id?: string
   name: string
   description: string | null
   parentId: string | null
@@ -119,21 +132,20 @@ export interface CreateOrgUnitInput {
   authority?: 'advisory' | 'deciding'
 }
 
-export async function createOrgUnit(data: CreateOrgUnitInput): Promise<OrgUnit>
-export async function createOrgUnit(tx: PgTransaction, data: CreateOrgUnitInput): Promise<OrgUnit>
-export async function createOrgUnit(
-  txOrData: PgTransaction | CreateOrgUnitInput, maybeData?: CreateOrgUnitInput
-): Promise<OrgUnit> {
-  const { tx, data } = unpackTxArgs<CreateOrgUnitInput>(txOrData, maybeData)
-  // Both overloads: INSERT (+ the co-committed event outbox row). Atomicity of
-  // INSERT + enqueueResources in one BEGIN/COMMIT is the responsibility of each
+/**
+ * The anchor insert, WITHOUT the write fence: INSERT (+ the co-committed event outbox row) on `tx`. Only the committee writer
+ * (roster/unit-writer.ts createCommittee) calls it directly, inside its own transaction that holds the roster lock and names itself the
+ * `structure` writer. Everyone else goes through createOrgUnit.
+ */
+export async function insertOrgUnitAnchor(tx: PgTransaction | undefined, data: CreateOrgUnitInput): Promise<OrgUnit> {
+  // Atomicity of INSERT + enqueueResources in one BEGIN/COMMIT is the responsibility of each
   // creator route, not this DB helper.
   return withWriteTx(tx, async (sql) => {
     const rows = await sql<OrgUnit[]>`
       INSERT INTO org_units
-        (name, description, parent_id, kind, visibility, wants_matrix_room, wants_nextcloud_folder, child_term, kind_label, authority)
+        (${data.id === undefined ? sql`` : sql`id, `}name, description, parent_id, kind, visibility, wants_matrix_room, wants_nextcloud_folder, child_term, kind_label, authority)
       VALUES
-        (${data.name}, ${data.description}, ${data.parentId}, ${data.kind},
+        (${data.id === undefined ? sql`` : sql`${data.id}::uuid, `}${data.name}, ${data.description}, ${data.parentId}, ${data.kind},
          ${data.visibility}, ${data.wantsMatrixRoom}, ${data.wantsNextcloudFolder}, ${data.childTerm ?? null},
          ${data.kindLabel ?? null}, ${data.authority ?? 'deciding'})
       RETURNING *`
@@ -144,11 +156,62 @@ export async function createOrgUnit(
   })
 }
 
+/**
+ * Makes an anchor row on its own, behind the write fence: `app` mode takes the shared roster lock (a running cutover refuses it, 503) and inserts.
+ * In `kernel` mode an anchor alone is wrong - the unit would have no `idt.org_unit` and the port would skip it silently - so it is refused with
+ * `use_create_committee`: a new committee is made by createCommittee (roster/unit-writer.ts), which makes both.
+ */
+export async function createOrgUnit(data: CreateOrgUnitInput): Promise<OrgUnit>
+export async function createOrgUnit(tx: PgTransaction, data: CreateOrgUnitInput): Promise<OrgUnit>
+export async function createOrgUnit(
+  txOrData: PgTransaction | CreateOrgUnitInput, maybeData?: CreateOrgUnitInput
+): Promise<OrgUnit> {
+  const { tx, data } = unpackTxArgs<CreateOrgUnitInput>(txOrData, maybeData)
+  return portAnchorWrite(tx, 'use_create_committee', (t) => insertOrgUnitAnchor(t, data))
+}
+
 export interface UpdateOrgUnitPatch {
   name?: string
   description?: string | null
   visibility?: 'all_members' | 'committee_only'
   childTerm?: string | null
+  /**
+   * The parent of the unit: undefined leaves it, a unit id moves the unit under it, null makes it a root. Written ONLY by the
+   * mirror writer (updateOrgUnitProvisioned) after the kernel model already holds the move. A move that would put a unit
+   * under itself or under one of its own descendants is refused (OrgUnitCycleError) and nothing is written.
+   */
+  parentId?: string | null
+}
+
+/** The parent of a unit would be the unit itself or one of its descendants: the tree would no longer be a tree. */
+export class OrgUnitCycleError extends Error {
+  readonly code = 'org_unit_cycle'
+  constructor(readonly unitId: string, readonly parentId: string) {
+    super(`org unit ${unitId} cannot be placed under ${parentId}: that is itself or one of its own descendants`)
+    this.name = 'OrgUnitCycleError'
+  }
+}
+
+/** hashtextextended of this literal is the advisory key that orders every move of a unit in the tree (one customer per database). */
+const ORG_UNIT_TREE_LOCK = 'gremion:org-unit-tree'
+
+/**
+ * Refuses a move that closes a cycle. The database refuses none (parent_id is a plain foreign key), so the walk is here:
+ * from the new parent up to the root, the unit must not be met. The transaction first takes an advisory lock that every
+ * move takes, so two moves that are each fine alone (A under B, B under A) are ordered and the second one sees the first.
+ * The walk is a UNION (distinct rows), so it ends even over a cycle that is already in the data.
+ */
+async function assertNoParentCycle(sql: SqlRunner, id: string, parentId: string): Promise<void> {
+  if (parentId === id) throw new OrgUnitCycleError(id, parentId)
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${ORG_UNIT_TREE_LOCK}, 0))`
+  const hit = await sql`
+    WITH RECURSIVE up(id, parent_id) AS (
+      SELECT id, parent_id FROM org_units WHERE id = ${parentId}
+      UNION
+      SELECT o.id, o.parent_id FROM org_units o JOIN up ON o.id = up.parent_id
+    )
+    SELECT 1 FROM up WHERE id = ${id} LIMIT 1`
+  if (hit.length > 0) throw new OrgUnitCycleError(id, parentId)
 }
 
 export async function updateOrgUnit(id: string, data: UpdateOrgUnitPatch): Promise<OrgUnit | null>
@@ -170,12 +233,16 @@ export async function updateOrgUnit(
     data = idOrData as UpdateOrgUnitPatch
   }
   return withWriteTx(tx, async (sql) => {
+    // parent_id is named in the SET list only when the patch carries it: a patch without name and parentId (description,
+    // visibility, child term) leaves the mirror columns alone and passes the freeze in both modes without any setting
+    if (data.parentId) await assertNoParentCycle(sql, id, data.parentId)
     const rows = await sql<OrgUnit[]>`
       UPDATE org_units SET
         name = COALESCE(${data.name ?? null}, name),
         description = ${data.description !== undefined ? data.description : sql`description`},
         child_term = ${data.childTerm !== undefined ? data.childTerm : sql`child_term`},
         visibility = COALESCE(${data.visibility ?? null}, visibility)
+        ${data.parentId !== undefined ? sql`, parent_id = ${data.parentId}` : sql``}
       WHERE id = ${id}
       RETURNING *`
     const updated = rows[0] ?? null
@@ -232,14 +299,28 @@ export async function deleteBoardsAfterCommit(orgUnitId: string): Promise<void> 
   }
 }
 
+/** The anchor delete (+ the tombstone event), WITHOUT the write fence: on `tx`, or on a transaction of its own. See deleteCommittee. */
+export async function deleteOrgUnitAnchor(tx: PgTransaction | undefined, id: string): Promise<void> {
+  await withWriteTx(tx, async (sql) => {
+    const deleted = await sql<{ id: string }[]>`DELETE FROM org_units WHERE id = ${id} RETURNING id`
+    // The tombstone, only when a row was actually deleted (no-op without NATS_URL).
+    if (deleted.length > 0) {
+      await enqueueOrgUnitEvent(sql, { eventType: 'deleted', aggregateId: id, payload: { id } })
+    }
+  })
+}
+
 /**
- * Delete an org unit.
+ * Delete an org unit's anchor row, behind the write fence (`app` mode: the shared roster lock, a running cutover refuses it).
  *
  * `deleteOrgUnit(id)` opens its own transaction and, AFTER that commits, asks the board module to remove
  * the org unit's boards from its own database (deleteBoardsAfterCommit). `deleteOrgUnit(tx, id)` runs
  * inside the CALLER's transaction and NEVER makes that call: the caller may still roll back, and a call
  * made before the commit would delete the boards of an org unit that survives. A caller of the tx form
  * that needs the boards gone is responsible for the call after its own commit.
+ *
+ * In `kernel` mode the anchor alone must not go: a committee made after the cutover has no legacy rows for the freeze to stop, and its
+ * `idt.org_unit` would stay live without an anchor. It is refused with `use_delete_committee` (deleteCommittee archives the kernel unit first).
  */
 export async function deleteOrgUnit(id: string): Promise<void>
 export async function deleteOrgUnit(tx: PgTransaction, id: string): Promise<void>
@@ -248,21 +329,34 @@ export async function deleteOrgUnit(
 ): Promise<void> {
   const tx = typeof txOrId === 'function' ? (txOrId as PgTransaction) : undefined
   const id = typeof txOrId === 'function' ? (maybeId as string) : (txOrId as string)
-  await withWriteTx(tx, async (sql) => {
-    const deleted = await sql<{ id: string }[]>`DELETE FROM org_units WHERE id = ${id} RETURNING id`
-    // The tombstone, only when a row was actually deleted (no-op without NATS_URL).
-    if (deleted.length > 0) {
-      await enqueueOrgUnitEvent(sql, { eventType: 'deleted', aggregateId: id, payload: { id } })
-    }
-  })
+  await portAnchorWrite(tx, 'use_delete_committee', (t) => deleteOrgUnitAnchor(t, id))
   // Own transaction only, and only after it committed. Asked even when no row matched: the leaf delete is
   // idempotent, and an id that the kernel no longer knows may still have boards in the module database.
   if (!tx) await deleteBoardsAfterCommit(id)
 }
 
+// The READ side of the roster is a port (user management, U6): per call `roster.source` selects the legacy
+// tables (`app`) or the kernel model (`kernel`, roster/read.ts). Same names, same parameters, same legacy ids.
+const rosterFromKernel = async (): Promise<boolean> => (await getRollout('roster.source')) === 'kernel'
+
 export async function listOrgUnitMembers(orgUnitId: string): Promise<readonly OrgUnitMember[]> {
+  if (await rosterFromKernel()) return kernelListOrgUnitMembers(orgUnitId)
   return getDb()<OrgUnitMember[]>`
     SELECT * FROM org_unit_members WHERE org_unit_id = ${orgUnitId} ORDER BY joined_at`
+}
+
+/**
+ * The members of many units in ONE read (a page that lists committees asked 1 + N times before). Every requested unit has an entry, empty when
+ * it has nobody. Same rows as listOrgUnitMembers per unit.
+ */
+export async function listOrgUnitMembersForUnits(orgUnitIds: readonly string[]): Promise<ReadonlyMap<string, readonly OrgUnitMember[]>> {
+  if (orgUnitIds.length === 0) return new Map()
+  if (await rosterFromKernel()) return kernelListOrgUnitMembersMany(orgUnitIds)
+  const byUnit = new Map<string, OrgUnitMember[]>(orgUnitIds.map((id) => [id, []]))
+  const rows = await getDb()<OrgUnitMember[]>`
+    SELECT * FROM org_unit_members WHERE org_unit_id = ANY(${[...orgUnitIds]}::uuid[]) ORDER BY joined_at`
+  for (const r of rows) byUnit.get(r.org_unit_id)?.push(r)
+  return byUnit
 }
 
 export interface AddOrgUnitMemberData {
@@ -273,6 +367,10 @@ export interface AddOrgUnitMemberData {
   termEnd: string | null
   /** P2.2 (#202, §3.5(d)): sachkundige Bürger sit without a vote; defaults to true. */
   voting?: boolean
+  /** Kernel mode: what a change of the vote of a live member is based on (the kernel refuses conferring the vote without one: `basis_required`). */
+  basis?: { kind: 'election' | 'decision' | 'paper'; ref?: string; note?: string }
+  /** An explicit API call: in kernel mode the vote must be named (`voting_required`) and a term that ended before today is refused (`term_end_past`). */
+  readonly requireExplicit?: boolean
 }
 
 export async function addOrgUnitMember(data: AddOrgUnitMemberData): Promise<OrgUnitMember>
@@ -281,26 +379,30 @@ export async function addOrgUnitMember(
   txOrData: PgTransaction | AddOrgUnitMemberData, maybeData?: AddOrgUnitMemberData
 ): Promise<OrgUnitMember> {
   const { tx, data } = unpackTxArgs<AddOrgUnitMemberData>(txOrData, maybeData)
-  // On conflict, only overwrite `voting` when the caller explicitly provided
-  // it — the runtime mutation paths (orchestrator addMember, members POST,
-  // groups POST) omit `voting`, and a blanket EXCLUDED.voting would silently
-  // reset a seeded voting=false (sachkundiger Bürger) to true on every
-  // membership update. Fresh inserts still default to true.
-  const votingProvided = data.voting !== undefined
-  const sql = getRunner(tx)
-  const rows = await sql<OrgUnitMember[]>`
-    INSERT INTO org_unit_members
-      (org_unit_id, user_keycloak_id, membership_type, term_start, term_end, voting)
-    VALUES
-      (${data.orgUnitId}, ${data.userKeycloakId}, ${data.membershipType},
-       ${data.termStart}, ${data.termEnd}, ${data.voting ?? true})
-    ON CONFLICT (org_unit_id, user_keycloak_id) DO UPDATE SET
-      membership_type = EXCLUDED.membership_type,
-      term_start = EXCLUDED.term_start,
-      term_end = EXCLUDED.term_end,
-      voting = CASE WHEN ${votingProvided} THEN EXCLUDED.voting ELSE org_unit_members.voting END
-    RETURNING *`
-  return rows[0]!
+  // The write fence (roster/write-fence.ts): the shared roster lock, `roster.source` read fresh inside it. `app` runs the SQL below on that
+  // transaction; `kernel` places the person through the kernel API as the signed-in person (roster/kernel-port.ts) and keeps this function's
+  // meaning: no live membership -> a new one; a live one with another voting flag -> the vote is corrected; an omitted flag keeps the stored one.
+  return portAddMember(tx, data, async (t) => {
+    // On conflict, only overwrite `voting` when the caller explicitly provided
+    // it — the runtime mutation paths (orchestrator addMember, members POST,
+    // groups POST) omit `voting`, and a blanket EXCLUDED.voting would silently
+    // reset a seeded voting=false (sachkundiger Bürger) to true on every
+    // membership update. Fresh inserts still default to true.
+    const votingProvided = data.voting !== undefined
+    const rows = await t<OrgUnitMember[]>`
+      INSERT INTO org_unit_members
+        (org_unit_id, user_keycloak_id, membership_type, term_start, term_end, voting)
+      VALUES
+        (${data.orgUnitId}, ${data.userKeycloakId}, ${data.membershipType},
+         ${data.termStart}, ${data.termEnd}, ${data.voting ?? true})
+      ON CONFLICT (org_unit_id, user_keycloak_id) DO UPDATE SET
+        membership_type = EXCLUDED.membership_type,
+        term_start = EXCLUDED.term_start,
+        term_end = EXCLUDED.term_end,
+        voting = CASE WHEN ${votingProvided} THEN EXCLUDED.voting ELSE org_unit_members.voting END
+      RETURNING *`
+    return rows[0]!
+  })
 }
 
 /**
@@ -315,15 +417,17 @@ export async function addOrgUnitMemberIfAbsent(
   txOrData: PgTransaction | AddOrgUnitMemberData, maybeData?: AddOrgUnitMemberData
 ): Promise<boolean> {
   const { tx, data } = unpackTxArgs<AddOrgUnitMemberData>(txOrData, maybeData)
-  const rows = await getRunner(tx)<Array<{ id: string }>>`
-    INSERT INTO org_unit_members
-      (org_unit_id, user_keycloak_id, membership_type, term_start, term_end, voting)
-    VALUES
-      (${data.orgUnitId}, ${data.userKeycloakId}, ${data.membershipType},
-       ${data.termStart}, ${data.termEnd}, ${data.voting ?? true})
-    ON CONFLICT (org_unit_id, user_keycloak_id) DO NOTHING
-    RETURNING id`
-  return rows.length > 0
+  return portAddMemberIfAbsent(tx, data, async (t) => {
+    const rows = await t<Array<{ id: string }>>`
+      INSERT INTO org_unit_members
+        (org_unit_id, user_keycloak_id, membership_type, term_start, term_end, voting)
+      VALUES
+        (${data.orgUnitId}, ${data.userKeycloakId}, ${data.membershipType},
+         ${data.termStart}, ${data.termEnd}, ${data.voting ?? true})
+      ON CONFLICT (org_unit_id, user_keycloak_id) DO NOTHING
+      RETURNING id`
+    return rows.length > 0
+  })
 }
 
 export async function removeOrgUnitMember(orgUnitId: string, userKeycloakId: string): Promise<void>
@@ -334,13 +438,16 @@ export async function removeOrgUnitMember(
   const tx = typeof txOrOrgUnitId === 'function' ? (txOrOrgUnitId as PgTransaction) : undefined
   const orgUnitId = typeof txOrOrgUnitId === 'function' ? (orgUnitIdOrUserKeycloakId as string) : (txOrOrgUnitId as string)
   const userKeycloakId = typeof txOrOrgUnitId === 'function' ? (maybeUserKeycloakId as string) : (orgUnitIdOrUserKeycloakId as string)
-  const sql = getRunner(tx)
-  await sql`
-    DELETE FROM org_unit_members
-    WHERE org_unit_id = ${orgUnitId} AND user_keycloak_id = ${userKeycloakId}`
+  // kernel mode: every live placement of the person in the unit ends NOW
+  await portRemoveMember(tx, orgUnitId, userKeycloakId, async (t) => {
+    await t`
+      DELETE FROM org_unit_members
+      WHERE org_unit_id = ${orgUnitId} AND user_keycloak_id = ${userKeycloakId}`
+  })
 }
 
 export async function isMemberOf(orgUnitId: string, userKeycloakId: string): Promise<boolean> {
+  if (await rosterFromKernel()) return kernelIsMemberOf(orgUnitId, userKeycloakId)
   const rows = await getDb()`
     SELECT 1 FROM org_unit_members
     WHERE org_unit_id = ${orgUnitId} AND user_keycloak_id = ${userKeycloakId} LIMIT 1`
@@ -348,6 +455,7 @@ export async function isMemberOf(orgUnitId: string, userKeycloakId: string): Pro
 }
 
 export async function getOrgUnitIdsForUser(userKeycloakId: string): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelOrgUnitIdsForUser(userKeycloakId)
   const rows = await getDb()<Array<{ org_unit_id: string }>>`
     SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userKeycloakId}`
   return rows.map((r) => r.org_unit_id)
@@ -359,6 +467,7 @@ export async function getOrgUnitIdsForUsers(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const byUser = new Map<string, string[]>(userKeycloakIds.map((id) => [id, []]))
   if (userKeycloakIds.length === 0) return byUser
+  if (await rosterFromKernel()) return kernelOrgUnitIdsForUsers(userKeycloakIds)
   const rows = await getDb()<Array<{ user_keycloak_id: string; org_unit_id: string }>>`
     SELECT user_keycloak_id, org_unit_id FROM org_unit_members
     WHERE user_keycloak_id = ANY(${[...userKeycloakIds]}::text[])`
@@ -378,6 +487,7 @@ export async function getOrgUnitIdsForUsers(
  * feed authorisation: access to a unit stays with getOrgUnitIdsForUser (roster only).
  */
 export async function getOrgUnitIdsWithOfficesForUser(userKeycloakId: string): Promise<readonly string[]> {
+  if (await rosterFromKernel()) return kernelOrgUnitIdsWithOfficesForUser(userKeycloakId)
   const rows = await getDb()<Array<{ org_unit_id: string }>>`
     SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userKeycloakId}
     UNION
@@ -390,6 +500,7 @@ export async function getOrgUnitIdsWithOfficesForUser(userKeycloakId: string): P
 }
 
 export async function getMemberCounts(): Promise<ReadonlyMap<string, number>> {
+  if (await rosterFromKernel()) return kernelMemberCounts()
   const rows = await getDb()<Array<{ org_unit_id: string; count: string }>>`
     SELECT org_unit_id, COUNT(*)::text AS count FROM org_unit_members GROUP BY org_unit_id`
   return new Map(rows.map((r) => [r.org_unit_id, Number(r.count)]))

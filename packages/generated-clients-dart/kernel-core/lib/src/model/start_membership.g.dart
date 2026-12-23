@@ -115,6 +115,8 @@ class _$StartMembership extends StartMembership {
   final Date? validUntil;
   @override
   final String? wahlperiodeId;
+  @override
+  final Basis? basis;
 
   factory _$StartMembership([void Function(StartMembershipBuilder)? updates]) =>
       (StartMembershipBuilder()..update(updates))._build();
@@ -126,7 +128,8 @@ class _$StartMembership extends StartMembership {
       required this.voting,
       required this.validFrom,
       this.validUntil,
-      this.wahlperiodeId})
+      this.wahlperiodeId,
+      this.basis})
       : super._();
   @override
   StartMembership rebuild(void Function(StartMembershipBuilder) updates) =>
@@ -145,7 +148,8 @@ class _$StartMembership extends StartMembership {
         voting == other.voting &&
         validFrom == other.validFrom &&
         validUntil == other.validUntil &&
-        wahlperiodeId == other.wahlperiodeId;
+        wahlperiodeId == other.wahlperiodeId &&
+        basis == other.basis;
   }
 
   @override
@@ -158,6 +162,7 @@ class _$StartMembership extends StartMembership {
     _$hash = $jc(_$hash, validFrom.hashCode);
     _$hash = $jc(_$hash, validUntil.hashCode);
     _$hash = $jc(_$hash, wahlperiodeId.hashCode);
+    _$hash = $jc(_$hash, basis.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -171,7 +176,8 @@ class _$StartMembership extends StartMembership {
           ..add('voting', voting)
           ..add('validFrom', validFrom)
           ..add('validUntil', validUntil)
-          ..add('wahlperiodeId', wahlperiodeId))
+          ..add('wahlperiodeId', wahlperiodeId)
+          ..add('basis', basis))
         .toString();
   }
 }
@@ -212,6 +218,10 @@ class StartMembershipBuilder
   set wahlperiodeId(String? wahlperiodeId) =>
       _$this._wahlperiodeId = wahlperiodeId;
 
+  BasisBuilder? _basis;
+  BasisBuilder get basis => _$this._basis ??= BasisBuilder();
+  set basis(BasisBuilder? basis) => _$this._basis = basis;
+
   StartMembershipBuilder() {
     StartMembership._defaults(this);
   }
@@ -226,6 +236,7 @@ class StartMembershipBuilder
       _validFrom = $v.validFrom;
       _validUntil = $v.validUntil;
       _wahlperiodeId = $v.wahlperiodeId;
+      _basis = $v.basis?.toBuilder();
       _$v = null;
     }
     return this;
@@ -245,20 +256,34 @@ class StartMembershipBuilder
   StartMembership build() => _build();
 
   _$StartMembership _build() {
-    final _$result = _$v ??
-        _$StartMembership._(
-          personId: BuiltValueNullFieldError.checkNotNull(
-              personId, r'StartMembership', 'personId'),
-          orgUnitId: orgUnitId,
-          participationKind: BuiltValueNullFieldError.checkNotNull(
-              participationKind, r'StartMembership', 'participationKind'),
-          voting: BuiltValueNullFieldError.checkNotNull(
-              voting, r'StartMembership', 'voting'),
-          validFrom: BuiltValueNullFieldError.checkNotNull(
-              validFrom, r'StartMembership', 'validFrom'),
-          validUntil: validUntil,
-          wahlperiodeId: wahlperiodeId,
-        );
+    _$StartMembership _$result;
+    try {
+      _$result = _$v ??
+          _$StartMembership._(
+            personId: BuiltValueNullFieldError.checkNotNull(
+                personId, r'StartMembership', 'personId'),
+            orgUnitId: orgUnitId,
+            participationKind: BuiltValueNullFieldError.checkNotNull(
+                participationKind, r'StartMembership', 'participationKind'),
+            voting: BuiltValueNullFieldError.checkNotNull(
+                voting, r'StartMembership', 'voting'),
+            validFrom: BuiltValueNullFieldError.checkNotNull(
+                validFrom, r'StartMembership', 'validFrom'),
+            validUntil: validUntil,
+            wahlperiodeId: wahlperiodeId,
+            basis: _basis?.build(),
+          );
+    } catch (_) {
+      late String _$failedField;
+      try {
+        _$failedField = 'basis';
+        _basis?.build();
+      } catch (e) {
+        throw BuiltValueNestedFieldError(
+            r'StartMembership', _$failedField, e.toString());
+      }
+      rethrow;
+    }
     replace(_$result);
     return _$result;
   }

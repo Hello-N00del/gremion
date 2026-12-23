@@ -41,7 +41,7 @@ describe('schema constraints', () => {
     // the NAMED granter CHECK must be the refusing one (created_by_kind's own CHECK would also trip, so the code alone proves nothing)
     const bad = constraint(seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: w.persons.alice!, key: 'member', granterKind: 'customer_admin' as never }))
     expect(await bad).toBe('23514:authz_grant_granter_check')
-    const ok = await code(seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: w.persons.alice!, key: 'helper', granterKind: 'person', source: 'customer_admin' }))
+    const ok = await code(seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: w.persons.alice!, key: 'chair', granterKind: 'person', source: 'customer_admin' }))
     expect(ok).toBe('ok')
   })
   it('meeting_role without valid_until or meeting resource is refused (23514)', async () => {

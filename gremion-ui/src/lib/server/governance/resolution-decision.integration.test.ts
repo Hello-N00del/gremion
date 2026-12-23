@@ -78,7 +78,7 @@ describe('decideResolution', () => {
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols`
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
   })
 
   it('computes passed when quorate and the majority rule is met', async () => {

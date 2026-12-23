@@ -31,6 +31,7 @@ export type { EnableRefusedCode, UnprovenEnablement } from '@gremion/tenant-stor
 export {
   activateBySlug,
   activateCustomer,
+  adoptKernelRosterBySlug,
   assertAdmins,
   assertEnableLoaded,
   assertHost,
@@ -99,6 +100,9 @@ export type {
   ModulesPort,
   ProvisioningDeps,
   RealmPort,
+  RosterAdoption,
+  RosterNotAsked,
+  RosterPort,
   SmtpReadBack,
   StoragePort,
 } from './ports.ts'

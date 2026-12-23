@@ -18,6 +18,15 @@
   // empty and shows its placeholder; a lang on a filled field would also switch the spell checker.
   let nameBlank = $state(true)
   let descriptionBlank = $state(true)
+
+  // An unknown outcome names the committee it began. The id goes back with the next submit, which then completes that committee instead of making a
+  // second one; it stays until the page is left, also when a later answer does not name it again.
+  const idOf = (answer: unknown): string => {
+    const id = (answer as { committeeId?: unknown } | null | undefined)?.committeeId
+    return typeof id === 'string' ? id : ''
+  }
+  let keptId = $state('')
+  const committeeId = $derived(idOf(form) || keptId)
 </script>
 
 <PageTitle title={$t('members.new.title')} />
@@ -29,7 +38,18 @@
     <p class="text-sm text-rust mb-4">{form.error}</p>
   {/if}
 
-  <form method="POST" use:enhance class="space-y-4">
+  <form
+    method="POST"
+    use:enhance={() =>
+      async ({ result, update }) => {
+        if (result.type === 'failure') keptId = idOf(result.data) || keptId
+        await update()
+      }}
+    class="space-y-4"
+  >
+    {#if committeeId}
+      <input type="hidden" name="committeeId" value={committeeId} />
+    {/if}
     <div>
       <label for="name" class="block text-sm font-medium mb-1">
         <span lang={$lang}>{$t('members.new.name')}</span> <span class="text-rust">*</span>
@@ -39,7 +59,7 @@
         name="name"
         type="text"
         required
-        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-accent"
+        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-accent max-sm:min-h-[var(--touch-target-min)] max-sm:text-base"
         lang={nameBlank ? $lang : undefined}
         oninput={(e) => (nameBlank = e.currentTarget.value === '')}
         placeholder={$t('members.new.name.placeholder')}
@@ -52,7 +72,7 @@
         id="description"
         name="description"
         rows="3"
-        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-accent"
+        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-accent max-sm:min-h-[var(--touch-target-min)] max-sm:text-base"
         lang={descriptionBlank ? $lang : undefined}
         oninput={(e) => (descriptionBlank = e.currentTarget.value === '')}
         placeholder={$t('members.new.description.placeholder')}
@@ -66,7 +86,7 @@
         name="kind"
         bind:value={kind}
         onchange={() => (parentId = '')}
-        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
+        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm max-sm:min-h-[var(--touch-target-min)] max-sm:text-base"
       >
         {#each kinds as k (k.key)}
           <option value={k.key}>{k.label}</option>
@@ -84,7 +104,7 @@
         list="kind-label-options"
         autocomplete="off"
         aria-describedby="kindLabel-hint"
-        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
+        class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm max-sm:min-h-[var(--touch-target-min)] max-sm:text-base"
       />
       <datalist id="kind-label-options">
         {#each data.kindLabels ?? [] as label (label)}
@@ -104,7 +124,7 @@
           name="parentId"
           bind:value={parentId}
           required={!kindDef.canBeRoot}
-          class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
+          class="w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm max-sm:min-h-[var(--touch-target-min)] max-sm:text-base"
         >
           {#if kindDef.canBeRoot}
             <option value="">{$t('members.none')}</option>
@@ -118,11 +138,11 @@
       </div>
     {/if}
 
-    <label class="flex items-center gap-2 text-sm">
+    <label class="flex items-center gap-2 text-sm max-sm:min-h-[var(--touch-target-min)]">
       <input type="checkbox" name="wantsMatrixRoom" aria-label={$t('members.createChatRoom')} checked />
       {$t('members.createChatRoom')}
     </label>
-    <label class="flex items-center gap-2 text-sm">
+    <label class="flex items-center gap-2 text-sm max-sm:min-h-[var(--touch-target-min)]">
       <input type="checkbox" name="wantsNextcloudFolder" aria-label={$t('members.createFileFolder')} checked />
       {$t('members.createFileFolder')}
     </label>
@@ -130,7 +150,7 @@
     <div class="flex gap-3 pt-2">
       <button
         type="submit"
-        class="rounded-md bg-accent px-4 py-2 text-sm font-medium text-paper hover:bg-accent/90"
+        class="rounded-md bg-accent px-4 py-2 text-sm font-medium text-paper hover:bg-accent/90 max-sm:min-h-[var(--touch-target-min)]"
       >
         <span lang={$lang}>{$t('members.new.submit')}</span>
       </button>

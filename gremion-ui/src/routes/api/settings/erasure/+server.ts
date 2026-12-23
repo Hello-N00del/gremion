@@ -9,6 +9,11 @@ import { ERASURE_REQUIRED_LOA, erasureStepUpFreshnessSeconds } from '$lib/server
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const CONFIRM_PHRASE = 'LÖSCHEN'
+/** The refusals of the roster that stop the request before anything is done (erasure/kernel-person.ts `refuseErasure`), by their code. */
+const REFUSED = {
+  last_council_admin: { status: 409, text: () => m['api.rights.last_council_admin']() },
+  cutover_running: { status: 503, text: () => m['api.rights.cutover_running']() },
+} as const
 // TRD-196 / PRD-OPS-005: start a data-subject erasure and list the per-module
 // reports. IT-admin only, plus a server-side confirmation phrase, plus (MED-4) a
 // FRESH LoA 2 step-up on POST, enforced exactly like the vault reveal: a 401
@@ -60,6 +65,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   } catch (err) {
     if (err instanceof ErasureSubjectUnknownError) {
       return json({ success: false, error: m['api.personUnknownTenant']() }, { status: 404 })
+    }
+    const code = (err as { code?: unknown } | null)?.code
+    if (code === 'last_council_admin' || code === 'cutover_running') {
+      return json({ success: false, code, error: REFUSED[code].text() }, { status: REFUSED[code].status })
     }
     console.error('[settings/erasure] failed:', err instanceof Error ? err.message : err)
     return json({ success: false, error: m['api.deletionFailed']() }, { status: 500 })

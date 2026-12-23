@@ -196,7 +196,10 @@ if [ -n "$WAIT_SELF_CHECK" ]; then
   exit 0
 fi
 
-if docker ps --format '{{.Ports}}' | grep -q ":${PORT}->"; then
+# Every `grep -q` below reads a variable, never a pipe: under pipefail a writer that is still writing when
+# grep -q leaves at its first match dies of SIGPIPE, and the found line reads as missing.
+held_ports="$(docker ps --format '{{.Ports}}')"
+if grep -q ":${PORT}->" <<< "$held_ports"; then
   echo "[fresh-init] port ${PORT} is held by another container; set FRESH_INIT_PROOF_PORT" >&2
   exit 1
 fi
@@ -239,7 +242,7 @@ applied=0
 for f in $(ls "$ROOT/migrations"/*.sql | sort); do
   base="$(basename "$f")"
   case "$base" in *_seed.sql) continue ;; esac          # GREMION_DISABLE_SEEDS
-  if [ -n "$SKIPS" ] && printf '%s\n' "$SKIPS" | grep -qx "$base"; then
+  if [ -n "$SKIPS" ] && grep -qx "$base" <<< "$SKIPS"; then
     echo "[fresh-init] module-off skip $base"; continue
   fi
   [ "$base" = "$OMIT" ] && { echo "[fresh-init] omitted $base"; continue; }
@@ -304,7 +307,7 @@ expect_eq "the pre-existing two revoked tables stay revoked" \
 # combined stdout+stderr inspected for Postgres's own denial text instead.
 probe_out="$(docker exec -i "$NAME" psql -v ON_ERROR_STOP=1 -U postgres -X -tAq -d gremion \
   -c "SET ROLE gremion_public_reader; SELECT 1 FROM resolution_challenges LIMIT 1;" 2>&1 || true)"
-if echo "$probe_out" | grep -q 'permission denied'; then
+if grep -q 'permission denied' <<< "$probe_out"; then
   say "ok live probe: gremion_public_reader SELECT on resolution_challenges -> permission denied"
 else
   echo "FAIL live probe: expected 'permission denied' reading resolution_challenges as gremion_public_reader, got: $probe_out"
@@ -326,13 +329,14 @@ set +e
 badpw_out="$(reader_probe proof_WRONG)"
 badpw_rc=$?
 set -e
+server_log="$(docker logs "$NAME" 2>&1 || true)"
 if [ "$badpw_rc" -eq 0 ]; then
   echo "FAIL reader login: a WRONG password connected as gremion_public_reader (the probe path is not authenticating)"
   fail=1
-elif ! printf '%s\n' "$badpw_out" | grep -q 'password authentication failed'; then
+elif ! grep -q 'password authentication failed' <<< "$badpw_out"; then
   echo "FAIL reader login: the wrong-password probe failed, but not with 'password authentication failed': $badpw_out"
   fail=1
-elif ! docker logs "$NAME" 2>&1 | grep -q '28P01'; then
+elif ! grep -q '28P01' <<< "$server_log"; then
   echo "FAIL reader login: no SQLSTATE 28P01 in the server log after the wrong-password probe"
   fail=1
 else

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=8b7cedbb8bb973cd4a77384ef868cd05dd50d74f3012706fc67b67b9a1f0add6 -->
+<!-- i18n-sync: source=README.md sha256=f45473a885a2b415cb8b795e65d6532844da9bb4e446fd0844859edd7a6c6c55 -->
 [English](./README.md) | **Deutsch**
 
 # Gremion
@@ -35,7 +35,7 @@ Ein Funktionsmodul ist alles, was der Kernel über dieses SDK entdeckt; der Kern
 
 Das sollte man wissen, bevor man Planungen auf dieses Repository stützt, nicht erst danach:
 
-- **Die Schemata der Module liegen bei den Modulen.** `gremion-ui/migrations` enthält die 40 Data-Plane-Migrationen des Kernels; ein Modul mit eigener Datenbank führt seine Migrationen unter `modules/<id>/migrations/`. Die Lücken in den Dateinummern des Kernels stammen aus einer älteren, größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch).
+- **Die Schemata der Module liegen bei den Modulen.** `gremion-ui/migrations` enthält die 43 Data-Plane-Migrationen des Kernels; ein Modul mit eigener Datenbank führt seine Migrationen unter `modules/<id>/migrations/`. Die Lücken in den Dateinummern des Kernels stammen aus einer älteren, größeren Kette und sind keine Beschädigung; siehe [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md) (englisch).
 - **Der Vertrag des Laufzeit-Registers im Modul-SDK ist nicht eingefroren.** Die Form des Manifests und `runtime-registry.ts` können sich weiterhin ohne Auslauffrist ändern. Statt `main` zu verfolgen, sollte ein SHA fixiert werden.
 - **`gremion-ui` und `gremion-public` sind eine nicht normative Referenz-Shell.** Sie sind die Shell, mit der der Kernel herausgelöst wurde, kein ratifizierter UI-Vertrag. Wer sie ersetzt, verletzt keine Garantie des Kernels.
 - **Keine stabile Release-Linie.** Dies ist 0.1.0. Korrekturen landen auf `main`; für ältere SHAs gibt es keinen Backport-Kanal.

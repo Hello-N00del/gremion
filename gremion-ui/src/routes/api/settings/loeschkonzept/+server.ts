@@ -2,15 +2,16 @@ import { json } from '@sveltejs/kit'
 import { readConfig, writeConfig } from '$lib/server/config'
 import { configUnreadableResponse } from '$lib/server/config-unreadable-response'
 import { generateLoeschkonzept } from '$lib/server/loeschkonzept'
-import { hasRole, Role } from '$lib/auth'
-import type { SessionUser } from '$lib/auth/types'
+import { Role, type SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
 
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async (event) => {
+  const { locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#GET:GET:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
   const config = readConfig()
@@ -27,10 +28,11 @@ const compliancePatchSchema = z.object({
   purpose_description: z.string().max(2000).optional(),
 })
 
-export const PATCH: RequestHandler = async ({ request, locals }) => {
+export const PATCH: RequestHandler = async (event) => {
+  const { request, locals } = event
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.ITAdmin)) {
+  if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/settings/loeschkonzept/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
   const body = await request.json()

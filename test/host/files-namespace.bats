@@ -335,6 +335,54 @@ group_gone() {
     [[ "$output" == *"KEPT alpha unit ${SEED}: group ou-${SEED} stays, another folder still carries it"* ]]
 }
 
+# The roster of a customer lives in the app tables (roster.source = app, or no rollout_flag table at all) or in the
+# kernel model (roster.source = kernel: idt.membership). The members of a shared group are picked by whichever it is.
+@test "with roster.source = kernel the shared group is copied by the live idt.membership rows; a customer still at app by its own table" {
+    seed_one_group_on_two_folders
+    printf 'kernel\n' > "$FAKE/rollout-$HA.txt"
+    printf 'app\n' > "$FAKE/rollout-$HB.txt"
+    printf 'ua\n' > "$FAKE/idt-roster-$HA-$SEED.txt"
+    # alpha's app table is frozen since its cutover and names somebody else
+    printf 'ub\n' > "$FAKE/roster-$HA-$SEED.txt"
+    printf 'ub\n' > "$FAKE/roster-$HB-$SEED.txt"
+    printf 'ua\n' > "$FAKE/idt-roster-$HB-$SEED.txt"
+    apply
+    [ "$status" -eq 0 ]
+    # the same people as with the app tables: each new group holds only its own customer's person
+    [ "$(members_of "ou-${KA}-${SEED}")" = "ua" ]
+    [ "$(members_of "ou-${KB}-${SEED}")" = "ub" ]
+    group_gone "ou-${SEED}"
+    grep -q "^${HA} idt ${SEED}$" "$FAKE/roster-reads.log"
+    grep -q "^${HB} app ${SEED}$" "$FAKE/roster-reads.log"
+    if grep -q "^${HA} app " "$FAKE/roster-reads.log"; then echo 'the frozen app table was read'; return 1; fi
+    # the query: the live memberships of the unit by its legacy id, never a subject that is gone
+    grep -q 'FROM idt.membership' "$FAKE/idt-roster.sql"
+    grep -q 'app_unit_id = ' "$FAKE/idt-roster.sql"
+    grep -q 'idt.is_live(m.valid_from, m.valid_until, m.ended_at)' "$FAKE/idt-roster.sql"
+    grep -q 'idp_subject IS NOT NULL' "$FAKE/idt-roster.sql"
+}
+
+@test "a roster.source that cannot be read stops the run before anything is removed" {
+    seed_one_group_on_two_folders
+    printf 'app\n' > "$FAKE/rollout-$HA.txt"
+    touch "$FAKE/rollout-unreadable-$HA"
+    printf 'ua\n' > "$FAKE/roster-$HA-$SEED.txt"
+    apply
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"the roster source of t_${HA}__kernel could not be read"* ]]
+    [ "$(members_of "ou-${SEED}")" = "ua,ub" ]
+    [[ "$(groups_of 20)" == *"ou-${SEED}"* ]]
+}
+
+# one old group ("ou-<unit id>") on a folder of alpha (20) and one of beta (21): copied by each unit's roster
+seed_one_group_on_two_folders() {
+    SEED='aaaaaaaa-0000-0000-0000-000000000002'
+    jq --arg g "ou-${SEED}" '. + [{"id": 20, "mount_point": "Vorstand (Demo)", "groups": {($g): 31}}, {"id": 21, "mount_point": "Gremium (Demo)", "groups": {($g): 31}}]' "$FAKE/folders.json" > "$FAKE/f.tmp" && mv "$FAKE/f.tmp" "$FAKE/folders.json"
+    jq --arg g "ou-${SEED}" '.[$g] = ["ua", "ub"]' "$FAKE/groups.json" > "$FAKE/g.tmp" && mv "$FAKE/g.tmp" "$FAKE/groups.json"
+    printf '%s 20:ou-%s\n' "$SEED" "$SEED" >> "$FAKE/ledger-$HA.txt"
+    printf '%s 21:ou-%s\n' "$SEED" "$SEED" >> "$FAKE/ledger-$HB.txt"
+}
+
 # two customers built from the same seed carry the same unit id, and the old adopt rule could leave both
 # ledgers on ONE folder (20): nobody can say whose it is
 seed_one_folder_in_both_ledgers() {

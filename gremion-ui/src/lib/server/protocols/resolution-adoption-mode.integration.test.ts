@@ -93,7 +93,7 @@ describe('#320 T1 migration 054 — adoption_mode CHECK matrix (integration)', (
     await sql`DELETE FROM protocol_attendance`
     await sql`DELETE FROM protocols` // cascades protocol_resolutions
     await sql`DELETE FROM org_unit_members`
-    await sql`DELETE FROM org_units`
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
     const unit = await createOrgUnit({
       name: 'Rat', description: null, parentId: null, kind: 'council',
       visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false,

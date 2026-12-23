@@ -33,7 +33,7 @@ describe('the kernel-api chain (G9, G10)', () => {
     expect(KERNEL_API_MIGRATION_DIRS.indexOf('migrations/bodies')).toBeGreaterThanOrEqual(0)
     expect(KERNEL_API_MIGRATION_DIRS.indexOf('migrations/bodies')).toBeLessThan(KERNEL_API_MIGRATION_DIRS.indexOf('migrations/authz'))
     const manifest = JSON.parse(readFileSync(join(SERVICE_ROOT, 'migrations', 'authz', 'manifest.json'), 'utf8')) as Record<string, string>
-    expect(Object.keys(manifest)).toEqual(['0004_idt_role_capability.sql', '0005_idt_authz_grant.sql'])
+    expect(Object.keys(manifest)).toEqual(['0004_idt_role_capability.sql', '0005_idt_authz_grant.sql', '0007_idt_rights_guards.sql', '0008_idt_derived_grants.sql', '0009_idt_admin_guards.sql'])
   })
 
   it('the chain database stays service:kernel-api (Q2 "kernel" rejected, C9) and its class is tenant-store (G10)', () => {

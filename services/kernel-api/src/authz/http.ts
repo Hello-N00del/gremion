@@ -14,8 +14,9 @@ import type { KernelApiDeps, TenantRow } from '../app/deps.ts'
 import { getContext } from '../tenancy/context.ts'
 import { GrantError } from './errors.ts'
 import type { GrantRow } from './events.ts'
-import { issueGrant, listGrants, mayReadGrants, revokeAllForPerson, revokeGrant, type Granter, type GrantDeps } from './grants.ts'
+import { issueGrant, listGrants, mayReadGrants, revokeAllForPerson, revokeGrant, type DerivedGrantRow, type Granter, type GrantDeps } from './grants.ts'
 import { decide, type EnabledModules } from './pdp.ts'
+import { createRole, retireRole, updateRole, type CreateRoleInput, type RoleActor, type UpdateRoleInput } from './roles.ts'
 import { STEPUP_MAX_AGE_SECONDS } from './stepup.ts'
 import { AuthzInputError } from './tx.ts'
 
@@ -54,7 +55,7 @@ export function isAvailabilityError(err: unknown, depth = 0): boolean {
   return Array.isArray(e.errors) && e.errors.some((x) => isAvailabilityError(x, depth + 1))
 }
 
-function problem(reply: FastifyReply, code: string, status: number, detail: string): FastifyReply {
+export function problem(reply: FastifyReply, code: string, status: number, detail: string): FastifyReply {
   if (status === 401) {
     reply.header('www-authenticate', `Bearer error="insufficient_user_authentication", error_description="a fresh step-up is required", acr_values="loa2", max_age=${STEPUP_MAX_AGE_SECONDS}`)
   }
@@ -82,6 +83,25 @@ export function toApiGrant(g: GrantRow) {
   }
 }
 
+/** An open grant that follows its membership or tenure: the roster row it follows (kind and id) and the role it confers. */
+function toApiDerived(g: DerivedGrantRow) {
+  const base = toApiGrant(g)
+  const origin = g.origin_membership_id ? { originKind: 'membership' as const, originId: g.origin_membership_id } : { originKind: 'tenure' as const, originId: g.origin_tenure_id! }
+  return {
+    grantId: base.grantId,
+    bodyId: base.bodyId,
+    subjectPersonId: base.subjectPersonId,
+    key: base.key,
+    source: g.source as 'membership_default' | 'seat_tenure',
+    ...origin,
+    resourceKind: base.resourceKind,
+    resourceId: base.resourceId,
+    validFrom: base.validFrom,
+    validUntil: base.validUntil,
+    state: g.state as 'scheduled' | 'active',
+  }
+}
+
 async function setup(deps: Deps, request: Parameters<OperationHandler>[0]) {
   const ctx = getContext(request)
   const tenant: TenantRow = ctx.tenant
@@ -92,7 +112,7 @@ async function setup(deps: Deps, request: Parameters<OperationHandler>[0]) {
   return { ctx, tenant, sql, enabledModules, gdeps }
 }
 
-export function authzHandlers(deps: Deps): Record<'decideAuthz' | 'listAuthzGrants' | 'issueAuthzGrant' | 'revokeAuthzGrant' | 'revokeAllAuthzGrants', OperationHandler> {
+export function authzHandlers(deps: Deps): Record<'decideAuthz' | 'listAuthzGrants' | 'issueAuthzGrant' | 'revokeAuthzGrant' | 'revokeAllAuthzGrants' | 'createRole' | 'updateRole' | 'retireRole', OperationHandler> {
   const failed = (reply: FastifyReply, err: unknown, operation: string, customerId: string | null) => {
     const e = (err ?? {}) as { message?: unknown; stack?: unknown; code?: unknown; constraint_name?: unknown }
     const unavailable = isAvailabilityError(err)
@@ -110,6 +130,7 @@ export function authzHandlers(deps: Deps): Record<'decideAuthz' | 'listAuthzGran
       : problem(reply, 'internal', 500, 'The request could not be completed.')
   }
   const userGranter = (ctx: ReturnType<typeof getContext>): Granter | null => (ctx.caller.kind === 'user' ? { kind: 'person', claims: ctx.caller.claims } : null)
+  const roleActor = (ctx: ReturnType<typeof getContext>): RoleActor | null => (ctx.caller.kind === 'user' ? { kind: 'person', claims: ctx.caller.claims } : null)
   const run = async (operation: string, request: Parameters<OperationHandler>[0], reply: FastifyReply, fn: () => Promise<unknown>) => {
     try {
       return await fn()
@@ -168,7 +189,33 @@ export function authzHandlers(deps: Deps): Record<'decideAuthz' | 'listAuthzGran
         const granter = userGranter(ctx)
         if (!granter) return problem(reply, 'forbidden', 403, 'Grants are revoked by a person.')
         const { personId } = request.params as { personId: string }
-        return { grants: (await revokeAllForPerson(sql, gdeps, tenant.customerId, granter, personId)).map(toApiGrant) }
+        const r = await revokeAllForPerson(sql, gdeps, tenant.customerId, granter, personId)
+        // the answer names the derived grants that stay open (the roster row each follows and its role); the log keeps a count only (no ids, no names)
+        if (r.remainingDerived.length > 0) deps.log.info('kernel-api: revoke-all left derived grants open', { operation: 'revokeAllAuthzGrants', remainingDerived: r.remainingDerived.length })
+        return { grants: r.closed.map(toApiGrant), remainingDerived: r.remainingDerived.map(toApiDerived) }
+      }),
+    createRole: async (request, reply) =>
+      run('createRole', request, reply, async () => {
+        const { ctx, tenant, sql, gdeps } = await setup(deps, request)
+        const actor = roleActor(ctx)
+        if (!actor) return problem(reply, 'forbidden', 403, 'Roles are managed by a person.')
+        return reply.code(201).send(await createRole(sql, gdeps, tenant.customerId, actor, request.body as CreateRoleInput))
+      }),
+    updateRole: async (request, reply) =>
+      run('updateRole', request, reply, async () => {
+        const { ctx, tenant, sql, gdeps } = await setup(deps, request)
+        const actor = roleActor(ctx)
+        if (!actor) return problem(reply, 'forbidden', 403, 'Roles are managed by a person.')
+        const { roleKey } = request.params as { roleKey: string }
+        return await updateRole(sql, gdeps, tenant.customerId, actor, roleKey, request.body as UpdateRoleInput)
+      }),
+    retireRole: async (request, reply) =>
+      run('retireRole', request, reply, async () => {
+        const { ctx, tenant, sql, gdeps } = await setup(deps, request)
+        const actor = roleActor(ctx)
+        if (!actor) return problem(reply, 'forbidden', 403, 'Roles are managed by a person.')
+        const { roleKey } = request.params as { roleKey: string }
+        return await retireRole(sql, gdeps, tenant.customerId, actor, roleKey)
       }),
   }
 }

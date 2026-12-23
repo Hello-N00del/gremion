@@ -13,6 +13,8 @@
 // unit-testable with a scripted fake KC; the live wiring (token fetch + fetch)
 // lives in the CLI.
 
+import { matrixSafeUsername } from './matrix-safe-username'
+
 /** A method+path+body transport against KC. `path` is the full admin path
  *  starting with `/admin/realms/...`. Throws on a non-OK HTTP response (the
  *  error message MUST include the status code so callers can distinguish
@@ -138,19 +140,7 @@ export function stepup2faGateProblem(execs: readonly FlowExecRep[]): string | nu
   return null
 }
 
-/**
- * The Keycloak username of an invited user. Synapse takes the Matrix localpart from
- * preferred_username, and an email address is not a valid localpart, so other characters are
- * encoded as _hh, which both Matrix and Keycloak's username policy accept (= is refused by
- * Keycloak). Users still sign in with their address.
- */
-export function matrixSafeUsername(email: string): string {
-  const bytes = new TextEncoder().encode(email.toLowerCase())
-  return Array.from(bytes, (b) => {
-    const c = String.fromCharCode(b)
-    return /[a-z0-9.-]/.test(c) ? c : `_${b.toString(16).padStart(2, '0')}`
-  }).join('')
-}
+export { matrixSafeUsername }
 
 export class KcProvisionApi {
   constructor(private readonly transport: KcTransport) {}

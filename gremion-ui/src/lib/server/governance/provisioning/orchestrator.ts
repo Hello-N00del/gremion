@@ -6,16 +6,25 @@ import { getKeycloakAdminClientForCurrentTenant } from '../../keycloak-admin'
 import { buildModuleProvisioningSubsystems } from '$lib/server/modules/runtime-registry'
 import {
   getOrgUnit, updateOrgUnit, listOrgUnitMembers,
-  addOrgUnitMember, removeOrgUnitMember, getOrgUnitIdsForUser, setSubsystemWanted
+  addOrgUnitMember, removeOrgUnitMember, setSubsystemWanted, isMemberOf
 } from '../org-units-db'
-import type { MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
+import type { AddOrgUnitMemberData, MembershipType, OrgUnit, UpdateOrgUnitPatch } from '../org-units-db'
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
-  postponeResource
+  postponeResource, keepResourceDue
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
+import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal } from './member-remove-guard'
+import { getRollout } from '../../rollout'
+import { setRosterWriter, takeRosterLock, withRosterWriteLock } from '../../roster/cutover-lock'
+import { errorToken } from '../../roster/error-token'
+import { personIdOf } from '../../roster/ids'
+import { ProjectionError, projectRealmRoles, type ProjectionDeps } from '../../roster/realm-projection'
+import { kernelAllOrgUnitIdsForUser } from '../../roster/read'
+import { kernelWrite, systemWriter } from '../../roster/system-writer'
+import type { PgTransaction } from '../../db/tx'
 import { withUnitLock } from './mutex'
 import { createKeycloakSubsystem } from './subsystems/keycloak'
 import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, Subsystem } from './types'
@@ -25,6 +34,10 @@ const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
 /** Starts the failure text of a row whose resource is usable but whose adapter left one step unfinished (types.ts
  *  `unfinished`). Such a row is retried like a failed one, but a single-member add still reaches its resource. */
 const UNFINISHED_MARK = 'unfinished: '
+
+/** Leads the `last_error` of a resource whose `ensureResource` failed: it may be there in part only. Every other failure is written on a resource
+ *  that was usable. */
+const ENSURE_MARK = 'ensure: '
 
 /** Feature module that owns each optional subsystem. */
 const SUBSYSTEM_MODULE: Record<'matrix' | 'nextcloud', string> = {
@@ -136,7 +149,7 @@ async function ensureOne(
     const msg = errMsg(err)
     // Led by its step, like every other failure text of the ledger: raw upstream text could otherwise begin with
     // UNFINISHED_MARK and be read as a usable-but-unfinished row. The report keeps the plain text.
-    await markResourceFailed(unitId, subsystem, `ensure: ${msg}`)
+    await markResourceFailed(unitId, subsystem, `${ENSURE_MARK}${msg}`)
     return { subsystem, status: 'failed', error: msg, willRetry: true }
   }
 }
@@ -242,14 +255,28 @@ export async function updateOrgUnitProvisioned(
   // marked due by what level 2 asks for where level 1 cannot be read: the pass below (or the worker) decides, and
   // makes nothing in the shared service until level 1 can be read, so the new name is carried on later, not lost.
   const modules = patch.name !== undefined ? await enqueueModulesForCurrentTenant() : undefined
+  // THE MIRROR WRITER (user management, U11). Once the roster lives in the kernel model, the name and the parent of
+  // the anchor row are a mirror of the kernel unit: the committee PATCH route calls the kernel first (U10b) and this
+  // function writes the anchor and the provisioning event after it. It NEVER writes idt and never calls the kernel.
+  // A patch that names a mirror column takes the shared roster lock, so a flip or rollback is ordered against it, and reads
+  // the source fresh behind it (never the cache). In kernel mode the transaction is the 'structure' writer, the one the
+  // freeze trigger lets change those columns. In app mode nothing else changes: the write is today's, and (unlike the
+  // legacy roster writers of the port, U10a) a running cutover does not refuse it.
+  // A patch without name and parentId (description, visibility, child term) is no roster write: no lock, no setting.
+  const touchesMirror = patch.name !== undefined || patch.parentId !== undefined
   const { unit, renamed } = await getDb().begin(async (tx) => {
-    const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
-    const updated = await updateOrgUnit(tx, unitId, patch)
-    const renamed = updated !== null && before !== null && before.name !== updated.name
-    if (renamed) {
-      await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+    const write = async () => {
+      const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
+      const updated = await updateOrgUnit(tx, unitId, patch)
+      const renamed = updated !== null && before !== null && before.name !== updated.name
+      if (renamed) {
+        await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
+      }
+      return { unit: updated, renamed }
     }
-    return { unit: updated, renamed }
+    if (!touchesMirror) return write()
+    if ((await takeRosterLock(tx)) === 'kernel') await setRosterWriter(tx, 'structure')
+    return write()
   })
   if (renamed) {
     try {
@@ -313,11 +340,12 @@ export async function releaseSubsystem(
  *  semantics hang off it), so it must be removed LAST. */
 const TEARDOWN_ORDER: Subsystem[] = ['nextcloud', 'matrix', 'keycloak']
 
-/** Tear down every provisioned resource for an org-unit. */
+/** Tear down every provisioned resource for an org-unit. `held`: the ledger rows, when the caller has read them on its own transaction
+ *  (it holds a pool connection, or has deleted the unit row on it); else they are read here. */
 export async function deprovisionOrgUnit(
-  unitId: string, adapters: Adapters = defaultAdapters()
+  unitId: string, adapters: Adapters = defaultAdapters(), held?: readonly ProvisioningResource[]
 ): Promise<ProvisioningReport> {
-  const resources = await getResources(unitId)
+  const resources = held ?? await getResources(unitId)
   const bySubsystem = new Map(resources.map((r) => [r.subsystem, r]))
   const results: SubsystemResult[] = []
   for (const subsystem of TEARDOWN_ORDER) {
@@ -337,9 +365,37 @@ export async function deprovisionOrgUnit(
   return buildReport(unitId, results)
 }
 
-/** Apply one membership operation across every ok resource of an org-unit. */
+/**
+ * Leaves a resource that is not finished in the worker's queue (its pass adds every member of the unit), marking it failed with `reason` first where
+ * one is given. False: nothing could be recorded, so nothing repeats by itself.
+ */
+async function recordRepeat(unitId: string, subsystem: Subsystem, reason?: string): Promise<boolean> {
+  try {
+    if (reason !== undefined) await markResourceFailed(unitId, subsystem, reason)
+    return await keepResourceDue(unitId, subsystem)
+  } catch (err) {
+    console.error(`[provisioning] unit ${unitId}: ${subsystem}: a repeat could not be recorded (code repeat_not_recorded, ${errorToken(err)})`)
+    return false
+  }
+}
+
+/** The subsystems the unit asks for, as far as that can be told (a level-1 answer that is missing drops nothing); null: it cannot be told. */
+async function askedSubsystems(unitId: string): Promise<readonly Subsystem[] | null> {
+  try {
+    const unit = await getOrgUnit(unitId)
+    return unit ? wantedSubsystems(unit, await enqueueModulesForCurrentTenant()) : null
+  } catch (err) {
+    console.error(`[provisioning] unit ${unitId}: what it asks for could not be read (code unit_unreadable, ${errorToken(err)})`)
+    return null
+  }
+}
+
+/**
+ * Apply one membership operation across every ok resource of an org-unit. `placed`: the add of a placement the caller has made itself
+ * (addPlacedMember), whose report also names the failed resources: see there.
+ */
 async function fanOut(
-  unitId: string, userId: string, op: 'add' | 'remove', adapters: Adapters
+  unitId: string, userId: string, op: 'add' | 'remove', adapters: Adapters, placed = false
 ): Promise<SubsystemResult[]> {
   // Hoist the infra read out of the loop expression so a DB blip cannot escape the
   // function entirely.  On failure the persisted intent (membership row / member-op)
@@ -351,36 +407,93 @@ async function fanOut(
     console.error(`[provisioning] fanOut: failed to read resources for ${unitId}:`, err)
     // Best-effort: mark the unit's keycloak resource failed so it becomes due and the
     // worker re-drives reconcileMembers. Swallowed — the return [] below is the contract.
-    try { await markResourceFailed(unitId, 'keycloak', `fanOut: resource read failed: ${String(err)}`) } catch { /* best-effort: leaves the unit due */ }
+    const reason = `fanOut: resource read failed: ${String(err)}`
+    // a placement is told: the identity row is the one queued, and the worker's pass for it adds the members of every system
+    if (placed) return [{ subsystem: 'keycloak', status: 'failed', willRetry: await recordRepeat(unitId, 'keycloak', reason) }]
+    try { await markResourceFailed(unitId, 'keycloak', reason) } catch { /* best-effort: leaves the unit due */ }
     return [] // a read failure must not escape: the persisted intent (membership row / member-op)
               // stays, and the unit's non-ok resource keeps it due → worker re-drives.
   }
   const results: SubsystemResult[] = []
+  let asked: readonly Subsystem[] | null | undefined
   for (const r of resources) {
     // an ok resource, or one that is only unfinished (a refused folder rename): the resource is there and usable
     const usable = r.status === 'ok' || (r.status === 'failed' && (r.last_error ?? '').startsWith(UNFINISHED_MARK))
-    if (!usable || !r.external_id) continue
+    const behind = placed && r.status === 'failed' && !usable
+    if (behind) {
+      if (asked === undefined) asked = await askedSubsystems(unitId)
+      if (asked !== null && !asked.includes(r.subsystem)) continue // switched off: nothing is owed
+    }
+    if (!r.external_id || !(usable || (behind && !(r.last_error ?? '').startsWith(ENSURE_MARK)))) {
+      if (behind) results.push({ subsystem: r.subsystem, status: 'failed', willRetry: await recordRepeat(unitId, r.subsystem) })
+      continue
+    }
     try {
       if (op === 'add') await adapters[r.subsystem].addMember(r.external_id, userId)
       else await adapters[r.subsystem].removeMember(r.external_id, userId)
-      results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false })
+      // a failed resource stays to be finished by the worker, although this member is in it now
+      if (behind) results.push({ subsystem: r.subsystem, status: 'failed', willRetry: await recordRepeat(unitId, r.subsystem) })
+      else results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false })
     } catch (err) {
       const msg = errMsg(err)
-      await markResourceFailed(unitId, r.subsystem, `member ${op}: ${msg}`)
-      results.push({ subsystem: r.subsystem, status: 'failed', error: msg, willRetry: true })
+      const reason = `member ${op}: ${msg}`
+      let willRetry = true
+      if (placed) willRetry = await recordRepeat(unitId, r.subsystem, reason)
+      else await markResourceFailed(unitId, r.subsystem, reason)
+      results.push({ subsystem: r.subsystem, status: 'failed', error: msg, willRetry })
     }
   }
   return results
 }
 
-/** Add a member to an org-unit and fan the change out to all subsystems. */
+/**
+ * Add a member to an org-unit and fan the change out to all subsystems. `opts` (kernel mode needs the vote on purpose, a vote given to an existing
+ * member names its basis) go last so the callers that exist (the seed, the import) keep their signature: nothing given = today's call.
+ */
 export async function addMember(
   unitId: string, userId: string, membershipType: MembershipType,
   termStart: string | null, termEnd: string | null,
-  adapters: Adapters = defaultAdapters()
+  adapters: Adapters = defaultAdapters(),
+  opts: Pick<AddOrgUnitMemberData, 'voting' | 'basis' | 'requireExplicit'> = {}
 ): Promise<ProvisioningReport> {
-  await addOrgUnitMember({ orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd })
+  await addOrgUnitMember({
+    orgUnitId: unitId, userKeycloakId: userId, membershipType, termStart, termEnd,
+    ...(opts.voting !== undefined ? { voting: opts.voting } : {}),
+    ...(opts.basis ? { basis: opts.basis } : {}),
+    ...(opts.requireExplicit ? { requireExplicit: true } : {})
+  })
   return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters))
+}
+
+/**
+ * The external side of a placement the caller has made in the roster itself (the invitation, with its own standing and basis): the fan-out
+ * `addMember` runs after its write; a repeat does no harm. A subsystem the ledger holds as failed is `failed` in this report, as is a ledger that
+ * cannot be read, and the add is tried where the resource is there in full. `willRetry` says whether the row is in the worker's queue, whose pass
+ * adds the members of the unit; false: only a repeat of this call does.
+ */
+export async function addPlacedMember(unitId: string, userId: string, adapters: Adapters = defaultAdapters()): Promise<ProvisioningReport> {
+  return buildReport(unitId, await fanOut(unitId, userId, 'add', adapters, true))
+}
+
+/**
+ * The kernel branch of `removeMember` for a caller that ends ONE membership itself (the invitation, taken back): the same outbox rows around its
+ * write `end`, the same fan-out after it. A person who holds another live membership of the unit keeps the access; where the roster cannot be
+ * asked, nothing is taken away here, the worker decides by the roster and the report says that the systems are behind.
+ */
+export async function endPlacedMember(unitId: string, userId: string, end: () => Promise<void>, adapters: Adapters = defaultAdapters()): Promise<ProvisioningReport> {
+  return withUnitLock(unitId, async () => {
+    const subs = (await getResources(unitId)).filter((r) => r.external_id != null).map((r) => r.subsystem)
+    await removeInKernel(unitId, userId, subs, end)
+    // null: the roster could not be asked
+    const stays = await isMemberOf(unitId, userId).catch((err: unknown) => {
+      console.error(`[provisioning] unit ${unitId}: whether a removed person still belongs to it could not be read; the worker decides (code roster_unreadable, ${errorToken(err)})`)
+      return null
+    })
+    // the roster change is done and the outbox rows are due: what is not taken away here is reported, never thrown
+    const queued = (of: readonly Subsystem[]): SubsystemResult[] => of.map((subsystem) => ({ subsystem, status: 'failed', willRetry: true }))
+    if (stays === null) return buildReport(unitId, queued(subs))
+    return buildReport(unitId, stays ? [] : await fanOut(unitId, userId, 'remove', adapters).catch(() => queued(['keycloak'])))
+  })
 }
 
 /** Remove a member from an org-unit and fan the change out to all subsystems.
@@ -395,7 +508,10 @@ export async function addMember(
  *  The returned report reflects the IMMEDIATE propagation outcome: failed/degraded
  *  subsystems mean the durable member-ops outbox will converge them via the worker.
  *  The audit entry written by the caller (members/[userId] DELETE) records this
- *  truthful outcome rather than a constant 'ok'. */
+ *  truthful outcome rather than a constant 'ok'.
+ *
+ *  This body and its shared transaction are the `app`-mode path. The user-initiated removal in `kernel` mode (the signed-in
+ *  person's token, then this outbox row) is a branch of the committee API unit (U10b), not of the system writer. */
 export async function removeMember(
   unitId: string, userId: string, adapters: Adapters = defaultAdapters()
 ): Promise<ProvisioningReport> {
@@ -404,10 +520,14 @@ export async function removeMember(
     const subs = (await getResources(unitId))
       .filter((r) => r.external_id != null)
       .map((r) => r.subsystem)
-    await getDb().begin(async (tx) => {
-      await enqueueMemberRemoveOps(tx, unitId, userId, subs)
-      await removeOrgUnitMember(tx, unitId, userId)
-    })
+    if ((await getRollout('roster.source')) === 'kernel') {
+      await removeInKernel(unitId, userId, subs)
+    } else {
+      await getDb().begin(async (tx) => {
+        await enqueueMemberRemoveOps(tx, unitId, userId, subs)
+        await removeOrgUnitMember(tx, unitId, userId)
+      })
+    }
     // fanOut catches per-adapter throws internally (willRetry entries); the outer
     // .catch only guards infra failures — no throw-on-failure is reintroduced.
     const results = await fanOut(unitId, userId, 'remove', adapters).catch(() => [] as SubsystemResult[])
@@ -416,35 +536,114 @@ export async function removeMember(
 }
 
 /**
+ * The kernel branch of a user-initiated removal (user management, U10b): the membership ends THROUGH THE KERNEL as the signed-in person (the
+ * kernel's authorizer and actor identity apply; the system writer is never used here), the removal outbox rows follow in the app's own transaction.
+ * The rows are written FIRST, dormant (member-remove-guard.ts), so a crash between the two steps cannot leave Matrix or Nextcloud holding a person
+ * the roster no longer places: they wake up on their own and the worker decides by the roster. A refusal deletes them again and nothing else
+ * happens; an unknown outcome leaves them. A repeat for a person whose membership already ended ends nothing and enqueues the removal again.
+ * Lookups happen before any connection is held (the port reads before its lock), and no transaction is open while the kernel is asked.
+ */
+async function removeInKernel(
+  unitId: string, userId: string, subs: readonly Subsystem[],
+  end: () => Promise<void> = () => removeOrgUnitMember(unitId, userId),
+): Promise<void> {
+  const rows = await enqueueDormantRemoveOps(unitId, userId, subs)
+  try {
+    await end()
+  } catch (err) {
+    // the rows go only on a PROVEN refusal; a 503, an unrecognised error and an unknown outcome keep them (member-remove-guard.ts)
+    if (isProvenRefusal(err)) await dropRemoveOps(rows)
+    throw err
+  }
+  // the removal is done: a failure to make the rows due never turns it into an error, they wake up on their own
+  try {
+    await activateRemoveOps(rows)
+  } catch (err) {
+    console.error(`[provisioning] the removal rows could not be made due after the removal (code activate_failed, ${errorToken(err)}); they wake up on their own`)
+  }
+}
+
+/** What removeUserEverywhere needs from outside: the realm-role projection (Keycloak), replaceable in tests. */
+export interface RemoveEverywhereDeps {
+  project?: (personId: string, deps?: ProjectionDeps) => Promise<unknown>
+}
+
+/** The subsystems of a unit that hold an external resource: any ledger status (a transiently failed row still holds a live
+ *  external resource; the drain is 404-tolerant for the rest). Read on the caller's transaction. */
+async function externalSubsystems(tx: PgTransaction, unitId: string): Promise<Subsystem[]> {
+  const rows = await tx<{ subsystem: Subsystem }[]>`SELECT subsystem FROM provisioning_resources WHERE org_unit_id = ${unitId} AND external_id IS NOT NULL`
+  return rows.map((r) => r.subsystem)
+}
+
+/**
+ * After the roster side is committed: the realm roles follow the kernel model and the person's sessions end. The sessions
+ * are always asked to end (`endSessions: true`): a repeat call of removeUserEverywhere finds no role left to remove, and
+ * a plain projection would then never end a session whose logout failed the first time. A logout that failed for good after
+ * the role was removed (`sessions_not_ended`) is tried once more at once; if that fails too the error is thrown, the
+ * caller's job stays open and its retry runs this again (everything before it is idempotent).
+ */
+async function projectAfterRemoval(personId: string, project: NonNullable<RemoveEverywhereDeps['project']>): Promise<void> {
+  try {
+    await project(personId, { endSessions: true })
+  } catch (err) {
+    if (!(err instanceof ProjectionError) || err.code !== 'sessions_not_ended') throw err
+    await project(personId, { endSessions: true })
+  }
+}
+
+/**
  * GDPR right-to-erasure primitive: remove a user from every org-unit's
  * subsystems and delete their membership and role-assignment rows.
  * Enqueues durable remove-ops, hard-deletes all memberships, and pseudonymizes
  * role-assignment history in ONE atomic tx before the fan-out (GDPR-atomic, #185).
+ *
+ * ONE transaction under the shared roster lock; the roster source is read FRESH behind the lock (never the cache):
+ *   - `kernel`: the person's open memberships and tenures end at once through the SYSTEM writer (endAllForUser: this runs in
+ *     the worker and in erasure, there is no signed-in person, so removeOrgUnitMember, which uses that person's token in
+ *     kernel mode, is not called), and the durable removal outbox is written in the SAME transaction (the model and the
+ *     app tables are one database, so the end and the outbox commit together: no crash window between them). The frozen
+ *     legacy tables are not written: their scrub belongs to the erasure unit (U13). Afterwards projectRealmRoles.
+ *   - `app`: today's body, inside withRosterWriteLock because it writes the legacy roster.
+ * The fan-out to the subsystems follows the commit, best effort; a projection error is thrown after it.
  */
 export async function removeUserEverywhere(
-  userId: string, adapters: Adapters = defaultAdapters()
+  userId: string, adapters: Adapters = defaultAdapters(), deps: RemoveEverywhereDeps = {}
 ): Promise<void> {
-  const unitIds = await getOrgUnitIdsForUser(userId)
-  const subsByUnit = new Map<string, Subsystem[]>()
-  for (const unitId of unitIds) {
-    subsByUnit.set(
-      unitId,
-      // any status: a transiently-failed row still holds a live external resource (the drain is 404-tolerant for the rest)
-      (await getResources(unitId)).filter((r) => r.external_id != null).map((r) => r.subsystem)
-    )
-  }
-  await getDb().begin(async (tx) => {
-    for (const unitId of unitIds) {
-      await enqueueMemberRemoveOps(tx, unitId, userId, subsByUnit.get(unitId) ?? [])
-      await removeOrgUnitMember(tx, unitId, userId)
+  const { source, unitIds, personId } = await kernelWrite(async (tx) =>
+    withRosterWriteLock(tx, async (source) => {
+      if (source === 'kernel') {
+        // every unit the person was ever placed in (live, still to start, lapsed), read before the end, on this transaction: the
+        // external add is made at placement time, so the removal must not depend on the term being live today
+        const units = await kernelAllOrgUnitIdsForUser(userId, { tx })
+        const person = await personIdOf(userId, { tx })
+        for (const unitId of units) await enqueueMemberRemoveOps(tx, unitId, userId, await externalSubsystems(tx, unitId))
+        if (person !== null) await systemWriter(tx).endAllForUser(person)
+        return { source, unitIds: units, personId: person }
+      }
+      // app branch: the legacy roster tables
+      const units = (await tx<{ org_unit_id: string }[]>`SELECT org_unit_id FROM org_unit_members WHERE user_keycloak_id = ${userId}`).map((r) => r.org_unit_id)
+      for (const unitId of units) {
+        await enqueueMemberRemoveOps(tx, unitId, userId, await externalSubsystems(tx, unitId))
+        await removeOrgUnitMember(tx, unitId, userId)
+      }
+      await tx`DELETE FROM role_assignments WHERE user_keycloak_id = ${userId}`
+      // History rows are kept as a governance record (who held which office and when)
+      // but pseudonymized — the identifier is blanked so the erased person cannot be
+      // re-identified from archived role data (GDPR Art. 17).
+      await tx`UPDATE role_assignment_history SET user_keycloak_id = NULL WHERE user_keycloak_id = ${userId}`
+      return { source, unitIds: units, personId: null }
+    }),
+  )
+  let projectionError: unknown
+  if (source === 'kernel' && personId !== null) {
+    try {
+      await projectAfterRemoval(personId, deps.project ?? projectRealmRoles)
+    } catch (err) {
+      projectionError = err
     }
-    await tx`DELETE FROM role_assignments WHERE user_keycloak_id = ${userId}`
-    // History rows are kept as a governance record (who held which office and when)
-    // but pseudonymized — the identifier is blanked so the erased person cannot be
-    // re-identified from archived role data (GDPR Art. 17).
-    await tx`UPDATE role_assignment_history SET user_keycloak_id = NULL WHERE user_keycloak_id = ${userId}`
-  })
+  }
   for (const unitId of unitIds) {
     await fanOut(unitId, userId, 'remove', adapters).catch(() => undefined)
   }
+  if (projectionError !== undefined) throw projectionError
 }

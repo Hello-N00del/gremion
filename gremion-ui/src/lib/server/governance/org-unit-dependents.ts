@@ -5,6 +5,9 @@
 // classified; delete.integration.test.ts reads pg_constraint and fails on one that
 // is in neither list.
 //
+//   The members and the live offices come from the roster port (idt in kernel mode, the legacy tables in app mode). A placement that starts on a
+//   later day counts in both modes.
+//
 //   Refused while rows exist (named in the 409 text):
 //     org_unit_members   the roster                    sub-groups (org_units.parent_id)
 //     committee_elections                              protocols (minutes)
@@ -28,7 +31,10 @@
 // the delete refuse (503): an unanswered question is never read as "none". The module
 // answers are read before the delete transaction opens; the transaction locks the unit
 // row and counts the kernel tables.
-import type { SqlRunner } from '../db/tx'
+import type { PgTransaction, SqlRunner } from '../db/tx'
+import { getRolloutFresh } from '../rollout'
+import { kernelPlacedLater, kernelRosterFacts } from '../roster/read'
+import { kernelRosterFactsOn } from '../roster/tx-read'
 import { getDataProvider } from '../modules/runtime-registry'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -103,33 +109,56 @@ export async function askModulesAboutOrgUnit(orgUnitId: string): Promise<ModuleR
 export async function getOrgUnitDependents(
   sql: SqlRunner, orgUnitId: string, modules: ModuleRefCounts,
 ): Promise<OrgUnitDependents> {
-  const rows = await sql<Array<Omit<OrgUnitDependents, 'finance'>>>`
+  const rows = await sql<Array<Omit<OrgUnitDependents, 'finance' | 'members' | 'offices'>>>`
     SELECT
-      (SELECT count(*) FROM org_unit_members WHERE org_unit_id = ${orgUnitId})::int AS members,
       (SELECT count(*) FROM org_units WHERE parent_id = ${orgUnitId})::int AS children,
       (SELECT count(*) FROM committee_elections WHERE org_unit_id = ${orgUnitId})::int AS elections,
       (SELECT count(*) FROM protocols WHERE committee_id = ${orgUnitId})::int AS protocols,
       (SELECT count(*) FROM protocol_resolutions r JOIN protocols p ON p.id = r.protocol_id
          WHERE p.committee_id = ${orgUnitId})::int AS resolutions,
       (SELECT count(*) FROM caucus WHERE council_org_unit_id = ${orgUnitId})::int AS caucuses,
-      (SELECT count(*) FROM role_assignments a JOIN committee_roles cr ON cr.id = a.role_id
-         WHERE cr.org_unit_id = ${orgUnitId} AND a.status IN ('active', 'grace'))::int AS offices,
       (SELECT count(*) FROM board WHERE org_unit_id = ${orgUnitId})::int AS boards,
       (SELECT count(DISTINCT event_id) FROM event_committees WHERE committee_id = ${orgUnitId})::int AS events`
   const r = rows[0]
+  const roster = await rosterDependents(sql, orgUnitId)
   return {
-    members: r?.members ?? 0,
+    members: roster.members,
     children: r?.children ?? 0,
     elections: r?.elections ?? 0,
     protocols: r?.protocols ?? 0,
     resolutions: r?.resolutions ?? 0,
     caucuses: r?.caucuses ?? 0,
-    offices: r?.offices ?? 0,
+    offices: roster.offices,
     // The module's own answer wins over the kernel table: a board that moved leaves a stale copy behind.
     boards: modules.boards ?? r?.boards ?? 0,
     events: modules.events ?? r?.events ?? 0,
     finance: modules.finance,
   }
+}
+
+/** A postgres-js transaction has `savepoint`, a pool does not: the runner the delete route passes is its locking transaction. */
+const isTransaction = (sql: SqlRunner): sql is PgTransaction => typeof (sql as { savepoint?: unknown }).savepoint === 'function'
+
+/**
+ * The roster part of the answer: the members and the live offices of the unit. Which source answers is read fresh on the
+ * runner given (never cached): `kernel` asks the roster port (a live membership, an office held now, grace included, by
+ * idt.is_live, and the placements booked for a later day, which the legacy rows count as well); on the delete route's transaction the model is read ON it, so no second connection is opened while the
+ * route holds the unit row. `app` counts the legacy tables on the same runner, exactly as before.
+ */
+async function rosterDependents(sql: SqlRunner, orgUnitId: string): Promise<{ members: number; offices: number }> {
+  if ((await getRolloutFresh('roster.source', sql)) === 'kernel') {
+    // on a transaction the facts name the customer on it first: the second read runs on the same one
+    const facts = isTransaction(sql) ? await kernelRosterFactsOn(sql, orgUnitId) : await kernelRosterFacts(orgUnitId)
+    const later = await kernelPlacedLater(orgUnitId, isTransaction(sql) ? { tx: sql } : {})
+    return { members: new Set([...facts.members.map((x) => x.userId), ...later.members]).size, offices: facts.holders.length + later.offices }
+  }
+  // app branch: the legacy roster tables
+  const rows = await sql<{ members: number; offices: number }[]>`
+    SELECT
+      (SELECT count(*) FROM org_unit_members WHERE org_unit_id = ${orgUnitId})::int AS members,
+      (SELECT count(*) FROM role_assignments a JOIN committee_roles cr ON cr.id = a.role_id
+         WHERE cr.org_unit_id = ${orgUnitId} AND a.status IN ('active', 'grace'))::int AS offices`
+  return { members: rows[0]?.members ?? 0, offices: rows[0]?.offices ?? 0 }
 }
 
 function count(n: number, one: () => string, many: () => string): string {

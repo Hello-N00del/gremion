@@ -226,6 +226,37 @@ export interface BoardLocationPort {
   setModule(c: CustomerRef): Promise<{ changed: boolean }>
 }
 
+/**
+ * What moving a customer's roster to the kernel model answered (user management). It is an operation of its own and never a step of `create`:
+ * when creation ends the kernel model does not exist in the customer's database yet (the kernel-api chain and its catalogue sync run later, in the
+ * deploy), so the usual answer of a new customer is `pending`, with the command to run once the chain has run. `pending`, `refused` and `failed` leave
+ * the customer in app mode, fully working.
+ */
+export type RosterAdoption =
+  /** `projection`: a repeat of the verb on a customer that is there already projects the administrators again */
+  | { status: 'already_kernel'; projection?: { projected: number; failed: number; totpRequired: number } }
+  | { status: 'adopted'; runId: string; admins: Record<string, number>; projection: { projected: number; failed: number; totpRequired: number } | null }
+  | { status: 'pending'; code: 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'; next: string }
+  | { status: 'refused'; code: string; quarantined: number }
+  | { status: 'failed'; code: string }
+
+/**
+ * What phase B reports in the same `roster` field when it did NOT ask for the move: the customer was already active when phase B began. Switching an
+ * existing customer is a decision of its own (it runs the cutover for people who are already working in the system), so phase B never makes it; the
+ * explicit `adopt-kernel-roster <slug>` verb does. Stable: the code and the command are the contract of the report. Nothing was called (no app-reader
+ * grant, no Keycloak read, no write).
+ */
+export interface RosterNotAsked {
+  status: 'not_asked'
+  code: 'customer_active'
+  next: string
+}
+
+export interface RosterPort {
+  /** Idempotent. Never throws for a condition of the customer; an unexpected failure is `failed` with a token. */
+  adoptKernelRoster(c: CustomerRef): Promise<RosterAdoption>
+}
+
 /** TASK-044 (lane note D2): one module's DPIA-applicability decision as a create or enable request carries it. */
 export interface DpiaSpec {
   requiresDpia: import('@gremion/tenant-store/lifecycle').RequiresDpia
@@ -284,6 +315,8 @@ export interface ProvisioningDeps {
   gate: GatePort
   /** The board's location flag in the customer's kernel database (create path only). Required when the catalogue's board entry declares a database. */
   boardLocation?: BoardLocationPort
+  /** The move of the customer's roster to the kernel model (user management). Optional: a port set without it reports nothing and moves nothing. */
+  roster?: RosterPort
   log?: (line: string) => void
   hooks?: { afterStep?(kind: import('./steps.ts').StepKind): void | Promise<void> }
 }

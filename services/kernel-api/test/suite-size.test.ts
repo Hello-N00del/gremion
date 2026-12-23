@@ -18,7 +18,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // TASK-080-a round 3: the image's builder stage copies every workspace package the service reaches
     'test/app/dockerfile.test.ts': 2,
     'test/app/gate-rotation.test.ts': 4,
-    'test/app/routes.test.ts': 11,
+    'test/app/routes.test.ts': 43,
     // TASK-080-a house review: the relay and the HTTP path do not evict each other after a db_conn_ref change
     'test/app/tenant-db-relay.test.ts': 2,
     'test/app/trd082.test.ts': 5,
@@ -27,13 +27,15 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/bodies/cli.test.ts': 12,
     'test/bodies/http.test.ts': 13,
     'test/bodies/kinds.test.ts': 6,
+    // usermgmt: the basis of a date correction that makes a vote live again, without a database
+    'test/bodies/correct-vote.test.ts': 14,
     // TASK-115: the scope library's and the org unit check's pre-database refusals
     'test/bodies/scope-api.test.ts': 6,
     'test/outbox/catalogue.test.ts': 5,
     'test/outbox/compose.test.ts': 4,
     'test/outbox/relay-host.test.ts': 7,
     'test/conformance/conformance.test.ts': 14,
-    'test/migrate/chain.test.ts': 9,
+    'test/migrate/chain.test.ts': 10,
     'test/registry/registry.test.ts': 7,
     'test/tenancy/host.test.ts': 29,
     'test/tenancy/module-callers.test.ts': 12,
@@ -43,17 +45,26 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // G8 (static half): the audience mapper in the realm template
     'test/keycloak/realm-audience.test.ts': 4,
     // TASK-081
-    'test/authz/catalogue.test.ts': 9,
+    'test/authz/catalogue.test.ts': 16,
     'test/authz/cli.test.ts': 6,
     'test/authz/sweep-interval.test.ts': 19,
-    'test/authz/http.test.ts': 22,
+    'test/authz/http.test.ts': 23,
     'test/authz/after-migrate.test.ts': 7,
     'test/authz/no-role-check.test.ts': 5,
+    // usermgmt U8: the shared helpers, the roster routes without a database
+    'test/authz/shared.test.ts': 9,
+    'test/bodies/roster-http.test.ts': 8,
     'test/authz/stepup.test.ts': 5,
+    // usermgmt A15: the office rule without a database
+    'test/authz/office-stepup.test.ts': 6,
     // TASK-081 G3: the PDP-backed WriteAuthorizer's table and its pre-database refusals
     'test/authz/write-authorizer.test.ts': 8,
     'test/authz/stepup-realm.test.ts': 2,
-    'test/suite-size.test.ts': 5,
+    // usermgmt: the one rule for a privileged role
+    'test/authz/role-privileged.test.ts': 2,
+    // usermgmt: who creates, changes and retires a customer-wide role, without a database
+    'test/authz/role-reach.test.ts': 10,
+    'test/suite-size.test.ts': 6,
   },
   integration: {
     'test/app/kernel-api.int.test.ts': 17,
@@ -65,7 +76,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/bodies/hooks.int.test.ts': 7,
     'test/bodies/service.int.test.ts': 14,
     // TASK-080-a house review: database-level guards (acyclic race, immutable body_id, decided kinds, inbox pairs, TRUNCATE)
-    'test/bodies/schema-guards.int.test.ts': 16,
+    'test/bodies/schema-guards.int.test.ts': 18,
     // G8 (live half): real Keycloak tokens carry / lack the audience
     'test/keycloak/audience.int.test.ts': 2,
     // 081 residual (r33-14 V7): a real Keycloak's step-up deny goes back to the app notice
@@ -74,12 +85,34 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
   // TASK-081: its own scratch stack (test/authz/stack.mjs, vitest.authz-int.config.ts)
   authz: {
     'test/authz/after-migrate.int.test.ts': 1,
-    'test/authz/grants.int.test.ts': 46,
-    'test/authz/http.int.test.ts': 9,
-    'test/authz/module-off.int.test.ts': 28,
+    // U4 (usermgmt): the sync on a database that holds catalogue 1.1.0 (release gate) and the rollback proof
+    'test/authz/catalogue-sync.int.test.ts': 12,
+    'test/authz/rollback-sync.int.test.ts': 4,
+    'test/authz/pdp-parity.int.test.ts': 56,
+    // U4: the guardrails of the grant path and the role domain
+    'test/authz/guardrails.int.test.ts': 18,
+    'test/authz/roles.int.test.ts': 25,
+    'test/authz/grants.int.test.ts': 48,
+    'test/authz/http.int.test.ts': 16,
+    'test/authz/module-off.int.test.ts': 88,
     'test/authz/pdp.int.test.ts': 12,
+    // usermgmt U1: roster columns, database guards, derived grants
+    'test/authz/schema-roster.int.test.ts': 16,
+    'test/authz/guards.int.test.ts': 26,
+    'test/authz/derived-grants.int.test.ts': 89,
+    'test/authz/revoke-derived.int.test.ts': 13,
     'test/authz/schema.int.test.ts': 8,
-    'test/authz/write-authorizer.int.test.ts': 12,
+    'test/authz/write-authorizer.int.test.ts': 17,
+    // usermgmt U8: the roster routes on a real database, the sweep and derived grants
+    'test/authz/roster.int.test.ts': 39,
+    'test/authz/sweep-derived.int.test.ts': 1,
+    // usermgmt A15: a fresh login for an office with a privileged right
+    'test/authz/office-stepup.int.test.ts': 20,
+    // usermgmt: how rows of the roster end, what a binding asks for, placements beside an archive
+    'test/authz/roster-ending.int.test.ts': 13,
+    'test/authz/ensure-standing.int.test.ts': 6,
+    'test/authz/archive-race.int.test.ts': 7,
+    'test/authz/role-privileged.int.test.ts': 1,
     // TASK-115: body and unit scope, the shared org unit check, the body isolation matrix
     'test/isolation/body/matrix.int.test.ts': 7,
     'test/isolation/body/org-unit.int.test.ts': 14,

@@ -58,9 +58,11 @@ export async function detachResource(
   await sql`DELETE FROM provisioning_resources WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
-export async function getResources(orgUnitId: string): Promise<readonly ProvisioningResource[]> {
-  return getDb()<ProvisioningResource[]>`
-    SELECT * FROM provisioning_resources WHERE org_unit_id = ${orgUnitId}`
+/** The ledger rows of a unit. `tx`: the caller's transaction, so that a caller that holds one asks the pool for no second connection. */
+export async function getResources(orgUnitId: string, tx?: PgTransaction): Promise<readonly ProvisioningResource[]> {
+  const sql = getRunner(tx, getDb)
+  return (await sql`
+    SELECT * FROM provisioning_resources WHERE org_unit_id = ${orgUnitId}`) as unknown as ProvisioningResource[]
 }
 
 export async function getResource(
@@ -157,6 +159,17 @@ export async function markResourceFailed(
       first_failed_at = COALESCE(first_failed_at, now()),
       updated_at = now()
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
+}
+
+/** For a change that a row which is not finished still has to get (an added member): the failure window starts again, so that a row the worker had
+ *  given up (GIVE_UP_AFTER_SECONDS) is taken up once more. Status, id, reason and backoff stay; the mark changes, so a pass that is running does not
+ *  mark the row finished over the change. False: there is no such row, or it is finished. */
+export async function keepResourceDue(orgUnitId: string, subsystem: Subsystem): Promise<boolean> {
+  const rows = await getDb()<Array<{ id: string }>>`
+    UPDATE provisioning_resources SET first_failed_at = NULL, updated_at = now()
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem} AND status <> 'ok'
+    RETURNING id`
+  return rows.length > 0
 }
 
 /** Puts a due row off for an hour. For a row whose module is off: nothing can finish it now, and without this it

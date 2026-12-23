@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { AccountResult, BodyRef, ExistingMembership, MemberImportTarget, Role } from '../src/index.ts'
+import type { AccountResult, AddOutcome, BodyRef, ExistingMembership, MemberImportTarget, Role } from '../src/index.ts'
 import { loadVertical } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -67,7 +67,7 @@ export class FakeTarget implements MemberImportTarget {
     this.mails++
     return { userId: id, created: true, invited: true }
   }
-  async addMembership(m: { bodyId: string; userId: string; role: Role }) {
+  async addMembership(m: { bodyId: string; userId: string; role: Role }): Promise<void | AddOutcome> {
     this.calls.push(`member:${m.bodyId}:${m.userId}:${m.role.key}`)
     this.members.set(`${m.bodyId}|${m.userId}`, { membershipType: m.role.membership_type, voting: m.role.voting })
   }

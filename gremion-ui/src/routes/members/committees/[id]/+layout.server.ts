@@ -1,15 +1,21 @@
 import type { LayoutServerLoad } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
+import { checkRight } from '$lib/rights/check'
+import { administersUnit } from '../roster-controls.server'
 import { redirect, error } from '@sveltejs/kit'
 import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
 import { requireCommitteeId } from '$lib/server/governance/route-ids'
 
-export const load: LayoutServerLoad = async ({ params, locals }) => {
+// The committee's own page, without the pages below it (minutes, resolutions).
+const OWN_PAGE = '/members/committees/[id]'
+
+export const load: LayoutServerLoad = async ({ params, locals, route }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
-  if (!user || !hasRole(user.roles, Role.Member)) throw redirect(303, '/auth/login')
+  // The old gate admits as it always did. Once the roster is in the kernel, this committee's admin without that role is admitted by the right as well.
+  if (!user || !(await checkRight({ locals }, user, { right: 'idt.members.view', scope: { unit: params.id }, legacy: Role.Member, site: 'gremion-ui/src/routes/members/committees/[id]/+layout.server.ts#layout:load:1', module: 'kernel', mode: 'legacy-or-can' }))) throw redirect(303, '/auth/login')
 
   // A malformed id names no unit: 404 before the store sees it (the driver would answer 500).
   requireCommitteeId(params.id)
@@ -25,7 +31,8 @@ export const load: LayoutServerLoad = async ({ params, locals }) => {
   // GET /api/governance/committees/[id]/members gives.
   const viewer = { id: user.id, roles: user.roles ?? [] }
   const isUnitMember = seesAllGovernance(viewer) ? false : await isMemberOf(params.id, user.id)
-  if (!canSeeOrgUnit(viewer, committee, isUnitMember)) throw error(404, 'Committee not found')
+  // The admin of this committee sees its roster page. The pages below it keep the rule above alone.
+  if (!canSeeOrgUnit(viewer, committee, isUnitMember) && !(route?.id === OWN_PAGE && (await administersUnit(user.id, params.id)))) throw error(404, 'Committee not found')
 
   return {
     committee,

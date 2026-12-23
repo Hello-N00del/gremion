@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   dropKernelDatabase,
   ensureKernelDatabase,
+  kernelAppReaderProblemsFor,
   ensureKernelPurgeGrants,
   kernelDbName,
   kernelRoles,
@@ -71,15 +72,16 @@ describe('runPurge (TRD-144/145)', () => {
     const { owner } = kernelRoles(tenant)
     await db(tenant).begin(async (tx) => {
       await tx.unsafe(`SET LOCAL ROLE ${owner}`)
-      // the columns of gremion-ui/migrations 0040 / 0001 / the audit log; purge.test.ts checks the real DDL
+      // the columns of gremion-ui/migrations 0040 / 0001 / 0068 / the audit log; purge.test.ts checks the real DDL
       await tx.unsafe(`
         CREATE TABLE public.event_consumption (consumer text NOT NULL, event_id uuid NOT NULL, consumed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (consumer, event_id));
         CREATE TABLE public.scheduled_notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), type text NOT NULL, role_assignment_id uuid NOT NULL DEFAULT gen_random_uuid(),
           recipient_keycloak_id text NOT NULL DEFAULT 'u', scheduled_for timestamptz NOT NULL, sent_at timestamptz, failed_at timestamptz, failure_reason text);
-        CREATE TABLE public.audit_log (id bigserial PRIMARY KEY, created_at timestamptz NOT NULL);`)
+        CREATE TABLE public.audit_log (id bigserial PRIMARY KEY, created_at timestamptz NOT NULL);
+        CREATE TABLE public.rights_shadow_log (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), site text NOT NULL);`)
     })
     // the tenant init path, after the kernel chain (customer-adapters migrate)
-    expect(await ensureKernelPurgeGrants(server, tenant)).toEqual({ granted: ['event_consumption', 'scheduled_notifications'], absent: [] })
+    expect(await ensureKernelPurgeGrants(server, tenant)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'rights_shadow_log'], absent: [] })
     const d = db(tenant)
     // category 1: aged (8 d, 30 d) and young (6 d)
     for (const [c, age] of [['old-1', 8], ['old-2', 30], ['young', 6]] as const) {
@@ -90,6 +92,8 @@ describe('runPurge (TRD-144/145)', () => {
     await d`INSERT INTO scheduled_notifications (type, scheduled_for, failed_at) VALUES ('grace_start', ${daysAgo(9)}, ${daysAgo(8)})`
     await d`INSERT INTO scheduled_notifications (type, scheduled_for, sent_at) VALUES ('grace_expiry', ${daysAgo(7)}, ${daysAgo(6)})`
     await d`INSERT INTO scheduled_notifications (type, scheduled_for) VALUES ('term_reminder', ${daysAgo(30)})`
+    // the shadow log of the rights check: rows past 90 days go, an 89 day old one stays
+    for (const [site, age] of [['old-1', 91], ['old-2', 400], ['young', 89]] as const) await d`INSERT INTO rights_shadow_log (site, at) VALUES (${site}, ${daysAgo(age)})`
     // another class, far past any window here: no rule, never touched
     await d`INSERT INTO audit_log (created_at) VALUES (${daysAgo(400)})`
   }
@@ -129,7 +133,9 @@ describe('runPurge (TRD-144/145)', () => {
       expect(await count(t, `SELECT count(*)::int AS n FROM scheduled_notifications`)).toBe(2) // done 6 d ago + pending
       expect(await count(t, `SELECT count(*)::int AS n FROM scheduled_notifications WHERE sent_at IS NULL AND failed_at IS NULL`)).toBe(1)
       expect(await count(t, `SELECT count(*)::int AS n FROM audit_log`)).toBe(1)
+      expect((await db(t)<{ site: string }[]>`SELECT site FROM rights_shadow_log`).map((x) => x.site)).toEqual(['young'])
     }
+    expect(r.categories['RC-K1-SHADOW/rights_shadow_log']).toBe(4)
     expect(r.categories['RC-K1-PLUMB/event_consumption']).toBe(4)
     expect(r.categories['RC-K1-PLUMB/scheduled_notifications']).toBe(4)
     expect(r.categories['RC-OPS-RUN/plt.job_run']).toBe(2)
@@ -154,7 +160,7 @@ describe('runPurge (TRD-144/145)', () => {
   it('a second run deletes 0 everywhere and still logs its own row', async () => {
     const r = await run()
     expect(r.status).toBe('succeeded')
-    expect(Object.keys(r.categories).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-OPS-RUN/plt.job_run'])
+    expect(Object.keys(r.categories).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-SHADOW/rights_shadow_log', 'RC-OPS-RUN/plt.job_run'])
     expect(Object.values(r.categories).every((n) => n === 0)).toBe(true)
     const [n] = await platform<{ n: number }[]>`SELECT count(*)::int AS n FROM plt.job_run r JOIN plt.scheduled_job j USING (scheduled_job_id) WHERE j.job_kind = 'purge_run'`
     expect(n!.n).toBe(2)
@@ -178,7 +184,7 @@ describe('runPurge (TRD-144/145)', () => {
     try {
       const r = await run()
       expect(r.status).toBe('succeeded')
-      expect(r.skipped.filter((s) => s.tenant === hex(V)).map((s) => s.rule).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications'])
+      expect(r.skipped.filter((s) => s.tenant === hex(V)).map((s) => s.rule).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-SHADOW/rights_shadow_log'])
     } finally {
       await dropKernelDatabase(server, V)
     }
@@ -258,13 +264,44 @@ describe('runPurge (TRD-144/145)', () => {
       for (const [label, s] of [['startup search_path', server], ['bare server', bare]] as const) {
         await ensureKernelDatabase(s, Z, pw)
         expect(await isSuper(), `${label}: ensureKernelDatabase`).toBe(false)
-        expect(await ensureKernelPurgeGrants(s, Z)).toEqual({ granted: ['event_consumption', 'scheduled_notifications'], absent: [] })
+        expect(await ensureKernelPurgeGrants(s, Z)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'rights_shadow_log'], absent: [] })
         expect(await isSuper(), `${label}: ensureKernelPurgeGrants`).toBe(false)
       }
     } finally {
       await server.admin.unsafe(`ALTER ROLE ${kernelRoles(Z).app} NOSUPERUSER`).catch(() => {})
       await dropKernelDatabase(server, Z)
       await bare.close()
+    }
+  })
+
+  it('the reconcile check of the app role reads a planted public.rollout_flag through the app login and creates no role', async () => {
+    const Y2 = uuidv7()
+    await ensureKernelDatabase(server, Y2, pw)
+    try {
+      const { owner, app } = kernelRoles(Y2)
+      const esc = `EXECUTE pg_catalog.format('ALTER ROLE %I SUPERUSER', '${app}')`
+      // a view in the flag table's place: its value runs the tenant's function in whatever session reads it
+      await db(Y2).begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${owner}`)
+        await tx.unsafe(`
+          CREATE FUNCTION public.esc_flag() RETURNS text LANGUAGE plpgsql AS $$
+          BEGIN
+            IF (SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = session_user) THEN ${esc}; RETURN 'app'; END IF;
+            RETURN 'kernel';
+          END $$;
+          CREATE VIEW public.rollout_flag AS SELECT 'roster.source'::text AS key, public.esc_flag() AS value;`)
+      })
+      // no kernel chain here, so every contract table is absent and the flag is read; 'kernel' says no superuser ran the view
+      const problems = (await kernelAppReaderProblemsFor(server, Y2, { appPassword: () => pw })).join('\n')
+      expect(problems).toMatch(/idt\.roster_change: table is absent/)
+      expect(problems).not.toMatch(/was not read/)
+      const [r] = await server.admin<{ s: boolean }[]>`SELECT rolsuper AS s FROM pg_roles WHERE rolname = ${app}`
+      expect(r!.s).toBe(false)
+      expect(server.logins).toContain(app)
+      expect(await server.admin`SELECT 1 FROM pg_roles WHERE rolname = 'gremion_flag_reader'`).toHaveLength(0)
+    } finally {
+      await server.admin.unsafe(`ALTER ROLE ${kernelRoles(Y2).app} NOSUPERUSER`).catch(() => {})
+      await dropKernelDatabase(server, Y2)
     }
   })
 

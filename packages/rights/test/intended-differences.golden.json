@@ -1,0 +1,1855 @@
+{
+  "catalogueVersion": "1.2.0",
+  "notes": [
+    "Each site is a check where the old role ladder and the new rights give a different answer for some kind of person. old = what the code decided before; new = the answer of the rights evaluator over the built-in bundles.",
+    "old true, new false: the person loses the right. old false, new true: the person gains it; read these with care when signing off.",
+    "roles: realm roles held together. council-admin = council_admin plus member (placed in the own committee); it-admin = it_admin; finance = finance; vorstand = vorstand; auditor = auditor; member = member (placed in the own committee); guest = nothing.",
+    "groups: the flat groups admin and it-admin confer no bundle (the cutover projects realm roles; a person in such a group alone holds the floor only, at every site); ref-finanzen, ref-finanzen-kv, ref-finanzen-hv = an office in the own committee that carries the finance rights.",
+    "participation: a placed person with the realm role member whose roster row confers the bundle of its membership type (non_voting_helper = helper, every other type = member, in every unit kind: a group keeps member rights for its ordinary members by default; a group may be set to another bundle, which is a deliberate change of that group and not part of this comparison). unplaced: realm role member, no roster row: the floor only.",
+    "Unit-scoped sites are evaluated at the person own committee, because the old ladder never looked at the committee.",
+    "Only the minimal differing subjects are listed (a role or group set none of whose proper subsets differs the same way). differingSubjects and differingSetSha256 pin the number and the identity of all differing subjects."
+  ],
+  "sites": [
+    {
+      "site": "gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/content",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/members",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/tasks",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/modules/manifests/core.ts#page:settings",
+      "module": "kernel",
+      "right": "idt.profile.edit",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/modules/manifests/governance.ts#page:members",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/access-records.ts#fn:mayReadAccessRecords:1",
+      "module": "kernel",
+      "right": "idt.access_records.read",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/governance/visibility.ts#fn:canSeeOrgUnit:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/module-karenz/retained/serve.ts#fn:canReadRetained:1",
+      "module": "kernel",
+      "right": "idt.retained.read",
+      "scope": "customer",
+      "oldGate": "hasRole finance OR hasRole vorstand OR hasRole auditor",
+      "differingSubjects": 16,
+      "differingSetSha256": "093c5c524658ccff9a61b74ea6f2d6748fdee67249405193a28cda8174422157",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1",
+      "module": "kernel",
+      "right": "idt.profile.edit",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1",
+      "module": "kernel",
+      "right": "idt.profile.edit",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/lib/server/search/palette-search.ts#fn:searchForPalette:1",
+      "module": "kernel",
+      "right": "idt.search.admin",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/+page.server.ts#load:load:3",
+      "module": "finance",
+      "right": "fin.ledger.read",
+      "scope": "customer",
+      "oldGate": "group admin",
+      "differingSubjects": 254,
+      "differingSetSha256": "667cec2f81e8d3be2feaad20b2995ce7f61c89c4deb6df04cfb131a496cc67e7",
+      "differences": [
+        { "subject": "groups: admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: admin | roles: council-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: admin | roles: it-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: admin | roles: vorstand", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/+page.svelte#script:isStaff:1",
+      "module": "finance",
+      "right": "fin.expense.approve",
+      "scope": "customer",
+      "oldGate": "group ref-finanzen|ref-finanzen-kv|ref-finanzen-hv|admin|it-admin",
+      "differingSubjects": 381,
+      "differingSetSha256": "6f85d16d997facc110f51d44696fa9aeca2e9cc17e3f90f11568036065a23a6c",
+      "differences": [
+        { "subject": "groups: admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: admin | roles: council-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: admin | roles: it-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: council-admin", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: it-admin", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: vorstand", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/committees/[id]/beschluesse/settings/+server.ts#PATCH:PATCH:1",
+      "module": "kernel",
+      "right": "idt.beschluesse.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#GET:GET:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/governance/committees/[id]/history/+server.ts#GET:GET:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/governance/committees/[id]/members/+server.ts#GET:GET:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/governance/committees/[id]/roles/+server.ts#GET:GET:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1",
+      "module": "kernel",
+      "right": "idt.protocol.publish",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/submit/+server.ts#POST:POST:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/withdraw/+server.ts#POST:POST:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/wopi-token/+server.ts#GET:GET:2",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/+server.ts#fn:requireMember:1",
+      "module": "kernel",
+      "right": "idt.protocol.challenge",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/api/protocols/resolutions/[resId]/challenges/[challengeId]/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/beschluesse/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.beschluesse.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/+layout.server.ts#layout:load:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/committees/[id]/+layout.server.ts#layout:load:1",
+      "module": "kernel",
+      "right": "idt.members.view",
+      "scope": "unit",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/committees/[id]/protokolle/+page.svelte#script:isAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.protocol.publish",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.svelte#script:isAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.publish",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/members/committees/[id]/protokolle/new/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/protokolle/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/settings/+layout.server.ts#layout:load:1",
+      "module": "kernel",
+      "right": "idt.profile.edit",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "gremion-ui/src/routes/settings/zugriffsprotokoll/+page.server.ts#load:load:1",
+      "module": "kernel",
+      "right": "idt.access_records.read",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/lib/modules/manifests/board.ts#page:tasks",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/+server.ts#GET:GET:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/+server.ts#POST:POST:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/[id]/+server.ts#GET:GET:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/[id]/cards/+server.ts#fn:gate:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/[id]/promotable/+server.ts#GET:GET:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/api/board/[id]/promote/+server.ts#POST:POST:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/board/app/routes/tasks/+page.server.ts#load:load:1",
+      "module": "board",
+      "right": "brd.board.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 1,
+      "differingSetSha256": "73e7288e970bb420226f1f519cd0c7298acce2b1af326bc267b9d475d4c1375f",
+      "differences": [
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1",
+      "module": "calendar",
+      "right": "cal.automation.minutes",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/calendar/app/routes/api/calendar/events/+server.ts#POST:POST:1",
+      "module": "calendar",
+      "right": "cal.event.create",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#DELETE:DELETE:1",
+      "module": "calendar",
+      "right": "cal.event.create",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/calendar/app/routes/api/calendar/events/[id]/+server.ts#PATCH:PATCH:1",
+      "module": "calendar",
+      "right": "cal.event.create",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/calendar/app/routes/calendar/+page.svelte#script:readonly:1",
+      "module": "calendar",
+      "right": "cal.event.create",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/lib/modules/manifests/content.ts#page:content",
+      "module": "content",
+      "right": "content.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/lib/modules/manifests/content.ts#page:news",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/lib/server/content/route-auth.ts#fn:requireContentAuthor:1",
+      "module": "content",
+      "right": "content.author",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR group admin|it-admin",
+      "differingSubjects": 221,
+      "differingSetSha256": "a637b587f2c3d7e4276f985c6fb0a7ce2f247d0bd5ea4fa4b28e9d4603b30d39",
+      "differences": [
+        { "subject": "groups: admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/lib/server/content/route-auth.ts#fn:requireContentPublish:1",
+      "module": "content",
+      "right": "content.publish",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR group admin|it-admin",
+      "differingSubjects": 221,
+      "differingSetSha256": "a637b587f2c3d7e4276f985c6fb0a7ce2f247d0bd5ea4fa4b28e9d4603b30d39",
+      "differences": [
+        { "subject": "groups: admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/lib/server/content/route-auth.ts#fn:requireContentRead:1",
+      "module": "content",
+      "right": "content.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/api/news/+server.ts#POST:POST:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/api/news/[id]/+server.ts#DELETE:DELETE:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/api/news/[id]/+server.ts#PATCH:PATCH:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/news/+page.server.ts#load:load:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/news/[id]/edit/+page.server.ts#action:publish:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/news/[id]/edit/+page.server.ts#action:save:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/news/[id]/edit/+page.server.ts#action:unpublish:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/content/app/routes/news/[id]/edit/+page.server.ts#load:load:1",
+      "module": "content",
+      "right": "content.news.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/lib/modules/manifests/elections.ts#page:elections",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/api/elections/+server.ts#GET:GET:1",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/api/elections/+server.ts#GET:GET:2",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/api/elections/+server.ts#POST:POST:1",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/api/elections/+server.ts#POST:POST:2",
+      "module": "elections",
+      "right": "elections.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/+page.server.ts#load:load:1",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/+page.server.ts#load:load:2",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/+page.server.ts#load:load:3",
+      "module": "elections",
+      "right": "elections.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:1",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/[id]/+page.server.ts#load:load:2",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/[id]/manage/+page.server.ts#action:freeze:1",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/[id]/manage/+page.server.ts#load:load:1",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/manage/+page.server.ts#load:load:1",
+      "module": "elections",
+      "right": "elections.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/new/+page.server.ts#load:load:1",
+      "module": "elections",
+      "right": "elections.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/elections/app/routes/elections/new/+page.server.ts#load:load:2",
+      "module": "elections",
+      "right": "elections.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/lib/modules/manifests/files.ts#page:files",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1",
+      "module": "files",
+      "right": "files.retained.read",
+      "scope": "customer",
+      "oldGate": "literal council-admin|vorstand|finance|auditor|it-admin",
+      "differingSubjects": 16,
+      "differingSetSha256": "093c5c524658ccff9a61b74ea6f2d6748fdee67249405193a28cda8174422157",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/files/+page.svelte#script:readonly:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1",
+      "module": "files",
+      "right": "files.use",
+      "scope": "customer",
+      "oldGate": "NOT (guest only (no other role))",
+      "differingSubjects": 12,
+      "differingSetSha256": "9fcb9849093b8ca37330664884f4a2c20f0685622f90a8ceb09b3ba299b4a1b5",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "roles: auditor", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1",
+      "module": "files",
+      "right": "files.groups.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/finance/src/http/routes.ts#fn:isFinanceConfigAdmin:1",
+      "module": "finance",
+      "right": "fin.config.manage",
+      "scope": "customer",
+      "oldGate": "group admin|it-admin",
+      "differingSubjects": 381,
+      "differingSetSha256": "6f85d16d997facc110f51d44696fa9aeca2e9cc17e3f90f11568036065a23a6c",
+      "differences": [
+        { "subject": "groups: admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: admin | roles: council-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: admin | roles: it-admin", "old": true, "new": false },
+        { "subject": "groups: admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: admin | roles: vorstand", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: auditor", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: council-admin", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: finance", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: guest", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: it-admin", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: member", "old": true, "new": false },
+        { "subject": "groups: it-admin | roles: vorstand", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/handover/app/lib/modules/manifests/handover.ts#nav:/handover",
+      "module": "handover",
+      "right": "handover.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/handover/app/lib/modules/manifests/handover.ts#page:handover",
+      "module": "handover",
+      "right": "handover.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1",
+      "module": "handover",
+      "right": "handover.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1",
+      "module": "handover",
+      "right": "handover.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1",
+      "module": "handover",
+      "right": "handover.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/lib/modules/manifests/messages.ts#page:messages",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/routes/api/video/meeting-room/+server.ts#POST:POST:1",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/routes/api/video/token/+server.ts#POST:POST:1",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/routes/messages/+page.svelte#script:canStartCall:1",
+      "module": "messaging",
+      "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/lib/modules/manifests/newsletter.ts#nav:/newsletter",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/lib/modules/manifests/newsletter.ts#page:newsletter",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/+server.ts#GET:GET:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/+server.ts#POST:POST:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/[id]/+server.ts#fn:requireFinance:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/[id]/preview/+server.ts#GET:GET:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/[id]/schedule/+server.ts#POST:POST:1",
+      "module": "publishing",
+      "right": "newsletter.send",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/[id]/send-now/+server.ts#POST:POST:1",
+      "module": "publishing",
+      "right": "newsletter.send",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/[id]/wopi-token/+server.ts#GET:GET:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/+server.ts#GET:GET:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/+server.ts#POST:POST:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/[id]/+server.ts#DELETE:DELETE:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#GET:GET:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/[id]/members/+server.ts#POST:POST:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/api/newsletter/lists/[id]/members/[memberId]/+server.ts#DELETE:DELETE:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/[id]/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/[id]/preview/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/lists/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/lists/[id]/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/publishing/app/routes/newsletter/new/+page.server.ts#load:load:1",
+      "module": "publishing",
+      "right": "newsletter.manage",
+      "scope": "unit",
+      "oldGate": "hasRole finance",
+      "differingSubjects": 192,
+      "differingSetSha256": "8e18bf8aa1fe88558df670f22f1bcccb7435a8e4368bdabacdd510136d278903",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false },
+        { "subject": "roles: finance", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/vault/app/lib/modules/manifests/vault.ts#nav:/vault",
+      "module": "vault",
+      "right": "vault.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/vault/app/lib/modules/manifests/vault.ts#page:vault",
+      "module": "vault",
+      "right": "vault.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/lib/modules/manifests/votes.ts#nav:/votes",
+      "module": "votes",
+      "right": "gov.votes.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/lib/modules/manifests/votes.ts#page:polls",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/lib/modules/manifests/votes.ts#page:votes",
+      "module": "votes",
+      "right": "gov.votes.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/+server.ts#GET:GET:1",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/+server.ts#POST:POST:1",
+      "module": "votes",
+      "right": "gov.poll.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/[id]/+server.ts#GET:GET:1",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/[id]/+server.ts#POST:POST:1",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/[id]/+server.ts#fn:managerOrRefusal:1",
+      "module": "votes",
+      "right": "gov.poll.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/api/polls/[id]/options/+server.ts#GET:GET:1",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:1",
+      "module": "votes",
+      "right": "gov.poll.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/polls/[id]/+page.server.ts#load:load:2",
+      "module": "votes",
+      "right": "gov.poll.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/votes/+page.server.ts#action:create:1",
+      "module": "votes",
+      "right": "gov.poll.create",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/votes/+page.server.ts#load:load:1",
+      "module": "votes",
+      "right": "gov.votes.view",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/votes/app/routes/votes/+page.server.ts#load:load:2",
+      "module": "votes",
+      "right": "gov.poll.manage",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin OR hasRole it-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    }
+  ]
+}
