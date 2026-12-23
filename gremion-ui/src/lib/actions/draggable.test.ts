@@ -108,7 +108,7 @@ describe('draggable when the card or the window no longer match the stored posit
       const bottom = window.innerHeight - state.position.y - margins.bottom
       return { left: right - card.width, top: bottom - card.height, right, bottom }
     }
-    return { state, action, edges }
+    return { state, action, node, edges }
   }
 
   afterEach(() => {
@@ -154,6 +154,31 @@ describe('draggable when the card or the window no longer match the stored posit
 
     expect(state.position).toEqual({ x: 24, y: 24 })
   })
+
+  it.each(['pointerup', 'lostpointercapture'])(
+    'clamps after the drag ends (%s) when the window changed size during the drag',
+    async (release) => {
+      const { state, action, node, edges } = place({ x: 24, y: 24 })
+      node.setPointerCapture = () => {}
+      // Hand the dragged position back to the action, as the component does.
+      const onMove = (pos: DragPosition) => {
+        state.position = pos
+        action.update({ position: pos, onMove })
+      }
+      action.update({ position: state.position, onMove })
+
+      node.dispatchEvent(new MouseEvent('pointerdown', { clientX: 0, clientY: 0 }))
+      node.dispatchEvent(new MouseEvent('pointermove', { clientX: 0, clientY: -10000 }))
+      resizeWindow(900, 294)
+      // Let the frame the resize asked for run while the drag is still on.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(edges().top, 'control: outside while the drag is still on').toBeLessThan(0)
+
+      node.dispatchEvent(new MouseEvent(release))
+
+      await vi.waitFor(() => expect(edges().top).toBe(8 + margins.top))
+    },
+  )
 
   it('no longer listens for resizes after destroy', async () => {
     const { state, action } = place({ x: 600, y: 400 })

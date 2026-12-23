@@ -92,6 +92,8 @@ export function draggable(node: HTMLElement, options: DraggableOptions) {
     if (!isDragging) return
     isDragging = false
     setIframePointerEvents('')
+    // The window or the card may have changed size during the drag, when reclamp() stands aside.
+    scheduleReclamp()
   }
 
   function onPointerDown(e: PointerEvent) {
