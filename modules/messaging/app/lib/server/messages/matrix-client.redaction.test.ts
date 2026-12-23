@@ -61,7 +61,7 @@ const call = (n = 0) => {
   return {
     url,
     method: init?.method ?? 'GET',
-    auth: (init?.headers as Record<string, string>)['Authorization'],
+    auth: (init?.headers as Record<string, string> | undefined)?.['Authorization'],
     body: init?.body as string | undefined,
   }
 }
