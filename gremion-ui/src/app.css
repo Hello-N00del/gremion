@@ -640,6 +640,100 @@ h1, h2, h3, h4 {
 .empty-state .sub { font-size: 12.5px; max-width: 380px; margin: 0 auto; line-height: 1.5; }
 
 /* ======================================================================
+ * Printing (issue 223). One block for every page: on paper only the content
+ * stays. Its declarations carry the important flag: they have to win over the
+ * layout CSS that AppShell renders into the document head, over scoped
+ * component styles, over the dark and colour-blind token blocks above and over
+ * the tenant accent style injected after this file.
+ * Guard: lib/components/layout/print.browser.test.ts.
+ * Keep it above the deck board section: that comment ends early (at its
+ * first star-slash), and the build drops an important declaration after it.
+ * ====================================================================== */
+@media print {
+  @page { margin: 15mm 12mm; }
+
+  /* -- Interface: not printed. `.no-print` hides anything else. -- */
+  .no-print,
+  .nav-col, .topbar, .nav-hamburger, .nav-drawer-root, .cp-overlay, .conv-banner,
+  nav, [role='toolbar'], [role='menu'], [role='menubar'], [role='tablist'], [role='listbox'],
+  [role='tooltip'], [role='dialog'], [role='alertdialog'], .fixed,
+  .fin-tabs, .deck-filters, .board-bar, .deck-add, .segmented, .detail-slideover, button[aria-pressed],
+  /* ring-offset-paper marks the shared Button; the shared fields carry it too and stay. */
+  .btn, .icon-btn, a[class*='ring-offset-paper'], button[class*='ring-offset-paper'],
+  input:is([type='button'], [type='submit'], [type='reset'], [type='file'], [type='image'], [type='search']),
+  input:placeholder-shown, textarea:placeholder-shown,
+  /* A button is an action, unless it wraps content: a row of a list, a calendar entry, a file name. */
+  button:not(:has(div, .pill, span ~ span), .cal-daynum, .wk-ev, .fb-name, .truncate) {
+    display: none !important;
+  }
+
+  /* -- Black on white, in either theme. -- */
+  :root, .dark {
+    color-scheme: light !important;
+    --border: #bbb !important;
+    --border-strong: #888 !important;
+    --input: #888 !important;
+  }
+  *, *::before, *::after {
+    color: #000 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    transition: none !important;
+    animation: none !important;
+  }
+  html, body { background-color: #fff !important; }
+  a { text-decoration: underline !important; }
+  .opacity-50 { opacity: 1 !important; }
+  /* A switch shows its state by colour alone; the native checkbox shows a tick. */
+  input.set-switch { appearance: auto !important; width: auto !important; height: auto !important; }
+  input.set-switch::after { content: none !important; }
+
+  /* -- The whole page, over as many sheets as it needs: nothing scrolls or clips. -- */
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .app-shell, .app-shell-body, .app-main {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  body *:not(.sr-only, svg, svg *, input, textarea, select, img, video, iframe) {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  textarea { field-sizing: content; height: auto !important; max-height: none !important; }
+  .sticky { position: static !important; }
+
+  /* -- Inside the width of the sheet: text wraps instead of being cut off. -- */
+  .truncate, .td-trunc, [class*='line-clamp'], .deck-card-desc {
+    white-space: normal !important;
+    text-overflow: clip !important;
+    -webkit-line-clamp: unset !important;
+  }
+  table { min-width: 0 !important; }
+  th { white-space: normal !important; }
+  th, td { overflow-wrap: break-word; }
+  /* Login ids and addresses have no place to break, so they may break at any character.
+     The first column (a number that names the row) keeps its width. */
+  td.font-mono:not(:first-child), td .font-mono, td .mono, td code { overflow-wrap: anywhere; }
+  /* Grid tables: their fixed tracks are wider than a sheet. The second column names the row. */
+  .tbl-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  /* -- Page breaks. -- */
+  h1, h2, h3, h4 { break-after: avoid; break-inside: avoid; }
+  tr, .tbl-row { break-inside: avoid; }
+  thead { display: table-header-group; }
+}
+
+/* ======================================================================
  * Deck task board (v6 conformance)
  * Feature CSS ported from the v6 prototype (design_files/web/tokens.css
  * §"CONTRACT FEATURES v6"). It lives in the shared layer — not per-component

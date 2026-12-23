@@ -2102,16 +2102,6 @@
     },
     {
       "kind": "files",
-      "file": "gremion-ui/src/lib/components/ui/select/index.ts",
-      "name": "gremion-ui/src/lib/components/ui/select/index.ts"
-    },
-    {
-      "kind": "files",
-      "file": "gremion-ui/src/lib/components/ui/select/select.svelte",
-      "name": "gremion-ui/src/lib/components/ui/select/select.svelte"
-    },
-    {
-      "kind": "files",
       "file": "gremion-ui/src/lib/components/ui/separator/index.ts",
       "name": "gremion-ui/src/lib/components/ui/separator/index.ts"
     },
