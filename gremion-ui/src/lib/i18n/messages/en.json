@@ -2490,5 +2490,12 @@
   "api.supportThresholdNeedsFraction": "requiredMajority 'support_threshold' requires decision_rule_params.fraction in (0, 1]",
   "api.unknownExport": "Unknown export",
   "settings.unknownSection": "Unknown settings section",
-  "settings.modules.warn.allModuleData": "{module} data"
+  "settings.modules.warn.allModuleData": "{module} data",
+  "mail.reminder.termEnding.subject": "Term of office ends soon",
+  "mail.reminder.termEnding.body": "A term of office that concerns you or one of your bodies ends soon.",
+  "mail.reminder.graceStart.subject": "Grace period has started",
+  "mail.reminder.graceStart.body": "A term of office that concerns you or one of your bodies has ended. The grace period has started.",
+  "mail.reminder.graceEnd.subject": "Term of office or grace period ending",
+  "mail.reminder.graceEnd.body": "A term of office that concerns you or one of your bodies, or the grace period after it, is ending.",
+  "mail.reminder.membersPage": "Members page: {url}"
 }

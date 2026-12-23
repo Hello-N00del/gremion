@@ -1,5 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// The current customer and its directory: every account resolves to an address.
+const fake = vi.hoisted(() => ({
+  tenant: { id: 'tid', slug: 'north', primaryHost: 'north.example' as string | null },
+  getUser: vi.fn()
+}))
+
+vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/tenant/context')>()),
+  getTenant: () => fake.tenant
+}))
+
+vi.mock('$lib/server/keycloak-admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/keycloak-admin')>()),
+  getKeycloakAdminClientForCurrentTenant: () => ({ getUser: fake.getUser })
+}))
+
 vi.mock('../governance/governance-db', () => ({
   listDueNotifications: vi.fn().mockResolvedValue([]),
   markNotificationSent: vi.fn().mockResolvedValue(undefined),
@@ -10,6 +26,7 @@ vi.mock('node-cron', () => ({
   default: { schedule: vi.fn() }
 }))
 
+import { KcInvalidIdError } from '$lib/server/keycloak-admin'
 import { processDueNotifications } from './notification-scheduler'
 
 describe('processDueNotifications', () => {
@@ -18,6 +35,47 @@ describe('processDueNotifications', () => {
     // clearMocks/resetMocks config); clear it per test so assertions on call
     // counts/order do not depend on execution order of earlier tests.
     vi.clearAllMocks()
+    fake.tenant.primaryHost = 'north.example'
+    fake.getUser.mockReset().mockResolvedValue({ email: 'person@mail.example', enabled: true })
+  })
+
+  const due = (id: string) =>
+    [
+      { id, type: 'term_reminder', role_assignment_id: 'ra1',
+        recipient_keycloak_id: 'u1', scheduled_for: new Date(),
+        sent_at: null, failed_at: null, failure_reason: null }
+    ] as any
+
+  it('leaves the notification due when the customer has no host, and links to no other one', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { listDueNotifications, markNotificationSent, markNotificationFailed } = await import(
+      '../governance/governance-db'
+    )
+    vi.mocked(listDueNotifications).mockResolvedValueOnce(due('n8'))
+    fake.tenant.primaryHost = null
+    const sendEmail = vi.fn()
+
+    await processDueNotifications({ sendEmail })
+
+    expect(sendEmail).not.toHaveBeenCalled()
+    expect(markNotificationSent).not.toHaveBeenCalled()
+    expect(markNotificationFailed).not.toHaveBeenCalled()
+    expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain('n8')
+
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('gives up on a stored id that cannot be an account id instead of retrying it for ever', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { listDueNotifications, markNotificationFailed } = await import('../governance/governance-db')
+    vi.mocked(listDueNotifications).mockResolvedValueOnce(due('n9'))
+    fake.getUser.mockRejectedValue(new KcInvalidIdError())
+
+    await processDueNotifications({ sendEmail: vi.fn() })
+
+    expect(markNotificationFailed).toHaveBeenCalledWith('n9', 'the account no longer exists')
+
+    consoleErrorSpy.mockRestore()
   })
 
   it('does nothing when no notifications are due', async () => {

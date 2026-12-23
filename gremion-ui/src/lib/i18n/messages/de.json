@@ -2490,5 +2490,12 @@
   "api.supportThresholdNeedsFraction": "requiredMajority 'support_threshold' erfordert decision_rule_params.fraction in (0, 1]",
   "api.unknownExport": "Unbekannter Export",
   "settings.unknownSection": "Unbekannter Einstellungsbereich",
-  "settings.modules.warn.allModuleData": "{module}-Daten"
+  "settings.modules.warn.allModuleData": "{module}-Daten",
+  "mail.reminder.termEnding.subject": "Amtszeit endet bald",
+  "mail.reminder.termEnding.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, endet bald.",
+  "mail.reminder.graceStart.subject": "Übergangsfrist hat begonnen",
+  "mail.reminder.graceStart.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, ist abgelaufen. Die Übergangsfrist hat begonnen.",
+  "mail.reminder.graceEnd.subject": "Amtszeit oder Übergangsfrist läuft aus",
+  "mail.reminder.graceEnd.body": "Eine Amtszeit, die dich oder eines deiner Gremien betrifft, oder die Übergangsfrist danach läuft aus.",
+  "mail.reminder.membersPage": "Mitgliederseite: {url}"
 }
