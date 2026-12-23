@@ -122,7 +122,7 @@ documents 404, and every one with a request body documents 400.
 Widening a response or payload type to admit `null`, or renaming an enum
 value, is a MAJOR bump under the compat gate. So at 1.0.0 a value that the
 tables in `0001_gov_setup.sql` let be null is already nullable here, except in
-an event that is only sent once the value is set (`cancel_reason`,
+an event that is only sent once the value is set (for example `cancel_reason`,
 `opened_at`, `closed_at`, `notice_met`). A value the tables keep non-null
 stays non-null, except `NoticeOverride.curing_basis_snapshot`, which the
 contract lets be null although the column is `NOT NULL`. Guard D6
