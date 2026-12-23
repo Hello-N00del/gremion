@@ -1,11 +1,13 @@
 // packages/generated-clients/src/governance-domain.test.ts
 //
 // TASK-083 round 4: DOMAIN-alignment guards for contracts/governance/.
-// Each block pins one DOMAIN v0.4 fact (DB-GOV-* rows, the GOV lifecycle
-// diagrams, the GOV events table) that the round-3 review found the spec
-// had drifted from. The source of truth is DOMAIN-gremion.md v0.4, quoted
-// inline below so a reader never has to open the vault to see what is
-// pinned.
+// Each block pins one fact (DB-GOV-* records, the GOV lifecycles, the GOV
+// events) that the round-3 review found the spec had drifted from. Every
+// pinned fact is written out inline below. DOMAIN and SCHEMA in the names of
+// this file's tests and constants stand for design documents that are not in
+// this repository. The tables, their state sets and CHECK constraints are in
+// services/governance/migrations/0001_gov_setup.sql ("the migration" below),
+// where each table comment gives its DB-GOV-* id.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,9 +20,9 @@ function loadOpenApi(): any {
 const byStringOrder = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)
 
 describe('D1 - Meeting read surface carries the DB-GOV-MEETING fields gov.meeting-read v1 provides', () => {
-  // DOMAIN "provides gov.meeting-read v1 ... the meeting's title, location
-  // and times. This is why event payloads carry no title." The events are
-  // minimised on the promise that the HTTP read surface carries the title.
+  // gov.meeting-read v1 provides the meeting's title, location and times, so
+  // event payloads carry no title (contracts/governance/README.md §4b). The
+  // events are minimised on the promise that the HTTP read surface has the title.
   it('Meeting requires a non-empty title', () => {
     const s = loadOpenApi().components.schemas
     expect(s.Meeting.required).toContain('title')
@@ -50,10 +52,11 @@ describe('D1 - Meeting read surface carries the DB-GOV-MEETING fields gov.meetin
   })
 })
 
-// DOMAIN v0.4 "Lifecycles" (GOV), every state of each diagram in
-// snake_case. The repo's compat gate (oasdiff --fail-on WARN) makes adding
-// a response enum value a MAJOR bump, so the 1.0.0 enums must already hold
-// every DOMAIN state.
+// The GOV lifecycles, every state in snake_case: the same sets as the
+// migration's meeting_state_check, invitation_state_check,
+// agenda_item_state_check and motion_state_check. The repo's compat gate
+// (oasdiff --fail-on WARN) makes adding a response enum value a MAJOR bump,
+// so the 1.0.0 enums must already hold every state.
 const DOMAIN_LIFECYCLES: Record<string, string[]> = {
   // Meeting: Planned, Invited, InSession, Suspended, Closed, Cancelled
   Meeting: ['planned', 'invited', 'in_session', 'suspended', 'closed', 'cancelled'],
@@ -74,10 +77,8 @@ function loadAsyncApi(): any {
   return JSON.parse(readFileSync(join(REPO_ROOT, 'contracts/governance/asyncapi.gov.json'), 'utf8'))
 }
 
-// DOMAIN v0.4 GOV events table (DB-PLT-EVENT-TYPE rows), payload column,
-// field for field. "new start and end" = scheduled_start/scheduled_end;
-// "recipient person_ids" = recipient_person_ids; "curing_basis_id and
-// version" = curing_basis_id + curing_basis_version.
+// The payload of each GOV event type, field for field. The payload schemas
+// are closed (contracts/governance/README.md §4b), so each list is complete.
 const DOMAIN_EVENT_FIELDS: Record<string, { schema: string; fields: string[] }> = {
   'de.gremion.gov.meeting.scheduled.v1': {
     schema: 'EnvelopeMeetingScheduled',
@@ -145,12 +146,12 @@ describe('D3 - every event payload equals its DOMAIN field list, closed against 
 describe('D4 - server-recorded DOMAIN fields are readable; append-only records have a read path', () => {
   it('snapshots and actors DOMAIN records are exposed read-only', () => {
     const s = loadOpenApi().components.schemas
-    // DB-GOV-NOTICE-OVERRIDE "text curing_basis_snapshot (the basis text and
-    // citation as they stood when recorded)"
+    // gov.notice_override.curing_basis_snapshot: the basis text and citation
+    // as they stood when the override was recorded
     expect(s.NoticeOverride.properties.curing_basis_snapshot?.readOnly).toBe(true)
-    // DB-GOV-MOTION "timestamp deadline_snapshot"; is_late is computed from it
+    // gov.motion.deadline_snapshot; is_late is generated from it
     expect(s.Motion.properties.deadline_snapshot?.readOnly).toBe(true)
-    // DB-GOV-INVITATION "reference sender_person_id"
+    // gov.invitation.sender_person_id
     expect(s.Invitation.properties.sender_person_id?.readOnly).toBe(true)
     expect(s.NoticeOverrideCreate.properties.curing_basis_snapshot).toBeUndefined()
     expect(s.MotionCreate.properties.deadline_snapshot).toBeUndefined()
@@ -200,7 +201,7 @@ describe('D4 - server-recorded DOMAIN fields are readable; append-only records h
     // "next meeting" is chosen by sending true; false is not a target
     const nextBranch = branches.find((b: any) => (b.required ?? []).includes('defer_to_next_meeting'))
     expect(nextBranch.properties.defer_to_next_meeting.const).toBe(true)
-    // admit names no target (SCHEMA motion_admission_defer_check)
+    // admit names no target (the migration's motion_admission_defer_check)
     expect(create.else?.properties?.deferred_to_meeting_id).toBe(false)
     expect(create.else?.properties?.defer_to_next_meeting).toBe(false)
     // the recorded admission shows which target was chosen
@@ -210,7 +211,8 @@ describe('D4 - server-recorded DOMAIN fields are readable; append-only records h
 })
 
 describe('D5 - every envelope names its own DB-PLT-EVENT-TYPE; the document describes only what GOV sends', () => {
-  // DOMAIN DB-PLT-EVENT-TYPE / brief §5: de.gremion.gov.<entity>.<verb>.v1.
+  // Event types are named de.gremion.gov.<entity>.<verb>.v1
+  // (contracts/governance/README.md §4b).
   // The type travels in the envelope (CloudEvents 1.0 `type`, reverse-DNS),
   // so a consumer on gremion.*.gov.> can dispatch on it without parsing the
   // subject. Each message pins its own value.
@@ -225,7 +227,7 @@ describe('D5 - every envelope names its own DB-PLT-EVENT-TYPE; the document desc
   it('the base envelope cites no helper or union that does not exist', () => {
     const base = loadAsyncApi().components.schemas.EventEnvelope
     expect(base.properties.eventType.description).not.toMatch(/GovernanceEvent/)
-    // the base pattern admits every DOMAIN event type and nothing short or foreign
+    // the base pattern admits every event type listed above and nothing short or foreign
     const re = new RegExp(base.properties.eventType.pattern)
     for (const t of Object.keys(DOMAIN_EVENT_FIELDS)) expect(re.test(t), t).toBe(true)
     for (const bad of ['meeting.scheduled', 'de.gremion.cal.event.created.v1', 'deXgremion.gov.meeting.scheduled.v1']) {
@@ -240,18 +242,20 @@ describe('D5 - every envelope names its own DB-PLT-EVENT-TYPE; the document desc
   })
 
   it('motion.deferred carries a null target_meeting_id for a defer to the next meeting', () => {
-    // SCHEMA gov.motion.target_meeting_id: "Null ... after a deferral 'to the
-    // next meeting' until one is chosen"; DB-GOV-MOTION-ADMISSION allows it
+    // gov.motion.target_meeting_id is nullable: after a deferral "to the next
+    // meeting" it stays null until one is chosen, and the migration's
+    // motion_admission_defer_check allows a defer that names no meeting
     const p = payloadSchema(loadAsyncApi(), 'EnvelopeMotionDeferred')
     expect(p.properties.target_meeting_id.type).toEqual(['string', 'null'])
   })
 })
 
 describe('D7 - cancel_reason carries exactly SCHEMA meeting_cancel_reason_check', () => {
-  // SCHEMA gov.meeting: CHECK (cancel_reason IN ('chair_cancelled',
-  // 'body_archived', 'org_unit_archived', 'customer_offboarding')). A value the
-  // GOV database stores but the 1.0.0 enum lacks, or a renamed value, is a
-  // MAJOR bump later, so both documents use SCHEMA's set now.
+  // The migration's meeting_cancel_reason_check: CHECK (cancel_reason IN
+  // ('chair_cancelled', 'body_archived', 'org_unit_archived',
+  // 'customer_offboarding')). A value the GOV database stores but the 1.0.0
+  // enum lacks, or a renamed value, is a MAJOR bump later, so both documents
+  // use the database's set now.
   const SCHEMA_CANCEL_REASONS = ['chair_cancelled', 'body_archived', 'org_unit_archived', 'customer_offboarding']
 
   it('Meeting.cancel_reason = SCHEMA values plus null (null outside cancelled)', () => {
