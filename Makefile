@@ -606,6 +606,15 @@ lint-js:
 	@node --test scripts/check-lint-js.test.mjs
 	@node scripts/check-lint-js.mjs
 
+# Issue 225: unused files, exports and dependencies, as a RATCHET over knip
+# (knip.config.ts): fails on a finding that is not in scripts/unused-baseline.json
+# and on a baseline entry that no longer occurs (scripts/check-unused.mjs).
+.PHONY: lint-unused
+lint-unused:
+	@echo "Checking for unused code and dependencies (ratchet)..."
+	@node --test scripts/check-unused.test.mjs
+	@node scripts/check-unused.mjs
+
 # TASK-005 (TRD-265, TRD-112, TRD-268): the marketing-copy check. Copy that
 # names a licence-register system with a licence other than its register value,
 # or that asserts online student-body elections are lawful / the module fit for
@@ -880,7 +889,7 @@ lint-image-digests:
 	@node scripts/release/check-image-digests.mjs
 	@node scripts/release/check-image-digests.mjs --render
 
-lint: lint-workflow-hygiene lint-sh lint-yaml lint-json lint-compose lint-compose-latest lint-pooled-stack lint-hygiene lint-tom-annex lint-cve-floors lint-node-floor lint-nats-nruns lint-packages lint-port-back lint-postgres-major lint-extraction-source lint-unshipped-migrations lint-compliance lint-tenant-db-access lint-edge-host lint-module-scan lint-module-migration-names lint-module-dockerfile-copy lint-dockerfile-workspace-closure lint-ci-docker-filter lint-traefik-stack-scope lint-migration-register lint-image-digests lint-synapse lint-ci-verify-coverage
+lint: lint-workflow-hygiene lint-sh lint-yaml lint-json lint-compose lint-compose-latest lint-pooled-stack lint-hygiene lint-tom-annex lint-cve-floors lint-node-floor lint-nats-nruns lint-packages lint-port-back lint-postgres-major lint-extraction-source lint-unshipped-migrations lint-compliance lint-tenant-db-access lint-edge-host lint-module-scan lint-module-migration-names lint-module-dockerfile-copy lint-dockerfile-workspace-closure lint-ci-docker-filter lint-traefik-stack-scope lint-migration-register lint-image-digests lint-synapse lint-ci-verify-coverage lint-unused
 	@echo "All linters passed."
 
 # ── Local gate (TASK-045, TRD-444/341) ──────────────────────────────────────

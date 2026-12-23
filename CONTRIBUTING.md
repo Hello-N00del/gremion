@@ -113,6 +113,12 @@ modified code is a licence violation, not a cosmetic default.
 All contributions are reviewed before merge. Thanks for helping keep civic
 software free.
 
+If `make lint-unused` is red, remove the unused export, file or dependency it
+names, or, when something outside the imports calls it (a host program, a
+Dockerfile, a script entry), list it in `knip.config.ts` with that caller. After
+removing something that `scripts/unused-baseline.json` lists, run
+`node scripts/check-unused.mjs --lower-baseline`.
+
 ## Git hooks — the pre-commit boundary lint
 
 Install once per clone (idempotent):

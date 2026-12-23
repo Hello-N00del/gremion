@@ -17,6 +17,7 @@
     "yaml": "2.9.0"
   },
   "devDependencies": {
+    "knip": "6.57.0",
     "oxlint": "1.85.0",
     "oxlint-tsgolint": "7.0.2003"
   }
