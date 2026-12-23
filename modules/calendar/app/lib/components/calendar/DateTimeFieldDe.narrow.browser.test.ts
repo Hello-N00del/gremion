@@ -3,7 +3,7 @@ import '@fontsource/inter/400.css'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/svelte'
 import { tick } from 'svelte'
-import { page as vpage } from 'vitest/browser'
+import { cdp, page as vpage } from 'vitest/browser'
 
 /**
  * The date fields of the calendar dialog on narrow screens (real Chromium, Inter loaded as in the app).
@@ -12,7 +12,8 @@ import { page as vpage } from 'vitest/browser'
  * `row`, which the global stylesheet also defines for list rows (14 px side padding, a bottom border, a hover
  * fill), so the text field lost 28 px of its width. Required: the full "TT.MM.JJJJ HH:MM" is visible at every
  * width from 320 px up, with room to spare for a classic scrollbar and wider digit forms; below 640 px the field
- * and its calendar button are 44 px touch targets and the text is 16 px (operator rule).
+ * and its calendar button are 44 px touch targets and the text is 16 px (operator rule). With a coarse pointer the
+ * text is 16 px or more at every width (#219): the value must fit at the larger text sizes too, wide digits included.
  */
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('svelte-sonner', () => ({ toast }))
@@ -32,15 +33,30 @@ beforeEach(() => {
     ),
   )
 })
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.unstubAllGlobals()
   document.getElementById('field-host')?.remove()
+  document.documentElement.style.removeProperty('--base-font-size')
+  await emulateTouch(false)
 })
 afterAll(() => {
   // A guard that asserted nothing passes vacuously.
   if (asserted === 0) throw new Error('date field narrow suite asserted nothing')
 })
+
+async function emulateTouch(enabled: boolean) {
+  await cdp().send('Emulation.setTouchEmulationEnabled', enabled ? { enabled, maxTouchPoints: 5 } : { enabled })
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+}
+
+/** A touch device at one of the text size settings, both asserted so no case can pass on the wrong device. */
+async function onTouch(base: number) {
+  await emulateTouch(true)
+  document.documentElement.style.setProperty('--base-font-size', `${base}px`)
+  expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer is coarse').toBe(true)
+  expect(getComputedStyle(document.body).fontSize, 'control: the text size setting').toBe(`${base}px`)
+}
 
 async function mountDialog() {
   await document.fonts.load('400 14px Inter')
@@ -57,25 +73,30 @@ function field(id: string): HTMLInputElement {
   return el
 }
 
-/** The width the input's own text needs, measured with the input's font. */
-function textWidth(input: HTMLInputElement): number {
+/** The width a text needs in the input's own font (by default the input's value). */
+function textWidth(input: HTMLInputElement, text = input.value): number {
   const cs = getComputedStyle(input)
   const probe = document.createElement('span')
-  probe.textContent = input.value
-  probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing};font-feature-settings:${cs.fontFeatureSettings};font-variant-numeric:${cs.fontVariantNumeric}`
+  probe.textContent = text
+  // Longhands: the computed `font` shorthand can be empty, and the text would be measured in the body font.
+  probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle};letter-spacing:${cs.letterSpacing};font-feature-settings:${cs.fontFeatureSettings};font-variant-numeric:${cs.fontVariantNumeric}`
   document.body.append(probe)
   const w = probe.getBoundingClientRect().width
   probe.remove()
   return w
 }
 
+/** The room for text, from the box: an input's clientWidth does not include its padding in every Chromium. */
 function contentWidth(input: HTMLInputElement): number {
   const cs = getComputedStyle(input)
-  return input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+  const around = [cs.borderLeftWidth, cs.paddingLeft, cs.paddingRight, cs.borderRightWidth]
+  return input.offsetWidth - around.reduce((sum, side) => sum + parseFloat(side), 0)
 }
 
 /** Room that must be left beside the text: half of a classic 17 px scrollbar, plus a little for font differences. */
 const SPARE = 16
+/** A date and time in wide digits: Inter's digits differ in width and 1 is the narrowest. */
+const WIDE = '04.04.2044 04:44'
 
 describe('calendar dialog date fields: the whole value is visible', () => {
   for (const width of [320, 375, 500, 639, 640, 660, 700, 768, 1280]) {
@@ -168,6 +189,40 @@ describe('the field alone in a narrow box', () => {
     // the button never pokes out of the box
     const button = host.querySelector('button.cal') as HTMLElement
     expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(host.getBoundingClientRect().right + 0.5)
+    asserted++
+  })
+})
+
+describe('calendar dialog date fields with a coarse pointer: the whole value stays visible', () => {
+  for (const base of [14, 18]) {
+    for (const width of [320, 375, 640, 768, 1024]) {
+      test(`${width} px, base ${base} px: start and end show TT.MM.JJJJ HH:MM, wide digits too`, async () => {
+        await vpage.viewport(width, 800)
+        await onTouch(base)
+        await mountDialog()
+        for (const id of ['ce-start', 'ce-end']) {
+          const input = field(id)
+          expect(parseFloat(getComputedStyle(input).fontSize), `${id} font size`).toBeGreaterThanOrEqual(16)
+          expect(contentWidth(input) - textWidth(input), `${id} room beside the text`).toBeGreaterThanOrEqual(SPARE)
+          expect(contentWidth(input) - textWidth(input, WIDE), `${id} room for wide digits`).toBeGreaterThanOrEqual(0)
+          const row = (input.parentElement as HTMLElement).getBoundingClientRect()
+          expect(input.getBoundingClientRect().right, `${id} inside its row`).toBeLessThanOrEqual(row.right + 0.5)
+          asserted++
+        }
+      })
+    }
+  }
+
+  test('in a box narrower than the field asks for, the field does not poke out of it', async () => {
+    await vpage.viewport(800, 600)
+    await onTouch(18)
+    const host = document.createElement('div')
+    host.id = 'field-host'
+    host.style.cssText = 'width:180px'
+    document.body.append(host)
+    render(DateTimeFieldDe, { target: host, props: { id: 'solo', label: 'Beginn', value: '2026-11-11T20:00' } })
+    await tick()
+    expect(field('solo').getBoundingClientRect().right).toBeLessThanOrEqual(host.getBoundingClientRect().right + 0.5)
     asserted++
   })
 })
