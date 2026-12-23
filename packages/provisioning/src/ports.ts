@@ -227,10 +227,10 @@ export interface BoardLocationPort {
 }
 
 /**
- * What moving a customer's roster to the kernel model answered (user management). It is an operation of its own and never a step of `create`:
- * when creation ends the kernel model does not exist in the customer's database yet (the kernel-api chain and its catalogue sync run later, in the
- * deploy), so the usual answer of a new customer is `pending`, with the command to run once the chain has run. `pending`, `refused` and `failed` leave
- * the customer in app mode, fully working.
+ * What moving a customer's roster to the kernel model answered (user management). It is an operation of its own and never a ledger step of `create`:
+ * the provisioner does not run the kernel-api chain, so while the model is absent from the customer's database (the usual case in a new customer's
+ * phase B) the answer is `pending`, with the command to run once the chain has run. For a new customer the host runs the chain and this operation
+ * right after phase B (infra/host/lib/customer-ops.sh). `pending`, `refused` and `failed` leave the customer in app mode, fully working.
  */
 export type RosterAdoption =
   /** `projection`: a repeat of the verb on a customer that is there already projects the administrators again */

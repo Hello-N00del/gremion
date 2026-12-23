@@ -1,7 +1,8 @@
 // Moving a NEW customer's roster to the kernel model (user management, U14). This is its OWN idempotent operation, not a step that has to succeed
-// inside `create`: when tenant creation ends, the kernel model (`idt.*`) does NOT exist in the customer's database yet. The kernel-api chain (the schema,
-// then the unit kinds and the role rows its catalogue sync writes) is applied later by the kernel-api-migrate one-shot and the boot sync, which only
-// the deploy and the CD data step run; the provisioner never runs that chain. So adoption answers with a stable PENDING code until the model is
+// inside `create`: in phase B the kernel model (`idt.*`) does not exist in a new customer's database yet. The kernel-api chain (the schema, then the
+// unit kinds and the role rows its catalogue sync writes) is applied by the kernel-api-migrate one-shot and the sync, and the provisioner never runs
+// that chain: for a new customer the HOST runs both after phase B and then this operation again (infra/host/lib/customer-ops.sh
+// customer_roster_to_kernel); for existing customers a deploy and CD run it. So adoption answers with a stable PENDING code until the model is
 // ready, leaves the customer in app mode (fully working) and says which command comes next.
 //
 // A REPEAT on a customer that is on the kernel roster moves nothing and projects the realm roles of its administrators again: what failed at the move

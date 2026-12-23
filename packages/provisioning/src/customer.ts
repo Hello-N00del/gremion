@@ -315,7 +315,8 @@ export async function assertSmtpStamped(c: CustomerRef, deps: ProvisioningDeps):
 
 /**
  * The roster of a customer moves to the kernel model as an operation of its own: asked at the end of phase B while the customer is still being
- * created, and by the `adopt-kernel-roster` verb (the deliberate act, for an active customer too). Whatever it answers, it never fails the create and
+ * created, and by the `adopt-kernel-roster` verb (the host runs it for a new customer after the kernel-api chain; for an active one it is the
+ * deliberate act). Whatever it answers, it never fails the create and
  * never touches the ledger: a customer that is not ready stays in app mode and works. The answer is returned for the create's report.
  */
 async function adoptRoster(c: CustomerRef, deps: Pick<ProvisioningDeps, 'roster' | 'log'>): Promise<RosterAdoption | null> {
