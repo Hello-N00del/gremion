@@ -9,7 +9,8 @@
  *    to the page behind it;
  *  - locks background scrolling: it freezes the document body and the app's
  *    main scroll container, and swallows wheel/touchmove that would otherwise
- *    bleed through to content behind the scrim.
+ *    bleed through to content behind the scrim. A gesture over something that
+ *    scrolls inside the dialog passes, so a tall dialog can be scrolled.
  *
  * Multiple stacked modals are reference-counted so the scroll lock is only
  * released once the last one closes.
@@ -48,9 +49,29 @@ let scrollLockCount = 0
 let savedBodyOverflow = ''
 let savedMainOverflow = ''
 let mainScroller: HTMLElement | null = null
+const openDialogs = new Set<Element>()
+
+function canScroll(el: Element): boolean {
+  const { overflowX, overflowY } = window.getComputedStyle(el)
+  const scrollable = /^(auto|scroll)$/
+  return (
+    (el.scrollHeight > el.clientHeight && scrollable.test(overflowY)) ||
+    (el.scrollWidth > el.clientWidth && scrollable.test(overflowX))
+  )
+}
+
+/** True when `target` lies in an open dialog and it, or a box between it and the dialog, scrolls. */
+function scrollsInDialog(target: EventTarget | null): boolean {
+  let scrolls = false
+  for (let el = target instanceof Element ? target : null; el; el = el.parentElement) {
+    scrolls ||= canScroll(el)
+    if (openDialogs.has(el)) return scrolls
+  }
+  return false
+}
 
 function preventScroll(event: Event) {
-  event.preventDefault()
+  if (!scrollsInDialog(event.target)) event.preventDefault()
 }
 
 function lockScroll() {
@@ -134,6 +155,7 @@ export function modal(node: HTMLElement, options: ModalActionOptions = {}) {
   function activate() {
     if (active) return
     active = true
+    openDialogs.add(node)
     lockScroll()
     node.addEventListener('keydown', onKeydown)
     // Move focus into the dialog: first focusable element, else the container.
@@ -146,6 +168,7 @@ export function modal(node: HTMLElement, options: ModalActionOptions = {}) {
   function deactivate() {
     if (!active) return
     active = false
+    openDialogs.delete(node)
     node.removeEventListener('keydown', onKeydown)
     unlockScroll()
     // Restore focus to the trigger if it's still in the DOM.

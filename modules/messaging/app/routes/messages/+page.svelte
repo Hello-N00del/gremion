@@ -1220,7 +1220,10 @@
     z-index: 200;
     display: grid;
     place-items: center;
-    padding: 20px;
+    /* A definite track, so the dialog's max-height: 100% means the height the padding leaves. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
+      calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
   }
   .dialog {
     background: var(--surface);
@@ -1230,8 +1233,9 @@
     box-shadow: var(--sh-3);
     width: 100%;
     max-width: 480px;
-    max-height: 80vh;
-    overflow: hidden;
+    max-height: 100%;
+    /* The body scrolls; on a window too short even for head and foot, the whole dialog does. */
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
   }

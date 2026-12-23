@@ -630,6 +630,7 @@
   .ce-body {
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0.5rem 0.25rem 0.5rem 0;
   }
 </style>

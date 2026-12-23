@@ -1097,7 +1097,10 @@
     display: grid;
     place-items: center;
     background: var(--scrim);
-    padding: 20px;
+    /* A definite track, so the dialog's max-height: 100% means the height the padding leaves. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
+      calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
   }
   .dialog {
     width: 100%;
@@ -1107,6 +1110,11 @@
     background: var(--surface);
     padding: 20px 22px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    /* The choices scroll; on a window too short even for head and foot, the whole dialog does. */
+    overflow-y: auto;
   }
   .dialog-head {
     display: flex;
@@ -1123,7 +1131,11 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin: 16px 0;
+    min-height: 0;
+    overflow-y: auto;
+    /* 16px above and below; 4px of it is padding, so the scroll box does not clip a focus outline. */
+    margin: 12px -4px;
+    padding: 4px;
   }
   .dialog-choice {
     /* Rendered as either <a> (Helios) or <button> (Poll, #197); reset the
