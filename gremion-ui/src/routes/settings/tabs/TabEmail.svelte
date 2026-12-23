@@ -113,7 +113,8 @@
       </div>
       <div class="space-y-1">
         <Label for="e-port">{$t('settings.port')}</Label>
-        <Input id="e-port" type="number" inputmode="numeric" bind:value={port} min={1} max={65535} />
+        <!-- Less side padding on touch: five digits in the larger text must fit the narrow column (#219). -->
+        <Input id="e-port" type="number" inputmode="numeric" bind:value={port} min={1} max={65535} class="pointer-coarse:px-1.5" />
       </div>
     </div>
 

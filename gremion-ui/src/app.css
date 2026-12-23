@@ -1011,8 +1011,15 @@ h1, h2, h3, h4 {
    every text size setting. !important because the rule has to beat utility
    classes and component-scoped styles. 1em is the parent's size, so a field
    that takes a larger size from its surroundings keeps it; a field that
-   sets more than 16px itself has to repeat that under this query. With a
-   mouse nothing changes.
+   sets more than 16px itself has to repeat that under this query.
+   The larger text must not push a field out of the box it stands in: none
+   gets wider than that box, and flex and grid items may shrink. A select is
+   as wide as its longest option, and that also counts for the minimum width
+   of the element around it (a label column in a flex row), so that element
+   may shrink too. These rules sit in the base layer without !important,
+   so a utility class or a component style that sets its own width limit (a
+   date field keeping room for its value) still wins. With a mouse nothing
+   changes.
    ====================================================================== */
 @media (pointer: coarse) {
   input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
@@ -1021,5 +1028,18 @@ h1, h2, h3, h4 {
   textarea,
   [contenteditable]:not([contenteditable='false']) {
     font-size: max(16px, 1em) !important;
+  }
+
+  @layer base {
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
+      [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+    select,
+    textarea {
+      max-width: 100%;
+      min-width: 0;
+    }
+    :where(:has(> select)) {
+      min-width: 0;
+    }
   }
 }
