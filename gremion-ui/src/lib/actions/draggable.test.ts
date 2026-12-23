@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clampPosition, draggable, type DragPosition } from './draggable'
 
 describe('clampPosition', () => {
@@ -66,5 +66,106 @@ describe('draggable with margins on the element', () => {
     const edges = dragBy(10000, 10000)
     expect(edges.right).toBe(window.innerWidth - 8 - margins.right)
     expect(edges.bottom).toBe(window.innerHeight - 8 - margins.bottom)
+  })
+})
+
+// The window can shrink under a placed card (a phone turned sideways, a position stored upright).
+describe('draggable when the card or the window no longer match the stored position', () => {
+  const margins = { top: 47, right: 21, bottom: 34, left: 59 }
+  const card = { width: 320, height: 200 }
+  const original = { width: window.innerWidth, height: window.innerHeight }
+  let cleanups: (() => void)[] = []
+
+  function resizeWindow(width: number, height: number) {
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true })
+    window.dispatchEvent(new Event('resize'))
+  }
+
+  /** Places a card with the action; returns the position it reports and where that puts the card's edges. */
+  function place(position: DragPosition) {
+    const node = document.createElement('div')
+    node.style.margin = `${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px`
+    Object.defineProperty(node, 'offsetWidth', { value: card.width })
+    Object.defineProperty(node, 'offsetHeight', { value: card.height })
+    document.body.append(node)
+
+    const state = { position, moves: 0 }
+    const action = draggable(node, {
+      position,
+      onMove: (pos) => {
+        state.position = pos
+        state.moves++
+      },
+    })
+    cleanups.push(() => {
+      action.destroy()
+      node.remove()
+    })
+
+    const edges = () => {
+      const right = window.innerWidth - state.position.x - margins.right
+      const bottom = window.innerHeight - state.position.y - margins.bottom
+      return { left: right - card.width, top: bottom - card.height, right, bottom }
+    }
+    return { state, action, edges }
+  }
+
+  afterEach(() => {
+    cleanups.forEach((done) => done())
+    cleanups = []
+    resizeWindow(original.width, original.height)
+  })
+
+  it('brings a position outside the window back inside when the card appears', async () => {
+    const { edges } = place({ x: 5000, y: 5000 })
+    await vi.waitFor(() => {
+      expect(edges().left).toBe(8 + margins.left)
+      expect(edges().top).toBe(8 + margins.top)
+    })
+  })
+
+  it('clamps again when the window shrinks, margins included', async () => {
+    const { state, edges } = place({ x: 600, y: 400 })
+    expect(edges().top, 'control: inside before the resize').toBeGreaterThanOrEqual(8 + margins.top)
+
+    resizeWindow(568, 400)
+
+    await vi.waitFor(() => {
+      expect(edges().left).toBe(8 + margins.left)
+      expect(edges().top).toBe(8 + margins.top)
+    })
+    expect(state.moves).toBeGreaterThan(0)
+  })
+
+  it('keeps the upper edge inside when the window is too low for the card', async () => {
+    const { edges } = place({ x: 24, y: 24 })
+
+    resizeWindow(900, 200)
+
+    await vi.waitFor(() => expect(edges().top).toBe(8 + margins.top))
+  })
+
+  it('leaves a position that still fits as it is', async () => {
+    const { state } = place({ x: 24, y: 24 })
+
+    resizeWindow(900, 600)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(state.position).toEqual({ x: 24, y: 24 })
+  })
+
+  it('no longer listens for resizes after destroy', async () => {
+    const { state, action } = place({ x: 600, y: 400 })
+    // While mounted it does react, or the silence after destroy would prove nothing.
+    resizeWindow(800, 500)
+    await vi.waitFor(() => expect(state.moves).toBeGreaterThan(0))
+    const moves = state.moves
+    action.destroy()
+
+    resizeWindow(400, 300)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(state.moves).toBe(moves)
   })
 })
