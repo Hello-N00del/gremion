@@ -419,11 +419,14 @@ describe('org-unit mirror retry: other errors are not retried', () => {
 })
 
 describe('org-unit mirror retry: stopping ends the retry', () => {
-  /** Two queued events, then the stop; a healthy database afterwards must see neither. */
-  async function expectNothingAfter(
+  /**
+   * Two queued events, then the stop, then a healthy database. Returns what
+   * reached the database after that and which timers are still pending.
+   */
+  async function leftAfter(
     c: ReturnType<typeof world> & { broker: InMemoryBroker },
     stop: () => void | Promise<void>,
-  ): Promise<void> {
+  ): Promise<{ applied: string[]; timers: number }> {
     c.checkFaults.set(A, probeTimeout())
     await deliver(c.broker, A, 'a-1')
     await deliver(c.broker, A, 'a-2')
@@ -432,32 +435,35 @@ describe('org-unit mirror retry: stopping ends the retry', () => {
     await pass(0)
     c.checkFaults.delete(A)
     await pass(TEN_MINUTES)
-    expect(c.applied).toEqual([])
-    expect(vi.getTimerCount()).toBe(0)
+    return { applied: c.applied, timers: vi.getTimerCount() }
   }
+
+  const NOTHING = { applied: [], timers: 0 }
 
   it('isStopped on the wired consumer', async () => {
     let stopped = false
-    await expectNothingAfter(wired(() => stopped), () => {
+    const left = await leftAfter(wired(() => stopped), () => {
       stopped = true
     })
+    expect(left).toEqual(NOTHING)
   })
 
   it('isStopped on the booted consumer', async () => {
     let stopped = false
-    await expectNothingAfter(await booted(() => stopped), () => {
+    const left = await leftAfter(await booted(() => stopped), () => {
       stopped = true
     })
+    expect(left).toEqual(NOTHING)
   })
 
   it('close()', async () => {
     const c = await booted()
-    await expectNothingAfter(c, () => c.handle.close())
+    expect(await leftAfter(c, () => c.handle.close())).toEqual(NOTHING)
   })
 
   it('a subscription that died, so the loops do not run beside the next consumer', async () => {
     const c = await booted()
-    await expectNothingAfter(c, () => c.die(new Error('consumer deleted')))
+    expect(await leftAfter(c, () => c.die(new Error('consumer deleted')))).toEqual(NOTHING)
     expect(c.fatals).toHaveLength(1)
   })
 })
