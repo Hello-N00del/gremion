@@ -63,6 +63,8 @@ export const CARVE_LINT_TARGETS = [
   { name: 'lint-migration-register', kind: 'make', target: 'lint-migration-register' },
   // R25-oxlint: the standalone oxlint ratchet (scripts/check-lint-js.mjs).
   { name: 'lint-js', kind: 'make', target: 'lint-js' },
+  // Issue 225: the unused-code ratchet (scripts/check-unused.mjs).
+  { name: 'lint-unused', kind: 'make', target: 'lint-unused' },
   { name: 'lint-hygiene', kind: 'make', target: 'lint-hygiene' },
   // TASK-079: the NATS N-run recorder suite (a stand-in target, no Docker).
   { name: 'lint-nats-nruns', kind: 'make', target: 'lint-nats-nruns' },
