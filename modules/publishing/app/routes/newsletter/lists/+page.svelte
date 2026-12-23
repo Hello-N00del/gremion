@@ -63,3 +63,11 @@
     </div>
   {/if}
 </div>
+
+<style>
+  /* The larger touch text (app.css, #219) must not push the button off a phone: the field gives way. A rule here,
+     because Tailwind does not generate a utility that only a module file uses. */
+  @media (pointer: coarse) {
+    form input { min-width: 0; }
+  }
+</style>
