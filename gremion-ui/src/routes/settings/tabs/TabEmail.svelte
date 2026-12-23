@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
-  import { Input } from '$lib/components/ui/input'
+  import { Input, PasswordInput } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { page } from '$app/stores'
   import { resolveBrand } from '$lib/brand'
@@ -153,7 +153,7 @@
       </div>
       <div class="space-y-1">
         <Label for="e-test-pass">{$t('settings.passwordOptionalTest')}</Label>
-        <Input id="e-test-pass" type="password" bind:value={testPassword} autocomplete="current-password" />
+        <PasswordInput id="e-test-pass" bind:value={testPassword} autocomplete="current-password" />
       </div>
     </div>
     <Button variant="outline" onclick={testEmail} disabled={testing}>

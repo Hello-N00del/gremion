@@ -126,6 +126,8 @@ export default {
         // Host programs (infra/host), the mail scripts and the Makefile run the operations scripts.
         'ops/scripts/*.mjs',
         'ops/vendor-mail/{check-*,principals,suite-cli}.mjs',
+        // The sign-in pages of the login theme load these in the browser.
+        'docker/keycloak/themes/*/login/resources/js/*.js',
         ...TESTS,
         ...TOOL_CONFIGS,
         ...DECLARATIONS,

@@ -1867,6 +1867,8 @@
   "elections.manageNamed": "{name} verwalten",
   "common.yes": "Ja",
   "common.no": "Nein",
+  "common.showPassword": "Passwort anzeigen",
+  "common.hidePassword": "Passwort verbergen",
   "ballot.next": "Weiter →",
   "ballot.submitVote": "Stimme abgeben",
   "files.groupFiles": "{name} – Dateien",
