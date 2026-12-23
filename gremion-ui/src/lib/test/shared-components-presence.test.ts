@@ -47,7 +47,9 @@ describe('PR 1.5 shared layer — AA: pill/chip text on *-soft uses *-ink (§16 
 });
 
 describe('PR 1.5 shared layer — pulse keyframes drive live pills + pending signer dot', () => {
-  test('@keyframes pulse is declared', () => {
-    expect(appCss).toMatch(/@keyframes\s+pulse\s*\{/);
+  test('@keyframes live-pulse is declared and both use it', () => {
+    expect(appCss).toMatch(/@keyframes\s+live-pulse\s*\{/);
+    expect(appCss).toMatch(/\.pill-live::before\s*\{[^}]*animation:\s*live-pulse\b/);
+    expect(appCss).toMatch(/\.signer-step\.pending \.dot\s*\{[^}]*animation:\s*live-pulse\b/);
   });
 });

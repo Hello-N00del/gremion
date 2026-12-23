@@ -451,9 +451,11 @@ h1, h2, h3, h4 {
 .pill-live::before {
   content: ''; width: 6px; height: 6px; border-radius: 50%;
   background: currentColor;
-  animation: pulse 1.8s infinite;
+  animation: live-pulse 1.8s infinite;
 }
-@keyframes pulse {
+/* Not named "pulse": the utility framework has its own keyframes of that name (animate-pulse), which come later in
+   the compiled stylesheet and would take over. */
+@keyframes live-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
@@ -497,7 +499,7 @@ h1, h2, h3, h4 {
 .signer-step.approved { background: var(--pine-soft); color: var(--pine-ink); border-color: transparent; }
 .signer-step.approved .dot { background: var(--pine); }
 .signer-step.pending { background: var(--surface-2); color: var(--ink-muted); }
-.signer-step.pending .dot { background: var(--ember); animation: pulse 1.8s infinite; }
+.signer-step.pending .dot { background: var(--ember); animation: live-pulse 1.8s infinite; }
 .signer-step.rejected { background: var(--rust-soft); color: var(--rust-ink); border-color: transparent; }
 .signer-step.rejected .dot { background: var(--rust); }
 .signer-arrow { color: var(--ink-faint); font-family: var(--font-mono); font-size: 11px; }
@@ -741,7 +743,7 @@ h1, h2, h3, h4 {
  * board/BoardColumn.svelte and board/Card.svelte, mirroring how the finance
  * feature classes (.budget-group, .fin-tabs, .suborg-card) sit here. Every
  * value uses a real repo token; board-tokens-contract.test.ts guards against
- * the phantom --space-*/--text/--danger vocabulary creeping back into the
+ * the phantom --space-*, --text, --danger vocabulary creeping back into the
  * board *.svelte files.
  * ====================================================================== */
 
@@ -1096,3 +1098,42 @@ h1, h2, h3, h4 {
 .wiz-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 
 @media (max-width: 820px) { .wiz-grid { grid-template-columns: 1fr; } .wiz-rail { position: static; } }
+
+/* ======================================================================
+   Touch devices (#219): a phone browser zooms the page when a text field
+   under 16px gets focus, so every text field is 16px or more there, at
+   every text size setting. !important because the rule has to beat utility
+   classes and component-scoped styles. 1em is the parent's size, so a field
+   that takes a larger size from its surroundings keeps it; a field that
+   sets more than 16px itself has to repeat that under this query.
+   The larger text must not push a field out of the box it stands in: none
+   gets wider than that box, and flex and grid items may shrink. A select is
+   as wide as its longest option, and that also counts for the minimum width
+   of the element around it (a label column in a flex row), so that element
+   may shrink too. These rules sit in the base layer without !important,
+   so a utility class or a component style that sets its own width limit (a
+   date field keeping room for its value) still wins. With a mouse nothing
+   changes.
+   ====================================================================== */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
+    [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+  select,
+  textarea,
+  [contenteditable]:not([contenteditable='false']) {
+    font-size: max(16px, 1em) !important;
+  }
+
+  @layer base {
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
+      [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+    select,
+    textarea {
+      max-width: 100%;
+      min-width: 0;
+    }
+    :where(:has(> select)) {
+      min-width: 0;
+    }
+  }
+}

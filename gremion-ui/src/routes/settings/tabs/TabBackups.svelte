@@ -229,7 +229,7 @@
   <form class="space-y-3 max-w-xs" onsubmit={(e) => { e.preventDefault(); saveRetention() }}>
     <div class="space-y-1">
       <Label for="b-retention">{$t('settings.retentionPeriodDays')}</Label>
-      <Input id="b-retention" type="number" bind:value={retentionDays} min={7} max={365} aria-describedby="b-retention-hint" />
+      <Input id="b-retention" type="number" inputmode="numeric" bind:value={retentionDays} min={7} max={365} aria-describedby="b-retention-hint" />
       <p id="b-retention-hint" class="text-xs text-ink-muted">{$t('settings.minimum7Days')}</p>
     </div>
     {#if saveError}

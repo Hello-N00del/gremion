@@ -46,7 +46,7 @@
 
 <PageTitle title={data.newsletter.title} />
 
-<div class="p-6 max-w-3xl mx-auto">
+<div class="nl-page p-6 max-w-3xl mx-auto">
   <div class="flex items-center gap-3 mb-1">
     <a href="/newsletter" class="text-sm text-ink-muted hover:underline">{$t('content.newsletter')}</a>
   </div>
@@ -82,7 +82,7 @@
     {/if}
 
     {#if !['sent', 'sending'].includes(data.newsletter.status)}
-      <div class="rounded-md border p-4 space-y-3">
+      <div class="nl-schedule rounded-md border p-4 space-y-3">
         <h2 class="font-medium">{$t('content.scheduleSending')}</h2>
         <input type="datetime-local" bind:value={scheduledAt} class="rounded-md border px-3 py-2 text-sm" />
         <div class="flex gap-3">
@@ -99,3 +99,12 @@
     {/if}
   </div>
 </div>
+
+<style>
+  /* With a coarse pointer the send time has the larger touch text (app.css, #219) and no longer fits its card on the
+     narrowest phones: page, card and field give up some side padding there. */
+  @media (pointer: coarse) and (max-width: 374.98px) {
+    .nl-page, .nl-schedule { padding-inline: 12px; }
+    .nl-schedule input { padding-inline: 4px; }
+  }
+</style>
