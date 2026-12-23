@@ -32,6 +32,7 @@ export const OPERATIONS: readonly Operation[] = [
   { op: 'messages.rooms', path: '/api/v1/messages/rooms', method: 'POST', kernelRoute: '/api/messages/rooms', kernelMethod: 'GET' },
   { op: 'messages.list', path: '/api/v1/messages/list', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'GET' },
   { op: 'messages.send', path: '/api/v1/messages/send', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'POST' },
+  { op: 'messages.redact', path: '/api/v1/messages/redact', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages/[eventId]', kernelMethod: 'DELETE' },
   { op: 'messages.media.download', path: '/api/v1/messages/media/download', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'GET' },
   { op: 'messages.media.upload', path: '/api/v1/messages/media/upload', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'POST' },
   { op: 'messages.read', path: '/api/v1/messages/read', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/read', kernelMethod: 'POST' },
