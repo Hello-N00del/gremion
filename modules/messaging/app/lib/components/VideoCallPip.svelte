@@ -801,6 +801,12 @@
     display: block;
   }
   .call-active .call-iframe { height: 256px; }
+  /* A short window (a phone held sideways): the frame gives way so that the whole card fits. The 64px are the
+     title bar, the card border and the 8px the card keeps to the top and bottom edge. */
+  .call-active .call-iframe,
+  .call-active .call-placeholder {
+    max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
   .call-expanded .call-iframe { flex: 1; }
   .call-fullscreen .call-iframe { flex: 1; }
 
