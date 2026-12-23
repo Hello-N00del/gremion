@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node --test lint of the poll-usage record schema (TASK-058-A, step 3) against the
-// DB-MSG-POLL-USAGE columns of SCHEMA-gremion.md. The schema must stay counts-only:
+// operator-written columns of the DB-MSG-POLL-USAGE record (msg.poll_usage, which no
+// migration here creates), listed in COLUMNS below. The schema must stay counts-only:
 // a content-bearing property, a lost constraint or a drifted enum goes RED.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
