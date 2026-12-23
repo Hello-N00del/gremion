@@ -15,7 +15,7 @@ names which one it means.
 | `idt` schema | The identity model of the kernel API, in the same kernel database | [`services/kernel-api/migrations/`](../services/kernel-api/migrations) |
 | `gov` schema | The meeting and motion model of the governance service, in a database of its own per customer. The tree holds its tables and contracts, not the service | [`services/governance/migrations/0001_gov_setup.sql`](../services/governance/migrations/0001_gov_setup.sql) |
 | control registry | The list of tenants and their host names, in the control database | [`gremion-ui/migrations-control/`](../gremion-ui/migrations-control/001_tenant_registry.sql) |
-| `plt` and `ops` schemas | What the platform records about modules, provisioning and jobs across customers | [`platform-migrations/`](../packages/tenant-store/src/lifecycle/platform-migrations) |
+| `plt` and `ops` schemas | What the platform records about modules, provisioning and operations across customers, in the platform database | [`platform-migrations/`](../packages/tenant-store/src/lifecycle/platform-migrations) |
 
 In the web app tables a person is identified by their Keycloak user id; there is no users table
 there.
@@ -41,8 +41,8 @@ names are in [`tenant_domain`](../gremion-ui/migrations-control/004_tenant_domai
 
 ### Customer
 
-Another word for a tenant, used by the control panel, the provisioning library and the `plt`
-and `idt` schemas. There is no separate customer table: a `customer_id` is the `id` of the
+Another word for a tenant, used by the control panel, the provisioning library and the `plt`,
+`idt` and `gov` schemas. There is no separate customer table: a `customer_id` is the `id` of the
 tenant row, as [`store.ts`](../services/kernel-api/src/tenancy/store.ts) shows.
 
 ### Realm
@@ -61,15 +61,17 @@ The operator's application for requests such as creating a customer:
 
 Creating what something needs outside its own row. For a customer the steps are recorded in
 [`plt.provisioning_step`](../packages/tenant-store/src/lifecycle/platform-migrations/0004_plt_provisioning_step.sql).
-For an org unit (its Keycloak group, chat room and folder) they are recorded in
+The control registry also tracks each tenant's database, realm, file store and chat space
+([`tenant_provisioning_resource`](../gremion-ui/migrations-control/001_tenant_registry.sql)).
+For an org unit (its Keycloak group, chat room and folder) the state is recorded in
 [`provisioning_resources`](../gremion-ui/migrations/0010_org_units.sql), and member removals in
 [`provisioning_member_ops`](../gremion-ui/migrations/0037_provisioning_member_ops.sql).
 
 ### Public portal
 
 The anonymous, read-only website [`gremion-public`](../gremion-public). Of the governance
-tables it shows published protocols and org units, both only where the unit's visibility is
-`all_members`: [`public-db.ts`](../gremion-public/src/lib/server/public-db.ts).
+tables it reads published protocols and org units, in both cases only where the unit's
+visibility is `all_members`: [`public-db.ts`](../gremion-public/src/lib/server/public-db.ts).
 
 ## Modules and verticals
 
@@ -115,9 +117,12 @@ That step does not change the tenant row's blueprint reference (next entry).
 ### Blueprint
 
 The starting tree of a customer: org units, offices and optional kinds. The tenant row names one
-in `blueprint_ref`. A new customer gets `KERNEL_BLUEPRINT@1`, one empty council; a reference of
-the form `<ID>_BLUEPRINT@1` resolves to a vertical's `blueprint.json`
+in `blueprint_ref`. A new customer's row names `KERNEL_BLUEPRINT@1`, one empty council; a
+reference of the form `<ID>_BLUEPRINT@1` resolves to a vertical's `blueprint.json`
 ([`blueprint-registry.ts`](../gremion-ui/src/lib/server/seed/blueprint-registry.ts)).
+Provisioning does not seed a new customer from the blueprint: its step `first_body_created`
+creates the one top-level council itself
+([`customer-adapters.ts`](../gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts)).
 
 ### Operator
 
@@ -166,23 +171,27 @@ bodies can have parent bodies.
 
 The org unit kind `council`: the main deciding assembly. A new customer gets one top-level org
 unit of this kind. The default catalogue allows exactly one council at the root, under the
-label "Gremium"; a vertical can rename it (the municipal one calls it "Gemeinderat"). The realm
-role `council-admin` (see Role) administers a customer and is not a council membership. Table:
+label "Gremium"; a vertical can rename it (the municipal one calls it "Gemeinderat"). In other
+documents "the council" often stands for the whole customer, as in "the council's admin". The
+realm role `council-admin` (see Role) administers a customer and is not a council membership. Table:
 [`org_units`](../gremion-ui/migrations/0010_org_units.sql).
 
 ### Committee
 
-The org unit kind `committee`: a unit below a council or another committee, labelled "Referat"
-by default ([`org_unit_kind`](../gremion-ui/migrations/0038_org_unit_kind_catalog.sql)). The
-[kernel governance contract](../contracts/kernel/openapi.governance.json) uses "committees" in
-its paths for org units in general.
+The org unit kind `committee`: in the default catalogue a unit below a council or another
+committee, labelled "Referat"
+([`org_unit_kind`](../gremion-ui/migrations/0038_org_unit_kind_catalog.sql)). The
+[kernel governance contract](../contracts/kernel/openapi.governance.json) also uses
+"committees" in paths that list and edit org units of any kind.
 
 ### Group
 
-The org unit kind `group`: a unit that may sit under a council, a committee or another group, or
-stand at the root. The `/api/groups` routes of the
-[contract](../contracts/kernel/openapi.governance.json) list and create root groups. A Keycloak
-group is something else: the account group an org unit is provisioned into.
+The org unit kind `group`: in the default catalogue a unit that may sit under a council, a
+committee or another group, or stand at the root. In the
+[contract](../contracts/kernel/openapi.governance.json), `POST /api/groups` creates a root
+group, and `GET` on the same path lists org units of every kind
+([route](../gremion-ui/src/routes/api/groups/+server.ts)). A Keycloak group is something else:
+the account group an org unit is provisioned into, and what `/api/groups/{id}` works on.
 
 ### Caucus
 
@@ -245,7 +254,7 @@ and [`idt.authz_grant`](../services/kernel-api/migrations/authz/0005_idt_authz_g
 
 ### Role
 
-The word has four meanings.
+The word is used for several things. The four main ones:
 
 - A **committee role** is an office of an org unit, with an election method (`helios`, `poll`,
   `manual`); a role assignment gives it to a person. Tables `committee_roles` and
@@ -313,9 +322,11 @@ replaced by a default:
 
 ### Franchise
 
-How the voice of the voters is counted. No table has this name; a resolution's adoption mode is
-either `tally` (counted votes) or `acclamation` (a declared outcome without counts)
-([`0054`](../gremion-ui/migrations/0054_resolution_adoption_mode.sql)).
+How the voice of the voters is counted. No table has this name. The charter lists
+equal-counted, acclamation, weighted and liquid forms; a resolution's adoption mode knows two,
+`tally` (counted votes) and `acclamation` (a declared outcome, with or without counts)
+([`0054`](../gremion-ui/migrations/0054_resolution_adoption_mode.sql)). Who may vote is a
+different thing: the voting flag of a member.
 
 ### Resource-commitment guard
 
@@ -329,7 +340,7 @@ module keeps its approvals in the table
 
 A formal objection to a resolution (`open`, `upheld`, `dismissed`, `withdrawn`). Table
 [`resolution_challenges`](../gremion-ui/migrations/0055_resolution_challenges.sql). Challenges
-and recall of a mandate are how the charter's "accountability and contestability" (and its
+and recall of a mandate are how the charter's *Accountability+Contestability* primitive (and its
 *mandate accountability* slot) show up in the code.
 
 ### Audit log
@@ -340,10 +351,11 @@ hash. Table `audit_log`: [`0009`](../gremion-ui/migrations/0009_audit_log.sql) a
 
 ### Invariant
 
-A governance rule enforced by the kernel behind no module switch. The *charter* in
-[about-gremion.md](./about-gremion.md) names four; the two it describes as technical hooks are
-the audit log (INV-1) and the quorum and decision-rule engine (INV-5). The same document calls
-the points that may differ between organisations *strategy slots*: franchise,
+A governance rule that holds for every deployment. The *charter* in
+[about-gremion.md](./about-gremion.md) names four fixed ones: INV-1, INV-2, INV-3 and INV-5
+(there is no INV-4). Two of them are technical invariants the kernel enforces behind no module
+switch: the audit log (INV-1) and the quorum and decision-rule engine (INV-5). The same
+document calls the points that may differ between organisations *strategy slots*: franchise,
 resource-commitment guard and mandate accountability.
 
 ## Meetings and motions in the governance model
@@ -356,7 +368,8 @@ These are the `gov` schema tables. Their HTTP surface is described in
 ### Meeting
 
 A scheduled session of a body (`gov.meeting`), optionally of one org unit, with a notice period,
-an optional motion deadline and a state from `planned` onwards.
+an optional motion deadline and a state (`planned`, `invited`, `in_session`, `suspended`,
+`closed`, `cancelled`).
 
 ### Agenda section
 
@@ -380,20 +393,28 @@ One addressee of an invitation and the delivery state (`gov.invitation_recipient
 ### Notice override
 
 The recorded decision to send although the notice period was missed (`gov.notice_override`). It
-cites a *curing basis*, the versioned rule text that permits it (`gov.curing_basis`).
+keeps a copy of the *curing basis*, the rule text that permits it, and refers to the version in
+`gov.curing_basis` where the body has one configured.
 
 ### Motion
 
-A proposal to be decided (`gov.motion`), submitted by a member, a helper or the public.
+A proposal to be decided (`gov.motion`), submitted by a member, a helper or the public. The
+contact data of a public submitter is kept apart, in `gov.public_submitter`.
 
 ### Motion admission
 
-The decision to admit or defer a motion that missed its deadline (`gov.motion_admission`).
+The chair's decision to admit or defer a motion that missed its deadline
+(`gov.motion_admission`).
 
 ### Body settings
 
 Per-body rules (`gov.body_settings`): notice period, motion deadline, which kinds of poll are
 enabled and a list of release roles (`chair`, `protocol_taker`).
+
+### Attendance and quorum check
+
+Who was at a meeting, as `voting_member`, `deputy`, `helper` or `guest` (`gov.attendance`), and
+a recorded evaluation of whether enough voting members were present (`gov.quorum_check`).
 
 ### Body and member references
 
@@ -441,13 +462,16 @@ retention profiles, listed in the draft
 
 The main terms of the modules, with the file that defines their tables.
 
-| Term | Meaning | Tables |
+| Term | Meaning | Held in |
 |---|---|---|
 | Calendar event | A dated entry, possibly recurring, linked to committees | [calendar](../modules/calendar/migrations/001_init.sql) |
 | Post and channel | A piece of content and a way it is published (e-mail, portal, Instagram) | [content](../modules/content/migrations/001_init.sql) |
 | Newsletter and mailing list | A mail to a list of recipients | [publishing](../modules/publishing/migrations/001_init.sql) |
 | Board, stack, card | A task board of an org unit, its columns and tasks | [web app](../gremion-ui/migrations/0034_deck_board.sql), [board leaf](../modules/board/migrations/001_init.sql) |
 | Election | A Helios ballot linked to a committee | [`committee_elections`](../gremion-ui/migrations/0004_committee_elections.sql) |
+| Poll | An open poll held in Nextcloud Polls, listed together with Helios ballots | no table of its own: [votes](../modules/votes/README.md) |
+| File | A document in Nextcloud, browsed and edited through the module | no table of its own: [files](../modules/files/README.md) |
+| Chat room, call | Matrix rooms and LiveKit calls | no table of its own: [messaging](../modules/messaging/README.md) |
 | Handover track, event, snapshot | Passing an office's records to successors, and the sealed copy | [handover](../modules/handover/migrations/001_init.sql) |
 | Budget plan, expense | Planned and actual spending | [finance](../modules/finance/migrations/001_finance_init.sql) |
 | Vault entry | A secret held for an org unit | [vault](../modules/vault/migrations/003_vault_e2e_schema.sql) |
@@ -456,17 +480,18 @@ The main terms of the modules, with the file that defines their tables.
 
 | From | Relation | To |
 |---|---|---|
-| Tenant | has one or more | host names (`tenant_domain`) and one realm |
+| Tenant | has | host names (`tenant_domain`, at most one of them primary) and one realm |
 | Tenant | owns | its databases: kernel, governance and one per enabled module that has one |
 | Tenant | has modules switched on or off through | `plt.module_enablement` and `config.modules` |
 | Vertical | is seeded into a tenant as | org unit kinds, org units, committee roles and wording |
 | Org unit | has at most one parent | org unit, and exactly one org unit kind |
 | Org unit (web app) | has many | members, committee roles, protocols and boards |
 | Committee role | is held through | role assignments |
+| Council | may have many | caucuses |
 | Protocol | has many | attendance rows, resolutions and action items |
 | Resolution | may have many | challenges |
 | Body (`idt`) | contains | org units, seats and wahlperioden |
 | Person (`idt`) | is tied to a body by | memberships, and to a seat by tenures |
 | Grant (`idt`) | gives a person in a body | a role or a capability |
 | Meeting (`gov`) | has many | agenda sections, agenda items and invitations |
-| Motion (`gov`) | targets | a meeting, and can be placed as an agenda item |
+| Motion (`gov`) | may target | a meeting, and can be placed as an agenda item |
