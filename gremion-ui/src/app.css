@@ -451,9 +451,11 @@ h1, h2, h3, h4 {
 .pill-live::before {
   content: ''; width: 6px; height: 6px; border-radius: 50%;
   background: currentColor;
-  animation: pulse 1.8s infinite;
+  animation: live-pulse 1.8s infinite;
 }
-@keyframes pulse {
+/* Not named "pulse": the utility framework has its own keyframes of that name (animate-pulse), which come later in
+   the compiled stylesheet and would take over. */
+@keyframes live-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
@@ -497,7 +499,7 @@ h1, h2, h3, h4 {
 .signer-step.approved { background: var(--pine-soft); color: var(--pine-ink); border-color: transparent; }
 .signer-step.approved .dot { background: var(--pine); }
 .signer-step.pending { background: var(--surface-2); color: var(--ink-muted); }
-.signer-step.pending .dot { background: var(--ember); animation: pulse 1.8s infinite; }
+.signer-step.pending .dot { background: var(--ember); animation: live-pulse 1.8s infinite; }
 .signer-step.rejected { background: var(--rust-soft); color: var(--rust-ink); border-color: transparent; }
 .signer-step.rejected .dot { background: var(--rust); }
 .signer-arrow { color: var(--ink-faint); font-family: var(--font-mono); font-size: 11px; }
