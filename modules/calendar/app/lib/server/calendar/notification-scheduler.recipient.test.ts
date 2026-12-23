@@ -90,7 +90,7 @@ const reminder = (
   failure_reason: null,
 })
 
-const setDirectory = (tenant: TenantContext, accounts: Record<string, KcUser | Error>) =>
+const setDirectory = (tenant: TenantContext, accounts: Record<string, unknown>) =>
   directory.entries.set(tenant.id, new Map(Object.entries(accounts)))
 
 const sender = () =>
