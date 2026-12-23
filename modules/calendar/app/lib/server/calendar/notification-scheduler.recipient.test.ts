@@ -243,9 +243,25 @@ describe('reminder recipient — one person never stops the others', () => {
 
     expect(sendEmail).toHaveBeenCalledOnce()
     expect(sendEmail.mock.calls[0]![0]).toBe(ADDRESS)
-    expect(markNotificationSent).toHaveBeenCalledExactlyOnceWith('n-c')
-    expect(markNotificationFailed).toHaveBeenCalledExactlyOnceWith('n-a', expect.any(String))
+    expect(markNotificationSent).toHaveBeenCalledOnce()
+    expect(markNotificationSent).toHaveBeenCalledWith('n-c')
+    expect(markNotificationFailed).toHaveBeenCalledOnce()
+    expect(markNotificationFailed).toHaveBeenCalledWith('n-a', expect.any(String))
     expectNoPersonalData(logged.join('\n'))
+  })
+})
+
+describe('reminder recipient — delivery fails', () => {
+  it('keeps the address out of the log when the delivery error repeats it', async () => {
+    setDirectory(NORTH, { [ACCOUNT]: user() })
+    vi.mocked(listDueNotifications).mockResolvedValue([reminder('n-bounce', ACCOUNT)])
+    const sendEmail = sender().mockRejectedValue(new Error(`550 recipient <${ADDRESS}> rejected`))
+
+    await run(NORTH, sendEmail)
+
+    expectNoPersonalData(logged.join('\n'))
+    expect(markNotificationFailed).toHaveBeenCalledOnce()
+    expect(markNotificationFailed).toHaveBeenCalledWith('n-bounce', expect.any(String))
   })
 })
 
