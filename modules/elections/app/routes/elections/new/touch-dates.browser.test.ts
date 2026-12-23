@@ -98,7 +98,7 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
           expect(field.getBoundingClientRect().right, 'field right edge').toBeLessThanOrEqual(content + 0.5)
           expect(field.getBoundingClientRect().width, 'field width').toBeGreaterThanOrEqual(neededWidth(field) - 0.5)
         }
-        if (width >= 1024) expect(stacked, 'side by side on a wide screen').toBe(false)
+        expect(width >= 1024 && stacked, 'side by side on a wide screen').toBe(false)
         asserted++
       })
     }
