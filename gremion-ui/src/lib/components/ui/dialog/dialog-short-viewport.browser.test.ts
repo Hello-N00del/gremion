@@ -209,10 +209,10 @@ describe('PromoteDialog on a short window', () => {
   })
 })
 
-/** Full width of its own max-width, only as tall as its content, centred. */
-function expectUnchanged(dialog: HTMLElement) {
+/** The given width, only as tall as its content, centred. How the width is set is left open. */
+function expectUnchanged(dialog: HTMLElement, width: number) {
   const r = dialog.getBoundingClientRect()
-  expect(r.width, 'width').toBeCloseTo(parseFloat(getComputedStyle(dialog).maxWidth), 0)
+  expect(r.width, 'width').toBeCloseTo(width, 0)
   expect(dialog.scrollHeight, 'nothing to scroll').toBeLessThanOrEqual(dialog.clientHeight)
   expect(Math.abs((r.top + r.bottom) / 2 - window.innerHeight / 2), 'vertically centred').toBeLessThanOrEqual(1)
 }
@@ -225,7 +225,8 @@ describe('control at 1280x800: a short dialog keeps its size', () => {
     asserted++
 
     const dialog = one('[role="dialog"]')
-    expectUnchanged(dialog)
+    // max-w-lg, 32rem.
+    expectUnchanged(dialog, 32 * parseFloat(getComputedStyle(document.documentElement).fontSize))
     const cs = getComputedStyle(dialog)
     const around = [cs.borderTopWidth, cs.paddingTop, cs.paddingBottom, cs.borderBottomWidth]
     const content = dialog.firstElementChild as HTMLElement
@@ -238,7 +239,7 @@ describe('control at 1280x800: a short dialog keeps its size', () => {
     asserted++
 
     const dialog = one('.dialog')
-    expectUnchanged(dialog)
+    expectUnchanged(dialog, 540)
     expect(dialog.getBoundingClientRect().height, 'as tall as its content, well under the window').toBeLessThan(400)
   })
 })
