@@ -74,7 +74,7 @@ describe('desktop (1280 px)', () => {
   test('the Matrix chip and the bell render; the live-call indicator only while a call runs', async () => {
     await mount(1280)
     expect(visible($('[data-topbar-slot="chips"]'))).toBe(true)
-    expect($('[data-topbar-slot="chips"]')!.textContent).toContain('Matrix')
+    expect($('[data-topbar-slot="chips"]')!.textContent).toContain('Chat')
     expect(visible($('[data-topbar-slot="bell"] button'))).toBe(true)
     expect($('[data-topbar-slot="liveCall"]')?.textContent ?? '').not.toContain('CALL')
     callStore.status = 'active'

@@ -387,7 +387,7 @@ describe('+layout.server load — level 1 (the platform enablement) narrows what
     registerDataProvider('votes:running-polls-count', pollsProvider);
     mockGetDb.mockReturnValue(() => Promise.resolve([{ n: 0 }]));
     const baseline = flatLabels((await run()).nav);
-    expect(baseline).toContain('Matrix · Chat');
+    expect(baseline).toContain('Chat');
 
     await enforce(async () => new Set(['calendar', 'files']));
     unreadProvider.mockClear();
@@ -396,7 +396,7 @@ describe('+layout.server load — level 1 (the platform enablement) narrows what
     expect(result.counts.unread).toBe(0);
     expect(unreadProvider).not.toHaveBeenCalled();
     expect(pollsProvider).not.toHaveBeenCalled();
-    expect(flatLabels(result.nav)).not.toContain('Matrix · Chat');
+    expect(flatLabels(result.nav)).not.toContain('Chat');
   });
 
   it('level 1 on for messaging: the provider is asked with the token, one platform read for the load', async () => {
@@ -405,7 +405,7 @@ describe('+layout.server load — level 1 (the platform enablement) narrows what
     const spy = await enforce(async () => new Set(['messaging', 'votes', 'calendar', 'files', 'board']));
     const result = await run();
     expect(result.counts.unread).toBe(7);
-    expect(flatLabels(result.nav)).toContain('Matrix · Chat');
+    expect(flatLabels(result.nav)).toContain('Chat');
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
@@ -419,7 +419,7 @@ describe('+layout.server load — level 1 (the platform enablement) narrows what
     const result = await run();
     expect(result.counts.unread).toBe(0);
     expect(provider).not.toHaveBeenCalled();
-    expect(flatLabels(result.nav)).not.toContain('Matrix · Chat');
+    expect(flatLabels(result.nav)).not.toContain('Chat');
     expect(result.session).not.toBeNull();
   });
 

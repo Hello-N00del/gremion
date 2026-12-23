@@ -123,7 +123,7 @@ describe('the English catalogue is English (fu22-english-complete)', () => {
   const SAME_IN_BOTH: ReadonlySet<string> = new Set([
     'Navigation',
     'Agenda',
-    'Matrix · Chat',
+    'Chat',
     'Newsletter',
     'Name',
     'Backups',
