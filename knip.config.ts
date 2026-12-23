@@ -72,7 +72,8 @@ const TESTS = [
 ]
 // Vite, Vitest, Playwright and SvelteKit load their configuration files by name.
 const TOOL_CONFIGS = ['{vite,vitest,playwright,svelte}*.config.{ts,js,mjs}']
-// The SvelteKit router and server load route files, hooks (sign-in included) and param matchers.
+// The SvelteKit router and server load route files (sign-in callbacks included), hooks and param
+// matchers. Scheduled jobs and workers need no entry: the hooks and each service entry import them.
 const SVELTEKIT = [
   'src/routes/**/+*.{ts,js,svelte}',
   'src/hooks{,.server,.client}.ts',
