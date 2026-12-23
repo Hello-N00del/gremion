@@ -256,6 +256,31 @@ describe('org-unit mirror retry: a slow database is tried again', () => {
       `the attempt number goes up by one: ${first.join(',')} then ${second.join(',')}`,
     ).toBe(true)
   })
+
+  it('the warning names the code of the latest failure, from the check and then from the write', async () => {
+    const c = wired()
+    c.checkFaults.set(A, probeTimeout())
+    await deliver(c.broker, A, 'a-1')
+    c.checkFaults.delete(A)
+    c.applyFaults.set('a-1', coded('55P03'))
+    const warnings = (): string[] => lines.filter((line) => line.includes(A))
+
+    await pass(SECOND)
+    expect(warnings()).toEqual([expect.stringContaining('TENANT_PROBE_TIMEOUT')])
+    lines = []
+    await pass(5 * SECOND)
+    expect(warnings()).toEqual([expect.stringContaining('55P03')])
+  })
+
+  it('a write that fails on the first try is named by its code, never by its message', async () => {
+    const c = wired()
+    c.applyFaults.set('a-1', coded('CONNECT_TIMEOUT', 'no answer from postgres://db.invalid:5432/finance'))
+    await deliver(c.broker, A, 'a-1')
+
+    await pass(SECOND)
+    expect(lines.filter((line) => line.includes(A))).toEqual([expect.stringContaining('CONNECT_TIMEOUT')])
+    expect(lines.join('\n')).not.toContain('postgres://')
+  })
 })
 
 describe('org-unit mirror retry: only the affected customer is held back', () => {
