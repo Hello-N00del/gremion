@@ -647,7 +647,7 @@ h1, h2, h3, h4 {
  * board/BoardColumn.svelte and board/Card.svelte, mirroring how the finance
  * feature classes (.budget-group, .fin-tabs, .suborg-card) sit here. Every
  * value uses a real repo token; board-tokens-contract.test.ts guards against
- * the phantom --space-*/--text/--danger vocabulary creeping back into the
+ * the phantom --space-*, --text, --danger vocabulary creeping back into the
  * board *.svelte files.
  * ====================================================================== */
 
@@ -1002,3 +1002,22 @@ h1, h2, h3, h4 {
 .wiz-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 
 @media (max-width: 820px) { .wiz-grid { grid-template-columns: 1fr; } .wiz-rail { position: static; } }
+
+/* ======================================================================
+   Touch devices (#219): a phone browser zooms the page when a text field
+   under 16px gets focus, so every text field is 16px or more there, at
+   every text size setting. !important because the rule has to beat utility
+   classes and component-scoped styles. 1em is the parent's size, so a field
+   that takes a larger size from its surroundings keeps it; a field that
+   sets more than 16px itself has to repeat that under this query. With a
+   mouse nothing changes.
+   ====================================================================== */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
+    [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+  select,
+  textarea,
+  [contenteditable]:not([contenteditable='false']) {
+    font-size: max(16px, 1em) !important;
+  }
+}

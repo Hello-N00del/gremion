@@ -730,4 +730,5 @@
   .pick { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 0; cursor: pointer; }
   .group-add { display: flex; gap: 6px; margin: 8px 0; }
   .group-add input { flex: 1; padding: 6px 9px; border: 1px solid var(--border, #ccc); border-radius: 6px; font-size: 13px; background: var(--surface, #fff); color: inherit; }
+  @media (pointer: coarse) { .group-add input { min-width: 0; } }
 </style>

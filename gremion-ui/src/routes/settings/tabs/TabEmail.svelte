@@ -113,7 +113,7 @@
       </div>
       <div class="space-y-1">
         <Label for="e-port">{$t('settings.port')}</Label>
-        <Input id="e-port" type="number" bind:value={port} min={1} max={65535} />
+        <Input id="e-port" type="number" inputmode="numeric" bind:value={port} min={1} max={65535} />
       </div>
     </div>
 

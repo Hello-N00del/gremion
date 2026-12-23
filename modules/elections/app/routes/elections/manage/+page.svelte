@@ -216,7 +216,7 @@
         </div>
         <div class="space-y-1">
           <Label for="poll-expire">{$t('elections.expiresDays0No')}</Label>
-          <Input id="poll-expire" type="number" min={0} max={365} bind:value={pollExpireDays} />
+          <Input id="poll-expire" type="number" inputmode="numeric" min={0} max={365} bind:value={pollExpireDays} />
         </div>
         {#if pollError}
           <p class="text-sm text-rust">{pollError}</p>
