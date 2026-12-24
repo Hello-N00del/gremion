@@ -39,6 +39,8 @@ export const GET: RequestHandler = async (event) => {
   let since: string | undefined = event.url.searchParams.get('since') ?? undefined
   // Resolved here, inside the request's tenant context, and reused by every snapshot of the stream.
   const senderNames = tryGetSenderNameResolver()
+  // One lookup of the caller's chat id per stream; without one nothing is marked as their own.
+  const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
 
   // Heartbeat timer — cleared on stream end or cancel.
   // Without this, the 30-second Synapse long-poll leaves the SSE connection
@@ -64,7 +66,12 @@ export const GET: RequestHandler = async (event) => {
           try {
             const syncResp = await mc.sync(matrixToken, since)
             since = syncResp.nextBatch
-            write(`data: ${JSON.stringify(await nameSyncResponse(syncResp, senderNames))}\n\n`)
+            const named = await nameSyncResponse(syncResp, senderNames)
+            const rooms = named.rooms.map((room) => ({
+              ...room,
+              events: room.events.map((m) => (userId && m.sender === userId ? { ...m, own: true } : m)),
+            }))
+            write(`data: ${JSON.stringify({ ...named, rooms })}\n\n`)
           } catch (e) {
             if (clientGone) break
             // Observable, not silent. The previous bare `catch {}` discarded the

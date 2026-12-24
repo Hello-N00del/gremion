@@ -44,9 +44,12 @@ export const GET: RequestHandler = async (event) => {
   // The client returns the Matrix id as the display name; name each sender from the tenant's
   // identity data (one lookup per sender, never throws).
   const messages = await withSenderNames(raw)
+  // One lookup of the caller's chat id per request; without one nothing is marked as their own.
+  const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
 
-  // Rewrite any mxc:// URLs to the proxy endpoint
-  const rewritten = messages.map((m) => {
+  // Mark the caller's own messages and rewrite any mxc:// URLs to the proxy endpoint
+  const rewritten = messages.map((message) => {
+    const m = userId && message.sender === userId ? { ...message, own: true } : message
     if (m.url?.startsWith('mxc://')) {
       return { ...m, url: mediaUrl(roomId, m.url) }
     }

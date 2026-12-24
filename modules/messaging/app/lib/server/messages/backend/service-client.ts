@@ -237,7 +237,9 @@ class ServiceMatrixClient implements MatrixClientPort {
       { userToken, roomId, eventId },
       true,
     )
-    return res.event ?? null
+    // Only an explicit null means there is no such event.
+    if (res.event === undefined) throw new MessagesServiceError(502, 'messages.list answered without an event')
+    return res.event
   }
 
   async redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
