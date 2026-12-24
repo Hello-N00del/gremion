@@ -925,7 +925,7 @@ describe('the pending list takes away the buttons the server would answer with a
     officeOnly()
     stored({ placed: { membershipId: membership(), intent: ['membership', 'tenure'] } })
     expect((await buttons())[0]!.canRevoke).toBe(true)
-    // the one place where a button stays although the act is refused: what the lost write made is not known
+    // the button stays although the act is refused: what the lost write made is not known
     expect((await server()).canRevoke).toBe(false)
   })
 
