@@ -166,6 +166,17 @@ describe('the bytes of a write stay with the write', () => {
     })
   }
 
+  it('holds no more than one request may bring while an upload runs, whatever length it declares', async () => {
+    let fail: (err: Error) => void = () => undefined
+    h.backend.upload.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)))
+    const upload = statusOf(put(500 * 1024 ** 2))
+    await vi.waitFor(() => expect(h.backend.upload).toHaveBeenCalledTimes(1))
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3 + 100 * 1024 ** 2)
+    fail(new Error('down'))
+    expect(await upload).toBe(502)
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3)
+  })
+
   it('counts a copy for as long as it runs, also over a new measurement', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
