@@ -37,6 +37,16 @@ describe('namesakeMarks and markNamesakes', () => {
     expect([...marks.keys()]).toEqual([A, B])
   })
 
+  it('two namesakes whose short marks are the same get longer ones', () => {
+    // found by search: these two ids share one four-character mark
+    const X = '00000000-0000-7000-8000-000000000488'
+    const Y = '00000000-0000-7000-8000-000000001939'
+    expect(personMark(X)).toBe(personMark(Y))
+    const marks = namesakeMarks([{ subject: X, name: 'Ada Example' }, { subject: Y, name: 'Ada Example' }])
+    expect(marks.get(X)).toMatch(/^#[2-9A-HJKMNP-Z]{8}$/)
+    expect(marks.get(X)).not.toBe(marks.get(Y))
+  })
+
   it('one account listed twice is not a namesake of itself, and an empty name is nobody', () => {
     expect(namesakeMarks([{ subject: A, name: 'Ada Example' }, { subject: A, name: 'Ada Example' }]).size).toBe(0)
     expect(namesakeMarks([{ subject: A, name: '' }, { subject: B, name: '  ' }]).size).toBe(0)

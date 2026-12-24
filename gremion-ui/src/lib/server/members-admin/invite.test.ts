@@ -961,6 +961,14 @@ describe('the pending list says what access an invitation gives, as the model ho
     expect(new Set(names)).toEqual(new Set([`Ada Example (${personMark(h.rows[0].kcUserId)})`, `Ada Example (${personMark(h.rows[1].kcUserId)})`, 'Grace Sample']))
     expect(JSON.stringify(await listed())).not.toContain(h.rows[0].kcUserId)
   })
+
+  it('an inviting person who shares the name of the invited one is told apart too', async () => {
+    await invite()
+    dir.users.set(actor.id, { ...dir.users.get(row().kcUserId)!, id: actor.id })
+    const one = await only()
+    expect(one.name).toBe(`Ada Example (${personMark(row().kcUserId)})`)
+    expect(one.invitedBy.name).toBe(`Ada Example (${personMark(actor.id)})`)
+  })
 })
 
 // ---- the texts ---------------------------------------------------------------------------------------------------------------
