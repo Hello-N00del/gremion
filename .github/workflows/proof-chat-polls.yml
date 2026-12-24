@@ -1,0 +1,91 @@
+name: Proof of the chat polls
+
+# TEMPORARY, never merged: it lives on the branch proof/chat-polls only. It runs
+# gremion-ui/tests/proof/chat-polls.proof.ts, the app's own chat code, against a
+# real chat server built from modules/messaging/synapse, with its database. A
+# second server from the same image keeps the limits of a deployment.
+# Every secret is generated on the runner for this run.
+on:
+  push:
+    branches: ['proof/chat-polls']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-chat-polls-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  chat-polls:
+    name: "Proof: chat polls on a real chat server"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The number of cases the spec must collect.
+      PROOF_CASES: "28"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Overlay the modules onto the app
+        working-directory: gremion-ui
+        run: node scripts/interim-module-overlay.mjs
+
+      - name: "Chat server: key pair, key stub, image"
+        timeout-minutes: 10
+        run: |
+          echo "PROOF_WORK=${RUNNER_TEMP}/proof-chat" >> "$GITHUB_ENV"
+          PROOF_WORK="${RUNNER_TEMP}/proof-chat" bash gremion-ui/tests/proof/chat-polls-server.sh prepare
+
+      - name: "Chat server with raised limits: start"
+        timeout-minutes: 10
+        run: bash gremion-ui/tests/proof/chat-polls-server.sh up raised 8008
+
+      - name: "Chat server with shipped limits: start"
+        timeout-minutes: 10
+        run: bash gremion-ui/tests/proof/chat-polls-server.sh up shipped 8009
+
+      - name: Run the proof
+        id: proof
+        timeout-minutes: 20
+        working-directory: gremion-ui
+        run: >-
+          pnpm exec vitest run --config vitest.proof-chat-polls.config.ts
+          --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof.json"
+
+      - name: Every case was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/chat-polls-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      - name: Collect the logs of the containers
+        if: ${{ failure() }}
+        timeout-minutes: 3
+        run: bash gremion-ui/tests/proof/chat-polls-server.sh logs "$RUNNER_TEMP/proof-logs"
+
+      - name: Upload the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: proof-chat-polls-logs
+          path: ${{ runner.temp }}/proof-logs
+          if-no-files-found: warn
+          retention-days: 3
