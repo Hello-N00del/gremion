@@ -83,8 +83,9 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
   if (!orgUnitId) return json({ success: false, error: 'orgUnitId is required' }, { status: 400 })
 
   try {
-    await deleteRoom(orgUnitId, params.roomId, { userId: user.id })
-    return json({ success: true, data: null })
+    const done = await deleteRoom(orgUnitId, params.roomId, { userId: user.id })
+    // roomKept: another unit holds the room too, so it was only detached from this one
+    return json({ success: true, data: done?.roomKept ? { roomKept: true } : null })
   } catch (err) {
     return mapRoomError(err, { route: 'DELETE /api/messages/rooms/[roomId]', orgUnitId, roomId: params.roomId, userId: user.id })
   }

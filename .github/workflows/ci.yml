@@ -52,7 +52,7 @@ jobs:
       # other steps may rely on: they still run unchanged.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -572,7 +572,7 @@ jobs:
   # gitignored, which is what keeps the record's "this exact commit" claim true.
   # ──────────────────────────────────────────────────────────────────────────
 
-  # typecheck, migration-hash, boundary-lint, carve-lint. carve-lint is every
+  # typecheck, migration-hash, boundary-lint, carve-lint, licences. carve-lint is every
   # `make lint-*` target (shellcheck, yamllint, docker for the compose renders, jq,
   # python3), which is why the tools below are installed here.
   verify-static:
@@ -586,7 +586,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -628,9 +628,9 @@ jobs:
         run: node src/lib/i18n/compile.js
         working-directory: gremion-public
 
-      - name: Run verify (typecheck, migration-hash, boundary-lint, carve-lint)
+      - name: Run verify (typecheck, migration-hash, boundary-lint, carve-lint, licences)
         id: verify
-        run: node scripts/verify/verify.mjs --only typecheck,migration-hash,boundary-lint,carve-lint
+        run: node scripts/verify/verify.mjs --only typecheck,migration-hash,boundary-lint,carve-lint,licences
 
       # control-panel.yml's `pnpm run check`. The typecheck suite walks packages/*
       # and services/*, and apps/control-panel is in neither, so its svelte-check
@@ -672,7 +672,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -697,7 +697,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -737,7 +737,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -805,7 +805,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -855,7 +855,7 @@ jobs:
         id: verify
         env:
           NATS_TEST_URL: nats://localhost:4222
-        run: node scripts/verify/verify.mjs --only isolation,unit:public,unit:ports,unit:generated-clients,unit:fastify-service-template,unit:generated-clients-dart,unit:tenant-store,unit:module-catalogue,unit:tokens,unit:edge-routers,unit:nats-auth,unit:events,unit:provisioning,unit:member-import,unit:retention,unit:control-panel,unit:tenancy-core,unit:authz-client,unit:kernel-api,unit:governance
+        run: node scripts/verify/verify.mjs --only isolation,unit:public,unit:ports,unit:generated-clients,unit:fastify-service-template,unit:generated-clients-dart,unit:tenant-store,unit:module-catalogue,unit:tokens,unit:edge-routers,unit:nats-auth,unit:events,unit:provisioning,unit:member-import,unit:retention,unit:control-panel,unit:tenancy-core,unit:service-auth,unit:authz-client,unit:kernel-api,unit:governance
 
       - name: Stop NATS
         if: always()
@@ -891,7 +891,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -992,7 +992,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1084,7 +1084,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1176,7 +1176,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1288,7 +1288,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1332,7 +1332,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1384,7 +1384,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1449,7 +1449,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -1702,7 +1702,7 @@ jobs:
       # the pulled image's own parent themes and fails when the list differs. --require: no docker or image
       # here is a failure, never a skip. The script is ESM with no dependency; it gets the same pinned
       # node the other jobs use rather than whatever the runner image carries.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
 
@@ -1957,7 +1957,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -2385,7 +2385,7 @@ jobs:
 
       # node only: combine-records.mjs and check-record.mjs import nothing but
       # node: built-ins and scripts/verify itself.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
 

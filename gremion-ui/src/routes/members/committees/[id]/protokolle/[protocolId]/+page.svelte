@@ -30,12 +30,17 @@
   import { protocolBodyMode } from '$lib/governance/protocol-body-mode'
   import ProtocolBodyEditor from '$lib/components/protocols/ProtocolBodyEditor.svelte'
   import ProtokollgenehmigungPanel from '$lib/components/protocols/ProtokollgenehmigungPanel.svelte'
+  import MinutesDatesPanel from '$lib/components/protocols/MinutesDatesPanel.svelte'
 
   let { data }: { data: PageData } = $props()
 
   const user = $derived($page.data.user)
   const isAdmin = $derived(user && hasRole(user.roles, Role.CouncilAdmin))
   const isEditable = $derived(data.protocol.status === 'draft')
+  // Published minutes offer their dates for the calendar to the people who may approve minutes.
+  const offersDates = $derived(
+    data.protocol.status === 'published' && (isAdmin || data.attendance.some((a) => a.user_id === user?.id)),
+  )
   const bodyMode = $derived(protocolBodyMode({
     isEditable,
     isAdmin: Boolean(isAdmin),
@@ -436,6 +441,13 @@
     {/if}
   </div>
 
+  {#if offersDates}
+    <!-- keyed: client navigation between two records keeps this page component -->
+    {#key data.protocol.id}
+      <MinutesDatesPanel protocolId={data.protocol.id} bodyName={data.committee.name} />
+    {/key}
+  {/if}
+
   <!-- Chips + quorum pill live in one component so a saved click moves both
        without a reload (finding 3). -->
   <AttendanceSection
@@ -475,7 +487,7 @@
         {$t('members.minutesTextDraftDocument')}
       </p>
     {:else}
-      <div class="rounded-md border p-4 prose prose-sm max-w-none">
+      <div class="rounded-md border p-4 prose prose-sm max-w-none [&_a]:underline">
         {#if data.protocol.body_html}{@html data.protocol.body_html}{:else}<em>{$t('members.noContentYet')}</em>{/if}
       </div>
     {/if}

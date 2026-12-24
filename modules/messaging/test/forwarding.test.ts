@@ -342,6 +342,9 @@ describe('leaf op forwarding (dispatchOp) — contract-identical envelopes', () 
     route([{ match: (u, init) => u.includes('/createRoom') && init?.method === 'POST', res: () => jr({ room_id: '!new:s' }) }])
     const r = await run('video.meeting-room', { name: 'N', topic: 'T', aliasLocalpart: 'meeting-x' })
     expect(r.body).toEqual({ roomId: '!new:s' })
+    // inviting into a new room takes level 50, which of the accounts here only the creating bot has
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as { power_level_content_override: { invite?: number } }
+    expect(sent.power_level_content_override.invite).toBe(50)
   })
 
   it('video.meeting-room (invite) → { success:true }', async () => {

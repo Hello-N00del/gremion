@@ -101,6 +101,71 @@ modify Gremion and serve it, set `PUBLIC_SOURCE_URL` to a location that
 publishes your modified source — leaving the default in place while running
 modified code is a licence violation, not a cosmetic default.
 
+## Dependency licences
+
+Every package in `pnpm-lock.yaml` must carry a licence that fits AGPL-3.0. The
+`licences` verify suite checks this; after `pnpm install` and a commit (`verify`
+refuses uncommitted changes), run it with
+`node scripts/verify/verify.mjs --only licences`.
+
+- **Allowed:** MIT, MIT-0, 0BSD, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0,
+  Zlib, Unlicense, CC0-1.0, BlueOak-1.0.0, Python-2.0, MPL-2.0, OFL-1.1 (fonts),
+  the LGPL, GPL-3.0 and AGPL-3.0. In an `OR` expression one allowed side is
+  enough; `AND` needs every side.
+- **Refused:** GPL-2.0 in any form (GPL-2.0-only does not fit), SSPL, BUSL,
+  non-commercial licences, a package that states no licence, a package whose
+  `license` and `licenses` fields state different things, and any other id or
+  `WITH` exception.
+
+When the suite is red, prefer a different dependency. If the licence does fit
+(for example the package ships a licence file that its `package.json` does not
+name), add a reviewed entry to `scripts/verify/licences/policy.json`, which is
+reviewed in the pull request like code:
+
+- `exceptions`: the package name (it may end in `*`), `declared` as the suite
+  prints it (`null` if the package states none), `reason` and `date`. With
+  `null`, or with text that is not an SPDX expression (such as
+  `SEE LICENSE IN LICENSE` or npm's `UNLICENSED`), also the exact `version`, so
+  that a new version is read again. Give one for a made-up word such as
+  `Proprietary` as well: the suite cannot tell it from a licence id.
+- `notInstalled`: platform and wasm packages that your machine does not install
+  are judged from the licence recorded here. A new family needs an entry with the
+  licence the registry states (`pnpm view <name>@<version> license`). Where a
+  supported platform installs no package of the entry to compare the record
+  with (`fsevents` on Linux, `@lix-js/sdk-*` on Intel macOS), the entry also
+  lists the reviewed `versions`. An entry with `versions` holds for those only,
+  on every machine.
+
+**When the check is red after an update**, run `pnpm install` first, then go by
+what the line says:
+
+- *is reviewed for version ...*, or *is not installed here, nor is another
+  package of its notInstalled entry*: read the licence of the new version. If it
+  is the recorded one, put the version into the entry's `versions`. If it is not,
+  and it fits, add a second entry of the same name with its own `versions`; the
+  first entry then needs its `versions` too, or both match the new version and
+  the suite says *two notInstalled entries with different licences match it*.
+- *lists version ..., which the lockfile does not have*: take the old version out
+  of `versions`.
+- *is for version ..., which the lockfile does not have*: change the exception to
+  the new version after reading its licence, or remove it.
+- *matches no lockfile package*: remove the entry.
+- *the exception is for version ...*: read the licence of the new version, then
+  change the entry's `version` (and its `date`).
+- *but its notInstalled entry records ...*: the package states another licence
+  than before. If the new one fits, correct the record.
+- *is not installed here and has no record*: add a `notInstalled` entry.
+- *comes from a git, tarball or file source*: the check does not read such a
+  package, and no entry allows it. Depend on a version from the registry.
+- *is not on the allowed list*, or *license and licenses differ*: prefer another
+  dependency or version; otherwise have the package reviewed and add an
+  `exceptions` entry.
+
+The check covers the pnpm lockfile only. It does not cover the Dart packages
+(`pubspec.lock`), the Nextcloud apps (`docker/nextcloud/apps.lock`), container
+base images, software that a Dockerfile downloads or builds from source, or code
+that a package bundles inside itself.
+
 ## Making a contribution
 
 1. Fork the repository and create a topic branch.

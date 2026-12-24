@@ -16,7 +16,7 @@ import type { Adapters, ProvisioningSubsystem } from './types'
 function adapter(name: ProvisioningSubsystem['name'], seen: string[]): ProvisioningSubsystem {
   return {
     name,
-    async ensureResource(unit, _ctx, existing) { seen.push(unit.name); return { externalId: existing ?? `${name}-1` } },
+    async ensureResource(unit, _ctx, existing) { seen.push(unit.name); return { externalId: existing ?? `${name}-${unit.id}` } },
     async removeResource() {}, async addMember() {}, async removeMember() {}, async reconcileMembers() {},
   }
 }

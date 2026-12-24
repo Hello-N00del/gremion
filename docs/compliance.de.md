@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=7dc46b189eef792bf1cbeb28ce33193afc383a2e3be654c30a183bc928ff0684 -->
+<!-- i18n-sync: source=compliance.md sha256=9f990129c40c3ebbf555b4c84de67a1b88705330d18d86c0e3bb08c5b62fe749 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -62,6 +62,43 @@ Jedes Aufbewahrungsfeld hat genau einen Mechanismus, der es durchsetzt. Die Zuor
 und der Löschvertrag in §3 sind der Vertrag. Überdauern personenbezogene Daten ihr
 konfiguriertes Fenster oder bleiben die Daten eines gelöschten Mandanten wiederherstellbar,
 ist das eine Lücke und kein Merkmal.
+
+### 1.1 Eine Chat-Nachricht löschen
+
+Wird eine Nachricht im Chat-Modul (`modules/messaging`) gelöscht, verschwindet sie sofort aus der
+Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
+
+- **Wer löschen kann.** Die Autorin oder der Autor kann die eigene Nachricht löschen; ein Mitglied
+  kann das nicht mehr, sobald der Raum archiviert ist. CouncilAdmin und ITAdmin können jede
+  Nachricht in einem Raum ihres Kunden löschen, der zu einem Gremium oder einer anderen
+  Organisationseinheit gehört (nicht in einem Direktchat), auch wenn der Raum archiviert ist.
+- **Audit-Eintrag.** Eine Löschung mit Admin-Rechten (die Nachricht einer anderen Person oder eine
+  beliebige Nachricht in einem archivierten Raum) wird im Audit-Log festgehalten (`audit_log`,
+  §2.1): wer gehandelt hat, Organisationseinheit, Raum, Nachrichten-ID und ob es gelungen ist. Der
+  Nachrichtentext und der Grund werden dort nicht festgehalten. Das Löschen der eigenen Nachricht
+  in einem aktiven Raum erzeugt keinen Eintrag, auch bei einem Admin.
+- **Was andere Mitglieder sehen.** Sie sehen anstelle des Inhalts „Nachricht gelöscht“, in einem
+  geöffneten Chat sofort. Absender und Uhrzeit bleiben sichtbar.
+- **Was der Chat-Server behält.** Der Chat-Server (Synapse) behält den ursprünglichen Text in
+  seiner Datenbank, bis seine Aufbewahrungsfrist für gelöschte Ereignisse endet. Dieser Stack setzt
+  `redaction_retention_period` nicht
+  ([`modules/messaging/synapse/homeserver.yaml`](../modules/messaging/synapse/homeserver.yaml)),
+  daher gilt der Standardwert von Synapse: 7 Tage ab der Löschung (Synapse v1.166.0, die Version im
+  [Dockerfile](../modules/messaging/synapse/Dockerfile)). Danach überschreibt eine
+  Hintergrundaufgabe die gespeicherte Nachricht mit ihrer geleerten Form.
+- **Suchindex.** Gremion hat keine Nachrichtensuche, und der Chat-Server nimmt keine Nachricht in
+  einen Suchindex auf (`enable_search: false` in `homeserver.yaml`). Ein Server, der schon vor der
+  Einführung dieser Einstellung lief, kann ältere Indexzeilen mit Wörtern früherer Nachrichten
+  enthalten, bis ein Betreiber sie entfernt.
+- **Grund der Löschung.** Der optionale Grund bleibt im Raum sichtbar: Die Mitglieder des Raums
+  können ihn sehen, auch nach den 7 Tagen.
+- **Angehängte Dateien.** Das Löschen einer Nachricht entfernt ihren Anhang nicht. Die Datei bleibt
+  im Medienspeicher des Chat-Servers und unterliegt `media_retention` (`homeserver.yaml`:
+  `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem letzten Abruf der Datei vom
+  Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine Datei, die weiterhin
+  geöffnet wird, bleibt also länger erhalten.
+- **Nicht erfasst.** Das Löschen einer Nachricht ändert weder Backups, die davor erstellt wurden,
+  noch Kopien auf den Geräten der Mitglieder.
 
 ---
 

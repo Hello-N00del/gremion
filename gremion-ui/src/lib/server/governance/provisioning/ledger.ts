@@ -130,6 +130,45 @@ export async function recordResourceExternalId(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
+/** Whether the row of ANOTHER unit holds this external id for this subsystem, whatever that row's status. */
+export async function resourceHeldByAnotherUnit(
+  orgUnitId: string, subsystem: Subsystem, externalId: string, tx?: PgTransaction
+): Promise<boolean> {
+  const rows = await getRunner(tx, getDb)`
+    SELECT 1 FROM provisioning_resources
+    WHERE subsystem = ${subsystem} AND external_id = ${externalId} AND org_unit_id <> ${orgUnitId}
+    LIMIT 1`
+  return rows.length > 0
+}
+
+/** What the rows of OTHER units hold for this subsystem, whatever their status. A removal reads it to see whether
+ *  the resource is this unit's alone; which part of an id names the resource is the adapter's matter. With `tx` it
+ *  runs on the caller's transaction. */
+export async function otherUnitResources(
+  orgUnitId: string, subsystem: Subsystem, tx?: PgTransaction
+): Promise<ReadonlyArray<{ readonly org_unit_id: string; readonly external_id: string }>> {
+  return (await getRunner(tx, getDb)`
+    SELECT org_unit_id, external_id FROM provisioning_resources
+    WHERE subsystem = ${subsystem} AND org_unit_id <> ${orgUnitId} AND external_id IS NOT NULL
+    ORDER BY org_unit_id`) as unknown as Array<{ org_unit_id: string; external_id: string }>
+}
+
+/** Records an external id on the unit's row unless another unit's row holds it (one resource, one unit). False:
+ *  it is held, and nothing is written. The advisory lock on (subsystem, id), kept until the transaction ends, lets
+ *  one of several units that ask at the same time have it, across processes. Like recordResourceExternalId it
+ *  leaves status, retry state and mark alone. With `tx` it joins the caller's transaction. */
+export async function claimResourceExternalId(
+  orgUnitId: string, subsystem: Subsystem, externalId: string, tx?: PgTransaction
+): Promise<boolean> {
+  const claim = async (sql: PgTransaction): Promise<boolean> => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`provisioning:${subsystem}:${externalId}`}, 0))`
+    if (await resourceHeldByAnotherUnit(orgUnitId, subsystem, externalId, sql)) return false
+    await recordResourceExternalId(orgUnitId, subsystem, externalId, sql)
+    return true
+  }
+  return tx ? claim(tx) : getDb().begin(claim)
+}
+
 /** Marks finished resources due again WITHOUT forgetting what they hold: status back to 'pending', retry state cleared,
  *  the external id kept, so the next pass hands it to the adapter as `existing`. For a change the adapter has to carry
  *  to an external resource that already exists (a renamed unit). Only rows that hold an external id: a row without one

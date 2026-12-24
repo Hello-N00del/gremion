@@ -59,6 +59,7 @@ import { normaliseHost } from '$lib/server/tenant/host'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
+import { heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
 import {
   addressOfSubject,
@@ -101,6 +102,7 @@ import {
   type Standing,
 } from './invite-store'
 import { NOT_OFFERED_ROLES, ROSTER_ROLES } from './roles'
+import { markNamesakes } from '$lib/server/members/person-mark'
 import { authorise, isUuid, locateUnit, reachFor, ROLE_KEY, type UnitRef } from './scope'
 import { basisSchema } from './voting'
 
@@ -139,6 +141,8 @@ export interface InviteResult {
   /** for `partial`: the code of the step that failed, and its text */
   code?: string
   message?: string
+  /** set when this run sent the mail: when its link stops working */
+  linkEndsAt?: string
   skipped: SkippedChoice[]
   warnings: Warning[]
 }
@@ -315,6 +319,8 @@ interface Run {
   steps: InviteSteps
   /** null = everything that was chosen is in place */
   code: string | null
+  /** when the link of the mail this run sent stops working */
+  linkEndsAt?: string
   skipped: SkippedChoice[]
   warnings: Warning[]
   /** an external system of the committee is behind; the placement stands (kept apart: it does not leave the invitation unfinished) */
@@ -339,9 +345,6 @@ const codeOf = (err: unknown): string | null => {
 
 // ---- the record of the writes -------------------------------------------------------------------------------------------------
 
-type Write = 'membership' | 'tenure' | `grant:${string}`
-const roleOf = (what: `grant:${string}`): string => what.slice('grant:'.length)
-
 /** The id recorded for a write. A noted write without one is a write whose answer was lost. */
 function recordedId(p: Placed, what: Write): string | undefined {
   if (what === 'membership') return p.membershipId
@@ -357,19 +360,6 @@ function record(p: Placed, what: Write, id: string | undefined): void {
     const { [roleOf(what)]: _old, ...others } = p.grants ?? {}
     p.grants = id === undefined ? others : { ...others, [roleOf(what)]: id }
   }
-}
-
-/** What the model holds now of one of these writes (made no later than `until`), or null. */
-async function heldNow(what: Write, sel: Selections, unit: UnitRef | null, personId: string, until: string | null = null): Promise<string | null> {
-  if (what === 'membership') return unit === null ? null : ((await liveMembership(personId, unit.orgUnitId, until))?.id ?? null)
-  if (what === 'tenure') {
-    const seat = sel.seatId === null ? null : await seatInfo(sel.seatId)
-    return seat === null ? null : liveTenure(personId, seat.seatId, until)
-  }
-  const info = await roleInfo(roleOf(what))
-  if (info === null) return null
-  if (info.scopeLevel !== 'body') return liveGrant(personId, info.key, null, until)
-  return unit === null ? null : liveGrant(personId, info.key, unit.orgUnitId, until)
 }
 
 /** Records what the model holds for every noted write that has no id. True when it found one. */
@@ -557,7 +547,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
 // ---- E. the mail --------------------------------------------------------------------------------------------------------------
 
 /** Sends the one mail of this intended send. `asked`: a resend, which sends although an earlier mail may have gone. */
-async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: string, asked: boolean): Promise<{ state: StepState; code: string | null }> {
+async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: string, asked: boolean): Promise<{ state: StepState; code: string | null; linkEndsAt?: string }> {
   const lost = { state: 'skipped', code: 'invite_in_progress' } as const
   const current = await inviteById(row.id)
   if (current === null || current.claim !== row.claim) return lost
@@ -565,6 +555,10 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
   if (placed.mail === 'sent' && !asked) return { state: 'skipped', code: null }
   if (placed.mail === 'sending' && !asked) return { state: 'skipped', code: 'mail_outcome_unknown' }
   placed.mail = 'sending'
+  // the sign-in service counts the lifespan from the call: taken before it, this is never later than the real end
+  const ends = new Date(Date.now() + INVITE_LIFESPAN_SECONDS * 1000).toISOString()
+  const mayEndBefore = placed.linkMayEndAt
+  placed.linkMayEndAt = ends
   if (!(await savePlaced(row, placed))) return lost
   try {
     await kc.executeActionsEmail(row.kcUserId, actions, { lifespanSeconds: INVITE_LIFESPAN_SECONDS, clientId: 'gremion-ui', redirectUri: uri })
@@ -573,6 +567,9 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
     const refused = err instanceof KcAdminError || (err instanceof KcInviteError && err.code === 'redirect_uri_invalid')
     if (refused) {
       delete placed.mail
+      // this mail did not go; what an earlier one may have sent stays noted
+      if (mayEndBefore === undefined) delete placed.linkMayEndAt
+      else placed.linkMayEndAt = mayEndBefore
       await savePlaced(row, placed)
     }
     const code = refused ? 'mail_failed' : 'mail_outcome_unknown'
@@ -580,8 +577,10 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
     return { state: 'failed', code }
   }
   placed.mail = 'sent'
+  placed.linkEndsAt = ends
+  delete placed.linkMayEndAt
   await savePlaced(row, placed)
-  return { state: 'ok', code: null }
+  return { state: 'ok', code: null, linkEndsAt: ends }
 }
 
 /** Ends a run on an invitation row: mail when everything is in place, the row's state, one audit entry, the answer. */
@@ -590,6 +589,7 @@ async function finish(actor: InviteActor, c: Checked, run: Run, row: InviteRow, 
     const mail = await sendMail(kc, row, requiredActions(c), uri, done === 'resent')
     run.steps.mail = mail.state
     run.code = mail.code
+    run.linkEndsAt = mail.linkEndsAt
   }
   if (run.code === null) await markApplied(row)
   else await markFailed(row, run.code)
@@ -604,6 +604,7 @@ async function answer(actor: InviteActor, c: Checked, run: Run, inviteId: string
     inviteId,
     steps: run.steps,
     ...(run.code === null ? {} : { code: run.code, message: inviteText(run.code) }),
+    ...(run.linkEndsAt === undefined ? {} : { linkEndsAt: run.linkEndsAt }),
     skipped: run.skipped,
     warnings: [...run.warnings, ...provisioningWarnings(run.unprovisioned), ...(written ? [] : [{ code: 'audit_failed' } as const])],
   }
@@ -970,13 +971,22 @@ interface PendingInvite extends PersonName {
   inviteId: string
   language: 'de' | 'en'
   unitId: string | null
+  /** the standing the person has now; the chosen one while there is none */
   standing: Standing | null
   seatId: string | null
   roleKeys: string[]
   admin: boolean
+  /** what of the choices the person has */
+  access: InviteAccess
+  /** the account of the invited person is switched off: no link signs them in */
+  accountOff: boolean
   state: InviteState
   invitedAt: string
-  expiresAt: string
+  /** when the link of the last confirmed mail stops working; null when no mail is known to have gone */
+  expiresAt: string | null
+  /** set while a mail whose sending was not confirmed may have gone: when its link would stop working */
+  mayEndAt: string | null
+  /** every link that is known or may be out has stopped working */
   expired: boolean
   resendCount: number
   lastErrorCode: string | null
@@ -993,6 +1003,18 @@ export interface PendingList {
 const nameOf = (u: KcUser): PersonName => {
   const name = `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim()
   return { handle: u.username && !u.username.includes('@') ? u.username : null, name: name === '' ? null : name }
+}
+
+/**
+ * When the link of an invitation stops working, from what the mail calls noted. The expiry column of the row is bookkeeping and moves also when no
+ * mail goes; it is shown only for a row sent before the end of the link was noted.
+ */
+function linkTimes(row: InviteRow): { expiresAt: string | null; mayEndAt: string | null; expired: boolean } {
+  const sentBefore = row.state === 'applied' && row.placed.mail === 'sent' ? row.expiresAt.toISOString() : null
+  const expiresAt = row.placed.linkEndsAt ?? sentBefore
+  const mayEndAt = row.placed.linkMayEndAt ?? null
+  const ends = [expiresAt, mayEndAt].flatMap((t) => (t === null ? [] : [Date.parse(t)]))
+  return { expiresAt, mayEndAt, expired: ends.length > 0 && Math.max(...ends) <= Date.now() }
 }
 
 /** The open invitations the actor may manage (every one with a customer-wide reach, else those of their committees). Accepted ones are not pending. */
@@ -1012,18 +1034,20 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
   }
 
   const inviters = new Map<string, Promise<PersonName>>()
-  const lookUp = async (id: string): Promise<PersonName> => {
+  /** null = the directory did not name the account */
+  const account = async (id: string): Promise<KcUser | null> => {
     try {
-      return nameOf(await kc.getUser(id))
+      return await kc.getUser(id)
     } catch (err) {
       if (!(err instanceof Error && err.message === 'User not found')) unavailable('getUser', err)
-      return { handle: null, name: null }
+      return null
     }
   }
+  const personName = (u: KcUser | null): PersonName => (u === null ? { handle: null, name: null } : nameOf(u))
   const inviter = (id: string) => {
     let hit = inviters.get(id)
     if (!hit) {
-      hit = lookUp(id)
+      hit = account(id).then(personName)
       inviters.set(id, hit)
     }
     return hit
@@ -1041,11 +1065,14 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     if (has) await markAccepted(row.id).catch((err: unknown) => console.error(`[invite] an accepted invitation could not be noted (code accept_not_noted, ${causeOf(err)})`))
     return has
   }
-  const one = async (row: InviteRow): Promise<PendingInvite | null> => {
+  type Listed = Omit<PendingInvite, 'access'>
+  const one = async (row: InviteRow): Promise<Listed | null> => {
     if (await accepted(row)) return null
+    const invitee = await account(row.kcUserId)
     return {
       inviteId: row.id,
-      ...(await lookUp(row.kcUserId)),
+      ...personName(invitee),
+      accountOff: invitee !== null && !invitee.enabled,
       language: row.language,
       unitId: row.unitId,
       standing: row.standing,
@@ -1054,16 +1081,31 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
       admin: row.admin,
       state: row.state,
       invitedAt: row.invitedAt.toISOString(),
-      expiresAt: row.expiresAt.toISOString(),
-      expired: row.expiresAt.getTime() <= Date.now(),
+      ...linkTimes(row),
       resendCount: row.resendCount,
       lastErrorCode: row.lastErrorCode,
       invitedBy: await inviter(row.invitedBy),
     }
   }
-  const invites: PendingInvite[] = []
+  const listed: { row: InviteRow; entry: Listed }[] = []
   for (let i = 0; i < rows.length; i += 8) {
-    for (const entry of await Promise.all(rows.slice(i, i + 8).map(one))) if (entry !== null) invites.push(entry)
+    const batch = rows.slice(i, i + 8)
+    const entries = await Promise.all(batch.map(one))
+    entries.forEach((entry, n) => entry !== null && listed.push({ row: batch[n]!, entry }))
   }
+  const access = await readAccess(listed.map((l) => l.row))
+  // namesakes among all the names of this answer, invited and inviting, are told apart; the account ids go no further
+  const labels = markNamesakes(
+    listed.flatMap(({ row, entry }) => [
+      { subject: row.kcUserId, name: entry.name ?? '' },
+      { subject: row.invitedBy, name: entry.invitedBy.name ?? '' },
+    ]),
+  )
+  const invites = listed.map(({ row, entry }): PendingInvite => ({
+    ...entry,
+    ...access.get(row.id)!,
+    name: labels.get(row.kcUserId) ?? entry.name,
+    invitedBy: { ...entry.invitedBy, name: labels.get(row.invitedBy) ?? entry.invitedBy.name },
+  }))
   return { invites, directoryUnavailable, truncated: found.length > PENDING_LIMIT }
 }
