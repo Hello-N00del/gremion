@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=091eaa545430ffd69c2c92d76e45aec4e657c53607cb431e68da0acee59a21ca -->
+<!-- i18n-sync: source=README.md sha256=221811e74fbb144e252435281af3c9b9c40b94ff527fceb5ddf96abbb72d235b -->
 [English](./README.md) | **Deutsch**
 
 # calendar
@@ -42,6 +42,57 @@ Kernel-App (`app/routes/`):
 | `/api/calendar/automations/holidays/sync` | POST |
 | `/api/calendar/automations/helios` | POST |
 | `/api/calendar/automations/minutes`, `.../minutes/confirm` | POST |
+| `/api/calendar/automations/minutes/protocol/[id]` | GET, POST |
+
+**Termine aus veröffentlichten Protokollen.** Das Veröffentlichen eines Protokolls trägt nichts in den
+Kalender ein. Die Protokollseite bietet die Termine aus dem Text und die Fälligkeiten offener Aufgaben
+an, und zwar einem Admin oder einem stimmberechtigten Mitglied des Gremiums. Eingetragen wird nur, was
+diese Person bestätigt, mit dem Titel und Ort, den sie stehen lässt; Uhrzeiten gelten als
+Europe/Berlin. Kalendereinträge sehen alle angemeldeten Personen. Vor dem Eintragen sucht die App jeden
+Termin und überspringt einen, der schon da ist. Das ist eine Prüfung in der App, keine
+Eindeutigkeitsbedingung in der Datenbank. Vorhandene Termine werden nicht geändert. Angeboten werden
+die frühesten 50 Termine, und die Seite sagt, wenn es mehr sind.
+
+Das wird im Text verstanden:
+
+- Daten in Ziffern: `16.06.2027`, `15. 06. 2027` (mit Leerzeichen nur mit vierstelliger Jahreszahl),
+  `16.06.27`, `16/06/2027`, `16-06-2027`. Beide Trennzeichen sind gleich. Monatsnamen werden nicht
+  gelesen.
+- Eine Uhrzeit direkt hinter dem Datum, in derselben Zeile: `18:00`, `18.00 Uhr`, `18 Uhr`,
+  `um 18 Uhr`, `(18:00)`, `at 18:00`, `18:00h`. Mit Punkt oder als bloße Stunde braucht sie `Uhr`. Ein
+  kleines `h` gilt nur hinter einer Uhrzeit mit Doppelpunkt als `Uhr`: `3h` ist also keine Uhrzeit, und
+  `H 3` bleibt ein Ort. `s.t.` wird angenommen, ebenso `morgens`, `vormittags` oder `in the morning`
+  hinter der Uhrzeit.
+- Mit einem Ende, das zum Ende des Termins wird: `von 18:00 bis 20:00 Uhr`, `18-20 Uhr`,
+  `18:00 - 20:00 Uhr`, `from 18:00 to 20:00`, `18:00 until 20:00` und `18:00-20`, wenn die Angabe
+  dahinter endet. Ohne Ende dauert ein Termin mit Uhrzeit eine Stunde.
+- Der Rest einer Zeile `Nächstes Treffen: <Datum> <Uhrzeit>` wird als Ort angeboten, außer er nennt
+  ein weiteres Datum.
+
+Eine Zeile ist nicht vorausgewählt und sagt, warum, wenn
+
+- Text hinter dem Datum wie eine Uhrzeit aussieht, aber nicht verstanden wird (zum Beispiel
+  `18 Uhr c.t.`, `um halb 7`, `6 pm`, `18:00 oder 19:00`, `18.00-20.00`, `3h`), wenn das Ende einer
+  Uhrzeit nicht verstanden wird (`18:00 bis etwa 20:00`, `18:00 bis Mitternacht`, `18:00-20 Raum 2`,
+  ein Ende an einem anderen Tag) oder wenn eine Uhrzeit durch die Zeitumstellung ausfällt oder doppelt vorkommt. Der Termin wird
+  dann ganztägig und ohne Ort angeboten. Eine solche Zeile bleibt neben einer mit Uhrzeit am selben
+  Tag stehen, ein Datum ganz ohne Uhrzeit nicht.
+- eine Tageszeit ab Mittag oder die Nacht direkt hinter der Uhrzeit oder ihrem Ende steht (`6 Uhr
+  abends`, `from 6:00 to 8 pm`) oder direkt vor dem Datum einer Uhrzeit vor 12 (`Mittwochabend,
+  16.06.2027 um 6 Uhr`). Die Stunde wird nicht umgerechnet. Der Termin wird wie eben angeboten.
+- mehrere Daten aufeinander folgen und nur das letzte eine Uhrzeit hat (`16.06.2027 und 23.06.2027 um
+  18 Uhr`): die früheren werden markiert und ganztägig angeboten.
+- eine Zahl im Fließtext mit zweistelliger Jahreszahl und einstelligem Tag oder Monat (`1.2.27`) keine
+  Uhrzeit hat, denn sie kann eine Versionsnummer sein.
+
+Bekannte Grenzen, die nicht markiert werden. Was nicht gelesen wird, bleibt in einer Zeile `Nächstes
+Treffen` im Ort stehen:
+
+- Eine Uhrzeit mit Punkt, die nicht auf einer Viertelstunde liegt und ohne `Uhr` steht (`18.20`,
+  `18.10-19.40`), sieht aus wie eine Raumnummer.
+- Hinter einer verstandenen Uhrzeit wird nur geprüft, was direkt folgt. Ein Ende oder eine Tageszeit
+  weiter hinten (`18:00 Uhr, Raum 2 bis 20:00 Uhr`, `6 Uhr in Raum 2, abends`) fällt nicht auf.
+- Ein bloßes `Abend` hinter der Uhrzeit (`6 Uhr Abend`) kann ein Titel sein, etwa `Abend der offenen Tür`.
 
 Leaf (`src/http/routes.ts`), Shared-Secret-Guard außer für `/healthz`:
 
