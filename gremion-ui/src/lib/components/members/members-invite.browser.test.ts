@@ -10,7 +10,7 @@ import PendingPage from '../../../routes/members/pending/+page.svelte'
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(async () => {}) }))
 
 const LONG = 'Kassenverantwortungsgesamtzuständigkeitsstelle'
-const row = { inviteId: 'a', name: LONG, unitId: 'u', unitName: LONG, standing: 'voting', roleKeys: [], admin: true, state: 'failed', invitedAt: '2030-03-01T10:00:00.000Z', expiresAt: '2030-03-04T10:00:00.000Z', expired: true, resendCount: 0, errorText: LONG, invitedBy: { name: LONG } }
+const row = { inviteId: 'a', name: LONG, unitId: 'u', unitName: LONG, standing: 'voting', seatId: 's', roleKeys: ['auditor'], admin: true, access: { standing: false, office: { title: LONG, given: false }, roles: [{ key: 'auditor', labelDe: LONG, labelEn: LONG, given: false }], admin: false }, accountOff: true, mayEndAt: '2030-03-05T10:00:00.000Z', state: 'failed', invitedAt: '2030-03-01T10:00:00.000Z', expiresAt: '2030-03-04T10:00:00.000Z', expired: true, resendCount: 0, errorText: LONG, invitedBy: { name: LONG } }
 
 afterEach(() => {
   cleanup()
@@ -43,7 +43,7 @@ describe('at 375 px', () => {
       if (init?.method === 'POST') sent.push(JSON.parse(init.body as string))
       return new Response(JSON.stringify({ success: false, code: 'self_grant', error: LONG }), { status: 403 })
     })
-    const data = { units: [{ id: 'u', name: LONG }], customerWide: false, customerRoles: [{ key: 'auditor', labelDe: LONG, labelEn: LONG }], lifespanSeconds: 259200 }
+    const data = { units: [{ id: 'u', name: LONG }], customerWide: false, customerRoles: [{ key: 'auditor', labelDe: LONG, labelEn: LONG }] }
     const r = render(InvitePage, { props: { data: data as never } })
     noSidewaysScroll()
     const first = r.container.querySelector<HTMLInputElement>('form input')!
@@ -68,7 +68,7 @@ describe('at 375 px', () => {
   test('the open invitations and the question', async () => {
     await page.viewport(375, 700)
     document.documentElement.lang = 'de'
-    const data = { invites: [row], directoryUnavailable: true, truncated: true, error: null, maxResends: 5, lifespanSeconds: 259200 }
+    const data = { invites: [row], directoryUnavailable: true, truncated: true, error: null, maxResends: 5 }
     const r = render(PendingPage, { props: { data: data as never } })
     sized(r.container)
     noSidewaysScroll()

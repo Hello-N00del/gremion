@@ -11,6 +11,11 @@ const h = vi.hoisted(() => ({
   people: [] as { personId: string; subject: string | null; email: string; state: 'invited' | 'active' | 'disabled' | 'erased' }[],
   memberships: [] as { id: string; personId: string; orgUnitId: string; kind: string; voting: boolean; live: boolean; at: number }[],
   grants: [] as { id: string; personId: string; key: string; orgUnitId: string | null; live: boolean; at: number }[],
+  seats: new Map<string, { orgUnitId: string; title: string }>(),
+  tenures: [] as { id: string; personId: string; seatId: string; live: boolean }[],
+  /** the reads of the roster model that fail */
+  modelDown: new Set<string>(),
+  labelReads: [] as string[][],
   units: new Map<string, { appUnitId: string; orgUnitId: string; bodyId: string; kindKey: string; state: string }>(),
   clock: 0,
   claims: 0,
@@ -154,19 +159,35 @@ vi.mock('./scope', () => ({
 
 vi.mock('./invite-reads', () => {
   const upTo = (at: number, until?: string | null) => until === undefined || until === null || at <= Number(until)
+  const up = (read: string) => {
+    if (h.modelDown.has(read)) throw new Error('model down')
+  }
   return {
+    roleLabels: async (keys: readonly string[]) => {
+      up('roleLabels')
+      h.labelReads.push([...keys])
+      return new Map(keys.map((k) => [k, { labelDe: `${k} de`, labelEn: `${k} en` }]))
+    },
+    officeTitles: async (ids: readonly string[]) => {
+      up('officeTitles')
+      return new Map(ids.flatMap((id) => (h.seats.has(id) ? [[id, h.seats.get(id)!.title] as const] : [])))
+    },
     personsByEmail: async (email: string) => h.people.filter((p) => p.email === email && p.state !== 'erased'),
     personBySubject: async (s: string) => h.people.find((p) => p.subject === s) ?? null,
     addressOfSubject: async () => null,
     today: async () => '2030-01-01',
     roleInfo: async (key: string) => ({ key, scopeLevel: key === 'council_admin' ? 'customer' : 'body', ownerOrgUnitId: null, active: true, privileged: key.endsWith('_admin') }),
-    seatInfo: async () => null,
+    seatInfo: async (id: string) => {
+      const seat = h.seats.get(id)
+      return seat ? { seatId: id, orgUnitId: seat.orgUnitId, bodyId: 'body', active: true, single: true, heldBy: h.tenures.filter((t) => t.live && t.seatId === id).map((t) => t.personId), conferredRoleKey: null } : null
+    },
     holdsPrivileged: async () => false,
     liveMembership: async (personId: string, orgUnitId: string, until?: string | null) => {
+      up('liveMembership')
       const m = h.memberships.find((x) => x.live && x.personId === personId && x.orgUnitId === orgUnitId && upTo(x.at, until))
       return m ? { id: m.id, kind: m.kind, voting: m.voting } : null
     },
-    liveTenure: async () => null,
+    liveTenure: async (personId: string, seatId: string) => h.tenures.find((t) => t.live && t.personId === personId && t.seatId === seatId)?.id ?? null,
     liveGrant: async (personId: string, key: string, orgUnitId: string | null, until?: string | null) =>
       h.grants.find((g) => g.live && g.personId === personId && g.key === key && g.orgUnitId === orgUnitId && upTo(g.at, until))?.id ?? null,
     openGrants: async (ids: string[]) => h.grants.filter((g) => g.live && ids.includes(g.id)).map((g) => ({ grantId: g.id, key: g.key, orgUnitId: g.orgUnitId, privileged: true })),
@@ -277,6 +298,12 @@ vi.mock('$lib/server/roster/write-fence', async (original) => ({
         h.memberships.push({ id, personId: i.personId, orgUnitId: i.orgUnitId, kind: i.participationKind, voting: i.voting, live: true, at: at() })
         return { id }
       },
+      startTenure: async (seatId: string, i: { personId: string }) => {
+        await before('startTenure')
+        const id = randomUUID()
+        h.tenures.push({ id, personId: i.personId, seatId, live: true })
+        return { id }
+      },
       endMembership: async (id: string) => {
         await before('endMembership')
         h.memberships.find((m) => m.id === id)!.live = false
@@ -306,6 +333,7 @@ import { portDeps, resetPortDepsForTest } from '$lib/server/roster/kernel-port'
 import { KernelWriteError } from '$lib/server/roster/kernel-writes'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { inviteDeps, inviteMember, listPending, resendInvite, revokeInvite, type InviteActor, type InviteKc } from './invite'
+import { personMark } from '$lib/server/members/person-mark'
 import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { POST as invitePOST } from '../../../routes/api/members/invite/+server'
 import { POST as resendPOST } from '../../../routes/api/members/invite/[id]/resend/+server'
@@ -315,6 +343,8 @@ import { POST as revokePOST } from '../../../routes/api/members/invite/[id]/revo
 
 interface FakeUser {
   id: string
+  firstName: string
+  lastName: string
   email: string
   enabled: boolean
   credentials: boolean
@@ -328,9 +358,9 @@ function directory() {
     const err = state.fail.get(op)
     if (err) throw err
   }
-  const out = (u: FakeUser): KcUser => ({ id: u.id, username: `u${u.id.slice(0, 6)}`, email: u.email, firstName: 'Grace', lastName: 'Sample', enabled: u.enabled, emailVerified: false })
+  const out = (u: FakeUser): KcUser => ({ id: u.id, username: `u${u.id.slice(0, 6)}`, email: u.email, firstName: u.firstName, lastName: u.lastName, enabled: u.enabled, emailVerified: false })
   const add = (email: string, o: Partial<FakeUser> = {}) => {
-    const u: FakeUser = { id: randomUUID(), email, enabled: true, credentials: false, otp: false, ...o }
+    const u: FakeUser = { id: randomUUID(), email, firstName: 'Grace', lastName: 'Sample', enabled: true, credentials: false, otp: false, ...o }
     users.set(u.id, u)
     return u
   }
@@ -342,7 +372,7 @@ function directory() {
     },
     createInvitedUser: async (i) => {
       enter('createInvitedUser')
-      return add(i.email).id
+      return add(i.email, { firstName: i.firstName, lastName: i.lastName }).id
     },
     hasCredentials: async (id) => {
       enter('hasCredentials')
@@ -407,9 +437,11 @@ function gate(op: string) {
 }
 
 beforeEach(() => {
-  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], clock: 0, claims: 0, scopeUnreadable: false, audited: [] })
+  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], tenures: [], labelReads: [], clock: 0, claims: 0, scopeUnreadable: false, audited: [] })
   h.before.clear()
   h.units.clear()
+  h.seats.clear()
+  h.modelDown.clear()
   Object.assign(h.ext, { trace: [], marked: [], locked: [], ledgerDown: false, ledgerUnreadable: false, noAdapters: false, modules: { messages: true, files: true }, rosterDown: false })
   h.ext.fail.clear()
   h.ext.rows.clear()
@@ -738,6 +770,204 @@ describe('the pending list', () => {
     expect((await listPending(actor)).invites).toHaveLength(1)
     expect(asked.mock.calls.map((c) => c[0])).not.toContain(h.rows[0].kcUserId)
     expect(first.inviteId).toBe(h.rows[0].id)
+  })
+})
+
+// ---- the end of the link -----------------------------------------------------------------------------------------------------
+
+describe('when the link of an invitation ends', () => {
+  const LIFE = 259_200_000
+  const START = Date.parse('2030-03-01T10:00:00.000Z')
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const listed = async () => (await listPending(actor)).invites[0]!
+  /** The mail call takes `takes` ms and then answers, or fails with `error`. */
+  function mail(takes = 0, error: Error | null = null) {
+    dir.kc.executeActionsEmail = async () => {
+      vi.setSystemTime(Date.now() + takes)
+      if (error) throw error
+    }
+  }
+  const refused = () => new KcAdminError(400, 'refused')
+  const lost = () => new Error('time-out')
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(START)
+    actor.authTime = Math.floor(START / 1000)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('is counted from before the mail call, so that it is never later than the real one, and is in the answer and the list', async () => {
+    mail(9_000)
+    const first = await invite()
+    expect(first.linkEndsAt).toBe(iso(START + LIFE))
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + LIFE), mayEndAt: null, expired: false })
+    vi.setSystemTime(START + LIFE)
+    expect((await listed()).expired).toBe(true)
+  })
+
+  it('the invite route answers it', async () => {
+    mail()
+    const request = new Request('http://localhost/api/members/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) })
+    const answer = await invitePOST({ locals: { user: actor }, params: {}, request, url: new URL(request.url) } as never)
+    expect(((await answer.json()) as { data: { linkEndsAt: string } }).data.linkEndsAt).toBe(iso(START + LIFE))
+  })
+
+  it('there is none after a mail that was refused', async () => {
+    mail(0, refused())
+    expect((await invite()).linkEndsAt).toBeUndefined()
+    vi.setSystemTime(START + 2 * LIFE)
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: null, expired: false })
+  })
+
+  it('a resend moves it, and a refused resend keeps the end of the earlier link', async () => {
+    mail()
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    expect((await resendInvite(actor, first.inviteId!)).linkEndsAt).toBe(iso(START + 60_000 + LIFE))
+    vi.setSystemTime(START + 120_000)
+    mail(0, refused())
+    expect((await resendInvite(actor, first.inviteId!)).linkEndsAt).toBeUndefined()
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + 60_000 + LIFE), mayEndAt: null })
+  })
+
+  it('a mail that may have gone says until when its link would work, and is not called expired before that', async () => {
+    mail(9_000, lost())
+    expect((await invite()).linkEndsAt).toBeUndefined()
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: iso(START + LIFE), expired: false })
+    vi.setSystemTime(START + LIFE)
+    expect((await listed()).expired).toBe(true)
+  })
+
+  it('a refused resend after that keeps what may have gone', async () => {
+    mail(0, lost())
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail(0, refused())
+    await resendInvite(actor, first.inviteId!)
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: iso(START + LIFE) })
+  })
+
+  it('a confirmed resend after that replaces what may have gone', async () => {
+    mail(0, lost())
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail()
+    await resendInvite(actor, first.inviteId!)
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + 60_000 + LIFE), mayEndAt: null })
+  })
+
+  it('a confirmed link and a later one that may have gone are both said, and it runs out with the later', async () => {
+    mail()
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail(0, lost())
+    await resendInvite(actor, first.inviteId!)
+    vi.setSystemTime(START + LIFE)
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + LIFE), mayEndAt: iso(START + 60_000 + LIFE), expired: false })
+  })
+
+  it('an invitation sent before the end was recorded shows the expiry of its row, one that was never sent shows none', async () => {
+    mail()
+    await invite()
+    delete row().placed.linkEndsAt
+    expect((await listed()).expiresAt).toBe(row().expiresAt.toISOString())
+    delete row().placed.mail
+    expect(await listed()).toMatchObject({ expiresAt: null, expired: false })
+  })
+})
+
+// ---- what the invitation gives ---------------------------------------------------------------------------------------------
+
+describe('the pending list says what access an invitation gives, as the model holds it', () => {
+  const SEAT = randomUUID()
+  const listed = async () => (await listPending(actor)).invites
+  const only = async () => (await listed())[0]!
+  const full = () => body(U1, { seatId: SEAT, roleKeys: ['treasurer', 'council_admin'], admin: true })
+  beforeEach(() => void h.seats.set(SEAT, { orgUnitId: h.units.get(U1)!.orgUnitId, title: 'Kasse' }))
+
+  it('committee, office, roles and the committee admin, each as given', async () => {
+    await invite(full())
+    expect(await only()).toMatchObject({
+      standing: 'voting',
+      access: {
+        standing: true,
+        office: { title: 'Kasse', given: true },
+        roles: [
+          { key: 'treasurer', labelDe: 'treasurer de', labelEn: 'treasurer en', given: true },
+          { key: 'council_admin', labelDe: 'council_admin de', labelEn: 'council_admin en', given: true },
+        ],
+        admin: true,
+      },
+    })
+  })
+
+  it('what a run could not write is said to be not given', async () => {
+    h.before.set('startMembership', () => {
+      throw new KernelWriteError('kernel_unavailable', 503)
+    })
+    await invite(full())
+    expect(await only()).toMatchObject({
+      standing: 'voting',
+      access: { standing: false, office: { title: 'Kasse', given: false }, roles: [{ given: false }, { given: false }], admin: false },
+    })
+  })
+
+  it('shows the standing the person has now, not the one once chosen', async () => {
+    await invite()
+    h.memberships[0]!.voting = false
+    h.memberships[0]!.kind = 'non_voting_helper'
+    expect(await only()).toMatchObject({ standing: 'non_voting', access: { standing: true, office: null, roles: [], admin: null } })
+  })
+
+  it('an invitation into no committee has no standing to give', async () => {
+    await invite(body(null, { roleKeys: ['council_admin'] }))
+    expect(await only()).toMatchObject({ standing: null, access: { standing: null, office: null, roles: [{ key: 'council_admin', given: true }], admin: null } })
+  })
+
+  it('reads the labels once for the whole list', async () => {
+    await invite(body(U1, { roleKeys: ['treasurer'] }))
+    await invite(body(U1, { email: 'b.example@example.org', roleKeys: ['treasurer'] }))
+    h.labelReads.length = 0
+    await listed()
+    expect(h.labelReads).toEqual([['treasurer']])
+  })
+
+  it('a model that cannot be read leaves the row listed, says nothing it does not know, and it can still be revoked', async () => {
+    await invite(full())
+    h.modelDown.add('liveMembership').add('roleLabels').add('officeTitles')
+    const one = await only()
+    expect(one).toMatchObject({
+      standing: 'voting',
+      access: { standing: null, office: { title: null, given: null }, roles: [{ key: 'treasurer', labelDe: null, given: null }, { given: null }], admin: null },
+    })
+    expect(logged.join('\n')).toContain('access_unreadable')
+    h.modelDown.clear()
+    await expect(revokeInvite(actor, one.inviteId)).resolves.toMatchObject({ inviteId: one.inviteId })
+  })
+
+  it('says when the account is switched off', async () => {
+    await invite()
+    expect((await only()).accountOff).toBe(false)
+    dir.users.get(row().kcUserId)!.enabled = false
+    expect((await only()).accountOff).toBe(true)
+  })
+
+  it('two invitees with one name are told apart, and the account ids stay inside', async () => {
+    await invite()
+    await invite(body(U1, { email: 'b.example@example.org' }))
+    await invite(body(U1, { email: 'c.example@example.org', firstName: 'Grace', lastName: 'Sample' }))
+    const names = (await listed()).map((i) => i.name)
+    expect(new Set(names)).toEqual(new Set([`Ada Example (${personMark(h.rows[0].kcUserId)})`, `Ada Example (${personMark(h.rows[1].kcUserId)})`, 'Grace Sample']))
+    expect(JSON.stringify(await listed())).not.toContain(h.rows[0].kcUserId)
+  })
+
+  it('an inviting person who shares the name of the invited one is told apart too', async () => {
+    await invite()
+    dir.users.set(actor.id, { ...dir.users.get(row().kcUserId)!, id: actor.id })
+    const one = await only()
+    expect(one.name).toBe(`Ada Example (${personMark(row().kcUserId)})`)
+    expect(one.invitedBy.name).toBe(`Ada Example (${personMark(actor.id)})`)
   })
 })
 

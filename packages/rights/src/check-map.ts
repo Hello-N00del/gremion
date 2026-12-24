@@ -280,6 +280,7 @@ const calendarSites: CheckSite[] = [
   cal(`${calApi}automations/holidays/sync/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.shared', 'customer', IT),
   cal(`${calApi}automations/minutes/+server.ts`)('POST:POST:1', 'calendar', 'cal.automation.minutes', 'customer', MEMBER),
   cal(`${calApi}automations/minutes/confirm/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),
+  cal(`${calApi}automations/minutes/protocol/[id]/+server.ts`)('fn:requireOffer:1', 'calendar', 'cal.event.manage', 'unit', COUNCIL, 'voting members of the body take over dates from its minutes too'),
   cal(`${calApi}event-types/+server.ts`)('GET:GET:1', 'calendar', 'cal.event.view', 'customer', GUEST),
   cal(`${calApi}event-types/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),
   cal(`${calApi}event-types/[id]/+server.ts`)('DELETE:DELETE:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),

@@ -61,14 +61,15 @@ function offsetAt(t: number): number {
 }
 
 /** Instant of a Europe/Berlin wall-clock time (two-pass offset fix for DST). */
-function fromWall(civilDay: number, w: Pick<Wall, 'h' | 'mi' | 's' | 'ms'>): Date {
+export function fromWall(civilDay: number, w: Pick<Wall, 'h' | 'mi' | 's' | 'ms'>): Date {
   const naive = civilDay * DAY_MS + ((w.h * 60 + w.mi) * 60 + w.s) * 1000 + w.ms
   let t = naive - offsetAt(naive)
   t = naive - offsetAt(t)
   return new Date(t)
 }
 
-function civilDayOf(date: Date): number {
+/** Europe/Berlin civil day (days since epoch) of an instant. */
+export function civilDayOf(date: Date): number {
   const w = wallOf(date)
   return Date.UTC(w.y, w.m - 1, w.d) / DAY_MS
 }
@@ -104,7 +105,8 @@ export function endOfUntilDay(value: Date | string): Date {
   return new Date(nextMidnight.getTime() - 1000)
 }
 
-function civilFromYmd(y: number, m: number, d: number): number | null {
+/** Civil day number of a calendar date, or null when the month has no such day. `m` must be 1-12. */
+export function civilFromYmd(y: number, m: number, d: number): number | null {
   const t = Date.UTC(y, m - 1, d)
   const back = new Date(t)
   if (back.getUTCMonth() !== (((m - 1) % 12) + 12) % 12 || back.getUTCDate() !== d) return null
