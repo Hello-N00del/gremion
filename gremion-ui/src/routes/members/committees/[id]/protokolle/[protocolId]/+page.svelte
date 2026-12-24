@@ -475,7 +475,7 @@
         {$t('members.minutesTextDraftDocument')}
       </p>
     {:else}
-      <div class="rounded-md border p-4 prose prose-sm max-w-none">
+      <div class="rounded-md border p-4 prose prose-sm max-w-none [&_a]:underline">
         {#if data.protocol.body_html}{@html data.protocol.body_html}{:else}<em>{$t('members.noContentYet')}</em>{/if}
       </div>
     {/if}

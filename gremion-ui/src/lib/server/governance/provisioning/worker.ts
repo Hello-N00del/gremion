@@ -1,11 +1,11 @@
 // src/lib/server/governance/provisioning/worker.ts
 import cron from 'node-cron'
 import { listDueOrgUnitIds, getResource } from './ledger'
-import { listDueMemberOps, markMemberOpOk, markMemberOpFailed } from './member-ops'
+import { listDueMemberOps, markMemberOpOk, markMemberOpFailed, postponeMemberOp } from './member-ops'
 import { provisionOrgUnit, defaultAdapters } from './orchestrator'
 import { withUnitLock } from './mutex'
 import { reconcileRemovalsTick, type ReconcileTickDeps } from './reconcile-removals'
-import { isMemberOf } from '../org-units-db'
+import { placementOf } from './placed'
 import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
 import type { Adapters } from './types'
 
@@ -39,12 +39,12 @@ export async function drainDueMemberOps(adapters: Adapters = defaultAdapters()):
   for (const op of await listDueMemberOps()) {
     await withUnitLock(op.org_unit_id, async () => {
       try {
-        // Supersession check: if the membership row for (unit, user) was re-inserted
-        // after the remove-op was enqueued, a later legitimate re-add superseded this
-        // remove intent. The enqueue tx hard-deleted the row, so existence here is proof
-        // of a re-add. Mark ok without calling the adapter to avoid removing a live member.
-        if (await isMemberOf(op.org_unit_id, op.user_keycloak_id)) {
-          await markMemberOpOk(op.id)
+        // Supersession check (placed.ts). A live membership supersedes the remove intent: ok, without a call. A person
+        // whom only an office or a later date places keeps what they have, and the row waits: it is carried out once
+        // nothing places them.
+        const placement = await placementOf(op.org_unit_id, op.user_keycloak_id)
+        if (placement !== null) {
+          await (placement === 'member' ? markMemberOpOk(op.id) : postponeMemberOp(op.id))
           return
         }
         const res = await getResource(op.org_unit_id, op.subsystem)
