@@ -246,7 +246,7 @@ describe('service twin: getEvent / redactEvent go to the messages leaf', () => {
   it('getEvent treats an answer without an event key as an error', async () => {
     fetchMock.mockResolvedValueOnce(json({}))
 
-    await expect((await twin()).getEvent('user-token', ROOM, EVENT)).rejects.toThrow()
+    await expect((await twin()).getEvent('user-token', ROOM, EVENT)).rejects.toThrow('without an event')
   })
 
   it('getEvent and redactEvent keep the status of a refusal of the leaf', async () => {
