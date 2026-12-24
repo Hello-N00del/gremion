@@ -1179,7 +1179,6 @@
   "messages.startElementCall": "Start Element Call",
   "messages.noMessagesRoomYet": "No messages in this room yet.",
   "messages.roomArchivedReadOnly": "This room is archived and read-only.",
-  "messages.attachment": "Attachment",
   "messages.addAttachment": "Add attachment",
   "messages.send": "Send",
   "messages.selectRoom": "Select a room.",

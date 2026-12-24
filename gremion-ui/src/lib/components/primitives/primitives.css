@@ -64,6 +64,10 @@
   height: var(--field-min-height);
   border-radius: var(--field-radius);
 }
+.gp-menu-icon-button:hover {
+  color: var(--popover-item-highlight-text);
+  background: var(--popover-item-highlight-background);
+}
 .gp-menu-icon-button:focus-visible {
   outline: 2px solid var(--field-focus-ring);
   outline-offset: 2px;
