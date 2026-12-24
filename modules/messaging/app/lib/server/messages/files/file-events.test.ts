@@ -151,7 +151,7 @@ describe('parseFiles: one file, the standard form', () => {
 
   it.each([
     ['is missing', { url: undefined }],
-    ['is no text', { url: { toString: () => MXC } }],
+    ['is no text', { url: { toString: (): string => MXC } }],
     ['is a web address', { url: 'https://chat.example.org/a.jpg' }],
     ['stands under "file" (encrypted)', { url: undefined, file: { url: MXC, key: {} } }],
     ['names no media id', { url: 'mxc://chat.example.org/' }],
