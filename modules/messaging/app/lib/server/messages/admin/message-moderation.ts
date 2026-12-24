@@ -7,6 +7,7 @@ import { getMatrixClient, type MatrixEventInfo } from '../matrix-client'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { withBotAdminRetry } from './archive-power-levels'
 import { findUnitIdForRoom } from './room-admin'
+import { POLL_START } from '../polls/poll-events'
 
 /** Whether the chat server refused the call: a status of 403 (the messages service) or the in-process client's
  *  "→ 403:" (anchored, because the message also carries room and event ids). */
@@ -16,9 +17,9 @@ export function isRefused(err: unknown): boolean {
   return typeof status === 'number' ? status === 403 : err.message.includes('→ 403:')
 }
 
-/** Only messages can be deleted, never room state, memberships or reactions. */
+/** Only messages and polls can be deleted, never room state, memberships, reactions, votes or poll ends. */
 export function isMessageType(type: string): boolean {
-  return type === 'm.room.message' || type === 'm.room.encrypted'
+  return type === 'm.room.message' || type === 'm.room.encrypted' || type === POLL_START
 }
 
 /** False when there is nothing to delete here: the room belongs to no unit of this customer, or the event is
