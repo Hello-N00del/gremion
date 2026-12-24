@@ -934,18 +934,19 @@ describe('room-admin', () => {
         await expect(getRoomArchiveMarker(ROOM)).resolves.toEqual({ foreign: true, unverified: true })
       })
 
-      it.each<[what: string, call: (admin: typeof import('./room-admin')) => Promise<unknown>]>([
-        ['a restore', (admin) => admin.unarchiveRoom('u1', ROOM, { userId: 'admin-1' })],
-        ['a deletion', (admin) => admin.deleteRoom('u1', ROOM, { userId: 'admin-1' })],
-      ])("answers %s as unavailable, not as not found, when this customer's records cannot be read", async (_what, call) => {
+      it.each([
+        'a restore',
+        'a deletion',
+      ])("answers %s as unavailable, not as not found, when this customer's records cannot be read", async (what) => {
         getOrgUnit.mockResolvedValue(UNIT)
         getResource.mockResolvedValue(null)
         auditEntryExists.mockRejectedValue(new Error('db down'))
         const room = archivedRoom()
         room.state.set('org.gremion.room.archived', legacy)
-        const admin = await import('./room-admin')
+        const { unarchiveRoom, deleteRoom, MatrixUnavailableError } = await import('./room-admin')
+        const call = what === 'a restore' ? unarchiveRoom : deleteRoom
 
-        await expect(call(admin)).rejects.toBeInstanceOf(admin.MatrixUnavailableError)
+        await expect(call('u1', ROOM, { userId: 'admin-1' })).rejects.toBeInstanceOf(MatrixUnavailableError)
 
         expect(markResourceOk).not.toHaveBeenCalled()
         expect(deleteCalls()).toEqual([])

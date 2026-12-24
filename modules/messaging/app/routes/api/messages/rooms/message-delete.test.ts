@@ -514,8 +514,9 @@ describe('DELETE message: a message that is deleted already', () => {
   ])('has an outcome of its own when its author deleted it (%s)', async (_name, arrange) => {
     arrange()
 
-    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+    const result = await remove({ user: COUNCIL_ADMIN })
 
+    expect(result.status).toBe(200)
     expectNothingRedacted()
     expectAudit('ca-1', 'ok-already-gone')
   })
