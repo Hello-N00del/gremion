@@ -227,8 +227,8 @@ docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-
   database and reports pass or fail; a missing database is a fail. It never repairs, so it is also the content check
   after a restore.
 - One line per customer on standard output, by customer id. A failed customer does not stop the others. With `--all`
-  a failure names the error code only; run the verb for that customer with `--check` to read the message.
-- Exit 0; 1 when a customer failed, or when `--all` found no active or suspended customer; 2 on a usage error or a
+  a failure names the error code only; run the same command for that customer alone to read the message.
+- Exit 0; 1 when a customer failed or no active or suspended customer was examined; 2 on a usage error or a
   missing environment variable.
 
 ## The new user management at the end of a creation

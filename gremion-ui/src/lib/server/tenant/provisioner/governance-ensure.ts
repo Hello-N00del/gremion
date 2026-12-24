@@ -11,8 +11,8 @@
 //       STDOUT: one line per customer, by customer id:
 //         governance-ensure: customer <id> pass | skipped (...) | fail: ...
 //       With --all a failure names the error code only (a message may contain a
-//       slug); run the verb for that customer to read the message.
-//       EXIT 0; 1 when a customer failed, or when --all examined none; 2 usage.
+//       slug); run the same command for that customer alone to read the message.
+//       EXIT 0; 1 when a customer failed or no customer was examined; 2 usage.
 import { assertUuid, governanceEnsure, type ControlRow, type ProvisioningDeps } from '@gremion/provisioning'
 
 export const GOVERNANCE_ENSURE_VERBS: ReadonlySet<string> = new Set(['governance-ensure'])
@@ -86,14 +86,14 @@ export async function governanceEnsureVerb(_verb: string, ctx: GovernanceEnsureV
     let outcome: string = r.outcome
     if (r.outcome === 'skipped') outcome = `skipped (status ${r.status})`
     else if (r.outcome === 'fail') {
-      outcome = slug === null ? `fail (${errorCode(r.error)}); run governance-ensure for this customer alone, with --check, for the message` : `fail: ${message(r.error)}`
+      outcome = slug === null ? `fail (${errorCode(r.error)}); run the same command for this customer alone for the message` : `fail: ${message(r.error)}`
     }
     process.stdout.write(`governance-ensure: customer ${r.customerId} ${outcome}\n`)
   }
   ctx.log(`governance-ensure${check ? ' --check' : ''} by operator ${operatorId}: ${count.pass} passed, ${count.fail} failed, ${count.skipped} skipped`)
 
-  // --all that examined no customer at all is not a pass
-  const nothing = slug === null && count.pass + count.fail === 0
-  if (nothing) ctx.log('governance-ensure --all: no active or suspended customer was examined')
+  // a run that examined no customer is not a pass
+  const nothing = count.pass + count.fail === 0
+  if (nothing) ctx.log('governance-ensure: no active or suspended customer was examined')
   if (count.fail > 0 || nothing) process.exitCode = 1
 }
