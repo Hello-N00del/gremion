@@ -137,6 +137,7 @@
   "files.importWhyFolder": "Its folder could not be made or read.",
   "files.importWhyBlocked": "A file and a folder would have the same name.",
   "files.importWhyTaken": "A file with this name has appeared meanwhile.",
+  "files.importWhyPartial": "The connection broke while it was sent, and a file of another size now has this name. It may be incomplete; \"Try these again\" asks you about it.",
   "files.importWhyDenied": "You may not write here.",
   "files.importWhySession": "Your sign-in has expired. Reload the page and choose the same files again.",
   "files.importWhyUnreachable": "It did not arrive: the file storage cannot be reached, or does not take the name.",

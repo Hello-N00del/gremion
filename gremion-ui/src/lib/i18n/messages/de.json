@@ -137,6 +137,7 @@
   "files.importWhyFolder": "Der Ordner dafür ließ sich nicht anlegen oder lesen.",
   "files.importWhyBlocked": "Eine Datei und ein Ordner hätten denselben Namen.",
   "files.importWhyTaken": "Inzwischen gibt es schon eine Datei mit diesem Namen.",
+  "files.importWhyPartial": "Die Verbindung brach beim Senden ab, und unter diesem Namen liegt jetzt eine Datei anderer Größe. Sie kann unvollständig sein; bei „Diese noch einmal versuchen“ wirst du dazu gefragt.",
   "files.importWhyDenied": "Hier darfst du nicht schreiben.",
   "files.importWhySession": "Deine Anmeldung ist abgelaufen. Lade die Seite neu und wähle dieselben Dateien noch einmal.",
   "files.importWhyUnreachable": "Nicht angekommen: Der Dokumentenspeicher ist nicht erreichbar oder nimmt den Namen nicht an.",

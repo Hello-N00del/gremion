@@ -19,6 +19,7 @@
     folder: 'files.importWhyFolder',
     blocked: 'files.importWhyBlocked',
     taken: 'files.importWhyTaken',
+    partial: 'files.importWhyPartial',
     denied: 'files.importWhyDenied',
     full: 'files.storageFull',
     unchecked: 'files.storageUnchecked',

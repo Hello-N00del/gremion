@@ -309,6 +309,90 @@ describe('ImportRun', () => {
     expect(states.at(-1)).toMatchObject({ total: 1, uploaded: 1, failed: [] })
   })
 
+  it('a file whose connection broke and that is now there in another size is not somebody else’s, and no earlier skip covers it', async () => {
+    const api = server({ 'old.pdf': 9 })
+    let breaks = true
+    const fetcher = async (url: string, init?: RequestInit) => {
+      if (breaks && url.startsWith('/api/files/b.pdf')) {
+        breaks = false
+        api.files.set('b.pdf', 2)
+        throw new TypeError('fetch failed')
+      }
+      return api.fetcher(url, init)
+    }
+    const states: ImportState[] = []
+    const onChange = (s: ImportState) => states.push(s)
+    const importRun = new ImportRun({ root: '', fetcher: fetcher as typeof fetch, retryDelays: [0, 0], onChange })
+    const first = importRun.start(selectionFromFiles([file('old.pdf'), file('b.pdf', 5)]))
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    importRun.answer('skip')
+    await first
+    expect(states.at(-1)).toMatchObject({ uploaded: 0, skipped: 1, failed: [{ name: 'b.pdf', reason: 'partial' }] })
+
+    states.length = 0
+    const second = importRun.retry(onChange)
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    expect(states.at(-1)!.conflicts).toEqual({ count: 1, names: ['b.pdf'] })
+    importRun.answer('replace')
+    await second
+    expect(states.at(-1)).toMatchObject({ uploaded: 1, skipped: 0, failed: [] })
+    expect(api.files.get('b.pdf')).toBe(5)
+    expect(api.files.get('old.pdf')).toBe(9)
+  })
+
+  it('a try again asks about a differing file that was not in the question, and writes nothing over it unasked', async () => {
+    const api = server({ 'old.pdf': 9 })
+    api.scripted.push({
+      match: (c) => c.method === 'PUT' && c.url.includes('b.pdf'),
+      answer: () => {
+        // a colleague saved a file of this name meanwhile
+        api.files.set('b.pdf', 7)
+        return api.json(409, {})
+      },
+    })
+    const states: ImportState[] = []
+    const onChange = (s: ImportState) => states.push(s)
+    const importRun = new ImportRun({ root: '', fetcher: api.fetcher, retryDelays: [0, 0], onChange })
+    const first = importRun.start(selectionFromFiles([file('old.pdf'), file('b.pdf', 5)]))
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    importRun.answer('replace')
+    await first
+    expect(states.at(-1)!.failed).toEqual([{ name: 'b.pdf', reason: 'taken' }])
+
+    states.length = 0
+    const before = api.writes().length
+    const second = importRun.retry(onChange)
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    expect(states.at(-1)!.conflicts).toEqual({ count: 1, names: ['b.pdf'] })
+    expect(api.writes()).toHaveLength(before)
+    importRun.answer('skip')
+    await second
+    expect(api.files.get('b.pdf')).toBe(7)
+    expect(states.at(-1)).toMatchObject({ uploaded: 0, skipped: 1, failed: [] })
+  })
+
+  it('a try again keeps the answer for a file that was in the question, unless that file has changed since', async () => {
+    const api = server({ 'a.txt': 9 })
+    const fail = () => api.scripted.push({ match: (c) => c.method === 'PUT', answer: () => api.json(500, {}) })
+    fail()
+    const { importRun } = await run(api, [file('a.txt')], { choice: 'replace' })
+
+    // somebody else saved the file meanwhile: the answer was about another one
+    api.files.set('a.txt', 11)
+    const states: ImportState[] = []
+    const again = importRun.retry((s) => states.push(s))
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    fail()
+    importRun.answer('replace')
+    await again
+
+    // unchanged since it was asked about: no second question
+    states.length = 0
+    await importRun.retry((s) => states.push(s))
+    expect(states.some((s) => s.phase === 'asking')).toBe(false)
+    expect(api.files.get('a.txt')).toBe(3)
+  })
+
   it('cancel stops: no further file is sent', async () => {
     const api = server()
     const states: ImportState[] = []

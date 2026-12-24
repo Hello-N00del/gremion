@@ -14,6 +14,7 @@ export type FailureReason =
   | 'folder' // its folder could not be made or read
   | 'blocked' // a file is where a folder should be, or a folder where the file should be
   | 'taken' // a file with the name appeared meanwhile
+  | 'partial' // the connection broke, and a file of another size has the name now
   | 'denied'
   | 'full'
   | 'unchecked'
@@ -80,6 +81,8 @@ interface Job {
   folder: Folder
   address: string
   overwrite: boolean
+  /** Its one request did not get through at least once. */
+  broke: boolean
 }
 
 class Refused extends Error {
@@ -145,7 +148,8 @@ export interface ImportRunOptions {
 export class ImportRun {
   private state!: ImportState
   private abort = new AbortController()
-  private choice: ConflictChoice | null = null
+  /** What was answered for a file that was in the question, and the size the file of that name had then. */
+  private answers = new Map<PickedFile, { choice: ConflictChoice; size: number | null }>()
   private answered: ((choice: ConflictChoice | null) => void) | null = null
   private run: number
   private pending = new Set<PickedFile>()
@@ -170,7 +174,8 @@ export class ImportRun {
     this.answered?.(null)
   }
 
-  /** The files and folders that did not get through, once more; the answer about differing files stands. */
+  /** The files and folders that did not get through, once more. An answer about differing files stands for the files
+   *  that were in the question; any other file that differs now is asked about. */
   retry(onChange = this.options.onChange): Promise<void> {
     const files = this.failedFiles
     const folders = this.failedFolders
@@ -259,7 +264,7 @@ export class ImportRun {
   }
 
   /** A request that waits when the proxy says too many, and tries again when it did not get through. */
-  private async request(url: string, init: RequestInit = {}): Promise<Response> {
+  private async request(url: string, init: RequestInit = {}, onBroken?: () => void): Promise<Response> {
     const delays = this.options.retryDelays ?? [1000, 5000]
     let busy = 0
     let broken = 0
@@ -270,6 +275,7 @@ export class ImportRun {
         res = await (this.options.fetcher ?? fetch)(url, { ...init, signal: this.abort.signal })
       } catch (err) {
         this.abort.signal.throwIfAborted()
+        onBroken?.()
         if (broken >= delays.length) throw new Refused('unreachable')
         console.warn('[FileBrowser] a request did not get through', err)
         await this.wait(delays[broken++])
@@ -281,9 +287,12 @@ export class ImportRun {
         await this.wait(Math.min(Number.isFinite(seconds) ? seconds : 5, 60) * 1000)
         continue
       }
-      if ((res.status === 502 || res.status === 503 || res.status === 504) && broken < delays.length) {
-        await this.wait(delays[broken++])
-        continue
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        onBroken?.()
+        if (broken < delays.length) {
+          await this.wait(delays[broken++])
+          continue
+        }
       }
       return res
     }
@@ -355,7 +364,7 @@ export class ImportRun {
     const jobs: Job[] = []
     const differing: Array<{ item: PickedFile; folder: Folder; existing: Entry }> = []
     const add = (item: PickedFile, folder: Folder, address: string, overwrite = false) =>
-      jobs.push({ item, folder, address, overwrite })
+      jobs.push({ item, folder, address, overwrite, broke: false })
     for (const item of files) {
       const folder = at(item.dirs)
       if (folder.failed) {
@@ -371,18 +380,21 @@ export class ImportRun {
       else differing.push({ item, folder, existing })
     }
 
-    if (differing.length > 0 && !this.choice) {
+    const unasked = differing.filter(({ item, existing }) => this.answers.get(item)?.size !== existing.size)
+    if (unasked.length > 0) {
       this.state.phase = 'asking'
-      this.state.conflicts = { count: differing.length, names: differing.slice(0, 5).map((d) => pathOf(d.item)) }
+      this.state.conflicts = { count: unasked.length, names: unasked.slice(0, 5).map((d) => pathOf(d.item)) }
       this.emit()
-      this.choice = await new Promise((resolve) => (this.answered = resolve))
+      const choice = await new Promise<ConflictChoice | null>((resolve) => (this.answered = resolve))
       this.answered = null
       this.state.conflicts = null
-      if (!this.choice) return
+      if (!choice) return
+      for (const { item, existing } of unasked) this.answers.set(item, { choice, size: existing.size })
     }
     for (const { item, folder, existing } of differing) {
-      if (this.choice === 'replace') add(item, folder, existing.address, true)
-      else if (this.choice === 'skip') this.skip(item)
+      const { choice } = this.answers.get(item)!
+      if (choice === 'replace') add(item, folder, existing.address, true)
+      else if (choice === 'skip') this.skip(item)
       else {
         for (let n = 2; ; n++) {
           const name = numberedName(item.file.name, n)
@@ -462,7 +474,10 @@ export class ImportRun {
     }
     // the file may be there although the answer was lost, or a second try found the first one done
     if (reason === 'taken' || reason === 'unreachable' || reason === 'server') {
-      if (await this.arrived(job)) reason = null
+      const found = await this.arrived(job)
+      if (found === 'same') reason = null
+      // what has the name may be what a broken try of this very file left behind: not somebody else's file
+      else if (found === 'other' && job.broke && !job.overwrite) reason = 'partial'
       if (this.abort.signal.aborted) return
     }
     this.state.running = this.state.running.filter((r) => r !== row)
@@ -485,23 +500,27 @@ export class ImportRun {
     this.emit()
   }
 
-  private async arrived(job: Job): Promise<boolean> {
+  /** What has the job's name now: a file of its size, something else, or nothing that could be seen. */
+  private async arrived(job: Job): Promise<'same' | 'other' | 'none'> {
     try {
       const entries = await this.list(job.folder.address)
       const segment = job.address.slice(job.address.lastIndexOf('/') + 1)
-      return entries?.get(nfc(decodeURIComponent(segment)))?.size === job.item.file.size
+      const entry = entries?.get(nfc(decodeURIComponent(segment)))
+      if (!entry) return 'none'
+      return entry.size === job.item.file.size ? 'same' : 'other'
     } catch {
-      return false
+      return 'none'
     }
   }
 
-  private putWhole({ item, address, overwrite }: Job): Promise<Response> {
+  private putWhole(job: Job): Promise<Response> {
+    const { item, address, overwrite } = job
     // ?overwrite=false: the listing was taken earlier, so the server is told to keep whatever has the name now
-    return this.request(`/api/files/${address}${overwrite ? '' : '?overwrite=false'}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': item.file.type || 'application/octet-stream' },
-      body: item.file,
-    })
+    return this.request(
+      `/api/files/${address}${overwrite ? '' : '?overwrite=false'}`,
+      { method: 'PUT', headers: { 'Content-Type': item.file.type || 'application/octet-stream' }, body: item.file },
+      () => (job.broke = true),
+    )
   }
 
   /** The parts of one file strictly in order; a part that did not get through is sent again by itself. */
