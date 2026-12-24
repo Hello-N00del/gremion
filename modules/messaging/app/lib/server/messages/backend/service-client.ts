@@ -23,6 +23,7 @@ import { getTenant } from '$lib/server/tenant/context'
 import { getKeycloakJwt } from '../matrix-creds'
 import { refuseNamespacedServiceBackend } from '../chat-identity-guard'
 import { roomNameFromMatrixId, dmRoomName } from '../livekit-client'
+import { isPollType, type PollData } from '../polls/poll-events'
 import type {
   LivekitPort,
   MatrixClientPort,
@@ -251,6 +252,30 @@ class ServiceMatrixClient implements MatrixClientPort {
       'messages.send',
       '/api/v1/messages/send',
       { userToken, roomId, content },
+    )
+    return res.eventId
+  }
+
+  // Polls have no operation of their own: messages.list with a pollId reads one poll with its votes.
+  async getPoll(userToken: string, roomId: string, pollId: string): Promise<PollData | null> {
+    const res = await this.leaf.leafJson<{ poll?: PollData | null }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, pollId },
+      true,
+    )
+    // Only an explicit null means there is no such poll.
+    if (res.poll === undefined) throw new MessagesServiceError(502, 'messages.list answered without a poll')
+    return res.poll
+  }
+
+  // And messages.send with a type sends a poll event.
+  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+    if (!isPollType(type)) throw new Error('Not a poll event type')
+    const res = await this.leaf.leafJson<{ eventId: string }>(
+      'messages.send',
+      '/api/v1/messages/send',
+      { userToken, roomId, type, content },
     )
     return res.eventId
   }

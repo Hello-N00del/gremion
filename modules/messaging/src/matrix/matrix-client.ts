@@ -13,7 +13,16 @@
 // caches the exchanged token on its side).
 
 import { randomUUID } from 'node:crypto'
-import { parsePollStart, POLL_END, POLL_RESPONSE, POLL_START, type PollInfo } from './poll-events.js'
+import {
+  isPollType,
+  parsePollStart,
+  POLL_END,
+  POLL_RESPONSE,
+  POLL_START,
+  readPoll,
+  type PollData,
+  type PollInfo,
+} from './poll-events.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
 
@@ -155,8 +164,12 @@ export interface MatrixLeafClient {
   getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null>
   /** Redact an event as the user. */
   redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
+  /** A poll with all its votes; null when the event is no poll to show. */
+  getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
   /** Send a message → the new event id. */
   sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** Send a poll start, vote or end → the new event id. Any other type is refused. */
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Set/clear the typing indicator for a user in a room. */
@@ -299,14 +312,19 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return { messages, end: raw.end }
   }
 
-  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null> {
-    let event: Partial<RawTimelineEvent>
+  /** One event as served; null when there is none (404). */
+  async function fetchEvent(userToken: string, roomId: string, eventId: string): Promise<RawTimelineEvent | null> {
     try {
-      event = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, userToken)) as Partial<RawTimelineEvent>
+      return (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, userToken)) as RawTimelineEvent
     } catch (err) {
       if (err instanceof MatrixHttpError && err.status === 404) return null
       throw err
     }
+  }
+
+  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null> {
+    const event = await fetchEvent(userToken, roomId, eventId)
+    if (!event) return null
     return {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
@@ -314,15 +332,34 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     }
   }
 
+  async function getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null> {
+    const room = encodeURIComponent(roomId)
+    const relations = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference`
+    return readPoll(
+      await fetchEvent(userToken, roomId, eventId),
+      (query) => cs('GET', `${relations}?${query}`, userToken),
+      () => cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken),
+    )
+  }
+
   async function redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
     const txnId = randomUUID()
     await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, userToken, reason ? { reason } : {})
   }
 
-  async function sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
+  async function send(userToken: string, roomId: string, type: string, content: unknown): Promise<string> {
     const txnId = randomUUID()
-    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`, userToken, content)
+    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${txnId}`, userToken, content)
     return (res as { event_id: string }).event_id
+  }
+
+  async function sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
+    return send(userToken, roomId, 'm.room.message', content)
+  }
+
+  async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+    if (!isPollType(type)) throw new Error('Not a poll event type')
+    return send(userToken, roomId, type, content)
   }
 
   async function setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void> {
@@ -429,7 +466,9 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     getMessages,
     getEvent,
     redactEvent,
+    getPoll,
     sendMessage,
+    sendPollEvent,
     setReadMarker,
     sendTyping,
     uploadMedia,

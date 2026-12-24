@@ -10,7 +10,16 @@ import { isShowableName } from '$lib/components/messaging/sender-label'
 import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
-import { parsePollStart, POLL_END, POLL_RESPONSE, POLL_START, type PollInfo } from './polls/poll-events'
+import {
+  isPollType,
+  parsePollStart,
+  POLL_END,
+  POLL_RESPONSE,
+  POLL_START,
+  readPoll,
+  type PollData,
+  type PollInfo
+} from './polls/poll-events'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Cache Matrix access tokens per Keycloak user sub.
@@ -609,8 +618,18 @@ class MatrixClient {
     await this.redact(this.adminToken, roomId, eventId, reason)
   }
 
-  // Not through cs(): a 404 is an answer here, not a failure.
   private async readEvent(token: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    const event = await this.fetchEvent(token, roomId, eventId)
+    if (!event) return null
+    return {
+      sender: typeof event.sender === 'string' ? event.sender : '',
+      type: typeof event.type === 'string' ? event.type : '',
+      deleted: Boolean(event.unsigned?.redacted_because)
+    }
+  }
+
+  // Not through cs(): a 404 is an answer here, not a failure.
+  private async fetchEvent(token: string, roomId: string, eventId: string): Promise<RawTimelineEvent | null> {
     const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`
     const res = await fetch(this.baseUrl + path, {
       method: 'GET',
@@ -622,12 +641,18 @@ class MatrixClient {
       if (isDeadTokenResponse(res.status, err.errcode)) evictMatrixToken(token)
       throw new Error(`Matrix GET ${path} → ${res.status}: ${err.error ?? ''}`)
     }
-    const event = (await res.json()) as Partial<RawTimelineEvent>
-    return {
-      sender: typeof event.sender === 'string' ? event.sender : '',
-      type: typeof event.type === 'string' ? event.type : '',
-      deleted: Boolean(event.unsigned?.redacted_because)
-    }
+    return (await res.json()) as RawTimelineEvent
+  }
+
+  // A poll with all its votes, read with the USER's own token; null when the event is no poll to show.
+  async getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null> {
+    const room = encodeURIComponent(roomId)
+    const relations = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference`
+    return readPoll(
+      await this.fetchEvent(userToken, roomId, eventId),
+      (query) => this.cs('GET', `${relations}?${query}`, userToken),
+      () => this.cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken)
+    )
   }
 
   private async redact(token: string, roomId: string, eventId: string, reason?: string): Promise<void> {
@@ -645,10 +670,20 @@ class MatrixClient {
     roomId: string,
     content: { msgtype: string; body: string; url?: string }
   ): Promise<string> {
+    return this.send(userToken, roomId, 'm.room.message', content)
+  }
+
+  // Send a poll start, vote or end with the USER's own token; no other event type leaves here.
+  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+    if (!isPollType(type)) throw new Error('Not a poll event type')
+    return this.send(userToken, roomId, type, content)
+  }
+
+  private async send(userToken: string, roomId: string, type: string, content: unknown): Promise<string> {
     const txnId = crypto.randomUUID()
     const res = await this.cs(
       'PUT',
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${txnId}`,
       userToken,
       content
     )
