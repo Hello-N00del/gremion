@@ -108,7 +108,7 @@ describe('createSenderNameResolver', () => {
     expect(lookup).toHaveBeenCalledTimes(1)
   })
 
-  it('removes the name of an unknown member, and reads one from the id when the lookup of an active account fails', async () => {
+  it('removes the name of an unknown member, and reads no name from the id when the lookup of an active account fails', async () => {
     const r = createSenderNameResolver(
       async (u) => {
         if (u.startsWith('max')) throw new Error('keycloak down')
@@ -118,7 +118,8 @@ describe('createSenderNameResolver', () => {
     )
     const names = await r.resolveMany([ERIKA, MAX])
     expect(names.get(ERIKA)).toBeNull()
-    expect(names.get(MAX)).toBe('Max Mustermann')
+    expect(names.get(MAX)).toBeUndefined()
+    expect(names.has(MAX)).toBe(true)
   })
 
   it('never uses an address, not even one stored as the name', async () => {
@@ -132,7 +133,7 @@ describe('createSenderNameResolver', () => {
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValue({ firstName: 'Erika', lastName: 'Muster' })
     const r = createSenderNameResolver(lookup, { now: () => now, negativeTtlMs: 1_000, ttlMs: 60_000, accountActive: async () => true })
-    expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika')
+    expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBeUndefined()
     now = 2_000
     expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika Muster')
     expect(lookup).toHaveBeenCalledTimes(2)
@@ -192,7 +193,7 @@ describe('failures are logged, not silent', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     m.listUsers.mockRejectedValue(Object.assign(new Error('403 for erika_40example.org'), { name: 'KeycloakError' }))
     const names = await getSenderNameResolver().resolveMany([ERIKA])
-    expect(names.get(ERIKA)).toBe('Erika')
+    expect(names.get(ERIKA)).toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(1)
     const logged = JSON.stringify(warn.mock.calls[0])
     expect(logged).toContain('tenant-a')
@@ -227,12 +228,12 @@ describe('failures are logged, not silent', () => {
 })
 
 describe('time budget', () => {
-  it('answers with fallbacks when the identity service hangs, and still fills the cache', async () => {
+  it('answers that the sender is unknown when the identity service hangs, and still fills the cache', async () => {
     let release: (v: { firstName: string; lastName: string }) => void = () => {}
     const lookup = vi.fn(() => new Promise<{ firstName: string; lastName: string }>((res) => { release = res }))
     const r = createSenderNameResolver(lookup, { budgetMs: 20, accountActive: async () => true })
     const names = await r.resolveMany([ERIKA])
-    expect(names.get(ERIKA)).toBe('Erika')
+    expect(names.get(ERIKA)).toBeUndefined()
     release({ firstName: 'Erika', lastName: 'Muster' })
     await new Promise((res) => setTimeout(res, 5))
     expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika Muster')

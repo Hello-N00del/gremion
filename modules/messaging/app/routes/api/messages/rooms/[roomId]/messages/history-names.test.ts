@@ -112,7 +112,9 @@ describe('GET /api/messages/rooms/[roomId]/messages', () => {
   it('still returns the messages when the identity service is down', async () => {
     m.listUsers.mockReset().mockRejectedValue(new Error('down'))
     const { data } = await get()
-    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika', 'Max Mustermann', 'Erika'])
+    const unknown = messages['status.unknown']()
+    expect(data.messages.map((x) => x.senderDisplayName)).toEqual([unknown, unknown, unknown])
+    expect(data.messages.map((x) => (x as { body?: string }).body)).toEqual(['$1', '$2', '$3'])
   })
 })
 

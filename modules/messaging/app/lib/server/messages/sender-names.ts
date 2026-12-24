@@ -12,8 +12,10 @@
 // The name of a person goes, the content stays. A sender whose chat account is switched off, whose
 // sign-in account is gone, or whom the erasure reports know is labelled with the neutral text of an
 // erased person, and the sender id is replaced, because it is made from the user name. A name made
-// from the id is that user name, so it is shown only while the chat account is known to be active;
-// otherwise the label says that the sender is unknown.
+// from the id is that user name, so it is shown only for a member the sign-in service answered about
+// and while the chat account is known to be active; otherwise the label says that the sender is
+// unknown. A lookup that failed or has not ended is such a case, so every sender reads as unknown
+// while the sign-in service is down.
 //
 // A voter of a poll is named (resolveVoters) only with a real name from the identity data, never
 // one derived from the id, only while the chat account is active and never when erased.
@@ -38,8 +40,9 @@ export interface NameParts {
 export type UsernameLookup = (username: string) => Promise<NameParts | null>
 
 export interface SenderNameResolver {
-  /** sender id -> label, or null for a sender whose name is removed. Every requested id is in the map. */
-  resolveMany(senders: readonly string[]): Promise<Map<string, string | null>>
+  /** sender id -> label, null for a sender whose name is removed, undefined for a sender who is unknown.
+   *  Every requested id is in the map. */
+  resolveMany(senders: readonly string[]): Promise<Map<string, string | null | undefined>>
   /** voter id -> name, only for those who may be named: the identity data has a real name, the chat
    *  account is active AND the person is not erased. Every other id is absent; there is no fallback. */
   resolveVoters(voters: readonly string[]): Promise<Map<string, string>>
@@ -240,15 +243,16 @@ export function createSenderNameResolver(
       const unique = [...new Set(senders)]
       const { members, active } = await readBoth(withUsername(unique))
       const erased = await erasedAmong(members)
-      const labelOf = (id: string): string | null => {
+      const labelOf = (id: string): string | null | undefined => {
         // Another customer's member: not read here, and labelled with the whole localpart as before.
         if (!usernameOf(id)) return fallbackSenderName(id, slug)
         const member = members.get(id)
         const isErased = member?.state === 'known' && member.id !== null && erased?.has(member.id) === true
         if (active.get(id) === false || member?.state === 'gone' || isErased) return null
-        if (erased === null) return m['status.unknown']()
-        if (member?.state === 'known' && member.name) return member.name
-        return active.get(id) === true ? fallbackSenderName(id, slug) : m['status.unknown']()
+        // A lookup that failed or has not ended says nothing about the person.
+        if (erased === null || member?.state !== 'known') return undefined
+        if (member.name) return member.name
+        return active.get(id) === true ? fallbackSenderName(id, slug) : undefined
       }
       return new Map(unique.map((id) => [id, labelOf(id)]))
     },
@@ -405,7 +409,7 @@ export async function withSenderNames<T extends object>(
   resolver: SenderNameResolver | null = tryGetSenderNameResolver(),
 ): Promise<T[]> {
   const senders = messages.map(senderOf).filter((s): s is string => s !== null)
-  let names = new Map<string, string | null>()
+  let names = new Map<string, string | null | undefined>()
   if (resolver && senders.length > 0) {
     try {
       names = await resolver.resolveMany(senders)
