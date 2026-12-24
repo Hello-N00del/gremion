@@ -3,7 +3,15 @@
 // /auth/resources/ only, pin first, same chain; never /auth/admin, never
 // another realm, never a host the tenant does not route.
 import { describe, expect, it } from 'vitest'
-import { KEYCLOAK_ROUTER_PRIORITY, KEYCLOAK_SERVICE, keycloakRouterName, renderTenantRouter } from '../src/render.js'
+import {
+  KEYCLOAK_ROUTER_PRIORITY,
+  KEYCLOAK_SERVICE,
+  SIGNIN_ROUTER_PRIORITY,
+  keycloakRouterName,
+  renderTenantRouter,
+  signinRouterName,
+} from '../src/render.js'
+import { MW_RATELIMIT_SIGNIN } from '../src/platform-middlewares.js'
 import { deps } from './helpers.js'
 
 function render(hosts: string[], keycloak?: { realm: string; host: string }) {
@@ -48,15 +56,33 @@ describe('the realm router (TDD 18)', () => {
 
   it('never routes /auth/admin, /auth/js, a bare /auth or another realm', () => {
     expect(yaml).not.toMatch(/\/auth\/admin|\/auth\/js|PathPrefix\(`\/auth`\)|PathPrefix\(`\/auth\/realms\/`\)/)
-    expect(yaml.match(/\/auth\/realms\/[a-z0-9-]+\//g)).toEqual(['/auth/realms/musterstadt/'])
+    // the realm router and its sign-in sibling: twice this realm, never another
+    expect(yaml.match(/\/auth\/realms\/[a-z0-9-]+\//g)).toEqual(['/auth/realms/musterstadt/', '/auth/realms/musterstadt/'])
     // declares no service and no new middleware: the pins and the per-IP cap only
     expect(yaml).not.toMatch(/^ {2}services:/m)
+  })
+
+  it('counts sign-in form posts on their own rate tier: POST only, this realm only, above the realm router', () => {
+    const signin = block(yaml, 'tenant-musterstadt.signin')
+    expect(signinRouterName('musterstadt')).toBe('tenant-musterstadt.signin')
+    expect(signin).toContain('entryPoints: ["websecure"]')
+    expect(signin).toContain('rule: "Host(`rat.musterstadt.example`) && Method(`POST`) && PathPrefix(`/auth/realms/musterstadt/`)"')
+    expect(signin).toContain(`service: "${KEYCLOAK_SERVICE}"`)
+    expect(signin).toContain(`priority: ${SIGNIN_ROUTER_PRIORITY}`)
+    expect(SIGNIN_ROUTER_PRIORITY).toBeGreaterThan(KEYCLOAK_ROUTER_PRIORITY)
+    expect(signin).toMatch(/tls:\n {8}certResolver: "le-http"/)
+    const mws = [...signin.matchAll(/^ {8}- "([^"]+)"$/gm)].map((m) => m[1])
+    // the realm router's chain with the sign-in tier in the place of the app tier, so no proxy-trust stamp either
+    expect(mws).toEqual(['edge-hostpin-musterstadt@file', 'edge-hsts-custom@docker', MW_RATELIMIT_SIGNIN, 'edge-perip-musterstadt@file'])
+    expect(r.signinRouter).toMatchObject({ name: 'tenant-musterstadt.signin', host: 'rat.musterstadt.example', pin: 'edge-hostpin-musterstadt', chain: mws })
   })
 
   it('without the keycloak option the render is the TASK-034 shape (no Keycloak router)', () => {
     const plain = render(['rat.musterstadt.example'])
     expect(plain.yaml).not.toMatch(/keycloak|\/auth/)
     expect(plain.keycloakRouter ?? null).toBeNull()
+    expect(plain.signinRouter ?? null).toBeNull()
+    expect(plain.yaml).not.toMatch(/signin/)
   })
 
   it('refuses a Keycloak host the tenant does not route, and a realm that is not a slug', () => {
@@ -84,10 +110,25 @@ describe('the realm router (TDD 18)', () => {
     expect(keycloakRouterName('foo')).not.toMatch(/^tenant-[a-z0-9-]{1,30}$/)
   })
 
-  it('with two hosts, the realm router sits on the issuer host only', () => {
+  it('the sign-in router name collides with no other tenant: customers foo and foo-signin', () => {
+    const of = (slug: string) => renderTenantRouter({ slug, domains: [{ host: `rat.${slug}.example` }], ...deps, keycloak: { realm: slug, host: `rat.${slug}.example` } })
+    const names = (y: string) => [...y.matchAll(/^ {4}([A-Za-z0-9_.-]+):\s*$/gm)].map((m) => m[1])
+    const a = new Set(names(of('foo').yaml!))
+    expect(a.has('tenant-foo.signin')).toBe(true)
+    expect(names(of('foo-signin').yaml!).filter((n) => a.has(n))).toEqual([])
+    expect(signinRouterName('foo')).not.toMatch(/^tenant-[a-z0-9-]{1,30}$/)
+  })
+
+  it('with two hosts, the realm router and its sign-in router sit on the issuer host only', () => {
     const two = render(['a.musterstadt.example', 'rat.musterstadt.example'], { realm: 'musterstadt', host: 'rat.musterstadt.example' })
     expect(two.keycloakRouter?.host).toBe('rat.musterstadt.example')
     expect(two.keycloakRouter?.pin).toBe('edge-hostpin-musterstadt-1')
-    expect((two.yaml!.match(/service: "keycloak@docker"/g) ?? []).length).toBe(1)
+    expect((two.yaml!.match(/service: "keycloak@docker"/g) ?? []).length).toBe(2)
+    expect(two.signinRouter?.host).toBe('rat.musterstadt.example')
+    expect(two.signinRouter?.pin).toBe('edge-hostpin-musterstadt-1')
+    for (const name of ['tenant-musterstadt.kc', 'tenant-musterstadt.signin']) {
+      expect(block(two.yaml!, name)).toContain('rule: "Host(`rat.musterstadt.example`)')
+      expect(block(two.yaml!, name)).toContain('- "edge-hostpin-musterstadt-1@file"')
+    }
   })
 })
