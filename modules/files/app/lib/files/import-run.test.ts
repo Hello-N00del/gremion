@@ -355,6 +355,16 @@ describe('ImportRun', () => {
     expect([...api.files.keys()]).toEqual([])
   })
 
+  it('lists what the browser could not read in a dropped folder, also after another try', async () => {
+    const api = server()
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: api.fetcher as typeof fetch, retryDelays: [0, 0], onChange: (s) => states.push(s) })
+    await importRun.start(Promise.resolve({ files: [{ dirs: [], file: file('open.txt') }], folders: [], unreadable: ['locked'] }))
+    expect(states.at(-1)).toMatchObject({ total: 2, uploaded: 1, failed: [{ name: 'locked', reason: 'unreadable' }] })
+    await importRun.retry()
+    expect(states.at(-1)!.failed).toEqual([{ name: 'locked', reason: 'unreadable' }])
+  })
+
   it('tries the failed ones again, with the answer given before', async () => {
     const api = server({ 'b.txt': 9 })
     api.scripted.push({ match: (c) => c.method === 'PUT' && c.url.includes('a.txt'), answer: () => api.json(500, {}) })

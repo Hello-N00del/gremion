@@ -133,7 +133,7 @@
   "files.importKeep": "Beide behalten",
   "files.importSkip": "Überspringen",
   "files.importWhyName": "Der Name wird nicht angenommen.",
-  "files.importWhyUnreadable": "Auf deinem Gerät nicht lesbar.",
+  "files.importWhyUnreadable": "Auf deinem Gerät nicht lesbar oder seit der Auswahl geändert. Bitte wähle die Datei neu aus.",
   "files.importWhyFolder": "Der Ordner dafür ließ sich nicht anlegen oder lesen.",
   "files.importWhyBlocked": "Eine Datei und ein Ordner hätten denselben Namen.",
   "files.importWhyTaken": "Inzwischen gibt es schon eine Datei mit diesem Namen.",

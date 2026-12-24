@@ -133,7 +133,7 @@
   "files.importKeep": "Keep both",
   "files.importSkip": "Skip",
   "files.importWhyName": "The name is not accepted.",
-  "files.importWhyUnreadable": "It cannot be read on your device.",
+  "files.importWhyUnreadable": "It cannot be read on your device, or it has changed since you chose it. Please choose the file again.",
   "files.importWhyFolder": "Its folder could not be made or read.",
   "files.importWhyBlocked": "A file and a folder would have the same name.",
   "files.importWhyTaken": "A file with this name has appeared meanwhile.",
