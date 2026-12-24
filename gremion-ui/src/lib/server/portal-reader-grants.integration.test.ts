@@ -14,7 +14,11 @@
  *      and every other role keeps every row. Proven with a customer database's
  *      ownership (a NOBYPASSRLS owner role, the app role a member of it), both
  *      for an upgrade (the file applied by the app role over existing rows) and
- *      for a new database (the whole chain applied by the owner).
+ *      for a new database (the whole chain applied by the owner);
+ *   5. in both layouts, of those two tables the reader reads the COLUMNS the
+ *      portal uses and no other: the portal's own query texts (read from
+ *      gremion-public/src/lib/server/public-db.ts, not copied) answer as the
+ *      reader, every other column is refused, and the app role keeps every column.
  *
  * DESTRUCTIVE: it CREATEs and DROPs databases on the server DATABASE_URL names.
  * So, like every truncating or dropping harness, it runs the no-truncate guard
@@ -26,7 +30,8 @@
  * PORTAL_GRANT_PROOF_058 replaces 058's bytes with another file -- only for the
  * watched-RED drill against the pre-TASK-054 058 (`git show fa99132:...`).
  * PORTAL_GRANT_PROOF_OMIT=<basename> leaves one kernel file out of the chain,
- * the watched-RED drill of case 4 (0071_public_reader_rows.sql).
+ * the watched-RED drill of cases 4 (0071_public_reader_rows.sql) and 5
+ * (0072_public_reader_columns.sql).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -41,6 +46,7 @@ const MIGRATIONS = path.join(UI_ROOT, 'migrations')
 const CONTENT_1200 = path.resolve(UI_ROOT, '..', 'modules', 'content', 'app', 'migrations', '1200_content_news_posts.sql')
 const READER = 'gremion_public_reader'
 const EXACT_READ_SET = ['org_units', 'protocols']
+const PORTAL_DB_SOURCE = path.resolve(UI_ROOT, '..', 'gremion-public', 'src', 'lib', 'server', 'public-db.ts')
 const MUST_NOT_READ = ['calendar_events', 'event_recurrence', 'protocol_resolutions', 'resolution_challenges']
 
 /** The same server and user as the (guarded) DATABASE_URL, another database. */
@@ -109,12 +115,12 @@ async function applyAll(sql: postgres.Sql, files: Array<{ name: string; sql: str
   }
 }
 
-/** Every relation in `public` the reader may SELECT, sorted. */
+/** Every relation in `public` the reader may SELECT in, whole or by column, sorted. */
 async function readable(sql: postgres.Sql): Promise<string[]> {
   const rows = await sql<{ relname: string }[]>`
     SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','p')
-      AND has_table_privilege(${READER}, c.oid, 'SELECT')
+      AND has_any_column_privilege(${READER}, c.oid, 'SELECT')
     ORDER BY c.relname`
   return rows.map((r) => r.relname)
 }
@@ -250,6 +256,64 @@ const PUBLISHED_CLOSED_UNIT = '00000000-0000-4000-8000-000000000104'
 const ALL_UNITS = [OPEN_UNIT, CLOSED_UNIT]
 const ALL_PROTOCOLS = [DRAFT, SUBMITTED, PUBLISHED, PUBLISHED_CLOSED_UNIT]
 
+/** The columns of the two tables that the portal's queries select, filter and sort by. */
+const PORTAL_COLUMNS = {
+  org_units: ['created_at', 'description', 'id', 'name', 'parent_id', 'visibility'],
+  protocols: [
+    'body_html',
+    'committee_id',
+    'created_at',
+    'id',
+    'meeting_date',
+    'pdf_nextcloud_path',
+    'status',
+    'title',
+  ],
+}
+/** Columns that must be among the refused ones (else the refusals below could be empty). */
+const INTERNAL_COLUMNS = {
+  org_units: ['kind'],
+  protocols: ['approval_poll_id', 'approved_by', 'created_by', 'nextcloud_draft_path', 'revision_notes', 'submitted_by'],
+}
+
+async function columnsOf(sql: postgres.Sql, table: string): Promise<string[]> {
+  const rows = await sql<{ name: string }[]>`
+    SELECT attname::text AS name FROM pg_attribute
+    WHERE attrelid = ${'public.' + table}::regclass AND attnum > 0 AND NOT attisdropped`
+  return rows.map((r) => r.name).sort()
+}
+
+/**
+ * The tagged `sql` templates of the portal's query module, in file order. The
+ * module is read, not imported: it builds with the portal app's own config.
+ * The count of SELECTs guards that no query is written in another way.
+ */
+function portalQueries(): { absent: string; list: string; byId: string; committees: string } {
+  const source = readFileSync(PORTAL_DB_SOURCE, 'utf8')
+  const code = source.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
+  const templates = [...code.matchAll(/(?:\bsql|getPublicDb\(\))<[^>]*>`([^`]*)`/g)].map((m) => m[1]!)
+  const selects = (text: string) => text.match(/\bSELECT\b/gi)?.length ?? 0
+  expect(templates, 'a query added to public-db.ts has to be run here too').toHaveLength(4)
+  expect(selects(templates.join('\n'))).toBe(selects(code))
+  const [absent, list, byId, committees] = templates as [string, string, string, string]
+  return { absent, list, byId, committees }
+}
+
+/** One of those templates, run with its `${name}` places bound as parameters. */
+async function runPortalQuery(
+  tx: postgres.TransactionSql,
+  template: string,
+  values: Record<string, string | number | null> = {},
+): Promise<postgres.Row[]> {
+  const params: Array<string | number | null> = []
+  const text = template.replace(/\$\{(\w+)\}/g, (_, name: string) => {
+    if (!(name in values)) throw new Error(`no value for \${${name}} of a portal query`)
+    params.push(values[name]!)
+    return `$${params.length}`
+  })
+  return [...(await tx.unsafe(text, params))]
+}
+
 /** Thrown to roll a transaction back after its assertions have passed. */
 const ROLLBACK = new Error('rollback')
 
@@ -376,6 +440,59 @@ describe('the rows the portal role sees', () => {
         throw ROLLBACK
       })
       await expect(done).rejects.toBe(ROLLBACK)
+    })
+
+    it('the queries of the portal run as the portal role and answer with the published rows', async () => {
+      const q = portalQueries()
+      await asRole(db(), READER, async (tx) => {
+        expect(await runPortalQuery(tx, q.absent)).toEqual([{ absent: false }])
+        expect((await runPortalQuery(tx, q.committees)).map((c) => c.id)).toEqual([OPEN_UNIT])
+        const list = async (filterId: string | null) =>
+          (await runPortalQuery(tx, q.list, { filterId, limit: 50 })).map((r) => [r.id, r.committee_name])
+        expect(await list(null)).toEqual([[PUBLISHED, 'Open unit']])
+        expect(await list(OPEN_UNIT)).toEqual([[PUBLISHED, 'Open unit']])
+        expect(await list(CLOSED_UNIT)).toEqual([])
+        expect(await runPortalQuery(tx, q.byId, { id: PUBLISHED })).toMatchObject([
+          { id: PUBLISHED, committee_name: 'Open unit' },
+        ])
+        expect(await runPortalQuery(tx, q.byId, { id: DRAFT })).toEqual([])
+      })
+    })
+
+    it('the portal role reads the columns the portal uses, and every other column is refused', async () => {
+      for (const table of ['org_units', 'protocols'] as const) {
+        const all = await columnsOf(db(), table)
+        const refused = all.filter((c) => !PORTAL_COLUMNS[table].includes(c))
+        expect(refused, table).toEqual(expect.arrayContaining(INTERNAL_COLUMNS[table]))
+        const [held] = await db()<{ table: boolean; write: boolean }[]>`
+          SELECT has_table_privilege(${READER}, ${'public.' + table}, 'SELECT') AS "table",
+                 has_any_column_privilege(${READER}, ${'public.' + table}, 'INSERT, UPDATE, REFERENCES') AS write`
+        expect(held, table).toEqual({ table: false, write: false })
+        for (const column of [...refused, '*']) {
+          await expect(
+            asRole(db(), READER, async (tx) => {
+              await tx.unsafe(`SELECT ${column} FROM public.${table} LIMIT 1`)
+            }),
+            `${table}.${column}`,
+          ).rejects.toThrow(/permission denied/)
+        }
+        await asRole(db(), READER, async (tx) => {
+          await tx.unsafe(`SELECT ${PORTAL_COLUMNS[table].join(', ')} FROM public.${table}`)
+          // fresh-init-proof.sh logs the reader in and reads with no column named
+          expect(await tx.unsafe(`SELECT 1 AS one FROM public.${table} LIMIT 1`)).toHaveLength(1)
+        })
+      }
+    })
+
+    it('the app role and a role that holds SELECT on the tables keep every column', async () => {
+      for (const table of ['org_units', 'protocols'] as const) {
+        const all = await columnsOf(db(), table)
+        for (const role of [APP, SELECT_ONLY]) {
+          const rows = await asRole(db(), role, async (tx) => [...(await tx.unsafe(`SELECT * FROM public.${table}`))])
+          expect(rows.length, `${role} ${table}`).toBeGreaterThan(1)
+          expect(Object.keys(rows[0]!).sort(), `${role} ${table}`).toEqual(all)
+        }
+      }
     })
 
     it('row security is enabled on both tables and not forced', async () => {

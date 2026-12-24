@@ -65,7 +65,8 @@ created by `gremion-tenant init`) and every customer's kernel database. Each
 enabled module has its own PostgreSQL server (`<id>-postgres`) and the governance
 databases live on `governance-postgres`. A read-only login role
 `gremion_public_reader` is also created by the init script (used by
-`gremion-public`); it is granted SELECT on app tables by migration 0058.
+`gremion-public`); what it may read of the app tables is set by the migrations 0058,
+0071 (rows) and 0072 (columns).
 
 ---
 

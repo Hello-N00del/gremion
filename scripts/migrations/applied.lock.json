@@ -121,6 +121,7 @@
         "0069_audit_scope_index.sql": "0fd312f473766848f50e2b3ba03bbbd79b0282206cb9ce527a31d85c9db4ad1e",
         "0070_member_invite.sql": "12b65dfe7ecc839702114e485d69b04ff2100bbbdaea4ee9cb622e3dfec8263b",
         "0071_public_reader_rows.sql": "0f22397bef0e43108695d6cef9d9739451002cf15e8cf63841d6fde4df4907cc",
+        "0072_public_reader_columns.sql": "c45db378c98f104037303a90b1b80366108d35172fa04d3fe645985a3f4b78c7",
         "1200_content_news_posts.sql": "dabcd6a81e45b8dc6ac1dbfc4cbfb77286bc5471ee3eb18c2ae5bbacbc508707",
         "1201_news_posts_public_reader_columns.sql": "b3d0f74a26a63a560111ac9cdad9ba603f2e34b9d75b3bf2769c7dc103acd801",
         "1202_news_posts_publish_origin.sql": "a12bed73d2df61131096268ff65e24edf1c657d129752e10cd6eb283e03734aa"
