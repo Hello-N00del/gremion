@@ -97,6 +97,25 @@ describe('governanceEnsure without check', () => {
     expect(await doneRows(d, row.id)).toHaveLength(1)
   })
 
+  it('a done row that a concurrent run recorded first gives pass', async () => {
+    const w = world()
+    const d = deps(w)
+    const row = customer(w, 'musterstadt')
+    await seedEarlierSteps(d, row.id)
+    const real = d.ledger.append.bind(d.ledger)
+    // between this run's read of the ledger and its append, another run records the step
+    const append = vi.spyOn(d.ledger, 'append').mockImplementation(async (id, kind, status, operatorId) => {
+      await real(id, kind, status, operatorId)
+      return real(id, kind, status, operatorId)
+    })
+
+    const results = await governanceEnsure([row], ENSURE, d)
+
+    expect(append).toHaveBeenCalledTimes(1)
+    expect(results).toEqual([{ customerId: row.id, outcome: 'pass' }])
+    expect(await doneRows(d, row.id)).toHaveLength(1)
+  })
+
   it('a database bound to another customer fails, keeps its binding and records nothing as done', async () => {
     const w = world()
     const d = deps(w)
