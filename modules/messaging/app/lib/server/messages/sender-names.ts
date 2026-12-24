@@ -9,9 +9,13 @@
 // NEVER throws: a failed lookup must not take the message list or the live sync down. A failure
 // is still logged (tenant id and error kind only, never the member), because the fallback reads
 // like a real name and would otherwise hide a broken identity lookup.
+//
+// The voters of a poll are named more strictly (resolveVoters): only with a real name from the
+// identity data, never one derived from the id, and only while the chat account is active.
 
 import { currentTenantId } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
+import { getSynapseAdmin } from './synapse-admin'
 import { fallbackSenderName, isShowableName, localpartOf } from '$lib/components/messaging/sender-label'
 import { displayUsername, identitySlug } from './matrix-namespace'
 
@@ -27,6 +31,9 @@ export type UsernameLookup = (username: string) => Promise<NameParts | null>
 export interface SenderNameResolver {
   /** sender id -> label. Every requested id is present in the map; a miss maps to the fallback. */
   resolveMany(senders: readonly string[]): Promise<Map<string, string>>
+  /** voter id -> name, only for those who may be named: the identity data has a real name AND the chat
+   *  account is active. Every other id is absent; there is no fallback. */
+  resolveVoters(voters: readonly string[]): Promise<Map<string, string>>
   /** Test/maintenance hook: forget every cached name. */
   clear(): void
 }
@@ -48,6 +55,29 @@ function nameOf(parts: NameParts | null): string | null {
   return isShowableName(full) ? full : null
 }
 
+/** Run `work` on every item, at most CONCURRENCY at a time. A slow item holds up only its own slot. */
+async function eachLimited<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const slot = async () => {
+    while (next < items.length) await work(items[next++]!)
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, slot))
+}
+
+/** Wait for `work`, at most `ms`. Past that the work keeps running and fills the caches for the next call. */
+async function withinBudget(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((res) => {
+    timer = setTimeout(res, ms)
+  })
+  try {
+    await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+  work.catch(() => {})
+}
+
 export function createSenderNameResolver(
   lookup: UsernameLookup,
   opts: {
@@ -59,6 +89,10 @@ export function createSenderNameResolver(
     onError?: (error: unknown) => void
     /** MATRIX_IDENTITY=namespaced: the customer's slug, which prefixes every localpart of its members. */
     slug?: string | null
+    /** Whether the chat account of an id exists and is not deactivated. Without it resolveVoters names nobody. */
+    accountActive?: (userId: string) => Promise<boolean>
+    /** Called once per failed account read, rate-limited like onError. */
+    onAccountError?: (error: unknown) => void
   } = {},
 ): SenderNameResolver {
   const ttl = opts.ttlMs ?? TTL_MS
@@ -79,6 +113,36 @@ export function createSenderNameResolver(
   }
   const cache = new Map<string, Entry>()
   const inflight = new Map<string, Promise<string | null>>()
+  const accounts = new Map<string, { active: boolean; expiresAt: number }>()
+  const reading = new Map<string, Promise<boolean>>()
+
+  function fetchActive(userId: string, read: (userId: string) => Promise<boolean>): Promise<boolean> {
+    const hit = accounts.get(userId)
+    if (hit && now() < hit.expiresAt) return Promise.resolve(hit.active)
+    const pending = reading.get(userId)
+    if (pending) return pending
+    // Started in a then(), so that a read that throws at once is handled after it is registered.
+    const p = Promise.resolve()
+      .then(() => read(userId))
+      .then(
+        (active) => {
+          accounts.set(userId, { active, expiresAt: now() + ttl })
+          return active
+        },
+        (e: unknown) => {
+          accounts.set(userId, { active: false, expiresAt: now() + negTtl })
+          try {
+            opts.onAccountError?.(e)
+          } catch {
+            // a logging problem must not turn into a failed call
+          }
+          return false
+        },
+      )
+      .finally(() => reading.delete(userId))
+    reading.set(userId, p)
+    return p
+  }
 
   function fetchName(username: string | null): Promise<string | null> {
     if (username === null) return Promise.resolve(null)
@@ -120,25 +184,41 @@ export function createSenderNameResolver(
           })
         }
       })()
-      // Past the budget the caller gets the fallback for whatever is still open; the lookups keep
-      // running and fill the cache for the next call.
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const timeout = new Promise<void>((res) => {
-        timer = setTimeout(res, budget)
-      })
-      try {
-        await Promise.race([work, timeout])
-      } finally {
-        clearTimeout(timer)
-      }
-      work.catch(() => {})
+      // Past the budget the caller gets the fallback for whatever is still open.
+      await withinBudget(work, budget)
       const out = new Map<string, string>()
       for (const id of unique) out.set(id, resolved.get(id) ?? fallbackSenderName(id, slug))
       return out
     },
+    async resolveVoters(voters) {
+      const read = opts.accountActive
+      if (!read) return new Map()
+      const asked = [...new Set(voters)].flatMap((id) => {
+        const username = usernameOf(id)
+        return username ? [{ id, username }] : []
+      })
+      const names = new Map<string, string>()
+      const active = new Set<string>()
+      // Names and accounts side by side, inside one budget. What is still open then is not named.
+      await withinBudget(
+        Promise.all([
+          eachLimited(asked, async ({ id, username }) => {
+            const name = await fetchName(username)
+            if (name !== null) names.set(id, name)
+          }),
+          eachLimited(asked, async ({ id }) => {
+            if (await fetchActive(id, read)) active.add(id)
+          }),
+        ]),
+        budget,
+      )
+      return new Map([...names].filter(([id]) => active.has(id)))
+    },
     clear: () => {
       cache.clear()
       inflight.clear()
+      accounts.clear()
+      reading.clear()
     },
   }
 }
@@ -170,6 +250,13 @@ function warnLookupFailed(tenantId: string, e: unknown): void {
   })
 }
 
+function warnAccountReadFailed(tenantId: string, e: unknown): void {
+  console.warn('[messages] chat account read failed; voters are shown without a name', {
+    tenant: tenantId,
+    error: errorKind(e),
+  })
+}
+
 /** Drop a tenant's resolver (and its cached names, and the admin client it holds). Tenant evict seam. */
 export function evictSenderNameResolver(tenantId: string): void {
   registry.get(tenantId)?.clear()
@@ -187,7 +274,14 @@ export function getSenderNameResolver(): SenderNameResolver {
         const [user] = await admin.listUsers({ username, exact: true, max: 1 })
         return user ?? null
       },
-      { onError: (e) => warnLookupFailed(tenantId, e), slug: slugForDisplay() },
+      {
+        onError: (e) => warnLookupFailed(tenantId, e),
+        slug: slugForDisplay(),
+        // The chat admin client is asked for only here: one that cannot be built must not take the
+        // sender names away.
+        accountActive: async (userId) => getSynapseAdmin().isAccountActive(userId),
+        onAccountError: (e) => warnAccountReadFailed(tenantId, e),
+      },
     )
     if (registry.size >= REGISTRY_MAX) {
       const oldest = registry.keys().next().value
@@ -215,6 +309,20 @@ export function tryGetSenderNameResolver(): SenderNameResolver | null {
     // The tenant exists but its identity client cannot be built (missing or unreadable secret, ...).
     warnLookupFailed(tenantId, e)
     return null
+  }
+}
+
+/** The voters of a poll who may be named, chat id -> name (see resolveVoters). Never throws: without a
+ *  tenant, or when the reads fail, nobody is named. */
+export async function voterNames(
+  voters: readonly string[],
+  resolver: SenderNameResolver | null = tryGetSenderNameResolver(),
+): Promise<Map<string, string>> {
+  try {
+    return (await resolver?.resolveVoters(voters)) ?? new Map()
+  } catch (e) {
+    console.warn('[messages] voter name resolution failed; voters are shown without a name', { error: errorKind(e) })
+    return new Map()
   }
 }
 
