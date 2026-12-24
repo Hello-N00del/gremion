@@ -351,6 +351,11 @@ export const UNIT_PARTS = {
   'tenancy-core': (root) => [
     vitestSubcheck({ cwd: path.join(root, 'packages', 'tenancy-core'), testScript: 'test', root, label: '@gremion/tenancy-core vitest (test)' }),
   ],
+  // What a service needs to check a request: secret refs, the access token check and
+  // the customer registry reader, shared with the kernel API.
+  'service-auth': (root) => [
+    vitestSubcheck({ cwd: path.join(root, 'packages', 'service-auth'), testScript: 'test', root, label: '@gremion/service-auth vitest (test)' }),
+  ],
   // TASK-077 (G4): the kernel API service (services/*, not packages/*). Its
   // database half is `test:integration` (one named scratch PostgreSQL 18), not a
   // unit part.

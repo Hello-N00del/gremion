@@ -53,6 +53,10 @@ describe('the accepted audience (option audience, default gremion-kernel-api)', 
     await expect(verifier().verify(await mint({ aud: 'gremion-other' }), tenant)).rejects.toMatchObject({ code: 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim: 'aud' })
   })
 
+  it('is never empty', () => {
+    expect(() => verifier('')).toThrow(RangeError)
+  })
+
   it('accepts the audience it was given', async () => {
     await expect(verifier('gremion-governance').verify(await mint({ aud: 'gremion-governance' }), tenant)).resolves.toMatchObject({ aud: 'gremion-governance' })
   })
