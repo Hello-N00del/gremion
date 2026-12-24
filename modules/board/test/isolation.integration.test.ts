@@ -272,17 +272,14 @@ describe('a blocked tenant database (the Karenz CONNECT revoke): the other tenan
         SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname = ${dbA} AND usename = ${APP_ROLE}`
       expect(sessions, 'A has no open session: the block would end nothing').toBeGreaterThan(0)
       let stillOpen = sessions
-      const seenClosed = new Promise<void>((resolve) => {
-        poolOfA.options.onclose = () => {
-          stillOpen -= 1
-          if (stillOpen === 0) resolve()
-        }
-      })
+      poolOfA.options.onclose = () => {
+        stillOpen -= 1
+      }
 
       await blockModuleDatabase(admin as never, dbA, TENANT_A.id, 'board', APP_ROLE)
-      await seenClosed
+      await expect.poll(() => stillOpen, { timeout: 5000, message: "A's connections the pool has not seen close" }).toBe(0)
 
-      for(const call of everyRouteCall({ orgUnitId: a.orgUnitId, boardId: a.boardId, stackId: a.stackIds[0], cardId: a.cardId })) {
+      for (const call of everyRouteCall({ orgUnitId: a.orgUnitId, boardId: a.boardId, stackId: a.stackIds[0], cardId: a.cardId })) {
         const r = await leafRequest(leaf.server, SECRET, TENANT_A, call.method, call.path, call.body)
         expect({ route: call.route, status: r.status, body: r.body }).toEqual({
           route: call.route,
