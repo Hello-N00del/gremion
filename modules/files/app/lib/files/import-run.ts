@@ -236,7 +236,8 @@ export class ImportRun {
 
   private failFolder(path: string[], reason: FailureReason): void {
     this.failedFolders.push(path)
-    this.state.failed.push({ name: `${path.join('/')}/`, reason })
+    // a trailing slash says it is a folder
+    this.state.failed.push({ name: [...path, ''].join('/'), reason })
   }
 
   private skip(item: PickedFile): void {
