@@ -18,6 +18,7 @@ describe('the name of an uploaded file', () => {
     ['gets an ending when it has none', 'Plan', DOCX, 'Plan.docx'],
     ['keeps another ending of the same type', 'foto.JPEG', 'image/jpeg', 'foto.JPEG'],
     ['keeps the dot of a stem', 'v1.2 final.pdf', 'application/pdf', 'v1.2 final.pdf'],
+    ['keeps its own ending when it is very long', `${'a'.repeat(5000)}.JPEG`, 'image/jpeg', `${'a'.repeat(115)}.JPEG`],
   ])('%s', (_what, raw, type, name) => {
     expect(cleanFileName(raw, type)).toBe(name)
   })
@@ -35,6 +36,19 @@ describe('the name of an uploaded file', () => {
 
   it('has no space or dot left before the ending after it is cut', () => {
     expect(cleanFileName(`${'a'.repeat(114)} . ${'b'.repeat(20)}.pdf`, 'application/pdf')).toBe(`${'a'.repeat(114)}.pdf`)
+  })
+
+  it('works on the start and the end alone of a name of millions of characters', () => {
+    const raw = `${'Ж'.repeat(8_000_000)}.png`
+    // Reading a character lays the string out in memory, so that this is not part of the time measured.
+    raw.charCodeAt(0)
+
+    const before = performance.now()
+    const name = cleanFileName(raw, 'image/png')
+    const spent = performance.now() - before
+
+    expect(name).toBe(`${'Ж'.repeat(116)}.png`)
+    expect(spent).toBeLessThan(100)
   })
 
   it('takes a very long run of spaces and dots in the middle without a stall', () => {
