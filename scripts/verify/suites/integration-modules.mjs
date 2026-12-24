@@ -201,11 +201,16 @@ function combineModuleResults(label, results, notes = []) {
  * JetStream server for the broker specs (they skip themselves without one). Plain `docker run`, every
  * container removed by name. All modules run even when one fails.
  */
-export function moduleDbPart({ root, exec = run, runVitest = runVitestJson, hasTool = toolAvailable, sleep = sleepMs, now = Date.now, image }) {
+export function moduleDbPart({ root, exec = run, runVitest = runVitestJson, hasTool = toolAvailable, sleep = sleepMs, now = Date.now, readImage = postgresImage }) {
   const label = 'module database specs (test:integration)'
   if (!hasTool('docker')) return { label, toolMissing: 'docker' }
   const prefix = `verify-${headSha(root).slice(0, 8)}-${process.pid}-mod`
-  const serverImage = image ?? postgresImage()
+  let image
+  try {
+    image = readImage()
+  } catch (err) {
+    return { label, unparseable: true, detail: `no database image: ${String(err?.message ?? err)}` }
+  }
   const broker = `${prefix}-nats`
   const results = []
   const notes = []
@@ -222,7 +227,7 @@ export function moduleDbPart({ root, exec = run, runVitest = runVitestJson, hasT
     if (!nats.ok) notes.push(`broker: ${nats.detail}`)
     const brokerUrl = nats.ok ? `nats://127.0.0.1:${nats.port}` : null
     for (const [id, suite] of Object.entries(MODULE_DB_SUITES)) {
-      results.push({ id, part: runModule({ id, suite, root, name: `${prefix}-${id}`, brokerUrl, image: serverImage, exec, sleep, now, runVitest }) })
+      results.push({ id, part: runModule({ id, suite, root, name: `${prefix}-${id}`, brokerUrl, image, exec, sleep, now, runVitest }) })
     }
   } finally {
     removeContainer(exec, broker)

@@ -148,7 +148,7 @@ const modulePartOf = (id, over = {}) => ({
  * moduleDbPart with docker and vitest scripted: what it would start, what each module's run is handed
  * and what is removed again. `fail` names a docker call to fail, `vitest` overrides a module's part.
  */
-function scripted({ fail = () => false, vitest = () => ({}), hasTool = () => true } = {}) {
+function scripted({ fail = () => false, vitest = () => ({}), hasTool = () => true, readImage = () => 'postgres:18-test' } = {}) {
   const docker = []
   const runs = []
   let next = 40000
@@ -167,7 +167,7 @@ function scripted({ fail = () => false, vitest = () => ({}), hasTool = () => tru
     root: ROOT,
     hasTool,
     exec,
-    image: 'postgres:18-test',
+    ...(readImage ? { readImage } : {}),
     sleep: () => {},
     now: () => (clock += 1000),
     runVitest: (options) => {
@@ -264,6 +264,25 @@ test('each module gets a scratch server of its own, on a loopback port, and its 
   assert.equal(docker.filter((a) => a[0] === 'run' && a.includes(modules.NATS_IMAGE)).length, 1)
   assert.equal(started.length, MODULE_IDS.length + 1)
   assert.deepEqual(sorted(removed), sorted(started))
+})
+
+test('the servers run the digest-pinned PostgreSQL 18 image of the kernel compose file', () => {
+  const { part, docker } = scripted({ readImage: null })
+  assert.equal(part.failed, 0, part.detail)
+  const images = docker.filter((a) => a[0] === 'run' && a.includes('POSTGRES_HOST_AUTH_METHOD=trust')).map((a) => a.at(-1))
+  assert.equal(images.length, MODULE_IDS.length)
+  for (const image of images) assert.match(image, /^postgres:18[^@]*@sha256:[0-9a-f]{64}$/)
+})
+
+test('an image that cannot be read is named, and nothing is started', () => {
+  const { part, docker } = scripted({
+    readImage: () => {
+      throw new Error('no anchor in the compose file')
+    },
+  })
+  assert.equal(part.unparseable, true)
+  assert.match(part.detail, /no database image: no anchor in the compose file/)
+  assert.equal(docker.length, 0)
 })
 
 test('one failing module does not stop the others, and each is named with its result', () => {
