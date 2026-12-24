@@ -34,6 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('document editor page', () => {
@@ -149,6 +150,20 @@ describe('document editor page', () => {
     const bar = getByTestId('editor-bar')
     expect(bar.textContent).toContain('<b>fett</b>.odt')
     expect(bar.querySelector('b')).toBeNull()
+  })
+
+  it('asks for a fresh token with each path segment encoded once', async () => {
+    const fetchMock = vi.fn(async (_url: string) => ({
+      ok: true,
+      json: async () => ({ token: 't', tokenTtl: Math.floor(Date.now() / 1000) + 3600, editorUrl: COLLABORA })
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    // a token about to expire is refreshed as soon as the page is shown
+    mount({ tokenTtl: Math.floor(Date.now() / 1000) + 60, paramPath: 'Anträge #2/Wer? [Entwurf] Ü/Protokoll #5.odt' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/files/edit-token/Antr%C3%A4ge%20%232/Wer%3F%20%5BEntwurf%5D%20%C3%9C/Protokoll%20%235.odt'
+    )
   })
 
   it('ignores a close request from any other origin', () => {

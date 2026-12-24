@@ -15,7 +15,8 @@ export function folderNameProblem(name: string): FolderNameProblem | null {
   // and neither does text after a ? or # (it reads the segment up to there).
   const head = name.split(/[?#]/, 1)[0].trim()
   if (head === '.' || head === '..') return 'dots'
+  // Control characters, and %: the API answers 400 to a name that contains it.
   // oxlint-disable-next-line no-control-regex -- the pattern exists to REFUSE control characters
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'characters'
+  if (/[\u0000-\u001f\u007f%]/.test(name)) return 'characters'
   return null
 }

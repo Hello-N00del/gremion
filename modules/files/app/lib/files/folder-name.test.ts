@@ -17,4 +17,7 @@ describe('folderNameProblem', () => {
   it.each(['a\nb', 'a\u0000b', 'a\u007fb'])('refuses a control character in %j', (name) => {
     expect(folderNameProblem(name)).toBe('characters')
   })
+  it.each(['100%', '%', 'a%20b', '50 % Quote'])('refuses the percent sign in %j', (name) => {
+    expect(folderNameProblem(name)).toBe('characters')
+  })
 })
