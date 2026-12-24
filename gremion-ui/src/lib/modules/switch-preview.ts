@@ -57,6 +57,8 @@ export interface ModuleOverviewItem {
   denied: string | null
   pending: { requestId: string; action: 'enable' | 'disable'; state: SwitchStateName }[]
   lastFailure: string | null
+  /** true: lastFailure is a text from elsewhere (the host's reason, a config error), not in the language of the page. */
+  lastFailureIsRaw: boolean
   /** The 30 days of a switch-off that is still running (open, restoring, finalizing), else null. */
   karenz: KarenzView | null
 }
