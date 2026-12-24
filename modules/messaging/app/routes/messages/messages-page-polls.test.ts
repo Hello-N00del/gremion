@@ -232,8 +232,16 @@ describe('/messages asks for a result again', () => {
   })
 
   it('for every card when the stream opens again after a break, not when it opens first', async () => {
-    const { fetchMock } = await open()
+    // the room still holds its polls from an earlier visit, so the cards are there before the stream opens
+    roomStore.set({ [ROOM.roomId]: { ...ROOM, messages: [poll(200), poll(201)] } })
+    selectedRoomId.set(ROOM.roomId)
+    const fetchMock = stubFetch([ROOM])
+    const { container } = render(Page)
+    await waitFor(() => expect(FakeEventSource.instances.at(-1)?.onmessage).toBeTruthy())
+    await settle()
+    expect(cards(container)).toHaveLength(2)
     fakeWait()
+    source().onopen?.()
     await deliver([{ events: [...filler(), poll(200), poll(201)] }])
     await pass(10_000)
     expect(asked(fetchMock)).toHaveLength(2)

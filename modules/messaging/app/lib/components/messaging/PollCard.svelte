@@ -250,7 +250,7 @@
             {/if}
             <span class="poll-count" id="{uid}-count-{i}">{view.count}</span>
           </div>
-          <div class="poll-bar" aria-hidden="true"><span style="width: {view.share}%"></span></div>
+          <div class="poll-bar" class:poll-bar-none={!view.count} aria-hidden="true"><span style="width: {view.share}%"></span></div>
           {#if view.names}<p class="poll-names" id="{uid}-names-{i}">{view.names}</p>{/if}
         </li>
       {/each}
@@ -401,6 +401,10 @@
     border-radius: 100px;
     background: var(--surface-2);
     overflow: hidden;
+  }
+  /* No count, no track; its room stays. */
+  .poll-bar-none {
+    visibility: hidden;
   }
   .poll-bar span {
     display: block;

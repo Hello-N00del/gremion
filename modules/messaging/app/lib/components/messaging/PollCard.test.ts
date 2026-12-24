@@ -121,6 +121,8 @@ async function choose(container: HTMLElement, index: number) {
 const rows = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.poll-answer')]
 const counts = (container: HTMLElement) =>
   rows(container).map((row) => row.querySelector('.poll-count')?.textContent?.trim() ?? '')
+const noBar = (container: HTMLElement) =>
+  [...container.querySelectorAll('.poll-bar')].map((bar) => bar.classList.contains('poll-bar-none'))
 const text = (container: HTMLElement) => container.textContent!.replace(/\s+/g, ' ')
 /** The texts a control or group is described by. */
 const description = (element: Element) =>
@@ -155,6 +157,7 @@ describe('poll card: what it shows', () => {
     expect(inputs(container).map((input) => input.type)).toEqual(['radio', 'radio', 'radio'])
     expect(rows(container).map((row) => row.querySelector('.poll-text')?.textContent)).toEqual(['Montag', 'Dienstag', 'Mittwoch'])
     expect(counts(container)).toEqual(['2 Stimmen', '1 Stimme', '0 Stimmen'])
+    expect(noBar(container)).toEqual([false, false, false])
     expect(text(container)).toContain('3 Personen haben abgestimmt')
     expect(text(container)).toContain(BINDING)
     expect([...container.querySelectorAll('.poll-bar')].map((bar) => bar.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true'])
@@ -187,6 +190,8 @@ describe('poll card: what it shows', () => {
     serve(result({ hidden: true, voters: 2, mine: ['3'] }))
     const { container } = await mount({ poll: { ...POLL, hidden: true } })
     expect(counts(container)).toEqual(['', '', ''])
+    // an empty track would read as no votes
+    expect(noBar(container)).toEqual([true, true, true])
     expect(text(container)).toContain(HIDDEN_LINE)
     expect(text(container)).toContain('2 Personen haben abgestimmt')
     expect(checked(container)).toEqual([false, false, true])
