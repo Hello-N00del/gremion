@@ -307,7 +307,8 @@ describe('poll card with names', () => {
   })
 
   it('says so before and after the own vote, ended and archived', async () => {
-    for (const [state, readonly] of [[{}, false], [{ mine: ['1'] }, false], [{ ended: true }, false], [{}, true]] as const) {
+    const states: [Counts, boolean][] = [[{}, false], [{ mine: ['1'] }, false], [{ ended: true }, false], [{}, true]]
+    for (const [state, readonly] of states) {
       serve(result({ ...state, names: NAMES }))
       const { container, unmount } = await mount({ poll: NAMED, readonly })
       expect(text(container)).toContain(NAMES_SHOWN)
