@@ -210,6 +210,15 @@ describe('ImportRun', () => {
     expect(api.writes()).toEqual([])
   })
 
+  it('lists an empty folder that could not be made, also when another folder starts with its name', async () => {
+    const api = server()
+    api.scripted.push({ match: (c) => c.url === '/api/files/a?mkdir=true', answer: () => api.json(403, {}) })
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: api.fetcher, onChange: (s) => states.push(s) })
+    await importRun.start({ files: [{ dirs: ['ab'], file: file('x.txt') }], folders: [['a']], unreadable: [] })
+    expect(states.at(-1)!.failed).toEqual([{ name: 'a/', reason: 'denied' }])
+  })
+
   it('waits and goes on when the proxy says too many requests', async () => {
     const api = server()
     api.scripted.push({ match: (c) => c.method === 'PUT', answer: () => api.json(429, {}, { 'retry-after': '0' }) })

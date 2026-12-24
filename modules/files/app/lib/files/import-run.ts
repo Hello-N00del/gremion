@@ -410,7 +410,7 @@ export class ImportRun {
     for (const dirs of selection.folders) {
       const folder = folders.get(dirs.join('/'))
       // an empty folder that could not be made has no file to carry the reason
-      if (folder?.failed && !files.some((f) => f.dirs.join('/').startsWith(dirs.join('/')))) this.failFolder(dirs, folder.failed)
+      if (folder?.failed && !files.some((f) => dirs.every((name, i) => f.dirs[i] === name))) this.failFolder(dirs, folder.failed)
     }
 
     let next = 0
@@ -451,7 +451,8 @@ export class ImportRun {
       if (!res.ok) reason = await reasonOf(res)
     } catch (err) {
       if (this.abort.signal.aborted) return
-      reason = err instanceof Refused ? err.reason : 'unreadable'
+      if (!(err instanceof Refused)) console.error('[FileBrowser] upload failed', err)
+      reason = err instanceof Refused ? err.reason : 'server'
     }
     // the file may be there although the answer was lost, or a second try found the first one done
     if (reason === 'taken' || reason === 'unreachable' || reason === 'server') {
