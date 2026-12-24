@@ -973,16 +973,31 @@ async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?
  *  room-list load), so this is an acceptable cost for an occasional admin
  *  action rather than a hot path. Falls back to the archive marker so the
  *  panel also resolves an ALREADY-archived room's unit (e.g. re-opened from
- *  the Archiv section). Returns null if nothing matches (unknown/foreign room). */
+ *  the Archiv section). Returns null if nothing matches (unknown/foreign room). Throws where nothing matched and a
+ *  read failed, because that does not say that no unit owns the room. */
 export async function findUnitIdForRoom(roomId: string): Promise<string | null> {
-  const units = await listOrgUnits()
+  const unreadable = (cause: unknown) =>
+    new Error(`the unit of room ${roomId} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  const units = await listOrgUnits().catch((err: unknown) => {
+    throw unreadable(err)
+  })
+  let failure: Error | undefined
   for (const unit of units) {
-    const resource = await getResource(unit.id, 'matrix').catch(() => null)
-    if (resource?.external_id === roomId) return unit.id
+    try {
+      const resource = await getResource(unit.id, 'matrix')
+      if (resource?.external_id === roomId) return unit.id
+    } catch (err) {
+      failure ??= unreadable(err)
+    }
   }
-  const marker = await getRoomArchiveMarker(roomId).catch(() => null)
+  let marker: RoomArchiveMarker | null = null
+  try {
+    marker = await getRoomArchiveMarker(roomId)
+  } catch (err) {
+    // Refused: the service account is not in the room, so the platform did not create it.
+    if (!(err instanceof Error && err.message.includes('→ 403:'))) failure ??= unreadable(err)
+  }
   const markerUnitId = marker?.org_unit_id
-  if (!markerUnitId) return null
   // LOW (house review, TASK-009 fix round 2): the archive marker is Matrix
   // room state, not this tenant's own DB — trusting org_unit_id off it
   // verbatim would resolve the Einstellungen panel onto a unit id that no
@@ -990,6 +1005,7 @@ export async function findUnitIdForRoom(roomId: string): Promise<string | null> 
   // gap deleteRoom already guards against for its own archived-room path.
   // Confirm the unit is one of THIS tenant's own before returning it;
   // otherwise report "unknown" (null), same as no match at all.
-  const known = units.some((unit) => unit.id === markerUnitId)
-  return known ? markerUnitId : null
+  if (markerUnitId && units.some((unit) => unit.id === markerUnitId)) return markerUnitId
+  if (failure) throw failure
+  return null
 }

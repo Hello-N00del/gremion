@@ -511,6 +511,47 @@ describe('DELETE message: a message that is deleted already', () => {
   })
 })
 
+describe('DELETE message: a room whose unit cannot be read', () => {
+  const down = () => new Error('no database')
+
+  it.each([
+    ['the units', () => h.listOrgUnits.mockRejectedValue(down())],
+    ['the ledger', () => h.getResource.mockRejectedValue(down())],
+    ['the archive marker', () => {
+      h.getResource.mockResolvedValue(null)
+      h.getRoomStateEvent.mockRejectedValue(inProcess(500))
+    }],
+  ])('503 and one log line that names the room, not 404, when %s cannot be read', async (_name, arrange) => {
+    arrange()
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 503, code: 'chat_unavailable' })
+    expect(vi.mocked(console.error).mock.calls).toHaveLength(1)
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(ROOM)
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
+  it('404 when the marker read is refused: the service account is not in the room, so no unit has it', async () => {
+    h.getRoomStateEvent.mockRejectedValue(inProcess(403))
+
+    expect(await remove({ user: COUNCIL_ADMIN, roomId: FOREIGN_ROOM })).toEqual({ status: 404, code: 'not_found' })
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
+  it('deletes where one unit matches, whatever another unit\'s ledger read did', async () => {
+    h.listOrgUnits.mockResolvedValue([{ id: 'u0', name: 'Other' }, { id: 'u1', name: 'Board' }])
+    h.getResource.mockImplementation(async (unitId: string) => {
+      if (unitId === 'u0') throw down()
+      return { status: 'ok', external_id: ROOM }
+    })
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expectAudit('ca-1', 'ok')
+  })
+})
+
 describe('DELETE message: a poll', () => {
   const START = 'org.matrix.msc3381.poll.start'
 
