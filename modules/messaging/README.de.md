@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=568963405f958d7214af260d720ad9728f0929699e579eb4d2218fd7d6cdec41 -->
+<!-- i18n-sync: source=README.md sha256=1da55a752e988db3e9638f88a45cbbabe975e8f9d5154138b03377bc5332cbca -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -40,7 +40,10 @@ Kernel-App (`app/routes/`):
 | `/api/messages/rooms/[roomId]/{archive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
+| `/api/messages/rooms/[roomId]/polls` | POST |
 | `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
 | `/api/messages/rooms/[roomId]/media` | GET, POST |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |
