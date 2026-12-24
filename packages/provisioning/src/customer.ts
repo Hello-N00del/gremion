@@ -502,7 +502,8 @@ export async function provisioningStatus(slug: string, deps: Pick<ProvisioningDe
 
 export type GovernanceEnsureResult =
   | { customerId: string; outcome: 'pass' }
-  | { customerId: string; outcome: 'skipped'; status: ControlRow['status'] }
+  /** `gone`: when its turn came, the slug had no row, or named a row with another id. */
+  | { customerId: string; outcome: 'skipped'; status: ControlRow['status'] | 'gone' }
   /** `error` is whatever was thrown; its message may name the customer's slug, so the caller decides what to print. */
   | { customerId: string; outcome: 'fail'; error: unknown }
 
@@ -511,20 +512,29 @@ export type GovernanceEnsureResult =
  * `active` or `suspended` row the create step's four calls, then that step recorded as done if the ledger lacks it.
  * With `check` only the post-condition is read, and nothing is written (also the content check after a restore, so
  * it never repairs). One result per row, in the order given; a failing customer does not stop the others.
+ *
+ * `rows` was collected before the run, and handling one customer takes time, so each row is read again right
+ * before its turn and that reading decides. This narrows the window in which a status change goes unseen; it is
+ * no lock, and a status can still change while its customer is handled.
  */
 export async function governanceEnsure(
   rows: readonly ControlRow[],
   opts: { operatorId: string; check: boolean },
-  deps: Pick<ProvisioningDeps, 'governance' | 'ledger'>,
+  deps: Pick<ProvisioningDeps, 'control' | 'governance' | 'ledger'>,
 ): Promise<GovernanceEnsureResult[]> {
   assertUuid(opts.operatorId, 'operator id')
   const results: GovernanceEnsureResult[] = []
-  for (const row of rows) {
-    if (row.status !== 'active' && row.status !== 'suspended') {
-      results.push({ customerId: row.id, outcome: 'skipped', status: row.status })
-      continue
-    }
+  for (const listed of rows) {
     try {
+      const row = await deps.control.getBySlug(listed.slug)
+      if (row === null || row.id !== listed.id) {
+        results.push({ customerId: listed.id, outcome: 'skipped', status: 'gone' })
+        continue
+      }
+      if (row.status !== 'active' && row.status !== 'suspended') {
+        results.push({ customerId: row.id, outcome: 'skipped', status: row.status })
+        continue
+      }
       // the governance calls read id, slug and token; an unbound host does not stop them
       const c = refOf(row, row.host ?? '')
       if (opts.check) {
@@ -535,7 +545,7 @@ export async function governanceEnsure(
       }
       results.push({ customerId: row.id, outcome: 'pass' })
     } catch (error) {
-      results.push({ customerId: row.id, outcome: 'fail', error })
+      results.push({ customerId: listed.id, outcome: 'fail', error })
     }
   }
   return results

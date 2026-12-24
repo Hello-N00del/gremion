@@ -167,6 +167,41 @@ describe('governance-ensure verb', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it('--all prints the error code only when the failure message carries the slug', async () => {
+    const h = harness([ALPHA, BETA], ['--all', '--operator', OPERATOR])
+    h.governance.ensureDatabase.mockImplementation(async (c) => {
+      if (c.id === ALPHA.id) throw new Error(`the database of ${ALPHA.slug} cannot be created`)
+    })
+
+    await governanceEnsureVerb('governance-ensure', h.ctx)
+
+    expect(h.lineOf(ALPHA)).toEqual([expect.stringContaining('fail (Error)')])
+    expect(h.everything()).not.toContain(ALPHA.slug)
+  })
+
+  it('an unknown slug is a usage error and nothing is written', async () => {
+    const h = harness([ALPHA], ['nobody-town', '--operator', OPERATOR])
+
+    await expect(governanceEnsureVerb('governance-ensure', h.ctx)).rejects.toThrow('usage: unknown customer "nobody-town"')
+
+    expect(h.governance.ensureDatabase).not.toHaveBeenCalled()
+    expect(h.append).not.toHaveBeenCalled()
+    expect(h.lines()).toEqual([])
+  })
+
+  it.each([
+    ['--all with only customers that are skipped', ['--all'], [GAMMA, row(4, 'delta-town', 'deleting')]],
+    ['a slug whose customer is skipped', ['gamma-town'], [GAMMA]],
+  ] as const)('%s exits 1', async (_name, target, rows) => {
+    const h = harness([...rows], [...target, '--operator', OPERATOR])
+
+    await governanceEnsureVerb('governance-ensure', h.ctx)
+
+    expect(h.lines()).toHaveLength(rows.length)
+    for (const r of rows) expect(h.lineOf(r)).toEqual([expect.stringContaining('skipped')])
+    expect(process.exitCode).toBe(1)
+  })
+
   it.each([[[]], [['--check']]])('--all with no customer at all exits 1 (extra flags: %j)', async (extra) => {
     const h = harness([], ['--all', '--operator', OPERATOR, ...extra])
 
