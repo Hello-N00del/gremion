@@ -241,6 +241,11 @@ describe('claimResourceExternalId', () => {
 })
 
 describe('what other units hold', () => {
+  beforeEach(async () => {
+    await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
+    await getDb()`DELETE FROM provisioning_resources`
+  })
+
   it('lists the other rows of the subsystem that hold an id, and no row of the unit itself', async () => {
     const [mine, other, empty] = [await freshUnit(), await freshUnit(), await freshUnit()]
     for (const u of [mine, other, empty]) await ensureResourceRow(u.id, 'nextcloud')
