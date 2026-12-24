@@ -242,10 +242,11 @@ It is recorded in the access record, takes the host lock (exit 3 when busy) and 
 the customer is on the new user management and every administrator's roles followed; exit 1 names the step it stopped
 at. It switches **without a preview**: for a customer whose people already work in the system, have their IT
 administrator run the preview first (`POST /api/settings/roster-cutover` with `{"action":"preview"}`). On such a
-customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. If the
-migration fails, that dump stays and holds the next release until the command succeeds or the dump is discarded
-(`gremion-migration-dump discard --release <tag> --reason <text>`); a later run that reuses the dump keeps it and prints
-the discard command.
+customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. A run
+that fails after the dump was taken leaves it, and it holds the next release until it is discarded. A later run that
+succeeds does not remove it: it names the dump and prints the command,
+`gremion-migration-dump discard --release <tag> --reason <text>`. That discards every dump of the release, so look at
+`gremion-migration-dump status` first.
 
 `gremion-executor` is an installed copy (bootstrap stage `executor`): update it with the release and restart it. An
 older executor runs the three steps too, but shows an open point only among the request's events, not in its outcome.
