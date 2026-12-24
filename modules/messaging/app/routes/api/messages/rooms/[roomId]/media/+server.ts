@@ -55,7 +55,7 @@ export const POST: RequestHandler = async (event) => {
   try {
     let form: FormData | null
     try {
-      form = await readUploadForm(event.request.body, boundary)
+      form = await readUploadForm(event.request.body, boundary, length)
     } catch {
       return refuse(400, 'invalid_request')
     }

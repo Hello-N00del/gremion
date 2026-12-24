@@ -78,8 +78,11 @@ function limitParts(boundary: string): TransformStream<Uint8Array, Uint8Array> {
   })
 }
 
-// How long the body of an upload may take to arrive. The upload holds one of the few places until then.
+// How long the body of an upload may take to arrive: 120 seconds, and longer for one that needs more than that at
+// 40 KB a second. The largest then has about 524 seconds, inside the 600 of the edge and the app server. The
+// upload holds one of the few places until then.
 const FORM_READ_MS = 120_000
+const SLOWEST_BYTES_PER_MS = 40
 
 /** The body until `signal` aborts. It then fails for its reader, which releases what was read, and the rest is
  *  read and dropped: cancelling it would close the connection before the answer. */
@@ -106,11 +109,15 @@ function until(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableS
 }
 
 /** The form in the body, read with the boundary its parts were counted by; null when the body took longer to
- *  arrive than the limit. Throws when it cannot be read. */
-export async function readUploadForm(body: ReadableStream<Uint8Array>, boundary: string): Promise<FormData | null> {
+ *  arrive than the limit for its announced `length` in bytes. Throws when it cannot be read. */
+export async function readUploadForm(
+  body: ReadableStream<Uint8Array>,
+  boundary: string,
+  length: number,
+): Promise<FormData | null> {
   const headers = { 'Content-Type': `multipart/form-data; boundary="${boundary}"` }
   const late = new AbortController()
-  const timer = setTimeout(() => late.abort(), FORM_READ_MS)
+  const timer = setTimeout(() => late.abort(), Math.max(FORM_READ_MS, length / SLOWEST_BYTES_PER_MS))
   try {
     return await new Response(until(body, late.signal).pipeThrough(limitParts(boundary)), { headers }).formData()
   } catch (err) {

@@ -52,6 +52,8 @@ interface Sent {
   aborted?: boolean
   /** How many bytes of the body arrive at once. */
   chunk?: number
+  /** Each such piece arrives a second after the one before it. */
+  paced?: boolean
 }
 
 /** A real request, as a browser sends it; `read` is called when the first bytes of its body are asked for. */
@@ -65,10 +67,11 @@ async function request(sent: Sent) {
 
   const headers = new Headers()
   if (type !== null) headers.set('content-type', type)
-  if (sent.length) headers.set('content-length', sent.length)
+  if (sent.length) headers.set('content-length', sent.length === 'exact' ? String(bytes.length) : sent.length)
   const chunk = sent.chunk ?? 65536
   let at = 0
-  const read = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+  const read = vi.fn(async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (sent.paced) await new Promise((second) => setTimeout(second, 1000))
     if (sent.aborted) return controller.error(new Error('aborted'))
     controller.enqueue(bytes.slice(at, (at += chunk)))
     if (at >= bytes.length) controller.close()
@@ -426,7 +429,7 @@ describe('the upload budget', () => {
 
 describe('the time for reading the form', () => {
   /** An upload whose body begins and then stops arriving; `more` sends a further piece of it. */
-  function stalled() {
+  function stalled(length: string | null = '500') {
     let feed!: ReadableStreamDefaultController<Uint8Array>
     const cancel = vi.fn()
     const body = new ReadableStream<Uint8Array>(
@@ -439,7 +442,8 @@ describe('the time for reading the form', () => {
       },
       { highWaterMark: 0 },
     )
-    const headers = { 'content-type': 'multipart/form-data; boundary=x' }
+    const headers = new Headers({ 'content-type': 'multipart/form-data; boundary=x' })
+    if (length !== null) headers.set('content-length', length)
     const request = new Request('http://localhost/', { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
     let status: number | null = null
     const event = { locals: { user: { id: 'anna' } }, params: { roomId: ROOM }, request }
@@ -468,6 +472,41 @@ describe('the time for reading the form', () => {
     vi.useRealTimers()
     expect((await upload({ file: png() })).status).toBe(200)
     expect(chat.uploadMedia).toHaveBeenCalledOnce()
+  })
+
+  it.each<[what: string, length: string]>([
+    ['its announced length', 'exact'],
+    ['no announced length', ''],
+  ])('takes a file of 20 MB that arrives at 1 Mbit/s, with %s', async (_what, length) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { event } = await request({ file: pngOf(MAX_FILE_BYTES), length, chunk: 125_000, paced: true })
+    let done = false
+    const answered = Promise.resolve(POST(event as never)).finally(() => (done = true))
+    for (let second = 0; second < 600 && !done; second++) await vi.advanceTimersByTimeAsync(1000)
+
+    expect((await answered).status).toBe(200)
+  })
+
+  it('gives the largest announced body 524 seconds, 40 KB for each, and then answers upload_timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const large = stalled(String(REQUEST_CAP))
+
+    await vi.advanceTimersByTimeAsync(524_287)
+    expect(large.status()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await large.answered).toEqual([408, failed('upload_timeout')])
+  })
+
+  it('counts a body without an announced length as the largest', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const unannounced = stalled(null)
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(unannounced.status()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(404_288)
+    expect(await unannounced.answered).toEqual([408, failed('upload_timeout')])
   })
 
   it('reads and drops the rest of a late body, without cancelling it', async () => {
