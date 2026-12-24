@@ -5,22 +5,10 @@ import { listDueMemberOps, markMemberOpOk, markMemberOpFailed, postponeMemberOp 
 import { provisionOrgUnit, defaultAdapters } from './orchestrator'
 import { withUnitLock } from './mutex'
 import { reconcileRemovalsTick, type ReconcileTickDeps } from './reconcile-removals'
+import { isNotFound } from './not-found'
 import { placementOf } from './placed'
 import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
 import type { Adapters } from './types'
-
-function isNotFound(err: unknown): boolean {
-  const s = err as { status?: number; statusCode?: number; response?: { status?: number } }
-  const code = s?.status ?? s?.statusCode ?? s?.response?.status
-  if (code === 404) return true
-  const msg = String((err as Error)?.message ?? '')
-  // Infra/transport/misconfig failures must NEVER be classified as "already gone":
-  // ENOTFOUND/EAI_AGAIN etc. contain "notfound"-ish substrings; KC's "Realm not found."
-  // means misconfiguration, not a deleted membership.
-  if (/getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed|realm/i.test(msg)) return false
-  // \b prevents matching inside single-word codes like ENOTFOUND (reviewer-verified).
-  return /\bnot[ _-]?found\b/i.test(msg) || /already (gone|absent)/i.test(msg)
-}
 
 /** Drain due membership-remove ops (P0.3a). Idempotent + 404-tolerant; the ONLY
  *  caller of markMemberOpOk. Per-unit lock serializes against inline removeMember

@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({ teardownFails: false, removed: [] as string[] }))
 vi.mock('$lib/server/keycloak-admin', async (orig) => {
   const real = await orig<typeof import('$lib/server/keycloak-admin')>()
   const kc = {
+    // asked before a delete: this is no group of the platform
+    getGroup: async (id: string) => ({ id, name: 'Gremium', path: '/Gremium' }),
     deleteGroup: async (id: string) => {
       if (h.teardownFails) throw new Error('scripted teardown failure')
       h.removed.push(id)
@@ -39,10 +41,13 @@ const none = { boards: null, events: null, finance: 0 }
 const opsOf = async (unitId: string) =>
   (await getDb()<{ user_keycloak_id: string; due: boolean }[]>`SELECT user_keycloak_id, (next_attempt_at IS NULL OR next_attempt_at <= now()) AS due FROM provisioning_member_ops WHERE org_unit_id = ${unitId}::uuid`) as { user_keycloak_id: string; due: boolean }[]
 
+/** One group per committee: rows that other test files leave behind must not hold the same one. */
+const groupOf = (unitId: string) => `ext-keycloak-${unitId}`
+
 /** A committee with a Keycloak group in the ledger and an office whose term ran out without being closed (the delete ends that row). */
 async function deletable(admin: string) {
   const unit = await w.as(admin, () => createCommittee({ name: `Gremium ${admin.slice(0, 8)}`, description: null, parentId: null, kind: 'council', visibility: 'all_members', wantsMatrixRoom: false, wantsNextcloudFolder: false }))
-  await getDb()`INSERT INTO provisioning_resources (org_unit_id, subsystem, external_id, status) VALUES (${unit.id}::uuid, 'keycloak', 'ext-keycloak', 'ok')`
+  await getDb()`INSERT INTO provisioning_resources (org_unit_id, subsystem, external_id, status) VALUES (${unit.id}::uuid, 'keycloak', ${groupOf(unit.id)}, 'ok')`
   const person = await w.person()
   const at = (await unitIdFor(unit.id))!
   const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
@@ -60,7 +65,7 @@ describe('a pool of one connection', () => {
     const { unit } = await deletable(admin)
     await withOneConnection(async () => {
       expect(await w.as(admin, () => within(deleteCommitteeInKernel(unit.id, none)))).toBeNull()
-      expect(h.removed).toEqual(['ext-keycloak'])
+      expect(h.removed).toEqual([groupOf(unit.id)])
       expect(await getOrgUnit(unit.id)).toBeNull()
     })
   })
