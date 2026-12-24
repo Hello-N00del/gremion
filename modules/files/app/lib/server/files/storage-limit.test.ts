@@ -194,6 +194,49 @@ describe('the limit', () => {
     expect(await used()).toBe(15)
   })
 
+  it('keeps a finished write to a personal folder counted until the personal figure of a later measurement is there', async () => {
+    h.accounts.set(A, ['a1'])
+    h.usage = new Map([['a1', 90 * GIB]])
+    const settle = await room(100 * GIB, true)
+    settle(true)
+    h.usage = new Map([['a1', 190 * GIB]])
+    let answer: (usage: typeof h.usage) => void = () => undefined
+    h.userUsage.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    vi.advanceTimersByTime(31_000)
+    const answers: unknown[] = []
+    const ask = () => room(100 * GIB, true).then(() => 200, (e: { status: number }) => e.status).then((status) => answers.push(status))
+    const first = ask()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(h.userUsage).toHaveBeenCalledTimes(2)
+    // the group folders have answered, the accounts have not
+    const second = ask()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(answers).not.toContain(200)
+    answer(h.usage)
+    await Promise.all([first, second])
+    expect(answers).toEqual([507, 507])
+    expect(await used()).toBe(190 * GIB)
+  })
+
+  it('lets an upload that seems not to fit wait for the end of a measurement under way', async () => {
+    aHolds(150 * GIB)
+    const settle = await room(40 * GIB, true)
+    settle(true)
+    aHolds(190 * GIB)
+    let answer: (usage: typeof h.usage) => void = () => undefined
+    h.userUsage.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    vi.advanceTimersByTime(5 * 60_000)
+    const overview = used()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(h.userUsage).toHaveBeenCalledTimes(2)
+    // the group folders have answered with the finished write in them, the accounts have not answered
+    const upload = room(5 * GIB).then(() => 200, (e: { status: number }) => e.status)
+    await vi.advanceTimersByTimeAsync(1000)
+    answer(h.usage)
+    expect(await upload).toBe(200)
+    expect(await overview).toBe(190 * GIB)
+  })
+
   it('gives the bytes of a failed write back at once', async () => {
     aHolds(STORAGE_LIMIT_BYTES - 100)
     const settle = await room(100, true)

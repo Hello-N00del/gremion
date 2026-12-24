@@ -8,8 +8,8 @@
 //
 // The figure is measured at most every five minutes and before an upload is refused. What is being written is added
 // to it until the write ends; a failed write gives its bytes back, a successful one stays added until a measurement
-// that began after it ended. A group folder figure that was never measured refuses uploads (503), so the limit is
-// never silently off. A group folder Nextcloud has no figure for (a negative size: not scanned yet) counts as 0:
+// that began after it ended is complete. A group folder figure that was never measured refuses uploads (503), so the
+// limit is never silently off. A group folder Nextcloud has no figure for (a negative size: not scanned yet) counts as 0:
 // uploads go on, it is logged and the overview says that the figure is incomplete. Personal storage comes from one
 // call over all accounts of the instance; when that fails, uploads go on with the last personal figure (or none),
 // and the overview says that it is missing.
@@ -143,7 +143,6 @@ function measure(figure: Figure): Promise<unknown> {
       figure.folders = bytes
       figure.foldersMissing = !complete
       figure.foldersAt = startedAt
-      figure.written -= writtenBefore
     },
     // no account is named here, and this half is the one that refuses uploads: say why
     (err: unknown) => console.error('[files:storage] measuring failed:', { part: 'group folders', ...errorLogDescriptor(err) }),
@@ -158,7 +157,11 @@ function measure(figure: Figure): Promise<unknown> {
       logFailure('personal folders', err)
     },
   )
-  return Promise.all([folders, personal])
+  // a finished write may be in either half, so it stays counted until both have ended; for that time the figure can
+  // hold it twice
+  return Promise.all([folders, personal]).then(() => {
+    if (figure.foldersAt === startedAt) figure.written -= writtenBefore
+  })
 }
 
 /** Returns once the figure is at most `maxAgeMs` old, or the measurement under way has ended or been waited for long enough. */
@@ -194,8 +197,8 @@ export async function assertRoomFor(
   await refresh(figure, FRESH_MS)
   if (figure.folders === null) throw error(503, { message: m['files.storageUnchecked'](), code: STORAGE_UNCHECKED })
   if (usedBytes(figure) + bytes > STORAGE_LIMIT_BYTES) {
-    // freed space must be seen: no refusal on an old figure
-    await refresh(figure, RECHECK_MS)
+    // freed space must be seen: no refusal on an old figure, nor on one whose measurement is only half done
+    await refresh(figure, figure.running ? 0 : RECHECK_MS)
     if (usedBytes(figure) + bytes > STORAGE_LIMIT_BYTES) throw error(507, m['files.storageFull']())
   }
   const counted = reserve ? bytes : 0
