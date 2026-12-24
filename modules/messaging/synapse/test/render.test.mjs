@@ -76,7 +76,7 @@ test('no media storage provider and no RTC focus, even with the dropped S3 switc
   assert.doesNotMatch(JSON.stringify(r.cfg), /rtc_foci|livekit/i)
 })
 
-test('the server keeps no search index of the messages', () => {
+test('new messages are not added to a search index', () => {
   const r = render(baseEnv())
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.cfg.enable_search, false)
