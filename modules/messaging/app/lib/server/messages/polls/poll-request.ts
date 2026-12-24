@@ -1,5 +1,6 @@
 // What the poll routes share: who is calling, with their own chat token, the answer for each failure, and for
-// the writing routes the poll they act on. Error answers are codes, never sentences.
+// the writing routes the poll they act on. The routes that send files share the first of these with them. Error
+// answers are codes, never sentences.
 import { json, type RequestEvent } from '@sveltejs/kit'
 import type { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
@@ -14,7 +15,7 @@ export function refuse(status: number, code: string): Response {
 
 /** Whether the chat server asked to wait: a status of 429 (the messages service) or the in-process client's
  *  "→ 429:", read like isRefused. */
-function isRateLimited(err: unknown): boolean {
+export function isRateLimited(err: unknown): boolean {
   if (!(err instanceof Error)) return false
   const status = (err as { status?: unknown }).status
   return typeof status === 'number' ? status === 429 : err.message.includes('→ 429:')
@@ -42,7 +43,7 @@ export async function pollCaller(event: RequestEvent): Promise<Caller | Response
   } catch (err) {
     // A refused chat sign-in is thrown with a sentence for the user. Not chatFailure: a 403 from the
     // sign-in is not the "forbidden" of these routes.
-    console.error('[messages] no chat sign-in for a poll request', err)
+    console.error('[messages] no chat sign-in for a request', err)
     return refuse(503, 'chat_unavailable')
   }
 }

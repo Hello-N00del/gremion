@@ -7,6 +7,7 @@ import { getMatrixClient, type MatrixEventInfo } from '../matrix-client'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { withBotAdminRetry } from './archive-power-levels'
 import { findUnitIdForRoom } from './room-admin'
+import { removeFiles } from '../files/remove-files'
 import { POLL_START } from '../polls/poll-events'
 
 /** Whether the chat server refused the call: a status of 403 (the messages service) or the in-process client's
@@ -64,6 +65,12 @@ export async function deleteAsModerator(input: {
     }
     throw err
   }
-  await audit('ok')
+  try {
+    await audit('ok')
+  } finally {
+    // The files read before the redaction, which empties the content. They go also when the audit write fails:
+    // a repeated deletion would find a message without files.
+    if (target.files) await removeFiles(target.sender, target.files.map((file) => file.mxc), roomId)
+  }
   return true
 }

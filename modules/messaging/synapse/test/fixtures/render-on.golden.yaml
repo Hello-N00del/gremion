@@ -186,9 +186,15 @@ log_config: /etc/synapse/log.config
 #     min_lifetime: 1d
 #     max_lifetime: 365d
 
-# Media retention — adjust to match your retention policy
+# Media retention — adjust to match your retention policy. The lifetime counts from
+# the last time a file was opened, not from its upload.
 media_retention:
   local_media_lifetime: 365d
+
+# What one account may upload in a day.
+media_upload_limits:
+  - time_period: 1d
+    max_size: 1G
 
 # Login/message rate limits are env-gated. The template defaults
 # (set in render-homeserver.sh) are Synapse's conservative upstream defaults

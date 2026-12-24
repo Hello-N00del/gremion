@@ -41,7 +41,7 @@ const KERNEL_ROUTES: ReadonlyArray<{ method: string; route: string }> = [
   { method: 'GET', route: '/api/messages/rooms' },
   { method: 'GET', route: '/api/messages/rooms/[roomId]/messages' },
   { method: 'POST', route: '/api/messages/rooms/[roomId]/messages' },
-  { method: 'GET', route: '/api/messages/rooms/[roomId]/media' },
+  { method: 'GET', route: '/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]' },
   { method: 'POST', route: '/api/messages/rooms/[roomId]/media' },
   { method: 'POST', route: '/api/messages/rooms/[roomId]/read' },
   { method: 'PUT', route: '/api/messages/rooms/[roomId]/typing' },
