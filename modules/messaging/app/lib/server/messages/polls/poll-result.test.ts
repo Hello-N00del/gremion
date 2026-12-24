@@ -34,7 +34,7 @@ const PEOPLE: Record<string, { firstName: string; lastName: string }> = {
   zoe: { firstName: 'Zoe', lastName: 'Adler' },
   arne: { firstName: 'Ärne', lastName: 'Berg' },
   bert: { firstName: 'Bert', lastName: 'Cramer' },
-  erik: { firstName: 'Erik', lastName: 'Erased' },
+  erik: { firstName: 'Erik', lastName: 'Ebert' },
   twin1: { firstName: 'Toni', lastName: 'Same' },
   twin2: { firstName: 'Toni', lastName: 'Same' },
 }
@@ -150,14 +150,14 @@ describe('buildPollResult: the names of voters', () => {
     expect(await first(data(['zoe', 'bert']))).toEqual({ id: '1', votes: 2, names: [], unnamed: 2 })
   })
 
-  it('does not name an erased person whose identity record still has the name', async () => {
+  it('does not name a person with first and last name whose chat account is deactivated', async () => {
     h.isAccountActive.mockImplementation(async (userId: string) => userId !== id('erik'))
 
     const result = await build(data(['erik', 'zoe']))
 
     expect(result.answers[0]).toEqual({ id: '1', votes: 2, names: ['Zoe Adler'], unnamed: 1 })
     expect(result.voters).toBe(2)
-    expect(JSON.stringify(result)).not.toMatch(/Erik|Erased/)
+    expect(JSON.stringify(result)).not.toMatch(/Erik|Ebert/)
   })
 
   it('does not name a person whose account cannot be read, beside an active one', async () => {
@@ -170,7 +170,7 @@ describe('buildPollResult: the names of voters', () => {
     const result = await build(data(['erik', 'zoe']))
 
     expect(result.answers[0]).toEqual({ id: '1', votes: 2, names: ['Zoe Adler'], unnamed: 1 })
-    expect(JSON.stringify(result)).not.toMatch(/Erik|Erased/)
+    expect(JSON.stringify(result)).not.toMatch(/Erik|Ebert/)
   })
 
   it.each([

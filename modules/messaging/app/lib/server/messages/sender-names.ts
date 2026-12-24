@@ -10,8 +10,8 @@
 // is still logged (tenant id and error kind only, never the member), because the fallback reads
 // like a real name and would otherwise hide a broken identity lookup.
 //
-// The voters of a poll are named more strictly (resolveVoters): only with a real name from the
-// identity data, never one derived from the id, and only while the chat account is active.
+// A voter of a poll is named (resolveVoters) only with a real name from the identity data, never
+// one derived from the id, and only while the chat account is active.
 
 import { currentTenantId } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
