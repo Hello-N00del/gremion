@@ -435,8 +435,8 @@ of its own, and no limit per day or per person; what a customer may keep is the 
 - Leaving the files area or reloading the page ends the import; opening another folder does not.
 - Imported files carry the time of the upload, not the time they had on the computer they came from. A folder picker
   names no empty folders; a dropped folder keeps them.
-- Parts of an upload that was cancelled or broke off stay in the person's upload folder in Nextcloud until
-  Nextcloud's background jobs remove them. They are not counted in the storage limit.
+- Parts of an upload that was cancelled or broke off stay in the person's upload folder in Nextcloud. They are
+  not part of the files and are not counted in the storage limit.
 
 After an install or an upgrade, upload one file larger than 10 MiB on a test customer and download it again: an
 upload in parts runs against a real Nextcloud only there.

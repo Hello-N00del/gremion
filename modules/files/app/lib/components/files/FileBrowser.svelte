@@ -507,7 +507,9 @@
                 {entry.displayName}
               </button>
             {:else}
-              <a href={'/api/files/' + entry.href.replace(/^\/+/, '')} class="fb-name">
+              <!-- download: the server sends it as an attachment anyway, and the router leaves the click alone, so it
+                   never counts as leaving the page while files are going up -->
+              <a href={'/api/files/' + entry.href.replace(/^\/+/, '')} class="fb-name" download>
                 {entry.displayName}
               </a>
             {/if}

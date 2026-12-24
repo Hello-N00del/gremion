@@ -56,8 +56,8 @@ export interface ImportState {
 const AT_A_TIME = 3
 /** After this many files in a row that did not get through, the target folder is asked whether it still answers. */
 const CHECK_AFTER = 10
-/** Refusals that hold for every file that is left. */
-const FOR_ALL: ReadonlySet<FailureReason> = new Set(['session', 'full', 'unchecked'])
+/** Refusals that hold for every file that is left. A full storage is not one: a smaller file may still fit. */
+const FOR_ALL: ReadonlySet<FailureReason> = new Set(['session', 'unchecked'])
 
 interface Entry {
   isDir: boolean
@@ -154,6 +154,8 @@ export class ImportRun {
   private unreadable: string[] = []
   private inARow = 0
   private nextId = 0
+  /** The smallest size the storage had no room for. */
+  private fullFrom = Infinity
 
   constructor(private readonly options: ImportRunOptions) {
     this.run = options.run ?? 1
@@ -185,6 +187,7 @@ export class ImportRun {
     this.failedFolders = []
     this.unreadable = selection.unreadable
     this.inARow = 0
+    this.fullFrom = Infinity
     this.state = {
       run: this.run,
       into: this.options.into ?? this.options.root,
@@ -418,6 +421,8 @@ export class ImportRun {
       while (next < jobs.length && !this.over) {
         const job = jobs[next++]
         if (job.folder.failed) this.fail(job.item, job.folder.failed)
+        // as large as one there was no room for, or larger: not sent at all
+        else if (job.item.file.size >= this.fullFrom) this.fail(job.item, 'full')
         else await this.send(job, root)
       }
     }
@@ -467,6 +472,7 @@ export class ImportRun {
       this.inARow = 0
     } else {
       this.fail(job.item, reason)
+      if (reason === 'full') this.fullFrom = Math.min(this.fullFrom, file.size)
       if (FOR_ALL.has(reason)) this.state.stopped = reason
       else if (reason === 'unreachable' && ++this.inARow >= CHECK_AFTER) {
         // many files in a row: the storage is away, or these names are not taken. The folder's listing tells which

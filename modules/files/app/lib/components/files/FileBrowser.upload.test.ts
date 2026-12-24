@@ -211,7 +211,8 @@ describe('FileBrowser upload', () => {
     const { container } = show()
     await pick(container, [fileOfSize('a.pdf', 1)])
     await screen.findByRole('list', { name: de['files.importRunningList'] })
-    const to = (path: string, willUnload = false) => ({ to: { url: new URL(`http://localhost${path}`) }, willUnload, cancel: vi.fn() })
+    const to = (path: string, type = 'link', willUnload = false) =>
+      ({ to: { url: new URL(`http://localhost${path}`) }, type, willUnload, cancel: vi.fn() })
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
     const folder = to('/files/Archiv')
@@ -224,10 +225,23 @@ describe('FileBrowser upload', () => {
     expect(ask).toHaveBeenCalledWith(de['files.importLeave'])
     expect(away.cancel).toHaveBeenCalled()
 
+    // a link out of the app asks too: the page would be gone
+    const outside = to('/elsewhere', 'link', true)
+    nav.guard!(outside)
+    expect(ask).toHaveBeenCalledTimes(2)
+
     // closing the tab: the browser asks itself once the navigation is cancelled
-    const closing = to('/files', true)
+    const closing = to('/files', 'leave', true)
     nav.guard!(closing)
     expect(closing.cancel).toHaveBeenCalled()
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it("a file's name is a download link, which the leaving question never meets", async () => {
+    stubFetch(stored, [['a.pdf', 1]])
+    const { container } = show()
+    await waitFor(() => expect(container.querySelector('a.fb-name')).toBeTruthy())
+    expect(container.querySelector('a.fb-name')!.hasAttribute('download')).toBe(true)
   })
 })
 

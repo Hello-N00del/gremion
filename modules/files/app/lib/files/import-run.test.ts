@@ -250,8 +250,19 @@ describe('ImportRun', () => {
     expect(end).toMatchObject({ uploaded: 1, failed: [] })
   })
 
+  it('after a 507 sends what is smaller than the refused file, and not what is as large or larger', async () => {
+    const api = server()
+    api.scripted.push({ match: (c) => c.url.includes('/big?'), answer: () => api.json(507, {}) })
+    // one file at a time, so that the order is the order of the selection
+    const names: Array<[string, number]> = [['big', 500], ['w1', 1], ['w2', 1], ['small', 4], ['same', 500], ['larger', 900], ['tiny', 2]]
+    const { end } = await run(api, names.map(([name, size]) => file(name, size)))
+    expect(end.stopped).toBeNull()
+    expect(end.failed.map((f) => [f.name, f.reason]).sort()).toEqual([['big', 'full'], ['larger', 'full'], ['same', 'full']])
+    expect(end.uploaded).toBe(4)
+    expect(api.writes().some((c) => c.url.includes('/larger?'))).toBe(false)
+  })
+
   it.each([
-    [507, 'full'],
     [401, 'session'],
   ])('a %i stops the whole import; what was not sent is listed with the reason', async (status, reason) => {
     const api = server()

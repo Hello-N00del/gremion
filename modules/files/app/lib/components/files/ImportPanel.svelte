@@ -46,8 +46,8 @@
   // Opening another folder keeps the import going. Leaving the files area, or closing the tab, would end it.
   beforeNavigate((navigation) => {
     if (!importRunning()) return
-    // closing or reloading: the browser asks itself once the navigation is cancelled
-    if (navigation.willUnload) return navigation.cancel()
+    // closing or reloading the tab: the browser asks itself once the navigation is cancelled
+    if (navigation.type === 'leave') return navigation.cancel()
     const path = navigation.to?.url.pathname ?? ''
     if (path === '/files' || path.startsWith('/files/')) return
     if (confirm($t('files.importLeave'))) cancelImport()
