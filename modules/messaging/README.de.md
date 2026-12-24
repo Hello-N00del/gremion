@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=915d234a6a11b7cda88a6d0147a2c35c9a5325671640a18e100c949fe2860b8c -->
+<!-- i18n-sync: source=README.md sha256=45bf414bdb2b3c30d7eea4bb335c9977cc98eebde65dae32942b246e8f38f709 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
