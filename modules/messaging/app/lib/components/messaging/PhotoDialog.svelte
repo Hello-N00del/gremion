@@ -113,6 +113,10 @@
     max-width: min(1100px, calc(100% - 16px));
     padding: 8px;
   }
+  /* The dialog takes the focus where a file has no control: no ring around the whole view then. */
+  :global(.photo-dialog:focus) {
+    outline: none;
+  }
   .viewer {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

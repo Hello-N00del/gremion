@@ -445,6 +445,9 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
     await userEvent.keyboard('{ArrowRight}')
     await settle()
     expect(shownPosition()).toBe('2 von 2')
+    // the dialog itself has the focus now: no ring is drawn around the whole view
+    expect(document.activeElement).toBe(dialog())
+    expect(getComputedStyle(dialog()!).outlineStyle).toBe('none')
 
     await userEvent.tab({ shift: true })
 
@@ -472,6 +475,8 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
     await userEvent.keyboard('{Escape}')
     await settle()
     expect(dialog()).toBeNull()
+    // the tile it was opened from is replaced by now, so the file of that tile has the focus
+    expect(document.activeElement).toBe(body.querySelector('.files [data-box="0"] [data-file]'))
   })
 
   test('keeps the keyboard in the large view after a click on the sentence for a gone file', async () => {
