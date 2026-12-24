@@ -856,9 +856,9 @@ edge_wait() { # <api path> -- 0 once Traefik reports it
     while (( s < 30 )); do traefik_has "$1" && return 0; sleep 2; s=$(( s + 2 )); done
     return 1
 }
-# routers_enabled <slug>... -- TASK-043c P1. Traefik's STATE of both routers of
-# each customer (tenant-<slug>@file and tenant-<slug>.kc@file): enabled, no
-# error. A router whose chained @docker middleware does not exist is REPORTED
+# routers_enabled <slug>... -- TASK-043c P1. Traefik's STATE of the three routers of
+# each customer that lead to its app and its realm (tenant-<slug>@file,
+# tenant-<slug>.kc@file and tenant-<slug>.signin@file): enabled, no error. A router whose chained @docker middleware does not exist is REPORTED
 # but status "disabled" (the 043b run: "middleware edge-ratelimit-app@docker
 # does not exist"), so presence proves nothing. Polled up to ~40 s (the docker
 # provider converges after the file provider); the judge is
@@ -871,7 +871,7 @@ routers_enabled() { # <slug>...
     while :; do
         json='{}'
         for slug in "$@"; do
-            for rt in "tenant-${slug}" "tenant-${slug}.kc"; do
+            for rt in "tenant-${slug}" "tenant-${slug}.kc" "tenant-${slug}.signin"; do
                 body="$(curl -fsS --max-time 5 "http://127.0.0.1:${port}/api/http/routers/${rt}@file" 2>/dev/null)" || body=""
                 # a body jq cannot parse records THIS router as null ("not reported
                 # by Traefik"); resetting the whole object dropped every router
@@ -1142,13 +1142,13 @@ phase_customer_create_check() {
     else bad "customer-create: the broker account's users are not kernel+calendar"; fi
     if grep -qF "    tenant-${X}.kc:" "$(croot)/etc/edge/tenant-${X}.yml" 2>/dev/null; then ok "customer-create: etc/edge/tenant-${X}.yml carries the realm router (Q16, Q17)"; else bad "customer-create: no router file with the realm router"; fi
     local rt
-    for rt in "tenant-${X}.kc" "tenant-${Y}.kc"; do
+    for rt in "tenant-${X}.kc" "tenant-${X}.signin" "tenant-${Y}.kc" "tenant-${Y}.signin"; do
         edge_wait "http/routers/${rt}@file" || info "Traefik does not report the router ${rt}@file"
     done
     # TASK-043c P1: the STATE, not the presence (the 043b run: all four routers
     # reported, all four disabled by an undeclared @docker middleware).
     local rs
-    if rs="$(routers_enabled "$X" "$Y")"; then ok "customer-create: Traefik reports tenant-${X}, tenant-${X}.kc, tenant-${Y} and tenant-${Y}.kc enabled with no error"
+    if rs="$(routers_enabled "$X" "$Y")"; then ok "customer-create: Traefik reports the app, realm and sign-in routers of ${X} and ${Y} enabled with no error"
     else bad "customer-create: Traefik routers are not enabled: ${rs}"; fi
     if edge_served_wait "$(host_of "$X")"; then ok "customer-create: $(host_of "$X") is served by gremion-ui through the edge (${EDGE_SHAPE})"
     else bad "customer-create: $(host_of "$X") is not served (${EDGE_SHAPE}; want 302/303 into /auth/login or 200 with gremion-ui's CSP)"; fi
