@@ -135,7 +135,7 @@ test('the legacy licenses array and the { type } object are read; an array needs
 })
 
 test('an absent package counts only when every lockfile snapshot of it is optional', () => {
-  const rules = { notInstalled: [{ name: '@plat/*', licence: 'MIT' }] }
+  const rules = { notInstalled: [{ name: '@plat/*', licence: 'MIT', versions: ['1.0.0'] }] }
   assertGreen(judge({ '@plat/a@1.0.0': { absent: true, optional: true }, 'here@1.0.0': licensed('MIT') }, rules))
   assertRed(judge({ '@plat/a@1.0.0': { absent: true }, 'here@1.0.0': licensed('MIT') }, rules), '@plat/a@1.0.0', 'pnpm install')
   const peers = { '@plat/a@1.0.0(x@1.0.0)': { optional: true }, '@plat/a@1.0.0(x@2.0.0)': {} }
@@ -147,7 +147,7 @@ test('an absent package with no record is red, and a record of null is not the s
   const packages = { 'native-linux@1.0.0': absent, 'here@1.0.0': licensed('MIT') }
   assertRed(judge(packages), 'native-linux@1.0.0', 'no record')
 
-  const recorded = { notInstalled: [{ name: 'native-*', licence: null }] }
+  const recorded = { notInstalled: [{ name: 'native-*', licence: null, versions: ['1.0.0'] }] }
   const bare = judge(packages, recorded)
   assertRed(bare, 'native-linux@1.0.0', 'none stated')
   assert.ok(!bare.detail.includes('no record'), bare.detail)
@@ -159,13 +159,44 @@ test('an absent package with no record is red, and a record of null is not the s
 })
 
 test('a recorded licence is judged like a declared one', () => {
-  const rules = { notInstalled: [{ name: 'native-*', licence: 'SSPL-1.0' }] }
+  const rules = { notInstalled: [{ name: 'native-*', licence: 'SSPL-1.0', versions: ['1.0.0'] }] }
   assertRed(judge({ 'native-linux@1.0.0': { absent: true, optional: true }, 'here@1.0.0': licensed('MIT') }, rules), 'native-linux@1.0.0', 'SSPL-1.0')
 })
 
 test('a record that disagrees with the installed package is red', () => {
   const rules = { notInstalled: [{ name: 'native-*', licence: 'MIT' }] }
   assertRed(judge({ 'native-win@1.0.0': licensed('ISC') }, rules), 'native-win@1.0.0', 'ISC', 'MIT')
+})
+
+const notHere = { absent: true, optional: true }
+const family = (versions, licence = 'MIT') => ({ name: '@plat/*', licence, ...(versions && { versions }) })
+
+test('a record with nothing installed to compare with must list the version', () => {
+  const at = (version) => ({ [`@plat/a@${version}`]: notHere, 'here@1.0.0': licensed('MIT') })
+  assertRed(judge(at('1.0.0'), { notInstalled: [family()] }), '@plat/a@1.0.0', '"versions"', 'pnpm view @plat/a@1.0.0 license')
+  assertGreen(judge(at('1.0.0'), { notInstalled: [family(['1.0.0'])] }))
+  assertRed(judge(at('1.0.1'), { notInstalled: [family(['1.0.0'])] }), '@plat/a@1.0.1', 'reviewed for version 1.0.0', 'pnpm view @plat/a@1.0.1 license')
+})
+
+test('a family member installed at the same version is compared in place of a version list', () => {
+  const rules = { notInstalled: [family()] }
+  assertGreen(judge({ '@plat/a@1.0.0': notHere, '@plat/here@1.0.0': licensed('MIT') }, rules))
+  assertRed(judge({ '@plat/a@2.0.0': notHere, '@plat/here@1.0.0': licensed('MIT') }, rules), '@plat/a@2.0.0', '"versions"')
+})
+
+test('a version list holds for an installed package too, so every machine answers alike', () => {
+  const rules = { notInstalled: [family(['1.0.0'])] }
+  assertRed(judge({ '@plat/a@1.0.0': notHere, '@plat/here@1.0.1': licensed('MIT') }, rules), '@plat/here@1.0.1', 'reviewed for version 1.0.0')
+})
+
+test('a listed version that no lockfile package has is red', () => {
+  const packages = { '@plat/a@1.0.0': notHere, 'here@1.0.0': licensed('MIT') }
+  assertRed(judge(packages, { notInstalled: [family(['1.0.0', '0.9.0'])] }), '@plat/*', '0.9.0', 'remove it')
+})
+
+test('records of one family for different versions may state different licences', () => {
+  const packages = { '@plat/a@1.0.0': notHere, '@plat/a@2.0.0': notHere, 'here@1.0.0': licensed('MIT') }
+  assertGreen(judge(packages, { notInstalled: [family(['1.0.0']), family(['2.0.0'], 'ISC')] }))
 })
 
 test('two entries with different values for one package are an error, whatever their order', () => {
@@ -197,6 +228,9 @@ test('an entry that lacks a reason, a date or a value is red', () => {
     assertRed(judge(packages, { exceptions }), 'policy.json')
   }
   assertRed(judge({ 'y@1.0.0': licensed('MIT') }, { notInstalled: [{ name: 'y' }] }), 'policy.json')
+  for (const versions of ['1.0.0', [], [''], [1]]) {
+    assertRed(judge({ 'y@1.0.0': licensed('MIT') }, { notInstalled: [{ name: 'y', licence: 'MIT', versions }] }), 'policy.json', 'versions')
+  }
 })
 
 test('an exception for "none stated" must name an exact version', () => {
@@ -224,7 +258,7 @@ test('an empty lockfile collects nothing and the gate fails it', () => {
 })
 
 test('a project with no installed package is red, even when every package is optional and recorded', () => {
-  const rules = { notInstalled: [{ name: 'native-*', licence: 'MIT' }] }
+  const rules = { notInstalled: [{ name: 'native-*', licence: 'MIT', versions: ['1.0.0'] }] }
   assertRed(judge({ 'native-linux@1.0.0': { absent: true, optional: true } }, rules), 'pnpm install')
 })
 

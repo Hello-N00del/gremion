@@ -7,7 +7,11 @@
 //   allowed       SPDX ids
 //   notInstalled  recorded licences of platform and wasm packages that a given
 //                 machine never installs; used only when the package is absent
-//                 and every lockfile snapshot of it is optional
+//                 and every lockfile snapshot of it is optional. An absent
+//                 package's version must be in the record's `versions`, unless
+//                 a package of the record is installed here at that version and
+//                 so compared with it. A record that lists versions holds for
+//                 those only, on every machine
 //   exceptions    name, exact declared string (or null), reason, date; with
 //                 null also the exact version, since there is no string whose
 //                 change could be noticed
@@ -129,6 +133,9 @@ function readPolicy(policy) {
   const notInstalled = usable(policy.notInstalled, 'notInstalled', (e) => {
     if (!isPattern(e?.name)) return 'needs a name, with "*" at the end only'
     if (e.licence !== null && !isText(e.licence)) return 'needs a "licence" (a string, or null for none stated)'
+    if (e.versions !== undefined && !(Array.isArray(e.versions) && e.versions.length > 0 && e.versions.every(isText))) {
+      return 'needs "versions" to be a list of version strings, if it has one'
+    }
     return null
   })
   const exceptions = usable(policy.exceptions, 'exceptions', (e) => {
@@ -143,8 +150,14 @@ function readPolicy(policy) {
 }
 
 /** Every reason to refuse one lockfile package; none means it is allowed. */
-function refusals({ name, version, copies, optional }, { allowed, notInstalled, exceptions }) {
-  const records = notInstalled.filter((r) => covers(r.name, name))
+function refusals({ name, version, copies, optional }, { allowed, notInstalled, exceptions }, packages) {
+  const family = notInstalled.filter((r) => covers(r.name, name))
+  const records = family.filter((r) => r.versions?.includes(version) ?? true)
+  const readIt = `read its licence (pnpm view ${name}@${version} license), then`
+  if (records.length < 1 && family.length > 0) {
+    const reviewed = family.flatMap((r) => r.versions).join(', ')
+    return [`its notInstalled entry is reviewed for version ${reviewed}, not ${version}: ${readIt} add the version to "versions"`]
+  }
   const named = exceptions.filter((e) => covers(e.name, name))
   const excepted = named.filter((e) => e.version === undefined || e.version === version)
   if (new Set(records.map((r) => r.licence)).size > 1) return ['two notInstalled entries with different licences match it']
@@ -160,6 +173,11 @@ function refusals({ name, version, copies, optional }, { allowed, notInstalled, 
     return ['is not installed and is not optional in the lockfile: run pnpm install']
   } else if (!record) {
     return ['is not installed here and has no record: add its licence to notInstalled']
+  } else if (
+    !records.some((r) => r.versions) &&
+    !packages.some((p) => p.copies && p.version === version && records.some((r) => covers(r.name, p.name)))
+  ) {
+    return [`is not installed here, nor is another package of its notInstalled entry at ${version}: ${readIt} add "versions": ["${version}"] to the entry`]
   } else {
     stated = [record.licence]
   }
@@ -178,13 +196,17 @@ function refusals({ name, version, copies, optional }, { allowed, notInstalled, 
 /** Entries no lockfile package needs any more. Judged on the lockfile alone, so
  * the answer is the same on every platform. */
 function staleEntries(packages, { notInstalled, exceptions }) {
-  const matches = (entry) => packages.some((p) => covers(entry.name, p.name) && (entry.version === undefined || entry.version === p.version))
-  const stale = (list, label) =>
-    list
-      .filter((entry) => !matches(entry))
-      .map((entry) => `${WHERE}: ${label} entry "${entry.name}"${entry.version ? ` ${entry.version}` : ''} matches no lockfile package: remove it`)
-  // A record has no version of its own, whatever else it carries.
-  return [...stale(notInstalled.map(({ name }) => ({ name })), 'notInstalled'), ...stale(exceptions, 'exceptions')]
+  const has = (entry, version) => packages.some((p) => covers(entry.name, p.name) && (version === undefined || version === p.version))
+  const gone = (label, entry, version) =>
+    `${WHERE}: ${label} entry "${entry.name}"${version ? ` ${version}` : ''} matches no lockfile package: remove it`
+  const records = notInstalled.flatMap((entry) => {
+    const versions = entry.versions ?? [undefined]
+    const unused = versions.filter((v) => !has(entry, v))
+    if (unused.length === versions.length) return [gone('notInstalled', entry)]
+    return unused.map((v) => `${WHERE}: notInstalled entry "${entry.name}" lists version ${v}, which the lockfile does not have: remove it`)
+  })
+  const unusedExceptions = exceptions.filter((e) => !has(e, e.version)).map((e) => gone('exceptions', e, e.version))
+  return [...records, ...unusedExceptions]
 }
 
 function judge(root, policy, loadYaml) {
@@ -213,7 +235,7 @@ function judge(root, policy, loadYaml) {
     }
   })
 
-  const refused = packages.map((p) => ({ key: p.key, why: refusals(p, rules) })).filter((r) => r.why.length > 0)
+  const refused = packages.map((p) => ({ key: p.key, why: refusals(p, rules, packages) })).filter((r) => r.why.length > 0)
   const problems = [...rules.problems]
   if (packages.length > 0) {
     problems.push(...staleEntries(packages, rules))

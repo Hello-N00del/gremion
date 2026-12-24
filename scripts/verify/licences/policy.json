@@ -32,10 +32,10 @@
   ],
   "notInstalled": [
     { "name": "@bytecodealliance/jco-node-fs-*", "licence": "(Apache-2.0 WITH LLVM-exception)" },
-    { "name": "@emnapi/*", "licence": "MIT" },
+    { "name": "@emnapi/*", "licence": "MIT", "versions": ["1.2.2", "1.11.1", "2.0.0-beta.2", "2.0.0-beta.3", "2.2.0"] },
     { "name": "@esbuild/*", "licence": "MIT" },
     { "name": "@lix-js/sdk-*", "licence": null },
-    { "name": "@napi-rs/wasm-runtime", "licence": "MIT" },
+    { "name": "@napi-rs/wasm-runtime", "licence": "MIT", "versions": ["1.2.6", "1.2.7"] },
     { "name": "@oxc-minify/binding-*", "licence": "MIT" },
     { "name": "@oxc-parser/binding-*", "licence": "MIT" },
     { "name": "@oxc-resolver/binding-*", "licence": "MIT" },
@@ -45,8 +45,8 @@
     { "name": "@rolldown/binding-*", "licence": "MIT" },
     { "name": "@rollup/rollup-*", "licence": "MIT" },
     { "name": "@tailwindcss/oxide-*", "licence": "MIT" },
-    { "name": "@tybys/wasm-util", "licence": "MIT" },
-    { "name": "fsevents", "licence": "MIT" },
+    { "name": "@tybys/wasm-util", "licence": "MIT", "versions": ["0.10.4"] },
+    { "name": "fsevents", "licence": "MIT", "versions": ["2.3.3"] },
     { "name": "lightningcss-*", "licence": "MPL-2.0" }
   ],
   "exceptions": [
