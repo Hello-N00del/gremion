@@ -101,6 +101,38 @@ modify Gremion and serve it, set `PUBLIC_SOURCE_URL` to a location that
 publishes your modified source — leaving the default in place while running
 modified code is a licence violation, not a cosmetic default.
 
+## Dependency licences
+
+Every package in `pnpm-lock.yaml` must carry a licence that fits AGPL-3.0. The
+`licences` verify suite checks this; after `pnpm install` and a commit (`verify`
+refuses uncommitted changes), run it with
+`node scripts/verify/verify.mjs --only licences`.
+
+- **Allowed:** MIT, MIT-0, 0BSD, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0,
+  Zlib, Unlicense, CC0-1.0, BlueOak-1.0.0, Python-2.0, MPL-2.0, OFL-1.1 (fonts),
+  the LGPL, GPL-3.0 and AGPL-3.0. In an `OR` expression one allowed side is
+  enough; `AND` needs every side.
+- **Refused:** GPL-2.0 in any form (GPL-2.0-only does not fit), SSPL, BUSL,
+  non-commercial licences, a package that states no licence, and any other id or
+  `WITH` exception.
+
+When the suite is red, prefer a different dependency. If the licence does fit
+(for example the package ships a licence file that its `package.json` does not
+name), add a reviewed entry to `scripts/verify/licences/policy.json`, which is
+reviewed in the pull request like code:
+
+- `exceptions`: the package name (it may end in `*`), `declared` exactly as
+  `package.json` states it (`null` if it states none), `reason` and `date`. With
+  `null` also the exact `version`, so that a new version is read again.
+- `notInstalled`: platform and wasm packages that your machine does not install
+  are judged from the licence recorded here. A new family needs an entry with the
+  licence the registry states (`pnpm view <name>@<version> license`).
+
+The check covers the pnpm lockfile only. It does not cover the Dart packages
+(`pubspec.lock`), the Nextcloud apps (`docker/nextcloud/apps.lock`), container
+base images, software that a Dockerfile downloads or builds from source, or code
+that a package bundles inside itself.
+
 ## Making a contribution
 
 1. Fork the repository and create a topic branch.
