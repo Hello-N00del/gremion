@@ -85,6 +85,7 @@ describe('H03: path segments are encoded (getGroup / getUser and every other id-
     ['listSubGroups', (c: KeycloakAdminClient) => c.listSubGroups(EVIL), `/groups/${ENC}/children?first=0&max=100`],
     ['createSubgroup (raw fetch)', (c: KeycloakAdminClient) => c.createSubgroup(EVIL, 'kid'), `/groups/${ENC}/children`],
     ['updateGroup', (c: KeycloakAdminClient) => c.updateGroup(EVIL, { name: 'n' }), `/groups/${ENC}`],
+    ['moveGroup (parentId)', (c: KeycloakAdminClient) => c.moveGroup(EVIL, 'g1', 'kid'), `/groups/${ENC}/children`],
     ['deleteGroup', (c: KeycloakAdminClient) => c.deleteGroup(EVIL), `/groups/${ENC}`],
     ['listGroupMembers', (c: KeycloakAdminClient) => c.listGroupMembers(EVIL), `/groups/${ENC}/members`],
     ['getGroupMembers', (c: KeycloakAdminClient) => c.getGroupMembers(EVIL), `/groups/${ENC}/members?first=0&max=1000`],
@@ -102,6 +103,9 @@ describe('H03: path segments are encoded (getGroup / getUser and every other id-
     await expect(c.getUser(bad)).rejects.toThrow('Invalid Keycloak id')
     await expect(c.deleteGroup(bad)).rejects.toThrow('Invalid Keycloak id')
     await expect(c.createSubgroup(bad, 'kid')).rejects.toThrow('Invalid Keycloak id')
+    await expect(c.moveGroup(bad, 'g1', 'kid')).rejects.toThrow('Invalid Keycloak id')
+    // the child travels in the body and is checked all the same
+    await expect(c.moveGroup('p1', bad, 'kid')).rejects.toThrow('Invalid Keycloak id')
     await expect(c.addUserToGroup('u1', bad)).rejects.toThrow('Invalid Keycloak id')
     expect(adminCalls(calls)).toEqual([])
   })
@@ -111,6 +115,36 @@ describe('H03: path segments are encoded (getGroup / getUser and every other id-
     const id = '3f2c1d0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f'
     await client().getGroup(id).catch(() => undefined)
     expect(adminCalls(calls).map((c) => c.url)).toEqual([`${PREFIX}/groups/${id}`])
+  })
+})
+
+describe('moving a group', () => {
+  it('posts the group with its id to the new parent and takes the empty 204 answer of a move', async () => {
+    const sent: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        if (String(input).includes('/protocol/openid-connect/token')) return new Response(JSON.stringify({ access_token: 't', expires_in: 300 }), { status: 200 })
+        sent.push([init?.method, String(input), JSON.parse(init?.body as string)])
+        return new Response(null, { status: 204 })
+      }),
+    )
+    await expect(client().moveGroup('p1', 'g1', 'kid')).resolves.toBeUndefined()
+    expect(sent).toEqual([['POST', `${PREFIX}/groups/p1/children`, { id: 'g1', name: 'kid' }]])
+  })
+
+  it('a refusal carries the status and no upstream text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) =>
+        String(input).includes('/protocol/openid-connect/token')
+          ? new Response(JSON.stringify({ access_token: 't', expires_in: 300 }), { status: 200 })
+          : new Response('{"errorMessage":"Sibling group named kid already exists."}', { status: 409 }),
+      ),
+    )
+    const err = await client().moveGroup('p1', 'g1', 'kid').catch((e: Error) => e)
+    expect(err).toMatchObject({ status: 409 })
+    expect((err as Error).message).not.toContain('kid')
   })
 })
 

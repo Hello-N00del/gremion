@@ -25,6 +25,7 @@ vi.mock('$lib/server/env/service-env', () => ({ serviceEnv: () => undefined }))
 import { __resetSenderNamesForTests, createSenderNameResolver, getSenderNameResolver } from './sender-names'
 import { livekitDisplayName } from './livekit-jwt'
 import { fallbackSenderName } from '$lib/components/messaging/sender-label'
+import { neutralUsername } from '$lib/server/tenant/provisioner/neutral-username'
 
 const ACME = { id: 'tid-acme', slug: 'acme', issuer: 'https://id.example.org/realms/acme' } as unknown as TenantContext
 
@@ -88,6 +89,11 @@ describe('sender names', () => {
   test('the browser fallback, which knows no slug, shows an id as before', () => {
     expect(fallbackSenderName('@max.mustermann:synapse.test')).toBe('Max Mustermann')
     expect(fallbackSenderName('@acme.alice:synapse.test', 'acme')).toBe('Alice')
+  })
+
+  test('a random user name, as new accounts get it, is never turned into a name', () => {
+    const labels = Array.from({ length: 500 }, () => fallbackSenderName(`@${neutralUsername()}:synapse.test`))
+    expect(new Set(labels)).toEqual(new Set(['Unbekannt']))
   })
 })
 

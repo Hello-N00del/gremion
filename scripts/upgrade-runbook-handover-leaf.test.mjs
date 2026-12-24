@@ -129,7 +129,7 @@ test('the block adds one secret to both colours, the password equals the file, t
     for (const f of ['app-blue.env', 'app-green.env']) assert.deepEqual(keyOf(files[f], 'HANDOVER_APP_PASSWORD'), [FILE_VALUE], f)
     // every handover key the app template declares is in both colour files afterwards: gremion-validate-env fails on a template key the file lacks
     const templateKeys = [...appTemplate.matchAll(/^((?:INTERNAL_)?HANDOVER_[A-Z0-9_]+)=/gm)].map((m) => m[1])
-    assert.deepEqual(templateKeys.toSorted(), ['HANDOVER_APP_PASSWORD', 'HANDOVER_SERVICE_URL', 'INTERNAL_HANDOVER_SECRET'], 'the template declares exactly these keys of the leaf (the module secret toward kernel-api is older and not part of this step)')
+    assert.deepEqual(templateKeys.toSorted((a, b) => a.localeCompare(b)), ['HANDOVER_APP_PASSWORD', 'HANDOVER_SERVICE_URL', 'INTERNAL_HANDOVER_SECRET'], 'the template declares exactly these keys of the leaf (the module secret toward kernel-api is older and not part of this step)')
     for (const f of ['app-blue.env', 'app-green.env']) {
       for (const k of templateKeys) assert.equal(keyOf(files[f], k).length, 1, `${f} carries ${k} once`)
     }
@@ -185,12 +185,16 @@ test('step 11 creates the server container after the deploy, names no secret and
   const entry = /^(- 9\.5\.0 [^\n]*)$/m.exec(runbook)
   assert.ok(entry, 'the changelog keeps its 9.5.0 entry')
   for (const word of ['INTERNAL_HANDOVER_SECRET', 'HANDOVER_APP_PASSWORD', 'COMPOSE_PROFILES', 'step 11', 'gremion-validate-env']) assert.ok(entry[1].includes(word), word)
-  const newest = /^## Changelog\n\n(- 9\.5\.2 [^\n]*)\n(- 9\.5\.1 [^\n]*)\n/m.exec(runbook)
-  assert.ok(newest, 'the newest changelog entry is 9.5.2 and 9.5.1 follows it')
-  for (const word of ['governance-ensure', 'step 9']) assert.ok(newest[1].includes(word), word)
-  for (const word of ['handover-postgres', 'BACKUP_POSTGRES_SERVICES', 'step 11']) assert.ok(newest[2].includes(word), word)
-  assert.match(/^- Version: (\S+)$/m.exec(runbook)[1], /^9\.5\.2$/)
-  assert.match(read('docs/ops/runbook/README.md'), /\| 9\.5\.2 \(provisional\) \|/)
+  const patch = /^(- 9\.5\.1 [^\n]*)$/m.exec(runbook)
+  assert.ok(patch, 'the changelog keeps its 9.5.1 entry')
+  for (const word of ['handover-postgres', 'BACKUP_POSTGRES_SERVICES', 'step 11']) assert.ok(patch[1].includes(word), word)
+  const command = /^(- 9\.5\.2 [^\n]*)$/m.exec(runbook)
+  assert.ok(command, 'the changelog keeps its 9.5.2 entry')
+  for (const word of ['governance-ensure', '--check', 'step 9']) assert.ok(command[1].includes(word), word)
+  // the header's version is the newest changelog entry, and the runbook index lists the same one
+  const version = /^- Version: (\S+)$/m.exec(runbook)[1]
+  assert.ok(runbook.includes(`## Changelog\n\n- ${version} (`), `the newest changelog entry is ${version}`)
+  assert.ok(read('docs/ops/runbook/README.md').includes(`| ${version} (provisional) |`), `the runbook index lists ${version}`)
 })
 
 test('step 11 adds handover-postgres to BACKUP_POSTGRES_SERVICES once, only after the server was created, and keeps the quotes', () => {
