@@ -108,6 +108,14 @@ describe('member slide-over', () => {
     expect(within(panel()).getByRole('region', { name: 'Verwaltungsrollen' })).toBeTruthy()
   })
 
+  it('shows the change of the own vote disabled, with the reason', async () => {
+    h.search = '?member=mira'
+    mount({ ...ADMIN, memberDetail: { ...DETAIL, memberships: [{ id: 'm1', unitId: 'u1', unitName: 'Vorstand', voting: true, canManage: false, ownVote: true }] } })
+    const button = within(panel()).getByRole('button', { name: 'Stimmrecht entziehen: Vorstand' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toContain('Das eigene Stimmrecht')
+  })
+
   it('a term not yet begun can be withdrawn and one in grace ended now, an ended one neither', async () => {
     h.search = '?member=mira'
     mount(ADMIN)

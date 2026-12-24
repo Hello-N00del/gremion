@@ -55,6 +55,8 @@ const EXPECTED: Record<Persona, ReturnType<typeof flags>> = {
   officeGrantsOnly: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
   officeStructureOnly: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
   officeInviteAndMembers: { A: { ...NO_UNIT, vote: true, invite: true }, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
+  // may send invitations everywhere, and place or create nobody
+  inviteEverywhereOnly: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
   plainMember: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
 }
 
@@ -71,6 +73,15 @@ describe('the buttons of each kind of person', () => {
       expect(mayInviteInto(matrixFacts(who), u)).toBe((await route(ACT_RIGHTS.inviteSend, { unit: u })) && (await route(ACT_RIGHTS.invitePlace, { unit: u })))
     }
     expect(mayInviteUnplaced(matrixFacts(who))).toBe((await route(ACT_RIGHTS.inviteSend, 'customer')) && (await route(ACT_RIGHTS.inviteUnplaced, 'customer')))
+  })
+})
+
+describe('inviting a person who is placed nowhere', () => {
+  it('needs the right over persons beside the invite right', async () => {
+    h.facts = matrixFacts('inviteEverywhereOnly')
+    // the invite right is there, so only the person right can say no
+    expect(await checkRight({}, { id: 'x', roles: [] }, { right: ACT_RIGHTS.inviteSend, scope: 'customer', site: 'test', module: 'kernel' })).toBe(true)
+    expect(mayInviteUnplaced(matrixFacts('inviteEverywhereOnly'))).toBe(false)
   })
 })
 

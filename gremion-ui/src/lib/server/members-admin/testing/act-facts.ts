@@ -18,6 +18,7 @@ export type Persona =
   | 'officeGrantsOnly'
   | 'officeStructureOnly'
   | 'officeInviteAndMembers'
+  | 'inviteEverywhereOnly'
   | 'plainMember'
 
 const grant = (roleKey: string, bodyId: string, resourceId: string | null): GrantFact => ({
@@ -51,12 +52,15 @@ const GRANTS: Record<Persona, GrantFact[]> = {
   officeGrantsOnly: officeHolder('ofc_grants'),
   officeStructureOnly: officeHolder('ofc_structure'),
   officeInviteAndMembers: officeHolder('ofc_places'),
+  // a role of the whole organisation that holds the invite right and not the right over persons
+  inviteEverywhereOnly: [grant('cr_invites', ADMINISTRATION, null)],
   plainMember: [grant('member', BODY_A, A)],
 }
 
 export function matrixFacts(who: Persona): Facts {
   const roles = vendorRoleFacts()
   for (const [key, capabilityKeys] of Object.entries(OFFICE_BUNDLES)) roles.set(key, { capabilityKeys, scopeLevel: 'body', state: 'active' })
+  roles.set('cr_invites', { capabilityKeys: ['idt.invite.send'], scopeLevel: 'customer', state: 'active' })
   return {
     grants: GRANTS[who],
     unitBody: new Map([
