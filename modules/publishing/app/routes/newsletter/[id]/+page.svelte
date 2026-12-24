@@ -101,6 +101,8 @@
 </div>
 
 <style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .nl-page { max-width: min(48rem, 100%); }
   /* The send time is as wide as the browser's language draws it, and wider with the larger touch text (app.css,
      #219). On a phone, or in a window zoomed as narrow, the page leaves the side space to the app shell, and card and
      field give up most of theirs. */

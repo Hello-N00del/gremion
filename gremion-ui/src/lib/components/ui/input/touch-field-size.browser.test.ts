@@ -238,7 +238,7 @@ const OWN_FORMS: Record<string, Form> = {
       render(NewsletterPage, {
         target,
         props: {
-          data: { newsletter: { id: 'n', title: 'T', status: 'draft', scheduled_at: '2026-12-31T23:59' } } as never,
+          data: { newsletter: { id: 'n', title: LONG_WORD, status: 'draft', scheduled_at: '2026-12-31T23:59' } } as never,
         },
       })
     },
