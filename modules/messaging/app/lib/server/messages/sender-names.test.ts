@@ -543,6 +543,52 @@ describe('a removed name', () => {
     warn.mockRestore()
   })
 
+  it('does not name a person whose lookup ends while the erasure reports are being read', async () => {
+    // The late lookup finds an erased person, whom the reports were not asked about.
+    let endLookup: () => void = () => {}
+    const late = new Promise<{ id: string; firstName: string; lastName: string }>((res) => {
+      endLookup = () => res({ id: 'k0', firstName: 'Voter', lastName: '0' })
+    })
+    const r = createSenderNameResolver(
+      (username) => (username === 'voter0' ? late : Promise.resolve({ id: 'k1', firstName: 'Voter', lastName: '1' })),
+      {
+        budgetMs: 20,
+        accountActive: async () => true,
+        erasedIds: async (ids) => {
+          endLookup()
+          await new Promise((res) => setTimeout(res, 5))
+          return new Set(ids.filter((id) => id === 'k0'))
+        },
+      },
+    )
+
+    const names = await r.resolveMany([voter(0), voter(1)])
+
+    expect(names.get(voter(0))).toBeUndefined()
+    expect(names.get(voter(1))).toBe('Voter 1')
+  })
+
+  it('does not name a voter whose lookup ends while the erasure reports are being read', async () => {
+    let endLookup: () => void = () => {}
+    const late = new Promise<{ id: string; firstName: string; lastName: string }>((res) => {
+      endLookup = () => res({ id: 'k0', firstName: 'Voter', lastName: '0' })
+    })
+    const r = createSenderNameResolver(
+      (username) => (username === 'voter0' ? late : Promise.resolve({ id: 'k1', firstName: 'Voter', lastName: '1' })),
+      {
+        budgetMs: 20,
+        accountActive: async () => true,
+        erasedIds: async (ids) => {
+          endLookup()
+          await new Promise((res) => setTimeout(res, 5))
+          return new Set(ids.filter((id) => id === 'k0'))
+        },
+      },
+    )
+
+    expect(await r.resolveVoters([voter(0), voter(1)])).toStrictEqual(new Map([[voter(1), 'Voter 1']]))
+  })
+
   it('does not name an erased voter, although name and account were cached', async () => {
     expect((await voterNames([ERIKA])).size).toBe(1)
 

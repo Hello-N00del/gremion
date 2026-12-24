@@ -219,7 +219,8 @@ export function createSenderNameResolver(
       ]),
       budget,
     )
-    return { members, active }
+    // Copies: a lookup that ends from now on must not add a member whom erasedAmong was not asked about.
+    return { members: new Map(members), active: new Map(active) }
   }
 
   /** The erased persons among the members found; null when that cannot be read, and then nobody is named. */
