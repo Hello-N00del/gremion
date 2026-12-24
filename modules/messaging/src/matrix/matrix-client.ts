@@ -13,8 +13,21 @@
 // caches the exchanged token on its side).
 
 import { randomUUID } from 'node:crypto'
+import { parsePollStart, POLL_END, POLL_RESPONSE, POLL_START, type PollInfo } from './poll-events.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
+
+// Votes are timeline events too. The first sync (no since) therefore names the types the conversation shows
+// and asks for 30 of them; redactions are among them, so that a page also learns what was deleted while it
+// was disconnected. The server applies this type list after loading and looks at the newest 300 events of a
+// room at most (Synapse 1.166, handlers/sync.py: 5 rounds of twice the limit), so a room with many votes can
+// arrive with few or no messages. A running sync takes every type: redactions, votes and poll ends come with it.
+const FIRST_SYNC_FILTER = JSON.stringify({
+  room: { timeline: { limit: 30, types: ['m.room.message', POLL_START, 'm.room.redaction'] } }
+})
+const LIVE_SYNC_FILTER = JSON.stringify({ room: { timeline: { limit: 50 } } })
+// The history route filters in the database: a page holds 50 messages and polls, however many votes lie between.
+const HISTORY_FILTER = JSON.stringify({ types: ['m.room.message', POLL_START] })
 
 /** The Synapse base URL from the leaf's OWN env (trailing slash stripped). */
 export function matrixBaseUrl(): string {
@@ -34,6 +47,8 @@ export interface MatrixMessage {
   deleted?: boolean
   /** Whether the caller sent this message. */
   own?: boolean
+  /** Set on a poll: type is then the poll's event type and body its question. */
+  poll?: PollInfo
 }
 
 // A timeline event as Synapse serves it (mirrors the kernel).
@@ -41,7 +56,13 @@ interface RawTimelineEvent {
   event_id: string
   sender: string
   type: string
-  content: { body?: string; msgtype?: string; url?: string; redacts?: unknown }
+  content: {
+    body?: string
+    msgtype?: string
+    url?: string
+    redacts?: unknown
+    'm.relates_to'?: { rel_type?: unknown; event_id?: unknown }
+  }
   origin_server_ts: number
   redacts?: unknown
   unsigned?: { redacted_because?: unknown }
@@ -68,6 +89,30 @@ function redactedIds(events: RawTimelineEvent[]): string[] {
     .filter((id): id is string => typeof id === 'string' && id !== '')
 }
 
+/** A timeline event as entries of the conversation: a message or a poll start gives one. Anything else gives
+ *  none, and so do an edit of a poll (made in another client) and a poll that cannot be shown. */
+function toEntries(e: RawTimelineEvent): MatrixMessage[] {
+  if (e.type === 'm.room.message') return [toMessage(e)]
+  if (e.type !== POLL_START) return []
+  // A poll keeps its event type: it has no msgtype.
+  const entry = { ...toMessage(e), type: e.type }
+  // A redacted start has an empty content: it is a deleted message, so this comes before the content is read.
+  if (entry.deleted) return [entry]
+  if (e.content['m.relates_to']?.rel_type === 'm.replace') return []
+  const poll = parsePollStart(e.content)
+  return poll ? [{ ...entry, body: poll.question, poll }] : []
+}
+
+/** The polls that got a vote or an end in a timeline, each once. No sender and no answer goes with them. */
+function updatedPollIds(events: RawTimelineEvent[]): string[] {
+  const ids = events
+    .filter((e) => e.type === POLL_RESPONSE || e.type === POLL_END)
+    .map((e) => e.content?.['m.relates_to'])
+    .map((relation) => (relation?.rel_type === 'm.reference' ? relation.event_id : undefined))
+    .filter((id): id is string => typeof id === 'string' && id !== '')
+  return [...new Set(ids)]
+}
+
 /** A normalized /sync snapshot (mirrors the kernel SyncResponse). */
 export interface SyncResponse {
   nextBatch: string
@@ -77,6 +122,8 @@ export interface SyncResponse {
     unreadCount: number
     /** Ids of events redacted in this batch, empty when there is none. */
     redactions: string[]
+    /** Ids of polls with a vote or an end in this batch, empty when there is none. */
+    pollUpdates: string[]
   }[]
 }
 
@@ -205,7 +252,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function sync(userToken: string, since?: string): Promise<SyncResponse> {
-    const params = new URLSearchParams({ timeout: '30000' })
+    const params = new URLSearchParams({ timeout: '30000', filter: since ? LIVE_SYNC_FILTER : FIRST_SYNC_FILTER })
     if (since) params.set('since', since)
     const raw = (await cs('GET', `/_matrix/client/v3/sync?${params.toString()}`, userToken)) as {
       next_batch: string
@@ -227,9 +274,10 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
       const timeline = room.timeline?.events ?? []
       rooms.push({
         roomId,
-        events: timeline.filter((e) => e.type === 'm.room.message').map(toMessage),
+        events: timeline.flatMap(toEntries),
         unreadCount: messageUnread.get(roomId) ?? 0,
         redactions: redactedIds(timeline),
+        pollUpdates: updatedPollIds(timeline),
       })
     }
     return { nextBatch: raw.next_batch, rooms }
@@ -241,13 +289,13 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }> {
-    const params = new URLSearchParams({ dir: 'b', limit: '50' })
+    const params = new URLSearchParams({ dir: 'b', limit: '50', filter: HISTORY_FILTER })
     if (from) params.set('from', from)
     const raw = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`, userToken)) as {
       chunk: RawTimelineEvent[]
       end: string
     }
-    const messages = raw.chunk.filter((e) => e.type === 'm.room.message').map(toMessage)
+    const messages = raw.chunk.flatMap(toEntries)
     return { messages, end: raw.end }
   }
 
