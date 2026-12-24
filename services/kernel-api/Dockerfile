@@ -54,7 +54,7 @@ COPY packages/storage/package.json ./packages/storage/
 # so `pnpm deploy` needs its manifest here and its source below.
 COPY packages/retention/package.json ./packages/retention/
 COPY packages/tenancy-core/package.json ./packages/tenancy-core/
-# @gremion/service-auth: the secret refs, the access token check and the registry reader.
+# @gremion/service-auth: the secret refs, the access token check, the registry reader and the customer check of a request.
 COPY packages/service-auth/package.json ./packages/service-auth/
 COPY packages/fastify-service-template/package.json ./packages/fastify-service-template/
 COPY packages/module-catalogue/package.json ./packages/module-catalogue/
