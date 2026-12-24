@@ -7,8 +7,8 @@ function withoutContent({ eventId, sender, senderDisplayName, type, ts, own }: M
   return own === undefined ? entry : { ...entry, own }
 }
 
-// Oldest first. Entries of the same time keep their order, and one without a time stays behind the
-// entry it follows.
+// Oldest first. Entries of the same time keep their order, so one already in the list stays before one
+// that is added, and one without a time stays behind the entry it follows.
 function inTimeOrder(entries: MatrixMessage[]): MatrixMessage[] {
   let time = 0
   return entries
