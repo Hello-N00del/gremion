@@ -280,21 +280,29 @@ describe('the upload budget', () => {
   ])('holds 120 MB in all, in requests %s', async (_what, length) => {
     const finish = await hold(5, (at) => ({ file: png(), length, user: `user${at}` }))
     const sixth = await upload({ file: png(), length, user: 'user5' })
-    const small = await Promise.race([upload({ file: png(), length: '100', user: 'user6' }).then(() => 'answered'), Promise.resolve('running')])
+    // A request that still fits gets its place while the five run, and reaches the chat server.
+    const small = upload({ file: png(), length: '100', user: 'user6' })
+    await vi.waitFor(() => expect(chat.uploadMedia).toHaveBeenCalledTimes(6))
     await finish()
 
-    expect([sixth.status, sixth.body, small]).toEqual([503, failed('busy'), 'running'])
+    expect([sixth.status, sixth.body, (await small).status]).toEqual([503, failed('busy'), 200])
   })
 
   it('gives the place back after every outcome', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const outcomes: number[] = []
-    for (const sent of [{}, { formData: () => Promise.reject(new Error('aborted')) }, { file: 'x' }, {}, { file: png() }]) {
-      outcomes.push((await upload(sent)).status)
+    const outcomes: string[] = []
+    const run = async (sent: Sent) => {
+      const { status, body } = await upload(sent)
+      outcomes.push(`${status} ${body.error ?? 'ok'}`)
     }
+    for (const sent of [{}, { formData: () => Promise.reject(new Error('aborted')) }, { file: 'x' }, {}, { file: png() }]) await run(sent)
     chat.uploadMedia.mockRejectedValue(new Error('fetch failed'))
-    for (let at = 0; at < 4; at++) outcomes.push((await upload({ file: png() })).status)
+    for (let at = 0; at < 4; at++) await run({ file: png() })
 
-    expect(outcomes).toEqual([400, 400, 400, 400, 200, 503, 503, 503, 503])
+    expect(outcomes).toEqual([
+      ...Array<string>(4).fill('400 invalid_request'),
+      '200 ok',
+      ...Array<string>(4).fill('503 chat_unavailable'),
+    ])
   })
 })

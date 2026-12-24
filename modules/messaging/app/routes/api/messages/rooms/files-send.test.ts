@@ -50,7 +50,6 @@ const message = (receipts: string[], more: Record<string, unknown> = {}) => ({
 
 /** The content of the only message that was sent, as the chat server gets it. */
 function content(): Record<string, unknown> {
-  expect(chat.sendMessage).toHaveBeenCalledOnce()
   return JSON.parse(JSON.stringify(chat.sendMessage.mock.calls[0]![2])) as Record<string, unknown>
 }
 
@@ -72,6 +71,7 @@ describe('a message with one file', () => {
     const answer = await send(message([photo()]))
 
     expect([answer.status, answer.body]).toEqual([200, { success: true, data: { eventId: '$sent' } }])
+    expect(chat.sendMessage).toHaveBeenCalledOnce()
     expect(content()).toStrictEqual({
       msgtype: 'm.image',
       body: 'a.jpg',
