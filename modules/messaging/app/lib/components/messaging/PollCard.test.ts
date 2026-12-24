@@ -110,6 +110,9 @@ function button(container: HTMLElement, name: string): HTMLButtonElement {
   if (!found) throw new Error(`no button "${name}", only: ${buttons(container).join(', ')}`)
   return found
 }
+const inactive = (container: HTMLElement, name: string) => button(container, name).getAttribute('aria-disabled') === 'true'
+/** The button in the first place of the row, whatever it is called. */
+const firstAction = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('.poll-actions button')!
 async function press(container: HTMLElement, name: string) {
   await fireEvent.click(button(container, name))
   await settle()
@@ -183,7 +186,8 @@ describe('poll card: what it shows', () => {
     serve(result({ mine: ['2'] }))
     const { container } = await mount()
     expect(checked(container)).toEqual([false, true, false])
-    expect(buttons(container)).toEqual(['Stimme zurückziehen'])
+    expect(buttons(container)).toEqual(['Stimme ändern', 'Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
   })
 
   it('shows no counts while the result is hidden, but the voters, the own choice and when it appears', async () => {
@@ -235,7 +239,7 @@ describe('poll card: what it shows', () => {
     expect(text(container)).toContain('Opinion poll, not a resolution. The chat data records who voted for what.')
     expect(text(container)).toContain('Ada Adler, 1 person without a name')
     expect(text(container)).toContain('2 people without a name')
-    expect(buttons(container)).toEqual(['Withdraw vote', 'End poll'])
+    expect(buttons(container)).toEqual(['Change vote', 'End poll', 'Withdraw vote'])
   })
 })
 
@@ -383,19 +387,60 @@ describe('poll card: voting', () => {
     expect(writes(fetchMock).map((write) => write.body)).toEqual([{ answers: ['1', '3'] }])
   })
 
-  it('offers the change only when the choice differs from the counted one', async () => {
+  it('has the change active only when the choice differs from the counted one', async () => {
     const fetchMock = serve(result({ mine: ['1'] }), async () => ok(result({ mine: ['2'] })))
     const { container } = await mount()
-    expect(buttons(container)).toEqual(['Stimme zurückziehen'])
+    const change = button(container, 'Stimme ändern')
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
+    await press(container, 'Stimme ändern')
     await choose(container, 1)
-    expect(buttons(container)).toEqual(['Stimme ändern', 'Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(false)
     await choose(container, 0)
-    expect(buttons(container)).toEqual(['Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
+    await press(container, 'Stimme ändern')
+    expect(writes(fetchMock)).toEqual([])
     await choose(container, 1)
     await press(container, 'Stimme ändern')
     expect(writes(fetchMock).map((write) => write.body)).toEqual([{ answers: ['2'] }])
-    expect(buttons(container)).toEqual(['Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
+    expect(button(container, 'Stimme ändern')).toBe(change)
     expect(checked(container)).toEqual([false, true, false])
+  })
+
+  it('has no change to send while nothing is chosen', async () => {
+    const fetchMock = serve(result({ mine: ['1'] }))
+    const { container } = await mount({ poll: SEVERAL })
+    await choose(container, 0)
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
+    await press(container, 'Stimme ändern')
+    expect(writes(fetchMock)).toEqual([])
+  })
+
+  it.each([
+    ['the vote', [] as string[]],
+    ['the change', ['3']],
+  ])('keeps %s when the same place is clicked again after it was counted', async (_, mine) => {
+    let counted = mine
+    const fetchMock = serve(result({ mine }), async (_url, init) => {
+      counted = JSON.parse(init!.body as string).answers
+      return ok(result({ mine: counted }))
+    })
+    const { container } = await mount()
+    await choose(container, 0)
+    const pressed = firstAction(container)
+    await fireEvent.click(pressed)
+    await settle()
+    await fireEvent.click(firstAction(container))
+    await settle()
+    expect(writes(fetchMock).map((write) => write.body)).toEqual([{ answers: ['1'] }])
+    expect(firstAction(container)).toBe(pressed)
+    expect(checked(container)).toEqual([true, false, false])
+  })
+
+  it('has the withdrawal as the last button, after the end', async () => {
+    serve(result({ mine: ['1'], canEnd: true }))
+    const { container } = await mount()
+    expect(buttons(container)).toEqual(['Stimme ändern', 'Umfrage beenden', 'Stimme zurückziehen'])
   })
 
   it('withdraws the vote with an empty list', async () => {
@@ -405,6 +450,29 @@ describe('poll card: voting', () => {
     expect(writes(fetchMock)).toEqual([{ url: `${URL_OF}/vote`, method: 'PUT', body: { answers: [] } }])
     expect(checked(container)).toEqual([false, false, false])
     expect(buttons(container)).toEqual(['Abstimmen'])
+  })
+
+  it('leaves nothing chosen after a withdrawal, also with a choice that was not sent', async () => {
+    serve(result({ mine: ['1'] }), async () => ok(result()))
+    const { container } = await mount()
+    await choose(container, 1)
+    await press(container, 'Stimme zurückziehen')
+    expect(checked(container)).toEqual([false, false, false])
+  })
+
+  it.each([
+    ['another answer', [1], [false, true, false]],
+    ['the withdrawn answer again', [1, 0], [true, false, false]],
+  ])('keeps a choice made while a withdrawal runs: %s', async (_, picks, expected) => {
+    const pending = deferred()
+    serve(result({ mine: ['1'] }), () => pending.promise)
+    const { container } = await mount()
+    await press(container, 'Stimme zurückziehen')
+    for (const index of picks) await choose(container, index)
+    pending.resolve(ok(result()))
+    await settle()
+    expect(checked(container)).toEqual(expected)
+    expect(inactive(container, 'Abstimmen')).toBe(false)
   })
 
   it('loads again at once when the answer of the vote holds no result', async () => {
@@ -434,7 +502,8 @@ describe('poll card: voting', () => {
     expect(writes(fetchMock)).toHaveLength(1)
     pending.resolve(ok(result({ mine: ['1'] })))
     await settle()
-    expect(buttons(container)).toEqual(['Stimme zurückziehen'])
+    expect(buttons(container)).toEqual(['Stimme ändern', 'Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
   })
 
   it('does not let a load that was asked before the vote replace the result of the vote', async () => {
@@ -591,7 +660,7 @@ describe('poll card: loading', () => {
     await settle()
     expect(counts(container)).toEqual(['5 Stimmen', '1 Stimme', '0 Stimmen'])
     expect(checked(container)).toEqual([false, false, true])
-    expect(buttons(container)).toEqual(['Stimme ändern', 'Stimme zurückziehen'])
+    expect(inactive(container, 'Stimme ändern')).toBe(false)
   })
 
   it.each([
@@ -626,6 +695,36 @@ describe('poll card: loading', () => {
     unmount()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(loads(fetchMock)).toHaveLength(1)
+  })
+
+  it('says nothing about an older load that fails after a newer one was shown', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const older = deferred()
+    let calls = 0
+    serve(async () => (++calls === 1 ? older.promise : ok(result({ counts: [9, 1, 0], voters: 10 }))))
+    const { container, rerender } = await mount()
+    await rerender({ refresh: 1 })
+    await vi.advanceTimersByTimeAsync(2600)
+    await settle()
+    older.resolve(failed(503, 'chat_unavailable'))
+    await settle()
+    expect(text(container)).not.toContain(LOAD_FAILED)
+    expect(counts(container)).toEqual(['9 Stimmen', '1 Stimme', '0 Stimmen'])
+  })
+
+  it('shows no failure while a hidden poll waits for the answer of the archived room', async () => {
+    const archived = deferred()
+    let calls = 0
+    serve(async () => (++calls === 1 ? ok(result({ hidden: true })) : archived.promise))
+    const { container, rerender } = await mount({ poll: { ...POLL, hidden: true } })
+    await rerender({ readonly: true })
+    await settle()
+    expect(calls).toBe(2)
+    expect(text(container)).not.toContain(LOAD_FAILED)
+    archived.resolve(ok(result()))
+    await settle()
+    expect(counts(container)).toEqual(['2 Stimmen', '1 Stimme', '0 Stimmen'])
   })
 
   it('never replaces a newer answer with an older one', async () => {

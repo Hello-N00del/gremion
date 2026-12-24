@@ -31,6 +31,8 @@
   let failed = $state(false)
   // A choice made on the card and not sent; null shows the counted vote.
   let draft = $state.raw<string[] | null>(null)
+  // Counts the choices made on the card.
+  let choices = 0
   let sending = $state(false)
   let confirming = $state(false)
   let card = $state<HTMLElement | null>(null)
@@ -53,6 +55,8 @@
   const path = () => `/api/messages/rooms/${encodeURIComponent(roomId)}/polls/${encodeURIComponent(eventId)}`
   const sameChoice = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
   const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
+  // Something is chosen that is not the counted vote.
+  const unsent = $derived(selected.length > 0 && !sameChoice(selected, mine))
 
   // Shows a result. When the control that had the focus is gone with it, the card takes the focus.
   async function show(next: PollResult, askedReadonly: boolean) {
@@ -139,13 +143,14 @@
   async function vote(answers: string[]) {
     if (sending) return
     sending = true
+    const before = choices
     const sent = await write(`${path()}/vote`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answers })
     })
     // A withdrawn vote leaves nothing chosen; a choice made while the request ran stays.
-    if (sent && (answers.length === 0 || (draft && sameChoice(draft, answers)))) draft = null
+    if (sent && (answers.length === 0 ? choices === before : draft && sameChoice(draft, answers))) draft = null
     sending = false
   }
 
@@ -170,7 +175,9 @@
 
   function choose(id: string, on: boolean) {
     const next = single ? [id] : on ? [...selected, id] : selected.filter((other) => other !== id)
-    draft = sameChoice(next, mine) ? null : next
+    choices++
+    // While a request runs the counted vote is about to change, so the choice is kept as it was made.
+    draft = !sending && sameChoice(next, mine) ? null : next
   }
 
   const inPollOrder = (ids: string[]) => poll.answers.map((answer) => answer.id).filter((id) => ids.includes(id))
@@ -277,28 +284,22 @@
   {#if open && (result || !failed)}
     <!-- The row is there before the result, so that the card hardly changes its height when it arrives.
          aria-disabled, not disabled: the focus stays on a button while its request runs. -->
-    <div class="poll-actions">
+    <div class="poll-actions" class:poll-confirm={controls && confirming}>
       {#if controls && confirming}
         <p class="poll-note poll-question">{$t('messaging.poll.endConfirm')}</p>
         <Button variant="outline" size="sm" data-poll="keep" onclick={() => void keepOpen()}>{$t('members.new.cancel')}</Button>
         <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
       {:else if controls}
-        {#if mine.length === 0}
-          <Button
-            size="sm"
-            aria-disabled={sending || selected.length === 0}
-            onclick={() => { if (selected.length > 0) void vote(inPollOrder(selected)) }}
-          >
-            {$t('messaging.poll.vote')}
-          </Button>
-        {:else}
-          {#if draft && selected.length > 0}
-            <Button size="sm" aria-disabled={sending} onclick={() => void vote(inPollOrder(selected))}>{$t('messaging.poll.change')}</Button>
-          {/if}
-          <Button variant="outline" size="sm" aria-disabled={sending} onclick={() => void vote([])}>{$t('messaging.poll.withdraw')}</Button>
-        {/if}
+        <!-- The first button stays in its place and is inactive once the choice is counted, so a second click
+             there sends nothing. Withdraw comes last, so that no other button moves into its place. -->
+        <Button size="sm" aria-disabled={sending || !unsent} onclick={() => { if (unsent) void vote(inPollOrder(selected)) }}>
+          {mine.length === 0 ? $t('messaging.poll.vote') : $t('messaging.poll.change')}
+        </Button>
         {#if result?.canEnd}
           <Button variant="ghost" size="sm" data-poll="end" onclick={() => void askEnd()}>{$t('messaging.poll.end')}</Button>
+        {/if}
+        {#if mine.length > 0}
+          <Button variant="outline" size="sm" aria-disabled={sending} onclick={() => void vote([])}>{$t('messaging.poll.withdraw')}</Button>
         {/if}
       {/if}
     </div>
@@ -436,8 +437,16 @@
     gap: 8px;
     min-height: var(--touch-target-min);
   }
+  /* The question and the two buttons stand under each other, and the question is as high as a button. So
+     the button that ends the poll comes further down than "End poll" stood, in whichever row that was. */
+  .poll-confirm {
+    flex-direction: column;
+    align-items: flex-start;
+  }
   .poll-question {
-    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
     color: var(--ink);
   }
   .poll :global(button) {
