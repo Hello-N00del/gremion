@@ -456,7 +456,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
       // checked again at the moment it is applied: the committee and the actor's reach
       const now = (await locateUnit(c.unit.appUnitId)).row
       if (now === null || now.state !== 'active') throw new InviteRefusal('unit_unavailable', 422)
-      if (!(await can(actor, 'idt.membership.manage', { unit: c.unit.appUnitId }))) throw new InviteRefusal('forbidden', 403)
+      if (!(await can(actor, ACT_RIGHTS.invitePlace, { unit: c.unit.appUnitId }))) throw new InviteRefusal('forbidden', 403)
       const existing = await liveMembership(person, c.unit.orgUnitId)
       const { kind, voting } = PARTICIPATION[c.sel.standing!]
       if (existing === null) {
@@ -505,7 +505,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
     for (const role of c.chosenRoles) {
       const info = await roleInfo(role.key)
       const scope: Scope = role.inUnit ? { unit: c.unit!.appUnitId } : 'customer'
-      if (info === null || !info.active || !(await can(actor, 'idt.grant.manage', scope))) {
+      if (info === null || !info.active || !(await can(actor, ACT_RIGHTS.grant, scope))) {
         run.skipped.push({ key: role.key, code: 'role_unavailable' })
         continue
       }
@@ -667,7 +667,7 @@ async function claimSameChoices(actor: InviteActor, sel: Selections, open: Invit
 export async function inviteMember(actor: InviteActor, raw: Record<string, unknown>, site: string = SITE): Promise<InviteResult> {
   // the right first, for the committee the request names (an id nobody has is refused like a foreign one)
   const scope: Scope | null = raw.unitId === undefined ? 'customer' : (await locateUnit(raw.unitId)).scope
-  await need(actor, 'idt.invite.send', scope, site)
+  await need(actor, ACT_RIGHTS.inviteSend, scope, site)
 
   const parsed = schema.safeParse(raw)
   if (!parsed.success) throw new InviteRefusal('bad_request', 400)
@@ -785,7 +785,7 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
 async function authorisedInvite(actor: InviteActor, inviteId: string, site: string): Promise<InviteRow> {
   const row = isUuid(inviteId) ? await inviteById(inviteId) : null
   const scope: Scope | null = row === null ? null : row.unitId === null ? 'customer' : (await locateUnit(row.unitId)).scope
-  await need(actor, 'idt.invite.send', scope, site)
+  await need(actor, ACT_RIGHTS.inviteSend, scope, site)
   return row!
 }
 
@@ -872,9 +872,9 @@ async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, si
   const grants = await openGrants(Object.values(placed.grants ?? {}))
   const tenure = placed.tenureId ? await openTenure(placed.tenureId) : null
   const membership = placed.membershipId ? await membershipOpen(placed.membershipId) : false
-  if (tenure !== null || membership) await need(actor, 'idt.membership.manage', unit === null ? null : { unit: unit.appUnitId }, site)
-  if (grants.some((g) => g.orgUnitId !== null)) await need(actor, 'idt.grant.manage', unit === null ? null : { unit: unit.appUnitId }, site)
-  if (grants.some((g) => g.orgUnitId === null)) await need(actor, 'idt.grant.manage', 'customer', site)
+  if (tenure !== null || membership) await need(actor, ACT_RIGHTS.invitePlace, unit === null ? null : { unit: unit.appUnitId }, site)
+  if (grants.some((g) => g.orgUnitId !== null)) await need(actor, ACT_RIGHTS.grant, unit === null ? null : { unit: unit.appUnitId }, site)
+  if (grants.some((g) => g.orgUnitId === null)) await need(actor, ACT_RIGHTS.grant, 'customer', site)
   if ((tenure?.privileged || grants.some((g) => g.privileged)) && !freshLogin(actor)) throw new InviteStepUp()
 
   if (found) await save()

@@ -26,8 +26,8 @@ export async function rosterControls(userId: string, unitId: string): Promise<Ro
   if (!(await rosterIsKernel())) return null
   const who = { id: userId }
   const [editRoster, editRoles, editUnit] = await Promise.all([
-    can(who, 'idt.membership.manage', { unit: unitId }),
-    can(who, 'idt.role.manage', { unit: unitId }),
+    can(who, ACT_RIGHTS.rosterEdit, { unit: unitId }),
+    can(who, ACT_RIGHTS.officeBundle, { unit: unitId }),
     can(who, ACT_RIGHTS.unitEdit, { unit: unitId }),
   ])
   return { editRoster, editRoles, ...(editUnit ? {} : { editUnit: false as const }) }
@@ -35,5 +35,5 @@ export async function rosterControls(userId: string, unitId: string): Promise<Ro
 
 /** Does the person administer the members of this committee (kernel roster only)? */
 export async function administersUnit(userId: string, unitId: string): Promise<boolean> {
-  return (await rosterIsKernel()) && (await can({ id: userId }, 'idt.membership.manage', { unit: unitId }))
+  return (await rosterIsKernel()) && (await can({ id: userId }, ACT_RIGHTS.rosterEdit, { unit: unitId }))
 }

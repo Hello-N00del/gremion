@@ -1,6 +1,7 @@
-// Which rights and which granter role each act of the user management pages needs, in one place: the flows ask the server for these rights, and
-// the pages offer a button only where the answer would be yes. Pure over the facts of `$lib/rights/load`, asked through the same evaluator the
-// routes use. A flag only takes a button away (or disables it); every act is still judged by its route and by the kernel.
+// Which rights and which granter role the buttons of the user management pages ask for: a page offers one only where the answer would be yes.
+// The invitation flows, the vote flow and the committee controls ask the server with these names too; the other flows name their right where
+// they ask. Pure over the facts of `$lib/rights/load`, asked through the same evaluator the routes use. A flag only takes a button away (or
+// disables it); every act is still judged by its route and by the kernel.
 import { evaluate, VENDOR_ROLES, type Facts, type RightKey, type RoleFact } from '@gremion/rights'
 import { granterRoleOf } from './grants'
 import type { UnitRef } from './scope'
@@ -13,6 +14,8 @@ export const ACT_RIGHTS = {
   officeBundle: 'idt.role.manage',
   /** a committee's own settings, its deletion and the retry of its services */
   unitEdit: 'idt.structure.manage',
+  /** to add and remove the members of a committee, and to give and take its offices */
+  rosterEdit: 'idt.membership.manage',
   vote: 'idt.membership.manage',
   inviteSend: 'idt.invite.send',
   /** to invite into a committee, or to end a placement there */
