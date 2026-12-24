@@ -1,5 +1,6 @@
-// Polls in the chat: the event types of MSC3381 and the parser of a poll start. The app and the messages
-// service each hold this file, byte for byte the same, so it imports nothing.
+// Polls in the chat: the event types of MSC3381, the parser of a poll start, and the reading of a poll with
+// its votes and its end. The app and the messages service each hold this file, byte for byte the same, so it
+// imports nothing; the requests to the chat server are made by the caller.
 //
 // These are the unstable names, the ones used in present room versions. The stable names (m.poll.start and
 // so on) belong to a later room version and are not read.
@@ -11,6 +12,13 @@ export const POLL_END = 'org.matrix.msc3381.poll.end'
 const DISCLOSED = 'org.matrix.msc3381.poll.disclosed'
 const TEXT = 'org.matrix.msc1767.text'
 const MAX_ANSWERS = 20
+// The relations of a poll are read 500 at a time. More than 10 pages is an error: a count over a part of
+// the votes would be wrong.
+const RELATIONS_PER_PAGE = 500
+const MAX_RELATION_PAGES = 10
+
+/** Whether an event of this type belongs to a poll: its start, a vote or an end. */
+export const isPollType = (type: string): boolean => type === POLL_START || type === POLL_RESPONSE || type === POLL_END
 
 /** A poll as its start event describes it. */
 export interface PollInfo {
@@ -47,5 +55,89 @@ export function parsePollStart(content: unknown): PollInfo | null {
     answers,
     maxSelections: typeof max === 'number' && max >= 1 ? Math.floor(max) : 1,
     hidden: start.kind !== DISCLOSED,
+  }
+}
+
+/** A poll as read for its result: the start, when it ended, and every vote on it. */
+export interface PollData {
+  poll: PollInfo
+  /** Who created the poll. */
+  sender: string
+  /** Server time of the first valid end; null while the poll is open. */
+  endedAt: number | null
+  /** Every vote event, also replaced and late ones. answers is null when it holds no list of texts: such a
+   *  vote still replaces the older ones of its sender. */
+  votes: { eventId: string; sender: string; ts: number; answers: string[] | null }[]
+}
+
+/** An event as the chat server serves it. */
+interface ServedEvent {
+  event_id?: string
+  sender: string
+  type: string
+  content?: unknown
+  origin_server_ts: number
+  unsigned?: { redacted_because?: unknown }
+}
+
+/** One page of the relations of an event. */
+interface RelationsPage {
+  chunk: (ServedEvent & { event_id: string })[]
+  next_batch?: string
+}
+
+/** Who may end the poll of somebody else: the level that may redact, the moderator of MSC3381. The levels
+ *  are the ones of the room as it is now. */
+function mayModerate(powerLevels: unknown, userId: string): boolean {
+  const levels = fields(powerLevels)
+  const level = (value: unknown, fallback: number) => (typeof value === 'number' ? value : fallback)
+  return level(fields(levels.users)[userId], level(levels.users_default, 0)) >= level(levels.redact, 50)
+}
+
+function toVote(event: RelationsPage['chunk'][number]): PollData['votes'][number] {
+  const answers = fields(fields(event.content)[POLL_RESPONSE]).answers
+  return {
+    eventId: event.event_id,
+    sender: event.sender,
+    ts: event.origin_server_ts,
+    answers: Array.isArray(answers) && answers.every((a) => typeof a === 'string') ? answers : null,
+  }
+}
+
+/** The poll that `start` opens, with all its votes. null when there is no poll to show: no event, not a poll
+ *  start, redacted, malformed, or an edit of a poll. relationsPage reads one page of the m.reference
+ *  relations of the event; powerLevels reads the power levels of the room and is only called when somebody
+ *  other than the creator sent an end. Both throw when the chat server refuses or fails. */
+export async function readPoll(
+  start: ServedEvent | null,
+  relationsPage: (query: string) => Promise<unknown>,
+  powerLevels: () => Promise<unknown>,
+): Promise<PollData | null> {
+  if (start?.type !== POLL_START || start.unsigned?.redacted_because) return null
+  if (fields(fields(start.content)['m.relates_to']).rel_type === 'm.replace') return null
+  const poll = parsePollStart(start.content)
+  if (!poll) return null
+
+  const relations: RelationsPage['chunk'] = []
+  let from: string | undefined
+  for (let pages = 0; pages === 0 || from; pages++) {
+    if (pages === MAX_RELATION_PAGES) throw new Error(`Poll relations exceed ${MAX_RELATION_PAGES} pages`)
+    const query = new URLSearchParams({ limit: String(RELATIONS_PER_PAGE) })
+    if (from) query.set('from', from)
+    const page = (await relationsPage(query.toString())) as RelationsPage
+    relations.push(...page.chunk)
+    from = page.next_batch
+  }
+
+  let ends = relations.filter((e) => e.type === POLL_END)
+  if (ends.some((e) => e.sender !== start.sender)) {
+    const levels = await powerLevels()
+    ends = ends.filter((e) => e.sender === start.sender || mayModerate(levels, e.sender))
+  }
+  return {
+    poll,
+    sender: start.sender,
+    endedAt: ends.length > 0 ? Math.min(...ends.map((e) => e.origin_server_ts)) : null,
+    votes: relations.filter((e) => e.type === POLL_RESPONSE).map(toVote),
   }
 }

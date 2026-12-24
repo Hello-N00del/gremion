@@ -24,6 +24,7 @@ import type { RequestEvent } from '@sveltejs/kit'
 import type { SyncResponse, MatrixMessage, MatrixEventInfo } from '../matrix-client'
 import type { MintTokenOptions } from '../livekit-client'
 import type { MatrixCreds } from '../matrix-creds'
+import type { PollData } from '../polls/poll-events'
 
 export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo } from '../matrix-client'
 export type { MintTokenOptions } from '../livekit-client'
@@ -45,6 +46,10 @@ export interface MatrixClientPort {
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
   /** Send a message → the new event id. */
   sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** A poll with all its votes, read as the user; null when the event is no poll to show. */
+  getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
+  /** Send a poll start, vote or end as the user → the new event id. Any other type is refused. */
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Read one event of a room as the user; null when there is none. */
