@@ -720,7 +720,9 @@ stage_userlist() {
     cp -p "$ROOT/legal/legal.env" "$rroot/legal.env.tree"
     GREMION_ROOT="$rroot" bash "$ROOT/infra/host/bin/gremion-render" --release "$ROOT" > "$log" 2>&1 || rc=$?
     cp -p "$rroot/legal.env.tree" "$ROOT/legal/legal.env"
-    (( rc == 0 )) || { tail -n 15 "$log" >&2; die "gremion-render could not write the pgbouncer userlist (ledger/userlist-render.log)"; }
+    # The userlist is the first thing the render writes. After a failed render it goes again: prepare
+    # calls this function only while the file is absent, so a kept one would skip the next render.
+    (( rc == 0 )) || { rm -f "$out"; tail -n 15 "$log" >&2; die "gremion-render could not write the pgbouncer userlist (ledger/userlist-render.log)"; }
     [[ -s "$out" ]] || die "gremion-render wrote no pgbouncer userlist at $out"
     if [[ "$(uname -s)" == Linux ]]; then
         seen="$(stat -c '%a %g' "$out")"

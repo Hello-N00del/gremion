@@ -533,6 +533,21 @@ skip_if_mail_api_port_taken() {
     cmp "$tree/legal/legal.env" "$tree/legal/legal.env.example"
 }
 
+@test "stage_userlist: a render that fails after writing the userlist leaves none behind, so the next prepare renders again" {
+    local tree="${BATS_TEST_TMPDIR}/tree"
+    mkdir -p "$tree/infra/host/bin" "$tree/legal" "$tree/docker/pgbouncer"
+    cp "${REPO_ROOT}/legal/legal.env.example" "$tree/legal/legal.env.example"
+    cp "$tree/legal/legal.env.example" "$tree/legal/legal.env"
+    printf '#!/usr/bin/env bash\necho written > "$2/docker/pgbouncer/userlist.txt"\necho changed > "$2/legal/legal.env"\nexit 2\n' \
+        > "$tree/infra/host/bin/gremion-render"
+    run bash -c 'set -euo pipefail; . "$1"; ROOT="$2"; SROOT="$3"
+        stage_userlist deadbeefdeadbeef' _ "$PROOF" "$tree" "${BATS_TEST_TMPDIR}/sroot"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"gremion-render could not write the pgbouncer userlist"* ]]
+    [ ! -e "$tree/docker/pgbouncer/userlist.txt" ]
+    cmp "$tree/legal/legal.env" "$tree/legal/legal.env.example"
+}
+
 @test "precreate_bind_dirs: as root on Linux the dump directory and etc/secrets go to uid 1000, the host's deploy user" {
     local bin="${BATS_TEST_TMPDIR}/rootbin" log="${BATS_TEST_TMPDIR}/chown.log" sroot="${BATS_TEST_TMPDIR}/sroot"
     mkdir -p "$bin"
