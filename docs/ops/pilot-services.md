@@ -406,6 +406,41 @@ gives its ICE servers to the client, so no client change is involved.
   passthrough. A second TCP router next to it, a UDP router, and any router when
   `PILOT_TENANT_HOST` is unset stay failures.
 
+## Storage limit per customer
+
+Each customer may keep 200 GB of files (counted in 1024 steps). The app applies the limit itself: a group folder
+quota is per folder, and a customer has many folders. There is no setting; the figure is a constant of the files
+module. The limit reserves nothing: the disk has to hold what the customers use, and the backups.
+
+**Counted**
+
+- the customer's group folders: every folder whose mount point carries its key, and folders its units' records name;
+- the personal folders of the accounts in its realm.
+
+**Not counted:** trash and old file versions; chat media; what the app stores under the Nextcloud service account
+(protocol drafts, retention copies, news drafts, newsletter drafts); finance receipts, in the app's own storage or
+under the service account with `STORAGE_BACKEND=nextcloud`.
+
+**Checked** before an upload, a copy and a chunked upload through the app. What does not fit is answered with 507
+and a plain sentence. Creating folders, moving, renaming and deleting are never refused. Files saved by the online
+editor are not checked; they count at the next measurement.
+
+**Measured** when needed, kept for five minutes (what was let through in between is added), and measured again
+before an upload is refused, so deleted files free room.
+
+- As long as the group folders have never been measured (Nextcloud or the database does not answer), uploads are
+  answered with 503 "cannot be checked".
+- When only the personal folders cannot be measured (Keycloak or the Nextcloud user list does not answer), uploads
+  go on with the last personal figure, or none, and the figure says that it is incomplete.
+- Both cases, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
+  or ids.
+
+Administrators (`council-admin`, `it-admin`) see the figure under the heading of the files page. After an install
+or an upgrade, open that page once as an administrator: a figure shows that the measurement works.
+
+For a customer on a secondary host, the accounts created by its members' own sign-in are not found by this count
+(see "Nextcloud account addressing" below), so their personal folders count as empty.
+
 ## Two customers on one install
 
 An install has one customer, and that is the default. Everything above this
