@@ -104,11 +104,18 @@
 .wiz-sum-row { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .wiz-sum-row:last-child { border-bottom: none; }
 .wiz-sum-row dt { color: var(--ink-muted); }
-.wiz-sum-row dd { font-weight: 500; color: var(--ink); text-align: right; }
+/* A long title or name breaks inside the summary instead of widening it. */
+.wiz-sum-row dd { min-width: 0; overflow-wrap: anywhere; font-weight: 500; color: var(--ink); text-align: right; }
 
 .wiz-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 
-@media (max-width: 820px) { .wiz-grid { grid-template-columns: minmax(0, 1fr); } .wiz-rail { position: static; } }
+@media (max-width: 820px) {
+  .wiz-grid { grid-template-columns: minmax(0, 1fr); }
+  .wiz-rail { position: static; }
+  /* The steps wrap: held in one line, their labels set the width of the whole page, which takes its width from its
+     content in the app shell. */
+  .wiz-stepper { flex-wrap: wrap; row-gap: 8px; }
+}
 
 /* A native date and time field is as wide as the browser's language draws it (the 12-hour clock is wider than the
    24-hour one), and wider again with the larger touch text (app.css, #219). So the start and end fields stand side by
