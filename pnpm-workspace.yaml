@@ -164,3 +164,8 @@ overrides:
   # SVG-escaping advisory, bumped in gremion-ui) pins fflate 0.7.3 exactly, so only an override
   # moves it. Scoped selector, bounded to the 0.7 line (0.x minors are breaking).
   fflate@<0.7.5: '>=0.7.5 <0.8'
+  # GHSA-wp8c-jm64-5g84 (HIGH) - parse5 >=7.0.0 <8.1.1, first patched 8.1.1. It arrives
+  # through isomorphic-dompurify > jsdom, which gremion-ui (server-side HTML sanitiser) and
+  # gremion-public both declare; jsdom accepts parse5 ^8. parse5 8.1.1 takes entities 9.
+  # Scoped selector, bounded to 8.x.
+  parse5@>=7.0.0 <8.1.1: '>=8.1.1 <9'
