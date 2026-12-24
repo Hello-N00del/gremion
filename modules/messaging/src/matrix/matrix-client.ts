@@ -13,6 +13,7 @@
 // caches the exchanged token on its side).
 
 import { randomUUID } from 'node:crypto'
+import { parseFiles, type MessageFile, type StoredFile } from './file-events.js'
 import {
   isPollType,
   parsePollStart,
@@ -58,6 +59,25 @@ export interface MatrixMessage {
   own?: boolean
   /** Set on a poll: type is then the poll's event type and body its question. */
   poll?: PollInfo
+  /** Set on a message with files: body is then the text that goes with them. */
+  files?: MessageFile[]
+}
+
+/** One event as read by getEvent (mirrors the kernel MatrixEventInfo). */
+interface MatrixEventInfo {
+  sender: string
+  type: string
+  deleted: boolean
+  /** The files of a message that has some, with their address in the chat server; not set when redacted. */
+  files?: StoredFile[]
+}
+
+/** A file of the chat server as it is passed on (mirrors the kernel MediaDownload). */
+interface MediaDownload {
+  body: ReadableStream<Uint8Array>
+  /** The length of the file; null when the chat server does not say it. */
+  size: number | null
+  contentType: string
 }
 
 // A timeline event as Synapse serves it (mirrors the kernel).
@@ -87,7 +107,11 @@ function toMessage(e: RawTimelineEvent): MatrixMessage {
     url: undefined,
     ts: e.origin_server_ts,
   }
-  return e.unsigned?.redacted_because ? { ...message, body: '', deleted: true } : message
+  if (e.unsigned?.redacted_because) return { ...message, body: '', deleted: true }
+  const parsed = e.type === 'm.room.message' ? parseFiles(e.content) : null
+  if (!parsed) return message
+  // The address of a file in the chat server stays on the server: the page asks for it by message and place.
+  return { ...message, body: parsed.text, files: parsed.files.map(({ mxc: _mxc, ...file }) => file) }
 }
 
 /** The event ids that the m.room.redaction events of a timeline point at. */
@@ -161,7 +185,7 @@ export interface MatrixLeafClient {
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
   /** Read one event of a room; null when there is none. */
-  getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null>
+  getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null>
   /** Redact an event as the user. */
   redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
   /** A poll with all its votes; null when the event is no poll to show. */
@@ -176,8 +200,8 @@ export interface MatrixLeafClient {
   sendTyping(userToken: string, roomId: string, userId: string, typing: boolean): Promise<void>
   /** Upload media as the user → the mxc:// URI. */
   uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string>
-  /** Download media (admin token) → bytes + content type. */
-  downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }>
+  /** Download media (admin token) → stream, length and content type; null when the file is gone. */
+  downloadMedia(mxcUri: string): Promise<MediaDownload | null>
   /** Create (or idempotently adopt by alias) a room as the admin bot → roomId. */
   createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string>
   /** Invite a user to a room as the admin bot (idempotent). */
@@ -323,14 +347,16 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     }
   }
 
-  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null> {
+  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
     const event = await fetchEvent(userToken, roomId, eventId)
     if (!event) return null
-    return {
+    const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
       deleted: Boolean(event.unsigned?.redacted_because),
     }
+    const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
+    return parsed ? { ...info, files: parsed.files } : info
   }
 
   async function getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null> {
@@ -391,7 +417,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return ((await res.json()) as { content_uri: string }).content_uri
   }
 
-  async function downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }> {
+  async function downloadMedia(mxcUri: string): Promise<MediaDownload | null> {
     // SSRF guard: only allow mxc:// URIs.
     if (!mxcUri.startsWith('mxc://')) throw new Error('Invalid mxc URI: must start with mxc://')
     const [server, mediaId] = mxcUri.slice('mxc://'.length).split('/')
@@ -400,12 +426,22 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     // /_matrix/media/v3/download 404s once media is auth-gated. The CS-API
     // /_matrix/client/v1/media/download endpoint requires the admin token (sent
     // below) and serves the same bytes. Mirrors the kernel MatrixClient.
+    // Asked uncompressed, so that Content-Length is the length of the file.
     const res = await fetch(`${baseUrl}/_matrix/client/v1/media/download/${encodeURIComponent(server)}/${encodeURIComponent(mediaId)}`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${adminToken}`, 'Accept-Encoding': 'identity' },
     })
-    if (!res.ok) throw new Error(`Media download failed: ${res.status}`)
-    const contentType = res.headers.get('Content-Type') ?? 'application/octet-stream'
-    return { data: await res.arrayBuffer(), contentType }
+    if (!res.ok || !res.body) {
+      await res.body?.cancel()
+      if (res.status === 404) return null
+      throw new Error(`Media download failed: ${res.status}`)
+    }
+    const length = res.headers.get('Content-Length') ?? ''
+    const plain = (res.headers.get('Content-Encoding') ?? 'identity') === 'identity'
+    return {
+      body: res.body,
+      size: plain && /^\d+$/.test(length) ? Number(length) : null,
+      contentType: res.headers.get('Content-Type') ?? 'application/octet-stream',
+    }
   }
 
   async function createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string> {

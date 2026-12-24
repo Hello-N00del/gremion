@@ -2,7 +2,6 @@ import { error, json } from '@sveltejs/kit'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import type { SessionUser } from '$lib/auth'
-import { mediaUrl, verifyMedia } from '$lib/server/messages/media-url'
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MB
 const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'application/pdf', 'text/plain']
@@ -13,7 +12,7 @@ function requireAuth(event: RequestEvent): SessionUser {
   return user
 }
 
-// Upload and download are both room-scoped: the caller must be a member of the room.
+// Uploading is room-scoped: the caller must be a member of the room.
 async function requireRoomMember(event: RequestEvent, roomId: string): Promise<void> {
   const backend = getMessagesBackend()
   const creds = await backend.resolveMatrixCreds(event)
@@ -29,19 +28,6 @@ async function getKeycloakJwt(event: RequestEvent): Promise<string> {
   const accessToken = (session as unknown as { accessToken?: string })?.accessToken
   if (!accessToken) throw error(401, 'No Keycloak access token in session')
   return accessToken
-}
-
-// Content types that are safe to echo. Anything else (html, svg, xml, js, ...) is
-// served as an opaque download.
-const SAFE_DOWNLOAD_TYPES = new Set([
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
-  'video/mp4', 'video/webm', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/webm', 'audio/wav',
-  'application/pdf', 'text/plain',
-])
-
-function safeContentType(upstream: string | undefined): string {
-  const base = (upstream ?? '').split(';')[0]!.trim().toLowerCase()
-  return SAFE_DOWNLOAD_TYPES.has(base) ? base : 'application/octet-stream'
 }
 
 // Documented request shape: `multipart/form-data` with a single `file` field.
@@ -84,39 +70,11 @@ export const POST: RequestHandler = async (event) => {
   const keycloakJwt = await getKeycloakJwt(event)
   const matrixToken = await mc.getMatrixToken(keycloakJwt)
 
-  const mxcUri = await mc.uploadMedia(matrixToken, await file.arrayBuffer(), file.type, file.name)
+  await mc.uploadMedia(matrixToken, await file.arrayBuffer(), file.type, file.name)
 
-  // Sign the mxc URI — proxy URL prevents arbitrary SSRF
-  const proxyUrl = mediaUrl(event.params.roomId ?? '', mxcUri)
-
+  // No address of the chat server leaves the server: a file is shown through the address of its message.
   return json({
     success: true,
-    data: { url: proxyUrl, filename: file.name, mimeType: file.type }
-  })
-}
-
-export const GET: RequestHandler = async (event) => {
-  requireAuth(event)
-
-  const mxcUri = event.url.searchParams.get('mxc')
-  const sig = event.url.searchParams.get('sig')
-  const exp = Number(event.url.searchParams.get('exp'))
-  const roomId = event.params.roomId ?? ''
-
-  if (!mxcUri || !sig) throw error(400, 'Missing mxc or sig params')
-  if (!verifyMedia(mxcUri, roomId, exp, sig)) throw error(403, 'Invalid or expired media signature')
-
-  // The URL is a capability for ONE room: the caller must still be a member of it.
-  await requireRoomMember(event, roomId)
-  const backend = getMessagesBackend()
-
-  const { data, contentType } = await backend.matrix().downloadMedia(mxcUri)
-
-  return new Response(data, {
-    headers: {
-      'Content-Type': safeContentType(contentType),
-      'Content-Disposition': 'attachment',
-      'X-Content-Type-Options': 'nosniff',
-    }
+    data: { filename: file.name, mimeType: file.type }
   })
 }

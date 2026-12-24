@@ -21,12 +21,12 @@
 // client reference the seam, never the clients directly.
 
 import type { RequestEvent } from '@sveltejs/kit'
-import type { SyncResponse, MatrixMessage, MatrixEventInfo } from '../matrix-client'
+import type { SyncResponse, MatrixMessage, MatrixEventInfo, MediaDownload } from '../matrix-client'
 import type { MintTokenOptions } from '../livekit-client'
 import type { MatrixCreds } from '../matrix-creds'
 import type { PollData } from '../polls/poll-events'
 
-export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo } from '../matrix-client'
+export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo, MediaDownload } from '../matrix-client'
 export type { MintTokenOptions } from '../livekit-client'
 export type { MatrixCreds } from '../matrix-creds'
 
@@ -60,8 +60,8 @@ export interface MatrixClientPort {
   sendTyping(userToken: string, roomId: string, userId: string, typing: boolean): Promise<void>
   /** Upload media as the user → the mxc:// URI. */
   uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string>
-  /** Download media (admin token) → bytes + content type. */
-  downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }>
+  /** Download media (admin token) → stream, length and content type; null when the file is gone. */
+  downloadMedia(mxcUri: string): Promise<MediaDownload | null>
   /** Create (or idempotently adopt by alias) a room as the admin bot → roomId. */
   createRoom(name: string, topic: string, aliasLocalpart?: string, opts?: { tenantId?: string }): Promise<string>
   /** Invite a user to a room as the admin bot (idempotent). */

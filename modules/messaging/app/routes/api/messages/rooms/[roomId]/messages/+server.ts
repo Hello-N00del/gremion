@@ -3,7 +3,6 @@ import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import type { SessionUser } from '$lib/auth'
-import { mediaUrl } from '$lib/server/messages/media-url'
 import { withSenderNames } from '$lib/server/messages/sender-names'
 
 function requireAuth(event: RequestEvent): SessionUser {
@@ -47,16 +46,9 @@ export const GET: RequestHandler = async (event) => {
   // One lookup of the caller's chat id per request; without one nothing is marked as their own.
   const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
 
-  // Mark the caller's own messages and rewrite any mxc:// URLs to the proxy endpoint
-  const rewritten = messages.map((message) => {
-    const m = userId && message.sender === userId ? { ...message, own: true } : message
-    if (m.url?.startsWith('mxc://')) {
-      return { ...m, url: mediaUrl(roomId, m.url) }
-    }
-    return m
-  })
+  const marked = messages.map((message) => (userId && message.sender === userId ? { ...message, own: true } : message))
 
-  return json({ success: true, data: { messages: rewritten, end } })
+  return json({ success: true, data: { messages: marked, end } })
 }
 
 const messageSchema = z.object({

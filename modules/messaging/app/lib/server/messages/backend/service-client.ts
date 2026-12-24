@@ -29,6 +29,7 @@ import type {
   MatrixClientPort,
   MatrixCreds,
   MatrixEventInfo,
+  MediaDownload,
   MatrixMessage,
   MessagesBackendPort,
   MintTokenOptions,
@@ -297,20 +298,25 @@ class ServiceMatrixClient implements MatrixClientPort {
     return res.mxc
   }
 
-  async downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }> {
-    const res = await this.leaf.leafJson<{ data: string; contentType: string }>(
+  async downloadMedia(mxcUri: string): Promise<MediaDownload | null> {
+    const res = await this.leaf.leafJson<{ data?: string | null; contentType?: string }>(
       'messages.media.download',
       '/api/v1/messages/media/download',
       { mxcUri },
       true,
     )
-    // Exact-size the decode: a small (<4096 byte) payload is allocated from Node's
-    // shared 8192-byte Buffer pool, so `.buffer` would return the WHOLE pool
-    // (garbage prefix at byteOffset + trailing pool memory from other requests).
-    // Slice to byteOffset/byteLength — matching the leaf's upload decode and the
-    // inprocess MatrixClient.downloadMedia exact-sized `await res.arrayBuffer()`.
-    const buf = Buffer.from(res.data, 'base64')
-    return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), contentType: res.contentType }
+    // Only an explicit null means the chat server no longer has the file.
+    if (res.data === undefined) throw new MessagesServiceError(502, 'messages.media.download answered without data')
+    if (res.data === null) return null
+    // A copy of exactly the decoded bytes: a small Buffer is a view into Node's shared pool.
+    const bytes = new Uint8Array(Buffer.from(res.data, 'base64'))
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes)
+        controller.close()
+      },
+    })
+    return { body, size: bytes.byteLength, contentType: res.contentType ?? 'application/octet-stream' }
   }
 
   async createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string> {

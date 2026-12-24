@@ -10,6 +10,7 @@ import { isShowableName } from '$lib/components/messaging/sender-label'
 import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
+import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
 import {
   isPollType,
   parsePollStart,
@@ -95,6 +96,8 @@ export interface MatrixMessage {
   own?: boolean
   /** Set on a poll: type is then the poll's event type and body its question. */
   poll?: PollInfo
+  /** Set on a message with files: body is then the text that goes with them. */
+  files?: MessageFile[]
 }
 
 /** One event as read by getEvent: who sent it, its event type, and whether it is redacted. */
@@ -102,6 +105,16 @@ export interface MatrixEventInfo {
   sender: string
   type: string
   deleted: boolean
+  /** The files of a message that has some, with their address in the chat server; not set when redacted. */
+  files?: StoredFile[]
+}
+
+/** A file of the chat server as it is passed on. */
+export interface MediaDownload {
+  body: ReadableStream<Uint8Array>
+  /** The length of the file; null when the chat server does not say it. */
+  size: number | null
+  contentType: string
 }
 
 // A timeline event as Synapse serves it. A redacted one has an empty content and
@@ -132,7 +145,11 @@ function toMessage(e: RawTimelineEvent): MatrixMessage {
     url: undefined,
     ts: e.origin_server_ts
   }
-  return e.unsigned?.redacted_because ? { ...message, body: '', deleted: true } : message
+  if (e.unsigned?.redacted_because) return { ...message, body: '', deleted: true }
+  const parsed = e.type === 'm.room.message' ? parseFiles(e.content) : null
+  if (!parsed) return message
+  // The address of a file in the chat server stays on the server: the page asks for it by message and place.
+  return { ...message, body: parsed.text, files: parsed.files.map(({ mxc: _mxc, ...file }) => file) }
 }
 
 /** The event ids that the m.room.redaction events of a timeline point at. */
@@ -622,11 +639,13 @@ class MatrixClient {
   private async readEvent(token: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
     const event = await this.fetchEvent(token, roomId, eventId)
     if (!event) return null
-    return {
+    const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
       deleted: Boolean(event.unsigned?.redacted_because)
     }
+    const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
+    return parsed ? { ...info, files: parsed.files } : info
   }
 
   // Not through cs(): a 404 is an answer here, not a failure.
@@ -717,7 +736,8 @@ class MatrixClient {
     return (json as { content_uri: string }).content_uri
   }
 
-  async downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }> {
+  // A file of the chat server as a stream, never held whole; null when the chat server no longer has it.
+  async downloadMedia(mxcUri: string): Promise<MediaDownload | null> {
     // SSRF guard: only allow mxc:// URIs
     if (!mxcUri.startsWith('mxc://')) {
       throw new Error('Invalid mxc URI: must start with mxc://')
@@ -731,12 +751,22 @@ class MatrixClient {
     // /_matrix/client/v1/media/download endpoint requires an access token (which
     // we already send) and serves the same bytes.
     const url = `${this.baseUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`
+    // Asked uncompressed, so that Content-Length is the length of the file.
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${this.adminToken}` }
+      headers: { Authorization: `Bearer ${this.adminToken}`, 'Accept-Encoding': 'identity' }
     })
-    if (!res.ok) throw new Error(`Media download failed: ${res.status}`)
-    const contentType = res.headers.get('Content-Type') ?? 'application/octet-stream'
-    return { data: await res.arrayBuffer(), contentType }
+    if (!res.ok || !res.body) {
+      await res.body?.cancel()
+      if (res.status === 404) return null
+      throw new Error(`Media download failed: ${res.status}`)
+    }
+    const length = res.headers.get('Content-Length') ?? ''
+    const plain = (res.headers.get('Content-Encoding') ?? 'identity') === 'identity'
+    return {
+      body: res.body,
+      size: plain && /^\d+$/.test(length) ? Number(length) : null,
+      contentType: res.headers.get('Content-Type') ?? 'application/octet-stream'
+    }
   }
 
   async getJoinedRooms(userToken: string): Promise<string[]> {

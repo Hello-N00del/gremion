@@ -134,8 +134,11 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
     }
 
     case 'messages.media.download': {
-      const { data, contentType } = await matrix.downloadMedia(str(body.mxcUri))
-      return { data: Buffer.from(data).toString('base64'), contentType }
+      const file = await matrix.downloadMedia(str(body.mxcUri))
+      // null: the chat server no longer has the file.
+      if (!file) return { data: null }
+      const bytes = await new Response(file.body).arrayBuffer()
+      return { data: Buffer.from(bytes).toString('base64'), contentType: file.contentType }
     }
 
     // ── video.* ───────────────────────────────────────────────────────────────

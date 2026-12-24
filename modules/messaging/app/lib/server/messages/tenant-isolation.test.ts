@@ -121,6 +121,7 @@ import { GET as messagesGet, POST as messagesPost } from '../../../routes/api/me
 import { POST as readPost } from '../../../routes/api/messages/rooms/[roomId]/read/+server'
 import { PUT as typingPut } from '../../../routes/api/messages/rooms/[roomId]/typing/+server'
 import { POST as mediaPost } from '../../../routes/api/messages/rooms/[roomId]/media/+server'
+import { GET as fileGet } from '../../../routes/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]/+server'
 import { PATCH as roomPatch, DELETE as roomDelete } from '../../../routes/api/messages/rooms/[roomId]/+server'
 import { POST as roomArchive } from '../../../routes/api/messages/rooms/[roomId]/archive/+server'
 import { POST as roomUnarchive } from '../../../routes/api/messages/rooms/[roomId]/unarchive/+server'
@@ -282,6 +283,10 @@ class FakeSynapses {
         room.messages.push({ sender: userId ?? server.bot, body: String(body.body) })
         return json(200, { event_id: '$new' })
       }
+      if (rest.startsWith('event/') && method === 'GET') {
+        const content = { msgtype: 'm.image', body: 'a.png', url: `mxc://${server.serverName}/m1`, info: { mimetype: 'image/png' } }
+        return json(200, { event_id: '$file', sender: server.bot, type: 'm.room.message', content, origin_server_ts: 1 })
+      }
       if (rest === 'read_markers' && method === 'POST') return json(200)
       if (rest.startsWith('typing/') && method === 'PUT') return json(200)
       if (rest === 'state/m.room.name' && method === 'GET') return json(200, { name: room.name })
@@ -363,6 +368,9 @@ class FakeSynapses {
       return json(200, { room_id: id })
     }
     if (path === '/_matrix/media/v3/upload' && method === 'POST') return kind === 'user' ? json(200, { content_uri: 'mxc://synapse.test/m1' }) : json(403)
+    if (path.startsWith('/_matrix/client/v1/media/download/') && method === 'GET') {
+      return kind === 'admin' ? new Response('PNG', { headers: { 'Content-Type': 'image/png' } }) : json(403)
+    }
     return json(404, { errcode: 'M_UNRECOGNIZED', error: `the fake does not implement ${method} ${path}` })
   }
 }
@@ -393,7 +401,6 @@ function separate(): void {
 
 beforeEach(() => {
   delete process.env.MESSAGES_BACKEND
-  process.env.AUTH_SECRET = 'unit-auth-secret' // signs the media proxy urls
   __resetMatrixCachesForTests()
   __resetSynapseAdminForTests()
   LEDGER.rooms.clear()
@@ -600,6 +607,21 @@ describe("B's rooms are not listed, readable or writable as A", () => {
     expect(net.since(m).some((r) => r.path.includes('/media/v3/upload'))).toBe(false)
     const ok = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
     expect(ok.status).toBe(200)
+  })
+
+  it("a file of B's room is refused as A before its message is read or anything is downloaded", async () => {
+    const fileOf = (roomId: string) => {
+      const e = ev(A_SHARED, ALICE, 'alice', { roomId }) as { params: Record<string, string> }
+      e.params = { roomId, eventId: '$file', index: '0' }
+      return e as never
+    }
+    const m = net.mark()
+    const refused = (await route(A_SHARED, fileGet, fileOf(ROOM_B))) as Response
+    expect(refused.status).toBe(403)
+    expect(net.since(m).some((r) => r.path.includes('/event/') || r.path.includes('/media/download/'))).toBe(false)
+    const ok = (await route(A_SHARED, fileGet, fileOf(ROOM_A))) as Response
+    expect([ok.status, await ok.text()]).toEqual([200, 'PNG'])
+    noUnknownTokens(net.since(m))
   })
 
   it('a request with no session user is refused before any Matrix request', async () => {
