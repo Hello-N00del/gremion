@@ -258,12 +258,13 @@ describe('a refused upload', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
-  it.each([1, 7, 65536])('answers invalid_request for a form of many parts that arrives %i bytes at a time', async (chunk) => {
-    const fields = Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`extra${at}`, '']))
-    const { status, body } = await upload({ file: png(), fields, chunk })
+  it.each([1, 7, 65536])('takes a form of nine parts and none of ten, when %i bytes arrive at a time', async (chunk) => {
+    const fields = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`extra${at}`, '']))
+    const nine = await upload({ file: png(), fields: fields(8), chunk })
+    const ten = await upload({ file: png(), fields: fields(9), chunk })
 
-    expect([status, body]).toEqual([400, failed('invalid_request')])
-    expect(chat.uploadMedia).not.toHaveBeenCalled()
+    expect([nine.status, ten.status, ten.body]).toEqual([200, 400, failed('invalid_request')])
+    expect(chat.uploadMedia).toHaveBeenCalledOnce()
   })
 
   it('parses none of a form of many parts', async () => {
