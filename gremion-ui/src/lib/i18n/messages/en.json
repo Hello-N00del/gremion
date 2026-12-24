@@ -2890,6 +2890,7 @@
   "members.admin.detail.vote.withdraw": "Withdraw vote",
   "members.admin.detail.vote.give_in": "Give vote: {unit}",
   "members.admin.detail.vote.withdraw_in": "Withdraw vote: {unit}",
+  "members.admin.detail.vote.own": "You cannot change your own vote. Ask another administrator.",
   "members.admin.detail.customer_wide": "Whole organisation",
   "members.admin.detail.granted_by": "Given by {name}",
   "members.admin.detail.granted_by_system": "Given by the system",

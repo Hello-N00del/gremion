@@ -21,6 +21,7 @@
     voting,
     unitName,
     canManage,
+    ownVote = false,
     initial,
     cameBack = false,
     onChanged,
@@ -30,6 +31,8 @@
     voting: boolean
     unitName: string
     canManage: boolean
+    /** this is the reader's own vote: the change is shown, not offered, with the reason */
+    ownVote?: boolean
     initial?: VotingInput
     cameBack?: boolean
     onChanged: (notices: string[]) => void | Promise<void>
@@ -46,6 +49,8 @@
   // giving the vote names what it rests on; withdrawing it may name it
   const rules = $derived({ kind: next === true || basis.note.trim() !== '' || basis.ref.trim() !== '' })
   const ready = $derived(next !== null && basisProblem(basis, rules) === null)
+
+  const reasonId = $props.id()
 
   async function save() {
     if (!ready || busy) return
@@ -71,10 +76,12 @@
       <Icon name={voting ? 'check' : 'x'} size={12} aria-hidden="true" />
       {voting ? $t('members.admin.committee.votes') : $t('members.admin.committee.no_vote')}
     </span>
-    {#if canManage && next === null}
+    {#if ownVote || (canManage && next === null)}
       <Button
         variant="outline"
         class={BUTTON}
+        disabled={ownVote}
+        aria-describedby={ownVote ? reasonId : undefined}
         aria-label={voting ? $t('members.admin.detail.vote.withdraw_in', { unit: unitName }) : $t('members.admin.detail.vote.give_in', { unit: unitName })}
         onclick={() => (next = !voting)}
       >
@@ -82,6 +89,9 @@
       </Button>
     {/if}
   </div>
+  {#if ownVote}
+    <p id={reasonId} class="text-sm text-ink-muted">{$t('members.admin.detail.vote.own')}</p>
+  {/if}
   {#if canManage && next !== null}
     <BasisFields id={`vote-${membershipId}`} bind:value={basis} {rules} />
     <div class="flex flex-wrap justify-end gap-2">

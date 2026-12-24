@@ -2890,6 +2890,7 @@
   "members.admin.detail.vote.withdraw": "Stimmrecht entziehen",
   "members.admin.detail.vote.give_in": "Stimmrecht geben: {unit}",
   "members.admin.detail.vote.withdraw_in": "Stimmrecht entziehen: {unit}",
+  "members.admin.detail.vote.own": "Das eigene Stimmrecht kannst du nicht ändern. Bitte eine andere Person aus der Verwaltung darum.",
   "members.admin.detail.customer_wide": "Gesamtes Gremium",
   "members.admin.detail.granted_by": "Vergeben von {name}",
   "members.admin.detail.granted_by_system": "Automatisch vergeben",

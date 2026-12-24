@@ -305,6 +305,7 @@
                   voting={ms.voting}
                   unitName={ms.unitName}
                   canManage={ms.canManage}
+                  ownVote={ms.ownVote}
                   initial={resumed?.vote?.membershipId === ms.id ? resumed.vote : undefined}
                   cameBack={resumed?.vote?.membershipId === ms.id}
                   onChanged={changed}

@@ -21,6 +21,7 @@ import { rosterRead } from '$lib/server/roster/ids'
 import { failure, success } from './errors'
 import { customerScopeId } from './audit'
 import { commit, refuse, type Entered } from './flow'
+import { mayAppointCouncil, mayTakeBack, votingControl, type RoleLevel } from './act-rights'
 import { COMMITTEE_ADMIN_ROLE, granterRoleOf, readGrants, type GrantOut } from './grants'
 import { personByHandle } from './people'
 import { basisSchema } from './voting'
@@ -172,6 +173,8 @@ interface MembershipLine {
   unitName: string
   voting: boolean
   canManage: boolean
+  /** the reader's own vote: shown, not offered */
+  ownVote?: true
 }
 
 interface TenureLine {
@@ -269,13 +272,21 @@ async function personDetail(actor: { id: string }, handle: string): Promise<Pers
   const customer = may('idt.grant.read', null)
   const list = await readGrants({ ...(customer ? { customer: true } : {}), units: readable, personId: person.personId })
   const shown = list.grants.filter((g) => !g.derived)
-  const meta = shown.length === 0 ? new Map<string, { kind: string; name: string | null; label_de: string | null; label_en: string | null }>() : await rosterRead({}, async (tx) => {
+  interface GrantMeta {
+    kind: string
+    name: string | null
+    label_de: string | null
+    label_en: string | null
+    /** the level of the role given; null for a single right */
+    level: RoleLevel | null
+  }
+  const meta = shown.length === 0 ? new Map<string, GrantMeta>() : await rosterRead({}, async (tx) => {
     const rows = (await tx`
-      SELECT g.grant_id::text AS id, g.granter_kind AS kind, p.display_name AS name, r.label_de, r.label_en
+      SELECT g.grant_id::text AS id, g.granter_kind AS kind, p.display_name AS name, r.label_de, r.label_en, r.scope_level AS level
         FROM idt.authz_grant g
         LEFT JOIN idt.person p ON g.granter_kind = 'person' AND p.person_id = g.granted_by
         LEFT JOIN idt.role r ON r.role_key = g.role_key
-       WHERE g.grant_id = ANY(${shown.map((g) => g.id)}::uuid[])`) as unknown as { id: string; kind: string; name: string | null; label_de: string | null; label_en: string | null }[]
+       WHERE g.grant_id = ANY(${shown.map((g) => g.id)}::uuid[])`) as unknown as (GrantMeta & { id: string })[]
     return new Map(rows.map((r) => [r.id, r]))
   })
   const lineOf = (g: GrantOut): GrantLine => {
@@ -294,11 +305,11 @@ async function personDetail(actor: { id: string }, handle: string): Promise<Pers
       grantedBySystem: !byPerson,
       validFrom: g.validFrom,
       validUntil: g.validUntil,
-      canRevoke: may('idt.grant.manage', g.unitId),
+      canRevoke: mayTakeBack(facts, { unitId: g.unitId, level: x?.level }),
     }
   }
 
-  // nobody gives themselves anything; a granter role is what the kernel asks of whoever appoints (grants.ts)
+  // nobody gives themselves anything or changes their own vote; a granter role is what the kernel asks of whoever appoints or takes back (act-rights.ts)
   const own = person.subject === actor.id
   const holdsAdmin = new Set(list.grants.filter((g) => g.admin && g.key === COMMITTEE_ADMIN_ROLE && g.unitId !== null).map((g) => g.unitId))
   const councilAlready = list.grants.some((g) => g.admin && g.key === 'council_admin' && g.unitId === null)
@@ -314,7 +325,7 @@ async function personDetail(actor: { id: string }, handle: string): Promise<Pers
 
   return {
     handle,
-    memberships: memberships.filter((x) => sees(x.app_unit_id)).map((x) => ({ id: x.id, unitId: x.app_unit_id, unitName: unitName.get(x.app_unit_id) ?? '', voting: x.voting, canManage: may('idt.membership.manage', x.app_unit_id) })),
+    memberships: memberships.filter((x) => sees(x.app_unit_id)).map((x) => ({ id: x.id, unitId: x.app_unit_id, unitName: unitName.get(x.app_unit_id) ?? '', voting: x.voting, ...votingControl(facts, x.app_unit_id, own) })),
     tenures: tenures
       .slice(0, MAX_TENURES)
       .filter((t) => sees(t.app_unit_id))
@@ -334,7 +345,7 @@ async function personDetail(actor: { id: string }, handle: string): Promise<Pers
       })),
     grants: shown.filter((g) => !g.admin).map(lineOf),
     admins: shown.filter((g) => g.admin).map(lineOf),
-    appoint: { council: !own && !councilAlready && may('idt.grant.manage', null) && granterRoleOf(facts, null) !== null, units: appointable.map((u) => ({ id: u.app_unit_id, name: u.name })) },
+    appoint: { council: !own && !councilAlready && mayAppointCouncil(facts), units: appointable.map((u) => ({ id: u.app_unit_id, name: u.name })) },
     truncated: list.truncated || tenures.length > MAX_TENURES,
   }
 }

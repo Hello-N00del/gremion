@@ -50,6 +50,14 @@ describe('VotingToggle', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it('shows the change of the own vote as a disabled button with the reason', () => {
+    mount({ canManage: false, ownVote: true })
+    const button = screen.getByRole('button', { name: 'Stimmrecht entziehen: Vorstand' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '')
+    expect(reason?.textContent).toContain('Das eigene Stimmrecht')
+  })
+
   it('hands the input to the page for the second factor', async () => {
     server.answer = STEP_UP
     mount()
