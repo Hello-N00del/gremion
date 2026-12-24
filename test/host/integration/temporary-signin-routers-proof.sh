@@ -91,11 +91,12 @@ judge_all_200() {
     [[ "$total" == "$sent" && "$ok_n" == "$sent" ]]
 }
 
-# judge_markers <file> <file of markers the stand-in received, one per line>
+# judge_markers <file> <file of markers the stand-in received, one per line> <accepted at least>
 # A refused marker must be absent, an accepted one present exactly once: the
-# second half is what keeps the first from passing on an empty log.
+# second half is what keeps the first from passing on an empty log. A batch sent
+# into an empty bucket may have nothing accepted; its burst batch covers that.
 judge_markers() {
-    local file="$1" received="$2" code marker n refused=0 leaked=0 accepted=0 lost=0
+    local file="$1" received="$2" least="$3" code marker n refused=0 leaked=0 accepted=0 lost=0
     while read -r code marker; do
         n="$(grep -cxF -- "$marker" "$received" || true)"
         if [[ "$code" == 429 ]]; then
@@ -107,7 +108,7 @@ judge_markers() {
         fi
     done < "$file"
     echo "        refused ${refused}, of them received by the stand-in ${leaked}; accepted ${accepted}, of them not received once ${lost}"
-    (( accepted > 0 && leaked == 0 && lost == 0 ))
+    (( accepted >= least && refused + accepted > 0 && leaked == 0 && lost == 0 ))
 }
 # END judges
 
@@ -449,7 +450,7 @@ echo ""
 
 # tier_proof <result label> <host> <realm> <marker prefix>
 tier_proof() {
-    local label="$1" host="$2" realm="$3" prefix="$4" path refused
+    local label="$1" host="$2" realm="$3" prefix="$4" path refused after
     path="/auth/realms/${realm}/${TOKEN_PATH}"
     echo "POST — ${label}: 180 form posts on https://${host}${path}"
     many POST "$host" "$path" "${prefix}-post" 180
@@ -458,16 +459,25 @@ tier_proof() {
 
     echo "GET — ${label}: 200 GETs on the same path, the post bucket being empty"
     many GET "$host" "$path" "${prefix}-get" 200
+    # One token a second came back while the GETs ran; send clearly more than that.
+    after=$(( TOOK + 12 ))
     if judge_all_200 "$WORK/${prefix}-get.txt" 200; then pass "${label}: 200 GETs in a row, none refused"
     else fail get "${label}: a GET was refused or not answered"; fi
-    many POST "$host" "$path" "${prefix}-after" 10
+    many POST "$host" "$path" "${prefix}-after" "$after"
     refused="$(awk '$1 == 429 { n++ } END { print n + 0 }' "$WORK/${prefix}-after.txt")"
-    echo "        10 posts straight after the GETs: ${refused} answered 429"
+    echo "        ${after} posts straight after the GETs: ${refused} answered 429"
     if (( refused > 0 )); then pass "${label}: posts were still being refused when the GETs were answered"
     else fail get "${label}: no post was refused after the GETs, so they show nothing about the sign-in tier"; fi
     echo ""
 }
 tier_proof "platform host" "$APEX" "$REALM" platform
+# Recorded, not judged: the platform host's post bucket is empty now.
+many POST "$CUSTOMER_HOST" "/auth/realms/${SLUG}/${TOKEN_PATH}" independent 5
+echo "BUCKETS — 5 posts on the customer host right after the platform host's burst: $(awk '{ print $1 }' "$WORK/independent.txt" | paste -sd' ' -)"
+# 120 tokens at one a second: the customer host's burst is measured from a full bucket.
+echo "        waiting 125s before the customer host is measured"
+sleep 125
+echo ""
 tier_proof "customer host" "$CUSTOMER_HOST" "$SLUG" customer
 
 ops_path="/auth/realms/platform/${TOKEN_PATH}"
@@ -492,9 +502,11 @@ echo "ROUTER — which router the access log names for each batch"
 # routed <marker prefix> <expected router> <requests sent>
 routed() {
     local seen
-    seen="$(jq -r --arg re "[?]m=$1-[0-9]+\$" 'select((.RequestPath // "") | test($re)) | .RouterName // "-"' "$ACCESS" \
+    seen="$(jq -r --arg re "[?]m=$1-[0-9]+( |\$)" \
+            'select(((.RequestPath // "") | test($re)) or ((.RequestLine // "") | test($re))) | .RouterName // "-"' "$ACCESS" \
             | sort | uniq -c | awk '{ print $1 " " $2 }' | paste -sd, -)"
     echo "        $1: ${seen:-<nothing>}"
+    if [[ -z "$seen" ]]; then echo "        one line of the access log, as written: $(head -n 1 "$ACCESS")"; fi
     [[ "$seen" == "$3 $2" ]]
 }
 check_routed() { # <result label> <prefix> <router> <sent>
@@ -510,7 +522,9 @@ echo ""
 echo "MARKER — a refused request never reaches the stand-in"
 for prefix in platform-post platform-after customer-post customer-after ops-post; do
     echo "      ${prefix}"
-    if judge_markers "$WORK/${prefix}.txt" "$WORK/idp-markers.txt"; then pass "${prefix}: no refused marker arrived, every accepted one did"
+    least=1
+    [[ "$prefix" != *-after ]] || least=0
+    if judge_markers "$WORK/${prefix}.txt" "$WORK/idp-markers.txt" "$least"; then pass "${prefix}: no refused marker arrived, every accepted one did"
     else fail marker "${prefix}: refused and received requests do not fit"; fi
 done
 echo ""
