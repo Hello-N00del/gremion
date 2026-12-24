@@ -4,7 +4,8 @@ import { createOrgUnit } from '../org-units-db'
 import {
   ensureResourceRow, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
-  postponeResource, requestResync, GIVE_UP_AFTER_SECONDS, keepResourceDue
+  postponeResource, requestResync, GIVE_UP_AFTER_SECONDS, keepResourceDue,
+  claimResourceExternalId, resourceHeldByAnotherUnit, otherUnitResources
 } from './ledger'
 
 async function freshUnit() {
@@ -184,5 +185,75 @@ describe('provisioning ledger', () => {
     expect(await getResource(u.id, 'matrix')).toBeNull()
     // idempotent — detaching an already-gone row is a no-op, not an error
     await detachResource(undefined, u.id, 'matrix')
+  })
+})
+
+describe('claimResourceExternalId', () => {
+  beforeEach(async () => {
+    const sql = getDb()
+    await sql`TRUNCATE org_units RESTART IDENTITY CASCADE`
+    await sql`DELETE FROM provisioning_resources`
+    await sql`DELETE FROM org_units`
+  })
+
+  async function row(subsystem: 'keycloak' | 'matrix' = 'matrix') {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, subsystem)
+    return u.id
+  }
+
+  it('records a free id on the row and leaves the mark alone', async () => {
+    const u = await row()
+    const mark = await getResourceMark(u, 'matrix')
+    expect(await claimResourceExternalId(u, 'matrix', '!a:s')).toBe(true)
+    expect((await getResource(u, 'matrix'))?.external_id).toBe('!a:s')
+    expect((await getResource(u, 'matrix'))?.status).toBe('pending')
+    expect(await getResourceMark(u, 'matrix')).toBe(mark)
+    expect(await claimResourceExternalId(u, 'matrix', '!a:s')).toBe(true)
+  })
+
+  it.each(['pending', 'ok', 'failed'] as const)('refuses an id that the %s row of another unit holds', async (status) => {
+    const a = await row()
+    if (status === 'ok') await markResourceOk(a, 'matrix', '!a:s')
+    else await recordResourceExternalId(a, 'matrix', '!a:s')
+    if (status === 'failed') await markResourceFailed(a, 'matrix', 'down')
+    const b = await row()
+    expect(await claimResourceExternalId(b, 'matrix', '!a:s')).toBe(false)
+    expect((await getResource(b, 'matrix'))?.external_id).toBeNull()
+    expect(await resourceHeldByAnotherUnit(b, 'matrix', '!a:s')).toBe(true)
+    expect(await resourceHeldByAnotherUnit(a, 'matrix', '!a:s')).toBe(false)
+  })
+
+  it('looks at rows of the same subsystem only', async () => {
+    const a = await row('keycloak')
+    await markResourceOk(a, 'keycloak', 'same-id')
+    const b = await row('matrix')
+    expect(await claimResourceExternalId(b, 'matrix', 'same-id')).toBe(true)
+  })
+
+  it('gives an id that several units ask for at the same time to exactly one of them', async () => {
+    const units = [await row(), await row(), await row(), await row()]
+    const answers = await Promise.all(units.map((u) => claimResourceExternalId(u, 'matrix', '!a:s')))
+    expect(answers.filter(Boolean)).toHaveLength(1)
+    const holders = await getDb()`SELECT 1 FROM provisioning_resources WHERE external_id = '!a:s'`
+    expect(holders).toHaveLength(1)
+  })
+})
+
+describe('what other units hold', () => {
+  beforeEach(async () => {
+    await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
+    await getDb()`DELETE FROM provisioning_resources`
+  })
+
+  it('lists the other rows of the subsystem that hold an id, and no row of the unit itself', async () => {
+    const [mine, other, empty] = [await freshUnit(), await freshUnit(), await freshUnit()]
+    for (const u of [mine, other, empty]) await ensureResourceRow(u.id, 'nextcloud')
+    await ensureResourceRow(other.id, 'matrix')
+    await markResourceOk(mine.id, 'nextcloud', '5:ou-mine')
+    await markResourceOk(other.id, 'nextcloud', '5:ou-other')
+    await markResourceOk(other.id, 'matrix', '!a:server')
+    expect(await otherUnitResources(mine.id, 'nextcloud')).toEqual([{ org_unit_id: other.id, external_id: '5:ou-other' }])
+    expect(await getDb().begin((tx) => otherUnitResources(other.id, 'matrix', tx))).toEqual([])
   })
 })

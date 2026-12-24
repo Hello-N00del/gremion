@@ -33,6 +33,8 @@ const envState: { values: Record<string, string | undefined> } = {
 vi.mock('$lib/server/env/service-env', () => ({
   serviceEnv: (name: string) => envState.values[name]
 }))
+// the storage limit has its own tests (storage-limit.test.ts, storage-limit.routes.test.ts): here it lets everything through
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 function makeUser(role: Role = Role.Member): SessionUser {
   return {
@@ -90,6 +92,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: 'abc123',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: '../../etc/passwd'
         })
       )
@@ -105,6 +108,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: '../other',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -121,6 +125,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
             uploadId,
             chunkIndex: '0',
             totalChunks: '1',
+            totalSize: '11',
             finalPath: 'upload.bin'
           })
         )
@@ -137,6 +142,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: '<script>',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -152,6 +158,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: '',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -167,6 +174,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: 'a'.repeat(65),
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -182,6 +190,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: 'abc123',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -197,6 +206,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: 'abc123',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )
@@ -213,6 +223,7 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
           uploadId: 'abc123',
           chunkIndex: '0',
           totalChunks: '1',
+          totalSize: '11',
           finalPath: 'upload.bin'
         })
       )

@@ -297,6 +297,14 @@ describe('matrix provisioning factory hands the customer identity to the subsyst
     return calls[0][2]
   }
 
+  it('hands the subsystem the check for an archived room', async () => {
+    const { isRoomArchived } = await import('./admin/room-admin')
+    thirdArgFor('legacy')
+    const deps = vi.mocked(createMatrixSubsystem).mock.calls[0][0]
+    expect(isRoomArchived).toBeTypeOf('function')
+    expect(deps.isRoomArchived).toBe(isRoomArchived)
+  })
+
   it('namespaced: passes the current customer slug and id', () => {
     expect(thirdArgFor('namespaced')).toEqual({ slug: 'b', tenantId: 'tid-b' })
   })

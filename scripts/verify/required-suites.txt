@@ -25,3 +25,5 @@ render-guards
 boundary-lint
 vendor-mail
 observability
+# Public issue 224: dependency licences, see scripts/verify/licences/.
+licences

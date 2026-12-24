@@ -13,10 +13,12 @@
 # DT_NEEDED entries of coolwsd and of the bundled libcurl name neither: there is no
 # Brotli decoder to reach. Re-check that on every bump.
 #
-# The compose file passes --o:logging.disable_server_audit=true (extra_params). Re-check it
-# on every bump against the pinned image's own config: `docker create --name x <image>`,
+# The compose file passes --o:logging.disable_server_audit=true, --o:fetch_update_check=0,
+# --o:allow_update_popup=false and --o:zotero.enable=false (extra_params). Re-check them on
+# every bump against the pinned image's own config: `docker create --name x <image>`,
 # `docker cp x:/etc/coolwsd/coolwsd.xml .`, `docker rm x`, then look for
-# <disable_server_audit> under <logging>; a key the image does not know is ignored silently.
+# <disable_server_audit> under <logging>, <fetch_update_check>, <allow_update_popup> and
+# <zotero>; a key the image does not know is ignored silently.
 #
 # The compose file's healthcheck is the exec-form `/usr/bin/coolwsd --probe
 # --use-env-vars` (no shell, no curl); see docker-compose.yml.

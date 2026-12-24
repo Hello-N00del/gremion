@@ -12,7 +12,8 @@ import type { AddOrgUnitMemberData, MembershipType, OrgUnit, UpdateOrgUnitPatch 
 import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
-  postponeResource, keepResourceDue
+  claimResourceExternalId,
+  postponeResource, keepResourceDue, otherUnitResources
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -27,6 +28,8 @@ import { kernelWrite, systemWriter } from '../../roster/system-writer'
 import type { PgTransaction } from '../../db/tx'
 import { withUnitLock } from './mutex'
 import { createKeycloakSubsystem } from './subsystems/keycloak'
+import { isNotFound } from './not-found'
+import { placementOf } from './placed'
 import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, Subsystem } from './types'
 
 const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
@@ -38,6 +41,9 @@ const UNFINISHED_MARK = 'unfinished: '
 /** Leads the `last_error` of a resource whose `ensureResource` failed: it may be there in part only. Every other failure is written on a resource
  *  that was usable. */
 const ENSURE_MARK = 'ensure: '
+
+/** The failure text of a row for which the adapter returned a resource that another unit's row holds. */
+const HELD_ELSEWHERE = 'the resource found belongs to another unit'
 
 /** Feature module that owns each optional subsystem. */
 const SUBSYSTEM_MODULE: Record<'matrix' | 'nextcloud', string> = {
@@ -119,14 +125,18 @@ async function ensureOne(
   const unit = (await getOrgUnit(unitId))!
   // The adapter may record what it has made so far (see ProvisionContext.recordExternalId); the
   // recorder is bound to this unit and subsystem, the shared ctx is not changed.
+  const claim = (externalId: string) => claimResourceExternalId(unitId, subsystem, externalId)
   const unitCtx: ProvisionContext = {
     ...ctx,
-    recordExternalId: (externalId) => recordResourceExternalId(unitId, subsystem, externalId)
+    recordExternalId: (externalId) => recordResourceExternalId(unitId, subsystem, externalId),
+    claimExternalId: claim
   }
   try {
     const { externalId, unfinished } = await adapters[subsystem].ensureResource(
       unit, unitCtx, existing?.external_id ?? null
     )
+    // An id the row did not hold yet is taken only while no other unit's row has it. One it holds already is left.
+    if (externalId !== existing?.external_id && !(await claim(externalId))) throw new Error(HELD_ELSEWHERE)
     if (unfinished !== undefined) {
       // The resource is there and usable; one step was not carried out. The pass goes on (the members of the unit
       // are still reconciled below), and the row is left due: its id kept, marked failed so the retry backs off.
@@ -340,10 +350,57 @@ export async function releaseSubsystem(
  *  semantics hang off it), so it must be removed LAST. */
 const TEARDOWN_ORDER: Subsystem[] = ['nextcloud', 'matrix', 'keycloak']
 
-/** Tear down every provisioned resource for an org-unit. `held`: the ledger rows, when the caller has read them on its own transaction
+/**
+ * Asked before a unit's resource is deleted. Where another unit's row holds it too, this answers true and the caller
+ * deletes nothing: this unit's people are taken out of it, except,
+ * where the other row names the very same id, those whom that unit places (placed.ts: a member, an office holder, a person
+ * who starts later). Where only the key is the same (one
+ * folder, a group per unit), all of them leave this unit's own group. `ended`: people of the unit that its member
+ * list no longer names. `tx`: the caller's transaction. False: no other unit holds it. Takes no unit lock.
+ * Two limits, only for a resource two units hold: a person whom this unit placed through an office alone is taken out only when
+ * the caller names them in `ended`; and for a person left in through an office of the other unit no removal is queued there.
+ */
+export async function keepSharedResource(
+  unitId: string, subsystem: Subsystem, externalId: string,
+  opts: { adapters?: Adapters; tx?: PgTransaction; ended?: readonly string[] } = {}
+): Promise<boolean> {
+  const adapter = (opts.adapters ?? defaultAdapters())[subsystem]
+  const key = (id: string) => adapter.resourceKey?.(id) ?? id
+  const shared = (await otherUnitResources(unitId, subsystem, opts.tx)).filter((r) => key(r.external_id) === key(externalId))
+  if (shared.length === 0) return false
+  const stay = new Set<string>()
+  const sameId = shared.filter((row) => row.external_id === externalId)
+  for (const r of sameId) {
+    for (const m of await listOrgUnitMembers(r.org_unit_id)) stay.add(m.user_keycloak_id)
+  }
+  const placedThere = async (userId: string): Promise<boolean> => {
+    for (const r of sameId) if ((await placementOf(r.org_unit_id, userId)) !== null) return true
+    return false
+  }
+  const own = (await listOrgUnitMembers(unitId)).map((m) => m.user_keycloak_id)
+  // every read before the first removal: a read that fails takes nobody out
+  const leaving: string[] = []
+  for (const userId of new Set([...own, ...(opts.ended ?? [])])) {
+    if (!stay.has(userId) && !(await placedThere(userId))) leaving.push(userId)
+  }
+  for (const userId of leaving) {
+    try {
+      await adapter.removeMember(externalId, userId)
+    } catch (err) {
+      // a person whose account is gone is out already, as for the worker
+      if (!isNotFound(err)) throw err
+    }
+  }
+  console.warn(`[provisioning] unit ${unitId}: ${subsystem}: not deleted, held by another unit too (${shared.map((r) => r.org_unit_id).join(', ')})`)
+  return true
+}
+
+/** Tear down every provisioned resource for an org-unit; one that another unit holds too is kept (keepSharedResource,
+ *  which `opts` is handed to). `held`: the ledger rows, when the caller has read them on its own transaction
  *  (it holds a pool connection, or has deleted the unit row on it); else they are read here. */
 export async function deprovisionOrgUnit(
-  unitId: string, adapters: Adapters = defaultAdapters(), held?: readonly ProvisioningResource[]
+  unitId: string, adapters: Adapters = defaultAdapters(), held?: readonly ProvisioningResource[],
+  opts: { tx?: PgTransaction; ended?: readonly string[] } = {}
 ): Promise<ProvisioningReport> {
   const resources = held ?? await getResources(unitId)
   const bySubsystem = new Map(resources.map((r) => [r.subsystem, r]))
@@ -356,8 +413,12 @@ export async function deprovisionOrgUnit(
       continue
     }
     try {
-      await adapters[r.subsystem].removeResource(r.external_id)
-      results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false })
+      if (await keepSharedResource(unitId, r.subsystem, r.external_id, { ...opts, adapters })) {
+        results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false, kept: true })
+        continue
+      }
+      const removed = await adapters[r.subsystem].removeResource(r.external_id)
+      results.push({ subsystem: r.subsystem, status: 'ok', willRetry: false, ...(removed?.kept ? { kept: true } : {}) })
     } catch (err) {
       results.push({ subsystem: r.subsystem, status: 'failed', error: errMsg(err), willRetry: false })
     }

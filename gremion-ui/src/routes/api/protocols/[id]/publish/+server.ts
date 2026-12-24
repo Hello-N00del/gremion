@@ -223,10 +223,8 @@ export async function POST(event: RequestEvent) {
     throw e
   }
 
-  // (open-core carve) The calendar module's G-075 minutes-automation extractor was
-  // triggered here via internalFetch('/api/calendar/automations/minutes'). The
-  // calendar module is not part of the governance kernel; when re-added it
-  // registers a protocol-published hook instead of being called by name here.
+  // Publishing writes nothing to the calendar: the published page offers the dates in the minutes, and the
+  // calendar module writes them on confirmation (api/calendar/automations/minutes/protocol/[id]).
 
   return json({ protocol: updated })
 }

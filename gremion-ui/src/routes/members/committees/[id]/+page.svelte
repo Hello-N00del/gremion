@@ -25,8 +25,7 @@
   const kernel = $derived(data.roster === 'kernel')
   const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
 
-  // Phones, kernel roster: a row stacks its cells (the voting column would not fit beside the others) and its controls are 44 px targets.
-  const stack = $derived(kernel ? 'max-sm:block max-sm:py-1' : '')
+  // Phones, kernel roster: the controls of a row are 44 px targets (the rows themselves are cards below 640 px, see app.css).
   const touch = $derived(kernel ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]' : '')
   // a text field below 16 px makes a phone zoom into it
   const fieldSize = $derived(kernel ? 'min-h-[var(--touch-target-min)] text-base' : 'text-sm')
@@ -734,25 +733,25 @@
 
   <!-- ── Roster table (members + roles merged) ─────────────────────────────── -->
   <div class="rounded-xl border border-border overflow-hidden mb-6">
-    <table class="w-full text-sm {kernel ? 'max-sm:block' : ''}">
-      <thead class={kernel ? 'max-sm:sr-only' : ''}>
+    <table class="table-cards w-full text-sm">
+      <thead>
         <tr class="border-b border-border bg-surface-2/40">
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.name')}</th>
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.role')}</th>
           {#if kernel}
             <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.admin.committee.col_voting')}</th>
           {/if}
-          <th class="px-4 py-2.5 text-left font-medium text-ink-muted hidden sm:table-cell" lang={$lang}>{$t('members.col.until')}</th>
+          <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.until')}</th>
           {#if canEditRoster}
             <th class="no-print px-4 py-2.5 text-right font-medium text-ink-muted" lang={$lang}>{$t('members.col.actions')}</th>
           {/if}
         </tr>
       </thead>
-      <tbody class={kernel ? 'max-sm:block' : ''}>
+      <tbody>
         {#each rosterRows() as row, i (i)}
-          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''} {kernel ? 'max-sm:block max-sm:py-2' : ''}">
+          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''}">
             <!-- Name -->
-            <td class="px-4 py-3 {stack}">
+            <td class="px-4 py-3" data-label={$t('members.col.name')}>
               {#if row.vacant}
                 <span class="italic text-ink-muted" lang={$lang}>{$t('members.role.vacant')}</span>
               {:else}
@@ -761,7 +760,7 @@
             </td>
 
             <!-- Role -->
-            <td class="px-4 py-3 text-ink-muted {stack}">
+            <td class="px-4 py-3 text-ink-muted" data-label={$t('members.col.role')}>
               {#if row.role}
                 <span class="inline-flex items-center gap-1.5">
                   {row.role}
@@ -778,7 +777,7 @@
                   {#if kernel && data.rights?.editRoles && row.roleId}
                     <a
                       href="/members/offices/{encodeURIComponent(row.roleId)}?unit={encodeURIComponent(data.committee.id)}"
-                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent hover:underline"
+                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent underline"
                       aria-label={$t('members.admin.committee.rights_of', { office: row.role })}
                       lang={$lang}>{$t('members.admin.committee.rights')}</a>
                   {/if}
@@ -789,7 +788,7 @@
             </td>
 
             {#if kernel}
-              <td class="px-4 py-3 text-ink-muted {stack}" lang={$lang}>
+              <td class="px-4 py-3 text-ink-muted" data-label={$t('members.admin.committee.col_voting')} lang={$lang}>
                 {#if row.memberId && votingOf.has(row.memberId)}
                   <span class="inline-flex items-center gap-1">
                     <Icon name={votingOf.get(row.memberId) ? 'check' : 'x'} size={12} aria-hidden="true" />
@@ -801,7 +800,7 @@
               </td>
             {/if}
             <!-- Until -->
-            <td class="px-4 py-3 text-ink-muted hidden sm:table-cell">
+            <td class="px-4 py-3 text-ink-muted" data-label={$t('members.col.until')}>
               {#if row.endDate}
                 {new Date(row.endDate).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })}
               {:else}
@@ -811,7 +810,7 @@
 
             <!-- Actions -->
             {#if canEditRoster}
-              <td class="no-print px-4 py-3 text-right {stack} {kernel ? 'max-sm:text-left' : ''}">
+              <td class="no-print px-4 py-3 text-right" data-label={$t('members.col.actions')}>
                 {#if row.vacant && row.roleId}
                   <button
                     class="text-xs text-accent hover:underline disabled:opacity-50 {touch}"

@@ -86,6 +86,8 @@ export interface GremionConfig {
     // mergeStoredBrand can migrate a stored legacy value onto `palette` on
     // read (legacyAccentToPalette) — see $lib/theme/instance-theme.
     palette: string | null    // curated palette id (NOT a raw hex/hue)
+    // An address on the same host as the page (a path such as /brand/logo.png): pages load no picture
+    // from another host. brand.ts gives the letter mark for anything else and says so once in the log.
     logo_url: string | null   // logo image URL; null = letter mark
   }
   // P2.2-data (design §3.5(e)): per-tenant DISPLAY-LABEL overrides keyed by

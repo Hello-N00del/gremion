@@ -5,6 +5,8 @@ import type { SessionUser } from '$lib/auth'
 import { sanitizeRelPath } from '$lib/server/files/webdav-path'
 import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
+import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
+import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -55,6 +57,12 @@ export const POST: RequestHandler = async (event) => {
   const body = event.request.body
   if (!body && totalChunks > 1) throw error(400, 'Empty chunk')
 
+  // The storage limit counts the whole file, and Nextcloud refuses to assemble one whose length differs from the
+  // total named here (OC-Total-Length): the last chunk has to name it.
+  const isLast = chunkIndex === totalChunks - 1
+  const total = totalSize !== null && /^\d+$/.test(totalSize) ? Number(totalSize) : null
+  if (isLast && total === null) throw error(400, 'Missing totalSize')
+
   // The chunk PUT + assemble MOVE go through the files backend seam. Flag OFF
   // (FILES_BACKEND unset) → the inprocess client runs the SAME raw admin-Basic
   // fetch path this handler used before the seam (env via $env/dynamic/private,
@@ -64,15 +72,26 @@ export const POST: RequestHandler = async (event) => {
   // request never reaches Nextcloud.
   const resolved = resolveFilesBackendOr503()
   if (resolved instanceof Response) return resolved
-  const { complete } = await resolved.uploadChunk({
-    userId: user.id,
-    uploadId,
-    chunkIndex,
-    totalChunks,
-    sanitizedPath,
-    totalSize,
-    body: body as ReadableStream<Uint8Array> | null
+  // every chunk is checked, the file is counted once. The total is the page's word until Nextcloud has assembled a
+  // file of that length, so until then no more than one request can bring is held for it
+  const settle = await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), {
+    reserve: isLast,
+    heldAtMost: MAX_UPLOAD_BYTES,
   })
-
-  return json({ success: true, complete })
+  let stored = false
+  try {
+    const { complete } = await resolved.uploadChunk({
+      userId: user.id,
+      uploadId,
+      chunkIndex,
+      totalChunks,
+      sanitizedPath,
+      totalSize,
+      body: body as ReadableStream<Uint8Array> | null
+    })
+    stored = true
+    return json({ success: true, complete })
+  } finally {
+    settle(stored)
+  }
 }

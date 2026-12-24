@@ -336,6 +336,13 @@ export function colourSuffixViolations(render, colour, label = `app-${colour}`) 
 
 // ── ISOLATION (TRD-045) ────────────────────────────────────────────────────
 
+const normPath = (p) => path.posix.normalize(String(p).replaceAll('\\', '/')).replace(/(?<=.)\/$/, '')
+/** Whether the normalised path `dir` is `p` or lies below it: only a real parent step ('..' or '../x') leaves it. */
+const pathContains = (p, dir) => {
+  const rel = path.posix.relative(p, dir)
+  return rel === '' || (rel !== '..' && !rel.startsWith('../'))
+}
+
 /**
  * TASK-084-a: the services whose /run/secrets/tenants bind mount (read-only on
  * all but tenant-create) has the per-customer governance credential directory as its
@@ -343,18 +350,50 @@ export function colourSuffixViolations(render, colour, label = `app-${colour}`) 
  * mount would hand every governance credential to the tenant data plane.
  */
 export function tenantMountsExposeGovernance(render, governanceHostDir) {
-  const norm = (p) => path.posix.normalize(String(p).replaceAll('\\', '/')).replace(/\/$/, '')
-  const gov = norm(governanceHostDir)
+  const gov = normPath(governanceHostDir)
   const out = []
   for (const [name, svc] of Object.entries(render.services ?? {})) {
     for (const v of svc.volumes ?? []) {
       if (v.target !== '/run/secrets/tenants' || v.type !== 'bind') continue
-      const rel = path.posix.relative(norm(v.source), gov)
-      // only a real parent step ('..' or '../x') means the governance directory is outside the mount source
-      if (rel === '' || (rel !== '..' && !rel.startsWith('../'))) out.push(name)
+      if (pathContains(normPath(v.source), gov)) out.push(name)
     }
   }
   return [...new Set(out)]
+}
+
+const GOVERNANCE_TARGET = '/run/secrets/governance'
+/** The one service beside tenant-create that may mount the governance credential directory, read-only. */
+const GOVERNANCE_READER = 'governance-service'
+
+/**
+ * The governance credential directory is the host directory tenant-create mounts at /run/secrets/governance.
+ * One other service may mount it: governance-service, at the same target, from that same directory, read-only.
+ * Any other mount at that target, or of that directory, a parent of it or a path inside it, is a violation,
+ * and so is a tenants mount that is or contains it.
+ */
+export function governanceMountViolations(render, label = 'render') {
+  const out = []
+  const gov = (render?.services?.['tenant-create']?.volumes ?? []).find((v) => v.target === GOVERNANCE_TARGET)
+  const dir = gov ? normPath(gov.source) : null
+  if (!gov) out.push(`${label}: tenant-create mounts no ${GOVERNANCE_TARGET}, the governance credential directory`)
+  else {
+    for (const name of tenantMountsExposeGovernance(render, gov.source)) {
+      out.push(`${label}: ${name} mounts /run/secrets/tenants from a path that is, or contains, the governance credential directory ${gov.source}`)
+    }
+  }
+  const touches = (v) => {
+    if (v.target === GOVERNANCE_TARGET) return true
+    if (dir === null || v.type !== 'bind') return false
+    const source = normPath(v.source)
+    return pathContains(source, dir) || pathContains(dir, source)
+  }
+  const allowed = (name, v) =>
+    name === GOVERNANCE_READER && v.type === 'bind' && v.target === GOVERNANCE_TARGET && v.read_only === true && normPath(v.source) === dir
+  for (const [name, svc] of services(render)) {
+    if (name === 'tenant-create') continue
+    if ((svc.volumes ?? []).some((v) => touches(v) && !allowed(name, v))) out.push(`${label}: ${name} mounts the governance credential directory`)
+  }
+  return out
 }
 
 /**
@@ -628,21 +667,8 @@ export function runAll({ render = renderProject } = {}) {
     renders.push({ id: p.id, render: r })
     problems.push(...limitsViolations(r, p.id))
     problems.push(...portBindViolations(r, p.id))
-    if (p.colour) {
-      // TASK-084-a: the governance credential directory is tenant-create's alone, and no tenant mount reaches it
-      const gov = (r.services?.['tenant-create']?.volumes ?? []).find((v) => v.target === '/run/secrets/governance')
-      if (!gov) problems.push(`${p.id}: tenant-create mounts no /run/secrets/governance`)
-      else {
-        for (const name of tenantMountsExposeGovernance(r, gov.source)) {
-          problems.push(`${p.id}: ${name} mounts /run/secrets/tenants from a path that is, or contains, the governance credential directory ${gov.source}`)
-        }
-        for (const [name, svc] of Object.entries(r.services ?? {})) {
-          if (name !== 'tenant-create' && (svc.volumes ?? []).some((v) => v.target === '/run/secrets/governance' || v.source === gov.source)) {
-            problems.push(`${p.id}: ${name} mounts the governance credential directory`)
-          }
-        }
-      }
-    }
+    // TASK-084-a: who may mount the governance credential directory, and how
+    if (p.colour) problems.push(...governanceMountViolations(r, p.id))
     if (p.colour) {
       // the opt-in overlay (docker-compose.control-public.yml): the same project, one more layer
       const layered = `${readEnvFile(p.envFile).COMPOSE_FILE ?? ''}:${CONTROL_PUBLIC_OVERLAY}`

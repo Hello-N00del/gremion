@@ -548,7 +548,7 @@
           {:else}
             {#if availableLists.length === 0 && availableGroups.length === 0}
               <p class="muted">
-                {$t('content.noListsGroups')} <a href="/content/lists">{$t('content.createDistributionList')}</a>
+                {$t('content.noListsGroups')} <a class="underline" href="/content/lists">{$t('content.createDistributionList')}</a>
               </p>
             {/if}
             {#if availableLists.length > 0}

@@ -601,7 +601,7 @@ test('guard 9: every public docker router carries the verify universal, and ever
   const routers = publicRouters(r)
   // declared vs collected: the routers the pilot ships, so a parser that lost a service cannot pass vacuously
   const names = routers.map((x) => `${x.svc}/${x.name}`).sort((a, b) => a.localeCompare(b))
-  for (const must of ['fallback/fallback', 'keycloak/keycloak', 'keycloak/keycloak-admin', 'keycloak/keycloak-ops', 'livekit/livekit', 'matrix/matrix']) {
+  for (const must of ['fallback/fallback', 'keycloak/keycloak', 'keycloak/keycloak-admin', 'keycloak/keycloak-ops', 'keycloak/keycloak-signin', 'livekit/livekit', 'matrix/matrix']) {
     assert.ok(names.includes(must), `${must} is not among the public routers read (${names.join(', ')})`)
   }
   for (const { svc, name, rt } of routers) {
@@ -620,6 +620,21 @@ test('guard 9: every public docker router carries the verify universal, and ever
       assert.ok(declared.has(base), `${who}: chains ${m}, which the traefik container does not declare (B-09)`)
     }
   }
+})
+
+test('guard 9: sign-in form posts on the platform host have their own router and rate tier: POST only, above the realm router, below the ops router', () => {
+  const r = pilotState()
+  const l = r.services.keycloak.labels
+  const domain = fixtureEnv().PLATFORM_DOMAIN
+  const signin = routerKeys(l, 'keycloak-signin')
+  assert.equal(signin.rule, `Host(\`${domain}\`) && Method(\`POST\`) && PathPrefix(\`/auth/realms/\`)`, 'POST only: page loads and theme files stay on the app tier')
+  assert.equal(signin.entrypoints, 'websecure')
+  assert.equal(signin.service, 'keycloak')
+  assert.equal(signin.middlewares, 'edge-hostpin-apex@docker,edge-hsts-platform@docker,edge-ratelimit-signin@docker')
+  // above the realm router, or it takes nothing; below the ops router, so an operator sign-in keeps the stricter auth tier
+  const priority = Number(signin.priority)
+  assert.ok(priority > Number(routerKeys(l, 'keycloak').priority), `keycloak-signin (${signin.priority}) does not outrank the keycloak router`)
+  assert.ok(priority < Number(routerKeys(l, 'keycloak-ops').priority), `keycloak-signin (${signin.priority}) outranks the ops router`)
 })
 
 test('guard 9: the Keycloak admin allowlist is declared on the traefik container, not on keycloak, and gates the admin router', () => {

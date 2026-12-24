@@ -59,6 +59,40 @@ in §2 and the delete contract in §3 are the contract — if personal data
 survives past its configured window, or a deleted tenant's data remains
 recoverable, that is a gap, not a feature.
 
+### 1.1 Deleting a chat message
+
+Deleting a message in the chat module (`modules/messaging`) removes it from view at once. The
+stored data goes later, and not all of it.
+
+- **Who can delete.** The author can delete their own message; a member cannot do so once the room
+  is archived. CouncilAdmin and ITAdmin can delete any message in a room of their customer that
+  belongs to a committee or another org unit (not in a direct chat), also when the room is archived.
+- **Audit record.** A deletion made with admin rights (another person's message, or any message in
+  an archived room) is recorded in the audit log (`audit_log`, §2.1): who acted, org unit, room,
+  message id and whether it succeeded. The message text and the reason are not recorded there.
+  Deleting one's own message in an active room writes no entry, for an admin too.
+- **What other members see.** They see "Message deleted" in place of the content, in an open chat
+  at once. Sender and time stay visible.
+- **What the chat server keeps.** The chat server (Synapse) keeps the original text in its database
+  until its redaction retention period ends. This stack does not set `redaction_retention_period`
+  ([`modules/messaging/synapse/homeserver.yaml`](../modules/messaging/synapse/homeserver.yaml)), so
+  Synapse's default applies: 7 days from the deletion (Synapse v1.166.0, the version in
+  [the Dockerfile](../modules/messaging/synapse/Dockerfile)). A background task then overwrites the
+  stored message with its emptied form.
+- **Search index.** Gremion has no message search, and the chat server adds no message to a search
+  index (`enable_search: false` in `homeserver.yaml`). A server that ran before this setting was
+  introduced can hold older index rows with words of earlier messages until an operator removes
+  them.
+- **Reason for the deletion.** The optional reason stays visible in the room: members of the room
+  can see it, also after the 7 days.
+- **Attached files.** Deleting a message does not remove its attached file. The file stays in the
+  chat server's media store under `media_retention` (`homeserver.yaml`:
+  `local_media_lifetime: 365d`). The 365 days count from the last time the file was fetched from
+  the chat server, or from the upload if it never was, so a file that is still being opened stays
+  longer.
+- **Not reached.** Deleting a message does not change backups made before it, or copies on
+  members' devices.
+
 ---
 
 ## 2. Retention config fields

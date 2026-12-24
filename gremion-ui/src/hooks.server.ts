@@ -871,13 +871,14 @@ export const CSP_HEADER_VALUE = "frame-ancestors 'self'"
 
 /**
  * Standalone CSP for text/html that is not a SvelteKit page render (see (b) above).
- * The full policy as it shipped before the page policy moved into kit.csp.
+ * The full policy as it shipped before the page policy moved into kit.csp. img-src is the
+ * app's own pictures only, here as in kit.csp.
  */
 export const NON_PAGE_CSP_HEADER_VALUE = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' https: wss:",
   "frame-src 'self'",

@@ -25,6 +25,12 @@
 //     per-IP cap. Everything else is referenced `@docker` from the Traefik
 //     container's labels. No secret, no service, no CDN credential is ever
 //     written here.
+//   * A customer with its own realm also gets `tenant-<slug>.signin`: POSTs under
+//     that realm's path on the issuer host, above the realm router, to the same
+//     Keycloak service, with the realm router's chain and the sign-in rate tier in
+//     the place of the app tier. Page loads and theme files stay on the realm
+//     router. The tier counts per connection address and counts token requests of
+//     services that call the public issuer too (platform-middlewares.ts).
 //   * Every router carries `tls.certResolver`. A bare `tls: {}` allocates a
 //     non-nil TLS struct, so the router does NOT inherit the entrypoint's
 //     resolver and silently serves the default certificate — measured in B18 and
@@ -46,7 +52,13 @@
 // validated resolver name, a validated host or a numeric constant.
 
 import { assertSlug, hostPinName, perIpName, routerName } from './names.js'
-import { MW_HSTS_CUSTOM, MW_PROXYTRUST, MW_RATELIMIT_APP, PER_IP_INFLIGHT } from './platform-middlewares.js'
+import {
+  MW_HSTS_CUSTOM,
+  MW_PROXYTRUST,
+  MW_RATELIMIT_APP,
+  MW_RATELIMIT_SIGNIN,
+  PER_IP_INFLIGHT,
+} from './platform-middlewares.js'
 
 /** The colour-bound service every tenant router targets (classify.ts). */
 export const TENANT_SERVICE = 'app@file'
@@ -92,6 +104,14 @@ export const KEYCLOAK_ROUTER_PRIORITY = 100
  */
 export function keycloakRouterName(slug: string): string {
   return `${routerName(slug, 0)}.kc`
+}
+
+/** Above the realm router (100) on the same host: it takes the POSTs under the realm's path. */
+export const SIGNIN_ROUTER_PRIORITY = 110
+
+/** `tenant-<slug>.signin`. A DOT for the reason the realm router has one: no slug can spell it. */
+export function signinRouterName(slug: string): string {
+  return `${routerName(slug, 0)}.signin`
 }
 
 /**
@@ -149,6 +169,8 @@ export interface RenderTenantRouterResult {
   readonly skipped: readonly RouterSkip[]
   /** TASK-043 Q16: the realm router on the issuer host, or null when not asked for. */
   readonly keycloakRouter?: EmittedRouter | null
+  /** The sign-in form posts of that realm, on the sign-in rate tier; null without a realm router. */
+  readonly signinRouter?: EmittedRouter | null
   /** The /office router of every routed host (the pilot's Collabora), in host order. */
   readonly collaboraRouters?: readonly EmittedRouter[]
 }
@@ -268,6 +290,7 @@ export function renderTenantRouter(input: RenderTenantRouterInput): RenderTenant
   }))
 
   let kc: EmittedRouter | null = null
+  let signin: EmittedRouter | null = null
   let kcRealm = ''
   if (input.keycloak !== undefined) {
     const realm = assertSlug(input.keycloak?.realm, 'renderTenantRouter keycloak.realm')
@@ -283,6 +306,8 @@ export function renderTenantRouter(input: RenderTenantRouterInput): RenderTenant
     // Same host, same pin FIRST, same chain as the app router -- minus the
     // proxy-trust stamp: Keycloak never receives the app's shared secret.
     kc = { name: keycloakRouterName(slug), host: owner.host, pin: owner.pin, chain: owner.chain.filter((m) => m !== MW_PROXYTRUST) }
+    // The same router once more for the form posts, on their own rate tier.
+    signin = { ...kc, name: signinRouterName(slug), chain: kc.chain.map((m) => (m === MW_RATELIMIT_APP ? MW_RATELIMIT_SIGNIN : m)) }
     kcRealm = realm
   }
 
@@ -309,6 +334,19 @@ export function renderTenantRouter(input: RenderTenantRouterInput): RenderTenant
       `      priority: ${KEYCLOAK_ROUTER_PRIORITY}`,
       '      middlewares:',
       ...kc.chain.map((m) => `        - "${m}"`),
+      '      tls:',
+      `        certResolver: "${certResolver}"`,
+    )
+  }
+  if (signin) {
+    out.push(
+      `    ${signin.name}:`,
+      '      entryPoints: ["websecure"]',
+      `      rule: "Host(\`${signin.host}\`) && Method(\`POST\`) && PathPrefix(\`/auth/realms/${kcRealm}/\`)"`,
+      `      service: "${KEYCLOAK_SERVICE}"`,
+      `      priority: ${SIGNIN_ROUTER_PRIORITY}`,
+      '      middlewares:',
+      ...signin.chain.map((m) => `        - "${m}"`),
       '      tls:',
       `        certResolver: "${certResolver}"`,
     )
@@ -344,5 +382,5 @@ export function renderTenantRouter(input: RenderTenantRouterInput): RenderTenant
     '            depth: 0',
     '',
   )
-  return { yaml: out.join('\n'), hosts, routers, skipped, keycloakRouter: kc, collaboraRouters: collabora }
+  return { yaml: out.join('\n'), hosts, routers, skipped, keycloakRouter: kc, signinRouter: signin, collaboraRouters: collabora }
 }

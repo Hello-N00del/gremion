@@ -111,6 +111,8 @@
   function initials(name: string): string {
     return name
       .split(/\s+/)
+      // the mark that tells namesakes apart, "(#K7QD)", is no word of the name
+      .filter((p) => !p.startsWith('(#'))
       .slice(0, 2)
       .map((p) => p[0] ?? '')
       .join('')

@@ -46,6 +46,21 @@ function tenantDoc() {
   }) as unknown as { authenticationFlows: Flow[] } & Record<string, unknown>
 }
 
+// The lock after wrong passwords ends by itself and soon: an account is slowed, never shut for good.
+describe.each([
+  ['base template', () => base],
+  ['ops template', () => ops],
+  ['provisioned tenant realm', () => tenantDoc()],
+])('sign-in lockout stays temporary: %s', (_n, doc) => {
+  it('locks after wrong sign-ins, never permanently, and never for longer than 15 minutes', () => {
+    const d = doc() as Record<string, unknown>
+    expect(d.bruteForceProtected).toBe(true)
+    expect(d.permanentLockout).toBe(false)
+    expect(d.failureFactor).toBeGreaterThanOrEqual(3)
+    expect(d.maxFailureWaitSeconds).toBeLessThanOrEqual(900)
+  })
+})
+
 describe.each([
   ['base template', () => base],
   ['ops template', () => ops],

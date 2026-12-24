@@ -40,6 +40,12 @@
 # Access logs are written as JSON to the traefik-logs volume so the Vector
 # container can tail and process them.
 
+# No request to the vendor: no check for a newer version (on by default) and no anonymous usage
+# report. scripts/check-proxy-outside-switches.test.mjs pins both.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
 # The read-only API, served on Traefik's own `traefik` entrypoint (:8080).
 # `insecure` means "no router in front of it", NOT "published": compose
 # publishes :8080 on the host's loopback only, and gremion-switch and

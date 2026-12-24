@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import Page from './+page.svelte'
-import { formatDate } from '$lib/i18n/format'
+import { formatDate, formatDateTime } from '$lib/i18n/format'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const nav = vi.hoisted(() => ({ invalidateAll: vi.fn(async () => {}), leave: vi.fn() }))
@@ -24,9 +24,12 @@ const invite = (over: Record<string, unknown> = {}) => ({
   seatId: null,
   roleKeys: [],
   admin: false,
+  access: { standing: true, office: null, roles: [], admin: null },
+  accountOff: false,
   state: 'applied',
   invitedAt: '2030-03-01T10:00:00.000Z',
   expiresAt: '2030-03-04T10:00:00.000Z',
+  mayEndAt: null,
   expired: false,
   resendCount: 0,
   lastErrorCode: null,
@@ -34,7 +37,7 @@ const invite = (over: Record<string, unknown> = {}) => ({
   invitedBy: { handle: 'ghopper', name: 'Grace Hopper' },
   ...over,
 })
-const data = (over: Record<string, unknown> = {}) => ({ invites: [invite()], directoryUnavailable: false, truncated: false, error: null, maxResends: 5, lifespanSeconds: 259200, ...over })
+const data = (over: Record<string, unknown> = {}) => ({ invites: [invite()], directoryUnavailable: false, truncated: false, error: null, maxResends: 5, ...over })
 const show = (over: Record<string, unknown> = {}) => render(Page, { props: { data: data(over) as never } })
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -59,11 +62,11 @@ const resendButton = (name = 'Ada Lovelace') => screen.getByRole('button', { nam
 const revokeButton = (name = 'Ada Lovelace') => screen.getByRole('button', { name: m['members.admin.invite.pending.revokeNamed']({ name }) })
 
 describe('pending invitations: the list', () => {
-  it('says when, by whom and until when, as dates', () => {
+  it('says when, by whom and until when: the end of the link with its time', () => {
     show()
     const text = row('Ada Lovelace').textContent!
     expect(text).toContain(m['members.admin.invite.pending.invitedOn']({ date: formatDate('2030-03-01T10:00:00.000Z', 'de'), name: 'Grace Hopper' }))
-    expect(text).toContain(m['members.admin.invite.pending.expires']({ date: formatDate('2030-03-04T10:00:00.000Z', 'de') }))
+    expect(text).toContain(m['members.admin.invite.pending.expires']({ date: formatDateTime('2030-03-04T10:00:00.000Z', 'de') }))
     expect(text).toContain('Plenum')
     expect(text).toContain(m['members.admin.invite.pending.waiting']())
   })
@@ -102,6 +105,63 @@ describe('pending invitations: the list', () => {
     expect(screen.queryByRole('button', { name: m['members.admin.invite.pending.resendNamed']({ name: 'Ada Lovelace' }) })).toBeNull()
     expect(row('Ada Lovelace').textContent).toContain(m['members.admin.invite.pending.resendLimit']())
     expect(revokeButton()).toBeTruthy()
+  })
+})
+
+describe('pending invitations: the link and the access', () => {
+  const text = (over: Record<string, unknown>) => {
+    cleanup()
+    show({ invites: [invite(over)] })
+    return row('Ada Lovelace').textContent!.replace(/\s+/g, ' ')
+  }
+  const noLink = m['members.admin.invite.pending.noLink']
+  const role = (key: string, given: boolean | null) => ({ key, labelDe: `${key} auf Deutsch`, labelEn: `${key} in English`, given })
+
+  it('says that no confirmed link was sent, with no date', () => {
+    const t = text({ expiresAt: null })
+    expect(t).toContain(noLink())
+    expect(t).not.toMatch(/2030, |März 2030 um/)
+    expect(text({})).not.toContain(noLink())
+  })
+
+  it('says of a mail that may have gone until when its link would work, and does not claim that none went', () => {
+    const t = text({ expiresAt: null, mayEndAt: '2030-03-05T08:30:00.000Z' })
+    expect(t).toContain(m['members.admin.invite.pending.mayHaveGone']({ date: formatDateTime('2030-03-05T08:30:00.000Z', 'de') }))
+    expect(t).not.toContain(noLink())
+  })
+
+  it('says when the account is switched off', () => {
+    expect(text({ accountOff: true })).toContain(m['members.admin.invite.pending.accountDisabled']())
+    expect(text({})).not.toContain(m['members.admin.invite.pending.accountDisabled']())
+  })
+
+  it('names the office and the roles, and says of each what is not entered', () => {
+    const t = text({
+      standing: 'voting',
+      admin: true,
+      access: {
+        standing: false,
+        office: { title: 'Kasse', given: false },
+        roles: [role('auditor', true), role('treasurer', false)],
+        admin: true,
+      },
+    })
+    const not = (what: string) => m['members.admin.invite.pending.notEntered']({ what })
+    expect(t).toContain(not(m['members.admin.invite.standing.voting']()))
+    expect(t).toContain(not(m['members.admin.invite.pending.office']({ name: 'Kasse' })))
+    expect(t).toContain(m['members.admin.invite.pending.roles']({ names: `auditor auf Deutsch, ${not('treasurer auf Deutsch')}` }))
+    expect(t).toContain(m['members.admin.invite.pending.admin']())
+    expect(t).not.toContain(not(m['members.admin.invite.pending.admin']()))
+    expect(t).not.toContain(m['members.admin.invite.pending.accessUnknown']())
+  })
+
+  it('says so when it could not be read what is entered, and claims nothing', () => {
+    const t = text({ access: { standing: null, office: { title: null, given: null }, roles: [{ key: 'auditor', labelDe: null, labelEn: null, given: null }], admin: null } })
+    expect(t).toContain(m['members.admin.invite.pending.accessUnknown']())
+    expect(t).toContain(m['members.admin.invite.pending.officeUnnamed']())
+    expect(t).toContain(m['members.admin.invite.pending.roles']({ names: m['members.admin.invite.skippedRole']() }))
+    expect(t).not.toContain('auditor')
+    expect(t).not.toContain(m['members.admin.invite.pending.notEntered']({ what: '' }).trim())
   })
 })
 

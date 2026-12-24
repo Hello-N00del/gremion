@@ -9,7 +9,7 @@
   import { goto } from '$app/navigation'
   import { isEditableFile, isViewableFile } from '$lib/files/editable-types'
   import { editorTabHref } from '$lib/files/editor-close'
-  import { isUploadTooLarge } from '$lib/files/upload-limit'
+  import { isUploadTooLarge, STORAGE_UNCHECKED } from '$lib/files/upload-limit'
   import { folderNameProblem, type FolderNameProblem } from '$lib/files/folder-name'
   import { isUnitSegment } from '$lib/files/mount-label'
   import { lang, t } from '$lib/i18n'
@@ -184,6 +184,15 @@
     }
   }
 
+  /** The sentence for a refused upload. 507 is the storage limit of the customer; a 503 that carries the code is
+   *  the check of that limit, any other one is the file service. */
+  async function uploadRefusal(res: Response): Promise<string> {
+    if (res.status === 507) return 'files.storageFull'
+    if (res.status !== 503) return 'files.uploadFailed'
+    const body = (await res.json().catch(() => null)) as { code?: unknown } | null
+    return body?.code === STORAGE_UNCHECKED ? 'files.storageUnchecked' : 'files.uploadFailed'
+  }
+
   async function handleFileInput(event: Event) {
     const input = event.target as HTMLInputElement
     const files = Array.from(input.files ?? [])
@@ -214,7 +223,7 @@
         if (!res.ok) {
           // Surface the failure and stop — a silent PUT failure would just leave the
           // file missing from the list with no feedback.
-          loadError = $t('files.uploadFailed')
+          loadError = $t(await uploadRefusal(res))
           break
         }
         await loadEntries()

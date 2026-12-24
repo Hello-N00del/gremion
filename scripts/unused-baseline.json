@@ -2057,23 +2057,8 @@
     },
     {
       "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/secrets.ts",
-      "name": "SECRET_PREFIX"
-    },
-    {
-      "kind": "exports",
       "file": "services/kernel-api/src/tenancy/target.ts",
       "name": "TargetError"
-    },
-    {
-      "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/tokens.ts",
-      "name": "ACCEPTED_ALGORITHMS"
-    },
-    {
-      "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/tokens.ts",
-      "name": "CLOCK_TOLERANCE_SECONDS"
     },
     {
       "kind": "files",

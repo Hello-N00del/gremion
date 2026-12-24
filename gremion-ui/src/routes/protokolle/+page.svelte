@@ -114,9 +114,6 @@
   }
   .empty-state a {
     color: var(--accent-ink);
-    text-decoration: none;
-  }
-  .empty-state a:hover {
     text-decoration: underline;
   }
 

@@ -103,7 +103,7 @@
     font-size: 10px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--ink-faint);
+    color: var(--ink-muted);
     font-weight: 500;
     overflow-wrap: anywhere;
   }

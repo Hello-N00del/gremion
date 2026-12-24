@@ -6,6 +6,9 @@ import { deny, enter } from '$lib/server/members-admin/flow'
 import { authorise, locateUnit } from '$lib/server/members-admin/scope'
 import { infixSearch, searchWords, SEARCH_MAX_WORDS } from '$lib/server/members/search-words'
 import { requireSearchRateLimit } from '$lib/server/rate-limit'
+import { visibleUnitNames } from '$lib/server/members/member-view'
+import { namesakeMarks } from '$lib/server/members/person-mark'
+import type { Viewer } from '$lib/server/governance/visibility'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 // The person search of the add-member panel on the kernel roster (user management):
@@ -16,6 +19,7 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 // Who: whoever may add members to THIS committee (idt.membership.manage there, the right that shows the panel and that the add route asks), so a
 // committee admin needs no realm role. 409 while the roster is kept in the app: the panel then searches GET /api/users.
 // Fields: the opaque id the add route takes and the display name, for every caller: no sign-in name, no address. A name that holds an address is left out.
+// Two results with one name are told apart in the name itself: the committees the caller may see and a short mark (members/person-mark.ts).
 // Bounds: at least one word of three characters (further words narrow the search), `max` 1..5, at most 100 characters and 8 words; any part of a name
 // or an address is found, in the calling tenant's realm only, service and disabled accounts left out. The budget is the search budget of one person
 // (lib/server/rate-limit). No search term and no address is logged.
@@ -24,6 +28,24 @@ const MAX_RESULTS = 5
 const SEARCH_MIN_LENGTH = 3
 const SEARCH_MAX_LENGTH = 100
 const SERVICE_ACCOUNT_PREFIX = 'service-account-'
+/** The committees named beside a namesake, as many as the command palette names. */
+const NAMED_COMMITTEES = 2
+
+/** "Name (Committee, #MARK)" for those who share a name with another result; the others as they are. */
+async function tellApart(found: { id: string; name: string }[], viewer: Viewer): Promise<{ id: string; name: string }[]> {
+  const marks = namesakeMarks(found.map((f) => ({ subject: f.id, name: f.name })))
+  if (marks.size === 0) return found
+  // the committees help beside the mark: without them the search still answers
+  const committees = await visibleUnitNames(viewer, [...marks.keys()]).catch((err) => {
+    console.warn('[committee-candidates] committee names not read:', err instanceof Error ? err.name : 'error')
+    return new Map<string, string[]>()
+  })
+  return found.map((f) => {
+    const mark = marks.get(f.id)
+    if (mark === undefined) return f
+    return { id: f.id, name: `${f.name} (${[...(committees.get(f.id) ?? []).slice(0, NAMED_COMMITTEES), mark].join(', ')})` }
+  })
+}
 
 export const GET: RequestHandler = async (event) => {
   const e = await enter(event)
@@ -55,7 +77,7 @@ export const GET: RequestHandler = async (event) => {
         const name = [u.firstName, u.lastName].filter(Boolean).join(' ')
         return { id: u.id, name: name.includes('@') ? '' : name }
       })
-    return json({ success: true, data })
+    return json({ success: true, data: await tellApart(data, { id: e.user.id, roles: e.user.roles ?? [] }) })
   } catch (err) {
     // The upstream text can echo the search term (an address); log the error class only.
     console.error('[committee-candidates] member search failed:', err instanceof Error ? err.name : 'error')

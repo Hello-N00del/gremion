@@ -318,6 +318,12 @@ describe('T16: DELETE /api/messages/rooms/[roomId]', () => {
     expect(h.deleteRoom).toHaveBeenCalledWith('u1', '!r:matrix.test', { userId: 'it-1' })
   })
 
+  it('says that the room was kept, when another unit holds it too', async () => {
+    h.deleteRoom.mockResolvedValue({ roomKept: true })
+    const res = await DELETE(eventFor({ user: IT_ADMIN, qs: '?orgUnitId=u1' }))
+    expect(await res.json()).toEqual({ success: true, data: { roomKept: true } })
+  })
+
   it('400 when orgUnitId is missing from the query', async () => {
     const res = await DELETE(eventFor({ user: IT_ADMIN }))
     expect(res.status).toBe(400)

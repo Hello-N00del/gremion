@@ -1,5 +1,7 @@
 import type { PageServerLoad } from './$types'
+import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
+import { storageOverview } from '$lib/server/files/storage-limit'
 import { listOrgUnits } from '$lib/server/governance/org-units-db'
 import { learnableUnits } from '$lib/server/files/folder-access'
 import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
@@ -53,5 +55,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     user: session?.user as SessionUser | undefined,
     workspaces,
     initialWorkspace,
+    // how full the customer's file storage is, for administrators (an it-admin is a council-admin in the role
+    // order). Not awaited: a measurement asks Nextcloud and Keycloak, and the page does not wait for it.
+    storage: viewer && hasRole(viewer.roles, Role.CouncilAdmin) ? storageOverview() : null,
   }
 }

@@ -24,6 +24,8 @@ const config = {
     //
     //   - style-src keeps 'unsafe-inline' on purpose. Svelte scoped styles and utility classes
     //     emit inline style attributes, which nonces cannot cover.
+    //   - img-src is the app's own pictures ('self', data:, blob:): no page makes a browser load
+    //     a picture from another host. An instance logo therefore comes from the same host as the page.
     //   - connect-src stays broad (https:, wss:): the app talks to operator-configured
     //     messaging, files and call endpoints, so an allowlist here would couple the build to
     //     deployment config. Those endpoints enforce their own access.
@@ -38,7 +40,7 @@ const config = {
         'default-src': ['self'],
         'script-src': ['self'],
         'style-src': ['self', 'unsafe-inline'],
-        'img-src': ['self', 'data:', 'blob:', 'https:'],
+        'img-src': ['self', 'data:', 'blob:'],
         'font-src': ['self', 'data:'],
         'connect-src': ['self', 'https:', 'wss:'],
         'frame-src': ['self'],

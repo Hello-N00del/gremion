@@ -192,7 +192,8 @@
         toast.error($t('messages.roomCouldNotBe'))
         return
       }
-      toast.success($t('messages.roomDeleted'))
+      const body = await res.json().catch(() => null)
+      toast.success(body?.data?.roomKept ? $t('messages.roomKeptForOtherUnit') : $t('messages.roomDeleted'))
       await invalidateAll()
     } catch {
       toast.error($t('messages.roomCouldNotBe'))
@@ -323,7 +324,7 @@
                   {$t('messages.restore')}
                 </button>
               {/if}
-              {#if isITAdmin}
+              {#if isITAdmin && room.restoreBlockedBy !== 'held_elsewhere'}
                 {#if confirmKey === room.roomId && confirmAction === 'delete'}
                   <button type="button" class="btn btn-sm btn-danger" aria-label={$t('messages.confirmDelete', { archivedName })} disabled={busyKey === room.roomId} onclick={() => deleteRoom(room.roomId, room.unitId, room.roomId)}>{$t('elections.confirm')}</button>
                   <button type="button" class="btn btn-sm btn-ghost" aria-label={$t('messages.cancelNamed', { room: archivedName })} onclick={cancelConfirm}>{$t('members.new.cancel')}</button>
@@ -336,6 +337,10 @@
             </div>
             {#if confirmKey === room.roomId && confirmAction === 'delete'}
               <p class="confirm-hint">{$t('messages.roomDeletedPermanentlyTogether')}</p>
+            {:else if !room.restorable && room.restoreBlockedBy === 'held_elsewhere'}
+              <p class="confirm-hint">
+                {$t('messages.roomOfAnotherUnit', { unitName: room.unitName })}
+              </p>
             {:else if !room.restorable && room.restoreBlockedBy === 'unreadable'}
               <p class="confirm-hint">
                 {$t('messages.roomStatusCouldNot', { unitName: room.unitName })}

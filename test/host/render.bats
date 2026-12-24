@@ -537,6 +537,8 @@ render_livekit_template() {
     grep -q '^  port_range_end: 45050$' "$out"
     grep -q '^  relay_range_start: 45051$' "$out"
     grep -q '^  relay_range_end: 45100$' "$out"
+    # the one STUN entry is the relay's own name, which keeps the server's built-in public list away
+    grep -q '^    - turn\.pilot\.example\.org:3478$' "$out"
     ! grep -q '\${' "$out"
 }
 
@@ -550,6 +552,8 @@ render_livekit_template() {
     grep -q '^  enabled: false$' "$out"
     grep -q '^  port_range_end: 45100$' "$out"
     grep -q '^  domain: turn\.relay\.invalid$' "$out"
+    # the list stays non-empty with the relay off: an empty one would bring the built-in public list back
+    grep -q '^    - turn\.relay\.invalid:3478$' "$out"
     assert_absent 'example\.org' "$out" 'no placeholder public name rendered'
     ! grep -q '\${' "$out"
 }
@@ -560,6 +564,7 @@ render_livekit_template() {
     run "$RENDER" --release "$RELEASE"
     [ "$status" -eq 0 ]
     grep -q '^  enabled: false$' "${RELEASE}/docker/livekit/livekit.yaml"
+    grep -q '^    - turn\.relay\.invalid:3478$' "${RELEASE}/docker/livekit/livekit.yaml"
     grep -q '^  port_range_end: 45100$' "${RELEASE}/docker/livekit/livekit.yaml"
 }
 

@@ -87,6 +87,14 @@ create with messaging ticked never connects to `messaging-postgres`.
   `tls.certresolver`, and a chain whose members the `traefik` service itself
   declares (`edge-hostpin-apex`, `edge-hsts-platform`, `edge-ratelimit-app`,
   `livekit-sfu-strip`). `/_synapse` (the admin API) is never routed.
+- Sign-in form posts have their own rate tier, `edge-ratelimit-signin` (60 a
+  minute, burst 120, per connection address): POSTs under the realm paths, taken
+  by the `keycloak-signin` router on the platform host and by
+  `tenant-<slug>.signin` on a customer host. Page loads and theme files stay on
+  the app tier. A request over the limit is answered with 429. The ops realm
+  keeps the stricter auth tier. The customer create flow writes the `.signin`
+  router into the customer's router file. The file of a customer created before
+  this tier existed is not written again: its form posts stay on the app tier.
 - Collabora is routed per tenant host: `@gremion/edge-routers` emits a
   `tenant-<slug>.office` router (`Host(...) && PathPrefix(/office)`, service
   `collabora@docker`) beside each host's app router, with the same chain minus
@@ -383,6 +391,10 @@ gives its ICE servers to the client, so no client change is involved.
   `docker-compose.prod.yml`: one TCP router `livekit-turn`, rule
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)`` on `websecure`, `tls=true`, the
   `TRAEFIK_CERT_RESOLVER` resolver, never passthrough, to port `5349`.
+- **No outside STUN server.** The template names one STUN entry, the relay's own
+  `turn.` name (a reserved placeholder without a customer host), so that LiveKit
+  does not give browsers its built-in list of public servers. `3478/udp` is not
+  published and the entry answers nothing.
 - **Port split.** The published block is unchanged: `45000-45100/udp`. Media
   takes `45000-45050`, the relay's allocations `45051-45100`. `3478/udp` is not
   published. `7881/tcp` stays the media fallback. Nothing in the firewall
@@ -405,6 +417,60 @@ gives its ICE servers to the client, so no client change is involved.
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)``, a non-empty `tls.certResolver`, not
   passthrough. A second TCP router next to it, a UDP router, and any router when
   `PILOT_TENANT_HOST` is unset stay failures.
+
+## Storage limit per customer
+
+Each customer may keep 200 GB of files (counted in 1024 steps). The app applies the limit itself: a group folder
+quota is per folder, and a customer has many folders. There is no setting; the figure is a constant of the files
+module. The limit reserves nothing: the disk has to hold what the customers use, and the backups.
+
+**Counted**
+
+- the customer's group folders: every folder whose mount point carries its key, and folders its units' records name;
+- the personal folders of the accounts in its realm.
+
+**Not counted:** trash and old file versions; what the app stores under the Nextcloud service account (protocol
+drafts, retention copies, news drafts, newsletter drafts); finance receipts, in the app's own storage or under the
+service account with `STORAGE_BACKEND=nextcloud`. Files sent in chat are not counted yet.
+
+**Checked** before an upload, a copy and a chunked upload through the app. What does not fit is answered with 507
+and a plain sentence. Creating folders, moving, renaming and deleting are never refused. Files saved by the online
+editor are not checked; they count at the next measurement.
+
+**Measured** when needed and kept for five minutes. Before an upload is refused the use is measured again, so
+deleted files free room; a figure younger than 30 seconds is not measured again.
+
+**Writes on top of the figure**
+
+- A write that is still running is counted from the moment it is let through.
+- A write that fails gives its bytes back at once. Should Nextcloud have stored it all the same, the next
+  measurement finds it.
+- A write that Nextcloud does not answer in time counts as failed, although Nextcloud may still be carrying it out,
+  as with a very large copy. It is then not counted until a measurement finds what was stored.
+- A write that succeeded stays added until a measurement that began after it ended is complete, group folders and
+  personal folders both. While a measurement runs, and after one taken while a write ran, the figure can count such
+  bytes twice. An upload that does not seem to fit while a measurement runs waits for its end, up to 15 seconds, or twice that when the
+  request had already waited for the same measurement.
+- The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
+  the file counts once it is assembled. While Nextcloud assembles it, at most 100 MiB of it is counted.
+
+**When a figure is missing**
+
+- As long as the group folders have never been measured (Nextcloud or the database does not answer), uploads are
+  answered with 503 "cannot be checked".
+- When only the personal folders cannot be measured (Keycloak or the Nextcloud user list does not answer), uploads
+  go on with the last personal figure, or none, and the figure says that it is incomplete. What was written to
+  personal folders since that figure counts until the next measurement, and then again once they can be measured.
+- A group folder that Nextcloud has not scanned yet (it reports a negative size) counts as 0. Uploads go on, and the
+  figure says that it is incomplete.
+- All of these, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
+  or ids.
+
+Administrators (`council-admin`, `it-admin`) see the figure under the heading of the files page. After an install
+or an upgrade, open that page once as an administrator: a figure shows that the measurement works.
+
+For a customer on a secondary host, the accounts created by its members' own sign-in are not found by this count
+(see "Nextcloud account addressing" below), so their personal folders count as empty.
 
 ## Two customers on one install
 

@@ -29,6 +29,27 @@ export async function listDueMemberOps(): Promise<readonly MemberOp[]> {
     ORDER BY created_at`
 }
 
+/** The removal waits: no call is made, no failure counted, and the row is looked at again in an hour. */
+export async function postponeMemberOp(id: string): Promise<void> {
+  await getDb()`UPDATE provisioning_member_ops SET next_attempt_at = now() + interval '1 hour', first_failed_at = NULL, updated_at = now() WHERE id = ${id}`
+}
+
+/**
+ * A removal is not abandoned: gives rows the drain had given up (GIVE_UP_AFTER_SECONDS) a new failure window, at most
+ * `limit` of them, the longest failing first. Attempts stay, so a row that still fails is tried hourly. As for every due
+ * row, the drain decides by the roster whether the call is still to be made. Returns unit and subsystem of each row taken up.
+ */
+export async function reviveGivenUpRemoveOps(limit: number): Promise<readonly Pick<MemberOp, 'org_unit_id' | 'subsystem'>[]> {
+  return getDb()<Pick<MemberOp, 'org_unit_id' | 'subsystem'>[]>`
+    UPDATE provisioning_member_ops SET first_failed_at = NULL, next_attempt_at = NULL, updated_at = now()
+    WHERE id IN (
+      SELECT id FROM provisioning_member_ops
+      WHERE status <> 'ok' AND now() - first_failed_at >= make_interval(secs => ${GIVE_UP_AFTER_SECONDS})
+      ORDER BY first_failed_at
+      LIMIT ${limit})
+    RETURNING org_unit_id, subsystem`
+}
+
 export async function markMemberOpOk(id: string): Promise<void> {
   await getDb()`UPDATE provisioning_member_ops SET status = 'ok', last_error = NULL, next_attempt_at = NULL, first_failed_at = NULL, updated_at = now() WHERE id = ${id}`
 }

@@ -248,7 +248,7 @@ function scriptTestFiles(root) {
   // docker/keycloak/*.test.mjs: the guard of the e-mail theme bundles lives beside the theme it guards, for the same reason.
   return [...globSync('scripts/**/*.test.mjs', { cwd: root }), ...globSync('gremion-ui/scripts/*.test.mjs', { cwd: root }), ...globSync('docker/keycloak/*.test.mjs', { cwd: root })]
     .filter((f) => !f.split(/[\\/]/).includes('__fixtures__'))
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 /**
@@ -350,6 +350,11 @@ export const UNIT_PARTS = {
   // its own re-export suites; this is the package's own.
   'tenancy-core': (root) => [
     vitestSubcheck({ cwd: path.join(root, 'packages', 'tenancy-core'), testScript: 'test', root, label: '@gremion/tenancy-core vitest (test)' }),
+  ],
+  // What a service needs to check a request: secret refs, the access token check and
+  // the customer registry reader, shared with the kernel API.
+  'service-auth': (root) => [
+    vitestSubcheck({ cwd: path.join(root, 'packages', 'service-auth'), testScript: 'test', root, label: '@gremion/service-auth vitest (test)' }),
   ],
   // TASK-077 (G4): the kernel API service (services/*, not packages/*). Its
   // database half is `test:integration` (one named scratch PostgreSQL 18), not a

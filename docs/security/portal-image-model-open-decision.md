@@ -1,5 +1,9 @@
 # Portal image model — OPEN product decision (audit finding #459-4)
 
+> **Update 2026-12-24:** the web app and the control panel now show only their own images, as the
+> portal does: both send `img-src 'self' data: blob:`. The stored HTML and the e-mail channel are
+> unchanged and stay open.
+
 > **Update 2026-12-09 (operator decision for the public portal):** the portal now shows only its own
 > images. `gremion-public/src/hooks.server.ts` sends `img-src 'self'`, and the portal's sanitiser
 > (`gremion-public/src/lib/sanitize.ts`) drops an `<img>` whose source is not the portal's own origin.
@@ -8,14 +12,13 @@
 > and 4). The finding therefore stays open for those parts; the rest of this record describes the
 > state before this update.
 
-> ## STATUS: **PARTLY CLOSED** — #459-4 stays open for the write side, the app CSP and email
+> ## STATUS: **PARTLY CLOSED** — #459-4 stays open for the write side and email
 >
 > Audit finding **#459-4** (`audit:security — injection/img-src-external`,
 > "off-allowlist `<img src>` in the public portal / tracking pixels"): the public portal part is
 > decided and closed (see the update above: `img-src 'self'` and a sanitiser that drops foreign
 > images). The rest remains **OPEN**: the write-side sanitiser still stores an absolute `http(s)`
-> `<img src>` verbatim, and the `gremion-ui` CSP still grants a bare `https:` — see facts 3 and 4.
-> The email channel is not covered. This document stays so the open parts stay visible until an
+> `<img src>` verbatim — see facts 3 and 4. The email channel is not covered. This document stays so the open parts stay visible until an
 > operator picks one of the three options for them.
 
 Two review rounds established that this is not a patch-sized problem: what a portal `<img>` is

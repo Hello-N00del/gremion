@@ -24,6 +24,7 @@ import { parseSvelteCheckMachine } from './lib/parsers.mjs'
 import { writeRecord } from './lib/record.mjs'
 import { allowedSkipsForSuite, checkSkipsByFile, loadAllowedSkips } from './lib/skips.mjs'
 import { runCensusSuite } from './census/suite.mjs'
+import { runLicencesSuite } from './licences/suite.mjs'
 import { runBoundaryLintSuite } from './boundary-lint/suite.mjs'
 import { runRenderGuardsSuite } from './render/suite.mjs'
 import { runCarveLintSuite } from './suites/carve-lint.mjs'
@@ -119,6 +120,9 @@ export const SUITE_REGISTRY = {
   },
   // TASK-039 (TDD 18): the ops project's static guards, compose/observability/*.test.mjs.
   observability: () => runObservabilitySuite({ root: REPO_ROOT }),
+  // Public issue 224: every dependency in the lockfile has a licence that fits
+  // AGPL-3.0, or a reviewed entry in licences/policy.json.
+  licences: () => runLicencesSuite({ root: REPO_ROOT }),
   ...UNIT_PART_ENTRIES,
   ...INTEGRATION_PART_ENTRIES,
   __fixture_node_zero__: runFixtureNodeZero,

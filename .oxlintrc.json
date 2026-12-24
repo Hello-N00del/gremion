@@ -92,6 +92,7 @@
         "modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts",
         "modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts",
         "modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts",
+        "modules/calendar/app/routes/api/calendar/automations/minutes/protocol/?id?/+server.ts",
         "modules/calendar/app/routes/api/calendar/event-types/+server.ts",
         "modules/calendar/app/routes/api/calendar/event-types/?id?/+server.ts",
         "modules/calendar/app/routes/api/calendar/events/+server.ts",

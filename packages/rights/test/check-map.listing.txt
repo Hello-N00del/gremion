@@ -147,6 +147,7 @@ modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST
 modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | calendar | cal.settings.shared | customer | hasRole it-admin
 modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | calendar | cal.automation.minutes | customer | hasRole member
 modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/automations/minutes/protocol/[id]/+server.ts#fn:requireOffer:1 | calendar | cal.event.manage | unit | hasRole council-admin
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
 modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | calendar | cal.settings.manage | unit | hasRole council-admin
@@ -190,6 +191,7 @@ modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1 |
 modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/+page.server.ts#load:load:1 | files | files.groups.manage | customer | hasRole council-admin
 modules/files/app/routes/files/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | files | files.groups.manage | customer | hasRole council-admin OR hasRole it-admin

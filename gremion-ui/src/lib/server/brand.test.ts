@@ -64,12 +64,34 @@ describe('gremion#22: per-tenant curated accent palette via config→brand', () 
     const { brandFromConfig } = await import('./brand')
     const { parseConfig } = await import('./config')
     const cfg = parseConfig({
-      brand: { palette: 'stadt', logo_url: 'https://cdn.example.org/logo.svg' },
+      brand: { palette: 'stadt', logo_url: '/brand/logo.svg' },
     })
     const brand = brandFromConfig(cfg)
     expect(brand.palette).toBe('stadt')
-    expect(brand.logoUrl).toBe('https://cdn.example.org/logo.svg')
+    expect(brand.logoUrl).toBe('/brand/logo.svg')
   })
+
+  it.each(['/brand/logo.svg', 'logo.png', 'data:image/png;base64,AAAA'])('keeps a logo on this host: %s', async (logo_url) => {
+    const { brandFromConfig } = await import('./brand')
+    const { parseConfig } = await import('./config')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(brandFromConfig(parseConfig({ brand: { logo_url } })).logoUrl).toBe(logo_url)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  // pages load no picture from another host, so such a logo would show as a broken picture: the letter mark stands in
+  it.each(['https://cdn.example.org/logo.svg', '//cdn.example.org/logo.svg', '/\\cdn.example.org/logo.svg', '/\t/cdn.example.org/logo.svg'])(
+    'a logo on another host gives the letter mark, with one warning however often it is read: %j',
+    async (logo_url) => {
+      const { brandFromConfig } = await import('./brand')
+      const { parseConfig } = await import('./config')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const cfg = parseConfig({ brand: { logo_url } })
+      expect(brandFromConfig(cfg).logoUrl).toBeNull()
+      expect(brandFromConfig(cfg).logoUrl).toBeNull()
+      expect(warn.mock.calls.map((c) => c.join(' '))).toEqual(['[config] brand.logo_url is not a path on this host, so the letter mark is shown'])
+    },
+  )
 
   it('a config WITHOUT palette/logo_url yields palette: null, logoUrl: null (byte-identical default)', async () => {
     const { brandFromConfig } = await import('./brand')

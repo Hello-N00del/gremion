@@ -166,11 +166,11 @@ describe('tenant-create phase-a env contract (TDD 19, G3)', () => {
     expect(r.out).not.toMatch(/ECONNREFUSED|ENOTFOUND|getaddrinfo|CONNECT_TIMEOUT/)
   }, 90_000)
 
-  // Only phase A (and delete) touch the governance server. A host installed before the governance
-  // server existed has neither GOVERNANCE_PG_ADMIN_FILE nor the credential directory, and every other
-  // live verb (suspend, resume, activate, record-step; the gate, import and Karenz verbs share the
-  // same live set) must keep working there: it stops at the NEXT missing variable, never at a
-  // governance one.
+  // Only customer create, delete and governance-ensure touch the governance server. A host installed
+  // before the governance server existed has neither GOVERNANCE_PG_ADMIN_FILE nor the credential
+  // directory, and every other live verb (suspend, resume, activate, record-step; the gate, import and
+  // Karenz verbs share the same live set) must keep working there: it stops at the NEXT missing
+  // variable, never at a governance one.
   it.each([
     ['suspend', ['suspend', 'musterstadt', '--operator', '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e']],
     ['resume', ['resume', 'musterstadt', '--operator', '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e']],

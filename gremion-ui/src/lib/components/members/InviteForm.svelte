@@ -33,11 +33,9 @@
     customerRoles: Named[]
     /** the read of those roles failed: the empty list does not mean there are none */
     customerRolesFailed?: boolean
-    /** how long the link of one mail is good */
-    lifespanSeconds: number
   }
 
-  let { units, customerWide, customerRoles, customerRolesFailed = false, lifespanSeconds }: Props = $props()
+  let { units, customerWide, customerRoles, customerRolesFailed = false }: Props = $props()
 
   const NONE = 'none'
   /** the committee admin, chosen by its own box */
@@ -77,7 +75,7 @@
   let returned = $state(false)
   let alert = $state('')
   let alertToPending = $state(false)
-  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; expiresAt: number; names: Record<string, string> } | null>(null)
+  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; names: Record<string, string> } | null>(null)
   let outcomeBox = $state<ReturnType<typeof InviteOutcome> | null>(null)
 
   const gate = new StepUpGate<Draft>(() => 'invite.send', () => '/members/invite')
@@ -218,7 +216,7 @@
     // the names as they were on the form: the lists are read again for the next person
     const names = Object.fromEntries([...roleChoices.map((r) => [r.key, nameOf(r)]), [ADMIN_ROLE, $t('members.admin.invite.admin')]])
     const chosen = { unit: unitChosen, roles: roleKeys.length + (unitChosen && admin ? 1 : 0) }
-    outcome = { data: reply.data, chosen, warnings: reply.warnings, expiresAt: Date.now() + lifespanSeconds * 1000, names }
+    outcome = { data: reply.data, chosen, warnings: reply.warnings, names }
     if (reply.data.result !== 'partial') {
       // done: the committee and the language stay for the next person, everything about this one goes
       firstName = ''
@@ -240,7 +238,7 @@
 
 <div class="min-w-0 max-w-xl" lang={$lang}>
   {#if outcome}
-    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} expiresAt={outcome.expiresAt} roleName={(key) => outcome?.names[key] ?? $t('members.admin.invite.skippedRole')} />
+    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} roleName={(key) => outcome?.names[key] ?? $t('members.admin.invite.skippedRole')} />
   {/if}
 
   {#if units.length === 0 && !customerWide}

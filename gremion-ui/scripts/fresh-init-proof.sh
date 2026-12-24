@@ -291,12 +291,16 @@ expect_eq "role_assignment_history CHECK admits 'recalled'" \
   "$(q gremion "SELECT pg_get_constraintdef(oid) LIKE '%recalled%' FROM pg_constraint WHERE conname='role_assignment_history_ended_reason_check'")" "t"
 
 # -- the anonymous portal holds SELECT on EXACTLY what it reads (058, R-E13) ---
-# Exact-set, not per-table: has_table_privilege over every relation in `public`
-# in one query, so a table this migration forgot to REVOKE cannot hide behind
-# a check that only ever asks about tables it expects to find.
+# Exact-set, not per-table: has_any_column_privilege over every relation in
+# `public` in one query (true for a grant on the whole table or on any column),
+# so a table this migration forgot to REVOKE cannot hide behind a check that
+# only ever asks about tables it expects to find.
 expect_eq "gremion_public_reader's grantable relations are exactly org_units,protocols" \
-  "$(q gremion "SELECT string_agg(c.relname, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','p') AND has_table_privilege('gremion_public_reader', c.oid, 'SELECT')")" \
+  "$(q gremion "SELECT string_agg(c.relname, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','p') AND has_any_column_privilege('gremion_public_reader', c.oid, 'SELECT')")" \
   "org_units,protocols"
+# 0072: of the two tables the reader holds columns, never the whole table.
+expect_eq "gremion_public_reader has no table-wide SELECT on org_units or protocols" \
+  "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'org_units', 'SELECT') OR has_table_privilege('gremion_public_reader', 'protocols', 'SELECT')")" "f"
 expect_eq "gremion_public_reader has no SELECT on resolution_challenges" \
   "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'resolution_challenges', 'SELECT')")" "f"
 expect_eq "gremion_public_reader has no SELECT on calendar_events" \
@@ -382,7 +386,7 @@ if [ -n "$MODULE_OFF" ]; then
     "$(q gremion "SELECT count(*) FROM pg_constraint c WHERE c.contype='f' AND c.conrelid='public.board'::regclass AND c.confrelid='public.org_units'::regclass")" "1"
   # 0058 (reader grants) ran to completion: the role can read protocols and not calendar_events.
   expect_eq "module-off ($MODULE_OFF): 0058 portal grants applied (reader reads protocols)" \
-    "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'protocols', 'SELECT')")" "t"
+    "$(q gremion "SELECT has_any_column_privilege('gremion_public_reader', 'protocols', 'SELECT')")" "t"
   expect_eq "module-off ($MODULE_OFF): 0058 left calendar_events ungranted to the reader" \
     "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'calendar_events', 'SELECT')")" "f"
 fi

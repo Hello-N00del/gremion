@@ -30,6 +30,12 @@ rtc:
   port_range_start: 45000
   port_range_end: ${LIVEKIT_RTC_PORT_END}
   use_external_ip: false
+  # A non-empty list replaces the server's built-in list of public STUN servers, so a browser
+  # is never given an outside one. The one entry is the relay's own name (a reserved
+  # placeholder while the relay is off). 3478/udp is not published, so the entry answers
+  # nothing: it only keeps the built-in list away.
+  stun_servers:
+    - ${LIVEKIT_TURN_DOMAIN}:3478
 turn:
   enabled: ${LIVEKIT_TURN_ENABLED}
   domain: ${LIVEKIT_TURN_DOMAIN}
