@@ -222,7 +222,8 @@ docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-
 - For every customer with status `active` or `suspended` it makes the four calls of the create step (database and
   credential file, migrations, binding, post-condition) and records that step as done if the ledger does not have it,
   so the control panel counts the setup as complete. Each call creates only what is missing: a second run writes
-  nothing new. A customer in any other status is skipped.
+  nothing new. A customer in any other status is skipped. The status is read again right before each customer; one
+  whose row is no longer there is printed as `skipped (status gone)`.
 - With `--check` nothing is written: no database, role, file or ledger row. It reads the post-condition from the
   database and reports pass or fail; a missing database is a fail. It never repairs, so it is also the content check
   of the database after a restore. It reads the database only and does not examine the customer's credential file (in

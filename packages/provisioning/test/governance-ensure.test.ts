@@ -209,6 +209,24 @@ describe('governanceEnsure reads each customer again right before it', () => {
     expect(await doneRows(d, second.id)).toEqual([])
   })
 
+  it('a customer listed as provisioning that has become active meanwhile is handled', async () => {
+    const w = world()
+    const d = deps(w)
+    const first = customer(w, 'first-town')
+    const second = customer(w, 'second-town', 'provisioning')
+    for (const row of [first, second]) await seedEarlierSteps(d, row.id)
+    const real = d.governance.migrate.bind(d.governance)
+    spies(d).migrate.mockImplementation(async (c) => {
+      w.control.set(second.slug, { ...second, status: 'active' })
+      return real(c)
+    })
+
+    const results = await governanceEnsure([first, second], ENSURE, d)
+
+    expect(results.map((r) => r.outcome)).toEqual(['pass', 'pass'])
+    expect(await doneRows(d, second.id)).toHaveLength(1)
+  })
+
   it.each([
     ['the row is no longer there', false, (w: World, row: ControlRow): void => { w.control.delete(row.slug) }],
     ['the row is no longer there', true, (w: World, row: ControlRow): void => { w.control.delete(row.slug) }],
