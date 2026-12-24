@@ -24,6 +24,8 @@
   // controls follow the right in this committee. Otherwise the page is as it always was and the old role decides.
   const kernel = $derived(data.roster === 'kernel')
   const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
+  // deleting and setting the services up again: the old role, narrowed where the server says the right is missing
+  const canEditUnit = $derived(data.isAdmin && data.rights?.editUnit !== false)
 
   // Phones, kernel roster: a row stacks its cells (the voting column would not fit beside the others) and its controls are 44 px targets.
   const stack = $derived(kernel ? 'max-sm:block max-sm:py-1' : '')
@@ -556,7 +558,7 @@
         <p class="text-sm text-ink-muted mt-1">{data.committee.description}</p>
       {/if}
     </div>
-    {#if data.isAdmin}
+    {#if canEditUnit}
       <div class="flex shrink-0 items-center gap-2">
         <button
           type="button"
@@ -583,7 +585,7 @@
           {r.subsystem}: {r.status}
         </span>
       {/each}
-      {#if hasFailed}
+      {#if hasFailed && canEditUnit}
         <button type="button" onclick={retryProvision} disabled={retrying} lang={retrying ? 'de' : $lang}
           class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}">
           {retrying ? $t('members.running') : $t('governance.provision.retry')}
