@@ -251,12 +251,11 @@ describe('a measurement that hangs', () => {
 
   it('refuses with 503 after 15 s when the folders never answer, and does not start a second one', async () => {
     h.listGroupFolders.mockImplementation(hang)
-    const first = expect(room(1)).rejects.toMatchObject({ status: 503 })
-    await vi.advanceTimersByTimeAsync(15_000)
-    await first
-    const second = expect(room(1)).rejects.toMatchObject({ status: 503 })
-    await vi.advanceTimersByTimeAsync(15_000)
-    await second
+    for (let request = 0; request < 2; request++) {
+      const answered = room(1).then(() => 200, (e: { status: number }) => e.status)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await answered).toBe(503)
+    }
     expect(h.listGroupFolders).toHaveBeenCalledTimes(1)
   })
 })

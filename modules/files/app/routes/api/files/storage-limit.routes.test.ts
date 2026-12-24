@@ -33,7 +33,7 @@ import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 
 const TENANT = 'tenant-a'
 const user = { id: 'u-1', email: '', name: 'A', roles: ['member'], groups: [], loa: 0, authTime: 0 }
-const inTenant = <T>(fn: () => T): Promise<Awaited<T>> => runWithTenant({ id: TENANT } as TenantContext, async () => await fn())
+const inTenant = <T>(fn: () => T | Promise<T>): Promise<T> => runWithTenant({ id: TENANT } as TenantContext, async () => await fn())
 const used = async () => (await inTenant(storageOverview)).usedBytes
 
 /** The customer has `bytes` of its limit left. */
