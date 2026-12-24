@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({ teardownFails: false, removed: [] as string[] }))
 vi.mock('$lib/server/keycloak-admin', async (orig) => {
   const real = await orig<typeof import('$lib/server/keycloak-admin')>()
   const kc = {
+    // asked before a delete: this is no group of the platform
+    getGroup: async (id: string) => ({ id, name: 'Gremium', path: '/Gremium' }),
     deleteGroup: async (id: string) => {
       if (h.teardownFails) throw new Error('scripted teardown failure')
       h.removed.push(id)

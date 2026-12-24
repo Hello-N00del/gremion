@@ -41,6 +41,10 @@ export interface Placed {
   intent?: string[]
   /** `sending` from before the mail call until its answer: a run that finds it does not send again by itself */
   mail?: 'sending' | 'sent'
+  /** when the link of the last confirmed mail stops working, counted from before the mail call */
+  linkEndsAt?: string
+  /** the same for a mail that may have gone: noted before the call, taken back by a refusal, replaced by `linkEndsAt` when the call succeeds */
+  linkMayEndAt?: string
   /** the account was switched off by the revoke */
   disabled?: boolean
   /** a revoke holds the row: the state it took it from */
