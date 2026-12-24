@@ -103,6 +103,25 @@ describe('the leaf: files in sync and history', () => {
     expect(JSON.stringify(events)).not.toContain('mxc:')
   })
 
+  it('a poll keeps its question, whatever stands beside it', async () => {
+    const poll = {
+      ...message('$poll', {
+        ...photoContent,
+        'org.matrix.msc3381.poll.start': {
+          kind: 'org.matrix.msc3381.poll.disclosed',
+          question: { 'org.matrix.msc1767.text': 'Which day?' },
+          answers: [{ id: '1', 'org.matrix.msc1767.text': 'Monday' }],
+        },
+      }),
+      type: 'org.matrix.msc3381.poll.start',
+    }
+
+    const [shown] = await fromHistory([poll])
+
+    expect(shown!.body).toBe('Which day?')
+    expect(shown).not.toHaveProperty('files')
+  })
+
   it('a redacted message has no files', async () => {
     const events = await fromHistory([redacted])
 
