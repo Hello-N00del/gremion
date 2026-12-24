@@ -11,6 +11,8 @@ export const POLL_END = 'org.matrix.msc3381.poll.end'
 
 const DISCLOSED = 'org.matrix.msc3381.poll.disclosed'
 const TEXT = 'org.matrix.msc1767.text'
+// Our own key in the content of a start event, beside the poll; other clients ignore it.
+const SHOW_VOTERS = 'org.gremion.poll.show_voters'
 const MAX_ANSWERS = 20
 // The relations of a poll are read 500 at a time. More than 10 pages is an error: a count over a part of
 // the votes would be wrong.
@@ -27,6 +29,9 @@ export interface PollInfo {
   maxSelections: number
   /** The result is shown only after the end. */
   hidden: boolean
+  /** The result also shows who voted for what. Chosen by the creator with the start event and never
+   *  changed later: edits of a poll are not applied. Absent means counts only. */
+  showVoters?: true
 }
 
 type Fields = Record<string, unknown>
@@ -55,6 +60,7 @@ export function parsePollStart(content: unknown): PollInfo | null {
     answers,
     maxSelections: typeof max === 'number' && max >= 1 ? Math.floor(max) : 1,
     hidden: start.kind !== DISCLOSED,
+    ...(fields(content)[SHOW_VOTERS] === true ? { showVoters: true as const } : {}),
   }
 }
 

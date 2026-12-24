@@ -39,6 +39,10 @@ Kernel app (`app/routes/`):
 | `/api/messages/rooms/[roomId]/{archive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
+| `/api/messages/rooms/[roomId]/polls` | POST |
+| `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
 | `/api/messages/rooms/[roomId]/media` | GET, POST |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |

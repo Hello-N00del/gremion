@@ -13,6 +13,10 @@
 //     evidence"                                    -> refused_evidence
 //   "refused: <other reason>"                      -> refused
 //   "no handler for <kind>"                        -> no_handler
+// A `succeeded` outcome can carry what the handler said while it went on, as the
+// technical detail: "<kind> <slug>: succeeded, open: <text>" (a step did not
+// finish) -> open_point; "<kind> <slug>: succeeded, note: <text>" (information,
+// nothing failed) -> done, no code.
 
 /** The nine ledger kinds (plt.provisioning_step) in words: the customer's setup list. */
 export const LEDGER_STEP_LABEL: Record<string, string> = {
@@ -30,8 +34,8 @@ export const LEDGER_STEP_LABEL: Record<string, string> = {
 /**
  * The EXECUTOR's step names (plt.provisioning_request_event.step and the
  * "failed in <step>" outcome): claim, verify, dispatch, the kind itself until
- * a marker, then the markers phase-a, mail, record-step, phase-b, router,
- * activate.
+ * a marker, then the markers phase-a, mail, record-step, phase-b,
+ * kernel-migrate, catalogue-sync, roster, router, activate.
  */
 export const EXECUTOR_STEP_LABEL: Record<string, string> = {
   claim: 'Anfrage übernommen',
@@ -59,6 +63,9 @@ export const EXECUTOR_STEP_LABEL: Record<string, string> = {
   mail: 'Mail-Absender',
   'record-step': 'Fortschritt im Ledger vermerkt',
   'phase-b': 'Phase B (Gremium, Konten)',
+  'kernel-migrate': 'Neue Benutzerverwaltung: Datenmodell anlegen',
+  'catalogue-sync': 'Neue Benutzerverwaltung: Rollenkatalog schreiben',
+  roster: 'Neue Benutzerverwaltung: Verwaltungskonten umstellen',
   router: 'Router-Konfiguration',
   activate: 'Freischaltung',
 }
@@ -137,8 +144,13 @@ export function describeRequest(r: RequestStateInput): RequestDescription {
     case 'running':
       if (r.evidenceVerifiedAt === null) return d('verifying', 'Wird geprüft', 'Der Ausführer prüft die Anfrage und den Anmeldenachweis; noch läuft nichts.', { active: true })
       return d('running', 'Läuft', r.lastStep ? `Aktueller Schritt: ${stepName(r.lastStep)}.` : 'Die Einrichtung läuft.', { active: true, step: r.lastStep })
-    case 'succeeded':
+    case 'succeeded': {
+      const open = /: succeeded, open: (.+)$/s.exec(r.outcome ?? '')
+      if (open) return d('succeeded', 'Erledigt, ein Punkt offen', 'Die Anfrage wurde ausgeführt, ein Punkt ist noch offen. Die technische Begründung nennt ihn und den Befehl dazu.', { code: 'open_point', detail: open[1]! })
+      const note = /: succeeded, note: (.+)$/s.exec(r.outcome ?? '')
+      if (note) return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt. Die technische Begründung enthält einen Hinweis.', { detail: note[1]! })
       return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt.')
+    }
     case 'failed': {
       const o = r.outcome ?? ''
       if (o.startsWith('verify:')) {

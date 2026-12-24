@@ -64,8 +64,8 @@ LEASE_SECONDS=600
 #   - the handler's process group (TERM, 5 s, KILL, confirmed empty);
 #   - the request's CONTAINERS: a `docker compose run` container is a child of
 #     the docker daemon, not of the compose client, so killing the client does
-#     not stop it. Every tenant-create run of a request carries the label
-#     gremion.request=<id> (customer-ops.sh tc); the kill is `docker kill` by
+#     not stop it. Every tenant-create and kernel-api run of a request carries
+#     the label gremion.request=<id> (customer-ops.sh); the kill is `docker kill` by
 #     that label until `docker ps --filter label=...` comes back empty twice
 #     (CONTAINER_WAIT seconds at most, then a LOUD failure and the request is
 #     NOT finished -- a finished request is retryable at once);
@@ -248,7 +248,7 @@ raise_abort() {
 # A step marker on STDERR (stdout of `tc render-router` is the router file).
 executor_step() { printf '@@executor-step %s\n' "$1" >&2; }
 
-# Inside the handler's subshell: tc and mail_step announce their step first.
+# Inside the handler's subshell: tc, mail_step and kernel_api_once announce their step first.
 # The library bodies stay as moved (D10); these wrappers only add the marker.
 executor_wrap_steps() {
     eval "executor_orig_$(declare -f tc)"
@@ -259,9 +259,13 @@ executor_wrap_steps() {
         case "${1:-}" in
             phase-a|phase-b|record-step|activate) executor_step "$1" ;;
             render-router) executor_step router ;;
+            adopt-kernel-roster) executor_step roster ;;
         esac
         local rc=0 name="${1:-tc}"
-        [[ "$name" == render-router ]] && name=router
+        case "$name" in
+            render-router) name=router ;;
+            adopt-kernel-roster) name=roster ;;
+        esac
         executor_orig_tc "$@" || rc=$?
         # H7: the step's exit status, not its text, decides the event level
         (( rc == 0 )) || printf '@@executor-step-failed %s %d\n' "$name" "$rc" >&2
@@ -275,6 +279,19 @@ executor_wrap_steps() {
         (( rc == 0 )) || printf '@@executor-step-failed mail %d\n' "$rc" >&2
         return "$rc"
     }
+    # a release whose library has no kernel_api_once (older than this program) has nothing to wrap
+    if declare -F kernel_api_once >/dev/null; then
+        eval "executor_orig_$(declare -f kernel_api_once)"
+        # shellcheck disable=SC2329  # redefined here, called by customer_roster_to_kernel
+        kernel_api_once() {
+            local rc=0 name=catalogue-sync
+            [[ "${1:-}" != kernel-api-migrate ]] || name=kernel-migrate
+            executor_step "$name"
+            executor_orig_kernel_api_once "$@" || rc=$?
+            (( rc == 0 )) || printf '@@executor-step-failed %s %d\n' "$name" "$rc" >&2
+            return "$rc"
+        }
+    fi
     # LOW-7: the TRD-440 measurement (before phase A and after activate) is a
     # step of its own -- a moved container set fails "in trd-440", not in the
     # step before it.
@@ -286,7 +303,10 @@ executor_wrap_steps() {
 }
 
 # record_stream <request-id> <first step> <workdir> — every line an event; a
-# step marker renews the lease and is remembered (the failure names it).
+# step marker renews the lease and is remembered (the failure names it). What a
+# handler that goes on says is kept for the outcome of a successful run, with its
+# word: @@executor-open is `open:` (an error at that step), @@executor-note is
+# `note:` (no error).
 record_stream() {
     local id="$1" step="$2" work="$3" line level
     printf '%s' "$step" > "${work}/step"
@@ -306,6 +326,17 @@ record_stream() {
                 bad "the lease of request ${id} was renewed, but the local renewal record could not be written (the fence counts from the previous one)"
             fi
             event "$id" info "$step" "step ${step} started"
+            continue
+        fi
+        if [[ "$line" == "@@executor-open "* ]]; then
+            local o="${line#@@executor-open }"
+            printf 'open: %s' "${o#* }" > "${work}/note"
+            event "$id" error "${o%% *}" "${o#* }"
+            continue
+        fi
+        if [[ "$line" == "@@executor-note "* ]]; then
+            printf 'note: %s' "${line#@@executor-note }" > "${work}/note"
+            event "$id" info "$step" "${line#@@executor-note }"
             continue
         fi
         if [[ "$line" == "@@executor-step-failed "* ]]; then
@@ -506,7 +537,7 @@ RUN_RESULT=1
 run_request() {
     local id="$1" kind="$2" slug="$3" origin="$4" operator="$5" attempt="$6"
     local out rc=0 line verdict reason handler step hpid rpid
-    local base rr
+    local base rr note
     RUN_RESULT=1
     [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
         || die "the claim returned a request id that is not a uuid: '${id}'" "$GREMION_EXIT_ASSERT"
@@ -557,6 +588,8 @@ run_request() {
         return 0
     fi
     jq -c '.args' <<< "$line" > "${CURRENT_WORK}/args.json"
+    # a re-queued attempt reuses the workdir of one that was killed: its open point is not this run's
+    rm -f "${CURRENT_WORK}/note"
     # MED-3: a REAL renewal before the handler starts (timestamped before the
     # call). Refused: the request is no longer ours, nothing runs (and no
     # finish: the database would refuse it). Unreachable: the fence counts
@@ -626,7 +659,12 @@ run_request() {
         ( finish "$id" failed "${kind} ${slug}: aborted in ${step}: ${reason}" ) || true
         bad "request ${id}: ${reason}; handler aborted"
     elif (( rc == 0 )); then
-        finish "$id" succeeded "${kind} ${slug}: succeeded (last step ${step})"
+        note="$(cat "${CURRENT_WORK}/note" 2>/dev/null || true)"
+        if [[ -n "$note" ]]; then
+            finish "$id" succeeded "${kind} ${slug}: succeeded, ${note}"
+        else
+            finish "$id" succeeded "${kind} ${slug}: succeeded (last step ${step})"
+        fi
         RUN_RESULT=0
     else
         event "$id" error "$step" "${kind} exited ${rc} in step ${step}"

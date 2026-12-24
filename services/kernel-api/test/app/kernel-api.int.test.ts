@@ -4,14 +4,15 @@
 // REAL migrate command, the REAL catalogue rows (loadCatalogueRows over
 // modules/*), customers made from the libraries (C3). Sequential: each step
 // builds on the one before.
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ADVISORY_LOCKS, createTenantStore } from '@gremion/tenant-store'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app/build.ts'
 import { readConfig } from '../../src/app/config.ts'
-import { wireDeps, type Wired } from '../../src/app/wire.ts'
+import { authzCliDeps, wireDeps, type Wired } from '../../src/app/wire.ts'
+import { runAuthzCli } from '../../src/authz/cli.ts'
 import { KERNEL_API_MIGRATION_DIRS } from '../../src/migrate/chain.ts'
 import { runMigrateCli } from '../../src/migrate/cli.ts'
 import { platformRegistryStore } from '../../src/registry/store.ts'
@@ -372,5 +373,44 @@ describe('isolation on PG18 (Q3, TDD 5, TDD 13)', () => {
     // exemption 3 belongs to the migrate job (unit-tested); here only 1 is in play
     expect(scopeProblems(records, [A.id, B.id], [{ id: '1', pattern: /WHERE d\.host = \$1$/ }])).toEqual([])
     expect(records.length).toBeGreaterThanOrEqual(5)
+  })
+})
+
+// by hand (pnpm test:integration, Docker): the database half of what the host does while a customer is being created
+describe('one customer while it is being created', () => {
+  const liveDumpsOf = (database: string) => {
+    const events = readFileSync(join(DUMPS, 'ledger.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { event: string; migration_dump_id: string; database: string })
+    const gone = new Set(events.filter((e) => e.event === 'deleted').map((e) => e.migration_dump_id))
+    return events.filter((e) => e.event === 'created' && e.database === database && !gone.has(e.migration_dump_id))
+  }
+
+  it('provisioning: migrated with no pre-migration dump, and the catalogue sync takes it', async () => {
+    const P = await createCustomer(world, 'cust-s', 's.example.org', { status: 'provisioning' })
+    const { code, lines } = await migrate(['--customer', P.id])
+    expect(code, lines.join('\n')).toBe(0)
+    expect(lines.filter((l) => l.startsWith('premigration-dump '))).toEqual([])
+    expect(lines.join('\n')).toContain('no pre-migration dump: the customer is still being created')
+    expect(liveDumpsOf(kernelDatabaseOf(P.id))).toEqual([])
+    const fresh = wireDeps(readConfig({ TENANT_PROXY_SHARED_SECRET: PROXY, PLATFORM_DOMAIN: APEX, KERNEL_API_CONTROL_DB_URL: world.readerControlUrl, KERNEL_API_PLATFORM_DB_URL: world.readerPlatformUrl }, { modulesRoot: join(KERNEL_ROOT, 'modules'), kernelRoot: KERNEL_ROOT }), { dirs: DIRS, env: world.env, log: { info: () => {}, warn: () => {}, error: () => {} } })
+    try {
+      const out: string[] = []
+      expect(await runAuthzCli(['authz', 'sync', '--customer', P.id], { out: (l) => out.push(l), err: (l) => out.push(l) }, authzCliDeps(fresh)), out.join('\n')).toBe(0)
+      expect(out.join('\n')).toContain(`AUTHZ-SYNC ${P.id} `)
+    } finally {
+      await fresh.close()
+    }
+  })
+
+  it('active: --retire-dump removes the dump of its own run and no other', async () => {
+    const Q = await createCustomer(world, 'cust-q', 'q.example.org')
+    const R = await createCustomer(world, 'cust-r', 'r.example.org')
+    expect((await migrate(['--customer', Q.id])).code).toBe(0)
+    const { code, lines } = await migrate(['--customer', R.id, '--retire-dump'])
+    expect(code, lines.join('\n')).toBe(0)
+    expect(liveDumpsOf(kernelDatabaseOf(R.id))).toEqual([])
+    expect(liveDumpsOf(kernelDatabaseOf(Q.id))).toHaveLength(1)
   })
 })

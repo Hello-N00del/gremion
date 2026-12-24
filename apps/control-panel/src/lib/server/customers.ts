@@ -83,6 +83,46 @@ export async function customerStatus(c: PanelConfig, slug: string): Promise<Cust
   }
 }
 
+/** The steps of the new user management at the end of a creation (infra/host/bin/gremion-executor's markers). */
+const USER_MANAGEMENT_STEPS = ['kernel-migrate', 'catalogue-sync', 'roster']
+
+export type UserManagementState = 'done' | 'open' | 'pending'
+
+/**
+ * The setup line of the new user management, from the events of one create request in their order. The newest claim
+ * that ran one of the steps decides: an error at one of them = open, all three without = done, else pending. Null when
+ * the request ran none (a customer created before these steps). It describes the creation only: a later repeat on the
+ * host is no request, and the panel reads no customer database.
+ */
+export function userManagementState(events: { step: string; level: string }[]): UserManagementState | null {
+  let attempt: { step: string; level: string }[] = []
+  let decided: { step: string; level: string }[] = []
+  for (const e of events) {
+    if (e.step === 'claim') attempt = []
+    else if (USER_MANAGEMENT_STEPS.includes(e.step)) {
+      attempt.push(e)
+      decided = attempt
+    }
+  }
+  if (decided.length === 0) return null
+  if (decided.some((e) => e.level === 'error')) return 'open'
+  return USER_MANAGEMENT_STEPS.every((s) => decided.some((e) => e.step === s)) ? 'done' : 'pending'
+}
+
+/** The events of the newest create request of this customer that has any of the three steps. */
+export async function userManagement(p: postgres.Sql, slug: string): Promise<UserManagementState | null> {
+  const events = await p<{ step: string; level: string }[]>`
+    SELECT e.step, e.level FROM plt.provisioning_request_event e
+     WHERE e.step IN ('claim', 'kernel-migrate', 'catalogue-sync', 'roster')
+       AND e.request_id = (SELECT s.request_id FROM plt.provisioning_request_status s
+                            WHERE s.customer_slug = ${slug} AND s.kind = 'create'
+                              AND EXISTS (SELECT 1 FROM plt.provisioning_request_event x
+                                           WHERE x.request_id = s.request_id AND x.step IN ('kernel-migrate', 'catalogue-sync', 'roster'))
+                            ORDER BY s.created_at DESC, s.request_id DESC LIMIT 1)
+     ORDER BY e.at, e.event_id`
+  return userManagementState(events)
+}
+
 /** One request of a customer, as the status page shows it (the view has no evidence token). */
 export interface RequestRow {
   id: string

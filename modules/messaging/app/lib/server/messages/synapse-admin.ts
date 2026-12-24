@@ -236,6 +236,21 @@ class SynapseAdminClient {
     return 'ok'
   }
 
+  // Whether the chat account exists and is not deactivated. Read only: true only when the field says
+  // exactly false, false for an unknown account (404), and any other failure throws.
+  // GET /_synapse/admin/v2/users/{userId}
+  async isAccountActive(userId: string): Promise<boolean> {
+    try {
+      const account = (await this.apiRequest('GET', `/_synapse/admin/v2/users/${encodeURIComponent(userId)}`)) as {
+        deactivated?: unknown
+      } | null
+      return account?.deactivated === false
+    } catch (err) {
+      if (err instanceof SynapseError && err.status === 404) return false
+      throw err
+    }
+  }
+
   // Kicks userId from roomId.
   // POST /_matrix/client/v3/rooms/{roomId}/kick  as admin bot
   async kickFromRoom(roomId: string, userId: string, reason = ''): Promise<void> {

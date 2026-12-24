@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Exporter } from '../lifecycle/types.js'
 import { appendEvent, DumpError, LEDGER_FILE, LEDGER_LOCK, liveDumps, readEvents, type DumpEvent } from './ledger.js'
-import { retireDatabaseDumps, retireDump } from './retire.js'
+import { liveDumpsOfDatabase, retireDatabaseDumps, retireDump } from './retire.js'
 import { checkDumpDir, handOverFor, takeDump, type DumpFs, type TakeDumpOptions } from './take.js'
 
 const roots: string[] = []
@@ -72,6 +72,24 @@ function take(dir: string, over: Partial<TakeDumpOptions> = {}) {
 }
 
 const reasonOf = (dir: string) => readEvents(dir).filter((e) => e.event === 'deleted')
+
+describe('liveDumpsOfDatabase: what still holds a database', () => {
+  it('names the live dumps of that database with their release, and changes nothing', async () => {
+    const dir = freshDir()
+    const d = await take(dir, { release: 'dist-v0.9.0' })
+    await take(dir, { database: DB_B })
+    const before = readFileSync(join(dir, LEDGER_FILE), 'utf8')
+    expect(liveDumpsOfDatabase(dir, DB_A, { fs: fsAs() })).toEqual([{ id: d.id, release: 'dist-v0.9.0' }])
+    expect(readFileSync(join(dir, LEDGER_FILE), 'utf8')).toBe(before)
+    expect(existsSync(d.path)).toBe(true)
+    await retireDump(dir, 'dist-v0.9.0', DB_A, 'test', { fs: fsAs(), audit: () => {} })
+    expect(liveDumpsOfDatabase(dir, DB_A, { fs: fsAs() })).toEqual([])
+  })
+
+  it('holds the dump directory to the dump rules', () => {
+    expect(() => liveDumpsOfDatabase(freshDir(), DB_A, { fs: fsAs({ mode: 0o755 }) })).toThrow(DumpError)
+  })
+})
 
 describe('retireDump: one database of one release', () => {
   it('unlinks the file and its acl sidecar, closes the ledger line (the host shape), removes the empty release directory', async () => {

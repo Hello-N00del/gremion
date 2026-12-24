@@ -55,9 +55,11 @@ const row = (over: Partial<Row>): Row => ({
 let rows: Row[] = []
 let customer: { id: string; slug: string; status: string; host: string | null } | null = null
 let submits: unknown[][] = []
+let rosterEvents: { step: string; level: string }[] = []
 const fakeSql = Object.assign(
   async (strings: TemplateStringsArray, ...vals: unknown[]) => {
     const text = strings.join('?')
+    if (text.includes("'kernel-migrate'")) return rosterEvents
     if (text.includes('submit_provisioning_request')) {
       submits.push(vals)
       return [{ id: '0192f0c4-0000-7000-8000-0000000000bb' }]
@@ -112,6 +114,7 @@ beforeEach(() => {
   rows = []
   customer = null
   submits = []
+  rosterEvents = []
 })
 
 describe('H5: a customer that does not exist yet shows the request state', () => {
@@ -163,6 +166,26 @@ describe('Karenz phase 1: council-origin requests stay in the customer request l
       ['c', 'council'],
       ['p', 'panel'],
     ])
+  })
+})
+
+describe('the setup line of the new user management', () => {
+  const ev = (step: string, level = 'info') => ({ step, level })
+  it('is derived from the create request events: done, open, pending', async () => {
+    customer = cust('active')
+    rosterEvents = [ev('claim'), ev('kernel-migrate'), ev('catalogue-sync'), ev('roster')]
+    expect((await loadFor()).userManagement).toBe('done')
+    rosterEvents = [ev('claim'), ev('kernel-migrate', 'error')]
+    expect((await loadFor()).userManagement).toBe('open')
+    rosterEvents = [ev('claim'), ev('kernel-migrate')]
+    expect((await loadFor()).userManagement).toBe('pending')
+  })
+  it('is absent for a customer whose creation ran none of the steps, and without a customer', async () => {
+    customer = cust('active')
+    expect((await loadFor()).userManagement).toBeNull()
+    customer = null
+    rosterEvents = [ev('claim'), ev('roster')]
+    expect((await loadFor()).userManagement).toBeNull()
   })
 })
 

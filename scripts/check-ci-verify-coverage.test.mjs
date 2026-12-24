@@ -113,6 +113,22 @@ test('the governance database part listed in a second leg is reported, naming bo
   assert.match(p, /"integration:governance-db" is run 2 times \(verify-integration-db, verify-integration-brokers\)/)
 })
 
+// The kernel API authorisation database suites (services/kernel-api test:authz-int) are their own integration part, run by exactly one leg.
+test('the kernel authorisation database part is run by exactly one leg, and that leg is the database integration one', () => {
+  const where = verifyInvocations(parseWorkflow(CI)).filter((i) => i.names.includes('integration:kernel-authz-db')).map((i) => i.jobId)
+  assert.deepEqual(where, ['verify-integration-db'])
+})
+
+test('the kernel authorisation database part dropped from its leg is reported by name', () => {
+  const p = joined(plant(',integration:kernel-authz-db', ''))
+  assert.match(p, /required suite "integration" is not covered: no leg runs integration:kernel-authz-db/)
+})
+
+test('the kernel authorisation database part listed in a second leg is reported, naming both', () => {
+  const p = joined(plant('--only integration:nats,integration:nats-auth,integration:events-live', '--only integration:nats,integration:nats-auth,integration:events-live,integration:kernel-authz-db'))
+  assert.match(p, /"integration:kernel-authz-db" is run 2 times \(verify-integration-db, verify-integration-brokers\)/)
+})
+
 test('a name that is no suite and no part is reported (a typo would be "dropped from the registry" only at run time)', () => {
   const p = joined(plant('--only unit:ui,unit:module-lane', '--only unit:ui,unit:module-laen'))
   assert.match(p, /names "unit:module-laen"/)

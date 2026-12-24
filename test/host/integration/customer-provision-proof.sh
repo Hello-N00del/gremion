@@ -66,9 +66,19 @@
 #   customer-panel-create-x|y, customer-executor-once-x|y  the two halves of a create, run separately:
 #                    queue the request (break-glass `gremion-tenant request create`, the panel's queue), then
 #                    run the executor for single cycles until that request is finished
-#     customer-create-check   every section 1 "Create" line (post-conditions)
+#     customer-create-check   every section 1 "Create" line (post-conditions),
+#                    and the new user management of both customers, switched by
+#                    the creation itself: roster.source = kernel, the whole
+#                    kernel-api ledger, seeded roles, the two customer-wide admin
+#                    grants, the three step events, no live dump, no open point
 #   customer-rerun   a second create: phase A and B run nothing, the broker is
-#                    not reloaded, the ledger and the database lists unchanged
+#                    not reloaded, the ledger and the database lists unchanged;
+#                    the existing customer's roster is not touched (no migration,
+#                    sync or adoption event; the outcome names the command)
+#   customer-roster-repeat  `gremion-tenant adopt-kernel-roster` on proof-x, which
+#                    is there already: the three container runs, already_kernel,
+#                    exit 0, the same roster state, no live dump (run it after
+#                    customer-rerun)
 #   customer-suspend suspend proof-x: status, realm disabled, the tenant host
 #                    503 through the edge, broker module users evicted, the
 #                    principal revoked, the realm carries no authenticating
@@ -742,6 +752,44 @@ principal_count() { # <token>
     printf '%s' "$n"
 }
 customer_id() { q control "SELECT id FROM tenant WHERE slug = '$1'"; }
+
+# ── the new user management (roster.source = kernel) ───────────────────────
+roster_state() { # <customer id> -- what the running system holds, one line each
+    local db="t_${1//-/}__kernel"
+    printf 'source=%s\n' "$(q "$db" "SELECT value FROM rollout_flag WHERE key = 'roster.source'")"
+    printf 'chain=%s\n' "$(q "$db" "SELECT string_agg(filename, ',' ORDER BY filename) FROM idt.schema_migration")"
+    printf 'roles=%s\n' "$(q "$db" "SELECT count(*) > 0 FROM idt.role")"
+    printf 'admins=%s\n' "$(q "$db" "SELECT string_agg(g.role_key, ',' ORDER BY g.role_key) FROM idt.authz_grant g JOIN idt.body b ON b.body_id = g.body_id AND b.kind_key = 'verwaltung' WHERE g.grant_kind = 'role' AND g.resource_id IS NULL AND g.role_key IN ('council_admin', 'it_admin') AND g.state IN ('scheduled', 'active')")"
+}
+roster_wanted() { # the state of a customer on the new user management, in roster_state's shape
+    local files; files="$(find "$ROOT/services/kernel-api/migrations" -name '*.sql' -printf '%f\n' | sort | tr '\n' ',')"
+    printf 'source=kernel\nchain=%s\nroles=t\nadmins=council_admin,it_admin\n' "${files%,}"
+}
+request_outcome() { q gremion_platform "SELECT outcome FROM plt.provisioning_request WHERE request_id = '$1'"; }
+roster_events() { # <request id> -- "<step>:<level>" of the three steps of the block, each once
+    q gremion_platform "SELECT coalesce(string_agg(DISTINCT step || ':' || level, ',' ORDER BY step || ':' || level), '') FROM plt.provisioning_request_event WHERE request_id = '$1' AND step IN ('kernel-migrate', 'catalogue-sync', 'roster')"
+}
+live_dumps() { # the host's dump ledger, as an operator reads it
+    MSYS_NO_PATHCONV=1 GREMION_ROOT="$(host_path "$(croot)")" bash "$ROOT/infra/host/bin/gremion-migration-dump" status
+}
+# check_new_user_management <slug> -- a customer the creation switched, with no further command
+check_new_user_management() {
+    local slug="$1" id rid got want outcome events dumps
+    id="$(customer_id "$slug")"
+    rid="$(cat "$OUT/ledger/request-${slug}.id" 2>/dev/null)" || rid=""
+    got="$(roster_state "$id")"; want="$(roster_wanted)"
+    if [[ "$got" == "$want" ]]; then ok "customer-create: ${slug} is on the new user management (roster.source = kernel, the whole kernel-api ledger, roles, both admin grants)"
+    else bad "customer-create: ${slug} roster state is [$(tr '\n' ' ' <<< "$got")], want [$(tr '\n' ' ' <<< "$want")]"; fi
+    events="$(roster_events "$rid")" || events=""
+    if [[ "$events" == "catalogue-sync:info,kernel-migrate:info,roster:info" ]]; then ok "customer-create: ${slug}: the request carries the three steps, none with an error"
+    else bad "customer-create: ${slug}: step events ${events:-none}"; fi
+    outcome="$(request_outcome "$rid")" || outcome=""
+    if [[ "$outcome" == *"succeeded"* && "$outcome" != *"open:"* ]]; then ok "customer-create: ${slug}: the request finished with no open point"
+    else bad "customer-create: ${slug}: outcome ${outcome:-unreadable}"; fi
+    dumps="$(live_dumps)" || dumps=""
+    if [[ "$dumps" == *"STATUS:"* && "$dumps" != *"db=t_${id//-/}__kernel "* ]]; then ok "customer-create: ${slug}: no live pre-migration dump of its kernel database"
+    else bad "customer-create: ${slug}: dump ledger: ${dumps:-unreadable}"; fi
+}
 host_of() { printf 'rat.%s.%s' "$1" "$(penv PLATFORM_DOMAIN)"; }
 # The first administrators' addresses: sub-addresses of the vendor server's
 # roles@ mailbox, so the execute-actions mail lands where customer-admins reads.
@@ -1111,6 +1159,9 @@ phase_customer_create_check() {
     b="$(q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '${rid}' AND message LIKE '{\"phase\":\"b\"%' ORDER BY at DESC, event_id DESC LIMIT 1")" || b=""
     if jq -e --arg next "adopt-kernel-roster ${X}" '.roster.status == "adopted" or .roster.status == "already_kernel" or (.roster.status == "pending" and .roster.next == $next)' >/dev/null 2>&1 <<< "${b:-{\}}"; then ok "customer-create: phase B reports the roster ($(jq -c .roster <<< "$b"))"
     else bad "customer-create: phase B roster was ${b:-silent}"; fi
+    # phase B's answer is not the last word: the host migrates this customer afterwards and switches it
+    check_new_user_management "$X"
+    check_new_user_management "$Y"
 }
 
 phase_customer_create() {
@@ -1122,9 +1173,10 @@ phase_customer_create() {
 
 phase_customer_rerun() {
     need_pooled
-    local id before after b rid st
+    local id before after b rid st roster outcome events
     id="$(customer_id "$X")"
     before="$(q gremion_platform "SELECT count(*) FROM plt.provisioning_step WHERE customer_id = '${id}'")"
+    roster="$(roster_state "$id")"
     # "Fortsetzen" is a NEW create request with the same args; the engine resumes from the ledger.
     rid="$(panel_create "$X" calendar,votes "$OUT/ledger/dpia.json")" || { bad "customer-rerun: could not queue the second create"; return; }
     st="$(executor_once "$rid" "$OUT/ledger/rerun-x.log")" || true
@@ -1138,6 +1190,34 @@ phase_customer_rerun() {
     if [[ "$(jq -c '.roster | [.status, .next]' <<< "${b:-{\}}")" == "[\"not_asked\",\"adopt-kernel-roster ${X}\"]" ]]; then ok "customer-rerun: phase B did not ask for the roster move (not_asked)"; else bad "customer-rerun: phase B roster was ${b:-silent}"; fi
     b="$(q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '${rid}' AND message LIKE '{\"phase\":\"a\"%' ORDER BY at DESC, event_id DESC LIMIT 1")"
     if [[ "$(jq -c '.ran' <<< "${b:-{\}}")" == '[]' ]]; then ok "customer-rerun: phase A ran nothing"; else bad "customer-rerun: phase A ran steps (${b:-silent})"; fi
+    # an existing customer: the host runs no migration, sync or adoption, and the outcome names the command
+    if [[ "$(roster_state "$id")" == "$roster" ]]; then ok "customer-rerun: roster.source, the kernel-api ledger and the admin grants are unchanged"
+    else bad "customer-rerun: the roster state changed: $(roster_state "$id" | tr '\n' ' ')"; fi
+    events="$(roster_events "$rid")" || events="unreadable"
+    if [[ -z "$events" ]]; then ok "customer-rerun: no migration, catalogue sync or adoption event"; else bad "customer-rerun: step events ${events}"; fi
+    outcome="$(request_outcome "$rid")" || outcome=""
+    if [[ "$outcome" == *"note: "*"already active"*"adopt-kernel-roster ${X} "* ]]; then ok "customer-rerun: the outcome says the customer was already active and names the command"
+    else bad "customer-rerun: outcome ${outcome:-unreadable}"; fi
+}
+
+# the repeat command on a customer that is there already: it runs all three steps and changes nothing
+phase_customer_roster_repeat() {
+    need_pooled
+    local id roster out rc=0 dumps log="$OUT/ledger/roster-repeat.log"
+    id="$(customer_id "$X")"
+    [[ -n "$id" ]] || { bad "customer-roster-repeat: no control row for ${X} (run customer-create first)"; return; }
+    roster="$(roster_state "$id")"
+    tenant adopt-kernel-roster "$X" --reason "customer-provision-proof: repeat the roster step" > "$log" 2>&1 || rc=$?
+    out="$(cat "$log")"
+    if (( rc == 0 )); then ok "customer-roster-repeat: gremion-tenant adopt-kernel-roster ${X} exits 0"
+    else tail -n 25 "$log" >&2 || true; bad "customer-roster-repeat: exit ${rc}"; fi
+    if [[ "$out" == *'"status":"already_kernel"'* ]]; then ok "customer-roster-repeat: the verb answers already_kernel"
+    else bad "customer-roster-repeat: the verb did not answer already_kernel (see ${log})"; fi
+    if [[ "$(roster_state "$id")" == "$roster" ]]; then ok "customer-roster-repeat: the roster state is unchanged"
+    else bad "customer-roster-repeat: the roster state changed: $(roster_state "$id" | tr '\n' ' ')"; fi
+    dumps="$(live_dumps)" || dumps=""
+    if [[ "$dumps" == *"STATUS:"* && "$dumps" != *"db=t_${id//-/}__kernel "* ]]; then ok "customer-roster-repeat: no live pre-migration dump of ${X}'s kernel database"
+    else bad "customer-roster-repeat: dump ledger: ${dumps:-unreadable}"; fi
 }
 
 phase_customer_suspend() {
@@ -1615,6 +1695,7 @@ run_phase() {
         customer-create-y) phase_customer_create_y ;;
         customer-create-check) phase_customer_create_check ;;
         customer-rerun) phase_customer_rerun ;;
+        customer-roster-repeat) phase_customer_roster_repeat ;;
         customer-suspend) phase_customer_suspend ;;
         customer-resume) phase_customer_resume ;;
         customer-reconcile) phase_customer_reconcile ;;

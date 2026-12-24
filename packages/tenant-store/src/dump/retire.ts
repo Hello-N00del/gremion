@@ -24,7 +24,7 @@ import { lstatSync, rmdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { appendEvent, assertLedgerWritable, assertRelease, auditLine, DumpError, dumpFileParts, ENABLE_ORIGIN, fsyncDir, liveDumps, readEvents, withLedgerLock, type DumpEvent } from './ledger.js'
 import { allowedOwners, openChildDir } from './safefs.js'
-import { anchorDumpDir, defaultDumpFs, handOverFor, type DumpFs } from './take.js'
+import { anchorDumpDir, checkDumpDir, defaultDumpFs, handOverFor, type DumpFs } from './take.js'
 
 export interface RetireOptions {
   /** GREMION_MIGRATION_DUMP_DIR. */
@@ -166,4 +166,16 @@ export async function retireEnableDumps(dir: string | undefined, release: string
  */
 export async function retireDatabaseDumps(dir: string | undefined, database: string, reason: string, more: Omit<RetireOptions, 'dir' | 'database' | 'reason'> = {}): Promise<RetireResult> {
   return retireMatching({ dir, database, reason, ...more }, (e) => e.database === database)
+}
+
+/**
+ * The live dumps of `database`, whatever release took them, with that release. Reads the ledger and changes nothing:
+ * for a command that has to name what is still there after a run that took no dump of its own.
+ */
+export function liveDumpsOfDatabase(dir: string | undefined, database: string, more: Pick<RetireOptions, 'fs' | 'ownerUid'> = {}): { id: string; release: string }[] {
+  const fs = more.fs ?? defaultDumpFs
+  const events = readEvents(checkDumpDir(dir, fs, more.ownerUid), allowedOwners(more.ownerUid, fs.uid))
+  return liveDumps(events)
+    .filter((e) => e.database === database)
+    .map((e) => ({ id: e.migration_dump_id, release: e.release }))
 }

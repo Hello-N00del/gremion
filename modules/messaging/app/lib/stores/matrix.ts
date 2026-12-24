@@ -9,7 +9,9 @@ export interface RoomState {
   unreadCount: number
   lastMessageTs: number
   messages: MatrixMessage[]
-  nextBatch?: string
+  // Where the next request for earlier messages starts: the end of the oldest history page loaded.
+  // Absent = no page loaded yet; null = the start of the room is reached.
+  historyEnd?: string | null
   // TASK-009 lane B (row 16, FLOW-MSG-001): true when GET /api/messages/rooms
   // marked this room via the admin bot's org.gremion.room.archived read
   // (room-admin.ts getRoomArchiveMarker). Absent/false = active. The
