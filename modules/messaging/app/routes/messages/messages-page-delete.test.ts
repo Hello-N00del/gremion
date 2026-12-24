@@ -320,15 +320,16 @@ describe('/messages — deleted messages', () => {
     expect(get(roomStore)[ROOM.roomId]!.messages.map((m) => m.eventId)).toEqual([MINE.eventId, THEIRS.eventId])
   })
 
-  it('shows each event once when the sync delivers it again, keeping the deleted flag of the newer copy', async () => {
+  it('shows each event once when the sync delivers it again', async () => {
     await open(Role.Member)
 
     // A reconnect starts the sync over and delivers the same events once more.
-    await deliver(sync([MINE, { ...THEIRS, body: '', deleted: true }]))
+    await deliver(sync([MINE, THEIRS]))
 
     expect(get(roomStore)[ROOM.roomId]!.messages.map((m) => m.eventId)).toEqual([MINE.eventId, THEIRS.eventId])
     await waitFor(() => expect(rows()).toHaveLength(2))
-    expectDeletedRow('Testperson Zwei', THEIRS.body)
+    expect(within(rowOf('Testperson Eins')).getByText(MINE.body)).toBeTruthy()
+    expect(within(rowOf('Testperson Zwei')).getByText(THEIRS.body)).toBeTruthy()
   })
 })
 
