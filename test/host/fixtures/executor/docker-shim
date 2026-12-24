@@ -8,6 +8,14 @@
 #   docker compose ... run ... tenant-create <verb> ...   the one-shot:
 #       request-verify prints verdict.json, the phases print log lines,
 #       render-router prints a router document; fail-<verb> fails it;
+#       status answers with the customer's state (customer-status, default
+#       provisioning, `active` once activate ran; status-answer replaces the
+#       whole line), adopt-kernel-roster answers `adopted` (adopt-answer
+#       replaces the line);
+#   docker compose ... run ... kernel-api-migrate | kernel-api ... authz sync
+#       the two kernel-api runs of a creation: recorded in order.log and
+#       run-argv.log, failed by fail-kernel-migrate / fail-catalogue-sync,
+#       hung by hang-kernel-migrate / hang-catalogue-sync;
 #   docker ps -q / compose config --services   a stable fingerprint
 #       (extra-container + after: one more container).
 #   create-harden H4 (HIGH-1): a hanging one-shot (hang-<verb>) that carries
@@ -107,6 +115,43 @@ if [ "${1:-}" = kill ]; then
     exit 0
 fi
 
+# request_label <argv...> -- the gremion.request=<id> of a run's labels (a run may carry other labels beside it)
+request_label() {
+    local a prev=""
+    for a in "$@"; do
+        if [ "$prev" = --label ]; then
+            case "$a" in gremion.request=*) printf '%s' "${a#gremion.request=}"; return 0 ;; esac
+        fi
+        prev="$a"
+    done
+}
+# maybe_hang <key> <request label> -- hang-<key>: a hung step, with its fake container when the run is labelled
+maybe_hang() {
+    local i
+    [ -f "$R/hang-$1" ] || return 0
+    if [ -n "$2" ]; then
+        mkdir -p "$R/containers"
+        # the container: its own session, no fd of the client
+        setsid bash -c 'printf "%s" "$2" > "$1/containers/$$"; sleep 60; touch "$1/container-completed"' _ "$R" "$2" \
+            < /dev/null > /dev/null 2>&1 3>&- 8>&- 9>&- &
+        i=0; while [ "$i" -lt 50 ] && [ -z "$(live_containers "$2")" ]; do sleep 0.1; i=$((i + 1)); done
+    fi
+    touch "$R/hung"; echo $$ > "$R/hang.pid"
+    sleep 60
+    # reached only when nothing killed the hung step (MED-4)
+    touch "$R/hang-completed"
+}
+# kernel_run <key> <argv...> -- one kernel-api run: recorded, hung or failed on request
+kernel_run() {
+    local key="$1" id; shift
+    id="$*"; id="${id##*--customer }"; id="${id%% *}"
+    order "run ${key} ${id}"
+    printf '%s\n' "$*" >> "$R/run-argv.log"
+    maybe_hang "$key" "$(request_label "$@")"
+    [ -f "$R/fail-${key}" ] && { echo "MIGRATE-FAILED customer=${id} ${key} (fixture)" >&2; exit 1; }
+    return 0
+}
+
 case " $* " in
     *" ps "*"--filter label=gremion.request"*)
         lbl=""
@@ -115,10 +160,19 @@ case " $* " in
         timeline "ps label=${lbl:-*} -> ${ids:-none}"
         [ -n "$ids" ] && tr ' ' '\n' <<< "$ids"
         exit 0 ;;
+    *" run "*" kernel-api-migrate "*)
+        kernel_run kernel-migrate "$@"
+        echo "[kernel-api migrate] no pre-migration dump: the customer is still being created"
+        echo "MIGRATE-RESULT customer=x applied=9 already=0"
+        echo "AUTHZ-SYNC-SKIPPED after migrate (TENANT_PROXY_SHARED_SECRET is required); the boot sync will write the catalogue" >&2
+        exit 0 ;;
+    *" run "*" kernel-api "*)
+        kernel_run catalogue-sync "$@"
+        echo "AUTHZ-SYNC x roles=12 capabilities=40 skipped=0 module_disabled=0"
+        exit 0 ;;
     *" run "*" tenant-create "*)
         all="$*"
-        label=""; prev=""
-        for a in "$@"; do [ "$prev" = --label ] && label="${a#gremion.request=}"; prev="$a"; done
+        label="$(request_label "$@")"
         # the read-only mounts the create passes (tenant config, DPIA decisions)
         for a in "$@"; do
             case "$a" in
@@ -136,19 +190,7 @@ case " $* " in
         verb="$1"; slug="${2:-}"
         order "tc ${verb} ${slug}"
         printf '%s\n' "$all" >> "$R/tc-argv.log"
-        if [ -f "$R/hang-${verb}" ]; then
-            if [ -n "$label" ]; then
-                mkdir -p "$R/containers"
-                # the container: its own session, no fd of the client
-                setsid bash -c 'printf "%s" "$2" > "$1/containers/$$"; sleep 60; touch "$1/container-completed"' _ "$R" "$label" \
-                    < /dev/null > /dev/null 2>&1 3>&- 8>&- 9>&- &
-                i=0; while [ "$i" -lt 50 ] && [ -z "$(live_containers "$label")" ]; do sleep 0.1; i=$((i + 1)); done
-            fi
-            touch "$R/hung"; echo $$ > "$R/hang.pid"
-            sleep 60
-            # reached only when nothing killed the hung step (MED-4)
-            touch "$R/hang-completed"
-        fi
+        maybe_hang "$verb" "$label"
         [ -f "$R/fail-silent-${verb}" ] && exit 3
         [ -f "$R/fail-${verb}" ] && { echo "[tenant-create] FAILED: ${verb} (fixture)" >&2; exit 1; }
         case "$verb" in
@@ -160,6 +202,17 @@ case " $* " in
                 [ -f "$R/leak" ] && echo "APP-PASSWORD: unit-app-secret-t043d" >&2
                 echo '{"phase":"a"}' ;;
             phase-b) echo "[tenant-create] phase B ${slug}: enabled [calendar, votes]" >&2 ;;
+            status)
+                if [ -f "$R/status-answer" ]; then cat "$R/status-answer"
+                else printf '{"slug":"%s","customerId":"0192f0c4-0000-7000-8000-00000000c001","status":"%s","host":"rat.alpha.example","complete":true,"steps":[]}\n' \
+                        "$slug" "$(cat "$R/customer-status" 2>/dev/null || echo provisioning)"
+                fi ;;
+            activate) echo active > "$R/customer-status" ;;
+            adopt-kernel-roster)
+                echo "[tenant-create] adopt-kernel-roster ${slug}: adopted" >&2
+                if [ -f "$R/adopt-answer" ]; then cat "$R/adopt-answer"
+                else printf '{"verb":"adopt-kernel-roster","slug":"%s","roster":{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":2,"failed":0,"totpRequired":0}}}\n' "$slug"
+                fi ;;
             render-router)
                 # TRD-440 fixture: a container appears while the router is written
                 [ -f "$R/extra-container" ] && touch "$R/after"

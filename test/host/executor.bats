@@ -12,6 +12,7 @@
 load 'test_helper/host'
 
 OP='8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
+CUSTOMER='0192f0c4-0000-7000-8000-00000000c001'
 REQ='0192f0c4-0000-7000-8000-00000000000a'
 FIX="${HOST_TEST_DIR}/fixtures/executor"
 UNIT="${HOST_SRC}/templates/systemd/gremion-executor.service"
@@ -111,14 +112,15 @@ outcome() { cat "${GREMION_ROOT}/outcome" 2>/dev/null || true; }
     [ "$(sort -u "${GREMION_ROOT}/psql-roles.log")" = gremion_executor ]
 }
 
-@test "create: verify, mark verified, phase A, the mail step, record-step, phase B, the router, finish succeeded -- in that order" {
+@test "create: verify, mark verified, phase A, the mail step, record-step, phase B, the new user management, the router, finish succeeded -- in that order" {
     queue create
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
     run steps
     local want=("psql claim" "tc request-verify ${REQ}" "psql mark-verified" "tc phase-a alpha-rat"
                 "vendor-mail realm-smtp --realm alpha-rat --tenant alpha_rat" "tc record-step alpha-rat"
-                "tc phase-b alpha-rat" "tc render-router alpha-rat" "tc activate alpha-rat" "psql finish succeeded")
+                "tc phase-b alpha-rat" "tc status alpha-rat" "run kernel-migrate ${CUSTOMER}" "run catalogue-sync ${CUSTOMER}"
+                "tc adopt-kernel-roster alpha-rat" "tc render-router alpha-rat" "tc activate alpha-rat" "psql finish succeeded")
     [ "${#lines[@]}" -eq "${#want[@]}" ] || { echo "$output"; return 1; }
     local i
     for i in "${!want[@]}"; do [ "${lines[$i]}" = "${want[$i]}" ] || { echo "line $i: '${lines[$i]}' want '${want[$i]}'"; echo "$output"; return 1; }; done
@@ -132,9 +134,9 @@ outcome() { cat "${GREMION_ROOT}/outcome" 2>/dev/null || true; }
     run awk '{print $2}' "${GREMION_ROOT}/events.log"
     # (H4 LOW-7: activate and the TRD-440 measurement before and after are
     # steps of their own)
-    [[ "$(uniq <<< "$output" | tr '\n' ' ')" == "claim verify trd-440 phase-a mail record-step phase-b router activate trd-440 " ]] || { cat "${GREMION_ROOT}/events.log"; return 1; }
-    # 8 step markers + the real renewal before the handler starts (MED-3)
-    [ "$(grep -c "^renew ${REQ} h1.example$" "${GREMION_ROOT}/renews.log")" -eq 9 ]
+    [[ "$(uniq <<< "$output" | tr '\n' ' ')" == "claim verify trd-440 phase-a mail record-step phase-b kernel-migrate catalogue-sync roster router activate trd-440 " ]] || { cat "${GREMION_ROOT}/events.log"; return 1; }
+    # 11 step markers + the real renewal before the handler starts (MED-3)
+    [ "$(grep -c "^renew ${REQ} h1.example$" "${GREMION_ROOT}/renews.log")" -eq 12 ]
     [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
 }
 
@@ -231,6 +233,139 @@ outcome() { cat "${GREMION_ROOT}/outcome" 2>/dev/null || true; }
     run steps
     [ "$output" = $'psql claim\ntc request-verify '"${REQ}"$'\npsql mark-verified\npsql finish refused' ] || { echo "$output"; return 1; }
     [ "$(outcome)" = "no handler for import_isolation" ]
+}
+
+# ---------------------------------------------------------------------------
+# The new user management at the end of a creation (kernel-api migration of this
+# customer, catalogue sync, adopt-kernel-roster). A step that does not get there
+# leaves the creation running to the end: the request says what is open.
+
+REPEAT='repeat with: gremion-tenant adopt-kernel-roster alpha-rat --reason <text>'
+
+# left_open <step> -- the customer is created and live, the request succeeded WITH the open point naming the step and
+# the command, and an error event stands at that step
+left_open() {
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc render-router alpha-rat' "$ORDER" || { echo "no router"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: "*"$1"*"; ${REPEAT}" ]] || { outcome; return 1; }
+    grep -q "^error $1 " "${GREMION_ROOT}/events.log" || { echo "no error event at step $1"; cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
+@test "roster: the two kernel-api runs carry the whole node command for exactly this customer, the request label, the active colour and no secret" {
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local argv="${GREMION_ROOT}/run-argv.log"
+    [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion.request=${REQ} --label gremion\.kernel-run=[0-9-]+ kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER}\$" "$argv"
+    # the events collector skips the one-off: its label of the service is emptied
+    assert_present "--label gremion.request=${REQ} --label org.gremion.events-metrics= --label gremion\.kernel-run=[0-9-]+ kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
+}
+
+@test "roster: a migration that fails: no sync, no adoption, the customer goes live with the open point" {
+    touch "${GREMION_ROOT}/fail-kernel-migrate"
+    queue create
+    run "$EXEC" --once
+    left_open kernel-migrate
+    ! grep -q 'catalogue-sync\|adopt-kernel-roster' "$ORDER" || { steps; return 1; }
+}
+
+@test "roster: a catalogue sync that fails: no adoption, the customer goes live with the open point" {
+    touch "${GREMION_ROOT}/fail-catalogue-sync"
+    queue create
+    run "$EXEC" --once
+    left_open catalogue-sync
+    ! grep -q 'adopt-kernel-roster' "$ORDER" || { steps; return 1; }
+}
+
+@test "roster: an adoption verb that fails is an open point" {
+    touch "${GREMION_ROOT}/fail-adopt-kernel-roster"
+    queue create
+    run "$EXEC" --once
+    left_open roster
+}
+
+# adoption_answers <roster json> -- the verb exits 0 (only `failed` is non-zero in the real one): the answer decides
+adoption_answers() {
+    printf '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":%s}\n' "$1" > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    left_open roster
+}
+
+@test "roster: pending is not success" { adoption_answers '{"status":"pending","code":"catalogue_not_synced","next":"x"}'; }
+@test "roster: refused is not success" { adoption_answers '{"status":"refused","code":"no_council_admin","quarantined":0}'; }
+@test "roster: failed is not success" { adoption_answers '{"status":"failed","code":"error"}'; }
+@test "roster: adopted with an administrator whose realm roles did not follow is not success: the open point says the customer IS on the new one" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":1,"failed":1,"totpRequired":0}}}' > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: the customer is on the new user management, but the realm roles of 1 administrator(s) did not follow; ${REPEAT}" ]] || { outcome; return 1; }
+    grep -q "^error roster " "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
+@test "roster: a verb that prints no JSON line is not success" {
+    echo 'nothing to see' > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    left_open roster
+}
+
+@test "roster: already_kernel is success" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"already_kernel"}}' > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
+}
+
+@test "roster: a note left in the workdir by a killed attempt is not the next run's: a clean create ends without one" {
+    mkdir -p "${GREMION_ROOT}/runtime/executor/${REQ}"
+    printf 'open: the note of an attempt that was killed' > "${GREMION_ROOT}/runtime/executor/${REQ}/note"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
+}
+
+@test "roster: a rerun of the creation of an ACTIVE customer runs no migration, sync or adoption; the note names the command" {
+    echo active > "${GREMION_ROOT}/customer-status"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    ! grep -q '^run \|adopt-kernel-roster' "$ORDER" || { steps; return 1; }
+    # a note, not an open point: the panel cannot tell the two apart by anything but the outcome's word
+    [[ "$(outcome)" == "create alpha-rat: succeeded, note: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { outcome; return 1; }
+    # nothing failed, and the progress list of an earlier run is not turned into an open one
+    assert_absent '^error |^[a-z]+ (kernel-migrate|catalogue-sync|roster) ' "${GREMION_ROOT}/events.log" 'an error or a roster step event on a rerun of an active customer'
+}
+
+@test "roster: an unreadable customer state is an open point, never taken as active" {
+    echo 'not json' > "${GREMION_ROOT}/status-answer"
+    queue create
+    run "$EXEC" --once
+    left_open roster
+    ! grep -q '^run \|adopt-kernel-roster' "$ORDER" || { steps; return 1; }
+    [[ "$(outcome)" != *"already active"* ]] || { outcome; return 1; }
+}
+
+@test "roster: a failing status verb is an open point and the creation still ends" {
+    touch "${GREMION_ROOT}/fail-status"
+    queue create
+    run "$EXEC" --once
+    left_open roster
+}
+
+@test "roster: under an older release library without kernel_api_once the executor still runs its requests" {
+    sed -i '/^kernel_api_once()/,/^}/d' "${REL}/infra/host/lib/customer-ops.sh"
+    echo active > "${GREMION_ROOT}/customer-status"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
 }
 
 @test "a phase B failure: finished failed naming phase-b; the events carry its lines; no router" {
@@ -549,6 +684,22 @@ executor_procs() { pgrep -f "${GREMION_ROOT}/bin/gremion-executor" || true; }
     container_killed
     timeline_confirmed_before "finish failed" "$REQ"
 }
+
+# hung_run_is_killed <hang file> -- the kernel-api runs carry the request's label like every tenant-create run
+hung_run_is_killed() {
+    touch "${GREMION_ROOT}/refuse-renew-when-hung" "${GREMION_ROOT}/$1"
+    queue create
+    local t0=$SECONDS
+    GREMION_EXECUTOR_RENEW_SECONDS=1 run "$EXEC" --once
+    [ "$status" -ne 0 ] || { echo "$output"; return 1; }
+    (( SECONDS - t0 < 30 )) || { echo "took $((SECONDS - t0)) s"; return 1; }
+    handler_killed
+    container_killed
+    timeline_confirmed_before "finish failed" "$REQ"
+}
+
+@test "H4 HIGH-1: a lost lease kills the kernel-migrate container too" { hung_run_is_killed hang-kernel-migrate; }
+@test "H4 HIGH-1: a lost lease kills the catalogue-sync container too" { hung_run_is_killed hang-catalogue-sync; }
 
 @test "H4 HIGH-1: a container that cannot be confirmed gone: the request is NOT finished (no early retry), loud, non-zero" {
     touch "${GREMION_ROOT}/refuse-renew-when-hung" "${GREMION_ROOT}/hang-phase-a" "${GREMION_ROOT}/container-unkillable"

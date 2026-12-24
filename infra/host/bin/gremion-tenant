@@ -14,6 +14,15 @@ set -euo pipefail
 #   gremion-tenant request <kind> --args-file <0600 json> --operator <uuid> --reason <text>
 #   gremion-tenant requests [--slug <slug>]
 #   gremion-tenant export <slug> <dir>
+#   gremion-tenant adopt-kernel-roster <slug> --reason <text>
+#
+# `adopt-kernel-roster` moves ONE ACTIVE customer to the new user management and
+# is the repeat command of a creation that left it open: the kernel-api
+# migration of this customer (a pre-migration dump it takes is retired after
+# success), its catalogue sync, then the container verb of the same name. Exit 0
+# only when the customer is on it and every administrator's roles followed; a
+# move whose roles did not follow says that the customer is on it. A customer
+# that is still being created is refused: repeat its creation.
 #
 # `export` (TRD-149/150/151): the tenant's data in open formats (CSV + JSON per
 # table, manifest.json listing what is included and what is excluded and why),
@@ -87,6 +96,8 @@ usage: gremion-tenant <verb> [args...]
   resume <slug> --operator <uuid> --reason <text>
   reconcile <slug> [--apply --reason <text>]   (--reason also accepted without --apply)
   export <slug> <dir>
+  adopt-kernel-roster <slug> --reason <text>
+      (switches an ACTIVE customer to the new user management, without a preview)
 Every verb that reaches a customer's data is recorded in the access record
 (oac.access_record) first; the actor is the login user (SUDO_USER, else id -un),
 self-asserted under a root shell.
@@ -569,6 +580,46 @@ cmd_reconcile() {
     customer_reconcile "$slug" ${rest[@]+"${rest[@]}"}
 }
 
+# adopt-kernel-roster <slug> --reason <text> -- the explicit act that moves an
+# existing customer (customer-ops.sh customer_roster_to_kernel, the block a
+# creation runs). Record first, then act; the host lock for the whole run.
+cmd_adopt_kernel_roster() {
+    local slug="${1:-}"; shift || true
+    need_slug "$slug"
+    local reason=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --reason) need_value "$@"; reason="$2"; shift 2 ;;
+            *) die "adopt-kernel-roster: unknown argument: $1" "$GREMION_EXIT_USAGE" ;;
+        esac
+    done
+    [[ -n "$reason" ]] || die "adopt-kernel-roster needs --reason <10 to 500 characters> (it is audited)" "$GREMION_EXIT_USAGE"
+    acquire_host_lock
+    host_access adopt_kernel_roster "$slug" "$reason" "Mandant ${slug} auf die neue Benutzerverwaltung umstellen (adopt-kernel-roster)"
+    active_colour
+    local out="" line="" status="" customer="" rc=0 step=""
+    out="$(tc status "$slug" < /dev/null)" || die "the state of ${slug} could not be read; nothing was changed" "$GREMION_EXIT_ASSERT"
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
+    customer="$(jq -r '.customerId // empty' <<< "$line" 2>/dev/null)" || customer=""
+    case "$status" in
+        active) ;;
+        provisioning) die "${slug} is still being created: repeat its creation (a new create request), which runs this step itself" "$GREMION_EXIT_USAGE" ;;
+        '') die "the state of ${slug} could not be read; nothing was changed" "$GREMION_EXIT_ASSERT" ;;
+        *) die "${slug} is ${status}: only an active customer is switched" "$GREMION_EXIT_USAGE" ;;
+    esac
+    customer_roster_to_kernel "$slug" "$customer" --retire-dump || rc=$?
+    case "$rc" in
+        0) ok "${slug} is on the new user management"; return 0 ;;
+        11) step=kernel-migrate ;;
+        12) step=catalogue-sync ;;
+        14) die "${slug} is on the new user management, but the realm roles of ${ROSTER_ROLES_LEFT} did not follow. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT" ;;
+        15) die "adopt-kernel-roster of ${slug} stopped at step roster without an answer; whether ${slug} is on the new user management is not known. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT" ;;
+        *) step=roster ;;
+    esac
+    die "adopt-kernel-roster of ${slug} stopped at step ${step}; the customer works as before. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT"
+}
+
 cmd_status() {
     local slug="${1:-}"
     need_slug "$slug"
@@ -734,6 +785,7 @@ main() {
         reconcile) cmd_reconcile "$@" ;;
         status)    cmd_status "$@" ;;
         export)    cmd_export "$@" ;;
+        adopt-kernel-roster) cmd_adopt_kernel_roster "$@" ;;
         panel)     cmd_panel "$@" ;;
         operator)  cmd_operator "$@" ;;
         *) usage >&2; die "unknown verb: ${verb}" "$GREMION_EXIT_USAGE" ;;

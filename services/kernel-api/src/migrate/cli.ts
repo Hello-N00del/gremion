@@ -1,4 +1,4 @@
-// services/kernel-api/src/migrate/cli.ts — `kernel-api migrate [--customer <id>]`
+// services/kernel-api/src/migrate/cli.ts — `kernel-api migrate [--customer <id> [--retire-dump]]`
 // (Q10; the image's `node dist/index.js migrate ...`, the kernel-api-migrate
 // one-shot's command).
 //
@@ -12,9 +12,17 @@
 // Output: one MIGRATE-RESULT line per customer migrated, one MIGRATE-SKIPPED
 // per customer skipped, one MIGRATE-FAILED per failure; exit 0 only when
 // nothing failed, 1 otherwise (naming every failed customer), 2 on usage.
+//
+// --retire-dump (one customer only; the host's `adopt-kernel-roster` passes it):
+// after a run that succeeded, the dump THIS run took is retired, so it does not
+// stand in the way of the next release. A dump an earlier run left is named and
+// kept, also when nothing was pending and this run took none. A run that failed
+// keeps its dump. Without the flag nothing changes.
 import type { Sql } from '@gremion/db'
+import { liveDumpsOfDatabase, retireDump, type TakenDump } from '@gremion/tenant-store/dump'
 import postgres from 'postgres'
 import { allowsEnvRefs, createSecretResolver } from '../tenancy/secrets.ts'
+import { kernelDatabaseOf } from '../tenancy/target.ts'
 import { MigrateError, migrateAllCustomers, migrateKernelDb, type MigrateOptions } from './migrate.ts'
 
 export interface CliIo {
@@ -30,12 +38,53 @@ export interface MigrateCliDeps {
 
 class UsageError extends Error {}
 
-function parse(argv: readonly string[]): { customer?: string } {
+function parse(argv: readonly string[]): { customer?: string; retireDump?: boolean } {
   const [cmd, ...rest] = argv
   if (cmd !== 'migrate') throw new UsageError(`unknown command ${JSON.stringify(cmd)}`)
   if (rest.length === 0) return {}
-  if (rest.length === 2 && rest[0] === '--customer' && rest[1] && !rest[1].startsWith('--')) return { customer: rest[1] }
+  // --customer stays first: the catalogue sync after a migrate reads it from that place (syncAfterMigrate)
+  const [flag, customer, last, ...more] = rest
+  if (flag === '--customer' && customer && !customer.startsWith('--') && more.length === 0) {
+    if (last === undefined) return { customer }
+    if (last === '--retire-dump') return { customer, retireDump: true }
+  }
   throw new UsageError(`unexpected arguments ${rest.join(' ')}`)
+}
+
+/** What `--retire-dump` does with the dump of a run that succeeded. False: a dump this run made is still live (said, with the command). */
+export async function settleDump(
+  dump: TakenDump | undefined,
+  o: { dumpDir: string | undefined; releaseRef: string; database: string; audit(line: string): void; fs?: MigrateOptions['dumpFs']; retire?: typeof retireDump },
+  io: CliIo,
+): Promise<boolean> {
+  const discardOf = (release: string) => `gremion-migration-dump discard --release ${release} --reason <text>`
+  if (!dump) {
+    // nothing was pending, so this run took none: what an earlier run left is only in the ledger
+    try {
+      for (const d of liveDumpsOfDatabase(o.dumpDir, o.database, o.fs ? { fs: o.fs } : {})) {
+        io.out(`the pre-migration dump ${d.id} of ${o.database} is from an earlier run and is still there; once the customer is checked, discard it: ${discardOf(d.release)}`)
+      }
+    } catch (err) {
+      io.err(`whether an earlier pre-migration dump of ${o.database} is still there could not be checked (${(err as Error).message}); look with: gremion-migration-dump status`)
+    }
+    return true
+  }
+  const discard = discardOf(o.releaseRef)
+  if (dump.status === 'reused') {
+    io.out(`the pre-migration dump ${dump.id} of ${o.database} is from an earlier run and was kept; once the customer is checked, discard it: ${discard}`)
+    return true
+  }
+  try {
+    // `created` means no other live dump of this release and database existed, so this retires this run's and nothing else
+    await (o.retire ?? retireDump)(o.dumpDir, o.releaseRef, o.database, 'kernel migration of one customer succeeded', {
+      audit: (l) => o.audit(l),
+      ...(o.fs ? { fs: o.fs } : {}),
+    })
+    return true
+  } catch (err) {
+    io.err(`the migration is applied, but its pre-migration dump ${dump.id} of ${o.database} could not be retired (${(err as Error).message}); it holds the next release until: ${discard}`)
+    return false
+  }
 }
 
 export async function runMigrateCli(
@@ -45,11 +94,11 @@ export async function runMigrateCli(
   roots: { dirs: readonly string[]; kernelRoot: string },
   deps: MigrateCliDeps = {},
 ): Promise<number> {
-  let args: { customer?: string }
+  let args: { customer?: string; retireDump?: boolean }
   try {
     args = parse(argv)
   } catch (err) {
-    io.err(`usage: kernel-api migrate [--customer <customer id>]  (${(err as Error).message})`)
+    io.err(`usage: kernel-api migrate [--customer <customer id> [--retire-dump]]  (${(err as Error).message})`)
     return 2
   }
   const missing = ['KERNEL_API_CONTROL_DB_URL', 'GREMION_KERNEL_PG_DIRECT_URL', 'GREMION_RELEASE_REF'].filter((k) => !env[k]?.trim())
@@ -89,8 +138,13 @@ export async function runMigrateCli(
   try {
     if (args.customer !== undefined) {
       try {
-        const r = await migrateKernelDb(args.customer, options)
+        let taken: TakenDump | undefined
+        const r = await migrateKernelDb(args.customer, args.retireDump ? { ...options, onDump: (d) => (taken = d) } : options)
         io.out(`MIGRATE-RESULT customer=${r.customerId} applied=${r.applied.length} already=${r.alreadyApplied}${r.applied.length === 0 ? ' dump=none' : ''}`)
+        if (args.retireDump) {
+          const settled = await settleDump(taken, { dumpDir: options.dumpDir, releaseRef: options.releaseRef, database: kernelDatabaseOf(r.customerId), audit: (l) => options.audit(l), ...(options.dumpFs ? { fs: options.dumpFs } : {}) }, io)
+          if (!settled) return 1
+        }
         return 0
       } catch (err) {
         io.err(`MIGRATE-FAILED customer=${args.customer} ${describe(err)}`)

@@ -33,15 +33,18 @@ import, purge, Karenz, export and CD module-step verbs (`enable-module`, `disabl
 exits with a usage error.
 
 `adopt-kernel-roster <slug>` moves a customer's roster to the kernel model (the roster cutover, run by the
-provisioner as the service principal `provisioner-service`). Phase B asks for it as its last act while the customer is
+provisioner as the service principal `provisioner-service`). A **new** customer is moved by its own creation, with no
+further command ([The new user management](#the-new-user-management-at-the-end-of-a-creation)). Phase B asks for it as
+its last act while the customer is
 still being created (its control row is `provisioning` when phase B begins; a resumed create and a deferred
 activation count as being created) and prints the answer as `roster` in its result line. Phase B never switches a
 customer that was already `active` when it began: switching an existing customer is a decision of its own. It calls
 nothing of the adoption for it and reports `roster.status` `not_asked` with the code `customer_active` and the
-command to run (`adopt-kernel-roster <slug>`), which stays the deliberate act and works for an active customer. While the kernel-api chain and its catalogue sync have not run for the
-customer (the deploy applies them, not the create) the answer is `pending` with a code (`idt_missing`,
-`catalogue_not_synced`, `kinds_missing`): the customer works in app mode, and the verb is run once the chain
-has run. It is idempotent: on a customer on the kernel roster it moves nothing, the answer says so
+command to run (`adopt-kernel-roster <slug>`), which stays the deliberate act and works for an active customer (on a
+host: `gremion-tenant adopt-kernel-roster`, which also runs the chain). While the kernel-api chain and its catalogue sync
+have not run for the customer the answer is `pending` with a code (`idt_missing`, `catalogue_not_synced`,
+`kinds_missing`) and the customer works in app mode. In a new customer's phase B that is the usual answer: the host runs
+the chain right afterwards and asks again. It is idempotent: on a customer on the kernel roster it moves nothing, the answer says so
 (`already_kernel`), and the realm roles of its administrators are projected again. When a projection does not
 reach everybody, the log line of the verb says for how many; run the verb again. In kernel mode
 `seed-vertical` and `import-apply` write the roster through the kernel model; a row of an import list for a
@@ -64,11 +67,14 @@ customer screens. The one break-glass path is `gremion-tenant request <kind>
 --args-file <0600 json> --operator <uuid> --reason <text>`, which puts the
 same request into the same queue, flagged `origin=host`.
 
-One host verb stays a supported operator step: `gremion-tenant reconcile <slug>
-[--apply --reason <text>]`. It is audited, a plain run only reports drift, and it is
+Two host verbs stay supported operator steps. `gremion-tenant reconcile <slug>
+[--apply --reason <text>]` is audited, a plain run only reports drift, and it is
 what an upgrade runs for every customer (`docs/ops/runbook/upgrade.md`, step 8), because
-that step needs the report on stdout, which a queued request does not give. The A7 docs
-guard (`test/host/executor.bats`) therefore exempts `reconcile` and nothing else.
+that step needs the report on stdout, which a queued request does not give.
+`gremion-tenant adopt-kernel-roster <slug> --reason <text>` is the audited repeat command
+of the new user management ([below](#the-new-user-management-at-the-end-of-a-creation)).
+The A7 docs guard (`test/host/executor.bats`) refuses `create`, `suspend`, `resume` and
+`status` outside this note.
 <!-- /gremion-tenant decommission note -->
 
 ## The control plane and the per-tenant silo
@@ -167,6 +173,7 @@ step has run:
 | container, phase A (`tenant-create phase-a`) | `realm_created`, `database_created` (kernel database), `governance_database_created`, `domain_bound`, `storage_prefix_reserved`, `first_body_created`, `broker_account_created` |
 | host | `mail_principal_issued` (the vendor mail principal and the realm's sender; the one-shot is then told with `record-step`) |
 | container, phase B (`tenant-create phase-b`) | `first_accounts_created`, the `--enable` modules through the gate; the customer stays `provisioning` |
+| host, then containers (no ledger step; only while the customer is `provisioning`) | the new user management: the kernel-api migration of this customer, its catalogue sync, `tenant-create adopt-kernel-roster` ([below](#the-new-user-management-at-the-end-of-a-creation)) |
 | host | the customer's router file `etc/edge/tenant-<slug>.yml` (`render-router`), then `activate` flips `status='active'` once all nine steps are done |
 
 Properties the pipeline keeps:
@@ -197,6 +204,65 @@ The environment contract of the one-shot (every variable is checked before it
 connects anywhere; a missing one is a named exit-2 failure) is the table in
 [docs/ops/pooled-stack-layout.md](../ops/pooled-stack-layout.md), section "The
 tenant-create environment contract".
+
+## The new user management at the end of a creation
+
+A new customer ends on the new user management (`roster.source = kernel`) without a further command. The control panel
+and the host break-glass create run the same code (`customer_roster_to_kernel` in `infra/host/lib/customer-ops.sh`),
+after phase B and before the router and the activation, with the image of the active colour:
+
+1. `kernel-api-migrate` for this customer only (`node services/kernel-api/dist/index.js migrate --customer <id>`). No
+   pre-migration dump is taken while the customer is `provisioning`: the database was made by the same creation and no
+   user has reached it. The line `AUTHZ-SYNC-SKIPPED after migrate` of this run is expected, the next step does the sync.
+2. The catalogue sync, in a one-off of the `kernel-api` service (`authz sync --customer <id>`).
+3. `tenant-create adopt-kernel-roster <slug>`. Only `adopted` or `already_kernel` with every administrator's realm
+   roles in line counts as done.
+
+The two first administrators can use the new pages right away; the second-factor rules are unchanged.
+
+**When a step does not finish,** the creation goes on and the customer is activated. The request ends `succeeded` with
+the outcome `create <slug>: succeeded, open: ...`, which says what is open and names the repeat command:
+
+- a step (`kernel-migrate`, `catalogue-sync` or `roster`) did not finish: the customer works as before (app mode). After
+  `roster`, the request's events say what the last step answered;
+- the move succeeded but the realm roles of an administrator did not follow: the customer **is** on the new user
+  management. Repeat the command, so that the roles follow.
+
+The control panel shows "Erledigt, ein Punkt offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line
+describes the creation only: it stays as it is after a successful repeat on the host.
+
+**A run that does not end** is stopped. Each of the two kernel-api runs (steps 1 and 2) may last 15 minutes
+(`GREMION_KERNEL_RUN_LIMIT_SECONDS`); at the limit the host stops the run's container and the step has failed, like any
+other failed step. A migration that is stopped while it takes a pre-migration dump (an `active` customer only) can leave
+`ledger.lock` and an unfinished dump file in the dump directory. The next dump refuses and names the lock: check that no
+dump is running, then remove the lock and the file that has no line in `ledger.jsonl`.
+
+**When the creation stops** before the activation (a failed later step, a lost executor), the customer stays
+`provisioning`: a new create request runs the three steps again, each of them idempotent. A rerun of the creation of a
+customer that exists already never switches it; the request says so and names the command, as a note
+(`succeeded, note: ...`, shown in the panel as done with a note, not as an open point). If the executor dies between the
+activation and the end of the request, the next attempt sees an active customer and reports that note; an error event of
+the first attempt stays in the request's events.
+
+**The repeat command** (on the host, for an `active` customer only):
+
+```bash
+gremion-tenant adopt-kernel-roster <slug> --reason "<why, 10 to 500 characters>"
+```
+
+It is recorded in the access record, takes the host lock (exit 3 when busy) and runs the same three steps. Exit 0 means
+the customer is on the new user management and every administrator's roles followed. Exit 1 names the step it stopped
+at, or says that the customer is on the new user management and whose realm roles did not follow. When the last step
+gave no answer at all, it says that this is not known. The command can be repeated in every case. It switches **without a preview**: for a customer whose people already work in the system, have their IT
+administrator run the preview first (`POST /api/settings/roster-cutover` with `{"action":"preview"}`). On such a
+customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. A run
+that fails after the dump was taken leaves it, and it holds the next release until it is discarded. A later run that
+succeeds does not remove it: it names the dump and prints the command,
+`gremion-migration-dump discard --release <tag> --reason <text>`. That discards every dump of the release, so look at
+`gremion-migration-dump status` first.
+
+`gremion-executor` is an installed copy (bootstrap stage `executor`): update it with the release and restart it. An
+older executor runs the three steps too, but shows an open point only among the request's events, not in its outcome.
 
 ## Per-tenant backup
 
