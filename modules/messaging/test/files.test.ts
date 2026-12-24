@@ -194,12 +194,39 @@ describe('the leaf: sending a file', () => {
   const send = (body: Record<string, unknown>) =>
     run('messages.send', { userToken: 'tok', roomId: ROOM, content, ...body })
 
-  it('uses the send id as the transaction id and sends the content as it is', async () => {
+  const who = () => json({ user_id: ANNA })
+
+  it('looks for an earlier send, then sends the content with the send id in it and as the transaction id', async () => {
+    fetchMock.mockResolvedValueOnce(who())
+    fetchMock.mockResolvedValueOnce(json({ chunk: [] }))
     fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
 
     expect(await send({ txnId: 'send-1' })).toEqual({ status: 200, body: { eventId: '$sent' } })
-    expect(sent()[0]).toMatch(/\/send\/m\.room\.message\/send-1$/)
-    expect(JSON.parse(sent()[1].body as string)).toEqual(content)
+
+    const calls = fetchMock.mock.calls as [string, RequestInit][]
+    expect(calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)).toEqual([
+      'GET /_matrix/client/v3/account/whoami',
+      `GET /_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/messages`,
+      `PUT /_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/send-1`,
+    ])
+    expect(JSON.parse(new URL(calls[1]![0]).searchParams.get('filter')!)).toEqual({ types: ['m.room.message'], senders: [ANNA] })
+    expect(JSON.parse(calls[2]![1].body as string)).toEqual({ ...content, 'org.gremion.send_id': 'send-1' })
+  })
+
+  it('answers a repeat with another token of the person with the first message and sends nothing', async () => {
+    const events: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/account/whoami')) return who()
+      if (init.method === 'GET') return json({ chunk: events })
+      const event = { event_id: `$event${events.length + 1}`, sender: ANNA, origin_server_ts: Date.now(), content: JSON.parse(init.body as string) }
+      events.unshift(event)
+      return json({ event_id: event.event_id })
+    })
+
+    const first = await send({ userToken: 'token-a', txnId: 'key-1' })
+    const second = await send({ userToken: 'token-b', txnId: 'key-1' })
+
+    expect([second, events.length]).toEqual([first, 1])
   })
 
   it('makes a transaction id of its own without one', async () => {
@@ -210,10 +237,33 @@ describe('the leaf: sending a file', () => {
     expect(sent()[0]).toMatch(/\/send\/m\.room\.message\/[0-9a-f-]{36}$/)
   })
 
-  it.each([403, 429])('keeps a %i of a file message', async (status) => {
+  it.each([403, 429])('keeps a %i of a file message, from the read of the earlier messages', async (status) => {
+    fetchMock.mockResolvedValueOnce(who())
     fetchMock.mockResolvedValueOnce(json({ errcode: 'M_X' }, status))
 
     expect((await send({ txnId: 'send-1' })).status).toBe(status)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([403, 429])('keeps a %i of a file message, from the send', async (status) => {
+    fetchMock.mockResolvedValueOnce(who())
+    fetchMock.mockResolvedValueOnce(json({ chunk: [] }))
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_X' }, status))
+
+    expect((await send({ txnId: 'send-1' })).status).toBe(status)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  // The app logs the body of an error answer, and the lookup names the chat id in the query of its read.
+  it('names no chat id in the error of a failed read', async () => {
+    fetchMock.mockResolvedValueOnce(who())
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_FORBIDDEN' }, 403))
+
+    const answer = await send({ txnId: 'send-1' })
+
+    expect(answer.status).toBe(403)
+    expect(JSON.stringify(answer.body)).toContain('403')
+    expect(JSON.stringify(answer.body)).not.toMatch(/anna|senders|filter/)
   })
 
   it.each([403, 429])('answers 502 for a %i of a text message, as before', async (status) => {
@@ -243,10 +293,13 @@ describe('the leaf: sending a file', () => {
   })
 })
 
-describe('the file parser of the leaf', () => {
+describe.each([
+  ['the file parser', 'file-events.ts', 'files/file-events.ts'],
+  ['the lookup of an earlier send', 'send-once.ts', 'send-once.ts'],
+])('%s of the leaf', (_what, leaf, app) => {
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
   it('is the same as the one of the app', () => {
-    expect(source('../src/matrix/file-events.ts')).toBe(source('../app/lib/server/messages/files/file-events.ts'))
+    expect(source(`../src/matrix/${leaf}`)).toBe(source(`../app/lib/server/messages/${app}`))
   })
 })

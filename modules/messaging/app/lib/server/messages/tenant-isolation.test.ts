@@ -633,7 +633,12 @@ describe("B's rooms are not listed, readable or writable as A", () => {
     expect(net.since(m).some((r) => r.path.includes('/send/'))).toBe(false)
     const own = await sendInto(A_SHARED, ALICE, 'alice', ROOM_A)
     expect(own.status).toBe(200)
-    expect(net.since(m).some((r) => r.path.endsWith('/send/m.room.message/11111111-2222-4333-8444-555555555555'))).toBe(true)
+    expect(net.since(m).some((r) => /\/send\/m\.room\.message\/[0-9a-f]{64}$/.test(r.path))).toBe(true)
+    // The lookup of an earlier send reads with the token of the person as well.
+    const lookups = net.since(m).filter((r) => r.method === 'GET' && r.path.endsWith(`/rooms/${ROOM_A}/messages`))
+    expect(lookups.length).toBeGreaterThan(0)
+    expect(lookups.every((r) => r.kind === 'user' && sharedSynapse.tokens.get(r.token!) === '@alice:synapse.test')).toBe(true)
+    noUnknownTokens(net.since(m))
   })
 
   it("a file of B's room is refused as A before its message is read or anything is downloaded", async () => {

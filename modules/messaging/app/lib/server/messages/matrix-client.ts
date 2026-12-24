@@ -11,6 +11,7 @@ import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpar
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
+import { findSent, SEND_ID } from './send-once'
 import {
   isPollType,
   parsePollStart,
@@ -704,15 +705,18 @@ class MatrixClient {
     )
   }
 
-  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
-  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
+  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
+  // transaction id as well, so that two sends at the same time under one token make one message.
   async sendMessage(
     userToken: string,
     roomId: string,
     content: Record<string, unknown>,
     txnId?: string
   ): Promise<string> {
-    return this.send(userToken, roomId, 'm.room.message', content, txnId)
+    if (!txnId) return this.send(userToken, roomId, 'm.room.message', content)
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId)
+    return sent ?? this.send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.

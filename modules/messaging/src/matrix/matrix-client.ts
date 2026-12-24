@@ -24,6 +24,7 @@ import {
   type PollData,
   type PollInfo,
 } from './poll-events.js'
+import { findSent, SEND_ID } from './send-once.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
 
@@ -236,7 +237,8 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     })
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string; errcode?: string }
-      throw new MatrixHttpError(`Matrix ${method} ${path} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
+      // Without the query: the app logs this text, and the query of a read can name a chat id.
+      throw new MatrixHttpError(`Matrix ${method} ${path.split('?')[0]} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
     }
     if (res.status === 204) return null
     return res.json()
@@ -381,10 +383,13 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return (res as { event_id: string }).event_id
   }
 
-  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
-  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
+  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
+  // transaction id as well, so that two sends at the same time under one token make one message.
   async function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
-    return send(userToken, roomId, 'm.room.message', content, txnId)
+    if (!txnId) return send(userToken, roomId, 'm.room.message', content)
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId)
+    return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
