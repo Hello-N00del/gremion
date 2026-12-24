@@ -327,6 +327,8 @@ body {
      --base-font-size on <html> (Normal 14 / Groß 16 / Sehr groß 18). The 14px
      fallback keeps default rendering unchanged when the var is unset. */
   font-size: var(--base-font-size, 14px);
+  /* A word longer than its box (a long name or compound) breaks instead of widening the screen. */
+  overflow-wrap: break-word;
   line-height: 1.5;
   color: var(--ink);
   background: var(--paper);
