@@ -1,6 +1,7 @@
 // DELETE /api/messages/rooms/[roomId]/messages/[eventId] (issue 208). A caller deletes their own message with
 // their own chat token; a council or IT admin deletes any message in a room of their customer, as the service
-// account, with an audit entry. The client never says whose message it is: the event is read here.
+// account, with an audit entry. The client never says whose message it is: the event is read here. The files of
+// a deleted message are removed from the chat server.
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
@@ -9,6 +10,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import { getRoomArchiveMarker } from '$lib/server/messages/admin/room-admin'
 import { deleteAsModerator, isMessageType, isRefused } from '$lib/server/messages/admin/message-moderation'
+import { removeFiles } from '$lib/server/messages/files/remove-files'
 
 const bodySchema = z.object({ reason: z.string().max(200).optional() })
 
@@ -89,6 +91,8 @@ export const DELETE: RequestHandler = async (event) => {
     try {
       if (!(await isArchived(roomId))) {
         await mc.redactEvent(accessToken, roomId, eventId, reason)
+        // The files read before the redaction, which empties the content.
+        if (seen?.files) await removeFiles(seen.sender, seen.files.map((file) => file.mxc), roomId)
         return json({ success: true, data: null })
       }
     } catch (err) {
