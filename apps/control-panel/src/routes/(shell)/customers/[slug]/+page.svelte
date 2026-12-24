@@ -8,7 +8,7 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
-  const STATUS_LABEL: Record<string, string> = { done: 'erledigt', pending: 'ausstehend', failed: 'fehlgeschlagen', absent: '—' }
+  const STATUS_LABEL: Record<string, string> = { done: 'erledigt', pending: 'ausstehend', failed: 'fehlgeschlagen', open: 'offen', absent: '—' }
   // No script polls: while a request or the setup is active the page reloads itself
   // (meta refresh, allowed by the panel's CSP), and the link reloads on demand.
 </script>
@@ -61,6 +61,12 @@
           <span class="state">{STATUS_LABEL[s.status]}</span>
         </li>
       {/each}
+      {#if data.userManagement}
+        <li class={data.userManagement}>
+          <span class="label">Neue Benutzerverwaltung (Stand der Einrichtung)</span>
+          <span class="state">{STATUS_LABEL[data.userManagement]}</span>
+        </li>
+      {/if}
     </ol>
   {/if}
 {/if}
@@ -311,7 +317,8 @@
   .steps li.failed .state {
     color: var(--bad);
   }
-  .steps li.pending .state {
+  .steps li.pending .state,
+  .steps li.open .state {
     color: var(--warn);
   }
   .request {

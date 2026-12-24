@@ -197,6 +197,37 @@ run_cp() { # <bash code run after sourcing the proof and the fakes>
     ! grep -qE '"8/8"|eight done ledger rows' "$PROOF"
 }
 
+@test "customer-create-check reads the new user management from the running system: roster.source, the kernel-api ledger, roles, the two admin grants, no live dump, no open point" {
+    local state check
+    state="$(sed -n '/^roster_state() {/,/^}/p' "$PROOF")"
+    grep -qF "rollout_flag WHERE key = 'roster.source'" <<< "$state"
+    grep -qF 'idt.schema_migration' <<< "$state"
+    grep -qF 'idt.role' <<< "$state"
+    grep -qF 'idt.authz_grant' <<< "$state"
+    check="$(sed -n '/^check_new_user_management() {/,/^}/p' "$PROOF")"
+    grep -qF 'roster_state "$id"' <<< "$check"
+    grep -qF 'live_dumps' <<< "$check"
+    grep -qF 'request_outcome' <<< "$check"
+    grep -qF "step IN ('kernel-migrate', 'catalogue-sync', 'roster')" "$PROOF"
+    check="$(sed -n '/^phase_customer_create_check() {/,/^}/p' "$PROOF")"
+    grep -qF 'check_new_user_management "$X"' <<< "$check"
+    grep -qF 'check_new_user_management "$Y"' <<< "$check"
+}
+
+@test "customer-rerun proves the roster is not touched again; customer-roster-repeat drives the host command" {
+    local rerun
+    rerun="$(sed -n '/^phase_customer_rerun() {/,/^}/p' "$PROOF")"
+    grep -qF 'roster_state "$id"' <<< "$rerun"
+    grep -qF 'roster_events "$rid"' <<< "$rerun"
+    grep -qF 'already active' <<< "$rerun"
+    grep -q '^        customer-roster-repeat) phase_customer_roster_repeat ;;' "$PROOF"
+    grep -q '^#   customer-roster-repeat' "$PROOF"
+    rerun="$(sed -n '/^phase_customer_roster_repeat() {/,/^}/p' "$PROOF")"
+    grep -qF 'tenant adopt-kernel-roster "$X" --reason "' <<< "$rerun"
+    grep -qF 'already_kernel' <<< "$rerun"
+    grep -qF 'live_dumps' <<< "$rerun"
+}
+
 @test "customer-governance-db is a phase: run_phase dispatches it, the header documents it, and it is defined (A3-A7)" {
     grep -qE '^        customer-governance-db\) phase_customer_governance_db ;;$' "$PROOF"
     grep -qE '^#   customer-governance-db ' "$PROOF"

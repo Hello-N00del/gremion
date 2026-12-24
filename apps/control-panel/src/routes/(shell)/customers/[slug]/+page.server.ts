@@ -12,7 +12,7 @@ import { DISABLE_LOCKED, moduleActionsOffered, type ModuleKind } from '$lib/modu
 import { describeRequest } from '$lib/request-state'
 import { evidenceFromRequest } from '$lib/server/auth'
 import { loadConfig } from '$lib/server/config'
-import { customerRequests, customerStatus, platformDb } from '$lib/server/customers'
+import { customerRequests, customerStatus, platformDb, userManagement as userManagementOf } from '$lib/server/customers'
 import { secondaryHostModulesFor } from '$lib/server/host-class'
 import { submitLifecycle } from '$lib/server/lifecycle'
 import { LIST_TOO_BIG, loadImportState, memberArgs, readCsvList, submitMemberRequest, type ImportState, type MemberKind, type ValidatedList } from '$lib/server/members'
@@ -48,6 +48,14 @@ export const load: PageServerLoad = async ({ params }) => {
   const offer = lifecycleOffer(status?.status ?? null, newest ? { kind: newest.kind, state: newest.state, outcome: newest.outcome, evidenceVerifiedAt: newest.evidenceVerifiedAt } : null)
   const newestLite = newest ? { kind: newest.kind, state: newest.state, outcome: newest.outcome, evidenceVerifiedAt: newest.evidenceVerifiedAt } : null
   const p = platformDb(r.config)
+  // the setup list's line of the new user management (null: no line)
+  const userManagement =
+    status && p
+      ? await userManagementOf(p, params.slug).catch((err: unknown) => {
+          logRead(`user management events ${params.slug}`, err)
+          return null
+        })
+      : null
   // the "Module" section: what is enabled and what could be, and whether an action can be queued now
   let moduleSection: { canAct: boolean; enabled: CustomerModules['enabled']; available: CustomerModules['available'] } | null = null
   if (status) {
@@ -92,7 +100,7 @@ export const load: PageServerLoad = async ({ params }) => {
   if (p && newest && latest && (latest.phase === 'failed' || latest.phase === 'refused') && newest.kind !== 'reconcile' && newest.kind !== 'import_members') {
     failureEvents = (await requestEvents(p, newest.id).catch(() => [])).map((e) => ({ level: e.level, step: e.step, message: redactAddresses(e.message) }))
   }
-  return { slug: params.slug, status, requests, latest, refresh, offer, moduleSection, memberSection, reconcileEvents, failureEvents }
+  return { slug: params.slug, status, userManagement, requests, latest, refresh, offer, moduleSection, memberSection, reconcileEvents, failureEvents }
 }
 
 // "Mandant sperren" / "Mandant fortsetzen": a suspend or resume REQUEST (TRD-044), only in the state that

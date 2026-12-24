@@ -1,7 +1,8 @@
 // Moving a NEW customer's roster to the kernel model (user management, U14). This is its OWN idempotent operation, not a step that has to succeed
-// inside `create`: when tenant creation ends, the kernel model (`idt.*`) does NOT exist in the customer's database yet. The kernel-api chain (the schema,
-// then the unit kinds and the role rows its catalogue sync writes) is applied later by the kernel-api-migrate one-shot and the boot sync, which only
-// the deploy and the CD data step run; the provisioner never runs that chain. So adoption answers with a stable PENDING code until the model is
+// inside `create`: in phase B the kernel model (`idt.*`) does not exist in a new customer's database yet. The kernel-api chain (the schema, then the
+// unit kinds and the role rows its catalogue sync writes) is applied by the kernel-api-migrate one-shot and the sync, and the provisioner never runs
+// that chain: for a new customer the HOST runs both after phase B and then this operation again (infra/host/lib/customer-ops.sh
+// customer_roster_to_kernel); for existing customers a deploy and CD run it. So adoption answers with a stable PENDING code until the model is
 // ready, leaves the customer in app mode (fully working) and says which command comes next.
 //
 // A REPEAT on a customer that is on the kernel roster moves nothing and projects the realm roles of its administrators again: what failed at the move
@@ -55,8 +56,8 @@ export type RosterAdoption =
   | { status: 'pending'; code: PendingCode; next: string }
   /** the cutover refused or blocked (e.g. `no_council_admin`, `blocked`): nothing was changed, the customer stays in app mode */
   | { status: 'refused'; code: string; quarantined: number }
-  /** an unexpected failure (Keycloak, the database): the code is a token, never a message */
-  | { status: 'failed'; code: string }
+  /** an unexpected failure (Keycloak, the database): the code is a token, never a message; `onKernel`: the customer is on the kernel roster already */
+  | { status: 'failed'; code: string; onKernel?: true }
 
 /** The log line of the `adopt-kernel-roster` verb. */
 export function adoptionLine(slug: string, r: RosterAdoption): string {
@@ -137,7 +138,7 @@ async function projectAgain(deps: AdoptDeps): Promise<RosterAdoption> {
     const d = diagnose(err)
     console.error('[kernel-adoption] the administrators could not be projected again:', JSON.stringify(d))
     log(`roster: the administrators could not be projected again (${failureToken(d)}); the customer stays on the kernel roster, run ${deps.nextCommand} again`)
-    return { status: 'failed', code: failureToken(d) }
+    return { status: 'failed', code: failureToken(d), onKernel: true }
   }
 }
 

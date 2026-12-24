@@ -16,10 +16,15 @@
 # principal, issued and stamped; tenant-create is not on the mail network,
 # TRD-045), then `record-step mail_principal_issued` (the container re-reads
 # the stamp over Keycloak), then container phase B (first administrators, the
-# --enable modules; the customer stays `provisioning`), then the router file,
-# which the host writes (Q17: a compose etc/edge mount is refused, hygiene j4),
-# then `tenant-create activate` (active LAST: a router failure never leaves an
-# active customer with no route). A failed step STOPS: nothing after it runs.
+# --enable modules; the customer stays `provisioning`), then the new user
+# management (customer_roster_to_kernel: the kernel-api migration of this
+# customer, its catalogue sync, `tenant-create adopt-kernel-roster`), then the
+# router file, which the host writes (Q17: a compose etc/edge mount is refused,
+# hygiene j4), then `tenant-create activate` (active LAST: a router failure
+# never leaves an active customer with no route). A failed step STOPS: nothing
+# after it runs -- except in the user management block: there the creation goes
+# on (the customer is usable as before) and ends with an open point that names
+# the step and the command that repeats it.
 #
 # A PARTIAL CREATE IS RE-RUN, NOT ROLLED BACK (create-harden H6). Every step is
 # idempotent, so the same request run again resumes and nothing is created
@@ -27,7 +32,9 @@
 # database, broker account, first accounts); the mail step lists the principal
 # first and issues only when absent (gremion-vendor-mail G2); record-step reads
 # the stamp back and records once; write_router replaces the file atomically;
-# activate leaves an active customer alone.
+# activate leaves an active customer alone. The user management block runs only
+# while the customer is `provisioning`: a rerun of the creation never switches a
+# customer that exists already.
 #
 # TRD-440: customer_create counts the running containers and every project's
 # `config --services` before and after, and fails if either moved -- a
@@ -177,26 +184,91 @@ ensure_tenant_secrets_dir() {
     chmod 700 "$d" || die "cannot chmod 700 ${d} (a directory the docker daemon made is root-owned: chown it to the deploy user once)" "$GREMION_EXIT_ASSERT"
 }
 
+# request_label_args -- sets REQUEST_LABEL: the label of the executor's request
+# (H4 HIGH-1, above), empty outside one.
+REQUEST_LABEL=()
+request_label_args() {
+    REQUEST_LABEL=()
+    [[ -n "${GREMION_EXECUTOR_REQUEST_ID:-}" ]] || return 0
+    [[ "$GREMION_EXECUTOR_REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+        || die "GREMION_EXECUTOR_REQUEST_ID is not a request id: '${GREMION_EXECUTOR_REQUEST_ID}'" "$GREMION_EXIT_USAGE"
+    REQUEST_LABEL=(--label "gremion.request=${GREMION_EXECUTOR_REQUEST_ID}")
+}
+
 tc() {
     local envfile="${ROOT}/etc/env/app-${COLOUR}.env"
     [[ -f "$envfile" ]] || die "env file absent: ${envfile}" "$GREMION_EXIT_USAGE"
     ensure_governance_dir
     ensure_tenant_secrets_dir
     local tip; tip="$(release_tip)"
-    local -a label=()
-    if [[ -n "${GREMION_EXECUTOR_REQUEST_ID:-}" ]]; then
-        [[ "$GREMION_EXECUTOR_REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
-            || die "GREMION_EXECUTOR_REQUEST_ID is not a request id: '${GREMION_EXECUTOR_REQUEST_ID}'" "$GREMION_EXIT_USAGE"
-        label=(--label "gremion.request=${GREMION_EXECUTOR_REQUEST_ID}")
-    fi
+    request_label_args
     ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm -T \
-        ${label[@]+"${label[@]}"} \
+        ${REQUEST_LABEL[@]+"${REQUEST_LABEL[@]}"} \
         -e "GREMION_RELEASE_TIP=${tip}" \
         -e TRAEFIK_CERT_RESOLVER -e EDGE_BIND_IP -e EDGE_BIND_IP6 -e TENANT_DNS_PREFLIGHT -e GREMION_SCRATCH_FIXTURES -e GREMION_PRODUCTION_STACK \
         "${TC_MOUNT[@]}" tenant-create "$@" )
 }
 
 vendor_mail() { "${CUSTOMER_OPS_BIN}/gremion-vendor-mail" "$@"; }
+
+# How long one kernel-api run may last. Far above what a migration or a sync of
+# one customer takes: it is there so that a run that does not end cannot keep the
+# request, the router and the host lock.
+KERNEL_RUN_LIMIT="${GREMION_KERNEL_RUN_LIMIT_SECONDS:-900}"
+
+# kernel_run_watchdog <label> <seconds> <flag file> <shell pid> -- after <seconds>
+# says so in the flag file and stops the run's container, found by the run's own
+# label. The caller ends it when the run returns; it also ends by itself once the
+# shell that started the run is gone (that is a subshell, so not $$). It counts in
+# one-second steps, so nothing of it stays behind for long.
+kernel_run_watchdog() {
+    local label="$1" limit="$2" flag="$3" shell="$4" ids="" waited=0
+    while (( waited < limit )); do
+        sleep 1; waited=$((waited + 1))
+        kill -0 "$shell" 2>/dev/null || return 0
+    done
+    echo reached > "$flag"
+    while kill -0 "$shell" 2>/dev/null; do
+        ids="$(docker ps -q --filter "label=${label}")" || ids=""
+        # shellcheck disable=SC2086  # one id per word
+        [[ -z "$ids" ]] || docker kill $ids || true
+        sleep 5
+    done
+}
+
+# kernel_api_once <service> <args...> -- one run of the kernel API's program with
+# the image of the ACTIVE colour: `kernel-api-migrate` (the migration one-shot)
+# or `kernel-api` (the serving service's environment, for the catalogue sync).
+# The whole node command is passed: arguments after a service name replace its
+# command. Same request label as tc(). The `kernel-api` one-off empties the
+# events-metrics label of its service, so the host collector skips it. A run that
+# does not end within KERNEL_RUN_LIMIT seconds is stopped and has failed.
+kernel_api_once() {
+    local service="$1"; shift
+    local envfile="${ROOT}/etc/env/app-${COLOUR}.env"
+    [[ -f "$envfile" ]] || die "env file absent: ${envfile}" "$GREMION_EXIT_USAGE"
+    ensure_tenant_secrets_dir
+    request_label_args
+    local -a label=(${REQUEST_LABEL[@]+"${REQUEST_LABEL[@]}"})
+    [[ "$service" != kernel-api ]] || label+=(--label org.gremion.events-metrics=)
+    [[ "$KERNEL_RUN_LIMIT" =~ ^[1-9][0-9]{0,5}$ ]] \
+        || die "GREMION_KERNEL_RUN_LIMIT_SECONDS is not a number of seconds: '${KERNEL_RUN_LIMIT}'" "$GREMION_EXIT_USAGE"
+    local run="gremion.kernel-run=$$-${RANDOM}${RANDOM}" flag="" dog="" rc=0 shell="$BASHPID"
+    flag="$(mktemp)" || die "cannot make a temporary file" "$GREMION_EXIT_ASSERT"
+    # without the host lock (fd 9) and the caller's streams: it must hold neither open
+    kernel_run_watchdog "$run" "$KERNEL_RUN_LIMIT" "$flag" "$shell" < /dev/null > /dev/null 2>&1 9>&- &
+    dog=$!
+    ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm --no-deps --pull never -T \
+        ${label[@]+"${label[@]}"} --label "$run" \
+        "$service" node services/kernel-api/dist/index.js "$@" < /dev/null ) || rc=$?
+    kill "$dog" 2>/dev/null || true
+    wait "$dog" 2>/dev/null || true
+    if (( rc != 0 )) && [[ -s "$flag" ]]; then
+        bad "the ${service} run did not end within ${KERNEL_RUN_LIMIT} s; its container was stopped"
+    fi
+    rm -f -- "$flag"
+    return "$rc"
+}
 
 # The mail transport front (PLAN-mail-transport M2): ONE launcher decides, from
 # MAIL_TRANSPORT (relay | stalwart; no default), how a realm's sender is stamped.
@@ -315,6 +387,83 @@ mail_step() {
     esac
 }
 
+# ── the new user management (roster.source = kernel) ───────────────────────
+# customer_roster_to_kernel <slug> <customer id> [--retire-dump] -- the kernel-api
+# migration of this one customer, its catalogue sync, then adopt-kernel-roster.
+# Idempotent; stops at the first step that does not get there and returns 11
+# (migration), 12 (catalogue sync) or 13 (adoption: the customer was not moved),
+# 14 (moved, but realm roles of administrators did not follow; ROSTER_ROLES_LEFT
+# says whose) or 15 (the adopt verb gave no answer: not known). Called where
+# errexit is off, so every step returns explicitly; the subshells keep a `die`
+# inside a step from ending the caller. --retire-dump goes to the migration (an
+# active customer gets a pre-migration dump there). The adopt verb exits 0 for
+# `pending` and `refused` too, so its JSON line decides.
+ROSTER_ROLES_LEFT=""
+customer_roster_to_kernel() {
+    local slug="$1" customer="$2" retire="${3:-}" out="" line="" answer="" rc=0
+    [[ "$customer" =~ $UUID_RE ]] || { bad "the customer id of ${slug} could not be read"; return 13; }
+    info "kernel migration of ${slug} (kernel-api-migrate)"
+    ( kernel_api_once kernel-api-migrate migrate --customer "$customer" ${retire:+"$retire"} ) || return 11
+    info "catalogue sync of ${slug} (kernel-api authz sync)"
+    ( kernel_api_once kernel-api authz sync --customer "$customer" ) || return 12
+    info "new user management of ${slug} (adopt-kernel-roster)"
+    out="$(tc adopt-kernel-roster "$slug" < /dev/null)" || rc=$?
+    [[ -z "$out" ]] || printf '%s\n' "$out"
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    answer="$(jq -r '.roster
+        | if .status == "adopted" or .status == "already_kernel" then
+              (if (.projection.failed // 0) == 0 then "complete" else "roles \(.projection.failed) administrator(s)" end)
+          elif .status == "failed" and .onKernel == true then "roles its administrators"
+          else "\(.status // "no status") \(.code // "")" end' <<< "$line" 2>/dev/null)" || answer=""
+    [[ "$answer" != complete || "$rc" -ne 0 ]] || return 0
+    bad "the new user management of ${slug} is not complete (adopt-kernel-roster exit ${rc}: ${answer:-no answer})"
+    case "$answer" in
+        'roles '*) ROSTER_ROLES_LEFT="${answer#roles }"; return 14 ;;
+        ''|complete) return 15 ;;
+    esac
+    return 13
+}
+
+# creation_roster <slug> -- the block above for a customer that is STILL BEING
+# CREATED, between phase B and the router. Never ends the creation. What is left
+# open goes to stderr as ONE line the executor reads:
+#   @@executor-open <step> <note>   a step did not get there (an error at <step>)
+#   @@executor-note <note>          nothing was run, and the request says why
+creation_roster() {
+    local slug="$1" out="" line="" status="" customer="" step="" rc=0
+    local repeat="gremion-tenant adopt-kernel-roster ${slug} --reason <text>"
+    out="$(tc status "$slug" < /dev/null)" || out=""
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
+    customer="$(jq -r '.customerId // empty' <<< "$line" 2>/dev/null)" || customer=""
+    case "$status" in
+        provisioning)
+            customer_roster_to_kernel "$slug" "$customer" || rc=$?
+            case "$rc" in
+                0) return 0 ;;
+                11) step=kernel-migrate ;;
+                12) step=catalogue-sync ;;
+                14)
+                    printf '@@executor-open roster the customer is on the new user management, but the realm roles of %s did not follow; repeat with: %s\n' \
+                        "$ROSTER_ROLES_LEFT" "$repeat" >&2
+                    return 0 ;;
+                *) step=roster ;;
+            esac
+            printf '@@executor-open %s the new user management is not complete (step %s did not finish); repeat with: %s\n' \
+                "$step" "$step" "$repeat" >&2
+            ;;
+        '')
+            printf '@@executor-open roster the new user management is not complete (step roster: the state of the customer could not be read); repeat with: %s\n' \
+                "$repeat" >&2
+            ;;
+        *)
+            printf '@@executor-note the customer was already %s, so its user management was not changed; if it is not on the new one yet: %s\n' \
+                "$status" "$repeat" >&2
+            ;;
+    esac
+    return 0
+}
+
 # ── create (was gremion-tenant's cmd_create) ───────────────────────────────
 # customer_create <slug> --host <host> --config <file> --it-admin <email>
 #   --council-admin <email> --operator <uuid> [--enable a,b] [--body-name <name>]
@@ -371,6 +520,8 @@ customer_create() {
     info "phase B (container): first administrators, modules (the customer stays provisioning until its route exists)"
     tc phase-b "${flags[@]}" --defer-activation ${MAIL_SENDER_ARGS[@]+"${MAIL_SENDER_ARGS[@]}"} || die "phase B of ${slug} failed; a rerun resumes from the ledger" "$GREMION_EXIT_ASSERT"
     TC_MOUNT=()
+    # BEFORE the router and the activation: a stop anywhere up to here leaves the customer `provisioning`, so a rerun runs it again
+    creation_roster "$slug"
     write_router "$slug"
     # H3: active LAST -- a router failure above leaves the customer provisioning
     # (no route, not served), never active without one.
