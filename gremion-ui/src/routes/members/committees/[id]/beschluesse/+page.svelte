@@ -30,7 +30,7 @@
     <p class="text-ink-muted text-sm">{$t('members.noResolutionsYet')}</p>
   {:else}
     <div class="rounded-md border overflow-hidden">
-      <table class="w-full text-sm">
+      <table class="table-cards w-full text-sm">
         <thead class="bg-surface-2/50">
           <tr>
             <th class="px-3 py-2 text-left font-medium">{$t('members.no')}</th>
@@ -44,15 +44,15 @@
         <tbody class="divide-y">
           {#each data.entries as entry}
             <tr class="hover:bg-surface-2/30">
-              <td class="px-3 py-2 font-mono text-xs">{entry.global_nr ?? '—'}</td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 font-mono text-xs" data-label={$t('members.no')}>{entry.global_nr ?? '—'}</td>
+              <td class="px-3 py-2" data-label={$t('members.type')}>
                 <Pill>{TYPE_LABELS[entry.type] ?? entry.type}</Pill>
               </td>
-              <td class="px-3 py-2 max-w-sm truncate">{entry.text}</td>
-              <td class="px-3 py-2 whitespace-nowrap">
+              <td class="px-3 py-2 max-w-sm truncate" data-label={$t('members.resolution')}>{entry.text}</td>
+              <td class="px-3 py-2 whitespace-nowrap" data-label={$t('members.date')}>
                 {entry.meeting_date ? new Date(entry.meeting_date).toLocaleDateString(currentIntlTag()) : '—'}
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2" data-label={$t('members.result')}>
                 {#if entry.untallied}
                   <!-- Nobody voted on it: the stored "rejected" is the rule engine's
                        placeholder, not a decision (flag set by the register API). -->
@@ -65,7 +65,7 @@
                   <span class="text-ink-muted">{entry.result}</span>
                 {/if}
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2" data-label={$t('members.link')}>
                 {#if entry.protocol_id}
                   <a href="/members/committees/{data.committeeId}/protokolle/{entry.protocol_id}"
                     class="text-accent hover:underline text-xs">{$t('members.minutes')}</a>

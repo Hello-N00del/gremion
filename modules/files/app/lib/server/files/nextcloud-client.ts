@@ -36,6 +36,8 @@ export interface GroupFolderListing extends GroupFolderResult {
   groups: string[]
   /** group id -> the permission bits Nextcloud reports for it; a group the list gave without bits is absent */
   groupPermissions?: Record<string, number>
+  /** the bytes its files take (negative: not scanned yet); absent when the list reports no number */
+  size?: number
 }
 
 /** The last segment of a DAV href as a name: hrefs are percent-encoded, a name is not (used when the server sends no displayname). */
@@ -194,7 +196,7 @@ export class NextcloudClient {
   private async request(
     method: string,
     path: string,
-    opts?: { headers?: Record<string, string>; body?: string; impersonate?: string; userAuth?: string }
+    opts?: { headers?: Record<string, string>; body?: string; impersonate?: string; userAuth?: string; signal?: AbortSignal }
   ): Promise<Response> {
     const url = this.baseUrl.replace(/\/$/, '') + path
     const headers: Record<string, string> = {
@@ -206,7 +208,7 @@ export class NextcloudClient {
     if (opts?.impersonate && !opts.userAuth) {
       headers['X-Nextcloud-User'] = opts.impersonate
     }
-    const res = await fetch(url, { method, headers, body: opts?.body })
+    const res = await fetch(url, { method, headers, body: opts?.body, signal: opts?.signal })
     if (!res.ok) {
       throw await responseError(method, path, res)
     }
@@ -263,6 +265,29 @@ export class NextcloudClient {
       entries.push({ href, displayName, contentType, contentLength, lastModified, etag, isCollection })
     }
     return entries
+  }
+
+  /** The bytes of the entry at `path` itself, of a file or of a whole folder. A folder that is not scanned yet
+   *  is reported with a negative size and counts as 0; an answer that reports no size at all throws. */
+  async sizeOf(path: string, userId: string): Promise<number> {
+    const body = `<?xml version="1.0" encoding="UTF-8"?>
+<D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <D:prop><D:getcontentlength/><oc:size/></D:prop>
+</D:propfind>`
+    const userAuth = this.webdavUserAuth(userId)
+    const res = await this.request('PROPFIND', path, {
+      headers: { Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+      body,
+      ...(userAuth ? { userAuth } : { impersonate: userId })
+    })
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/xml')
+    const text = (
+      doc.getElementsByTagNameNS('http://owncloud.org/ns', 'size')[0]?.textContent ||
+      doc.getElementsByTagNameNS('DAV:', 'getcontentlength')[0]?.textContent ||
+      ''
+    ).trim()
+    if (!/^-?\d+$/.test(text)) throw new Error('Nextcloud PROPFIND: no size is reported for the entry')
+    return Math.max(0, Number(text))
   }
 
   async download(path: string, userId: string): Promise<Response> {
@@ -345,12 +370,36 @@ export class NextcloudClient {
     }
     const data = json?.ocs?.data
     if (data === null || typeof data !== 'object') throw new Error('Nextcloud group folders → the answer has no folder list')
-    const entries: Array<{ id: number; mount_point: string; groups?: unknown }> = Array.isArray(data)
+    const entries: Array<{ id: number; mount_point: string; groups?: unknown; size?: unknown }> = Array.isArray(data)
       ? data
       : Object.values(data)
-    return entries.map((e) => ({
-      id: Number(e.id), mountPoint: e.mount_point, groups: groupIdsOf(e.groups), groupPermissions: groupPermissionsOf(e.groups)
-    }))
+    return entries.map((e) => {
+      const size = finiteNumber(e.size)
+      return {
+        id: Number(e.id), mountPoint: e.mount_point, groups: groupIdsOf(e.groups), groupPermissions: groupPermissionsOf(e.groups),
+        ...(size === undefined ? {} : { size })
+      }
+    })
+  }
+
+  /** The bytes every account of the instance uses in its own storage (group folders are not part of it), from
+   *  one OCS call for all accounts; null for an account the answer reports no figure for. The answer also
+   *  carries names and addresses: only the id and the figure are read, and nothing else is kept. */
+  async userUsage(opts: { signal?: AbortSignal } = {}): Promise<Map<string, number | null>> {
+    const res = await this.request('GET', '/ocs/v1.php/cloud/users/details?format=json', { signal: opts.signal })
+    const json = (await res.json()) as {
+      ocs?: { meta?: { statuscode?: number }; data?: { users?: unknown } | null }
+    } | null
+    const code = json?.ocs?.meta?.statuscode
+    if (code !== undefined && code !== 100 && code !== 200) throw new Error(`Nextcloud user details: OCS status ${code}`)
+    const users = json?.ocs?.data?.users
+    if (users === null || typeof users !== 'object') throw new Error('Nextcloud user details: the answer has no users')
+    const usage = new Map<string, number | null>()
+    for (const [id, entry] of Object.entries(users)) {
+      const used = finiteNumber((entry as { quota?: { used?: unknown } } | null)?.quota?.used)
+      usage.set(id, used === undefined ? null : Math.max(0, used))
+    }
+    return usage
   }
 
   async createGroupFolder(mountPoint: string): Promise<GroupFolderResult> {
@@ -784,6 +833,12 @@ export class NextcloudClient {
     }
     return { doc, callbackUrl }
   }
+}
+
+/** A number, or a string that spells one; anything else is no figure. */
+function finiteNumber(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  return Number.isFinite(n) ? n : undefined
 }
 
 /** The permission bits of a group folder's `groups` field when it is an id -> permissions object; none otherwise. */

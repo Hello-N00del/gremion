@@ -401,7 +401,11 @@ class MatrixClient {
       // Allow all members (PL 0) to publish their own RTC call membership and
       // E2EE key-exchange events. Without this override, the room's default
       // state_default of 50 blocks regular users from joining a call.
+      // invite 50 (the private_chat preset says 0): who is in the room follows the unit's membership,
+      // so inviting is left to the admin account that creates the room (level 100) and to whoever it
+      // gives that level.
       power_level_content_override: {
+        invite: 50,
         events: {
           'org.matrix.msc4143.rtc.member': 0,
           'org.matrix.msc3401.call.member': 0,

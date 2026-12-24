@@ -308,8 +308,11 @@ recorded before re-checking its hash — but no such database exists: kernel
 Which rows of the two tables the role sees is set by
 `0071_public_reader_rows.sql`: its policies carry the conditions of the portal's
 own queries, so a change to what the portal shows changes the query and, through
-a new migration, the policy. `src/lib/server/portal-reader-grants.integration.test.ts`
-proves it against a real Postgres.
+a new migration, the policy. Which columns of the two tables the role reads is
+set by `0072_public_reader_columns.sql`: the columns those queries select, filter
+and sort by. A query that names another column is refused until a new migration
+grants it. `src/lib/server/portal-reader-grants.integration.test.ts` proves rows
+and columns against a real Postgres.
 
 `news_posts` and its `GRANT SELECT` live in the content module's
 `1200_content_news_posts.sql`, staged outside this directory in the content
@@ -382,7 +385,7 @@ data-plane file against the control-plane chain, or the reverse.
 
 ## What is here, what is not
 
-**44 data-plane migrations ship in this repository**, and they apply in this
+**45 data-plane migrations ship in this repository**, and they apply in this
 order:
 
 | File | What it does |
@@ -431,6 +434,7 @@ order:
 | `0069_audit_scope_index.sql` | An expression index on `audit_log (left(new_value, 36))` for the members pages' audit reader: the first 36 characters of `new_value` are the scope id. Exception: some entries write JSON in `new_value`, so the index does not serve them and a reader resolves their scope another way: `mandate.revoked` carries the committee id as `orgUnitId` inside the JSON; the resolution challenge entries and `protocol_resolution.decided` carry a `resolutionId` and no committee id (resolve it through `protocol_resolutions.protocol_id` and `protocols.committee_id`); `protocol.submission_withdrawn` carries a `protocolId` (resolve it through `protocols.committee_id`). Additive, expand-only; kernel-only (written here, not ported). |
 | `0070_member_invite.sql` | User management: `member_invite`, one row per invitation made from inside the app: the Keycloak account id (never an address or a name), the mail language, the committee, standing, office and roles chosen, who invited, the expiry, the state and what the invitation placed. A partial unique index allows one open invitation per account. Personal references and their retention: RC-IDT-INVITE in the retention catalogue. Additive, expand-only; kernel-only (written here, not ported). |
 | `0071_public_reader_rows.sql` | Public portal: row security on `org_units` and `protocols`, so that `gremion_public_reader` sees the rows the portal shows (units with `visibility = 'all_members'`, and their published protocols). Every other role passes a second policy and keeps every row. Expand-only; its row security and policy statements are waived per file in the migration lint. Kernel-only (written here, not ported). |
+| `0072_public_reader_columns.sql` | Public portal: `gremion_public_reader` holds SELECT on the columns of `org_units` and `protocols` that the portal uses, in place of SELECT on the whole tables. A column added later is not granted. Expand-only; its REVOKE is waived per file in the migration lint. Kernel-only (written here, not ported). |
 
 Plus **5 control-plane migrations** in
 [`../migrations-control/`](../migrations-control/): `001_tenant_registry.sql`,
@@ -450,7 +454,7 @@ imposes on a pre-existing database are in
 ### Migrations that exist in the product and not here
 
 The reference product chain has **58** data-plane files; 31 of them ship
-here (the 32nd to 44th files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070` and `0071`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
+here (the 32nd to 45th files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071` and `0072`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
 (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`) and content (`044`–`047`)
 belong to their modules, which now carry their own chains under
 `modules/finance/migrations` and `modules/content/migrations` (own databases,

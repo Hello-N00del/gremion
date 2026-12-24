@@ -452,7 +452,9 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
       name,
       topic,
       preset: 'private_chat',
+      // invite 50: inviting is left to the admin account that creates the room, as in the kernel client
       power_level_content_override: {
+        invite: 50,
         events: {
           'org.matrix.msc4143.rtc.member': 0,
           'org.matrix.msc3401.call.member': 0,

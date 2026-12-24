@@ -172,6 +172,15 @@
         "policy-on-existing-table"
       ],
       "reason": "Row security and two policies each on org_units and protocols, so that the public portal role sees the rows the portal shows. ENABLE ROW LEVEL SECURITY and CREATE POLICY take ACCESS EXCLUSIVE on both tables and hold it until the file commits, so reads wait too, not only writes; no row is read or rewritten, and both tables are small. The file sets lock_timeout first, which bounds the wait for the lock and not how long it is held. The serving colour gets the same rows as before: its app role owns the tables or is a member of their owner and is not bound by row security, every other role than the portal's passes its own policy, and the portal's policy carries the conditions its queries already have."
+    },
+    {
+      "chain": "kernel-data",
+      "file": "0072_public_reader_columns.sql",
+      "sha256": "c45db378c98f104037303a90b1b80366108d35172fa04d3fe645985a3f4b78c7",
+      "rules": [
+        "revoke"
+      ],
+      "reason": "Column-level SELECT for the public portal role on org_units and protocols: the file takes back the role's SELECT on the two tables and grants it on the columns the portal uses. REVOKE and GRANT change catalogue rows only and do not wait for readers or writers of the tables; no table is rewritten. The file sets lock_timeout first. The serving colour loses nothing: the statements commit together, its portal queries name only granted columns, and no other role's rights change."
     }
   ]
 }

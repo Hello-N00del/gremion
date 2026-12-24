@@ -711,3 +711,11 @@ describe('a renamed unit (the folder is bound by id; the mount point follows the
     expect(nc.groups.size).toBe(0)
   })
 })
+
+describe('the resource a row names', () => {
+  it('is the folder: two units\' rows of one folder differ only in their group', () => {
+    const sub = subsystem(fakeNc())
+    expect(sub.resourceKey!('5:ou-a')).toBe('5')
+    expect(sub.resourceKey!('5:ou-b')).toBe('5')
+  })
+})
