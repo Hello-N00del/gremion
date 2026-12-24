@@ -368,6 +368,10 @@ services:
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.burst=10"
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.period=1m"
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.sourcecriterion.ipstrategy.depth=0"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.average=60"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.burst=120"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.period=1m"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.sourcecriterion.ipstrategy.depth=0"
       # The pilot's platform-host routers (matrix, livekit; above). edge-hostpin-apex is the platform
       # pin they chain: it SETS X-Forwarded-Host to the platform host, so a client value never reaches
       # Synapse, which builds URLs from it. edge-hostpin-control is the pin of the opt-in control-panel
