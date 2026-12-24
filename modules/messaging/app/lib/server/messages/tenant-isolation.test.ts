@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Cross-customer isolation of the messaging module, on the code path the pilot
  * runs (isolation:tenant, kind `fake-upstream-app`).
@@ -432,14 +433,11 @@ function ev(tenant: TenantContext, who: SessionUser, sub: string, p: { roomId?: 
     _tenant: tenant,
   } as never
 }
-/** A multipart upload as the media route reads it (the route test stubs formData the same way), with the
- *  first bytes of a real PNG, because the route reads the type from the bytes. */
+/** A multipart upload with the first bytes of a real PNG, because the route reads the type from the bytes. */
 function upload(roomId: string) {
   const fd = new FormData()
   fd.set('file', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' }))
-  const base = ev(A_SHARED, ALICE, 'alice', { roomId, method: 'POST' }) as { request: unknown }
-  base.request = { headers: new Headers({ Authorization: `Bearer ${jwt('alice')}`, 'Content-Type': 'multipart/form-data; boundary=x' }), formData: async () => fd }
-  return base as never
+  return ev(A_SHARED, ALICE, 'alice', { roomId, method: 'POST', body: fd })
 }
 type Handler = (e: never) => unknown
 /** Runs a route handler inside the tenant's context, as the request pipeline does. */

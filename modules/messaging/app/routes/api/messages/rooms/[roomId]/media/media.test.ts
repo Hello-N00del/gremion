@@ -41,25 +41,43 @@ interface Sent {
   fields?: Record<string, string>
   length?: string | null
   user?: string | null
-  formData?: () => Promise<FormData>
+  /** A Content-Type and a body in place of the form. */
+  raw?: { type: string | null; body: string }
+  /** The connection ends while the body is read. */
+  aborted?: boolean
+  /** How many bytes of the body arrive at once. */
+  chunk?: number
 }
 
-/** The route reads headers.get() and formData() of the request only; `read` counts whether the body was read. */
-function request(sent: Sent) {
-  const headers = new Headers({ 'content-type': 'multipart/form-data; boundary=x' })
-  if (sent.length) headers.set('content-length', sent.length)
+/** A real request, as a browser sends it; `read` is called when the first bytes of its body are asked for. */
+async function request(sent: Sent) {
   const form = new FormData()
   if (sent.file !== undefined) form.set('file', sent.file)
   for (const [name, value] of Object.entries(sent.fields ?? {})) form.set(name, value)
-  const read = vi.fn(sent.formData ?? (async () => form))
+  const whole = new Response(sent.raw ? sent.raw.body : form)
+  const type = sent.raw ? sent.raw.type : whole.headers.get('content-type')
+  const bytes = new Uint8Array(await whole.arrayBuffer())
+
+  const headers = new Headers()
+  if (type !== null) headers.set('content-type', type)
+  if (sent.length) headers.set('content-length', sent.length)
+  const chunk = sent.chunk ?? 65536
+  let at = 0
+  const read = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (sent.aborted) return controller.error(new Error('aborted'))
+    controller.enqueue(bytes.slice(at, (at += chunk)))
+    if (at >= bytes.length) controller.close()
+  })
+  const body = new ReadableStream<Uint8Array>({ pull: read }, { highWaterMark: 0 })
+  const init = { method: 'POST', headers, body, duplex: 'half' }
   const user = sent.user === null ? null : { id: sent.user ?? 'anna' }
-  const event = { locals: { user }, params: { roomId: ROOM }, request: { headers, formData: read } }
-  return { read, answer: () => Promise.resolve(POST(event as never)) }
+  const event = { locals: { user }, params: { roomId: ROOM }, request: new Request('http://localhost/', init) }
+  return { read, event }
 }
 
 async function upload(sent: Sent) {
-  const { read, answer } = request(sent)
-  const response = await answer()
+  const { read, event } = await request(sent)
+  const response = await POST(event as never)
   const body = (await response.json()) as { success: boolean; error?: string; data?: Record<string, unknown> }
   return { status: response.status, body, read, response }
 }
@@ -170,6 +188,17 @@ describe('an accepted upload', () => {
     expect(body.data!.type).toBe(type)
   })
 
+  it.each([
+    ['multipart/form-data; boundary=x', 'x'],
+    ['Multipart/Form-Data; charset=utf-8; boundary="a(b)/c:d=e?"', 'a(b)/c:d=e?'],
+    ['multipart/form-data;boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW; charset=utf-8', '----WebKitFormBoundary7MA4YWxkTrZu0gW'],
+  ])('takes a form sent as %s', async (type, boundary) => {
+    const head = 'Content-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain'
+    const { status, body } = await upload({ raw: { type, body: `--${boundary}\r\n${head}\r\n\r\nhello\r\n--${boundary}--\r\n` } })
+
+    expect([status, body.data?.name, body.data?.size]).toEqual([200, 'a.txt', 5])
+  })
+
   it('takes a file of exactly 20 MB in a request of up to 20 MiB', async () => {
     const { status, body } = await upload({ file: pngOf(MAX_FILE_BYTES), length: String(REQUEST_CAP) })
 
@@ -214,10 +243,43 @@ describe('a refused upload', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
+  it.each<[type: string | null]>([
+    ['application/x-www-form-urlencoded'],
+    ['application/x-www-form-urlencoded; boundary=x'],
+    ['multipart/mixed; boundary=x'],
+    ['multipart/form-data'],
+    ['multipart/form-data; boundary='],
+    ['multipart/form-data; boundary=x, application/x-www-form-urlencoded'],
+    [null],
+  ])('answers invalid_request for the Content-Type %j before reading the body', async (type) => {
+    const { status, body, read } = await upload({ raw: { type, body: 'a&a&a' } })
+
+    expect([status, body]).toEqual([400, failed('invalid_request')])
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it.each([1, 7, 65536])('answers invalid_request for a form of many parts that arrives %i bytes at a time', async (chunk) => {
+    const fields = Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`extra${at}`, '']))
+    const { status, body } = await upload({ file: png(), fields, chunk })
+
+    expect([status, body]).toEqual([400, failed('invalid_request')])
+    expect(chat.uploadMedia).not.toHaveBeenCalled()
+  })
+
+  it('parses none of a form of many parts', async () => {
+    const part = '--x\r\nContent-Disposition: form-data; name="a"; filename=""\r\n\r\n\r\n'
+    const parse = vi.spyOn(Response.prototype, 'formData')
+    const { status } = await upload({ raw: { type: 'multipart/form-data; boundary=x', body: `${part.repeat(5000)}--x--\r\n` } })
+
+    expect(status).toBe(400)
+    await expect(parse.mock.results[0]!.value).rejects.toThrow('too many parts')
+  })
+
   it.each<[what: string, sent: Sent]>([
     ['no file', {}],
     ['a text in place of the file', { file: 'hello' }],
-    ['a body that is no form', { formData: () => Promise.reject(new TypeError('no multipart')) }],
+    ['a body that is no form', { raw: { type: 'multipart/form-data; boundary=x', body: 'hello' } }],
+    ['a form that ends early', { raw: { type: 'multipart/form-data; boundary=x', body: '--x\r\nContent-Disposition: form-data; name="file"' } }],
   ])('answers invalid_request for %s', async (_what, sent) => {
     const { status, body } = await upload(sent)
 
@@ -274,6 +336,14 @@ describe('the upload budget', () => {
     expect(fourth.read).not.toHaveBeenCalled()
   })
 
+  it('gives no place to a request that is no form', async () => {
+    const finish = await hold(3, () => ({ file: png() }))
+    const fourth = await upload({ raw: { type: 'application/x-www-form-urlencoded', body: 'a&a' } })
+    await finish()
+
+    expect([fourth.status, fourth.body]).toEqual([400, failed('invalid_request')])
+  })
+
   it.each<[what: string, length: string | null]>([
     ['of the announced length', String(REQUEST_CAP)],
     ['with no announced length, which counts as the largest', null],
@@ -295,7 +365,7 @@ describe('the upload budget', () => {
       const { status, body } = await upload(sent)
       outcomes.push(`${status} ${body.error ?? 'ok'}`)
     }
-    for (const sent of [{}, { formData: () => Promise.reject(new Error('aborted')) }, { file: 'x' }, {}, { file: png() }]) await run(sent)
+    for (const sent of [{}, { file: png(), aborted: true }, { file: 'x' }, {}, { file: png() }]) await run(sent)
     chat.uploadMedia.mockRejectedValue(new Error('fetch failed'))
     for (let at = 0; at < 4; at++) await run({ file: png() })
 

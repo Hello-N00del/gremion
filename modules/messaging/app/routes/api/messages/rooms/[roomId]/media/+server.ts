@@ -11,6 +11,7 @@ import { signReceipt } from '$lib/server/messages/files/file-receipt'
 import { statusOf } from '$lib/server/messages/files/file-response'
 import { detectFileType } from '$lib/server/messages/files/file-type'
 import { takeUploadPlace } from '$lib/server/messages/files/upload-budget'
+import { formBoundary, readUploadForm } from '$lib/server/messages/files/upload-form'
 import { pollCaller, refuse } from '$lib/server/messages/polls/poll-request'
 import { currentTenantId } from '$lib/server/tenant/context'
 
@@ -36,6 +37,9 @@ export const POST: RequestHandler = async (event) => {
   const length = /^\d+$/.test(header) ? Number(header) : MAX_UPLOAD_BYTES
   if (length > MAX_UPLOAD_BYTES) return refuse(413, 'file_too_large')
 
+  const boundary = formBoundary(event.request.headers.get('Content-Type'))
+  if (!boundary || !event.request.body) return refuse(400, 'invalid_request')
+
   // Before the body is read: the place stands for the memory the file takes.
   const release = takeUploadPlace(`${currentTenantId()}|${userId}`, length)
   if (!release) {
@@ -46,7 +50,7 @@ export const POST: RequestHandler = async (event) => {
   try {
     let form: FormData
     try {
-      form = await event.request.formData()
+      form = await readUploadForm(event.request.body, boundary)
     } catch {
       return refuse(400, 'invalid_request')
     }
