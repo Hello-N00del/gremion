@@ -1,6 +1,7 @@
 // What the poll routes share: who is calling, with their own chat token, and the answer for each failure.
 // Error answers are codes, never sentences.
 import { json, type RequestEvent } from '@sveltejs/kit'
+import type { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import { isRefused } from '../admin/message-moderation'
 
@@ -8,9 +9,19 @@ export function refuse(status: number, code: string): Response {
   return json({ success: false, error: code }, { status })
 }
 
-/** A refusal of the chat server is 403 forbidden, any other failure 503 chat_unavailable. */
+/** Whether the chat server asked to wait: a status of 429 (the messages service) or the in-process client's
+ *  "→ 429:", read like isRefused. */
+function isRateLimited(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const status = (err as { status?: unknown }).status
+  return typeof status === 'number' ? status === 429 : err.message.includes('→ 429:')
+}
+
+/** A refusal of the chat server is 403 forbidden, its rate limit 429 rate_limited, any other failure
+ *  503 chat_unavailable. */
 export function chatFailure(err: unknown): Response {
   if (isRefused(err)) return refuse(403, 'forbidden')
+  if (isRateLimited(err)) return refuse(429, 'rate_limited')
   console.error('[messages] a poll request failed', err instanceof Error ? err.message : String(err))
   return refuse(503, 'chat_unavailable')
 }
@@ -31,4 +42,16 @@ export async function pollCaller(
     console.error('[messages] no chat sign-in for a poll request', err)
     return refuse(503, 'chat_unavailable')
   }
+}
+
+/** The JSON body of a request as the schema reads it; null when it is no JSON or does not fit. */
+export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | null> {
+  let raw: unknown
+  try {
+    raw = await request.json()
+  } catch {
+    return null
+  }
+  const parsed = schema.safeParse(raw)
+  return parsed.success ? parsed.data : null
 }
