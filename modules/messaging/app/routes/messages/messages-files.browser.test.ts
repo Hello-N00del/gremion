@@ -491,6 +491,46 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
     await settle()
     expect(dialog()).toBeNull()
   })
+
+  test('keeps the room of a picture that is gone or cannot be read, with the sentence inside it', async () => {
+    const shapes = [[90, 90], [2000, 500], [2000, 100]] as const
+    const events: MatrixMessage[] = []
+    for (const [w, h] of shapes) {
+      // one address answers 404, the other with bytes that are no picture
+      for (const unreadable of [false, true]) {
+        const n = events.length + 1
+        const name = `bild${n}.jpg`
+        if (unreadable) served.set(path(n, 0), { bytes: new Uint8Array([1, 2, 3, 4]), type: 'image/jpeg', name })
+        events.push(message(n, [{ name, type: 'image/jpeg', view: 'image', width: w, height: h }]))
+      }
+    }
+    let release!: () => void
+    gate = new Promise<void>((r) => (release = r))
+    const body = await mount(width, events)
+    const rows = [...body.querySelectorAll<HTMLElement>('.msg')]
+    const heights = () => rows.map((row) => Math.round(row.getBoundingClientRect().height))
+    const before = heights()
+
+    release()
+    for (const row of rows) {
+      row.scrollIntoView({ block: 'center' })
+      await until(() => /nicht mehr verfügbar|konnte nicht geladen/.test(row.textContent!), 'the sentence')
+    }
+    await settle()
+
+    expect(rows.map((row) => row.querySelectorAll('.retry').length)).toEqual([0, 1, 0, 1, 0, 1])
+    expect.soft(heights()).toEqual(before)
+    const outside = rows.flatMap((row, i) => {
+      const held = row.querySelector('.photo')!.getBoundingClientRect()
+      const note = row.querySelector<HTMLElement>('.notice')!
+      return [note, ...note.children].filter((el) => {
+        const box = el.getBoundingClientRect()
+        return box.top < held.top - 1 || box.bottom > held.bottom + 1 || el.scrollHeight > el.clientHeight + 1
+      }).map((el) => `${i}: ${el.tagName}`)
+    })
+    expect.soft(outside).toEqual([])
+    expectNoSidewaysScroll(body, width)
+  })
 })
 
 describe.each([[375, 667], [568, 256]] as const)('the large view at %i x %i', (width, height) => {

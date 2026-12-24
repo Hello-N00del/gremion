@@ -139,6 +139,7 @@
 <!-- What stands where a file cannot be shown; empty while the reason is asked for. -->
 {#snippet notice(entry: ShownFile, inView = false)}
   {@const state = states[entry.index]}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 for the focus handed to it, never in the tab order) -->
   <div class="notice" role="status" tabindex={inView ? undefined : -1} data-file={entry.index}>
     {#if state === 'gone'}
       <p>{$t('messaging.files.gone')}</p>
@@ -194,7 +195,9 @@
     {#if file.view === 'image'}
       <div class="box" data-box={index}>
         {#if states[index]}
-          <div class="photo" style:--ratio={ratioOf(file, RATIO)} style:--natural="{file.width ?? WIDTH}px">
+          <!-- The place of the picture stays as it was; what is said lies over it. -->
+          <div class="photo" style:--ratio={ratioOf(file, RATIO)} style:--natural="{file.width ?? WIDTH}px"></div>
+          <div class="over" style:--ratio={ratioOf(file, RATIO)} style:--natural="{file.width ?? WIDTH}px">
             {@render notice(entry)}
           </div>
         {:else}
@@ -275,6 +278,7 @@
     margin-top: 4px;
   }
   .box {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;
@@ -303,12 +307,21 @@
   button.photo {
     padding: 0;
     border: 0;
+  }
+  button.photo,
+  div.photo {
     border-radius: var(--r-sm);
     background: var(--surface-2);
   }
-  div.photo {
+  /* As high as the place of the picture and at least as wide; a narrow place is widened for the sentence. */
+  .over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
     display: grid;
-    min-width: min(100%, 12rem);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    width: max(min(100%, var(--natural), calc(360px * var(--ratio))), min(100%, 22rem));
   }
   img {
     position: absolute;
@@ -472,10 +485,21 @@
     font-style: italic;
   }
   /* In a box of its own proportions the sentence fills it. */
-  div.photo .notice,
+  .over .notice,
   .video .notice {
     width: 100%;
     background: var(--surface-2);
+  }
+  /* A picture can be very low: the sentence and the button stand side by side where there is room. */
+  .over .notice {
+    flex-flow: row wrap;
+    align-content: center;
+    column-gap: 8px;
+    padding-block: 0;
+  }
+  .over .notice p {
+    flex: 1 1 5rem;
+    min-width: 0;
   }
   .retry {
     min-height: var(--touch-target-min);
