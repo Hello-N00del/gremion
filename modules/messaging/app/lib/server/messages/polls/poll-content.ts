@@ -1,6 +1,7 @@
 // The content of the events the poll routes send (MSC3381, unstable names). What a start event holds is read
 // back by the parser in poll-events.ts.
-import { POLL_RESPONSE, POLL_START } from './poll-events'
+import { POLL_END, POLL_RESPONSE, POLL_START, type PollInfo } from './poll-events'
+import type { PollResult } from './poll-tally'
 
 const DISCLOSED = 'org.matrix.msc3381.poll.disclosed'
 const UNDISCLOSED = 'org.matrix.msc3381.poll.undisclosed'
@@ -34,4 +35,15 @@ const relatesTo = (pollId: string) => ({ 'm.relates_to': { rel_type: 'm.referenc
 /** A vote; an empty list withdraws it. */
 export function pollResponseContent(pollId: string, answers: string[]): Record<string, unknown> {
   return { ...relatesTo(pollId), [POLL_RESPONSE]: { answers } }
+}
+
+/** The end of a poll. Its text is the question and "answer: count" per line: no sentence, so no language, and
+ *  never a name. */
+export function pollEndContent(pollId: string, poll: PollInfo, counts: PollResult['answers']): Record<string, unknown> {
+  const texts = new Map(poll.answers.map((answer) => [answer.id, answer.text]))
+  return {
+    ...relatesTo(pollId),
+    [POLL_END]: {},
+    [TEXT]: [poll.question, ...counts.map(({ id, votes }) => `${texts.get(id)}: ${votes}`)].join('\n'),
+  }
 }

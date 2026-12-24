@@ -38,6 +38,7 @@ vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 
 const { POST: CREATE } = await import('./[roomId]/polls/+server')
 const { PUT: VOTE } = await import('./[roomId]/polls/[eventId]/vote/+server')
+const { POST: END } = await import('./[roomId]/polls/[eventId]/end/+server')
 const { __resetSenderNamesForTests } = await import('$lib/server/messages/sender-names')
 
 const ROOM = '!room1:matrix.test'
@@ -491,6 +492,178 @@ describe('PUT a vote', () => {
     const noToken = await cast(['1'])
 
     expect([signedOut.status, noToken.status, noToken.body.error]).toEqual([401, 503, 'chat_unavailable'])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST the end of a poll', () => {
+  const end = (opts: Call = {}) => call(END, 'POST', opts)
+  const sentText = () => (h.sendPollEvent.mock.calls[0]?.[3] as Record<string, unknown>)['org.matrix.msc1767.text']
+
+  // Two votes for Monday (one of them a changed vote), one withdrawn vote, nobody for Friday.
+  const votes = () => [
+    vote(ANNA, ['2']),
+    vote(ANNA, ['1']),
+    vote(BEN, ['2']),
+    vote(BEN, []),
+    vote(ME, ['1']),
+    vote('@carla_40example.org:matrix.test', ['2']),
+  ]
+  const TEXT = 'Which day?\nMonday: 2\nTuesday: 1\nFriday: 0'
+
+  /** The read before the end event shows the open poll, the one after it the ended poll. */
+  function endsAfterSending(poll: Partial<PollInfo> = {}) {
+    const cast = votes()
+    h.getPoll
+      .mockResolvedValueOnce(pollData(poll, { votes: cast }))
+      .mockResolvedValueOnce(pollData(poll, { votes: cast, endedAt: 1_000_000 }))
+  }
+
+  it('sends the end event with the caller\'s token and answers the ended poll', async () => {
+    endsAfterSending()
+
+    const res = await end()
+
+    expect(h.sendPollEvent.mock.calls).toStrictEqual([[TOKEN, ROOM, 'org.matrix.msc3381.poll.end', {
+      'm.relates_to': { rel_type: 'm.reference', event_id: EVENT },
+      'org.matrix.msc3381.poll.end': {},
+      'org.matrix.msc1767.text': TEXT,
+    }]])
+    expect([res.status, res.body]).toStrictEqual([200, {
+      success: true,
+      data: {
+        answers: [{ id: '1', votes: 2 }, { id: '2', votes: 1 }, { id: '3', votes: 0 }],
+        voters: 3,
+        mine: ['1'],
+        ended: true,
+        hidden: false,
+        canEnd: false,
+      },
+    }])
+    expect(h.serviceAccount).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an open poll', {}],
+    ['a hidden poll', { hidden: true }],
+    ['a poll with names', { showVoters: true as const }],
+    ['a hidden poll with names', { hidden: true, showVoters: true as const }],
+  ])('writes the counts of %s into the end event, without a name, and answers them', async (_name, poll) => {
+    endsAfterSending(poll)
+
+    const res = await end()
+
+    expect(sentText()).toBe(TEXT)
+    expect(JSON.stringify(h.sendPollEvent.mock.calls)).not.toMatch(/null|undefined|Anna|Arnold|Ben|Brandt|anna_40|carla/)
+    const data = res.body.data as { answers: { votes: number; names?: string[] }[]; ended: boolean; hidden: boolean }
+    expect([data.ended, data.hidden, data.answers.map((a) => a.votes)]).toEqual([true, false, [2, 1, 0]])
+    expect(data.answers[0]?.names).toEqual('showVoters' in poll ? ['Anna Arnold'] : undefined)
+  })
+
+  it.each([
+    ['refused', inProcess(403), 403, 'forbidden'],
+    ['too many messages', fromService(429), 429, 'rate_limited'],
+    ['an outage', inProcess(500), 503, 'chat_unavailable'],
+  ])('answers only the code when sending the end of a hidden poll is %s', async (_name, failure, status, code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    endsAfterSending({ hidden: true, showVoters: true })
+    h.sendPollEvent.mockRejectedValue(failure)
+
+    const res = await end()
+
+    expect([res.status, res.text]).toEqual([status, JSON.stringify({ success: false, error: code })])
+    expect(h.getPoll).toHaveBeenCalledTimes(1)
+    expect(h.listUsers).not.toHaveBeenCalled()
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/Which day|Monday|: 2/)
+  })
+
+  it.each([
+    ['another member', MEMBER],
+    ['an admin who did not create it', { ...MEMBER, roles: ['it-admin', 'council-admin'] }],
+  ])('answers 403 forbidden to %s and sends nothing', async (_name, user) => {
+    h.getPoll.mockResolvedValue(pollData({ hidden: true }, { votes: votes(), sender: ANNA }))
+
+    const res = await end({ user })
+
+    expect([res.status, res.text]).toEqual([403, JSON.stringify({ success: false, error: 'forbidden' })])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 forbidden to another member also when the poll is already ended', async () => {
+    h.getPoll.mockResolvedValue(pollData({}, { votes: votes(), endedAt: 1_000_000, sender: ANNA }))
+
+    const res = await end()
+
+    expect([res.status, res.body.error]).toEqual([403, 'forbidden'])
+  })
+
+  it('answers the result and sends nothing when the creator ends an ended poll again', async () => {
+    h.getPoll.mockResolvedValue(pollData({ hidden: true }, { votes: votes(), endedAt: 1_000_000 }))
+
+    const res = await end()
+
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({ ended: true, hidden: false, voters: 3, canEnd: false })
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 forbidden to a creator who has left the room, also for an ended poll', async () => {
+    h.getJoinedRooms.mockResolvedValue([OTHER_ROOM])
+    h.getPoll.mockResolvedValue(pollData({}, { votes: votes(), endedAt: 1_000_000 }))
+
+    const res = await end()
+
+    expect([res.status, res.text]).toEqual([403, JSON.stringify({ success: false, error: 'forbidden' })])
+    expect(h.getPoll).not.toHaveBeenCalled()
+  })
+
+  it('answers 404 not_found for an unknown poll and sends nothing', async () => {
+    h.getPoll.mockResolvedValue(null)
+
+    const res = await end()
+
+    expect([res.status, res.body.error]).toEqual([404, 'not_found'])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 forbidden when the chat server refuses the end in an archived room', async () => {
+    endsAfterSending()
+    h.getRoomArchiveMarker.mockResolvedValue({ org_unit_id: 'u1' })
+    h.sendPollEvent.mockRejectedValue(fromService(403))
+
+    const res = await end()
+
+    expect([res.status, res.body]).toStrictEqual([403, { success: false, error: 'forbidden' }])
+  })
+
+  it.each([
+    ['refused', inProcess(403), 403, 'forbidden'],
+    ['too many requests', inProcess(429), 429, 'rate_limited'],
+    ['down', fromService(502), 503, 'chat_unavailable'],
+  ])('answers the code when reading the poll is %s', async (_name, failure, status, code) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.getPoll.mockRejectedValue(failure)
+
+    const res = await end()
+
+    expect([res.status, res.body]).toStrictEqual([status, { success: false, error: code }])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 200 without a result when the read after sending fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.getPoll.mockResolvedValueOnce(pollData({}, { votes: votes() })).mockRejectedValueOnce(fromService(502))
+
+    const res = await end()
+
+    expect([res.status, res.body]).toStrictEqual([200, { success: true, data: null }])
+    expect(h.sendPollEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers 401 without a sign-in and sends nothing', async () => {
+    const res = await end({ user: null })
+
+    expect([res.status, res.body.error]).toEqual([401, 'Unauthenticated'])
     expect(h.sendPollEvent).not.toHaveBeenCalled()
   })
 })
