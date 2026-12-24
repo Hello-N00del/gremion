@@ -196,6 +196,9 @@
   // Every redaction the stream or a deletion on this page reported. All merges apply them, so an
   // answer that was under way when a message was deleted does not bring it back.
   const deletedIds = new Set<string>()
+  // Set when the page is left. The rooms stay in their store, but the deletions above end with this
+  // page, so an answer that arrives later is dropped; the page opened next asks for itself.
+  let left = false
   // Rooms with a history request under way: one at a time per room.
   let loadingHistory = $state<Record<string, boolean>>({})
   // Entries per room in the first snapshot of the current stream; null before the first one.
@@ -251,7 +254,8 @@
   async function loadFirstPage(roomId: string) {
     loadingHistory[roomId] = true
     try {
-      await addHistory(roomId, await fetchHistory(roomId), false)
+      const history = await fetchHistory(roomId)
+      if (!left) await addHistory(roomId, history, false)
     } catch (err) {
       console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -266,8 +270,9 @@
       for (let request = 0; request < CLICK_REQUEST_LIMIT; request++) {
         const room = $roomStore[roomId]
         if (!room || room.historyEnd === null) break
-        const added = await addHistory(roomId, await fetchHistory(roomId, room.historyEnd), true)
-        if (added > 0) break
+        const history = await fetchHistory(roomId, room.historyEnd)
+        if (left) break
+        if ((await addHistory(roomId, history, true)) > 0) break
       }
     } catch (err) {
       console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
@@ -357,6 +362,7 @@
   })
 
   onDestroy(() => {
+    left = true
     narrowQuery?.removeEventListener('change', onNarrowChange)
     eventSource?.close()
     if (clockTimer !== null) clearInterval(clockTimer)
