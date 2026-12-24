@@ -98,7 +98,7 @@ const SPARE = 16
 /** A date and time in wide digits: Inter's digits differ in width and 1 is the narrowest. */
 const WIDE = '04.04.2044 04:44'
 
-/** The same text where a renderer places each character on whole pixels, as Chromium does on Linux: it is wider. */
+/** The same text where a renderer places each character on whole pixels, as some do (seen on Linux): it is wider. */
 const wholePixelWidth = (input: HTMLInputElement, text = input.value) =>
   Array.from(text).reduce((sum, character) => sum + Math.round(textWidth(input, character)), 0)
 

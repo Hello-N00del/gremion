@@ -403,26 +403,9 @@ function neededWidth(field: HTMLElement): number {
   return width
 }
 
-/**
- * Each field stays inside its card with its value readable, and neither widens past the page or scrolls sideways.
- * A dialog stands on the screen, everything else in the content column.
- */
-function expectFieldsInside(host: HTMLElement, fields: (HTMLInputElement | HTMLSelectElement)[], width: number) {
-  for (const field of fields) {
-    const label = field.id || field.type
-    expect(field.getBoundingClientRect().right, `${label} right edge`).toBeLessThanOrEqual(innerRight(cardOf(field)) + 0.5)
-    // Staying inside by cutting the value off is no better.
-    expect(isCutOff(field), `${label} is cut off`).toBe(false)
-  }
-  for (const field of fields) {
-    const inColumn = host.contains(field) && !field.closest('[role="dialog"]')
-    const limit = inColumn ? host.getBoundingClientRect().right : width
-    expect(field.getBoundingClientRect().right, `${field.id || field.type} on the page`).toBeLessThanOrEqual(limit + 0.5)
-  }
-  for (const card of new Set(fields.map(cardOf))) {
-    expect(card.scrollWidth, 'the card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
-  }
-}
+/** How far right a field may reach: a dialog stands on the screen, everything else in the content column. */
+const pageLimit = (host: HTMLElement, field: HTMLElement, width: number) =>
+  host.contains(field) && !field.closest('[role="dialog"]') ? host.getBoundingClientRect().right : width
 
 describe('with a coarse pointer no field of a form leaves its card', () => {
   beforeEach(() => {
@@ -451,8 +434,21 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
           for (const field of fields) {
             const label = field.id || field.type
             expect(parseFloat(getComputedStyle(field).fontSize), `${label} font size`).toBeGreaterThanOrEqual(MIN_PX)
+            expect(field.getBoundingClientRect().right, `${label} right edge`).toBeLessThanOrEqual(
+              innerRight(cardOf(field)) + 0.5,
+            )
+            // Staying inside by cutting the value off is no better.
+            expect(isCutOff(field), `${label} is cut off`).toBe(false)
           }
-          expectFieldsInside(host, fields, width)
+          // Nor may the field widen its card past the page, or make the card scroll sideways.
+          for (const field of fields) {
+            expect(field.getBoundingClientRect().right, `${field.id || field.type} on the page`).toBeLessThanOrEqual(
+              pageLimit(host, field, width) + 0.5,
+            )
+          }
+          for (const card of new Set(fields.map(cardOf))) {
+            expect(card.scrollWidth, 'the card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
+          }
           expect(fields.filter(isDate).length, 'control: the date fields').toBe(FORMS[name].dates ?? 0)
           measured++
         })
@@ -468,7 +464,16 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
         expect(coarse(), 'control: the pointer is not coarse').toBe(false)
         const dates = fields.filter(isDate)
         expect(dates.length, 'control: the date fields').toBe(FORMS[name].dates)
-        expectFieldsInside(host, dates, width)
+        for (const field of dates) {
+          const label = field.id || field.type
+          const right = field.getBoundingClientRect().right
+          expect(right, `${label} right edge`).toBeLessThanOrEqual(innerRight(cardOf(field)) + 0.5)
+          expect(right, `${label} on the page`).toBeLessThanOrEqual(pageLimit(host, field, width) + 0.5)
+          expect(isCutOff(field), `${label} is cut off`).toBe(false)
+        }
+        for (const card of new Set(dates.map(cardOf))) {
+          expect(card.scrollWidth, 'the card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
+        }
         measured++
       })
     }
