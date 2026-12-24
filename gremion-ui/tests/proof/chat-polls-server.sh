@@ -166,6 +166,7 @@ EOF
   wait_database "$db"
 
   docker run -d --name "$matrix" --network "$NET" -p "$port:8008" --env-file "$WORK/$name.matrix.env" \
+    -v "proof-data-$name:/data" \
     "${mounts[@]}" "$IMAGE" >/dev/null
   wait_healthy "$matrix"
 
