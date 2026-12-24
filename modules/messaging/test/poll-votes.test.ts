@@ -237,12 +237,18 @@ describe('leaf dispatch: a poll through messages.list and messages.send', () => 
     run('messages.send', { userToken: 'tok', roomId: ROOM, type, content: { a: 1 } })
 
   it('messages.list with a pollId answers { poll }, null answers and a null end included', async () => {
-    serve({ pages: [[vote('$v1', {})]] })
+    const unreadable = [{}, { [RESPONSE]: { answers: '1' } }, { [RESPONSE]: { answers: ['1', 2] } }]
+    serve({ pages: [unreadable.map((content, i) => vote(`$v${i}`, content))] })
     const r = await listPoll()
 
     expect(r.status).toBe(200)
     expect(JSON.parse(JSON.stringify(r.body))).toStrictEqual({
-      poll: { poll: PARSED, sender: CREATOR, endedAt: null, votes: [{ eventId: '$v1', sender: OTHER, ts: 20, answers: null }] },
+      poll: {
+        poll: PARSED,
+        sender: CREATOR,
+        endedAt: null,
+        votes: unreadable.map((_content, i) => ({ eventId: `$v${i}`, sender: OTHER, ts: 20, answers: null })),
+      },
     })
     expect(urls()).toEqual([EVENT_URL, RELATIONS_URL])
   })
