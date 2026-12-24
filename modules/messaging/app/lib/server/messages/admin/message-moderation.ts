@@ -54,8 +54,9 @@ export async function deleteAsModerator(input: {
   if (!target || !isMessageType(target.type)) return 'not_found'
 
   const field = 'messages.message.delete'
-  const value = (outcome: 'ok' | 'failed') => `${unitId}:${roomId}:${eventId}:${outcome}`
-  const audit = (outcome: 'ok' | 'failed') =>
+  type Outcome = 'ok' | 'ok-already-gone' | 'failed'
+  const value = (outcome: Outcome) => `${unitId}:${roomId}:${eventId}:${outcome}`
+  const audit = (outcome: Outcome) =>
     writeAuditEntry({ userId, field, oldValue: null, newValue: value(outcome) })
   // A message that is deleted already is not redacted again; what can still be missing is its audit entry.
   if (!target.deleted) {
@@ -71,9 +72,12 @@ export async function deleteAsModerator(input: {
       throw err
     }
   }
+  // Its author deleted it: nothing was left for this deletion to do, and the trail says so. Any other deleted
+  // message was removed by moderation, whose entry is the one that can be missing.
+  const done = target.deleted && target.redactedBy === target.sender ? 'ok-already-gone' : 'ok'
   let outcome: ModerationOutcome = 'deleted'
   try {
-    if (!target.deleted || !(await auditEntryExists(field, value('ok')))) await audit('ok')
+    if (!target.deleted || !(await auditEntryExists(field, value(done)))) await audit(done)
   } catch (auditErr) {
     console.error('[message-moderation] the message is deleted, but its audit entry could not be written', {
       unitId, roomId, eventId, userId, auditErr,

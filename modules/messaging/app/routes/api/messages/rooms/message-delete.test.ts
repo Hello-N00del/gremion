@@ -135,7 +135,7 @@ function expectNoServiceAccountUse(): void {
 }
 
 /** Exactly one audit entry, for this caller, naming unit, room, event and outcome, and no text. */
-function expectAudit(userId: string, outcome: 'ok' | 'failed'): void {
+function expectAudit(userId: string, outcome: 'ok' | 'ok-already-gone' | 'failed'): void {
   expect(h.writeAuditEntry).toHaveBeenCalledTimes(1)
   expect(h.writeAuditEntry).toHaveBeenCalledWith(expect.objectContaining({
     userId, field: 'messages.message.delete', newValue: `u1:${ROOM}:${EVENT}:${outcome}`,
@@ -493,13 +493,41 @@ describe('DELETE message: a message that is deleted already', () => {
     expect(h.writeAuditEntry).not.toHaveBeenCalled()
   })
 
-  it('gets the audit entry that is missing', async () => {
-    h.getEvent.mockResolvedValue(gone)
+  it.each<[what: string, redactedBy: Record<string, unknown>]>([
+    ['the service account deleted it', { redactedBy: BOT }],
+    ['the chat server does not say who deleted it', {}],
+  ])('gets the audit entry that is missing when %s', async (_what, redactedBy) => {
+    h.getEvent.mockResolvedValue({ ...gone, ...redactedBy })
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
     expect(h.redactEventAsAdmin).not.toHaveBeenCalled()
     expectAudit('ca-1', 'ok')
+  })
+
+  it.each([
+    ['the caller\'s own read', () => h.getEvent.mockResolvedValue({ ...gone, redactedBy: OTHER })],
+    ['the service account\'s read', () => {
+      h.getEvent.mockResolvedValue(null)
+      h.getEventAsAdmin.mockResolvedValue({ ...gone, redactedBy: OTHER })
+    }],
+  ])('has an outcome of its own when its author deleted it (%s)', async (_name, arrange) => {
+    arrange()
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expectNothingRedacted()
+    expectAudit('ca-1', 'ok-already-gone')
+  })
+
+  it('writes that entry once', async () => {
+    h.getEvent.mockResolvedValue({ ...gone, redactedBy: OTHER })
+    h.auditEntryExists.mockResolvedValue(true)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.auditEntryExists).toHaveBeenCalledWith('messages.message.delete', `u1:${ROOM}:${EVENT}:ok-already-gone`)
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
   })
 
   it('answers deleted_audit_owed when the audit trail cannot be read', async () => {

@@ -69,6 +69,8 @@ interface MatrixEventInfo {
   sender: string
   type: string
   deleted: boolean
+  /** Who redacted it, set beside `deleted` when the chat server says it. */
+  redactedBy?: string
   /** The files of a message that has some, with their address in the chat server; not set when redacted. */
   files?: StoredFile[]
 }
@@ -354,10 +356,12 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   async function getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
     const event = await fetchEvent(userToken, roomId, eventId)
     if (!event) return null
+    const redaction = event.unsigned?.redacted_because as { sender?: unknown } | undefined
     const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
-      deleted: Boolean(event.unsigned?.redacted_because),
+      deleted: Boolean(redaction),
+      ...(typeof redaction?.sender === 'string' ? { redactedBy: redaction.sender } : {}),
     }
     const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
     return parsed ? { ...info, files: parsed.files } : info
