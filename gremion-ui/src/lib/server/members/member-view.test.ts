@@ -88,3 +88,22 @@ it('admin sees everyone; basic sees only placed+active', async () => {
   const basic = await listMembers({ adminView: false, viewer: { id: 'uuid-anna', roles: ['member'] as never } })
   expect(basic.map((m) => m.id)).toEqual(['anna.berger']) // only placed + enabled
 })
+
+it('the admin list says whose account the reader may not switch, and nothing else', async () => {
+  const other = { ...annaKc, id: 'uuid-other', username: 'otto' }
+  const top = { ...annaKc, id: 'uuid-top', username: 'ida' }
+  const original = kc.listUserRoles
+  kc.listUsers.mockResolvedValue([annaKc, other, top])
+  kc.listUserRoles = vi.fn(async (id?: string) => (id === 'uuid-top' ? [{ name: 'it-admin' }] : [{ name: 'member' }])) as never
+  try {
+    const actor = { id: 'uuid-anna', roles: ['council-admin'] as never, preferredUsername: 'anna.berger' }
+    const listed = await listMembers({ adminView: true, viewer: null, actor })
+    expect(listed.map((x) => [x.id, x.locked])).toEqual([['anna.berger', 'own'], ['otto', undefined], ['ida', 'rank']])
+    expect(Object.keys(listed[1]!)).not.toContain('locked')
+    expect(JSON.stringify(listed)).not.toContain('uuid-')
+    expect((await memberView(annaKc as never)).locked).toBeUndefined()
+  } finally {
+    kc.listUserRoles = original
+    kc.listUsers.mockResolvedValue([])
+  }
+})

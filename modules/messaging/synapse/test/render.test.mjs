@@ -160,9 +160,9 @@ test('experimental_features: the push rules for polls are on, beside the three M
   )
 })
 
-test('one account may upload 1G a day, and a file goes 365 days after it was last opened', () => {
+test('an account has no upload limit per day, and a file goes 365 days after it was last opened', () => {
   const r = render(baseEnv())
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(r.cfg.media_upload_limits.map((limit) => ({ ...limit })), [{ time_period: '1d', max_size: '1G' }])
+  assert.equal(r.cfg.media_upload_limits, undefined)
   assert.equal(r.cfg.media_retention.local_media_lifetime, '365d')
 })

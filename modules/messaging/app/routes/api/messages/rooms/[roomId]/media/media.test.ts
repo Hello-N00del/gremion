@@ -52,6 +52,8 @@ interface Sent {
   aborted?: boolean
   /** How many bytes of the body arrive at once. */
   chunk?: number
+  /** Each such piece arrives a second after the one before it. */
+  paced?: boolean
 }
 
 /** A real request, as a browser sends it; `read` is called when the first bytes of its body are asked for. */
@@ -65,10 +67,11 @@ async function request(sent: Sent) {
 
   const headers = new Headers()
   if (type !== null) headers.set('content-type', type)
-  if (sent.length) headers.set('content-length', sent.length)
+  if (sent.length) headers.set('content-length', sent.length === 'exact' ? String(bytes.length) : sent.length)
   const chunk = sent.chunk ?? 65536
   let at = 0
-  const read = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+  const read = vi.fn(async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (sent.paced) await new Promise((second) => setTimeout(second, 1000))
     if (sent.aborted) return controller.error(new Error('aborted'))
     controller.enqueue(bytes.slice(at, (at += chunk)))
     if (at >= bytes.length) controller.close()
@@ -273,6 +276,46 @@ describe('a refused upload', () => {
     expect(chat.uploadMedia).toHaveBeenCalledOnce()
   })
 
+  // A part's header runs from its delimiter to the blank line, which belongs to it.
+  const CAP = 16 * 1024
+  const START = '\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nX-Fill: '
+  /** A form whose one file part has a header of exactly `bytes` bytes; `before` is a part ahead of it. */
+  const headerOf = (bytes: number, before = '') => ({
+    type: 'multipart/form-data; boundary=x',
+    body: `${before}--x${START}${'a'.repeat(bytes - START.length - 4)}\r\n\r\nhello\r\n--x--\r\n`,
+  })
+  const SMALL = '--x\r\nContent-Disposition: form-data; name="width"\r\n\r\n1\r\n'
+
+  it.each([1, 7, 65536])('takes a part header of 16 KB and none of one byte more, when %i bytes arrive at a time', async (chunk) => {
+    const exact = await upload({ raw: headerOf(CAP), chunk })
+    const over = await upload({ raw: headerOf(CAP + 1), chunk })
+
+    expect([exact.status, over.status, over.body]).toEqual([200, 400, failed('invalid_request')])
+    expect(chat.uploadMedia).toHaveBeenCalledOnce()
+  })
+
+  it('counts the header of every part', async () => {
+    const { status } = await upload({ raw: headerOf(CAP + 1, SMALL) })
+
+    expect(status).toBe(400)
+  })
+
+  it('counts no byte of a file towards a header', async () => {
+    const text = 'a line without a blank one\n'.repeat(4000)
+
+    const { status } = await upload({ file: new File([text], 'long.txt', { type: 'text/plain' }), chunk: 7 })
+
+    expect(status).toBe(200)
+  })
+
+  it('parses none of a form with a header above the cap', async () => {
+    const parse = vi.spyOn(Response.prototype, 'formData')
+    const { status } = await upload({ raw: headerOf(CAP * 4) })
+
+    expect(status).toBe(400)
+    await expect(parse.mock.results[0]!.value).rejects.toThrow('header too long')
+  })
+
   it('parses none of a form of many parts', async () => {
     const part = '--x\r\nContent-Disposition: form-data; name="a"; filename=""\r\n\r\n\r\n'
     const parse = vi.spyOn(Response.prototype, 'formData')
@@ -381,6 +424,148 @@ describe('the upload budget', () => {
       '200 ok',
       ...Array<string>(4).fill('503 chat_unavailable'),
     ])
+  })
+})
+
+describe('the time for reading the form', () => {
+  /** An upload whose body begins and then stops arriving; `more` sends a further piece of it. */
+  function stalled(length: string | null = '500') {
+    let feed!: ReadableStreamDefaultController<Uint8Array>
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          feed = controller
+          controller.enqueue(new TextEncoder().encode('--x\r\nContent-Disposition: form-data; name="a"\r\n\r\n'))
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    )
+    const headers = new Headers({ 'content-type': 'multipart/form-data; boundary=x' })
+    if (length !== null) headers.set('content-length', length)
+    const request = new Request('http://localhost/', { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
+    let status: number | null = null
+    const event = { locals: { user: { id: 'anna' } }, params: { roomId: ROOM }, request }
+    const answered = Promise.resolve(POST(event as never)).then(async (response) => {
+      status = response.status
+      return [status, await response.json()]
+    })
+    const more = (text: string) => feed.enqueue(new TextEncoder().encode(text))
+    // Below zero while pieces wait unread.
+    const room = () => feed.desiredSize
+    return { answered, status: () => status, cancel, more, room }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  /** Moves the clock while every upload sends a byte each 50 seconds, so that only the time in all can end it. */
+  async function trickle(ms: number, ...uploads: ReturnType<typeof stalled>[]) {
+    for (let left = ms; left > 0; left -= 50_000) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 50_000))
+      if (left > 50_000) for (const one of uploads) one.more('x')
+    }
+  }
+
+  it('answers upload_timeout after 60 seconds without a byte and gives the place back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const three = [stalled(), stalled(), stalled()]
+
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(three.map((one) => one.status())).toEqual([null, null, null])
+    expect((await upload({ file: png() })).status).toBe(503)
+
+    await vi.advanceTimersByTimeAsync(1)
+    for (const one of three) expect(await one.answered).toEqual([408, failed('upload_timeout')])
+    vi.useRealTimers()
+    expect((await upload({ file: png() })).status).toBe(200)
+  })
+
+  it('counts the 60 seconds from the last byte', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const large = stalled(String(REQUEST_CAP))
+
+    await vi.advanceTimersByTimeAsync(59_000)
+    large.more('x')
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(large.status()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await large.answered).toEqual([408, failed('upload_timeout')])
+  })
+
+  it('answers upload_timeout after 120 seconds in all and gives the place back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const three = [stalled(), stalled(), stalled()]
+
+    await trickle(119_999, ...three)
+    expect(three.map((one) => one.status())).toEqual([null, null, null])
+    expect((await upload({ file: png() })).status).toBe(503)
+
+    await vi.advanceTimersByTimeAsync(1)
+    for (const one of three) expect(await one.answered).toEqual([408, failed('upload_timeout')])
+    vi.useRealTimers()
+    expect((await upload({ file: png() })).status).toBe(200)
+    expect(chat.uploadMedia).toHaveBeenCalledOnce()
+  })
+
+  it.each<[what: string, length: string]>([
+    ['its announced length', 'exact'],
+    ['no announced length', ''],
+  ])('takes a file of 20 MB that arrives at 1 Mbit/s, with %s', async (_what, length) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { event } = await request({ file: pngOf(MAX_FILE_BYTES), length, chunk: 125_000, paced: true })
+    let done = false
+    const answered = Promise.resolve(POST(event as never)).finally(() => (done = true))
+    for (let second = 0; second < 600 && !done; second++) await vi.advanceTimersByTimeAsync(1000)
+
+    expect((await answered).status).toBe(200)
+  })
+
+  it('gives the largest announced body 524 seconds, 40 KB for each, and then answers upload_timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const large = stalled(String(REQUEST_CAP))
+
+    await trickle(524_287, large)
+    expect(large.status()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await large.answered).toEqual([408, failed('upload_timeout')])
+  })
+
+  it('counts a body without an announced length as the largest', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const unannounced = stalled(null)
+
+    await trickle(120_000, unannounced)
+    expect(unannounced.status()).toBeNull()
+
+    unannounced.more('x')
+    await trickle(404_288, unannounced)
+    expect(await unannounced.answered).toEqual([408, failed('upload_timeout')])
+  })
+
+  it('reads and drops the rest of a late body, without cancelling it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const late = stalled()
+    await vi.advanceTimersByTimeAsync(120_000)
+    await late.answered
+
+    for (const piece of ['one', 'two', 'three']) {
+      late.more(piece)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    expect(late.cancel).not.toHaveBeenCalled()
+    expect(late.room()).toBe(0)
+  })
+
+  it('leaves no timer behind after a form that arrived', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    expect((await upload({ file: png() })).status).toBe(200)
+
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

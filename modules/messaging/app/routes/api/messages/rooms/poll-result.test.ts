@@ -208,6 +208,17 @@ describe('GET a poll result', () => {
   })
 
   it.each([
+    ['the in-process client', inProcess(429)],
+    ['the messages service', fromService(429)],
+  ])('answers 429 rate_limited when %s is told to wait', async (_name, failure) => {
+    h.getPoll.mockRejectedValue(failure)
+
+    const res = await get()
+
+    expect([res.status, res.body]).toEqual([429, { success: false, error: 'rate_limited' }])
+  })
+
+  it.each([
     ['no chat id and token', () => h.resolveMatrixCreds.mockResolvedValue({ userId: '', accessToken: '' })],
     ['a refused chat sign-in', () => h.resolveMatrixCreds.mockImplementation(async () => { throw error(403, 'Chat ist nicht verfügbar.') })],
   ])('answers 503 chat_unavailable with %s', async (_name, arrange) => {

@@ -312,8 +312,12 @@ class SynapseAdminClient {
    *  The content of a message is free, so only a file of this server counts, when a request for it fails or its
    *  removal is answered with nothing removed. An address that is unreadable, names another server, is unknown here
    *  or is the file of somebody else is skipped and not counted: it can never be removed, and a repeat could never
-   *  succeed. */
-  async removeFilesOf(sender: string, mxcs: ReadonlyArray<string | null>): Promise<number> {
+   *  succeed. `onFailure` is told the error of each counted one. */
+  async removeFilesOf(
+    sender: string,
+    mxcs: ReadonlyArray<string | null>,
+    onFailure?: (error: unknown) => void
+  ): Promise<number> {
     const own = [...new Set(mxcs)].filter((mxc): mxc is string => this.ownMediaId(mxc) !== null)
     let next = 0
     let failed = 0
@@ -322,8 +326,9 @@ class SynapseAdminClient {
         const mxc = own[next++]!
         try {
           if ((await this.getFileUploader(mxc)) === sender) await this.deleteFile(mxc)
-        } catch {
+        } catch (err) {
           failed++
+          onFailure?.(err)
         }
       }
     }
@@ -375,10 +380,17 @@ class SynapseAdminClient {
   // DELETE /_synapse/admin/v1/rooms/{roomId}
   async deleteRoom(roomId: string): Promise<void> {
     let failed = 0
+    // The caller reads out of the cause whether the chat server was away.
+    let first: unknown
+    const keep = (err: unknown) => {
+      first ??= err
+    }
     // One sender after the other, so that the limit of removeFilesOf holds for the room.
-    for (const [sender, mxcs] of await this.roomFiles(roomId)) failed += await this.removeFilesOf(sender, mxcs)
+    for (const [sender, mxcs] of await this.roomFiles(roomId)) failed += await this.removeFilesOf(sender, mxcs, keep)
     // No number in the text: the caller reads a status out of the message of an error.
-    if (failed > 0) throw new Error('Synapse: a file of the room could not be removed, so the room is kept')
+    if (failed > 0) {
+      throw new Error('Synapse: a file of the room could not be removed, so the room is kept', { cause: first })
+    }
     await this.apiRequest('DELETE', `/_synapse/admin/v1/rooms/${encodeURIComponent(roomId)}`, {
       block: true,
       purge: true

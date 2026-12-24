@@ -135,7 +135,7 @@ function expectNoServiceAccountUse(): void {
 }
 
 /** Exactly one audit entry, for this caller, naming unit, room, event and outcome, and no text. */
-function expectAudit(userId: string, outcome: 'ok' | 'failed'): void {
+function expectAudit(userId: string, outcome: 'ok' | 'ok-already-gone' | 'failed'): void {
   expect(h.writeAuditEntry).toHaveBeenCalledTimes(1)
   expect(h.writeAuditEntry).toHaveBeenCalledWith(expect.objectContaining({
     userId, field: 'messages.message.delete', newValue: `u1:${ROOM}:${EVENT}:${outcome}`,
@@ -455,6 +455,143 @@ describe('DELETE message: moderation by an admin', () => {
     expect(result.code).toBe('chat_unavailable')
     expect(result.status).toBeGreaterThanOrEqual(500)
     expectNothingRedacted()
+  })
+})
+
+describe('DELETE message: an audit entry that cannot be written', () => {
+  it('answers deleted_audit_owed: the message is deleted, and one log line names what the entry needs', async () => {
+    h.writeAuditEntry.mockRejectedValue(new Error('no database'))
+
+    const result = await remove({ user: COUNCIL_ADMIN, body: { reason: 'off topic' } })
+
+    expect(result).toEqual({ status: 500, code: 'deleted_audit_owed' })
+    expect(h.redactEventAsAdmin).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(console.error).mock.calls).toHaveLength(1)
+    const line = JSON.stringify(vi.mocked(console.error).mock.calls)
+    for (const part of ['u1', ROOM, EVENT, 'ca-1']) expect(line).toContain(part)
+    expect(line).not.toContain('off topic')
+  })
+})
+
+describe('DELETE message: a message that is deleted already', () => {
+  const gone = { ...eventBy(OTHER), deleted: true }
+
+  it.each([
+    ['the caller\'s own read', () => h.getEvent.mockResolvedValue(gone)],
+    ['the service account\'s read', () => {
+      h.getEvent.mockResolvedValue(null)
+      h.getEventAsAdmin.mockResolvedValue(gone)
+    }],
+  ])('is answered as deleted without a second redaction or audit entry (%s)', async (_name, arrange) => {
+    arrange()
+    h.auditEntryExists.mockResolvedValue(true)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.auditEntryExists).toHaveBeenCalledWith('messages.message.delete', `u1:${ROOM}:${EVENT}:ok`)
+    expectNothingRedacted()
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it.each<[what: string, redactedBy: Record<string, unknown>]>([
+    ['the service account deleted it', { redactedBy: BOT }],
+    ['the chat server does not say who deleted it', {}],
+  ])('gets the audit entry that is missing when %s', async (_what, redactedBy) => {
+    h.getEvent.mockResolvedValue({ ...gone, ...redactedBy })
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.redactEventAsAdmin).not.toHaveBeenCalled()
+    expectAudit('ca-1', 'ok')
+  })
+
+  it.each([
+    ['the caller\'s own read', () => h.getEvent.mockResolvedValue({ ...gone, redactedBy: OTHER })],
+    ['the service account\'s read', () => {
+      h.getEvent.mockResolvedValue(null)
+      h.getEventAsAdmin.mockResolvedValue({ ...gone, redactedBy: OTHER })
+    }],
+  ])('has an outcome of its own when its author deleted it (%s)', async (_name, arrange) => {
+    arrange()
+
+    const result = await remove({ user: COUNCIL_ADMIN })
+
+    expect(result.status).toBe(200)
+    expectNothingRedacted()
+    expectAudit('ca-1', 'ok-already-gone')
+  })
+
+  it('writes that entry once', async () => {
+    h.getEvent.mockResolvedValue({ ...gone, redactedBy: OTHER })
+    h.auditEntryExists.mockResolvedValue(true)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.auditEntryExists).toHaveBeenCalledWith('messages.message.delete', `u1:${ROOM}:${EVENT}:ok-already-gone`)
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('answers deleted_audit_owed when the audit trail cannot be read', async () => {
+    h.getEvent.mockResolvedValue(gone)
+    h.auditEntryExists.mockRejectedValue(new Error('no database'))
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 500, code: 'deleted_audit_owed' })
+    expectNothingRedacted()
+  })
+})
+
+describe('DELETE message: a room whose unit cannot be read', () => {
+  const down = () => new Error('no database')
+
+  it.each([
+    ['the units', () => h.listOrgUnits.mockRejectedValue(down())],
+    ['the ledger', () => h.getResource.mockRejectedValue(down())],
+    ['the archive marker', () => {
+      h.getResource.mockResolvedValue(null)
+      h.getRoomStateEvent.mockRejectedValue(inProcess(500))
+    }],
+  ])('503 and one log line that names the room, not 404, when %s cannot be read', async (_name, arrange) => {
+    arrange()
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 503, code: 'chat_unavailable' })
+    expect(vi.mocked(console.error).mock.calls).toHaveLength(1)
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(ROOM)
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
+  it('503, not 404, when the records behind an unstamped archive marker cannot be read', async () => {
+    h.getResource.mockResolvedValue(null)
+    h.getRoomStateEvent.mockImplementation(async (_room: string, type: string) => ({
+      sender: BOT, content: type === 'm.room.create' ? {} : { org_unit_id: 'u1', archived_at: '2026-09-01T00:00:00Z' },
+    }))
+    h.auditEntryExists.mockRejectedValue(down())
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 503, code: 'chat_unavailable' })
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(ROOM)
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
+  it('404 when the marker read is refused: the service account is not in the room, so no unit has it', async () => {
+    h.getRoomStateEvent.mockRejectedValue(inProcess(403))
+
+    expect(await remove({ user: COUNCIL_ADMIN, roomId: FOREIGN_ROOM })).toEqual({ status: 404, code: 'not_found' })
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
+  it('deletes where one unit matches, whatever another unit\'s ledger read did', async () => {
+    h.listOrgUnits.mockResolvedValue([{ id: 'u0', name: 'Other' }, { id: 'u1', name: 'Board' }])
+    h.getResource.mockImplementation(async (unitId: string) => {
+      if (unitId === 'u0') throw down()
+      return { status: 'ok', external_id: ROOM }
+    })
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.redactEventAsAdmin).toHaveBeenCalledTimes(1)
+    expectAudit('ca-1', 'ok')
   })
 })
 

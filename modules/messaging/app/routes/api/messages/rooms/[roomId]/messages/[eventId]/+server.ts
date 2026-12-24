@@ -106,8 +106,11 @@ export const DELETE: RequestHandler = async (event) => {
   }
 
   try {
-    const deleted = await deleteAsModerator({ roomId, eventId, seen, reason, userId: user.id })
-    return deleted ? json({ success: true, data: null }) : refuse(404, 'not_found')
+    const outcome = await deleteAsModerator({ roomId, eventId, seen, reason, userId: user.id })
+    if (outcome === 'not_found') return refuse(404, 'not_found')
+    // The message is gone; only its audit entry is owed.
+    if (outcome === 'audit_owed') return refuse(500, 'deleted_audit_owed')
+    return json({ success: true, data: null })
   } catch (err) {
     return chatFailure(err)
   }

@@ -22,6 +22,7 @@ const ROOM = '!room42:matrix.test'
 const ANNA = '@anna:matrix.test'
 const POLL_START = 'org.matrix.msc3381.poll.start'
 const GROUP = 'org.gremion.message.files'
+const SEND_ID = 'org.gremion.send_id'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -366,13 +367,40 @@ describe('sending a file', () => {
     )
   })
 
-  it('sends a content as it is, with the send id as the transaction id', async () => {
+  const who = () => json({ user_id: ANNA })
+
+  it('looks for an earlier send, then sends the content with the send id in it and as the transaction id', async () => {
+    fetchMock.mockResolvedValueOnce(who())
+    fetchMock.mockResolvedValueOnce(json({ chunk: [] }))
     fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
 
     const eventId = await (await client()).sendMessage('user-token', ROOM, content, '11111111-2222-4333-8444-555555555555')
 
     expect(eventId).toBe('$sent')
-    expect(calls()[0]!.url).toMatch(/\/send\/m\.room\.message\/11111111-2222-4333-8444-555555555555$/)
+    expect(calls().map(({ url, init }) => `${init.method} ${new URL(url).pathname}`)).toEqual([
+      'GET /_matrix/client/v3/account/whoami',
+      `GET /_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/messages`,
+      `PUT /_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/11111111-2222-4333-8444-555555555555`,
+    ])
+    expect(JSON.parse(new URL(calls()[1]!.url).searchParams.get('filter')!)).toEqual({ types: ['m.room.message'], senders: [ANNA] })
+    expect(JSON.parse(calls()[2]!.init.body as string)).toEqual({ ...content, [SEND_ID]: '11111111-2222-4333-8444-555555555555' })
+  })
+
+  it('sends nothing when the earlier messages cannot be read', async () => {
+    fetchMock.mockResolvedValueOnce(who())
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_UNKNOWN' }, 500))
+
+    await expect((await client()).sendMessage('user-token', ROOM, content, 'key-1')).rejects.toThrow('500')
+
+    expect(calls().map(({ init }) => init.method)).toEqual(['GET', 'GET'])
+  })
+
+  it('reads nothing and adds no field without a send id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
+
+    await (await client()).sendMessage('user-token', ROOM, content)
+
+    expect(calls().map(({ init }) => init.method)).toEqual(['PUT'])
     expect(JSON.parse(calls()[0]!.init.body as string)).toEqual(content)
   })
 
@@ -385,5 +413,46 @@ describe('sending a file', () => {
     const ids = calls().map(({ url }) => url.split('/').at(-1)!)
     expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true)
     expect(ids[0]).not.toBe(ids[1])
+  })
+})
+
+/** A chat server that keeps what is sent. Like the real one for a token without a device, it remembers a
+ *  transaction id for that token only. */
+function fakeChat() {
+  const events: { event_id: string; sender: string; origin_server_ts: number; content: Record<string, unknown> }[] = []
+  const transactions = new Map<string, string>()
+  let puts = 0
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const { pathname } = new URL(url)
+    const token = new Headers(init!.headers).get('Authorization')!
+    if (pathname.endsWith('/account/whoami')) return json({ user_id: ANNA })
+    if (pathname.endsWith('/messages')) return json({ chunk: events.toReversed() })
+    puts += 1
+    const transaction = `${token} ${pathname}`
+    let eventId = transactions.get(transaction)
+    if (!eventId) {
+      eventId = `$event${events.length + 1}`
+      events.push({ event_id: eventId, sender: ANNA, origin_server_ts: Date.now(), content: JSON.parse(init!.body as string) })
+      transactions.set(transaction, eventId)
+    }
+    return json({ event_id: eventId })
+  })
+  return { events, puts: () => puts }
+}
+
+describe('a send that is repeated', () => {
+  const content = { msgtype: 'm.file', body: 'a.pdf', url: 'mxc://matrix.test/a' }
+
+  it.each([
+    ['with another token of the person', async () => {}],
+    ['by another process of the app', async () => (await import('./matrix-client')).__resetMatrixCachesForTests()],
+  ])('%s gives the first message and sends nothing', async (_name, between) => {
+    const chat = fakeChat()
+
+    const first = await (await client()).sendMessage('token-a', ROOM, content, 'key-1')
+    await between()
+    const second = await (await client()).sendMessage('token-b', ROOM, content, 'key-1')
+
+    expect([second, chat.puts(), chat.events.length]).toEqual([first, 1, 1])
   })
 })

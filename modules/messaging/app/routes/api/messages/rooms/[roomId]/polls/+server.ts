@@ -7,7 +7,13 @@ import { pollStartContent } from '$lib/server/messages/polls/poll-content'
 import { POLL_START } from '$lib/server/messages/polls/poll-events'
 import { chatFailure, pollCaller, readBody, refuse } from '$lib/server/messages/polls/poll-request'
 
-const text = (max: number) => z.string().trim().min(1).max(max)
+// A question and an answer are one line of text each: composed (NFC), with every run of line breaks as one
+// space, and with at least one character that can be seen.
+const LINE_BREAKS = /[\n\v\f\r\u0085\u2028\u2029]+/
+const VISIBLE = /[^\s\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u
+const oneLine = (value: string) =>
+  value.normalize('NFC').split(LINE_BREAKS).map((part) => part.trim()).filter(Boolean).join(' ')
+const text = (max: number) => z.string().transform(oneLine).pipe(z.string().max(max).regex(VISIBLE))
 const bodySchema = z.object({
   question: text(300),
   answers: z.array(text(200)).min(2).max(20).refine((answers) => new Set(answers).size === answers.length),

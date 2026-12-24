@@ -138,11 +138,11 @@ describe('MatrixClient.getEvent / redactEvent (user token)', () => {
     expect(call()).toMatchObject({ url: EVENT_URL, method: 'GET', auth: 'Bearer user-token' })
   })
 
-  it('getEvent reports a redacted event as deleted', async () => {
+  it('getEvent reports a redacted event as deleted, and who deleted it', async () => {
     fetchMock.mockResolvedValueOnce(json(redactedMessage))
     const event = await (await client()).getEvent('user-token', ROOM, EVENT)
 
-    expect(event).toMatchObject({ sender: '@a:matrix.test', type: 'm.room.message', deleted: true })
+    expect(event).toMatchObject({ sender: '@a:matrix.test', type: 'm.room.message', deleted: true, redactedBy: '@a:matrix.test' })
   })
 
   it('getEvent answers null on 404 and throws on 403', async () => {
