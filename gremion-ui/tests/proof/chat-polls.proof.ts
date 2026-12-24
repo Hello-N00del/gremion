@@ -22,7 +22,6 @@ import { messagingErasureHook } from '$lib/server/messages/erasure'
 import { __resetSenderNamesForTests } from '$lib/server/messages/sender-names'
 import { POLL_END, POLL_RESPONSE, POLL_START } from '$lib/server/messages/polls/poll-events'
 
-type ServerName = 'raised' | 'shipped'
 interface Person {
   id: string
   username: string
