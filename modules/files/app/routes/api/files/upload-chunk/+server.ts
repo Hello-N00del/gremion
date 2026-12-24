@@ -45,8 +45,8 @@ export const POST: RequestHandler = async (event) => {
   if (!UPLOAD_ID_PATTERN.test(uploadId)) throw error(400, 'Invalid uploadId format')
   if (isNaN(chunkIndex) || isNaN(totalChunks)) throw error(400, 'Invalid chunk params')
 
-  // Apply the same path-traversal guard as `routes/api/files/[...path]`:
-  // decodeURIComponent → reject `..` segments → strip leading slashes.
+  // Apply the same path-traversal guard as `routes/api/files/[...path]`. finalPath is literal: reading it from
+  // the query decoded it once.
   // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
   const sanitizedPath = sanitizeRelPath(
     (await resolveAddress(finalPath, '[files:upstream]', { op: 'upload-chunk', requestPath: finalPath })).path

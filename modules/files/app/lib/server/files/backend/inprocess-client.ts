@@ -16,6 +16,7 @@ import { createNextcloudClient } from '../nextcloud-client'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { throwBadGateway } from '$lib/server/files/upstream-failure'
 import type { DavEntry, FilesBackendPort, UploadChunkInput, UploadChunkResult } from './port'
+import { encodeRelPath } from '../webdav-path'
 
 export class InprocessFilesClient implements FilesBackendPort {
   readonly kind = 'inprocess' as const
@@ -104,7 +105,7 @@ export class InprocessFilesClient implements FilesBackendPort {
     const isLast = input.chunkIndex === input.totalChunks - 1
     if (isLast) {
       const sourceUrl = `${ncUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/.file`
-      const destUrl = `${ncUrl}/remote.php/dav/files/${encodeURIComponent(userId)}/${input.sanitizedPath}`
+      const destUrl = `${ncUrl}/remote.php/dav/files/${encodeURIComponent(userId)}/${encodeRelPath(input.sanitizedPath)}`
       const moveHeaders: Record<string, string> = {
         Authorization: authHeader,
         'OCS-APIRequest': 'true',
