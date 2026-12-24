@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ locals, url, fetch }) => {
   const user = await signedIn(locals)
   const { units } = await managedUnits(user, 'idt.role.manage')
   const selected = url.searchParams.get('unit') ?? units[0]?.id ?? null
-  const base = { units, selected, offices: [] as OfficeWithHolders[], rights: [] as AssignableRight[], error: null as { message: string | null } | null, warnings: [] as { code: string; error?: string }[] }
+  const base = { units, selected, offices: [] as OfficeWithHolders[], rights: [] as AssignableRight[], error: null as { message: string | null } | null, warnings: [] as { code: string; error?: string }[], ...({} as { mayCreate?: false; mayPickRights?: false }) }
   if (selected === null) return base
 
   const query = `?unitId=${encodeURIComponent(selected)}`

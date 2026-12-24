@@ -320,7 +320,7 @@ async function personDetail(actor: { id: string }, handle: string): Promise<Pers
           u.state === 'active' &&
           !holdsAdmin.has(u.app_unit_id) &&
           may('idt.grant.manage', u.app_unit_id) &&
-          granterRoleOf(facts, { appUnitId: u.app_unit_id, orgUnitId: u.org_unit_id, bodyId: u.body_id, kindKey: u.kind_key, state: u.state }) !== null,
+          granterRoleOf(facts, { appUnitId: u.app_unit_id, bodyId: u.body_id }) !== null,
       )
 
   return {
