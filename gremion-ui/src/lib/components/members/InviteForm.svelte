@@ -26,8 +26,8 @@
     holders: number
   }
   interface Props {
-    /** the committees the person may invite into */
-    units: { id: string; name: string }[]
+    /** the committees the person may invite into; `canGrant: false`: none of its roles can be given by this person */
+    units: { id: string; name: string; canGrant?: boolean }[]
     customerWide: boolean
     /** the roles of the whole organisation; empty for a committee admin */
     customerRoles: Named[]
@@ -82,7 +82,8 @@
 
   const nameOf = (r: Named) => ($lang === 'en' ? r.labelEn : r.labelDe)
   const unitChosen = $derived(unit !== '' && unit !== NONE)
-  const offered = $derived((unitRoles ?? []).filter((r) => r.grantable && r.scope === 'unit' && r.key !== ADMIN_ROLE))
+  const mayGiveRoles = $derived(units.find((u) => u.id === unit)?.canGrant !== false)
+  const offered = $derived(mayGiveRoles ? (unitRoles ?? []).filter((r) => r.grantable && r.scope === 'unit' && r.key !== ADMIN_ROLE) : [])
   const roleChoices = $derived([...(unitChosen ? offered : []), ...customerRoles])
   const unitOptions = $derived([
     ...units.map((u) => ({ value: u.id, label: u.name })),
@@ -161,7 +162,7 @@
       ...(unitChosen && standing === 'elected' ? { basis: basisBody(basis) } : {}),
       ...(unitChosen && office !== NONE ? { seatId: office } : {}),
       ...(roleKeys.length > 0 ? { roleKeys: [...roleKeys] } : {}),
-      ...(unitChosen && admin ? { admin: true } : {}),
+      ...(unitChosen && mayGiveRoles && admin ? { admin: true } : {}),
     }
   }
 
@@ -325,7 +326,7 @@
         </fieldset>
       {/if}
 
-      {#if unitChosen}
+      {#if unitChosen && mayGiveRoles}
         <label class="flex min-h-[var(--touch-target-min)] cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" class="size-5 shrink-0" bind:checked={admin} aria-label={$t('members.admin.invite.admin')} aria-describedby="invite-admin-hint" />
           <span class="min-w-0">{$t('members.admin.invite.admin')}</span>

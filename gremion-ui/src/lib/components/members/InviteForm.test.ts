@@ -359,3 +359,19 @@ describe('invite form: refusals keep what was typed', () => {
     expect(nav.leave).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('invite form: a committee where the person may not give roles', () => {
+  it('offers neither the committee admin nor a committee role', async () => {
+    render(InviteForm, { props: { units: [{ id: UNIT, name: 'Plenum', canGrant: false }], customerWide: false, customerRoles: [], lifespanSeconds: 259200 } as never })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/rights/roles'))).toBe(true))
+    await waitFor(() => expect(screen.getByText(m['members.admin.invite.office']())).toBeTruthy())
+    expect(screen.queryByRole('checkbox', { name: m['members.admin.invite.admin']() })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Vorsitz' })).toBeNull()
+  })
+
+  it('offers both where nothing says otherwise', async () => {
+    render(InviteForm, { props: { units: [{ id: UNIT, name: 'Plenum' }], customerWide: false, customerRoles: [], lifespanSeconds: 259200 } as never })
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Vorsitz' })).toBeTruthy())
+    expect(screen.getByRole('checkbox', { name: m['members.admin.invite.admin']() })).toBeTruthy()
+  })
+})

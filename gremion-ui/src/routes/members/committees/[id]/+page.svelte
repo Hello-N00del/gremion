@@ -27,6 +27,8 @@
   const kernel = $derived(data.roster === 'kernel')
   const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
   const canEditStructure = $derived(kernel ? (data.rights?.editStructure ?? false) : data.isAdmin)
+  // deleting and setting the services up again: the old role, narrowed where the server says the right is missing
+  const canEditUnit = $derived(data.isAdmin && data.rights?.editUnit !== false)
 
   // Phones, kernel roster: the controls of a row are 44 px targets (the rows themselves are cards below 640 px, see app.css).
   const touch = $derived(kernel ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]' : '')
@@ -584,7 +586,7 @@
         <p class="text-sm text-ink-muted mt-1">{data.committee.description}</p>
       {/if}
     </div>
-    {#if data.isAdmin || canEditStructure}
+    {#if canEditUnit || canEditStructure}
       <div class="flex shrink-0 items-center gap-2">
         {#if canEditStructure}
           <button
@@ -596,7 +598,7 @@
             {$t('members.admin.committee.edit.open', { kindLabel })}
           </button>
         {/if}
-        {#if data.isAdmin}
+        {#if canEditUnit}
           <button
             type="button"
             onclick={() => (deleteDialogOpen = true)}
@@ -623,7 +625,7 @@
           {r.subsystem}: {r.status}
         </span>
       {/each}
-      {#if hasFailed}
+      {#if hasFailed && canEditUnit}
         <button type="button" onclick={retryProvision} disabled={retrying} lang={retrying ? 'de' : $lang}
           class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}">
           {retrying ? $t('members.running') : $t('governance.provision.retry')}

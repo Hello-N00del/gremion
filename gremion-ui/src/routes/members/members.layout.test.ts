@@ -197,7 +197,7 @@ describe('the committee page loader', () => {
     h.rights = new Set([`idt.membership.manage@${UNIT}`])
     const data = await openPage([])
     expect(data.roster).toBe('kernel')
-    expect(data.rights).toEqual({ editRoster: true, editRoles: false, editStructure: false })
+    expect(data.rights).toEqual({ editRoster: true, editRoles: false, editStructure: false, editUnit: false })
   })
 
   it('hands the group setting to a person who manages the roles of this committee, and to nobody else', async () => {
