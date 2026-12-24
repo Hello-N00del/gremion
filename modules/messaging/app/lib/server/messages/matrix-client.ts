@@ -29,6 +29,8 @@ interface CachedMatrixToken {
   matrixToken: string
   // Fixed TTL from mint time; independent of the Keycloak JWT exp
   expiresAt: number
+  // The chat id of the account behind the token, once it was asked (getUserId).
+  userId?: string
 }
 // A Matrix token is cached for this long from mint time. It is deliberately NOT
 // bound to the Keycloak access-token exp: every Keycloak rotation would otherwise
@@ -296,6 +298,17 @@ class MatrixClient {
     return loginPromise
   }
 
+  // The chat id behind a token of this cache: asked once per token and kept beside it, so that marking a
+  // caller's own messages takes no further sign-in.
+  async getUserId(userToken: string): Promise<string> {
+    const held = [...matrixTokenCache.values()].find((entry) => entry.matrixToken === userToken)
+    if (held?.userId) return held.userId
+    const res = (await this.cs('GET', '/_matrix/client/v3/account/whoami', userToken)) as { user_id?: string }
+    const userId = res.user_id ?? ''
+    if (held && userId) held.userId = userId
+    return userId
+  }
+
   // MATRIX_IDENTITY=namespaced: Matrix token of a customer's member, minted by the app.
   //
   //   1. whose token is it: the JWT must name THIS request's customer as its issuer, must not be
@@ -543,12 +556,14 @@ class MatrixClient {
         'GET',
         '/_matrix/client/v3/notifications?limit=1000',
         userToken
-      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: { type?: string } }> }
+      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: RawTimelineEvent }> }
       for (const n of raw.notifications ?? []) {
         if (n.read) continue
         const type = n.event?.type
         // A new poll counts like a message. The server also marks the end of a poll as notifying; this list leaves it out.
         if (type !== 'm.room.message' && type !== 'm.room.encrypted' && type !== POLL_START) continue
+        // A poll start the conversation does not show (an edit, or one that cannot be read) is not unread.
+        if (type === POLL_START && toEntries({ ...n.event!, content: n.event!.content ?? {} }).length === 0) continue
         if (!n.room_id) continue
         counts.set(n.room_id, (counts.get(n.room_id) ?? 0) + 1)
       }

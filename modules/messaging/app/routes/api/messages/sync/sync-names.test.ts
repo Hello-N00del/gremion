@@ -7,15 +7,14 @@ const m = vi.hoisted(() => ({
   getMatrixToken: vi.fn(),
   sync: vi.fn(),
   listUsers: vi.fn(),
-  resolveMatrixCreds: vi.fn(),
+  getUserId: vi.fn(),
   /** The sign-in ids the erasure reports know. */
   erased: new Set<string>(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
-    matrix: () => ({ getMatrixToken: m.getMatrixToken, sync: m.sync }),
-    resolveMatrixCreds: m.resolveMatrixCreds,
+    matrix: () => ({ getMatrixToken: m.getMatrixToken, sync: m.sync, getUserId: m.getUserId }),
   }),
 }))
 vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a' }))
@@ -42,7 +41,7 @@ function ev(id: string, from: string) {
 beforeEach(async () => {
   m.erased = new Set()
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
-  m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
+  m.getUserId.mockReset().mockResolvedValue(ERIKA)
   // one snapshot, then a failure so the stream ends and can be read to the end
   m.sync.mockReset()
     .mockResolvedValueOnce({
@@ -64,7 +63,7 @@ beforeEach(async () => {
 
 describe('GET /api/messages/sync', () => {
   it('writes no part of the name of an erased person into a live snapshot', async () => {
-    m.resolveMatrixCreds.mockResolvedValue({ userId: MAX, accessToken: 'mx' })
+    m.getUserId.mockResolvedValue(MAX)
     m.erased.add('k1')
     const { GET } = await import('./+server')
 
@@ -155,6 +154,6 @@ describe('GET /api/messages/sync: own and deleted messages', () => {
     expect(snaps[0]!.rooms[0]!.redactions).toEqual(['$0'])
     expect(snaps[1]!.rooms[0]!.events[0]).toMatchObject({ own: true, deleted: true, body: '' })
     expect(snaps[1]!.rooms[0]!.redactions).toEqual([])
-    expect(m.resolveMatrixCreds).toHaveBeenCalledTimes(1)
+    expect(m.getUserId.mock.calls).toEqual([['mx']])
   })
 })

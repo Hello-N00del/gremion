@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   getJoinedRooms: vi.fn(),
   getMessages: vi.fn(),
   listUsers: vi.fn(),
-  resolveMatrixCreds: vi.fn(),
+  getUserId: vi.fn(),
   /** The sign-in ids the erasure reports know. */
   erased: new Set<string>(),
 }))
@@ -19,8 +19,8 @@ vi.mock('$lib/server/messages/backend', () => ({
       getMatrixToken: m.getMatrixToken,
       getJoinedRooms: m.getJoinedRooms,
       getMessages: m.getMessages,
+      getUserId: m.getUserId,
     }),
-    resolveMatrixCreds: m.resolveMatrixCreds,
   }),
 }))
 vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a' }))
@@ -62,7 +62,7 @@ beforeEach(async () => {
   process.env.AUTH_SECRET = 'test-secret'
   m.erased = new Set()
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
-  m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
+  m.getUserId.mockReset().mockResolvedValue(ERIKA)
   m.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
   m.getMessages.mockReset().mockResolvedValue({
     messages: [msg('$1', ERIKA), msg('$2', MAX), msg('$3', ERIKA)],
@@ -86,7 +86,7 @@ describe('GET /api/messages/rooms/[roomId]/messages', () => {
   })
 
   it('holds no part of the name of an erased person, and all the content', async () => {
-    m.resolveMatrixCreds.mockResolvedValue({ userId: MAX, accessToken: 'mx' })
+    m.getUserId.mockResolvedValue(MAX)
     m.erased.add('k1')
 
     const answer = await get()
@@ -133,7 +133,7 @@ describe('GET /api/messages/rooms/[roomId]/messages: own and deleted messages', 
     const { data } = await get()
 
     expect(data.messages.map((x) => (x as { own?: boolean }).own === true)).toEqual([true, false, true])
-    expect(m.resolveMatrixCreds).toHaveBeenCalledTimes(1)
+    expect(m.getUserId.mock.calls).toEqual([['mx']])
   })
 
   it('passes a deleted message through', async () => {
@@ -144,12 +144,19 @@ describe('GET /api/messages/rooms/[roomId]/messages: own and deleted messages', 
     expect(data.messages[0]).toMatchObject({ eventId: '$1', body: '', deleted: true })
   })
 
-  it('marks nothing as own when the caller has no chat id', async () => {
-    m.resolveMatrixCreds.mockResolvedValue({ userId: '', accessToken: '' })
+  it.each([
+    ['is empty', () => m.getUserId.mockResolvedValue('')],
+    ['cannot be read', () => m.getUserId.mockRejectedValue(new Error('down'))],
+  ])('marks nothing as own, with a warning without the token, when the chat id %s', async (_name, arrange) => {
+    arrange()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const { data } = await get()
 
     expect(data.messages).toHaveLength(3)
     expect(data.messages.some((x) => (x as { own?: boolean }).own === true)).toBe(false)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('"mx"')
+    warn.mockRestore()
   })
 })

@@ -4,6 +4,7 @@ import { getMessagesBackend } from '$lib/server/messages/backend'
 import { isChatRefusal } from '$lib/server/messages/chat-identity-guard'
 import type { SessionUser } from '$lib/auth'
 import { nameSyncResponse, tryGetSenderNameResolver } from '$lib/server/messages/sender-names'
+import { ownUserId } from '$lib/server/messages/own-user-id'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -39,8 +40,8 @@ export const GET: RequestHandler = async (event) => {
   let since: string | undefined = event.url.searchParams.get('since') ?? undefined
   // Resolved here, inside the request's tenant context, and reused by every snapshot of the stream.
   const senderNames = tryGetSenderNameResolver()
-  // One lookup of the caller's chat id per stream; without one nothing is marked as their own.
-  const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
+  // The caller's chat id, once per stream; without one nothing is marked as their own.
+  const userId = await ownUserId(mc, matrixToken)
 
   // Heartbeat timer — cleared on stream end or cancel.
   // Without this, the 30-second Synapse long-poll leaves the SSE connection

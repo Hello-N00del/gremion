@@ -68,14 +68,28 @@ export type MatrixErrorKind = 'unavailable' | 'upstream'
 
 const UNAVAILABLE_PATTERN = /ECONNREFUSED|ETIMEDOUT|getaddrinfo|abort(ed)?|\b50[234]\b/i
 
+/** Whether one error of a chain says that the chat server was away: its message carries a gateway status or a
+ *  connection error (matrix-client.ts's style), it is a fetch that got no answer (also where only its text is
+ *  left, as in a provisioning report), or its status is 502 to 504 (synapse-admin.ts's errors, whose message is
+ *  the chat server's own). */
+function isAway(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  if (UNAVAILABLE_PATTERN.test(message)) return true
+  if (message === 'fetch failed') return true
+  const status = (error as { status?: unknown }).status
+  return typeof status === 'number' && status >= 502 && status <= 504
+}
+
 /** T14: classify an error as a Matrix-transport outage (PRD-DEP-002: shown as a
  *  banner separate from ordinary Gremion errors, 503) vs an application/upstream
- *  error from Synapse itself (502). Deliberately string-pattern based — every
- *  call site here throws a plain Error whose message carries the status/errno,
- *  not a structured error object (matching matrix-client.ts's existing style). */
+ *  error from Synapse itself (502). The error and its causes are asked. */
 export function resolveMatrixError(err: unknown): MatrixErrorKind {
-  const msg = err instanceof Error ? err.message : String(err)
-  return UNAVAILABLE_PATTERN.test(msg) ? 'unavailable' : 'upstream'
+  let link = err
+  for (let depth = 0; depth < 5 && link !== undefined && link !== null; depth++) {
+    if (isAway(link)) return 'unavailable'
+    link = link instanceof Error ? link.cause : undefined
+  }
+  return 'upstream'
 }
 
 // R3 (rooms-plan.md, known/flagged-not-fixed bug): this MUST resolve the server
@@ -851,6 +865,9 @@ export interface RoomArchiveMarker {
    *  nothing of this customer records). Such a marker carries no org_unit_id here, so nothing matches
    *  it to one of this customer's units. */
   foreign?: true
+  /** Set beside `foreign` by getRoomArchiveMarker only: this customer's records of the archive could not be
+   *  read, so the room may well be its own. */
+  unverified?: true
   archived_at?: string
   /** Karenz (Task 15): the power levels the archive overwrote (see ArchivePriorPowerLevels). Raw Matrix
    *  state, NOT trusted: run it through sanitizePrior before reading a single field. */
@@ -922,9 +939,10 @@ export async function getRoomArchiveMarker(
   // A marker with no stamp was written by a build that stored none (every room archived before the
   // stamp). It cannot say whose it is, so it is this customer's only when this customer's own records
   // already name the room for that unit; otherwise it is treated like another customer's.
-  if (stamp === undefined && !(await recordsOwnArchive(unitId, roomId, opts.recordedUnitId))) {
+  const recorded = stamp !== undefined || (await recordsOwnArchive(unitId, roomId, opts.recordedUnitId))
+  if (!recorded) {
     console.warn('[room-admin] getRoomArchiveMarker: ignoring the unit of an unstamped archive marker nothing of this customer records', { roomId })
-    return { foreign: true }
+    return recorded === null ? { foreign: true, unverified: true } : { foreign: true }
   }
   return content as RoomArchiveMarker
 }
@@ -951,8 +969,8 @@ export async function isRoomArchived(roomId: string): Promise<boolean> {
  *  record (`recordedUnitId`, e.g. the Karenz item the messaging Karenz made for it), the unit's ledger
  *  row naming the room (an archive that has not detached it yet), or the audit trail entry the archive
  *  wrote. Both are per customer, unlike the room state of a homeserver several customers can share.
- *  A failing read proves nothing: the marker stays withheld, it never fails the caller. */
-async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?: string): Promise<boolean> {
+ *  A failing read proves nothing and answers null: the marker stays withheld, it never fails the caller. */
+async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?: string): Promise<boolean | null> {
   if (recordedUnitId === unitId) return true
   try {
     if ((await getResource(unitId, 'matrix'))?.external_id === roomId) return true
@@ -961,7 +979,7 @@ async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?
     console.error('[room-admin] getRoomArchiveMarker: this customer\'s records of the archive could not be read, treating the marker as not its own', {
       roomId, error: err instanceof Error ? err.message : 'unknown error',
     })
-    return false
+    return null
   }
 }
 
@@ -973,16 +991,32 @@ async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?
  *  room-list load), so this is an acceptable cost for an occasional admin
  *  action rather than a hot path. Falls back to the archive marker so the
  *  panel also resolves an ALREADY-archived room's unit (e.g. re-opened from
- *  the Archiv section). Returns null if nothing matches (unknown/foreign room). */
+ *  the Archiv section). Returns null if nothing matches (unknown/foreign room). Throws where nothing matched and a
+ *  read failed, because that does not say that no unit owns the room. */
 export async function findUnitIdForRoom(roomId: string): Promise<string | null> {
-  const units = await listOrgUnits()
+  const unreadable = (cause: unknown) =>
+    new Error(`the unit of room ${roomId} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  const units = await listOrgUnits().catch((err: unknown) => {
+    throw unreadable(err)
+  })
+  let failure: Error | undefined
   for (const unit of units) {
-    const resource = await getResource(unit.id, 'matrix').catch(() => null)
-    if (resource?.external_id === roomId) return unit.id
+    try {
+      const resource = await getResource(unit.id, 'matrix')
+      if (resource?.external_id === roomId) return unit.id
+    } catch (err) {
+      failure ??= unreadable(err)
+    }
   }
-  const marker = await getRoomArchiveMarker(roomId).catch(() => null)
+  let marker: RoomArchiveMarker | null = null
+  try {
+    marker = await getRoomArchiveMarker(roomId)
+  } catch (err) {
+    // Refused: the service account is not in the room, so the platform did not create it.
+    if (!(err instanceof Error && err.message.includes('→ 403:'))) failure ??= unreadable(err)
+  }
+  if (marker?.unverified) failure ??= unreadable(new Error('the records of its archive'))
   const markerUnitId = marker?.org_unit_id
-  if (!markerUnitId) return null
   // LOW (house review, TASK-009 fix round 2): the archive marker is Matrix
   // room state, not this tenant's own DB — trusting org_unit_id off it
   // verbatim would resolve the Einstellungen panel onto a unit id that no
@@ -990,6 +1024,7 @@ export async function findUnitIdForRoom(roomId: string): Promise<string | null> 
   // gap deleteRoom already guards against for its own archived-room path.
   // Confirm the unit is one of THIS tenant's own before returning it;
   // otherwise report "unknown" (null), same as no match at all.
-  const known = units.some((unit) => unit.id === markerUnitId)
-  return known ? markerUnitId : null
+  if (markerUnitId && units.some((unit) => unit.id === markerUnitId)) return markerUnitId
+  if (failure) throw failure
+  return null
 }
