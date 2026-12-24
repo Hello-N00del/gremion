@@ -46,6 +46,15 @@ describe('files edit page load', () => {
     expect(data.editorUrl).toBe('http://collabora/edit?x=1')
     expect(mockGetCollaboraEditorUrl).toHaveBeenCalledWith(42, 'u1', { publicOrigin: 'https://kunde.example' })
   })
+  it('encodes each segment of the way back once: # ? [ ] umlauts and spaces', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = (await (load as any)(
+      makeEvent('Anträge #2/Wer? [Entwurf] Ü/Protokoll.odt', 'https://kunde.example')
+    )) as { backPath: string; paramPath: string }
+    expect(data.backPath).toBe('/files/Antr%C3%A4ge%20%232/Wer%3F%20%5BEntwurf%5D%20%C3%9C')
+    // the page gets the path decoded and encodes it where it builds a URL
+    expect(data.paramPath).toBe('Anträge #2/Wer? [Entwurf] Ü/Protokoll.odt')
+  })
   // A failed Nextcloud call used to be shown with the upstream text, which carries the
   // internal DAV path and the user's Nextcloud id. The page shows a plain German sentence.
   const UID = '3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90'

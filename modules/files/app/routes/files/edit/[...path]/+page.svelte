@@ -38,7 +38,8 @@
 
   async function tryRefreshToken() {
     try {
-      const res = await fetch(`/api/files/edit-token/${data.paramPath}`)
+      // data.paramPath is decoded: each segment is encoded, or a # or ? in a name would cut the URL off.
+      const res = await fetch(`/api/files/edit-token/${data.paramPath.split('/').map(encodeURIComponent).join('/')}`)
       if (!res.ok) throw new Error(`refresh failed ${res.status}`)
       const body = (await res.json()) as { token: string; tokenTtl: number; editorUrl: string }
       iframeEl?.contentWindow?.postMessage(
