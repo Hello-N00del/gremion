@@ -211,14 +211,17 @@ describe('room-admin', () => {
       await expect(createRoom('u1', { userId: 'admin-1' })).rejects.toThrow(RoomNotFoundError)
     })
 
-    it('T8: Synapse unreachable (ECONNREFUSED) — MatrixUnavailableError, audit outcome failed', async () => {
+    it.each([
+      ['ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:8008'],
+      ['a request with no answer', 'fetch failed'],
+    ])('T8: Synapse unreachable (%s) — MatrixUnavailableError, audit outcome failed', async (_name, error) => {
       getOrgUnit.mockResolvedValue(UNIT)
       getResource.mockResolvedValueOnce(null)
       attachSubsystem.mockResolvedValue({
         orgUnitId: 'u1', overall: 'degraded',
         subsystems: [
           { subsystem: 'keycloak', status: 'ok', willRetry: false },
-          { subsystem: 'matrix', status: 'failed', error: 'connect ECONNREFUSED 127.0.0.1:8008', willRetry: true },
+          { subsystem: 'matrix', status: 'failed', error, willRetry: true },
           { subsystem: 'nextcloud', status: 'skipped', willRetry: false },
         ],
       })
@@ -1631,6 +1634,7 @@ describe('room-admin', () => {
     it.each([
       ['a request that got no answer', new TypeError('fetch failed'), 'unavailable'],
       ['that as a cause', kept(new TypeError('fetch failed')), 'unavailable'],
+      ['only the text of it, as a provisioning report keeps it', new Error('fetch failed'), 'unavailable'],
       ['a refused connection as a cause', kept(new Error('connect ECONNREFUSED [::1]:8008')), 'unavailable'],
       ['a status 502 as a cause', kept(Object.assign(new Error('no'), { status: 502 })), 'unavailable'],
       ['a status 503 with a text of its own', Object.assign(new Error('no'), { status: 503 }), 'unavailable'],

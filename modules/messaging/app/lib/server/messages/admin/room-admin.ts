@@ -69,12 +69,13 @@ export type MatrixErrorKind = 'unavailable' | 'upstream'
 const UNAVAILABLE_PATTERN = /ECONNREFUSED|ETIMEDOUT|getaddrinfo|abort(ed)?|\b50[234]\b/i
 
 /** Whether one error of a chain says that the chat server was away: its message carries a gateway status or a
- *  connection error (matrix-client.ts's style), it is a fetch that got no answer, or its status is 502 to 504
- *  (synapse-admin.ts's errors, whose message is the chat server's own). */
+ *  connection error (matrix-client.ts's style), it is a fetch that got no answer (also where only its text is
+ *  left, as in a provisioning report), or its status is 502 to 504 (synapse-admin.ts's errors, whose message is
+ *  the chat server's own). */
 function isAway(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   if (UNAVAILABLE_PATTERN.test(message)) return true
-  if (error instanceof TypeError && message === 'fetch failed') return true
+  if (message === 'fetch failed') return true
   const status = (error as { status?: unknown }).status
   return typeof status === 'number' && status >= 502 && status <= 504
 }
