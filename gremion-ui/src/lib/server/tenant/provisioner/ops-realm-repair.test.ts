@@ -54,6 +54,9 @@ interface Model {
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 const nextId = (m: Model, p: string): string => `${p}-${String(++m.seq)}`
+/** Keycloak fills one config key of these two mappers on every write that leaves it out. */
+const FILLED: Record<string, string> = { 'oidc-acr-mapper': 'true', 'oidc-audience-mapper': 'false' }
+const asServer = (p: Obj): Obj => (p.protocolMapper in FILLED ? { ...p, config: { 'userinfo.token.claim': FILLED[p.protocolMapper], ...p.config } } : p)
 
 function addClient(m: Model, doc: Obj): Obj {
   const { protocolMappers = [], defaultClientScopes = [], optionalClientScopes = [], secret, ...rest } = doc
@@ -62,7 +65,7 @@ function addClient(m: Model, doc: Obj): Obj {
     id: nextId(m, 'client'),
     secret: secret ?? 'generated-secret',
     authenticationFlowBindingOverrides: {},
-    mappers: copy(protocolMappers).map((p: Obj) => ({ consentRequired: false, ...p, id: nextId(m, 'mapper') })),
+    mappers: copy(protocolMappers).map((p: Obj) => asServer({ consentRequired: false, ...p, id: nextId(m, 'mapper') })),
     defaultScopes: copy(defaultClientScopes),
     optionalScopes: copy(optionalClientScopes),
     scopeRealm: [],
@@ -245,8 +248,8 @@ function fake(m: Model, opts: Faults = {}): Fake {
       }
       if (rest[0] === 'protocol-mappers') {
         if (method === 'GET') return copy(c.mappers)
-        if (method === 'POST') c.mappers.push({ consentRequired: false, ...copy(body as Obj), id: nextId(m, 'mapper') })
-        else if (method === 'PUT') c.mappers = c.mappers.map((p: Obj) => (p.id === rest[2] ? copy(body as Obj) : p))
+        if (method === 'POST') c.mappers.push(asServer({ consentRequired: false, ...copy(body as Obj), id: nextId(m, 'mapper') }))
+        else if (method === 'PUT') c.mappers = c.mappers.map((p: Obj) => (p.id === rest[2] ? asServer(copy(body as Obj)) : p))
         else c.mappers = c.mappers.filter((p: Obj) => p.id !== rest[2])
         return undefined
       }
@@ -467,6 +470,7 @@ const CHANGES: [string, (m: Model) => void, string][] = [
   ['the minimum level lowered', (m) => (client(m, 'control-panel').attributes['minimum.acr.value'] = 'loa1'), 'client control-panel attribute minimum.acr.value'],
   ['PKCE removed', (m) => delete client(m, 'grafana').attributes['pkce.code.challenge.method'], 'client grafana attribute pkce.code.challenge.method'],
   ['a mapper changed', (m) => (client(m, 'grafana').mappers[1].config['claim.name'] = 'roles'), 'client grafana mapper realm-roles'],
+  ['a value of its own where the template names none', (m) => (client(m, 'control-panel').mappers[0].config['userinfo.token.claim'] = 'false'), 'client control-panel mapper acr'],
   ['a mapper added', (m) => client(m, 'control-panel').mappers.push({ id: 'x', name: 'extra', protocol: 'openid-connect', protocolMapper: 'oidc-hardcoded-claim-mapper', config: {} }), 'client control-panel mapper extra'],
   ['a mapper removed', (m) => client(m, 'control-panel').mappers.shift(), 'client control-panel mapper acr'],
   ['a default scope removed', (m) => (client(m, 'control-panel').defaultScopes = ['profile', 'roles']), 'client control-panel default scope email'],

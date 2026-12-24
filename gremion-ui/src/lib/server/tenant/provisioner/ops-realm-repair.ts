@@ -360,8 +360,15 @@ async function compareFlow(kc: Api, alias: string, want: FlowNode[], live: LiveN
   if (matched.some((a) => matched.some((b) => a.priority < b.priority && a.at > b.at))) out.push({ name: `flow ${alias}: order` })
 }
 
+/** What Keycloak 26.6 adds to the config of a mapper that leaves it out (measured on a created realm). Any other value there is a difference. */
+const MAPPER_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'oidc-acr-mapper': { 'userinfo.token.claim': 'true' },
+  'oidc-audience-mapper': { 'userinfo.token.claim': 'false' },
+}
+
 const sameMapper = (have: Rep, want: Mapper): boolean =>
-  have.protocol === want.protocol && have.protocolMapper === want.protocolMapper && (have.consentRequired === true) === want.consentRequired && comparable(object(have.config)) === comparable(want.config)
+  have.protocol === want.protocol && have.protocolMapper === want.protocolMapper && (have.consentRequired === true) === want.consentRequired &&
+  comparable({ ...MAPPER_DEFAULTS[want.protocolMapper], ...object(have.config) }) === comparable({ ...MAPPER_DEFAULTS[want.protocolMapper], ...want.config })
 
 /** The client attributes to write: the template's, and an override the template leaves unset. */
 function attributeDrift(have: Rep, want: WantedClient): Record<string, string> {
