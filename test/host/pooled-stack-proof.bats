@@ -492,6 +492,61 @@ skip_if_mail_api_port_taken() {
     grep -qE 'GOVERNANCE_PG_PASSWORD.*(CHANGE_ME|usable)|usable.*GOVERNANCE_PG' <<< "$body"
 }
 
+@test "render-env: state.env carries a password for every module server gremion-tenant init writes an admin file for" {
+    run bash "$PROOF" render-env
+    [ "$status" -eq 0 ]
+    local servers id
+    servers="$(sed -n 's/^MODULE_SERVERS="\(.*\)"$/\1/p' "${REPO_ROOT}/infra/host/bin/gremion-tenant" | tr -d '\r')"
+    [ "$(wc -w <<< "$servers")" -ge 7 ]
+    for id in $servers; do
+        grep -qE "^${id^^}_PG_PASSWORD=[0-9a-f]{16,}$" "${POOLED_OUT}/env/state.env" || { echo "state.env: no ${id^^}_PG_PASSWORD" >&2; return 1; }
+    done
+    # the customer render reads the same list from the init-secrets render
+    [ "$(grep -c 'for id in BOARD CALENDAR CONTENT FINANCE HANDOVER NEWSLETTER VAULT; do' "$PROOF")" -eq 2 ]
+}
+
+@test "render-env: state.env names the dump directory of the app env files (the customer proof reads the dump ledger through it)" {
+    run bash "$PROOF" render-env
+    [ "$status" -eq 0 ]
+    local want; want="$(grep '^GREMION_MIGRATION_DUMP_DIR=' "${POOLED_OUT}/env/app-blue.env")"
+    [ -n "$want" ]
+    grep -qxF "$want" "${POOLED_OUT}/env/state.env"
+}
+
+# the userlist comes from today's gremion-render, whose other steps ask for more
+# than the auth password: run it for real, on a copy of the tree
+@test "stage_userlist: today's gremion-render accepts the render root prepare gives it, and the tree's legal.env is put back" {
+    command -v openssl >/dev/null || skip "openssl not on PATH"
+    if [[ "$(uname -s)" == Linux && "$(id -u)" != 0 ]] && ! sudo -n true 2>/dev/null; then skip "needs root or sudo -n to hand the file to gid 70"; fi
+    local tree="${BATS_TEST_TMPDIR}/tree"
+    mkdir -p "$tree/infra" "$tree/legal"
+    cp -R "${REPO_ROOT}/docker" "$tree/docker"
+    cp -R "${REPO_ROOT}/infra/host" "$tree/infra/host"
+    cp "${REPO_ROOT}/legal/legal.env.example" "$tree/legal/legal.env.example"
+    cp "$tree/legal/legal.env.example" "$tree/legal/legal.env"
+    rm -f "$tree/docker/pgbouncer/userlist.txt"
+    run bash -c 'set -euo pipefail; . "$1"; ROOT="$2"; SROOT="$3"
+        bash "$ROOT/docker/keycloak/certs/gen-internal-ca.sh" >/dev/null 2>&1
+        stage_userlist deadbeefdeadbeef' _ "$PROOF" "$tree" "${BATS_TEST_TMPDIR}/sroot"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$(tr -d '\r' < "$tree/docker/pgbouncer/userlist.txt")" = '"pgbouncer_auth" "deadbeefdeadbeef"' ]
+    cmp "$tree/legal/legal.env" "$tree/legal/legal.env.example"
+}
+
+@test "precreate_bind_dirs: as root on Linux the dump directory and etc/secrets go to uid 1000, the host's deploy user" {
+    local bin="${BATS_TEST_TMPDIR}/rootbin" log="${BATS_TEST_TMPDIR}/chown.log" sroot="${BATS_TEST_TMPDIR}/sroot"
+    mkdir -p "$bin"
+    printf '#!/usr/bin/env bash\necho Linux\n' > "$bin/uname"
+    printf '#!/usr/bin/env bash\necho 0\n' > "$bin/id"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\n' "$log" > "$bin/chown"
+    chmod +x "$bin/uname" "$bin/id" "$bin/chown"
+    run env "PATH=${bin}:${PATH}" bash -c 'set -euo pipefail; . "$1"; SROOT="$2"; precreate_bind_dirs' _ "$PROOF" "$sroot"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$log")" = "$(printf '1000:1000\n%s\n%s' "$sroot/migration-dumps" "$sroot/etc/secrets")" ]
+    # the compose file declares the same owner to tenant-create
+    grep -q 'GREMION_MIGRATION_DUMP_OWNER_UID: "1000"' "${REPO_ROOT}/docker-compose.app.yml"
+}
+
 @test "precreate_bind_dirs: the app's bind sources exist, owned by the invoking user, before any container" {
     export SROOT="${BATS_TEST_TMPDIR}/sroot"
     run bash -c 'set -euo pipefail; . "$1"; SROOT="$2"; precreate_bind_dirs' _ "$PROOF" "$SROOT"
