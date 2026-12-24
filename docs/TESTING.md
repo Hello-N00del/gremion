@@ -82,7 +82,8 @@ Docker, and `make verify` runs them too. A new module with database specs gets
 a row in `scripts/verify/suites/integration-modules.mjs`.
 
 Two CI jobs run beside the legs and are no part of the verify record:
-`browser-test` (`pnpm test:browser` in `gremion-ui`) and `e2e-smoke` (the
+`browser-test` (the browser projects of `gremion-ui`, one step each, so that
+one red project does not leave the others without a result) and `e2e-smoke` (the
 Playwright tests tagged `@smoke` against a built app). `verify-gate` waits for
 both, as it does for `lint` and `docker-build`. A failed test leaves a
 screenshot, and for a Playwright test also a trace, in the run's artifacts
@@ -138,13 +139,21 @@ The fast, dependency-free suite. Configured in `vite.config.ts` (`test` block):
 pnpm test:unit              # run once
 pnpm test:unit:watch        # watch mode
 pnpm coverage               # vitest run --coverage (v8)
-pnpm test:browser           # the Chromium projects `browser` and `browser-dsf2`
+pnpm test:browser           # the Chromium projects `browser`, `browser-en` and `browser-dsf2`
 ```
 
-`vite.config.ts` defines three Vitest projects: `unit` (the jsdom run above),
-`browser` and `browser-dsf2` (the real-Chromium responsive-shell suite,
-`*.browser.test.ts`; a run that collects none fails). In CI a failed browser
-test writes its screenshot to `gremion-ui/test-results/vitest/`.
+`vite.config.ts` defines four Vitest projects: `unit` (the jsdom run above),
+`browser`, `browser-en` and `browser-dsf2` (the real-Chromium responsive-shell
+suite, `*.browser.test.ts`; a run that collects none fails). In CI a failed
+browser test writes its screenshot to `gremion-ui/test-results/vitest/`.
+
+The browser projects start a German browser. `browser-en` runs the files that
+measure native date and time fields once more in an English one, where the
+12-hour clock makes those fields wider; a new test of such a field belongs in
+`NATIVE_FIELD_TESTS` of `vite.config.ts`. `native-field-language.browser.test.ts`
+fails where a run does not draw the clock of its language. A test that measures
+text widths loads the fonts the app ships, or it measures the fonts of the
+machine.
 
 ### Integration tests — `pnpm test:integration`
 

@@ -31,13 +31,30 @@ test("the gate's vacuity floor is the number of jobs it waits for", () => {
   assert.equal(Number(floor[1]), gateNeeds().length)
 })
 
-test('browser-test installs Chromium and then runs the browser projects of gremion-ui', () => {
+/** The browser projects of gremion-ui's Vitest config, in their order there. */
+const browserProjects = () => [...read('gremion-ui/vite.config.ts').matchAll(/^\s*name: '(browser[^']*)',/gm)].map((m) => m[1])
+
+test('browser-test installs Chromium and then runs each browser project of gremion-ui in a step of its own', () => {
   const job = jobs()['browser-test']
   assert.ok(job, 'ci.yml has no browser-test job')
   const install = stepIndex(job, 'pnpm exec playwright install --with-deps chromium')
-  const run = stepIndex(job, 'pnpm run test:browser')
   assert.ok(install >= 0, 'no step installs Chromium')
-  assert.ok(run > install, 'no step runs `pnpm run test:browser` after the install')
+  // The module pages are laid over gremion-ui/src first: `pnpm exec` runs no pre-script.
+  const overlay = stepIndex(job, 'pnpm run pretest:browser')
+  assert.ok(overlay > install, 'no step runs `pnpm run pretest:browser` after the install')
+
+  const projects = browserProjects()
+  assert.ok(projects.length >= 3, `vite.config.ts names ${projects.length} browser projects`)
+  projects.forEach((project, at) => {
+    const run = stepIndex(job, `pnpm exec vitest run --project ${project}`)
+    assert.ok(run > overlay, `no step runs the project ${project} after the overlay`)
+    // A red project before it must not leave this one unrun.
+    if (at > 0) assert.equal(steps(job)[run].if, '${{ !cancelled() }}', `the step of ${project} is skipped after a failure`)
+  })
+
+  // `pnpm test:browser` runs the same projects.
+  const script = JSON.parse(read('gremion-ui/package.json')).scripts['test:browser']
+  assert.equal(script, projects.map((project) => `vitest run --project ${project}`).join(' && '))
 })
 
 test('a failed Vitest browser test leaves its screenshot with the run', () => {
@@ -48,7 +65,7 @@ test('a failed Vitest browser test leaves its screenshot with the run', () => {
   assert.ok(dir, 'vite.config.ts sets no attachmentsDir')
   assert.ok(config.indexOf('attachmentsDir:') < config.indexOf('projects:'), 'attachmentsDir belongs to the top-level test block: projects take that value')
   assert.ok(dir.split('/').every((part) => !part.startsWith('.')), `attachmentsDir ${dir} is hidden`)
-  assert.equal(config.match(/screenshotFailures: Boolean\(process\.env\.CI\)/g)?.length, 2, 'both browser projects take screenshots in CI')
+  assert.equal(config.match(/screenshotFailures: Boolean\(process\.env\.CI\)/g)?.length, browserProjects().length, 'every browser project takes screenshots in CI')
 
   const [upload, ...rest] = uploads(jobs()['browser-test'])
   assert.ok(upload && rest.length === 0, 'browser-test uploads exactly one artifact')

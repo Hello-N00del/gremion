@@ -2216,9 +2216,24 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
         working-directory: gremion-ui
 
-      # pretest:browser lays the module pages over gremion-ui/src first.
-      - name: Run browser tests
-        run: pnpm run test:browser
+      # Lays the module pages over gremion-ui/src.
+      - name: Lay down the module pages
+        run: pnpm run pretest:browser
+        working-directory: gremion-ui
+
+      # One step per browser project: a red one does not leave the next without a result.
+      - name: Run browser tests (German browser)
+        run: pnpm exec vitest run --project browser
+        working-directory: gremion-ui
+
+      - name: Run browser tests (native fields in an English browser)
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --project browser-en
+        working-directory: gremion-ui
+
+      - name: Run browser tests (200 percent zoom)
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --project browser-dsf2
         working-directory: gremion-ui
 
       - name: Upload failure screenshots
