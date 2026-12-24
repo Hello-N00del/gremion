@@ -56,7 +56,8 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const NEXT = /^(Next|Weiter)/
 const next = () => fireEvent.click(screen.getByRole('button', { name: NEXT }))
 
-let shell: ReturnType<typeof shellMain> | undefined
+// Spelled out: the lint of a module's own files does not resolve $lib, and the helper's return type is `any` there.
+let shell: { main: HTMLElement; remove: () => void } | undefined
 
 /** Fills in the wizard up to the last asked step; `onStep` sees each step on the way. */
 async function walkWizard(last: number, onStep: (step: number) => void = () => {}) {
