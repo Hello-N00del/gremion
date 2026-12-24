@@ -9,7 +9,7 @@ import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/sto
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { nameTaken, describeUpstreamFailure, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
@@ -290,7 +290,7 @@ export const PUT: RequestHandler = async (event) => {
       describeUpstreamFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
       throw error(409, nameTaken())
     }
-    throwBadGateway(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+    throwUploadFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
   } finally {
     settle?.(stored)
   }

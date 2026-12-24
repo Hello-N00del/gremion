@@ -1,11 +1,11 @@
-import { error, json } from '@sveltejs/kit'
+import { error, isHttpError, json } from '@sveltejs/kit'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { sanitizeRelPath } from '$lib/server/files/webdav-path'
 import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
-import { describeUpstreamFailure, nameTaken, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { describeUpstreamFailure, nameTaken, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 
@@ -99,9 +99,14 @@ export const POST: RequestHandler = async (event) => {
     return json({ success: true, complete })
   } catch (err) {
     // the assembly never replaces a file unless the request says so: Nextcloud answers 412 for a taken name
-    if (upstreamStatus(err) !== 412) throw err
-    describeUpstreamFailure(err, '[files:upstream]', { op: 'upload-chunk' })
-    throw error(409, nameTaken())
+    if (upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'upload-chunk' })
+      throw error(409, nameTaken())
+    }
+    // already an answer of ours
+    if (isHttpError(err)) throw err
+    // anything else, Nextcloud or the files service not being reached included
+    throwUploadFailure(err, '[files:upstream]', { op: 'upload-chunk' })
   } finally {
     settle(stored)
   }

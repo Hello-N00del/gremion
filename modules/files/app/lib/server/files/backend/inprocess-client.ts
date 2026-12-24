@@ -95,8 +95,9 @@ export class InprocessFilesClient implements FilesBackendPort {
       const snippet = await res.text().then((t) => t.slice(0, 200)).catch(() => '')
       // The response body can echo the DAV path and the user's Nextcloud id: log it, never answer it.
       const failure = Object.assign(new Error(`${step} failed: ${res.status} ${snippet}`), { name: 'NextcloudResponseError', status: res.status })
-      // a taken name (412) travels on with its status, so that the route can say so; anything else is a 502
-      if (res.status === 412) throw failure
+      // a taken name (412), a refusal (403) and no room (507) travel on with their status, so that the route can say
+      // so; anything else is a 502
+      if (res.status === 412 || res.status === 403 || res.status === 507) throw failure
       throwBadGateway(failure, '[files:upstream]', { op: 'upload-chunk' })
     }
 

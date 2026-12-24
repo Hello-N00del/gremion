@@ -235,7 +235,7 @@ describe('the total a chunked upload names', () => {
 
   it('leaves nothing counted when the assembly fails', async () => {
     h.backend.uploadChunk.mockRejectedValueOnce(new Error('down'))
-    await expect(chunk({ totalSize: String(total) })).rejects.toThrow('down')
+    await expect(chunk({ totalSize: String(total) })).rejects.toMatchObject({ status: 502 })
     expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3)
   })
 })
