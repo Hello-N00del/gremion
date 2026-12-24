@@ -266,7 +266,8 @@ describe('nameSyncResponse', () => {
 /** Voter n of a list, and the name the identity data holds for them. */
 const voter = (n: number) => `@voter${n}:matrix.example.org`
 const lookupByNumber = async (username: string) => ({ firstName: 'Voter', lastName: username.slice('voter'.length) })
-const never = <T>() => new Promise<T>(() => {})
+/** A read that never answers. */
+const hangs = () => new Promise<never>(() => {})
 
 describe('resolveVoters', () => {
   it('names a person the identity data knows and whose chat account is active', async () => {
@@ -277,15 +278,15 @@ describe('resolveVoters', () => {
     expect(accountActive.mock.calls).toEqual([[ERIKA]])
   })
 
-  it.each([
+  it.each<[string, 'account' | 'name', () => Promise<unknown>]>([
     ['a deactivated or unknown chat account', 'account', async () => false],
     ['a failed account read', 'account', async () => Promise.reject(new Error('down'))],
-    ['an account read slower than the limit', 'account', () => never<boolean>()],
+    ['an account read slower than the limit', 'account', () => hangs()],
     ['an unknown identity account', 'name', async () => null],
     ['a failed name lookup', 'name', async () => Promise.reject(new Error('down'))],
-    ['a name lookup slower than the limit', 'name', () => never<null>()],
+    ['a name lookup slower than the limit', 'name', () => hangs()],
     ['an address stored as the name', 'name', async () => ({ firstName: 'x@example.org', lastName: '' })],
-  ] as const)('does not name %s, while the others keep their names', async (_case, side, answer) => {
+  ])('does not name %s, while the others keep their names', async (_case, side, answer) => {
     // Eight ids, the odd one first: more than are read at once, so the others must get past it.
     const ids = Array.from({ length: 8 }, (_, i) => voter(i))
     const r = createSenderNameResolver(
