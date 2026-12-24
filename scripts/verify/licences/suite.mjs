@@ -214,15 +214,21 @@ function refusals({ name, version, copies, optional }, { allowed, notInstalled, 
  * the answer is the same on every platform. */
 function staleEntries(packages, { notInstalled, exceptions }) {
   const has = (entry, version) => packages.some((p) => covers(entry.name, p.name) && (version === undefined || version === p.version))
-  const gone = (label, entry, version) =>
-    `${WHERE}: ${label} entry "${entry.name}"${version ? ` ${version}` : ''} matches no lockfile package: remove it`
+  // "Matches nothing" is said of the name alone: after a version moved, the
+  // entry is still needed and only its version is out of date.
+  const gone = (label, entry) => `${WHERE}: ${label} entry "${entry.name}" matches no lockfile package: remove it`
+  const lacks = 'which the lockfile does not have'
   const records = notInstalled.flatMap((entry) => {
-    const versions = entry.versions ?? [undefined]
-    const unused = versions.filter((v) => !has(entry, v))
-    if (unused.length === versions.length) return [gone('notInstalled', entry)]
-    return unused.map((v) => `${WHERE}: notInstalled entry "${entry.name}" lists version ${v}, which the lockfile does not have: remove it`)
+    if (!has(entry)) return [gone('notInstalled', entry)]
+    return (entry.versions ?? [])
+      .filter((v) => !has(entry, v))
+      .map((v) => `${WHERE}: notInstalled entry "${entry.name}" lists version ${v}, ${lacks}: replace or remove it`)
   })
-  const unusedExceptions = exceptions.filter((e) => !has(e, e.version)).map((e) => gone('exceptions', e, e.version))
+  const unusedExceptions = exceptions.flatMap((entry) => {
+    if (!has(entry)) return [gone('exceptions', entry)]
+    if (has(entry, entry.version)) return []
+    return [`${WHERE}: exceptions entry "${entry.name}" is for version ${entry.version}, ${lacks}: update or remove it`]
+  })
   return [...records, ...unusedExceptions]
 }
 

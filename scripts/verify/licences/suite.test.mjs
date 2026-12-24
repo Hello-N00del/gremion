@@ -279,6 +279,20 @@ test('an entry that matches no lockfile package is red', () => {
   assertRed(judge(packages, { exceptions: [exception({ name: 'here', declared: null, version: '0.9.0' })] }), 'here', '0.9.0')
 })
 
+test('after a version moved, no line says that the entry matches nothing', () => {
+  const packages = { '@plat/a@1.0.1': { absent: true, optional: true }, 'silent@2.0.0': { json: {} } }
+  const result = judge(packages, {
+    notInstalled: [{ name: '@plat/*', licence: 'MIT', versions: ['1.0.0'] }],
+    exceptions: [exception({ name: 'silent', declared: null, version: '1.0.0' })],
+  })
+  assertRed(
+    result,
+    'notInstalled entry "@plat/*" lists version 1.0.0, which the lockfile does not have: replace or remove it',
+    'exceptions entry "silent" is for version 1.0.0, which the lockfile does not have: update or remove it',
+  )
+  assert.ok(!result.detail.includes('matches no lockfile package'), result.detail)
+})
+
 test('an empty lockfile collects nothing and the gate fails it', () => {
   const result = judge({})
   assert.equal(result.collected, 0)

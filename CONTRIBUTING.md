@@ -141,8 +141,11 @@ what the line says:
   package of its notInstalled entry*: read the licence of the new version. If it
   is the recorded one, put the version into the entry's `versions`. If it is not,
   and it fits, add a second entry of the same name with its own `versions`.
-- *lists version ..., which the lockfile does not have*, or *matches no lockfile
-  package*: remove the version or the entry.
+- *lists version ..., which the lockfile does not have*: take the old version out
+  of `versions`.
+- *is for version ..., which the lockfile does not have*: change the exception to
+  the new version after reading its licence, or remove it.
+- *matches no lockfile package*: remove the entry.
 - *the exception is for version ...*: read the licence of the new version, then
   change the entry's `version` (and its `date`).
 - *but its notInstalled entry records ...*: the package states another licence
