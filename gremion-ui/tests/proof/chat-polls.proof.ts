@@ -1264,7 +1264,7 @@ describe('files in the chat on a real chat server, limits raised', () => {
       const repeated = await posted(alice, roomId, receipts, { sendId })
       const before = await token(alice)
       const after = await freshToken(alice)
-      expect(after, 'a new chat token').not.toBe(before)
+      expect(after === before, 'the chat token is the same').toBe(false)
       const renewed = await posted(alice, roomId, receipts, { sendId })
 
       const messages = (await history(bob, roomId)).filter((m) => m.files).length

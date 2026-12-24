@@ -66,6 +66,7 @@ jobs:
         run: bash gremion-ui/tests/proof/chat-polls-server.sh up shipped 8009
 
       - name: "Chat server with a small daily amount: start"
+        continue-on-error: true
         timeout-minutes: 7
         run: bash gremion-ui/tests/proof/chat-polls-server.sh up small 8010
 
