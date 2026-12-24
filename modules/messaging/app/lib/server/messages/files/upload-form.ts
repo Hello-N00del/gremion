@@ -80,13 +80,17 @@ function limitParts(boundary: string): TransformStream<Uint8Array, Uint8Array> {
 
 // How long the body of an upload may take to arrive: 120 seconds, and longer for one that needs more than that at
 // 40 KB a second. The largest then has about 524 seconds, inside the 600 of the edge and the app server. The
-// upload holds one of the few places until then.
+// upload holds one of the few places until then, and so it may not stand still either: 60 seconds without a byte
+// end it too.
 const FORM_READ_MS = 120_000
 const SLOWEST_BYTES_PER_MS = 40
+const IDLE_MS = 60_000
 
-/** The body until `signal` aborts. It then fails for its reader, which releases what was read, and the rest is
- *  read and dropped: cancelling it would close the connection before the answer. */
-function until(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableStream<Uint8Array> {
+/** The body until `late` aborts, which it also does itself when a piece is waited for and none arrives for
+ *  IDLE_MS. The body then fails for its reader, which releases what was read, and the rest is read and dropped:
+ *  cancelling it would close the connection before the answer. */
+function until(body: ReadableStream<Uint8Array>, late: AbortController): ReadableStream<Uint8Array> {
+  const { signal } = late
   const reader = body.getReader()
   const drain = async () => {
     while (!(await reader.read()).done);
@@ -100,7 +104,9 @@ function until(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableS
       })
     },
     async pull(controller) {
-      const { done, value } = await reader.read()
+      // Only while a piece is waited for: the time the reader of this stream takes does not count.
+      const idle = setTimeout(() => late.abort(), IDLE_MS)
+      const { done, value } = await reader.read().finally(() => clearTimeout(idle))
       if (signal.aborted) return
       if (done) controller.close()
       else controller.enqueue(value)
@@ -109,7 +115,8 @@ function until(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableS
 }
 
 /** The form in the body, read with the boundary its parts were counted by; null when the body took longer to
- *  arrive than the limit for its announced `length` in bytes. Throws when it cannot be read. */
+ *  arrive than the limit for its announced `length` in bytes, or stood still for too long. Throws when it cannot
+ *  be read. */
 export async function readUploadForm(
   body: ReadableStream<Uint8Array>,
   boundary: string,
@@ -119,7 +126,7 @@ export async function readUploadForm(
   const late = new AbortController()
   const timer = setTimeout(() => late.abort(), Math.max(FORM_READ_MS, length / SLOWEST_BYTES_PER_MS))
   try {
-    return await new Response(until(body, late.signal).pipeThrough(limitParts(boundary)), { headers }).formData()
+    return await new Response(until(body, late).pipeThrough(limitParts(boundary)), { headers }).formData()
   } catch (err) {
     if (late.signal.aborted) return null
     throw err

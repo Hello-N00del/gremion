@@ -459,11 +459,46 @@ describe('the time for reading the form', () => {
 
   afterEach(() => vi.useRealTimers())
 
-  it('answers upload_timeout after 120 seconds and gives the place back', async () => {
+  /** Moves the clock while every upload sends a byte each 50 seconds, so that only the time in all can end it. */
+  async function trickle(ms: number, ...uploads: ReturnType<typeof stalled>[]) {
+    for (let left = ms; left > 0; left -= 50_000) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 50_000))
+      if (left > 50_000) for (const one of uploads) one.more('x')
+    }
+  }
+
+  it('answers upload_timeout after 60 seconds without a byte and gives the place back', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const three = [stalled(), stalled(), stalled()]
 
-    await vi.advanceTimersByTimeAsync(119_999)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(three.map((one) => one.status())).toEqual([null, null, null])
+    expect((await upload({ file: png() })).status).toBe(503)
+
+    await vi.advanceTimersByTimeAsync(1)
+    for (const one of three) expect(await one.answered).toEqual([408, failed('upload_timeout')])
+    vi.useRealTimers()
+    expect((await upload({ file: png() })).status).toBe(200)
+  })
+
+  it('counts the 60 seconds from the last byte', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const large = stalled(String(REQUEST_CAP))
+
+    await vi.advanceTimersByTimeAsync(59_000)
+    large.more('x')
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(large.status()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await large.answered).toEqual([408, failed('upload_timeout')])
+  })
+
+  it('answers upload_timeout after 120 seconds in all and gives the place back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const three = [stalled(), stalled(), stalled()]
+
+    await trickle(119_999, ...three)
     expect(three.map((one) => one.status())).toEqual([null, null, null])
     expect((await upload({ file: png() })).status).toBe(503)
 
@@ -491,7 +526,7 @@ describe('the time for reading the form', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const large = stalled(String(REQUEST_CAP))
 
-    await vi.advanceTimersByTimeAsync(524_287)
+    await trickle(524_287, large)
     expect(large.status()).toBeNull()
 
     await vi.advanceTimersByTimeAsync(1)
@@ -502,10 +537,11 @@ describe('the time for reading the form', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const unannounced = stalled(null)
 
-    await vi.advanceTimersByTimeAsync(120_000)
+    await trickle(120_000, unannounced)
     expect(unannounced.status()).toBeNull()
 
-    await vi.advanceTimersByTimeAsync(404_288)
+    unannounced.more('x')
+    await trickle(404_288, unannounced)
     expect(await unannounced.answered).toEqual([408, failed('upload_timeout')])
   })
 
