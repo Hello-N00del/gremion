@@ -9,7 +9,7 @@ import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/sto
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { nameTaken, describeUpstreamFailure, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { nameTaken, describeUpstreamFailure, errorLogDescriptor, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
@@ -178,7 +178,16 @@ export const GET: RequestHandler = async (event) => {
       return new Response(upstream.body, { headers })
     }
     const uname = ncUsername(user)
-    const entries = await backend.propfind(webdavPath, uname)
+    // for the page, which offers no upload where nothing can be created; unknown counts as yes
+    const mayCreate = async () => {
+      try {
+        return await backend.mayCreate(webdavPath, uname)
+      } catch (err) {
+        console.warn('[files] the permissions of a folder could not be read', errorLogDescriptor(err))
+        return true
+      }
+    }
+    const [entries, writable] = await Promise.all([backend.propfind(webdavPath, uname), mayCreate()])
     // Strip the full DAV prefix so paths returned to the client are relative
     // (e.g. "Projects/Plan.pdf", not "/remote.php/dav/files/testuser/Projects/Plan.pdf").
     // This prevents path doubling when the client appends the path back to the API URL.
@@ -208,7 +217,11 @@ export const GET: RequestHandler = async (event) => {
       })
       // Skip the entry for the directory itself (empty rel path = current dir)
       .filter((f) => f.path !== '')
-    return json({ success: true, files: await asAddresses(files, paramPath, unit, lookup) })
+    return json({
+      success: true,
+      files: await asAddresses(files, paramPath, unit, lookup),
+      ...(writable ? {} : { can_create: false }),
+    })
   } catch (err) {
     // #161: when Nextcloud rejects the bearer it returns an HTML login/error page
     // (or a 401) where WebDAV XML was expected — the non-reproducible

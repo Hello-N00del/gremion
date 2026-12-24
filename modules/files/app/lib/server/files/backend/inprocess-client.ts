@@ -45,6 +45,10 @@ export class InprocessFilesClient implements FilesBackendPort {
     return depth === undefined ? this.nc.propfind(webdavPath, uname) : this.nc.propfind(webdavPath, uname, depth)
   }
 
+  mayCreate(webdavPath: string, uname: string): Promise<boolean> {
+    return this.nc.mayCreate(webdavPath, uname)
+  }
+
   download(webdavPath: string, uname: string): Promise<Response> {
     return this.nc.download(webdavPath, uname)
   }

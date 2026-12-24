@@ -64,6 +64,8 @@ export interface FilesBackendPort {
    *  path itself and lists nothing: it answers (an empty list) or fails with the upstream status (404 = not there or
    *  not visible to this user), which is how a caller finds out whether a folder exists without reading it. */
   propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]>
+  /** False only where it is known that the person may create no file in the folder; a listing then offers no upload. */
+  mayCreate(webdavPath: string, uname: string): Promise<boolean>
   /** GET a file → the raw upstream streaming Response. */
   download(webdavPath: string, uname: string): Promise<Response>
   /** PUT a file body. With `onlyNew` a file that has the name is kept and Nextcloud answers 412. `length` is the

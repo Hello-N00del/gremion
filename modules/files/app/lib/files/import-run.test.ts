@@ -465,6 +465,18 @@ describe('ImportRun', () => {
     expect(end.stopped).toBeNull()
   })
 
+  it('sends nothing new into a folder nothing can be created in, and still counts what is there', async () => {
+    const api = server({}, ['Archiv'])
+    api.scripted.push({
+      match: (c) => c.url === '/api/files/Archiv?list=1',
+      answer: () => api.json(200, { success: true, can_create: false, files: [{ path: 'Archiv/a.txt', name: 'a.txt', is_dir: false, size: 3 }] }),
+    })
+    const { end } = await run(api, [file('a.txt', 3, 'Archiv/a.txt'), file('new.txt', 3, 'Archiv/new.txt'), file('top.txt')])
+    expect(end.failed).toEqual([{ name: 'Archiv/new.txt', reason: 'denied' }])
+    expect(end).toMatchObject({ uploaded: 1, skipped: 1 })
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/top.txt?overwrite=false'])
+  })
+
   it('cancel stops: no further file is sent', async () => {
     const api = server()
     const states: ImportState[] = []

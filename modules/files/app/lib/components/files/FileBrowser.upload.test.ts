@@ -140,6 +140,24 @@ describe('FileBrowser upload', () => {
     expect(writes()).toEqual([])
   })
 
+  it('a folder the listing says nothing can be created in has no button and takes no drop', async () => {
+    const fetched = vi.fn(async () => json(200, { success: true, files: [], can_create: false }))
+    vi.stubGlobal('fetch', fetched)
+    const { container } = show({ rootPath: 'docs' })
+    await screen.findByText(de['files.empty'])
+    expect(screen.queryByRole('button', { name: de['files.upload'] })).toBeNull()
+    expect(screen.queryByRole('button', { name: de['files.uploadFolder'] })).toBeNull()
+    expect(screen.queryByRole('button', { name: de['files.newFolder'] })).toBeNull()
+    expect(screen.queryByText(de['files.existingHint'])).toBeNull()
+    expect(container.querySelector('input[type="file"]')).toBeNull()
+    const data = { types: ['Files'], items: [], files: [fileOfSize('a.pdf', 1)] }
+    await fireEvent.dragOver(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    expect(screen.queryByText(de['files.dropHere'])).toBeNull()
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(fetched).toHaveBeenCalledTimes(1)
+  })
+
   it('says beforehand what happens with files that are already there', async () => {
     stubFetch()
     show()

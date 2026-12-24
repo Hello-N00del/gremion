@@ -267,6 +267,24 @@ export class NextcloudClient {
     return entries
   }
 
+  /** False only where Nextcloud says this person may create no file in the folder at `path` (oc:permissions, the
+   *  folder's own entry, has no C). An entry that reports none counts as yes: every write is Nextcloud's to decide. */
+  async mayCreate(path: string, userId: string): Promise<boolean> {
+    const body = `<?xml version="1.0" encoding="UTF-8"?>
+<D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <D:prop><oc:permissions/></D:prop>
+</D:propfind>`
+    const userAuth = this.webdavUserAuth(userId)
+    const res = await this.request('PROPFIND', path, {
+      headers: { Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+      body,
+      ...(userAuth ? { userAuth } : { impersonate: userId })
+    })
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/xml')
+    const permissions = doc.getElementsByTagNameNS('http://owncloud.org/ns', 'permissions')[0]?.textContent
+    return !permissions || permissions.includes('C')
+  }
+
   /** The bytes of the entry at `path` itself, of a file or of a whole folder. A folder that is not scanned yet
    *  is reported with a negative size and counts as 0; an answer that reports no size at all throws. */
   async sizeOf(path: string, userId: string): Promise<number> {

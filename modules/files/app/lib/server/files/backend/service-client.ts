@@ -208,6 +208,11 @@ export class ServiceFilesClient implements FilesBackendPort {
     return res.entries ?? []
   }
 
+  /** The files service has no call for this, so nothing is known: Nextcloud still refuses what may not be written. */
+  async mayCreate(): Promise<boolean> {
+    return true
+  }
+
   async download(webdavPath: string, uname: string): Promise<Response> {
     const headers = this.buildHeaders({ 'content-type': 'application/json' })
     // Returns the raw streaming Response (binary body preserved for the route).

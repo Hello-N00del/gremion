@@ -58,6 +58,8 @@
   let folderDenied = $state(false)
   // The folder is not there (a path typed by hand, a folder deleted meanwhile): a plain state with the way back.
   let notFound = $state(false)
+  // The listing says nothing can be created here (an archived or read-only folder).
+  let noCreate = $state(false)
 
   async function loadEntries() {
     loading = true
@@ -66,6 +68,7 @@
     noAccess = false
     folderDenied = false
     notFound = false
+    noCreate = false
     try {
       // rootPath is decoded: encoded here, or a # or ? in a folder name would cut the URL off.
       // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
@@ -125,6 +128,7 @@
           : (json.error ?? `HTTP ${res.status}`)
         return
       }
+      noCreate = json.can_create === false
       // The server names a unit's folder by the unit and addresses it by the unit id: nothing to translate here.
       entries = (json.files as Array<{path: string; name: string; is_dir: boolean; etag: string; size: number; last_modified: string}>).map((f) => ({
         href: f.path,
@@ -187,7 +191,7 @@
     $importState !== null && $importState.phase !== 'done' && $importState.phase !== 'cancelled',
   )
   // an archived or read-only folder, and one that is not shown, takes nothing
-  const takesFiles = $derived(!readonly && !folderDenied && !notFound && !noAccess)
+  const takesFiles = $derived(!readonly && !noCreate && !folderDenied && !notFound && !noAccess)
 
   // the list is read again once when an import ends, not after each file. Not after an import the end of the sign-in
   // stopped: that read would go to the sign-in page and take the list of what is missing with it
@@ -390,7 +394,7 @@
   </nav>
 
   <!-- Toolbar: not offered where there is nothing to act on (a folder that is not shown to this member, or not there) -->
-  {#if !readonly && !folderDenied && !notFound}
+  {#if !readonly && !noCreate && !folderDenied && !notFound}
     <div class="fb-toolbar">
       <!-- Buttons, not labels around hidden inputs: a keyboard reaches them, and a screen reader names them. A
            native input is only the picker a button opens, out of the tab order and the accessibility tree. -->

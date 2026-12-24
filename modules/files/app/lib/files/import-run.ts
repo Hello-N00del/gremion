@@ -73,6 +73,8 @@ interface Folder {
   /** Names (NFC) this import is already going to write. */
   reserved: Set<string>
   exists: boolean
+  /** False where the listing says nothing can be created: no new file is sent there. */
+  writable: boolean
   failed: FailureReason | null
 }
 
@@ -99,6 +101,7 @@ const newFolder = (address: string, over: Partial<Folder> = {}): Folder => ({
   entries: new Map(),
   reserved: new Set(),
   exists: false,
+  writable: true,
   failed: null,
   ...over,
 })
@@ -300,24 +303,26 @@ export class ImportRun {
     }
   }
 
-  /** What is in a folder by name, or null when there is no such folder. */
-  private async list(address: string): Promise<Map<string, Entry> | null> {
+  /** What is in a folder by name, and whether anything can be created there; null when there is no such folder. */
+  private async list(address: string): Promise<{ entries: Map<string, Entry>; writable: boolean } | null> {
     // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
     const res = await this.request(`/api/files/${address}?list=1`)
     if (res.status === 404) return null
     if (!res.ok) throw new Refused(await reasonOf(res))
     const body = (await res.json().catch(() => null)) as {
       success?: boolean
+      can_create?: boolean
       files?: Array<{ path: string; name: string; is_dir: boolean; size: number | null }>
     } | null
     if (!body?.success || !body.files) throw new Refused('server')
-    return new Map(body.files.map((f) => [nfc(f.name), { isDir: f.is_dir, size: f.size, address: f.path }]))
+    const entries = new Map(body.files.map((f) => [nfc(f.name), { isDir: f.is_dir, size: f.size, address: f.path }]))
+    return { entries, writable: body.can_create !== false }
   }
 
   private async openFolder(address: string): Promise<Folder> {
     try {
-      const entries = await this.list(address)
-      return entries ? newFolder(address, { entries, exists: true }) : newFolder(address, { failed: 'folder' })
+      const listing = await this.list(address)
+      return listing ? newFolder(address, { ...listing, exists: true }) : newFolder(address, { failed: 'folder' })
     } catch (err) {
       if (!(err instanceof Refused)) throw err
       if (FOR_ALL.has(err.reason)) this.state.stopped = err.reason
@@ -374,7 +379,8 @@ export class ImportRun {
         continue
       }
       const existing = folder.entries.get(nfc(item.file.name))
-      if (!existing) {
+      if (!existing && !folder.writable) this.fail(item, 'denied')
+      else if (!existing) {
         folder.reserved.add(nfc(item.file.name))
         add(item, folder, childAddress(folder.address, item.file.name))
       } else if (existing.isDir) this.fail(item, 'blocked')
@@ -509,7 +515,7 @@ export class ImportRun {
   /** What has the job's name now: a file of its size, something else, or nothing that could be seen. */
   private async arrived(job: Job): Promise<'same' | 'other' | 'none'> {
     try {
-      const entries = await this.list(job.folder.address)
+      const entries = (await this.list(job.folder.address))?.entries
       const segment = job.address.slice(job.address.lastIndexOf('/') + 1)
       const entry = entries?.get(nfc(decodeURIComponent(segment)))
       if (!entry) return 'none'
