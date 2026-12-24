@@ -4,88 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_FILE_BYTES } from './attachment-rules'
 import { UploadQueue } from './upload-queue.svelte'
 import { prepareMedia } from './shrink-photo'
+import { FakeXhr, fakeFiles, refused, type Reply } from './fixtures/upload-fakes'
 
 vi.mock('./shrink-photo', () => ({ prepareMedia: vi.fn() }))
 
 const ROOM = '!vorstand:matrix.test'
 const BASE = `/api/messages/rooms/${encodeURIComponent(ROOM)}`
 
-class FakeXhr {
-  static all: FakeXhr[] = []
-  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null }
-  onload: (() => void) | null = null
-  onerror: (() => void) | null = null
-  onabort: (() => void) | null = null
-  method = ''
-  url = ''
-  form!: FormData
-  status = 0
-  responseText = ''
-  aborted = false
-  answered = false
-  private headers: Record<string, string> = {}
-  open(method: string, url: string) {
-    this.method = method
-    this.url = url
-  }
-  send(form: FormData) {
-    this.form = form
-    FakeXhr.all.push(this)
-  }
-  abort() {
-    this.aborted = true
-    this.onabort?.()
-  }
-  getResponseHeader(name: string) {
-    return this.headers[name] ?? null
-  }
-  get name() {
-    return (this.form.get('file') as File).name
-  }
-  answer(status: number, body: unknown, headers: Record<string, string> = {}) {
-    this.answered = true
-    this.status = status
-    this.responseText = typeof body === 'string' ? body : JSON.stringify(body)
-    this.headers = headers
-    this.onload?.()
-  }
-  ok(receipt = `r-${this.name}`) {
-    this.answer(200, { success: true, data: { receipt, name: this.name, type: 'image/jpeg', size: 1 } })
-  }
-  refuse(status: number, error: string, headers?: Record<string, string>) {
-    this.answer(status, { success: false, error }, headers)
-  }
-  lose() {
-    this.answered = true
-    this.onerror?.()
-  }
-}
-
-// ── The send and the removal, by fetch ──
-type Reply = Response | Error | 'never'
-let replies: Reply[] = []
-let posts: { url: string; body: string; init: RequestInit }[] = []
-let removals: { url: string; receipts: string[]; keepalive: boolean }[] = []
-let removalFails = false
-
-const json = (status: number, body: unknown, headers?: Record<string, string>) =>
-  new Response(JSON.stringify(body), { status, headers })
-const sent = () => json(200, { success: true, data: { eventId: '$m:matrix.test' } })
-const refused = (status: number, error: string, headers?: Record<string, string>) =>
-  json(status, { success: false, error }, headers)
-
-async function fakeFetch(url: string, init: RequestInit): Promise<Response> {
-  if (init.method === 'DELETE') {
-    removals.push({ url, receipts: JSON.parse(init.body as string).receipts, keepalive: init.keepalive === true })
-    if (removalFails) throw new TypeError('offline')
-    return json(200, { success: true, data: { failed: 0 } })
-  }
-  posts.push({ url, body: init.body as string, init })
-  const reply = replies.shift() ?? sent()
-  if (reply === 'never') return new Promise<Response>(() => {})
-  if (reply instanceof Error) throw reply
-  return reply
-}
+let server = fakeFiles()
 
 const prepare = vi.mocked(prepareMedia)
 const flush = () => vi.advanceTimersByTimeAsync(0)
@@ -95,12 +21,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-01-15T10:00:00Z'))
   FakeXhr.all = []
-  replies = []
-  posts = []
-  removals = []
-  removalFails = false
+  server = fakeFiles()
   vi.stubGlobal('XMLHttpRequest', FakeXhr)
-  vi.stubGlobal('fetch', vi.fn(fakeFetch))
+  vi.stubGlobal('fetch', vi.fn(server.fetch))
   prepare.mockReset()
   prepare.mockImplementation(async (file) => ({ file, width: 800, height: 600 }))
 })
@@ -117,7 +40,7 @@ const file = (name: string, type = 'image/jpeg', size = 3) => {
 }
 const photos = (count: number) => Array.from({ length: count }, (_, i) => file(`p${i + 1}.jpg`))
 const media = (files: File[], text = '') => new UploadQueue(ROOM, 'media', files, text)
-const open = () => FakeXhr.all.filter((x) => !x.answered && !x.aborted)
+const open = FakeXhr.open
 const uploaded = () => FakeXhr.all.map((x) => x.name)
 
 /** Answers every upload, as it comes, until none is left. */
@@ -133,7 +56,7 @@ async function sendAll(queue: UploadQueue) {
   void queue.send()
   await finishUploads()
 }
-const body = (i = posts.length - 1) => JSON.parse(posts[i]!.body) as { receipts: string[]; text: string; sendId: string; asFile: boolean }
+const body = (i = server.posts.length - 1) => JSON.parse(server.posts[i]!.body) as { receipts: string[]; text: string; sendId: string; asFile: boolean }
 const states = (queue: UploadQueue) => queue.items.map((item) => item.state)
 
 describe('choosing', () => {
@@ -253,7 +176,7 @@ describe('uploading', () => {
 
     open()[1]!.ok()
     await flush()
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
     open()[0]!.ok()
     await flush()
 
@@ -293,7 +216,7 @@ describe('uploading', () => {
 
     expect(FakeXhr.all).toHaveLength(6)
     expect(queue.items[0]).toMatchObject({ state: 'failed', code: 'busy' })
-    expect([queue.phase, posts.length]).toEqual(['choosing', 0])
+    expect([queue.phase, server.posts.length]).toEqual(['choosing', 0])
   })
 
   it.each([
@@ -312,7 +235,7 @@ describe('uploading', () => {
 
     expect(FakeXhr.all).toHaveLength(1)
     expect(queue.items[0]).toMatchObject({ state: 'failed', code })
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
   })
 
   it('marks a photo that is still too large once drawn, and does not upload it', async () => {
@@ -332,9 +255,9 @@ describe('uploading', () => {
 
     expect(queue.items[0]).toMatchObject({ state: 'failed', code: 'unreadable' })
     expect(uploaded()).toEqual(['p2.jpg'])
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
     await queue.send()
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
 
     queue.remove(queue.items[0]!.id)
     await sendAll(queue)
@@ -362,9 +285,9 @@ describe('when a file fails', () => {
   it('sends nothing and keeps everything', async () => {
     const queue = await oneOfTwentyFails()
 
-    expect([queue.phase, posts.length, queue.items.length, queue.done]).toEqual(['choosing', 0, 20, 19])
+    expect([queue.phase, server.posts.length, queue.items.length, queue.done]).toEqual(['choosing', 0, 20, 19])
     await queue.send()
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
   })
 
   it('tried again: uploads only that one and sends all twenty in order', async () => {
@@ -406,7 +329,7 @@ describe('when a file fails', () => {
     void queue.retry(queue.items[8]!.id)
     await finishUploads()
 
-    expect(posts).toHaveLength(1)
+    expect(server.posts).toHaveLength(1)
     expect(body().receipts).toEqual(photos(10).map((f) => `r-${f.name}`))
   })
 })
@@ -417,10 +340,10 @@ describe('the send', () => {
 
     await sendAll(queue)
 
-    expect(posts[0]!.url).toBe(`${BASE}/files`)
+    expect(server.posts[0]!.url).toBe(`${BASE}/files`)
     expect(body()).toEqual({ receipts: ['r-p1.jpg', 'r-p2.jpg'], text: 'Vom Sommerfest', sendId: expect.stringMatching(/^[0-9a-f-]{36}$/), asFile: false })
     expect(queue.phase).toBe('sent')
-    expect(removals).toHaveLength(0)
+    expect(server.removals).toHaveLength(0)
   })
 
   it('says of a file that it is one', async () => {
@@ -438,7 +361,7 @@ describe('the send', () => {
     void queue.send()
     await flush()
 
-    expect([FakeXhr.all.length, posts.length]).toEqual([1, 1])
+    expect([FakeXhr.all.length, server.posts.length]).toEqual([1, 1])
   })
 
   it.each([
@@ -448,7 +371,7 @@ describe('the send', () => {
     ['a 500 of a proxy', () => new Response('oops', { status: 500 }) as Reply, 0],
     ['an answer that is not the route\'s', () => new Response('<html>', { status: 200 }) as Reply, 0],
   ])('is uncertain after %s: nothing can be changed, and a repeat sends the same', async (_, reply, ms) => {
-    replies = [reply()]
+    server.replies = [reply()]
     const queue = media(photos(2), 'Fest')
     await sendAll(queue)
     await wait(ms)
@@ -458,19 +381,31 @@ describe('the send', () => {
     queue.remove(queue.items[0]!.id)
     queue.text = 'anders'
     await queue.send()
-    expect([queue.items.length, posts.length]).toEqual([2, 1])
+    expect([queue.items.length, server.posts.length]).toEqual([2, 1])
 
     void queue.repeat()
     await flush()
 
-    expect(posts).toHaveLength(2)
-    expect(posts[1]!.body).toBe(posts[0]!.body)
+    expect(server.posts).toHaveLength(2)
+    expect(server.posts[1]!.body).toBe(server.posts[0]!.body)
     expect(FakeXhr.all).toHaveLength(2)
     expect(queue.phase).toBe('sent')
   })
 
+  it('repeats once when asked twice at the same moment', async () => {
+    server.replies = [new TypeError('offline')]
+    const queue = media(photos(1))
+    await sendAll(queue)
+
+    void queue.repeat()
+    void queue.repeat()
+    await flush()
+
+    expect(server.posts).toHaveLength(2)
+  })
+
   it('waits 29 seconds before it calls the outcome uncertain, and does not abort the request', async () => {
-    replies = ['never']
+    server.replies = ['never']
     const queue = media(photos(1))
     await sendAll(queue)
 
@@ -479,14 +414,14 @@ describe('the send', () => {
     await wait(1)
 
     expect(queue.phase).toBe('unknown')
-    expect(posts[0]!.init.signal).toBeUndefined()
+    expect(server.posts[0]!.init.signal).toBeUndefined()
   })
 
   it.each([
     ['403 forbidden', refused(403, 'forbidden'), 'forbidden'],
     ['400 invalid_request', refused(400, 'invalid_request'), 'invalid_request'],
   ])('says why after %s, and an unchanged repeat keeps the send id', async (_, reply, code) => {
-    replies = [reply]
+    server.replies = [reply]
     const queue = media(photos(2), 'Fest')
     await sendAll(queue)
     expect([queue.phase, queue.refusal]).toEqual(['choosing', code])
@@ -498,7 +433,7 @@ describe('the send', () => {
   })
 
   it('takes a new send id when the text was changed after a refusal, and when a file was', async () => {
-    replies = [refused(403, 'forbidden'), refused(403, 'forbidden')]
+    server.replies = [refused(403, 'forbidden'), refused(403, 'forbidden')]
     const queue = media(photos(2), 'Fest')
     await sendAll(queue)
     queue.text = 'Sommerfest'
@@ -510,7 +445,7 @@ describe('the send', () => {
   })
 
   it('uploads expired receipts again, removes the old ones, and sends with a new send id', async () => {
-    replies = [refused(410, 'upload_expired')]
+    server.replies = [refused(410, 'upload_expired')]
     const queue = media(photos(2))
     void queue.send()
     await flush()
@@ -518,7 +453,7 @@ describe('the send', () => {
     first!.ok('old-1')
     second!.ok('old-2')
     await flush()
-    expect(removals.map((r) => r.receipts)).toEqual([['old-1', 'old-2']])
+    expect(server.removals.map((r) => r.receipts)).toEqual([['old-1', 'old-2']])
 
     await finishUploads()
 
@@ -537,7 +472,7 @@ describe('the send', () => {
     open()[0]!.refuse(503, 'chat_unavailable')
     await flush()
     await wait(61 * 60_000)
-    replies = [refused(410, 'upload_expired')]
+    server.replies = [refused(410, 'upload_expired')]
 
     void queue.retry(queue.items[1]!.id)
     await finishUploads()
@@ -547,11 +482,11 @@ describe('the send', () => {
   })
 
   it('does not upload again twice for one press of Send', async () => {
-    replies = [refused(410, 'upload_expired'), refused(410, 'upload_expired')]
+    server.replies = [refused(410, 'upload_expired'), refused(410, 'upload_expired')]
     const queue = media(photos(1))
     await sendAll(queue)
 
-    expect([posts.length, FakeXhr.all.length]).toEqual([2, 2])
+    expect([server.posts.length, FakeXhr.all.length]).toEqual([2, 2])
     expect([queue.phase, queue.refusal]).toEqual(['choosing', 'upload_expired'])
   })
 
@@ -559,47 +494,47 @@ describe('the send', () => {
     ['a 403', refused(403, 'forbidden')],
     ['an expired upload', refused(410, 'upload_expired')],
   ])('stays uncertain when a repeat is answered with %s: nothing uploaded, nothing removed', async (_, reply) => {
-    replies = [new TypeError('offline'), reply]
+    server.replies = [new TypeError('offline'), reply]
     const queue = media(photos(2))
     await sendAll(queue)
 
     void queue.repeat()
     await wait(60_000)
 
-    expect([queue.phase, posts.length, FakeXhr.all.length]).toEqual(['unknown', 2, 2])
+    expect([queue.phase, server.posts.length, FakeXhr.all.length]).toEqual(['unknown', 2, 2])
     queue.close()
     await flush()
-    expect(removals).toHaveLength(0)
+    expect(server.removals).toHaveLength(0)
   })
 
   it('repeats by itself when there were too many messages, five times at most', async () => {
-    replies = Array.from({ length: 6 }, () => refused(429, 'rate_limited', { 'Retry-After': '5' }))
+    server.replies = Array.from({ length: 6 }, () => refused(429, 'rate_limited', { 'Retry-After': '5' }))
     const queue = media(photos(1))
     await sendAll(queue)
     expect(queue.phase).toBe('waiting')
 
     await wait(4999)
-    expect(posts).toHaveLength(1)
+    expect(server.posts).toHaveLength(1)
     await wait(30_000)
 
-    expect(posts).toHaveLength(6)
-    expect(new Set(posts.map((p) => p.body)).size).toBe(1)
+    expect(server.posts).toHaveLength(6)
+    expect(new Set(server.posts.map((p) => p.body)).size).toBe(1)
     expect([queue.phase, queue.refusal]).toEqual(['choosing', 'rate_limited'])
   })
 
   it('repeats by itself also in an uncertain send, which stays uncertain', async () => {
-    replies = [new TypeError('offline'), ...Array.from({ length: 6 }, () => refused(429, 'rate_limited', { 'Retry-After': '5' }))]
+    server.replies = [new TypeError('offline'), ...Array.from({ length: 6 }, () => refused(429, 'rate_limited', { 'Retry-After': '5' }))]
     const queue = media(photos(1))
     await sendAll(queue)
 
     void queue.repeat()
     await wait(60_000)
 
-    expect([posts.length, queue.phase]).toEqual([7, 'unknown'])
+    expect([server.posts.length, queue.phase]).toEqual([7, 'unknown'])
   })
 
   it('offers no repeat from 25 minutes after the first attempt', async () => {
-    replies = [new TypeError('offline')]
+    server.replies = [new TypeError('offline')]
     const queue = media(photos(1))
     await sendAll(queue)
 
@@ -609,11 +544,11 @@ describe('the send', () => {
     expect(queue.expired).toBe(true)
     await queue.repeat()
 
-    expect(posts).toHaveLength(1)
+    expect(server.posts).toHaveLength(1)
   })
 
   it('does not count an attempt that was refused: the chat server remembers no id of it', async () => {
-    replies = [refused(403, 'forbidden'), new TypeError('offline')]
+    server.replies = [refused(403, 'forbidden'), new TypeError('offline')]
     const queue = media(photos(1))
     await sendAll(queue)
     await wait(26 * 60_000)
@@ -622,11 +557,11 @@ describe('the send', () => {
     expect([queue.phase, queue.expired]).toEqual(['unknown', false])
     await queue.repeat()
 
-    expect([posts.length, queue.phase]).toEqual([3, 'sent'])
+    expect([server.posts.length, queue.phase]).toEqual([3, 'sent'])
   })
 
   it('counts the 25 minutes from the first attempt, not from a repeat', async () => {
-    replies = [new TypeError('offline'), new TypeError('offline')]
+    server.replies = [new TypeError('offline'), new TypeError('offline')]
     const queue = media(photos(1))
     await sendAll(queue)
     await wait(20 * 60_000)
@@ -652,50 +587,50 @@ describe('closing and leaving', () => {
     await flush()
 
     expect(running.map((x) => x.aborted)).toEqual([true, true])
-    expect(removals).toEqual([{ url: `${BASE}/media`, receipts: ['r-p1.jpg'], keepalive: false }])
-    expect([posts.length, FakeXhr.all.length]).toEqual([0, 3])
+    expect(server.removals).toEqual([{ url: `${BASE}/media`, receipts: ['r-p1.jpg'], keepalive: false }])
+    expect([server.posts.length, FakeXhr.all.length]).toEqual([0, 3])
   })
 
   it('removes nothing when nothing was uploaded', async () => {
     media(photos(2)).close()
     await flush()
 
-    expect(removals).toHaveLength(0)
+    expect(server.removals).toHaveLength(0)
   })
 
   it('removes with keepalive when the page is left', async () => {
-    replies = [refused(403, 'forbidden')]
+    server.replies = [refused(403, 'forbidden')]
     const queue = media(photos(2))
     await sendAll(queue)
 
     queue.close(true)
     await flush()
 
-    expect(removals).toEqual([{ url: `${BASE}/media`, receipts: ['r-p1.jpg', 'r-p2.jpg'], keepalive: true }])
+    expect(server.removals).toEqual([{ url: `${BASE}/media`, receipts: ['r-p1.jpg', 'r-p2.jpg'], keepalive: true }])
   })
 
   it('removes a single file that is taken out after it was uploaded', async () => {
-    replies = [refused(403, 'forbidden')]
+    server.replies = [refused(403, 'forbidden')]
     const queue = media(photos(2))
     await sendAll(queue)
 
     queue.remove(queue.items[0]!.id)
     await flush()
 
-    expect(removals.map((r) => r.receipts)).toEqual([['r-p1.jpg']])
+    expect(server.removals.map((r) => r.receipts)).toEqual([['r-p1.jpg']])
   })
 
   it('only logs a removal that fails', async () => {
-    removalFails = true
+    server.removalFails = true
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    replies = [refused(403, 'forbidden')]
+    server.replies = [refused(403, 'forbidden')]
     const queue = media(photos(1))
     await sendAll(queue)
 
     queue.close()
     await flush()
 
-    expect(removals).toHaveLength(1)
+    expect(server.removals).toHaveLength(1)
     expect(log).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(log.mock.calls)).not.toContain('r-p1')
   })
@@ -707,7 +642,7 @@ describe('closing and leaving', () => {
     ['after a lost answer followed by a 403', [new TypeError('offline'), refused(403, 'forbidden')] as Reply[], 1],
     ['after the send succeeded', [] as Reply[], 0],
   ])('%s: removes nothing', async (_, answers, repeats) => {
-    replies = answers
+    server.replies = answers
     const queue = media(photos(2))
     await sendAll(queue)
     for (let i = 0; i < repeats; i++) {
@@ -719,22 +654,22 @@ describe('closing and leaving', () => {
     queue.remove(queue.items[0]!.id)
     await wait(60_000)
 
-    expect(removals).toHaveLength(0)
+    expect(server.removals).toHaveLength(0)
   })
 
   it('in the wait before a repeat: ends the repeats and removes, as after a refusal', async () => {
-    replies = [refused(429, 'rate_limited', { 'Retry-After': '5' })]
+    server.replies = [refused(429, 'rate_limited', { 'Retry-After': '5' })]
     const queue = media(photos(1))
     await sendAll(queue)
 
     queue.close()
     await wait(60_000)
 
-    expect([posts.length, removals.length]).toEqual([1, 1])
+    expect([server.posts.length, server.removals.length]).toEqual([1, 1])
   })
 
   it('in the wait of an uncertain send: ends the repeats and removes nothing', async () => {
-    replies = [new TypeError('offline'), refused(429, 'rate_limited', { 'Retry-After': '5' })]
+    server.replies = [new TypeError('offline'), refused(429, 'rate_limited', { 'Retry-After': '5' })]
     const queue = media(photos(1))
     await sendAll(queue)
     void queue.repeat()
@@ -744,7 +679,7 @@ describe('closing and leaving', () => {
     queue.close()
     await wait(60_000)
 
-    expect([posts.length, removals.length]).toEqual([2, 0])
+    expect([server.posts.length, server.removals.length]).toEqual([2, 0])
   })
 
   it('holds the send back while the person is asked, and goes on when the answer is to stay', async () => {
@@ -752,12 +687,12 @@ describe('closing and leaving', () => {
     void queue.send()
     queue.hold()
     await finishUploads()
-    expect(posts).toHaveLength(0)
+    expect(server.posts).toHaveLength(0)
 
     queue.release()
     await flush()
 
-    expect([posts.length, queue.phase]).toEqual([1, 'sent'])
+    expect([server.posts.length, queue.phase]).toEqual([1, 'sent'])
   })
 
   it('sends nothing when the answer is to discard', async () => {
@@ -770,7 +705,7 @@ describe('closing and leaving', () => {
     queue.release()
     await flush()
 
-    expect([posts.length, removals.length]).toEqual([0, 1])
+    expect([server.posts.length, server.removals.length]).toEqual([0, 1])
   })
 
   it('does not upload a photo that was still being drawn when the dialog closed', async () => {

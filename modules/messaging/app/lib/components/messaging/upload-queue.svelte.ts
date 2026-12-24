@@ -160,6 +160,8 @@ export class UploadQueue {
   /** The same send once more, after an uncertain one. */
   async repeat(): Promise<void> {
     if (this.phase !== 'unknown' || this.expired) return
+    // At once, so that a second call starts nothing.
+    this.phase = 'sending'
     await this.#deliver()
   }
 
