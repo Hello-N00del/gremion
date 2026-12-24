@@ -68,14 +68,27 @@ export type MatrixErrorKind = 'unavailable' | 'upstream'
 
 const UNAVAILABLE_PATTERN = /ECONNREFUSED|ETIMEDOUT|getaddrinfo|abort(ed)?|\b50[234]\b/i
 
+/** Whether one error of a chain says that the chat server was away: its message carries a gateway status or a
+ *  connection error (matrix-client.ts's style), it is a fetch that got no answer, or its status is 502 to 504
+ *  (synapse-admin.ts's errors, whose message is the chat server's own). */
+function isAway(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  if (UNAVAILABLE_PATTERN.test(message)) return true
+  if (error instanceof TypeError && message === 'fetch failed') return true
+  const status = (error as { status?: unknown }).status
+  return typeof status === 'number' && status >= 502 && status <= 504
+}
+
 /** T14: classify an error as a Matrix-transport outage (PRD-DEP-002: shown as a
  *  banner separate from ordinary Gremion errors, 503) vs an application/upstream
- *  error from Synapse itself (502). Deliberately string-pattern based — every
- *  call site here throws a plain Error whose message carries the status/errno,
- *  not a structured error object (matching matrix-client.ts's existing style). */
+ *  error from Synapse itself (502). The error and its causes are asked. */
 export function resolveMatrixError(err: unknown): MatrixErrorKind {
-  const msg = err instanceof Error ? err.message : String(err)
-  return UNAVAILABLE_PATTERN.test(msg) ? 'unavailable' : 'upstream'
+  let link = err
+  for (let depth = 0; depth < 5 && link !== undefined && link !== null; depth++) {
+    if (isAway(link)) return 'unavailable'
+    link = link instanceof Error ? link.cause : undefined
+  }
+  return 'upstream'
 }
 
 // R3 (rooms-plan.md, known/flagged-not-fixed bug): this MUST resolve the server

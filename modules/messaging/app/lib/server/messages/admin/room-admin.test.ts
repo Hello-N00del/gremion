@@ -1091,6 +1091,27 @@ describe('room-admin', () => {
       )
     })
 
+    it('a file removal that cannot reach the chat server answers unavailable, and the room stays', async () => {
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      releaseSubsystem.mockImplementation(async (_unitId, _sub, teardown) => {
+        await teardown('!r:matrix.test')
+        return '!r:matrix.test'
+      })
+      routeMatrix({}, (url) => {
+        if (url.includes('/_synapse/admin/v1/media/')) {
+          throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) })
+        }
+        if (!url.includes('/messages?')) return undefined
+        const content = { msgtype: 'm.image', body: 'a.jpg', url: 'mxc://matrix.test/abc' }
+        return new Response(JSON.stringify({ chunk: [{ type: 'm.room.message', sender: '@a:matrix.test', content }] }))
+      })
+
+      const { deleteRoom, MatrixUnavailableError } = await import('./room-admin')
+      await expect(deleteRoom('u1', '!r:matrix.test', { userId: 'it-admin-1' })).rejects.toThrow(MatrixUnavailableError)
+
+      expect(deleteCalls()).toEqual([])
+    })
+
     it('T12e: a transport failure deleting an ARCHIVED room (no active ledger row) writes a "failed" audit entry too', async () => {
       getResource.mockResolvedValue(null)
       getOrgUnit.mockResolvedValue(UNIT)
@@ -1604,6 +1625,20 @@ describe('room-admin', () => {
     ])('T14: %s -> %s', async (message, expected) => {
       const { resolveMatrixError } = await import('./room-admin')
       expect(resolveMatrixError(new Error(message))).toBe(expected)
+    })
+
+    const kept = (cause: unknown) => new Error('the room is kept', { cause })
+    it.each([
+      ['a request that got no answer', new TypeError('fetch failed'), 'unavailable'],
+      ['that as a cause', kept(new TypeError('fetch failed')), 'unavailable'],
+      ['a refused connection as a cause', kept(new Error('connect ECONNREFUSED [::1]:8008')), 'unavailable'],
+      ['a status 502 as a cause', kept(Object.assign(new Error('no'), { status: 502 })), 'unavailable'],
+      ['a status 503 with a text of its own', Object.assign(new Error('no'), { status: 503 }), 'unavailable'],
+      ['a status 500 as a cause', kept(Object.assign(new Error('no'), { status: 500 })), 'upstream'],
+      ['no cause', kept(undefined), 'upstream'],
+    ])('T14: %s -> %s', async (_name, err, expected) => {
+      const { resolveMatrixError } = await import('./room-admin')
+      expect(resolveMatrixError(err)).toBe(expected)
     })
   })
 

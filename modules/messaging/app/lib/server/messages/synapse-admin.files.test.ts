@@ -363,6 +363,15 @@ describe('deleteRoom: the files of the room go first', () => {
     expect(server.uploaders.has('fine')).toBe(false)
   })
 
+  it('keeps the first error of a removal as the cause', async () => {
+    server.uploaders.set('abc', ANNA)
+    inRoom(message(ANNA, own('abc')))
+    server.failRead.add('abc')
+
+    await expect(admin((a) => a.deleteRoom(ROOM))).rejects.toMatchObject({ cause: { message: 'broken', status: 500 } })
+    expect(server.log).not.toContain('delete room')
+  })
+
   it.each([
     ['a file of another server', 'mxc://elsewhere.test/abc'],
     ['a malformed address', 'http://matrix.test/abc'],
