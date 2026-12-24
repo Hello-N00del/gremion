@@ -83,6 +83,9 @@
 
   const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+  // The line of a failure can stand below what a low screen shows of the dialog.
+  const reveal = (line: Element) => line.scrollIntoView?.({ block: 'nearest' })
+
   async function create(event: SubmitEvent) {
     event.preventDefault()
     const room = roomId
@@ -170,7 +173,7 @@
     </div>
 
     <p class="poll-hint">{$t('messaging.poll.notBinding')}</p>
-    {#if failure}<p class="poll-error" role="alert" id="{uid}-failure">{failure}</p>{/if}
+    {#if failure}<p class="poll-error" role="alert" id="{uid}-failure" {@attach reveal}>{failure}</p>{/if}
 
     <DialogFooter class="gap-2">
       <Button type="button" variant="outline" aria-disabled={sending} onclick={close}>

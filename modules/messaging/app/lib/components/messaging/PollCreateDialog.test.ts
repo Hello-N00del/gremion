@@ -409,3 +409,23 @@ describe('create a poll: closing without sending', () => {
     expect([question().value, answers().value, showVoters().checked]).toEqual(['', '', false])
   })
 })
+
+// On a low screen the line can stand below what the dialog shows.
+describe('create a poll: a failure', () => {
+  it('scrolls into view, again each time', async () => {
+    const scrolled: Element[] = []
+    HTMLElement.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    serve(async () => refused(503, 'chat_unavailable'))
+    await open()
+    await fill('Wann?', 'Montag\nDienstag')
+
+    await submit()
+    const first = screen.getByRole('alert')
+    await submit()
+
+    expect(scrolled).toEqual([first, screen.getByRole('alert')])
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+})
