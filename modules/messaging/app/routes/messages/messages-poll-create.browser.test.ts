@@ -85,7 +85,8 @@ async function mount(
 }
 
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]')
-const entry = () => document.querySelector<HTMLElement>('[role="menuitem"]')
+// The entry for a poll, the last one of the menu.
+const entry = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1) ?? null
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 const inDialog = () => !!dialog()?.contains(document.activeElement)
 const button = (name: string) =>
@@ -173,6 +174,7 @@ describe.each([
 
     await userEvent.keyboard('{Enter}')
     await settle()
+    await userEvent.keyboard('{End}')
     expect(document.activeElement).toBe(entry())
     await userEvent.keyboard('{Enter}')
     await settle(20)
