@@ -186,6 +186,27 @@ describe('the bytes of a write stay with the write', () => {
   })
 })
 
+describe('the total a chunked upload names', () => {
+  const total = 500 * 1024 ** 2
+
+  it('counts as one request at most while the file is assembled, and in full once it succeeded', async () => {
+    let finish: (v: { complete: boolean }) => void = () => undefined
+    h.backend.uploadChunk.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const upload = chunk({ totalSize: String(total) })
+    await vi.waitFor(() => expect(h.backend.uploadChunk).toHaveBeenCalledTimes(1))
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3 + 100 * 1024 ** 2)
+    finish({ complete: true })
+    await upload
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3 + total)
+  })
+
+  it('leaves nothing counted when the assembly fails', async () => {
+    h.backend.uploadChunk.mockRejectedValueOnce(new Error('down'))
+    await expect(chunk({ totalSize: String(total) })).rejects.toThrow('down')
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3)
+  })
+})
+
 describe('POST /api/files/upload-chunk', () => {
   it('refuses every chunk of a file that does not fit, by its total size', async () => {
     left(100)

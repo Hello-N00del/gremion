@@ -173,9 +173,13 @@ export type Settle = (stored: boolean) => void
 /**
  * Refuses (507) when `bytes` more would pass the limit of the current customer, and 503 when its use was never
  * measured. With `reserve` the bytes are counted from here on; the caller says how the write ended with the
- * function it is given back.
+ * function it is given back. `heldAtMost` caps what is counted while the write runs, for a size that only the
+ * request names: the whole of it counts once the write succeeded.
  */
-export async function assertRoomFor(bytes: number, { reserve }: { reserve: boolean }): Promise<Settle> {
+export async function assertRoomFor(
+  bytes: number,
+  { reserve, heldAtMost = bytes }: { reserve: boolean; heldAtMost?: number },
+): Promise<Settle> {
   const figure = figureOfCurrentTenant()
   await refresh(figure, FRESH_MS)
   if (figure.folders === null) throw error(503, m['files.storageUnchecked']())
@@ -184,11 +188,12 @@ export async function assertRoomFor(bytes: number, { reserve }: { reserve: boole
     await refresh(figure, RECHECK_MS)
     if (usedBytes(figure) + bytes > STORAGE_LIMIT_BYTES) throw error(507, m['files.storageFull']())
   }
-  const held = reserve ? bytes : 0
+  const counted = reserve ? bytes : 0
+  const held = Math.min(counted, heldAtMost)
   figure.writing += held
   return (stored) => {
     figure.writing -= held
-    if (stored) figure.written += held
+    if (stored) figure.written += counted
   }
 }
 

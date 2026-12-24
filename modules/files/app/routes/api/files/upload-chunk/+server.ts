@@ -6,6 +6,7 @@ import { sanitizeRelPath } from '$lib/server/files/webdav-path'
 import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
+import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -71,8 +72,12 @@ export const POST: RequestHandler = async (event) => {
   // request never reaches Nextcloud.
   const resolved = resolveFilesBackendOr503()
   if (resolved instanceof Response) return resolved
-  // every chunk is checked, the file is counted once
-  const settle = await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), { reserve: isLast })
+  // every chunk is checked, the file is counted once. The total is the page's word until Nextcloud has assembled a
+  // file of that length, so until then no more than one request can bring is held for it
+  const settle = await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), {
+    reserve: isLast,
+    heldAtMost: MAX_UPLOAD_BYTES,
+  })
   let stored = false
   try {
     const { complete } = await resolved.uploadChunk({
