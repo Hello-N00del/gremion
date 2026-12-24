@@ -75,6 +75,12 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # No plugin catalogue and no key download from the vendor, no avatar service, no
+      # publishing of dashboard snapshots to an outside service.
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
       # TRD-111: no local identity at all. No initial admin, no login form, no
       # basic auth, no anonymous viewer, no self sign-up.
       GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"

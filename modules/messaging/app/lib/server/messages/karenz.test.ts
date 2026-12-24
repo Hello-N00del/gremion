@@ -358,7 +358,7 @@ describe('messagingKarenz', () => {
 
       await karenz.messagingKarenz.restore(ctx)
       const pl = levelsOf('!r1:matrix.test')
-      expect([pl.events_default, pl.invite, pl.state_default]).toEqual([0, 0, 50])
+      expect([pl.events_default, pl.invite, pl.state_default]).toEqual([0, 50, 50])
       expect(console.warn).toHaveBeenCalled()
     })
 

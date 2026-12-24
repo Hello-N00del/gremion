@@ -29,8 +29,12 @@ describe('rights catalogue', () => {
     }
   })
 
-  it('moduleKey is null iff the key starts with idt.', () => {
-    for (const r of RIGHTS) expect(r.moduleKey === null, r.key).toBe(r.key.startsWith('idt.'))
+  it('moduleKey is null iff the key starts with idt. or is a meeting right of the governance core', () => {
+    const core = new Set([
+      'gov.nonpublic.read', 'gov.agenda_item.propose', 'gov.motion.propose', 'gov.protocol.take', 'gov.meeting.chair',
+      'gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold',
+    ])
+    for (const r of RIGHTS) expect(r.moduleKey === null, r.key).toBe(r.key.startsWith('idt.') || core.has(r.key))
   })
 
   it('labels are non-empty in both languages', () => {

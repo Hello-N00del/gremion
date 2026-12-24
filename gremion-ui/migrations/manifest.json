@@ -41,5 +41,7 @@
   "0067_protocol_approval.sql": "7e5f36bd3c0d7cb024636ea1196c924c633d2c8af05490901e1786205cd515ef",
   "0068_rollout_and_shadow.sql": "3adf702ec70d50e927e0e1f0dc0219dd6dc6f1be25ebc6887f4a382aa2a03b84",
   "0069_audit_scope_index.sql": "0fd312f473766848f50e2b3ba03bbbd79b0282206cb9ce527a31d85c9db4ad1e",
-  "0070_member_invite.sql": "12b65dfe7ecc839702114e485d69b04ff2100bbbdaea4ee9cb622e3dfec8263b"
+  "0070_member_invite.sql": "12b65dfe7ecc839702114e485d69b04ff2100bbbdaea4ee9cb622e3dfec8263b",
+  "0071_public_reader_rows.sql": "0f22397bef0e43108695d6cef9d9739451002cf15e8cf63841d6fde4df4907cc",
+  "0072_public_reader_columns.sql": "c45db378c98f104037303a90b1b80366108d35172fa04d3fe645985a3f4b78c7"
 }

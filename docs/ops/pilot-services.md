@@ -87,6 +87,14 @@ create with messaging ticked never connects to `messaging-postgres`.
   `tls.certresolver`, and a chain whose members the `traefik` service itself
   declares (`edge-hostpin-apex`, `edge-hsts-platform`, `edge-ratelimit-app`,
   `livekit-sfu-strip`). `/_synapse` (the admin API) is never routed.
+- Sign-in form posts have their own rate tier, `edge-ratelimit-signin` (60 a
+  minute, burst 120, per connection address): POSTs under the realm paths, taken
+  by the `keycloak-signin` router on the platform host and by
+  `tenant-<slug>.signin` on a customer host. Page loads and theme files stay on
+  the app tier. A request over the limit is answered with 429. The ops realm
+  keeps the stricter auth tier. The customer create flow writes the `.signin`
+  router into the customer's router file. The file of a customer created before
+  this tier existed is not written again: its form posts stay on the app tier.
 - Collabora is routed per tenant host: `@gremion/edge-routers` emits a
   `tenant-<slug>.office` router (`Host(...) && PathPrefix(/office)`, service
   `collabora@docker`) beside each host's app router, with the same chain minus
@@ -383,6 +391,10 @@ gives its ICE servers to the client, so no client change is involved.
   `docker-compose.prod.yml`: one TCP router `livekit-turn`, rule
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)`` on `websecure`, `tls=true`, the
   `TRAEFIK_CERT_RESOLVER` resolver, never passthrough, to port `5349`.
+- **No outside STUN server.** The template names one STUN entry, the relay's own
+  `turn.` name (a reserved placeholder without a customer host), so that LiveKit
+  does not give browsers its built-in list of public servers. `3478/udp` is not
+  published and the entry answers nothing.
 - **Port split.** The published block is unchanged: `45000-45100/udp`. Media
   takes `45000-45050`, the relay's allocations `45051-45100`. `3478/udp` is not
   published. `7881/tcp` stays the media fallback. Nothing in the firewall
@@ -730,8 +742,8 @@ permission bits, repoints the ledger and the Karenz binding in one statement, th
 off the folder and deletes it (kept while another folder still carries it). The folder id never
 changes: no file is moved. A folder it cannot move without guessing (not on Nextcloud, not carrying the
 recorded group, the target name taken, another customer's key on it, a unit name with a slash, a backslash, a
-percent sign or a control character (the app does not make such a name a mount point either: its files address
-cannot carry it), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
+percent sign or a control character (the app does not give a folder such a
+mount point on a rename either), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
 exit code is 1. A folder that two customers' ledgers both name (it can happen where two customers were
 built from the same demo seed, because the old adopt rule matched on name and unit id) is a `PROBLEM`
 for each of them: decide by hand whose it is before moving anything, because whichever customer went

@@ -10,6 +10,7 @@
 
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 HOOK="$REPO_ROOT/docker/nextcloud/hooks/before-starting/empty-skeleton.sh"
+QUIET_HOOK="$REPO_ROOT/docker/nextcloud/hooks/before-starting/quiet-outside.sh"
 CUSTOM_CONFIG="$REPO_ROOT/docker/nextcloud/config/custom.config.php"
 DOCKERFILE="$REPO_ROOT/docker/nextcloud/Dockerfile"
 
@@ -27,6 +28,15 @@ case "${2:-}" in
         ;;
     config:system:set)
         exit "${NC_SET_RC:-0}"
+        ;;
+    config:system:get)
+        case "${3:-}" in
+            lookup_server) printf '%s\n' "${NC_LOOKUP-\"\"}" ;;
+            connectivity_check_domains) printf '%s\n' "${NC_CHECKS-[]}" ;;
+        esac
+        ;;
+    app:disable)
+        exit "${NC_DISABLE_RC:-0}"
         ;;
 esac
 exit 0
@@ -86,4 +96,47 @@ run_hook() {
 @test "the image copies the whole before-starting directory, so the hook ships" {
     grep -qF 'COPY hooks/before-starting/   /docker-entrypoint-hooks.d/before-starting/' "$DOCKERFILE"
     [ -f "$HOOK" ]
+}
+
+# quiet-outside.sh: the settings and apps of the files service that reach outside services on their own.
+
+run_quiet_hook() {
+    PATH="$STUB_DIR:$PATH" run sh "$QUIET_HOOK"
+}
+
+@test "quiet-outside empties the lookup server and the connectivity check, the list as JSON and not as a string" {
+    run_quiet_hook
+    [ "$status" -eq 0 ]
+    grep -qxF '/var/www/html/occ config:system:set lookup_server --value=' "$PHP_LOG"
+    grep -qxF '/var/www/html/occ config:system:set connectivity_check_domains --value=[] --type=json' "$PHP_LOG"
+    [[ "$output" == *"quiet-outside: ensured lookup_server is empty"* ]]
+    [[ "$output" == *"quiet-outside: ensured connectivity_check_domains is empty"* ]]
+}
+
+@test "quiet-outside switches the four notice and reporting apps off in one occ call" {
+    run_quiet_hook
+    [ "$status" -eq 0 ]
+    grep -qxF '/var/www/html/occ app:disable nextcloud_announcements updatenotification survey_client support' "$PHP_LOG"
+    [ "$(grep -c 'app:disable' "$PHP_LOG")" -eq 1 ]
+}
+
+@test "quiet-outside does nothing before Nextcloud is installed" {
+    NC_INSTALLED=false run_quiet_hook
+    [ "$status" -eq 0 ]
+    [ "$(grep -vc ' status$' "$PHP_LOG")" -eq 0 ]
+}
+
+@test "quiet-outside warns about a value that did not take and never blocks the container start" {
+    NC_CHECKS='"[]"' run_quiet_hook
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING connectivity_check_domains reads back as"* ]]
+    [[ "$output" != *"ensured connectivity_check_domains is empty"* ]]
+}
+
+@test "quiet-outside warns about every failing step and still exits 0" {
+    NC_SET_RC=1 NC_DISABLE_RC=1 run_quiet_hook
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING lookup_server set failed"* ]]
+    [[ "$output" == *"WARNING connectivity_check_domains set failed"* ]]
+    [[ "$output" == *"WARNING the notice and reporting apps could not be disabled"* ]]
 }

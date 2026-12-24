@@ -396,9 +396,9 @@
           </div>
 
           {#if request}
-            <ModuleSwitchNotice moduleLabel={m.label} action={request.action} state={request.state} outcome={m.lastFailure} />
+            <ModuleSwitchNotice moduleLabel={m.label} action={request.action} state={request.state} outcome={m.lastFailure} outcomeIsRaw={m.lastFailureIsRaw} />
           {:else if m.lastFailure}
-            <ModuleSwitchNotice moduleLabel={m.label} action="enable" state="failed" outcome={m.lastFailure} />
+            <ModuleSwitchNotice moduleLabel={m.label} action="enable" state="failed" outcome={m.lastFailure} outcomeIsRaw={m.lastFailureIsRaw} />
           {/if}
 
           {#if m.karenz}

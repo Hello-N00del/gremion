@@ -1,0 +1,28 @@
+{
+  "hosts": [
+    { "host": "openholidaysapi.org", "category": "server-call", "reason": "public holidays for the calendar: the server sends country, region and year", "files": ["modules/calendar/app/lib/server/calendar/calendar-automations.ts"] },
+    { "host": "graph.facebook.com", "category": "off-unless-configured", "reason": "publishing to an Instagram account that an administrator has connected", "files": ["modules/content/app/lib/server/content/instagram/adapter.ts", "modules/content/src/instagram/adapter.ts"] },
+    { "host": "fcm.googleapis.com", "category": "off-unless-configured", "reason": "push messages to the mobile app, once a push service account is set up", "files": ["modules/messaging/app/routes/api/internal/push/+server.ts"] },
+    { "host": "www.googleapis.com", "category": "identifier-only", "reason": "the name of a permission asked for with the push service account" },
+
+    { "host": "api.ipify.org", "category": "operator-tool", "reason": "the firewall proof the operator runs on the host asks which IPv4 source address leaves it", "files": ["infra/host/bin/gremion-fw-proof"] },
+    { "host": "api6.ipify.org", "category": "operator-tool", "reason": "the firewall proof the operator runs on the host asks which IPv6 source address leaves it", "files": ["infra/host/bin/gremion-fw-proof"] },
+    { "host": "api.github.com", "category": "operator-tool", "reason": "release delivery on the host asks for new releases", "files": ["infra/host/lib/cd/github.sh"] },
+
+    { "host": "github.com", "category": "build-fetch", "reason": "pinned downloads of the host bootstrap and of image builds", "files": ["infra/host/bootstrap.sh", "docker/nextcloud/apps.lock", "docker/vector/Dockerfile"] },
+    { "host": "github.com", "path": "/Hello-N00del/gremion", "category": "click-link", "reason": "links to this project's own source and wiki" },
+    { "host": "github.com", "path": "/Hello-N00del/gremion.git", "category": "operator-tool", "reason": "a deployment on the host checks out the released source from here, unless it is told another place", "files": ["infra/host/bin/gremion-deploy"] },
+    { "host": "github.com", "path": "/getsops/sops", "category": "click-link", "reason": "printed by a secrets script when its tool is missing" },
+    { "host": "github.com", "path": "/FiloSottile/age", "category": "click-link", "reason": "printed by a secrets script when its tool is missing" },
+    { "host": "github.com", "path": "/oasdiff/oasdiff", "category": "click-link", "reason": "named in an error message of a development tool" },
+    { "host": "download.docker.com", "category": "build-fetch", "reason": "the container engine's package source, set up once by the host bootstrap", "files": ["infra/host/bootstrap.sh"] },
+    { "host": "registry.hub.docker.com", "category": "click-link", "reason": "a command printed for the operator when an image reference cannot be resolved" },
+
+    { "host": "acme-v02.api.letsencrypt.org", "category": "certificate-authority", "reason": "certificates for the public host names", "files": ["infra/host/templates/env/state.env.tmpl", "infra/host/mail/config.toml.tmpl"] },
+
+    { "host": "www.w3.org", "category": "identifier-only", "reason": "XML and SVG namespace names" },
+    { "host": "owncloud.org", "category": "identifier-only", "reason": "XML namespace names of the files server's WebDAV answers" },
+    { "host": "apple.com", "category": "identifier-only", "reason": "XML namespace name of a calendar property" },
+    { "host": "inlang.com", "category": "identifier-only", "reason": "the schema name in the message catalogue settings" }
+  ]
+}

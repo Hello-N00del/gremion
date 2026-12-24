@@ -186,7 +186,14 @@ export function createServer(opts: ServerOptions): http.Server {
           const chunkIndex = parseInt((req.headers['x-chunk-index'] as string) ?? '0', 10)
           const totalChunks = parseInt((req.headers['x-total-chunks'] as string) ?? '1', 10)
           const totalSize = (req.headers['x-total-size'] as string | undefined) ?? null
-          const sanitizedPath = sanitizeRelPath(finalPath)
+          // the header carries the path percent-encoded segment by segment: decoded here, once
+          let literalPath: string
+          try {
+            literalPath = decodeURIComponent(finalPath)
+          } catch {
+            throw new WebdavPathError('Invalid path encoding')
+          }
+          const sanitizedPath = sanitizeRelPath(literalPath)
           const buf = await readBody(req)
           const result = await client.uploadChunk({
             userId,
