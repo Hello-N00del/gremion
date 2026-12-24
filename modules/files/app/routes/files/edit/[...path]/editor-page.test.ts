@@ -131,24 +131,22 @@ describe('document editor page', () => {
     }
   })
 
-  it('shows a readable file name in the header, not the URL-encoded one', () => {
+  it('shows the file name as it is written, also one that looks percent-encoded', () => {
     const { getByTestId, container } = mount({ fileName: 'Protokoll%20Sitzung.docx', paramPath: 'Protokolle/Protokoll%20Sitzung.docx' })
-    expect(getByTestId('editor-bar').textContent).toContain('Protokoll Sitzung.docx')
-    expect(getByTestId('editor-bar').textContent).not.toContain('%20')
-    expect((container.querySelector('iframe') as HTMLIFrameElement).getAttribute('title')).toBe('Protokoll Sitzung.docx')
-    expect(document.title).toContain('Protokoll Sitzung.docx')
-    expect(document.title).not.toContain('%20')
+    expect(getByTestId('editor-bar').textContent).toContain('Protokoll%20Sitzung.docx')
+    expect((container.querySelector('iframe') as HTMLIFrameElement).getAttribute('title')).toBe('Protokoll%20Sitzung.docx')
+    expect(document.title).toContain('Protokoll%20Sitzung.docx')
   })
 
-  it('shows a malformed escape unchanged', () => {
+  it('shows a name with a lone % unchanged', () => {
     const { getByTestId } = mount({ fileName: '100%.docx' })
     expect(getByTestId('editor-bar').textContent).toContain('100%.docx')
   })
 
   it('renders the file name as text, never as HTML', () => {
-    const { getByTestId } = mount({ fileName: '%3Cb%3Efett%3C%2Fb%3E.odt' })
+    const { getByTestId } = mount({ fileName: '<b>fett<b>.odt' })
     const bar = getByTestId('editor-bar')
-    expect(bar.textContent).toContain('<b>fett</b>.odt')
+    expect(bar.textContent).toContain('<b>fett<b>.odt')
     expect(bar.querySelector('b')).toBeNull()
   })
 

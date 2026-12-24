@@ -6,7 +6,6 @@
   import { Alert } from '$lib/components/ui/alert'
   import { Button } from '$lib/components/ui/button'
   import { closeEditor } from '$lib/files/editor-close'
-  import { readableFileName } from '$lib/files/readable-file-name'
 
   let { data }: { data: PageData } = $props()
 
@@ -101,10 +100,9 @@
     return () => window.removeEventListener('message', handleMessage)
   })
 
-  // SvelteKit decodes the path parameter once; a link encoded twice still carries "Protokoll%20Sitzung.docx". The
-  // header, the frame title and the tab title show the name decoded once more, the way the loader opens it.
+  // The name as the loader opens it: the route parameter is already decoded, and a "%" in it belongs to the name.
   // Rendered as text only.
-  const displayName = $derived(readableFileName(data.fileName))
+  const displayName = $derived(data.fileName)
 
   const iframeSrc = $derived(`${data.editorUrl}&closebutton=1&lang=de`)
 

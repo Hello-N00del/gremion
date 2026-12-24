@@ -730,8 +730,8 @@ permission bits, repoints the ledger and the Karenz binding in one statement, th
 off the folder and deletes it (kept while another folder still carries it). The folder id never
 changes: no file is moved. A folder it cannot move without guessing (not on Nextcloud, not carrying the
 recorded group, the target name taken, another customer's key on it, a unit name with a slash, a backslash, a
-percent sign or a control character (the app does not make such a name a mount point either: its files address
-cannot carry it), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
+percent sign or a control character (the app does not give a folder such a
+mount point on a rename either), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
 exit code is 1. A folder that two customers' ledgers both name (it can happen where two customers were
 built from the same demo seed, because the old adopt rule matched on name and unit id) is a `PROBLEM`
 for each of them: decide by hand whose it is before moving anything, because whichever customer went

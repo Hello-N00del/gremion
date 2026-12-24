@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildWebdavPath, sanitizeRelPath, validatePublishedPdfPath } from './webdav-path'
 
-describe('sanitizeRelPath (#257-2 loop-decode + residual-% reject)', () => {
+describe('sanitizeRelPath (#257-2 checks what a name decodes to)', () => {
   it('passes a plain relative path through unchanged (sans leading slash)', () => {
     expect(sanitizeRelPath('Docs/big.zip')).toBe('Docs/big.zip')
     expect(sanitizeRelPath('/Docs/big.zip')).toBe('Docs/big.zip')
@@ -15,20 +15,6 @@ describe('sanitizeRelPath (#257-2 loop-decode + residual-% reject)', () => {
     // %25252e%25252e%25252f → decode¹ %252e%252e%252f → decode² %2e%2e%2f →
     // decode³ ../  — a single decodeURIComponent would stop at %2e%2e%2f (no ..)
     expect(() => sanitizeRelPath('%25252e%25252e%25252fetc/passwd')).toThrow()
-  })
-
-  it('rejects an encoding that decodes down to a bare malformed percent', () => {
-    // %2525 → %25 → % (a lone % is not a valid escape) — refused, not guessed.
-    expect(() => sanitizeRelPath('a/%2525')).toThrow()
-  })
-
-  it('rejects a malformed percent-escape rather than guessing', () => {
-    expect(() => sanitizeRelPath('a/%zz')).toThrow()
-  })
-
-  it('fully resolves benign multi-encoded segments (no residual escape, no traversal)', () => {
-    // %2541 → %41 → A: legitimate, fully decodable, contains no `..` or `%`.
-    expect(sanitizeRelPath('a/%2541.txt')).toBe('a/A.txt')
   })
 
   it('rejects a literal `..` segment', () => {
@@ -98,5 +84,36 @@ describe('sanitizeRelPath — dot segments hidden behind ?, # or whitespace', ()
     expect(sanitizeRelPath('a?b/c#d.txt')).toBe('a?b/c#d.txt')
     expect(sanitizeRelPath('..a/b..')).toBe('..a/b..')
     expect(buildWebdavPath('stura', 'a?b/c#d e.txt')).toBe('/remote.php/dav/files/stura/a%3Fb/c%23d%20e.txt')
+  })
+})
+
+describe('sanitizeRelPath — a name is kept as written', () => {
+  // A file name may hold any of these: the guard reads what a name would spell once decoded, but never rewrites it.
+  const LITERAL = ['100%', 'a%20b', 'a/%zz', 'a/%2541.txt', 'a/%2525', 'a/%2e%2', '%c0%ae%c0%ae/x', '50% Anträge/q#?+ ü.odt']
+  // The percent sign, encoded `depth` times over and followed by "41": it takes depth + 1 decodes to stop changing.
+  const nested = (depth: number) => `%${'25'.repeat(depth)}41`
+
+  for (const p of LITERAL) {
+    it(`returns ${JSON.stringify(p)} unchanged`, () => {
+      expect(sanitizeRelPath(p)).toBe(p)
+    })
+  }
+
+  it('encodes such a name exactly once for Nextcloud', () => {
+    expect(buildWebdavPath('stura', 'a%20b/100%.pdf')).toBe('/remote.php/dav/files/stura/a%2520b/100%25.pdf')
+    expect(buildWebdavPath('stura', '%c0%ae%c0%ae/x')).toBe('/remote.php/dav/files/stura/%25c0%25ae%25c0%25ae/x')
+    expect(buildWebdavPath('stura', 'a/%2e%2')).toBe('/remote.php/dav/files/stura/a/%252e%252')
+  })
+
+  it('refuses a name that would spell a traversal or a forbidden character once decoded', () => {
+    const BS = String.fromCharCode(92)
+    for (const p of ['%2e%2e', '..%5Cx', 'a%00b', '%2e%09%2e/x', '%2%65%2%65/x', `..${BS}x`, 'a\u0000b']) {
+      expect(() => sanitizeRelPath(p), JSON.stringify(p)).toThrow()
+    }
+  })
+
+  it('reads eight layers of encoding and refuses a ninth', () => {
+    expect(sanitizeRelPath(nested(7))).toBe(nested(7))
+    expect(() => sanitizeRelPath(nested(8))).toThrow()
   })
 })
