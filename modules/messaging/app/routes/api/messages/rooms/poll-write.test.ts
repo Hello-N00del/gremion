@@ -498,7 +498,7 @@ describe('PUT a vote', () => {
 
 describe('POST the end of a poll', () => {
   const end = (opts: Call = {}) => call(END, 'POST', opts)
-  const sentText = () => (h.sendPollEvent.mock.calls[0]?.[3] as Record<string, unknown>)['org.matrix.msc1767.text']
+  const sentText = () => (h.sendPollEvent.mock.calls[0]?.[3] as Record<string, unknown> | undefined)?.['org.matrix.msc1767.text']
 
   // Two votes for Monday (one of them a changed vote), one withdrawn vote, nobody for Friday.
   const votes = () => [
