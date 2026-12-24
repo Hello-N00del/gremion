@@ -235,7 +235,7 @@
     roomStore.update((store) => {
       const room = store[roomId]
       if (!room) return store
-      const messages = mergeMessages(room.messages, history.messages.toReversed(), deletedIds)
+      const messages = mergeMessages(room.messages, [...history.messages].reverse(), deletedIds)
       added = messages.length - room.messages.length
       const historyEnd = byHand || room.historyEnd === undefined ? history.end : room.historyEnd
       return { ...store, [roomId]: { ...room, messages, historyEnd } }

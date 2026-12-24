@@ -16,7 +16,7 @@ function inTimeOrder(entries: MatrixMessage[]): MatrixMessage[] {
       if (entry.ts > 0) time = entry.ts
       return { entry, time }
     })
-    .toSorted((a, b) => a.time - b.time)
+    .sort((a, b) => a.time - b.time)
     .map(({ entry }) => entry)
 }
 
