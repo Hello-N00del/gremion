@@ -215,6 +215,8 @@ test('a listed version that no lockfile package has is red', () => {
 test('records of one family for different versions may state different licences', () => {
   const packages = { '@plat/a@1.0.0': notHere, '@plat/a@2.0.0': notHere, 'here@1.0.0': licensed('MIT') }
   assertGreen(judge(packages, { notInstalled: [family(['1.0.0']), family(['2.0.0'], 'ISC')] }))
+  // A first record without a list still matches every version, the new one too.
+  assertRed(judge(packages, { notInstalled: [family(), family(['2.0.0'], 'ISC')] }), '@plat/a@2.0.0: two notInstalled entries')
 })
 
 test('two entries with different values for one package are an error, whatever their order', () => {

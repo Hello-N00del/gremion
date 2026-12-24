@@ -129,10 +129,11 @@ reviewed in the pull request like code:
   read again.
 - `notInstalled`: platform and wasm packages that your machine does not install
   are judged from the licence recorded here. A new family needs an entry with the
-  licence the registry states (`pnpm view <name>@<version> license`). Where no
-  package of the entry is installed to compare the record with (`fsevents` on
-  Linux, for example), the entry also lists the reviewed `versions`. An entry
-  with `versions` holds for those only, on every machine.
+  licence the registry states (`pnpm view <name>@<version> license`). Where a
+  supported platform installs no package of the entry to compare the record
+  with (`fsevents` on Linux, `@lix-js/sdk-*` on Intel macOS), the entry also
+  lists the reviewed `versions`. An entry with `versions` holds for those only,
+  on every machine.
 
 **When the check is red after an update**, run `pnpm install` first, then go by
 what the line says:
@@ -140,7 +141,9 @@ what the line says:
 - *is reviewed for version ...*, or *is not installed here, nor is another
   package of its notInstalled entry*: read the licence of the new version. If it
   is the recorded one, put the version into the entry's `versions`. If it is not,
-  and it fits, add a second entry of the same name with its own `versions`.
+  and it fits, add a second entry of the same name with its own `versions`; the
+  first entry then needs its `versions` too, or both match the new version and
+  the suite says *two notInstalled entries with different licences match it*.
 - *lists version ..., which the lockfile does not have*: take the old version out
   of `versions`.
 - *is for version ..., which the lockfile does not have*: change the exception to
