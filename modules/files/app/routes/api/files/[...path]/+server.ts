@@ -6,6 +6,7 @@ import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/storage-limit'
+import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
@@ -257,8 +258,11 @@ export const PUT: RequestHandler = async (event) => {
   const uname = ncUsername(user)
   const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PUT', requestPath: paramPath })).path)
   const mkdir = event.url.searchParams.get('mkdir') === 'true'
-  // the storage limit, outside the try: its refusal is answered as it is, never as an upstream failure
-  const settle = mkdir ? undefined : await assertRoomFor(incomingBytes(event.request), { reserve: true })
+  // the storage limit, outside the try: its refusal is answered as it is, never as an upstream failure. A declared
+  // length is the page's word, so while the upload runs no more than one request can bring is held for it
+  const settle = mkdir
+    ? undefined
+    : await assertRoomFor(incomingBytes(event.request), { reserve: true, heldAtMost: MAX_UPLOAD_BYTES })
   let stored = false
 
   try {
