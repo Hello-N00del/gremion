@@ -41,6 +41,20 @@ function requireWrite(user: SessionUser): void {
 }
 
 /**
+ * The destination of a rename, move or copy arrives in the JSON body as it is written into an address, each segment
+ * percent-encoded (the route parameter and the query are already decoded). It is decoded exactly once, here, and
+ * before a unit id in it becomes a mount point, which is a literal name and is never decoded.
+ */
+function decodeDestination(destination: unknown): string {
+  if (typeof destination !== 'string') throw error(400, 'Invalid destination')
+  try {
+    return decodeURIComponent(destination)
+  } catch {
+    throw error(400, 'Invalid path encoding')
+  }
+}
+
+/**
  * #161 instrumentation: emit a structured diagnostic when Nextcloud answers a
  * files request with an HTML page / non-JSON body / 401 where WebDAV XML was
  * expected — the non-reproducible "<!DOCTYPE … is not valid JSON" failure that
@@ -305,6 +319,7 @@ export const PATCH: RequestHandler = async (event) => {
 
   const { action, destination } = body
   if (!action || !destination) throw error(400, 'Missing action or destination')
+  const target = decodeDestination(destination)
 
   try {
     if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath, lookup))) {
@@ -317,10 +332,10 @@ export const PATCH: RequestHandler = async (event) => {
       // shared path-traversal guard catches `..` segments. This makes rename
       // semantics match move/copy: `destination` is interpreted as a path
       // relative to the user's webdav root, not appended to the source dir.
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(target, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       await backend.move(webdavPath, destPath, uname)
     } else if (action === 'copy') {
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(target, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       // a copy brings as many new bytes as its source holds
       const size = await createNextcloudClient({ webdavBearer: event.locals.accessToken ?? undefined }).sizeOf(webdavPath, uname)
       await assertRoomFor(size, { reserve: true })

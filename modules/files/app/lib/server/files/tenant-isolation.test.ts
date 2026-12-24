@@ -940,7 +940,9 @@ describe("LOAD /files/[...path]: an old address leads to the unit's id, and only
     const own = fake.seed(old, [`ou-${KEY_A}-${UNIT_A}`])
     db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
     subsystemOn(fake)
-    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    await expect(loadPath(`${old}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    // the router hands the path over decoded: an encoded spelling is another name, not this folder's old address
+    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).resolves.toBeTruthy()
   })
 
   it('the editor page redirects the mount point from before a rename to the unit id as well, keeping the tab marker', async () => {
@@ -1094,10 +1096,6 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     ['a trailing dot segment', `${UNIT_A}/.`],
     ['a leading dot segment', `./${UNIT_A}`],
     ['a doubled slash', `${UNIT_A}//`],
-    // the files routes decode an address until it is stable; the guard has to read the same name
-    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
-    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
-    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
   ] as const) {
     it(`PATCH rename: ${what} does not get around the guard on the top level of a unit folder`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1110,6 +1108,26 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     }))
   }
 
+  // A route parameter is decoded once, by the router. What still looks encoded after that is the name itself, so it
+  // names something else than the unit's folder: Nextcloud is asked for exactly that name, and the folder stays.
+  for (const [what, p] of [
+    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
+    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
+    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
+  ] as const) {
+    it(`PATCH rename: ${what} is a name of its own and leaves the unit folder alone`, attack(R.patch, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const outcome = await asA(() => call(PATCH, event(A, 'tok-A', { path: p, method: 'PATCH', body: JSON.stringify({ action: 'rename', destination: 'Anderes' }) }))).then(() => 'done', (e: { status?: number }) => e.status)
+      expect(outcome === 'done' || outcome === undefined).toBe(false)
+      expect(nc.since(m).filter((r) => r.method === 'MOVE').map((r) => r.path)).toEqual([`${A_ROOT}/${p}`])
+      expect(nc.read(A_ID, `${mount(KEY_A, 'Vorstand', UNIT_A)}/Plan.txt`)).toBe('canary-plan')
+      expect([...nc.files.keys()].filter((k) => k.startsWith(`${A_ROOT}/Anderes`))).toEqual([])
+    }))
+  }
+
   for (const action of ['rename', 'move'] as const) {
     it(`the top level of a unit folder cannot be ${action}d through the files API (by address or by mount point); nothing is sent to Nextcloud`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1118,7 +1136,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
       const m = nc.mark()
       const patch = (path: string) => asA(() => call(PATCH, event(A, 'tok-A', { path, method: 'PATCH', body: JSON.stringify({ action, destination: 'Anderes' }) })))
       await expect(patch(UNIT_A)).rejects.toMatchObject({ status: 403, body: { message: expect.stringContaining('Gremiums') } })
-      await expect(patch(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))).rejects.toMatchObject({ status: 403 })
+      await expect(patch(mount(KEY_A, 'Vorstand', UNIT_A))).rejects.toMatchObject({ status: 403 })
       expect(nc.since(m).filter((r) => r.method === 'MOVE')).toEqual([])
     }))
   }

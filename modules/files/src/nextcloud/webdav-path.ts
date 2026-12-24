@@ -5,22 +5,18 @@
 // two in sync. Used as defense-in-depth on paths the kernel forwards, and to
 // build the chunked-upload assemble destination.
 
-/** Loop-decode → reject residual `%` → reject `..` segments → strip leading `/`.
- *  Throws on a malformed percent-escape or a traversal attempt. */
+/** Checks a literal (already decoded) path and returns it without its leading `/`; a `%` in a name stays.
+ *  Throws when the path, or what it spells once decoded however many times over, holds a dot segment, a
+ *  backslash or a control character. */
 export function sanitizeRelPath(paramPath: string): string {
+  // `decoded` is what the name would spell once decoded, for the checks below only. Every valid %XX is read as
+  // its byte until nothing changes; a % that starts no escape is an ordinary character.
   let decoded = paramPath
-  for (let i = 0; i < 8; i++) {
-    let next: string
-    try {
-      next = decodeURIComponent(decoded)
-    } catch {
-      throw new WebdavPathError('Invalid path encoding')
-    }
+  for (let round = 0; ; round++) {
+    const next = decoded.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(parseInt(hex, 16)))
     if (next === decoded) break
+    if (round === 8) throw new WebdavPathError('Invalid path encoding')
     decoded = next
-  }
-  if (decoded.includes('%')) {
-    throw new WebdavPathError('Invalid path encoding')
   }
   // Mirror of the kernel copy: fetch's URL parser reads a backslash as `/` and
   // deletes tab and newline, so `..\x` or `.<LF>.` becomes a `..` segment after
@@ -32,7 +28,8 @@ export function sanitizeRelPath(paramPath: string): string {
   if (decoded.split('/').some(isDotSegment)) {
     throw new WebdavPathError('Path traversal not allowed')
   }
-  return decoded.replace(/^\/+/, '')
+  // the name itself goes on as it was written
+  return paramPath.replace(/^\/+/, '')
 }
 
 /** True when fetch's URL parser would reduce this segment to `.` or `..`: it cuts the
@@ -70,8 +67,8 @@ const DAV_FILES_PREFIX = '/remote.php/dav/files/'
  *     name neither another DAV tree nor another host);
  *   - `<user>` must be non-empty, not `.`/`..`, and in its canonical
  *     encodeURIComponent form (what buildWebdavPath produces; kept as sent);
- *   - the rest goes through sanitizeRelPath (decode, reject residual `%`, reject
- *     `..`) and is re-encoded per segment with encodeRelPath.
+ *   - the rest is in wire form too: decoded exactly once to the literal path,
+ *     checked by sanitizeRelPath and re-encoded per segment with encodeRelPath.
  *
  * Throws WebdavPathError (-> HTTP 400) on any violation.
  */
@@ -92,7 +89,13 @@ export function toUpstreamDavPath(raw: unknown): string {
   if (!user || user === '.' || user === '..' || encodeURIComponent(user) !== userSeg) {
     throw new WebdavPathError('Invalid user segment')
   }
-  return `${DAV_FILES_PREFIX}${userSeg}/${encodeRelPath(sanitizeRelPath(rel))}`
+  let literal: string
+  try {
+    literal = decodeURIComponent(rel)
+  } catch {
+    throw new WebdavPathError('Invalid path encoding')
+  }
+  return `${DAV_FILES_PREFIX}${userSeg}/${encodeRelPath(sanitizeRelPath(literal))}`
 }
 
 /** Thrown when a path fails validation — the server maps it to HTTP 400. */

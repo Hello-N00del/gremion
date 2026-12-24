@@ -63,3 +63,27 @@ describe('ModuleSwitchNotice.svelte', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+// The host's own reason comes in no known language: its paragraph says so with lang="" (prop outcomeIsRaw, default
+// false), while the app's own sentences keep the language of the page.
+describe('ModuleSwitchNotice.svelte: the language of the outcome text', () => {
+  const RAW = 'DPIA gate refused: NO_DPIA_DECISION'
+  const langOf = (text: string) => screen.getByText(text).closest('[lang]')?.getAttribute('lang')
+
+  it('failed with outcomeIsRaw: the outcome is lang="", the app sentence keeps the page language', () => {
+    render(ModuleSwitchNotice, { props: { ...base, state: 'failed', outcome: RAW, outcomeIsRaw: true } })
+    expect(langOf(RAW)).toBe('')
+    expect(langOf('Anfrage für Abstimmungen nicht ausgeführt')).toBe('de')
+  })
+
+  it('running with outcomeIsRaw: the outcome is lang="", the running line keeps the page language', () => {
+    render(ModuleSwitchNotice, { props: { ...base, state: 'applying', outcome: RAW, outcomeIsRaw: true } })
+    expect(langOf(RAW)).toBe('')
+    expect(langOf('Anfrage wird ausgeführt')).toBe('de')
+  })
+
+  it.each(['failed', 'applying'] as const)('%s without outcomeIsRaw: the outcome is in the page language', (state) => {
+    render(ModuleSwitchNotice, { props: { ...base, state, outcome: 'Die Anfrage wurde abgelehnt.' } })
+    expect(langOf('Die Anfrage wurde abgelehnt.')).toBe('de')
+  })
+})
