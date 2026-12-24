@@ -354,7 +354,9 @@ class SynapseAdminClient {
         if (type !== 'm.room.message' || typeof sender !== 'string') continue
         const parsed = parseFiles(content)
         if (!parsed) continue
-        files.set(sender, [...(files.get(sender) ?? []), ...parsed.files.map((file) => file.mxc)])
+        const named = files.get(sender) ?? []
+        files.set(sender, named)
+        for (const file of parsed.files) named.push(file.mxc)
       }
       // Only a missing end is the last page: a page can be empty with more to come.
       if (!page.end) return files
