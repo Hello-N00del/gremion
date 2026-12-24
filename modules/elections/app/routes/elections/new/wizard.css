@@ -122,7 +122,7 @@
    side only where the row holds both as they are, otherwise one below the other. :has() limits this to the date row
    and outranks the plain .wiz-row2 rules, whichever stylesheet loads last. */
 .wiz-row2:has(input[type='datetime-local']) { display: flex; flex-wrap: wrap; }
-.wiz-row2:has(input[type='datetime-local']) > .wiz-field { flex: 1 1 auto; min-width: 0; }
+.wiz-row2:has(input[type='datetime-local']) > .wiz-field { flex: 1 1 auto; }
 /* On a phone, or in a window zoomed as narrow, one field alone needs nearly the whole screen: the page leaves the side
    space to the app shell, and the date step's card and fields give up most of theirs. */
 @media (max-width: 439.98px) {

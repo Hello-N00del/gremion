@@ -140,7 +140,8 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
     }
   }
 
-  for (const [width, touch] of [[320, true], [375, true], [412, true], [320, false], [375, false]] as const) {
+  // 830 px: the side rail stands beside the card, and the steps are held in one line again.
+  for (const [width, touch] of [[320, true], [375, true], [412, true], [320, false], [375, false], [830, false]] as const) {
     test(`${width} px, ${touch ? 'coarse' : 'fine'} pointer: no step of the wizard is wider than the shell's content`, async () => {
       await vpage.viewport(width, 800)
       await emulateTouch(touch)
