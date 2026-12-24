@@ -99,7 +99,7 @@
 
 <PageTitle title={poll.configuration.title} />
 
-<div class="mx-auto max-w-2xl space-y-6 p-6">
+<div class="poll-page mx-auto max-w-2xl space-y-6 p-6">
   <div class="flex items-center gap-3">
     <a href="/votes" class="text-sm text-ink-muted hover:underline">{$t('votes.votes')}</a>
   </div>
@@ -110,7 +110,7 @@
          the card border. -->
     <div data-testid="poll-card-head" style="padding: 1.5rem 1.5rem 0">
       <div class="flex items-start justify-between gap-2">
-        <span class="text-lg font-semibold">{poll.configuration.title}</span>
+        <span class="min-w-0 text-lg font-semibold">{poll.configuration.title}</span>
         <div class="flex gap-1 shrink-0">
           {#if closed}
             <Pill tone="neutral" icon="clock">{$t('votes.ended')}</Pill>
@@ -135,6 +135,7 @@
       {/if}
 
       <fieldset
+        class="min-w-0"
         disabled={isLocked}
         aria-describedby={choiceMsg ? 'poll-choice-msg' : undefined}
       >
@@ -156,7 +157,7 @@
                   onchange={() => (choiceMsg = '')}
                   class="h-4 w-4 accent-accent"
                 />
-                <span id={`poll-option-${option.id}`} class="flex-1 text-sm">{option.text}</span>
+                <span id={`poll-option-${option.id}`} class="min-w-0 flex-1 text-sm">{option.text}</span>
                 {#if voted}
                   <span class="text-sm text-ink-muted">{voteCount(option.votes.count)}</span>
                 {/if}
@@ -213,3 +214,8 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .poll-page { max-width: min(42rem, 100%); }
+</style>

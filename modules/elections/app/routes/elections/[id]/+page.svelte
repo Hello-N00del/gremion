@@ -47,7 +47,7 @@
 
 <PageTitle title={e.name} />
 
-<div class="mx-auto max-w-4xl space-y-6 p-6">
+<div class="election-page mx-auto max-w-4xl space-y-6 p-6">
   <div class="flex items-center gap-3">
     <a href="/elections" class="text-sm text-ink-muted hover:underline">{$t('elections.elections')}</a>
   </div>
@@ -196,3 +196,8 @@
     </section>
   {/if}
 </div>
+
+<style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .election-page { max-width: min(56rem, 100%); }
+</style>
