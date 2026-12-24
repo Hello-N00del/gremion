@@ -55,7 +55,8 @@ until it exists Grafana starts and nobody can sign in (`render-ops.sh` prints
 |---|---|
 | `gremion-tenant init --realm-only --keycloak-container <kc>` | `gremion-tenant` itself, 0600, after the realm read-back |
 | `gremion-tenant init` on the pooled stack (the default: `tenant-create` creates the realm, Keycloak generates the secret) | nobody yet: read it once, **A** below (`gremion-tenant init` prints a NOTE) |
-| before TASK-039 (no `grafana` client; `gremion-tenant init` refuses the changed template, by design) | add the client, **B** below, then **A** |
+| before TASK-039 (no `grafana` client), realm made by the pooled stack | `gremion-tenant init` adds the client (upgrade runbook step 8a), then **A** |
+| before TASK-039, realm made with `--keycloak-container` | add the client, **B** below, then **A** |
 
 Each block runs as the deploy user, with the Keycloak admin password handed to
 kcadm by name (never on a command line); open the session first and close it
@@ -67,8 +68,9 @@ after:
     # ... B and/or A ...
     docker exec "$kc" rm -f /opt/keycloak/.keycloak/kcadm.config
 
-**B. Add the `grafana` client to an ops realm made before TASK-039** (on a realm
-that already has it, `create clients` answers 409: skip to A):
+**B. Add the `grafana` client to a `--keycloak-container` realm made before
+TASK-039** (on a realm that already has it, `create clients` answers 409: skip to
+A):
 
     jq '.clients[] | select(.clientId == "grafana")' /opt/gremion/current/docker/keycloak/realm-export.ops.json \
       | docker exec -i "$kc" /opt/keycloak/bin/kcadm.sh create clients -r platform -f -

@@ -278,52 +278,26 @@ test('realm: no self-service password reset in the ops realm, no registration, b
   assert.ok(REALM.maxFailureWaitSeconds <= 900, `a lock lasts at most 15 minutes, not ${REALM.maxFailureWaitSeconds} s`)
 })
 
-test('upgrade runbook step 8a: the by-hand ops-realm upgrade names every setting this template changed, and both init refusals point at it', () => {
-  // `gremion-tenant init` refuses an ops realm whose fingerprint is not this template's, so a host made from an
-  // earlier template needs the kcadm steps of upgrade.md 8a. They are a copy of what the template says: when the
-  // template gains a setting the steps must name it, or the runbook is untrue and init stays refused.
+test('upgrade runbook step 8a: init brings the ops realm up to the template, and every ops-realm refusal points at it', () => {
+  // `gremion-tenant init` sets what a later template says on a realm it made (ops-realm-repair.ts, held by its
+  // own tests). The step is that one command and what it does: no hand-written copy of the template to go stale.
   const doc = read('docs/ops/runbook/upgrade.md')
   const at = doc.indexOf('8a. **')
   assert.ok(at > 0, 'upgrade.md has a step 8a')
   const step = doc.slice(at, doc.indexOf('\n9. **', at))
-  // The COMMANDS, not the prose around them: a setting mentioned in a sentence is not applied.
+  // The COMMANDS, not the prose around them.
   const commands = codeBlockCommandLines(step)
-  assert.ok(commands.length > 5, 'step 8a has bash blocks with commands')
-  const loop = commands.find((l) => l.startsWith('for a in '))
-  assert.ok(loop, 'step 8a loops over the required-action aliases in a command line')
-  for (const a of REALM.requiredActions.filter((x) => x.enabled === false)) {
-    assert.ok(loop.replace(/;\s*do$/, '').split(/\s+/).includes(a.alias), `step 8a's command loop must disable ${a.alias} (a command line, not prose)`)
+  assert.deepEqual(commands.filter((l) => !l.startsWith('#')), ['gremion-tenant init --realm-only'], 'step 8a is the realm-only init and nothing by hand (the plain init stops on the governance keys step 9 adds)')
+  for (const need of ['docker/keycloak/realm-export.ops.json', 'What it sets', 'What stays', 'What it overwrites', 'What it refuses', 'What it does not repair', '--keycloak-container', 'realm platform differs from']) {
+    assert.ok(step.replace(/\s+/g, ' ').includes(need), `step 8a says "${need}"`)
   }
-  assert.ok(commands.some((l) => /kcadm update "authentication\/required-actions\/\$\{a\}" -r platform -s enabled=false/.test(l)), 'the loop body disables the action')
-  assert.ok(commands.some((l) => l.includes('kcadm update realms/platform -s resetPasswordAllowed=false')), 'step 8a must switch off the self-service password reset, in a command')
-  const client = REALM.clients.find((c) => c.clientId === 'control-panel')
-  for (const k of ['minimum.acr.value', 'default.acr.values']) {
-    assert.ok(commands.some((l) => l.startsWith('kcadm update "clients/') && l.includes(`'attributes."${k}"=${client.attributes[k]}'`)), `step 8a must set the control-panel client's ${k} in a command`)
-  }
-  // the client's description is read out of the template itself (never a copy that can go stale) and applied
-  assert.ok(commands.some((l) => l.startsWith('desc="$(jq') && l.includes('docker/keycloak/realm-export.ops.json')), 'step 8a reads the description from the release template')
-  assert.ok(commands.some((l) => l.startsWith('kcadm update "clients/') && l.includes('-s "description=${desc}"')), 'step 8a must update the control-panel client description')
-  assert.ok(commands.some((l) => l.includes('gremion.ops-realm.sha256') && l.startsWith('kcadm update realms/platform')), 'step 8a must re-stamp the fingerprint, in a command')
-  // M2a: the precondition runs first: the stored fingerprint is compared with the PREVIOUS template's for this origin
-  const iStamp = commands.findIndex((l) => l.startsWith('kcadm update realms/platform') && l.includes('gremion.ops-realm.sha256'))
-  const iRead = commands.findIndex((l) => l.startsWith('stored="$(kcadm get realms/platform'))
-  const iGuard = commands.findIndex((l) => /^if \[ "\$stored" != "\$prev_fp" \]; then$/.test(l))
-  const iFirstWrite = commands.findIndex((l) => l.startsWith('kcadm update '))
-  assert.ok(iRead >= 0 && iGuard > iRead && iGuard < iFirstWrite && iFirstWrite < iStamp, 'the stored-fingerprint guard comes before the first kcadm write')
-  assert.ok(commands.some((l) => l.includes('git show "${prev}:docker/keycloak/realm-export.ops.json"')), 'the previous template is read from git')
-  assert.ok(commands.some((l) => l.startsWith('prev_fp="$( { git show') && l.includes("printf '\\n%s' \"$origin\"") && l.includes('sha256sum')), 'the previous fingerprint uses the recipe init uses (template, newline, origin)')
-  assert.ok(commands.some((l) => l.startsWith('fp="$( { cat /opt/gremion/current/docker/keycloak/realm-export.ops.json; printf')), 'the re-stamp uses the same recipe on the current template')
-  // step 8a must COMPLETE on a host that also needs step 9: its last command is the realm-only init, never the plain one
-  // (the plain one stops on the governance keys step 9 adds)
-  assert.equal(commands.at(-1)?.startsWith('gremion-tenant init --realm-only'), true, 'step 8a ends with gremion-tenant init --realm-only')
-  assert.ok(!commands.some((l) => /^gremion-tenant init(\s|$)(?!--realm-only)/.test(l)), 'step 8a runs no plain gremion-tenant init')
-  assert.ok(!step.includes('exists but differs'), 'step 8a quotes the refusal init prints today')
-  assert.ok(step.includes('realm platform differs from'), 'step 8a quotes the current refusal text')
   for (const rel of ['infra/host/bin/gremion-tenant', 'gremion-ui/scripts/ops-realm-refusal.ts']) {
     assert.ok(read(rel).includes('docs/ops/runbook/upgrade.md, step 8a'), `${rel}: the ops-realm refusal must name step 8a`)
   }
-  // the TypeScript side imports the shared refusal, so the message cannot drift from the tested one
-  assert.ok(read('gremion-ui/scripts/tenant-provision.ts').includes('opsRealmRefusal('), 'tenant-provision.ts builds its ops-realm refusal with opsRealmRefusal')
+  // the TypeScript side imports the shared refusal and the repair, so neither can drift from the tested one
+  const cli = read('gremion-ui/scripts/tenant-provision.ts')
+  assert.ok(cli.includes('opsRealmRefusal('), 'tenant-provision.ts builds its ops-realm refusal with opsRealmRefusal')
+  assert.ok(cli.includes('repairOpsRealm('), 'tenant-provision.ts repairs an earlier template with repairOpsRealm')
 })
 
 test('the ops-realm refusal says the same words on the TypeScript path and the kcadm path, and an unreadable client is never worded as "names no origin"', () => {
@@ -338,13 +312,14 @@ test('the ops-realm refusal says the same words on the TypeScript path and the k
     'so its template is the difference',
     'an origin cannot change in place',
     'step 8a of docs/ops/runbook/upgrade.md does not apply',
-    'either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a, whose precondition tells which)',
+    'either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a)',
   ]) {
     assert.ok(ts.includes(phrase), `ops-realm-refusal.ts says: ${phrase}`)
     assert.ok(sh.includes(phrase), `gremion-tenant says: ${phrase}`)
   }
   for (const [rel, text] of [['ops-realm-refusal.ts', ts], ['gremion-tenant', sh]]) {
     assert.ok(!text.includes('does not say which origin'), `${rel} no longer words an unreadable client as "does not say which origin"`)
+    assert.ok(!text.includes('precondition tells which') && !text.includes('read its precondition first'), `${rel}: step 8a has no precondition to read`)
   }
 })
 

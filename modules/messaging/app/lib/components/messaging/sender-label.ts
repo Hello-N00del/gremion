@@ -1,14 +1,21 @@
 // How a message sender is shown. Pure (the only import is the catalogue's fallback name): the messages page uses it in the browser,
 // the sender-name resolver on the server.
 //
-// A sender is a Matrix id. Synapse takes the localpart from the Keycloak username, and the
-// username of an invited user is their address with every other character encoded as _hh, so a raw
-// id such as @max.mustermann_40example.org:matrix.example.org carries an address. The label shown
+// A sender is a Matrix id. Synapse takes the localpart from the Keycloak username. Accounts
+// made earlier carry their address there, with every other character encoded as _hh, so a raw id such as
+// @max.mustermann_40example.org:matrix.example.org carries an address. The label shown
 // to other people is therefore a name, never the id and never an address.
 
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const unknownName = (): string => m['status.unknown']()
+
+/** Stands for the id of a sender whose name is removed: the real one is made from the user name. */
+export const REMOVED_SENDER = '@deleted:invalid'
+
+/** Stands for the id of every sender who is unknown, for the same reason. It is not one person's id:
+ *  nothing may group or compare messages by it. */
+export const UNKNOWN_SENDER = '@unknown:invalid'
 
 /** The part of a Matrix id between the leading @ and the first colon. */
 export function localpartOf(userId: string): string {
@@ -43,12 +50,18 @@ export function stripTenantPrefix(localpart: string, slug: string | null | undef
   return slug && localpart.startsWith(`${slug}.`) ? localpart.slice(slug.length + 1) : localpart
 }
 
+// The random user name of an account (neutral-username.ts), alone or behind a customer's `<slug>.`. It is no name.
+const RANDOM_USERNAME = /(?:^|\.)[bcdfghjkmnpqrstvwxz][bcdfghjkmnpqrstvwxz2-9]{3}-[bcdfghjkmnpqrstvwxz2-9]{4}$/
+
 /**
  * A readable name from the id alone: the address part before the @, split at . _ -, capitalised.
+ * A random user name gives the unknown label: capitalised it would look like a person's name.
  * `slug` is the customer's slug in namespaced identity mode (the server passes it), else omitted.
  */
 export function fallbackSenderName(userId: string, slug?: string | null): string {
-  const decoded = decodeUsername(stripTenantPrefix(localpartOf(userId ?? ''), slug))
+  const localpart = stripTenantPrefix(localpartOf(userId ?? ''), slug)
+  if (RANDOM_USERNAME.test(localpart)) return unknownName()
+  const decoded = decodeUsername(localpart)
   const beforeAt = decoded.split('@')[0] ?? ''
   const words = beforeAt.split(/[._\-\s]+/).filter(Boolean).map(titleCase)
   return words.length > 0 ? words.join(' ') : unknownName()
@@ -70,7 +83,7 @@ export function senderLabel(sender: string, displayName: string | null | undefin
 }
 
 export function senderInitials(label: string): string {
-  const words = label.split(/[\s._-]+/).filter(Boolean)
+  const words = label.split(/[\s._\-[\]]+/).filter(Boolean)
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
   return label.slice(0, 2).toUpperCase()
 }

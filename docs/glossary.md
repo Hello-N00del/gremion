@@ -51,6 +51,18 @@ The Keycloak realm of one tenant, holding its user accounts and realm roles. The
 names it (`realm_name`, unique):
 [`003_tenant_uniques.sql`](../gremion-ui/migrations-control/003_tenant_uniques.sql).
 
+### User name
+
+The Keycloak `username` of an account. The app and the provisioner give a new account a random
+one, such as `k7md-x3qp`
+([`neutral-username.ts`](../gremion-ui/src/lib/server/tenant/provisioner/neutral-username.ts)):
+it says nothing about the person or their address. People sign in with their address. The chat
+account and the member's page address carry the user name, so it is not changed afterwards
+(`editUsernameAllowed` is off). Accounts made earlier keep the name they have, and an operator
+added with `gremion-tenant operator add --keycloak-container` has their address as the name. To
+find a person's account, search by the address or the Keycloak id. The member page address, the
+sender names in the chat and the two probes look an account up by the user name.
+
 ### Control panel
 
 The operator's application for requests such as creating a customer:
