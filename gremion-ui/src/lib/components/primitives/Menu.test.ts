@@ -122,6 +122,26 @@ describe('primitives/Menu: an icon button and entries with an icon', () => {
     expect([...item.classList]).toEqual(expect.arrayContaining(['gp-popover-item', 'gp-popover-item-icon']))
   })
 
+  // A lock on the page is released a moment after the menu has gone. A dialog opened by an entry would take
+  // the locked page for its starting state and leave it locked when it closes.
+  test.each([
+    ['an icon button', picture('+'), ''],
+    ['a text button, as before', undefined, 'hidden'],
+  ])('the open menu of %s leaves the page as it should', async (_, trigger, overflow) => {
+    const user = userEvent.setup()
+    const { items } = make()
+    render(Menu, { props: { triggerLabel: 'Aktionen', items, trigger } })
+    button().focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(focusedItem()).not.toBeNull())
+    await new Promise((r) => setTimeout(r, 60))
+    expect(document.body.style.overflow).toBe(overflow)
+    expect(document.body.style.pointerEvents).toBe(overflow ? 'none' : '')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await waitFor(() => expect(document.body.style.overflow).toBe(''))
+  })
+
   test('without the two snippets the button and the entries keep their classes', async () => {
     const user = userEvent.setup()
     const { items } = make()

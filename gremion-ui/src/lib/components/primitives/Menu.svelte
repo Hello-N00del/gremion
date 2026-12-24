@@ -40,7 +40,9 @@
     {/if}
   </DropdownMenu.Trigger>
   <DropdownMenu.Portal>
-    <DropdownMenu.Content class="gp-popover" sideOffset={4} align="start">
+    <!-- The small menu of an icon button does not lock the page. The lock is released only a moment after the
+         menu has gone, and a dialog opened by an entry would keep it. -->
+    <DropdownMenu.Content class="gp-popover" sideOffset={4} align="start" preventScroll={!trigger}>
       {#each items as item (item.id)}
         <DropdownMenu.Item
           class={item.icon ? 'gp-popover-item gp-popover-item-icon' : 'gp-popover-item'}
