@@ -306,3 +306,20 @@ describe('POST /api/files/upload-chunk — G-023 validation gate', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('POST /api/files/upload-chunk — a part always brings bytes', () => {
+  // an empty file goes up as one PUT, so no part of a file is ever empty
+  const only = { uploadId: 'abc123', chunkIndex: '0', totalChunks: '1', finalPath: 'Docs/a.pdf', overwrite: 'true' }
+
+  it.each(['0', '11'])('refuses a request without a body that names a total of %s, and sends nothing on', async (totalSize) => {
+    const { POST } = await import('./+server')
+    await expect(POST(makeEvent(makeUser(), { ...only, totalSize }, null))).rejects.toMatchObject({ status: 400 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a last part of a file of 0 bytes, and sends nothing on', async () => {
+    const { POST } = await import('./+server')
+    await expect(POST(makeEvent(makeUser(), { ...only, totalSize: '0' }, ''))).rejects.toMatchObject({ status: 400 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
