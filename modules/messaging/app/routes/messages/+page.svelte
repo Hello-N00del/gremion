@@ -19,6 +19,7 @@
   import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
   import PollCard from '$lib/components/messaging/PollCard.svelte'
+  import MessageFiles from '$lib/components/messaging/MessageFiles.svelte'
   import PollCreateDialog from '$lib/components/messaging/PollCreateDialog.svelte'
   import Menu from '$lib/components/primitives/Menu.svelte'
   import type { MenuEntry } from '$lib/components/primitives/types'
@@ -940,6 +941,8 @@
                   readonly={activeRoom.archived === true}
                   refresh={(pollChanges[msg.eventId] ?? 0) + streamReopened}
                 />
+              {:else if msg.files?.length}
+                <MessageFiles roomId={activeRoom.roomId} eventId={msg.eventId} files={msg.files} text={msg.body} />
               {:else}
                 <div class="mtext">{msg.body}</div>
               {/if}
