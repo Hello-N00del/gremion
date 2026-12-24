@@ -113,7 +113,8 @@ refuses uncommitted changes), run it with
   the LGPL, GPL-3.0 and AGPL-3.0. In an `OR` expression one allowed side is
   enough; `AND` needs every side.
 - **Refused:** GPL-2.0 in any form (GPL-2.0-only does not fit), SSPL, BUSL,
-  non-commercial licences, a package that states no licence, and any other id or
+  non-commercial licences, a package that states no licence, a package whose
+  `license` and `licenses` fields state different things, and any other id or
   `WITH` exception.
 
 When the suite is red, prefer a different dependency. If the licence does fit
@@ -121,12 +122,35 @@ When the suite is red, prefer a different dependency. If the licence does fit
 name), add a reviewed entry to `scripts/verify/licences/policy.json`, which is
 reviewed in the pull request like code:
 
-- `exceptions`: the package name (it may end in `*`), `declared` exactly as
-  `package.json` states it (`null` if it states none), `reason` and `date`. With
-  `null` also the exact `version`, so that a new version is read again.
+- `exceptions`: the package name (it may end in `*`), `declared` as the suite
+  prints it (`null` if the package states none), `reason` and `date`. With
+  `null`, or with text that is not an SPDX expression (such as
+  `SEE LICENSE IN LICENSE`), also the exact `version`, so that a new version is
+  read again.
 - `notInstalled`: platform and wasm packages that your machine does not install
   are judged from the licence recorded here. A new family needs an entry with the
-  licence the registry states (`pnpm view <name>@<version> license`).
+  licence the registry states (`pnpm view <name>@<version> license`). Where no
+  package of the entry is installed to compare the record with (`fsevents` on
+  Linux, for example), the entry also lists the reviewed `versions`. An entry
+  with `versions` holds for those only, on every machine.
+
+**When the check is red after an update**, run `pnpm install` first, then go by
+what the line says:
+
+- *is reviewed for version ...*, or *is not installed here, nor is another
+  package of its notInstalled entry*: read the licence of the new version. If it
+  is the recorded one, put the version into the entry's `versions`. If it is not,
+  and it fits, add a second entry of the same name with its own `versions`.
+- *lists version ..., which the lockfile does not have*, or *matches no lockfile
+  package*: remove the version or the entry.
+- *the exception is for version ...*: read the licence of the new version, then
+  change the entry's `version` (and its `date`).
+- *but its notInstalled entry records ...*: the package states another licence
+  than before. If the new one fits, correct the record.
+- *is not installed here and has no record*: add a `notInstalled` entry.
+- *is not on the allowed list*, or *license and licenses differ*: prefer another
+  dependency or version; otherwise have the package reviewed and add an
+  `exceptions` entry.
 
 The check covers the pnpm lockfile only. It does not cover the Dart packages
 (`pubspec.lock`), the Nextcloud apps (`docker/nextcloud/apps.lock`), container
