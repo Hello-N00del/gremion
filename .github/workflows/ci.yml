@@ -2186,7 +2186,7 @@ jobs:
         run: docker rm -f gremion-public-smoke || true
 
   # ──────────────────────────────────────────────────────────────────────────
-  # Job: browser tests. gremion-ui's Vitest projects `browser` and `browser-dsf2`
+  # Job: browser tests. gremion-ui's Vitest projects `browser`, `browser-en` and `browser-dsf2`
   # (*.browser.test.ts) in Chromium. Not part of the verify record; verify-gate
   # waits for the job itself. A failed test leaves a screenshot in the run's
   # artifacts.
