@@ -23,19 +23,23 @@ export function isMessageType(type: string): boolean {
   return type === 'm.room.message' || type === 'm.room.encrypted' || type === POLL_START
 }
 
-/** False when there is nothing to delete here: the room belongs to no unit of this customer, or the event is
- *  unknown or not a message. A chat-server failure throws. `seen` is what the caller's own read returned. */
+/** 'not_found': there is nothing to delete here, because the room belongs to no unit of this customer, or the
+ *  event is unknown or not a message. 'audit_owed': the message is deleted and its audit entry could not be
+ *  written; the log line holds what the entry needs. */
+export type ModerationOutcome = 'deleted' | 'audit_owed' | 'not_found'
+
+/** A chat-server failure throws. `seen` is what the caller's own read returned. */
 export async function deleteAsModerator(input: {
   roomId: string
   eventId: string
   seen: MatrixEventInfo | null
   reason: string | undefined
   userId: string
-}): Promise<boolean> {
+}): Promise<ModerationOutcome> {
   const { roomId, eventId, reason, userId } = input
   // Before any use of the service account on the event: it can reach rooms of other customers.
   const unitId = await findUnitIdForRoom(roomId)
-  if (!unitId) return false
+  if (!unitId) return 'not_found'
 
   const mc = getMatrixClient()
   let target = input.seen
@@ -44,10 +48,10 @@ export async function deleteAsModerator(input: {
       target = await withBotAdminRetry(roomId, () => mc.getEventAsAdmin(roomId, eventId))
     } catch (err) {
       if (!isRefused(err)) throw err
-      return false
+      return 'not_found'
     }
   }
-  if (!target || !isMessageType(target.type)) return false
+  if (!target || !isMessageType(target.type)) return 'not_found'
 
   const audit = (outcome: 'ok' | 'failed') =>
     writeAuditEntry({
@@ -65,12 +69,17 @@ export async function deleteAsModerator(input: {
     }
     throw err
   }
+  let outcome: ModerationOutcome = 'deleted'
   try {
     await audit('ok')
-  } finally {
-    // The files read before the redaction, which empties the content. They go also when the audit write fails:
-    // a repeated deletion would find a message without files.
-    if (target.files) await removeFiles(target.sender, target.files.map((file) => file.mxc), roomId)
+  } catch (auditErr) {
+    console.error('[message-moderation] the message is deleted, but its audit entry could not be written', {
+      unitId, roomId, eventId, userId, auditErr,
+    })
+    outcome = 'audit_owed'
   }
-  return true
+  // The files read before the redaction, which empties the content. They go also when the audit write fails:
+  // a repeated deletion would find a message without files.
+  if (target.files) await removeFiles(target.sender, target.files.map((file) => file.mxc), roomId)
+  return outcome
 }

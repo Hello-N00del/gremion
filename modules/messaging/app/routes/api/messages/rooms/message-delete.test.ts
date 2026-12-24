@@ -458,6 +458,21 @@ describe('DELETE message: moderation by an admin', () => {
   })
 })
 
+describe('DELETE message: an audit entry that cannot be written', () => {
+  it('answers deleted_audit_owed: the message is deleted, and one log line names what the entry needs', async () => {
+    h.writeAuditEntry.mockRejectedValue(new Error('no database'))
+
+    const result = await remove({ user: COUNCIL_ADMIN, body: { reason: 'off topic' } })
+
+    expect(result).toEqual({ status: 500, code: 'deleted_audit_owed' })
+    expect(h.redactEventAsAdmin).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(console.error).mock.calls).toHaveLength(1)
+    const line = JSON.stringify(vi.mocked(console.error).mock.calls)
+    for (const part of ['u1', ROOM, EVENT, 'ca-1']) expect(line).toContain(part)
+    expect(line).not.toContain('off topic')
+  })
+})
+
 describe('DELETE message: a poll', () => {
   const START = 'org.matrix.msc3381.poll.start'
 
