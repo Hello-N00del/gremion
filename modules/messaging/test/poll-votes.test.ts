@@ -134,6 +134,15 @@ describe('leaf client: getPoll', () => {
     expect(urls().filter((url) => url.includes('/relations/'))).toHaveLength(10)
   })
 
+  it.each([500, 429])('rejects when the second page of the relations answers %i', async (status) => {
+    fetchMock.mockResolvedValueOnce(json(start))
+    fetchMock.mockResolvedValueOnce(json({ chunk: [vote('$v1', chosen('1'))], next_batch: 'p1' }))
+    fetchMock.mockResolvedValueOnce(json({ error: 'no' }, status))
+
+    await expect(read()).rejects.toMatchObject({ status })
+    expect(urls()).toEqual([EVENT_URL, RELATIONS_URL, `${RELATIONS_URL}&from=p1`])
+  })
+
   it.each([
     ['an empty content', {}],
     ['no content at all', undefined],

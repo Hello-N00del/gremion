@@ -136,6 +136,7 @@ describe('leaf client: a poll in sync and history', () => {
     [-2, 1],
     ['2', 1],
     [2, 2],
+    [2.7, 2],
   ])('max_selections %j means %i', async (given, expected) => {
     const messages = await history([start('$poll', { max_selections: given })])
 
