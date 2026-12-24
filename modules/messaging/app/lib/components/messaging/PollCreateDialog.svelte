@@ -173,13 +173,12 @@
     {#if failure}<p class="poll-error" role="alert" id="{uid}-failure">{failure}</p>{/if}
 
     <DialogFooter class="gap-2">
-      <Button type="button" variant="outline" class="min-h-11" aria-disabled={sending} onclick={close}>
+      <Button type="button" variant="outline" aria-disabled={sending} onclick={close}>
         {$t('members.new.cancel')}
       </Button>
       <!-- aria-disabled, not disabled: the focus stays on the button while the request runs. -->
       <Button
         type="submit"
-        class="min-h-11 aria-disabled:cursor-progress aria-disabled:opacity-50"
         aria-disabled={sending}
         aria-describedby={failure ? `${uid}-failure` : undefined}
       >
@@ -200,6 +199,14 @@
   .poll-field {
     display: grid;
     gap: 6px;
+  }
+  /* Styles here and not utility classes: a build may not scan module files for those. */
+  .poll-form :global(button) {
+    min-height: var(--touch-target-min);
+  }
+  .poll-form :global(button[aria-disabled='true']) {
+    opacity: 0.5;
+    cursor: progress;
   }
   textarea {
     width: 100%;

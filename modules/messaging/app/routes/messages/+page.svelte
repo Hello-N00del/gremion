@@ -19,6 +19,9 @@
   import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
   import PollCard from '$lib/components/messaging/PollCard.svelte'
+  import PollCreateDialog from '$lib/components/messaging/PollCreateDialog.svelte'
+  import Menu from '$lib/components/primitives/Menu.svelte'
+  import type { MenuEntry } from '$lib/components/primitives/types'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
 
@@ -501,6 +504,22 @@
     }
   }
 
+  // ── The paperclip: what can be attached to a room. A new poll is one kind of attachment. ──
+  let attachEntries = $derived<MenuEntry[]>([
+    { id: 'poll', label: $t('messaging.poll.menu'), icon: pollIcon, onSelect: () => void openPollDialog() }
+  ])
+  // The room the dialog was opened for; it stays that room, whatever is selected meanwhile.
+  let pollRoomId = $state<string | null>(null)
+
+  async function openPollDialog() {
+    const roomId = $selectedRoomId
+    if (!roomId) return
+    // The menu closes first and gives the focus back to the paperclip. The dialog then takes the focus from
+    // there and returns it there.
+    await tick()
+    pollRoomId = roomId
+  }
+
   // ── Row 15: admin-only "Raum erstellen" (FLOW-MSG-001 / rows-plan.md S2.6) ──
   let showCreateDialog = $state(false)
   let creatableUnits = $state<Array<{ id: string; name: string }>>([])
@@ -747,6 +766,9 @@
 
 <PageTitle title={$t('nav.messages')} />
 
+{#snippet paperclipIcon()}<Icon name="attach" size={18} />{/snippet}
+{#snippet pollIcon()}<Icon name="poll" size={18} />{/snippet}
+
 <div class="chat-shell" class:narrow>
   <!-- Room list -->
   {#if showList}
@@ -953,9 +975,10 @@
         <div class="chat-input archived-notice mono">{$t('messages.roomArchivedReadOnly')}</div>
       {:else}
         <div class="chat-input">
-          <button type="button" class="btn btn-ghost btn-sm" title={$t('messages.attachment')} aria-label={$t('messages.addAttachment')}>
-            <Icon name="attach" size={15} />
-          </button>
+          <!-- Not in an encrypted room: the server could not count there. -->
+          {#if activeRoom.encrypted !== true}
+            <Menu triggerLabel={$t('messages.addAttachment')} items={attachEntries} trigger={paperclipIcon} />
+          {/if}
           <input
             bind:value={messageInput}
             placeholder={$t('messages.message', { name: activeRoom.name })}
@@ -980,6 +1003,8 @@
   </div>
   {/if}
 </div>
+
+<PollCreateDialog roomId={pollRoomId} onClose={() => (pollRoomId = null)} />
 
 <Dialog open={pendingDelete !== null} onClose={closeDelete}>
   <DialogHeader>
