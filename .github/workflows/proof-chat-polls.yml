@@ -57,11 +57,11 @@ jobs:
           PROOF_WORK="${RUNNER_TEMP}/proof-chat" bash gremion-ui/tests/proof/chat-polls-server.sh prepare
 
       - name: "Chat server with raised limits: start"
-        timeout-minutes: 10
+        timeout-minutes: 7
         run: bash gremion-ui/tests/proof/chat-polls-server.sh up raised 8008
 
       - name: "Chat server with shipped limits: start"
-        timeout-minutes: 10
+        timeout-minutes: 7
         run: bash gremion-ui/tests/proof/chat-polls-server.sh up shipped 8009
 
       - name: Run the proof
@@ -77,12 +77,12 @@ jobs:
         run: node gremion-ui/tests/proof/chat-polls-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
 
       - name: Collect the logs of the containers
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         timeout-minutes: 3
         run: bash gremion-ui/tests/proof/chat-polls-server.sh logs "$RUNNER_TEMP/proof-logs"
 
       - name: Upload the logs
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: proof-chat-polls-logs

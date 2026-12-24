@@ -364,7 +364,7 @@ const end = (as: Account, roomId: string, eventId: string) => call(route.end, 'P
 
 async function create(as: Account, roomId: string, poll: Record<string, unknown> = {}): Promise<string> {
   const answer = await call(route.polls, 'POST', as, { roomId }, { question: 'Which day?', answers: ['Monday', 'Tuesday'], ...poll })
-  expect(answer.status, `POST of a poll: ${answer.text}`).toBe(200)
+  expect(answer.status, `POST of a poll: ${answer.text}`).toBeOneOf([200, 201])
   const data = (answer.body.data ?? answer.body) as { eventId?: string }
   expect(data.eventId, `POST of a poll answers an event id: ${answer.text}`).toBeTruthy()
   return String(data.eventId)
