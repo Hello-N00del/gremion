@@ -50,6 +50,9 @@ export default defineConfig({
     noExternal: ['@gremion/db', '@gremion/ports', '@gremion/rights', '@gremion/storage', '@gremion/tenancy-core']
   },
   test: {
+    // Where a run keeps its failure screenshots (failure-screenshots/<spec file>/<test>.png). CI uploads
+    // gremion-ui/test-results/; Vitest's default folder is hidden, and the upload leaves hidden files out.
+    attachmentsDir: 'test-results/vitest',
     // Three projects. `unit` is the historical jsdom run (`pnpm test:unit`);
     // `browser` and `browser-dsf2` are the real-Chromium responsive-shell suite
     // (`pnpm test:browser`, TASK-208). Zero collected browser tests is a failure
@@ -97,7 +100,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            screenshotFailures: false,
+            screenshotFailures: Boolean(process.env.CI),
             provider: playwright({ launchOptions: chromiumLaunch }),
             instances: [{ browser: 'chromium' }]
           }
@@ -115,7 +118,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            screenshotFailures: false,
+            screenshotFailures: Boolean(process.env.CI),
             provider: playwright({ launchOptions: chromiumLaunch, contextOptions: { deviceScaleFactor: 2 } }),
             instances: [{ browser: 'chromium' }]
           }

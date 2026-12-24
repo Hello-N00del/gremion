@@ -70,6 +70,13 @@ required suite is run by none of them or by more than one
 lint-compliance` the marketing-copy check over `README.md` and
 `docs/about-gremion.md`.
 
+Two CI jobs run beside the legs and are no part of the verify record:
+`browser-test` (`pnpm test:browser` in `gremion-ui`) and `e2e-smoke` (the
+Playwright tests tagged `@smoke` against a built app). `verify-gate` waits for
+both, as it does for `lint` and `docker-build`. A failed test leaves a
+screenshot, and for a Playwright test also a trace, in the run's artifacts
+(`browser-test-failures`, `e2e-smoke-failures`).
+
 ---
 
 ## Application tests (`gremion-ui`)
@@ -125,7 +132,8 @@ pnpm test:browser           # the Chromium projects `browser` and `browser-dsf2`
 
 `vite.config.ts` defines three Vitest projects: `unit` (the jsdom run above),
 `browser` and `browser-dsf2` (the real-Chromium responsive-shell suite,
-`*.browser.test.ts`; a run that collects none fails).
+`*.browser.test.ts`; a run that collects none fails). In CI a failed browser
+test writes its screenshot to `gremion-ui/test-results/vitest/`.
 
 ### Integration tests — `pnpm test:integration`
 
