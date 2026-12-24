@@ -56,10 +56,12 @@ import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { rosterWrite, RosterPortError } from '$lib/server/roster/write-fence'
 import { getTenantOrNull } from '$lib/server/tenant/context'
 import { normaliseHost } from '$lib/server/tenant/host'
+import { ACT_RIGHTS } from './act-rights'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
+import { inviteLimits, type InviteLimits } from './invite-limits'
 import {
   addressOfSubject,
   holdsAnything,
@@ -251,10 +253,10 @@ async function checkChoices(actor: InviteActor, sel: Selections, holders: readon
   if (sel.unitId !== null) {
     unit = (await locateUnit(sel.unitId)).row
     if (unit === null || unit.state !== 'active') throw new InviteRefusal('unit_unavailable', 422)
-    await need(actor, 'idt.membership.manage', { unit: unit.appUnitId }, site)
+    await need(actor, ACT_RIGHTS.invitePlace, { unit: unit.appUnitId }, site)
   } else {
     // a person who is placed nowhere is made by the kernel's customer-wide right
-    await need(actor, 'idt.person.manage', 'customer', site)
+    await need(actor, ACT_RIGHTS.inviteUnplaced, 'customer', site)
   }
 
   let seat: SeatInfo | null = null
@@ -286,8 +288,8 @@ async function checkChoices(actor: InviteActor, sel: Selections, holders: readon
   }
   if (seat?.conferredRoleKey) privileged ||= (await roleInfo(seat.conferredRoleKey))?.privileged === true
 
-  if (chosenRoles.some((r) => r.inUnit)) await need(actor, 'idt.grant.manage', { unit: unit!.appUnitId }, site)
-  if (chosenRoles.some((r) => !r.inUnit)) await need(actor, 'idt.grant.manage', 'customer', site)
+  if (chosenRoles.some((r) => r.inUnit)) await need(actor, ACT_RIGHTS.grant, { unit: unit!.appUnitId }, site)
+  if (chosenRoles.some((r) => !r.inUnit)) await need(actor, ACT_RIGHTS.grant, 'customer', site)
   let granterInUnit: string | null = null
   let granterCustomer: string | null = null
   if (chosenRoles.length > 0) {
@@ -649,7 +651,7 @@ function leavesBehind(s: Selections, row: InviteRow): boolean {
 }
 
 /** May the actor act on an invitation of this committee (null: of the customer)? */
-const inReach = (actor: InviteActor, unitId: string | null) => can(actor, 'idt.invite.send', unitId === null ? 'customer' : { unit: unitId })
+const inReach = (actor: InviteActor, unitId: string | null) => can(actor, ACT_RIGHTS.inviteSend, unitId === null ? 'customer' : { unit: unitId })
 
 /**
  * The claim on an unfinished invitation for a direct placement that applies exactly its choices (the mail language places nobody), or null: then
@@ -966,7 +968,7 @@ interface PersonName {
   name: string | null
 }
 
-interface PendingInvite extends PersonName {
+interface PendingInvite extends PersonName, InviteLimits {
   inviteId: string
   language: 'de' | 'en'
   unitId: string | null
@@ -997,7 +999,7 @@ const nameOf = (u: KcUser): PersonName => {
 
 /** The open invitations the actor may manage (every one with a customer-wide reach, else those of their committees). Accepted ones are not pending. */
 export async function listPending(actor: InviteActor): Promise<PendingList> {
-  const reach = await reachFor(actor, 'idt.invite.send')
+  const reach = await reachFor(actor, ACT_RIGHTS.inviteSend)
   if (!reach.customerWide && reach.units.length === 0) throw new InviteRefusal('forbidden', 403)
   const found = await listOpenInvites(reach.customerWide ? null : reach.units, PENDING_LIMIT + 1)
   const rows = found.slice(0, PENDING_LIMIT)
@@ -1041,9 +1043,11 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     if (has) await markAccepted(row.id).catch((err: unknown) => console.error(`[invite] an accepted invitation could not be noted (code accept_not_noted, ${causeOf(err)})`))
     return has
   }
+  const limitsOf = await inviteLimits(actor)
   const one = async (row: InviteRow): Promise<PendingInvite | null> => {
     if (await accepted(row)) return null
     return {
+      ...(await limitsOf(row)),
       inviteId: row.id,
       ...(await lookUp(row.kcUserId)),
       language: row.language,

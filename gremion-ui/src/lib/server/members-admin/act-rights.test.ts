@@ -54,6 +54,7 @@ const EXPECTED: Record<Persona, ReturnType<typeof flags>> = {
   // holds the right, but no role the kernel takes as a granter role
   officeGrantsOnly: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
   officeStructureOnly: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
+  officeInviteAndMembers: { A: { ...NO_UNIT, vote: true, invite: true }, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
   plainMember: { A: NO_UNIT, B: NO_UNIT, appointCouncil: false, takeBackCustomer: false, inviteUnplaced: false },
 }
 

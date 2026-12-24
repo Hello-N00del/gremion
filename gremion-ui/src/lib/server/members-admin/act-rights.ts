@@ -73,6 +73,10 @@ export interface PlacedNow {
   grants: { inUnit: boolean; level: RoleLevel }[]
 }
 
+/** Every right an invitation can ask for, everywhere, and a granter role that covers every role: nothing is ever taken away from such a person. */
+export const mayActOnEveryInvitation = (facts: Facts): boolean =>
+  [ACT_RIGHTS.invitePlace, ACT_RIGHTS.inviteUnplaced, ACT_RIGHTS.grant].every((right) => may(facts, right, null)) && granterMayHandle(facts, null, 'customer')
+
 export function mayRevokeInvitation(facts: Facts, p: PlacedNow): boolean {
   if (p.placement && !may(facts, ACT_RIGHTS.invitePlace, p.unitId)) return false
   return p.grants.every((g) => mayTakeBack(facts, { unitId: g.inUnit ? p.unitId : null, level: g.level }))
