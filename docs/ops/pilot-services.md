@@ -383,6 +383,10 @@ gives its ICE servers to the client, so no client change is involved.
   `docker-compose.prod.yml`: one TCP router `livekit-turn`, rule
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)`` on `websecure`, `tls=true`, the
   `TRAEFIK_CERT_RESOLVER` resolver, never passthrough, to port `5349`.
+- **No outside STUN server.** The template names one STUN entry, the relay's own
+  `turn.` name (a reserved placeholder without a customer host), so that LiveKit
+  does not give browsers its built-in list of public servers. `3478/udp` is not
+  published and the entry answers nothing.
 - **Port split.** The published block is unchanged: `45000-45100/udp`. Media
   takes `45000-45050`, the relay's allocations `45051-45100`. `3478/udp` is not
   published. `7881/tcp` stays the media fallback. Nothing in the firewall

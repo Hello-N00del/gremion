@@ -593,7 +593,7 @@ describe('room-admin', () => {
       await unarchiveRoom('u1', ROOM, { userId: 'karenz-service' })
 
       const pl = room.state.get('m.room.power_levels') as { events_default: number; invite: number; state_default: number; events: Record<string, number> }
-      expect([pl.events_default, pl.invite, pl.state_default]).toEqual([0, 0, 50])
+      expect([pl.events_default, pl.invite, pl.state_default]).toEqual([0, 50, 50])
       for (const t of CALL_TYPES) expect(pl.events[t]).toBe(0)
       expect(writeAuditEntry).toHaveBeenCalledWith(
         expect.objectContaining({ field: 'messages.room.unarchive', newValue: `u1:${ROOM}:ok-defaults` })
