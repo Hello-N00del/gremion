@@ -43,6 +43,7 @@ afterEach(async () => {
   cleanup()
   shell?.remove()
   vi.unstubAllGlobals()
+  document.documentElement.removeAttribute('lang')
   document.documentElement.style.removeProperty('--base-font-size')
   await emulateTouch(false)
 })
@@ -52,7 +53,8 @@ afterAll(() => {
 })
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+const NEXT = /^(Next|Weiter)/
+const next = () => fireEvent.click(screen.getByRole('button', { name: NEXT }))
 
 let shell: ReturnType<typeof shellMain> | undefined
 
@@ -79,7 +81,7 @@ async function walkWizard(last: number, onStep: (step: number) => void = () => {
   }
   if (await at(2)) return
   await next()
-  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled())
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: NEXT })).toBeEnabled())
   if (await at(3)) return
   await next()
   await fireEvent.input(byId('startsAt'), { target: { value: '2044-12-24T20:30' } })
@@ -141,8 +143,11 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
   }
 
   // 830 px: the side rail stands beside the card, and the steps are held in one line again.
-  for (const [width, touch] of [[320, true], [375, true], [412, true], [320, false], [375, false], [830, false]] as const) {
-    test(`${width} px, ${touch ? 'coarse' : 'fine'} pointer: no step of the wizard is wider than the shell's content`, async () => {
+  const SCREENS = [[320, true], [375, true], [412, true], [320, false], [375, false], [830, false]] as const
+  // German words are the longer ones, on the buttons, the step names and the headings.
+  for (const [lang, [width, touch]] of ['de', 'en'].flatMap((l) => SCREENS.map((screen) => [l, screen] as const))) {
+    test(`${lang}, ${width} px, ${touch ? 'coarse' : 'fine'} pointer: no step of the wizard is wider than the shell's content`, async () => {
+      document.documentElement.lang = lang
       await vpage.viewport(width, 800)
       await emulateTouch(touch)
       const seen: number[] = []
@@ -158,6 +163,7 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
         seen.push(step)
       })
       expect(seen, 'control: every step was measured').toEqual([1, 2, 3, 4, 5])
+      expect(screen.getByRole('button', { name: lang === 'de' ? 'Zurück' : 'Back' }), 'control: the wizard speaks the language').toBeInTheDocument()
       asserted++
     })
   }

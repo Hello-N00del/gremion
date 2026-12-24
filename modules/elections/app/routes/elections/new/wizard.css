@@ -105,7 +105,7 @@
 .wiz-sum-row:last-child { border-bottom: none; }
 .wiz-sum-row dt { color: var(--ink-muted); }
 /* A long title or name breaks inside the summary instead of widening it. */
-.wiz-sum-row dd { min-width: 0; overflow-wrap: anywhere; font-weight: 500; color: var(--ink); text-align: right; }
+.wiz-sum-row dd { min-width: 0; font-weight: 500; color: var(--ink); text-align: right; }
 
 .wiz-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 
