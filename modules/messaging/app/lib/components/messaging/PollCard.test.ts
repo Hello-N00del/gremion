@@ -596,11 +596,14 @@ describe('poll card: ending', () => {
     expect(button(container, 'Abbrechen')).toBe(ask)
     expect(document.activeElement).toBe(ask)
     expect(description(ask)).toEqual(['Umfrage jetzt beenden? Danach kann niemand mehr abstimmen.'])
+    // the question may lie over the answers, so they cannot be reached until it is closed
+    expect(container.querySelector('fieldset')!.inert).toBe(true)
     await press(container, 'Abbrechen')
     expect(writes(fetchMock)).toEqual([])
     expect(text(container)).not.toContain('Umfrage jetzt beenden?')
     expect(button(container, 'Umfrage beenden')).toBe(ask)
     expect(ask.hasAttribute('aria-describedby')).toBe(false)
+    expect(container.querySelector('fieldset')!.inert).toBe(false)
   })
 
   it('takes no vote, change or withdrawal while it asks about the end', async () => {
@@ -716,6 +719,37 @@ describe('poll card: loading', () => {
     unmount()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(loads(fetchMock)).toHaveLength(1)
+  })
+
+  it('says at its end that a refresh failed, keeps the result, and leaves the room of the line after a press', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(52)
+    let answer = ok(result({ mine: ['1'] }))
+    serve(async () => answer)
+    const { container, rerender } = await mount()
+    const refresh = async (n: number) => {
+      await rerender({ refresh: n })
+      await vi.advanceTimersByTimeAsync(2500)
+      await settle()
+    }
+    const last = () => container.querySelector('.poll')!.lastElementChild!
+    const room = () => container.querySelector<HTMLElement>('.poll-room')?.style.height
+
+    answer = failed(429, 'rate_limited')
+    await refresh(1)
+    expect(last().getAttribute('role')).toBe('status')
+    expect(last().textContent).toContain(LOAD_FAILED)
+    expect(counts(container)).toEqual(['2 Stimmen', '1 Stimme', '0 Stimmen'])
+
+    answer = ok(result({ mine: ['1'] }))
+    await press(container, RETRY)
+    expect(text(container)).not.toContain(LOAD_FAILED)
+    expect(room()).toBe('52px')
+
+    // a result that comes by itself takes the room back
+    await refresh(2)
+    expect(room()).toBeUndefined()
   })
 
   it('says nothing about an older load that fails after a newer one was shown', async () => {

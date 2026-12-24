@@ -35,7 +35,15 @@
   let choices = 0
   let sending = $state(false)
   let confirming = $state(false)
+  // The question before the end opens above or below the buttons; "Cancel" keeps the width of "End poll".
+  let above = $state(true)
+  let endWidth = $state(0)
+  // Empty room in pixels: where the line about a failed load was, and above the buttons for lines that went.
+  let room = $state(0)
+  let lift = $state(0)
   let card = $state<HTMLElement | null>(null)
+  let actions = $state<HTMLElement | null>(null)
+  let notice = $state<HTMLElement | null>(null)
 
   // Requests are numbered: an answer is used only when no later one was used before it.
   let issued = 0
@@ -58,19 +66,38 @@
   // Something is chosen that is not the counted vote.
   const unsent = $derived(selected.length > 0 && !sameChoice(selected, mine))
 
-  // Shows a result. When the control that had the focus is gone with it, the card takes the focus.
-  async function show(next: PollResult, askedReadonly: boolean) {
+  /** The element that scrolls the card. */
+  function scroller(): Element {
+    let el = card?.parentElement ?? null
+    while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement
+    return el ?? document.documentElement
+  }
+
+  // Shows a result. When the control that had the focus is gone with it, the card takes the focus. After a
+  // press the buttons stay where they are on the screen, so that a second click does not meet another one:
+  // the line about a failed load leaves its room, and lines that come or go above are scrolled away, or
+  // leave their room where nothing scrolls. The next result that comes by itself takes the room back.
+  async function show(next: PollResult, askedReadonly: boolean, pressed: boolean) {
     const hadFocus = card?.contains(document.activeElement) ?? false
+    const row = pressed ? actions : null
+    const rowTop = row?.getBoundingClientRect().top ?? 0
+    if (!pressed) lift = 0
+    if (!pressed || !result) room = 0
+    else if (notice) room = notice.offsetHeight
     result = next
     resultReadonly = askedReadonly
     failed = false
     if (draft && sameChoice(draft, next.mine)) draft = null
     if (!next.canEnd) confirming = false
     await tick()
+    if (row?.isConnected) {
+      scroller().scrollTop += row.getBoundingClientRect().top - rowTop
+      lift += Math.max(0, rowTop - row.getBoundingClientRect().top)
+    }
     if (hadFocus && !card?.contains(document.activeElement)) card?.focus({ preventScroll: true })
   }
 
-  async function load(): Promise<boolean> {
+  async function load(pressed = false): Promise<boolean> {
     if (gone) return false
     const request = ++issued
     const askedReadonly = readonly
@@ -81,7 +108,7 @@
       if (!data) throw new Error(`status ${res.status}`)
       if (gone || request < applied) return false
       applied = request
-      await show(data, askedReadonly)
+      await show(data, askedReadonly, pressed)
       return true
     } catch (err) {
       if (gone || request < applied) return false
@@ -126,11 +153,11 @@
         return false
       }
       // Sent, but the poll could not be read back: ask for it.
-      if (!body?.data) return await load()
+      if (!body?.data) return await load(true)
       // Whatever was asked before this answer is older than it. What such a request was made for is asked again.
       const overtaken = loading > 0
       applied = ++issued
-      await show(body.data, readonly)
+      await show(body.data, readonly, true)
       if (overtaken) loadLater()
       return true
     } catch (err) {
@@ -159,6 +186,18 @@
     sending = true
     if (await write(`${path()}/end`, { method: 'POST' })) confirming = false
     sending = false
+  }
+
+  // The question opens beside the buttons, over the card, on the side that shows more of the conversation:
+  // nothing scrolls and nothing moves, neither when it opens nor when it closes.
+  function toggleEnd(button: HTMLElement) {
+    if (!confirming && actions) {
+      const view = scroller().getBoundingClientRect()
+      const row = actions.getBoundingClientRect()
+      above = row.top - Math.max(view.top, 0) >= Math.min(view.bottom, window.innerHeight) - row.bottom
+      endWidth = button.getBoundingClientRect().width
+    }
+    confirming = !confirming
   }
 
   function choose(id: string, on: boolean) {
@@ -210,15 +249,19 @@
   })
 </script>
 
+{#snippet loadFailed()}
+  <div class="poll-actions" role="status" bind:this={notice}>
+    <p class="poll-note">{$t('messaging.poll.loadFailed')}</p>
+    <Button variant="outline" size="sm" onclick={() => void load(true)}>{$t('error.action.retry')}</Button>
+  </div>
+{/snippet}
+
 <div class="poll" bind:this={card} tabindex="-1">
-  <!-- At the top: when it goes, only the question and the answers move to where "Try again" was. -->
-  {#if failed || stillHidden}
-    <div class="poll-actions" role="status">
-      <p class="poll-note">{$t('messaging.poll.loadFailed')}</p>
-      <Button variant="outline" size="sm" onclick={() => void load()}>{$t('error.action.retry')}</Button>
-    </div>
-  {/if}
-  <fieldset aria-describedby={poll.showVoters ? `${uid}-with-names` : undefined}>
+  <!-- Without a result at the top: when it goes, only the question and the answers move to where "Try again"
+       was. With a result it stands at the end, below everything that can be pressed. -->
+  {#if failed && !result}{@render loadFailed()}{/if}
+  <!-- inert: while the question about the end is open it may cover answers, and no vote is taken. -->
+  <fieldset inert={controls && confirming} aria-describedby={poll.showVoters ? `${uid}-with-names` : undefined}>
     <legend>{poll.question}</legend>
     {#if poll.showVoters}
       <p class="poll-note" id="{uid}-with-names">
@@ -275,48 +318,56 @@
          aria-disabled, not disabled: the focus stays on a button while its request runs. -->
     <!-- No button takes the place of another, so a second click on the same place sends nothing: the first
          one stays and is inactive once the choice is counted, "End poll" turns into "Cancel" where it is, and
-         "Withdraw" comes last. The question and the button that ends the poll stand below the row. -->
-    <div class="poll-actions">
-      {#if controls}
-        <Button
-          size="sm"
-          aria-disabled={sending || confirming || !unsent}
-          onclick={() => { if (unsent && !confirming) void vote(inPollOrder(selected)) }}
-        >
-          {mine.length === 0 ? $t('messaging.poll.vote') : $t('messaging.poll.change')}
-        </Button>
-        {#if result?.canEnd}
+         "Withdraw" comes last. The question and the button that ends the poll open beside the row. -->
+    <div class="poll-controls" style:margin-top={lift ? `${lift}px` : undefined}>
+      <div class="poll-actions" bind:this={actions}>
+        {#if controls}
           <Button
-            variant={confirming ? 'outline' : 'ghost'}
             size="sm"
-            data-poll={confirming ? 'keep' : 'end'}
-            aria-describedby={confirming ? `${uid}-end-question` : undefined}
-            onclick={() => { confirming = !confirming }}
+            aria-disabled={sending || confirming || !unsent}
+            onclick={() => { if (unsent && !confirming) void vote(inPollOrder(selected)) }}
           >
-            {confirming ? $t('members.new.cancel') : $t('messaging.poll.end')}
+            {mine.length === 0 ? $t('messaging.poll.vote') : $t('messaging.poll.change')}
           </Button>
+          {#if result?.canEnd}
+            <Button
+              variant={confirming ? 'outline' : 'ghost'}
+              size="sm"
+              style={confirming && endWidth ? `width: ${endWidth}px` : undefined}
+              data-poll={confirming ? 'keep' : 'end'}
+              aria-describedby={confirming ? `${uid}-end-question` : undefined}
+              onclick={(e: MouseEvent & { currentTarget: HTMLElement }) => toggleEnd(e.currentTarget)}
+            >
+              {confirming ? $t('members.new.cancel') : $t('messaging.poll.end')}
+            </Button>
+          {/if}
+          {#if mine.length > 0}
+            <Button
+              variant="outline"
+              size="sm"
+              aria-disabled={sending || confirming}
+              onclick={() => { if (!confirming) void vote([]) }}
+            >
+              {$t('messaging.poll.withdraw')}
+            </Button>
+          {/if}
         {/if}
-        {#if mine.length > 0}
-          <Button
-            variant="outline"
-            size="sm"
-            aria-disabled={sending || confirming}
-            onclick={() => { if (!confirming) void vote([]) }}
-          >
-            {$t('messaging.poll.withdraw')}
-          </Button>
-        {/if}
+      </div>
+      {#if controls && confirming}
+        <div class="poll-confirm" class:above>
+          <p class="poll-question" id="{uid}-end-question">{$t('messaging.poll.endConfirm')}</p>
+          <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
+        </div>
       {/if}
     </div>
-    {#if controls && confirming}
-      <div class="poll-confirm">
-        <p class="poll-note poll-question" id="{uid}-end-question">{$t('messaging.poll.endConfirm')}</p>
-        <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
-      </div>
-    {/if}
   {/if}
 
   <p class="poll-note poll-binding">{$t('messaging.poll.notBinding')}</p>
+  {#if result && (failed || stillHidden)}
+    {@render loadFailed()}
+  {:else if room}
+    <div class="poll-room" style="height: {room}px"></div>
+  {/if}
 </div>
 
 <style>
@@ -448,19 +499,35 @@
     gap: 8px;
     min-height: var(--touch-target-min);
   }
-  /* The question is as high as a button: also when the row becomes shorter with "Cancel", the button that
-     ends the poll stays below where "End poll" stood. */
+  .poll-controls {
+    position: relative;
+  }
   .poll-confirm {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 8px);
+    right: 0;
+    left: 0;
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--paper);
+    box-shadow: var(--popover-shadow);
+  }
+  .poll-confirm.above {
+    top: auto;
+    bottom: calc(100% + 8px);
   }
   .poll-question {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target-min);
-    color: var(--ink);
+    flex: 1 1 14rem;
+    margin: 0;
+  }
+  fieldset[inert] {
+    opacity: 0.5;
   }
   .poll :global(button) {
     min-height: var(--touch-target-min);

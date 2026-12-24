@@ -1,8 +1,9 @@
 /**
  * The poll card in the /messages timeline, in real Chromium (Vitest browser mode, the harness of
  * messages-page-position.browser.test.ts): long answers and many long names fit the width, the rows are
- * large enough to tap, a vote can be given with the keyboard alone, a second click on the same place sends
- * nothing, and a card that grows when its result arrives leaves the message being read where it is.
+ * large enough to tap, a vote can be given with the keyboard alone, the question before the end opens where it
+ * can be seen, a second click on the same place sends nothing, and a card that grows when its result arrives
+ * leaves the message being read where it is.
  */
 import '$lib/../app.css'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -88,8 +89,8 @@ function resultOf(poll: PollInfo, extra: Partial<PollResult> = {}): PollResult {
 }
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-async function settle() {
-  for (let i = 0; i < 4; i++) await nextFrame()
+async function settle(rounds = 4) {
+  for (let i = 0; i < rounds; i++) await nextFrame()
 }
 
 type Written = { url: string; body: unknown }
@@ -136,6 +137,27 @@ async function mount(width: number, events: MatrixMessage[], result: (eventId: s
   return { host, body, written }
 }
 
+/** An update of the poll arrives in the stream, and the wait before the card asks again is over. */
+async function pollUpdate(eventId: string) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  FakeEventSource.instances.at(-1)!.onmessage!({
+    data: JSON.stringify({ nextBatch: 's2', rooms: [{ roomId: ROOM.roomId, events: [], unreadCount: 0, pollUpdates: [eventId] }] }),
+  } as MessageEvent)
+  await nextFrame()
+  vi.advanceTimersByTime(2500)
+  vi.useRealTimers()
+  await settle()
+}
+
+/** Removes the page, for the next one in the same test. */
+function clear() {
+  cleanup()
+  document.body.innerHTML = ''
+  FakeEventSource.instances = []
+  roomStore.set({})
+  selectedRoomId.set(null)
+}
+
 /** Every element of the card lies within its width, and nothing scrolls sideways. */
 function expectNoSidewaysScroll(body: HTMLElement, width: number) {
   const card = body.querySelector<HTMLElement>('.poll')!
@@ -167,12 +189,8 @@ beforeEach(() => {
   document.documentElement.lang = 'de'
 })
 afterEach(() => {
-  cleanup()
-  document.body.innerHTML = ''
+  clear()
   vi.unstubAllGlobals()
-  FakeEventSource.instances = []
-  roomStore.set({})
-  selectedRoomId.set(null)
   syncStatus.set('connecting')
   document.documentElement.lang = ''
 })
@@ -236,11 +254,11 @@ describe.each([375, 1024])('poll card at %i px', (width) => {
 
 describe.each([320, 375, 1280])('poll card at %i px, a second click on the same place', (width) => {
   const LABELS = {
-    de: { vote: 'Abstimmen', change: 'Stimme ändern', withdraw: 'Stimme zurückziehen', confirm: 'Umfrage beenden' },
-    en: { vote: 'Vote', change: 'Change vote', withdraw: 'Withdraw vote', confirm: 'End poll' },
+    de: { vote: 'Abstimmen', change: 'Stimme ändern', withdraw: 'Stimme zurückziehen', confirm: 'Umfrage beenden', retry: 'Erneut versuchen' },
+    en: { vote: 'Vote', change: 'Change vote', withdraw: 'Withdraw vote', confirm: 'End poll', retry: 'Try again' },
   }
-  /** `ask` opens the question before the end, `keep` closes it again, `confirm` ends the poll. */
-  type Press = 'vote' | 'change' | 'withdraw' | 'ask' | 'keep' | 'confirm'
+  /** `ask` opens the question before the end, `keep` closes it again, `confirm` ends the poll, `retry` loads again. */
+  type Press = 'vote' | 'change' | 'withdraw' | 'ask' | 'keep' | 'confirm' | 'retry'
   interface Case {
     what: Press
     canEnd: boolean
@@ -248,49 +266,80 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
     mine: string[]
     /** A choice that is made and not sent. */
     choose?: boolean
-    /** Where the poll stands: as the last message, or with messages below it. */
-    place: 'last' | 'middle'
+    /** The result on the card could not be asked for again, and the card says so. */
+    stale?: boolean
+    /** The names of the people who chose an answer are shown: one line under one answer moves with the vote. */
+    names?: boolean
+    /** Where the poll stands: as the last message, with messages below it, or in a conversation of its own. */
+    place: Place
   }
+  type Place = 'last' | 'middle' | 'alone'
 
   /** The conversation with the poll in view, then one click on a button. */
-  async function press(lang: 'de' | 'en', { what, canEnd, mine, choose, place }: Case) {
+  async function press(lang: 'de' | 'en', { what, canEnd, mine, choose, stale, names, place }: Case) {
     document.documentElement.lang = lang
-    const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
-    const events = [...range(1, 20), msg(21, poll), ...(place === 'middle' ? range(22, 40) : [])]
+    // alone: short enough that nothing scrolls
+    const alone = place === 'alone'
+    const extra: Partial<PollInfo> = { ...(names ? { showVoters: true } : {}), ...(alone ? { question: 'Wann?' } : {}) }
+    const poll = pollOf(alone ? 2 : 3, extra, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    const events = [...(alone ? [] : range(1, 20)), msg(21, poll), ...(place === 'middle' ? range(22, 40) : [])]
+    let offline = false
+    let reachable = false
     const { body, written } = await mount(width, events, async (_, sent) => {
+      if (offline && !reachable) throw new Error('offline')
       const last = sent.at(-1)?.body as { answers: string[] } | null | undefined
-      return resultOf(poll, { mine: last?.answers ?? mine, canEnd, ended: last === null })
+      const now = last?.answers ?? mine
+      const result = resultOf(poll, { mine: now, canEnd, ended: last === null })
+      if (!names) return result
+      // what a second load brings can be longer than what is on the card: a name under every answer
+      if (what === 'retry') {
+        const named = reachable ? ['Alex', 'Kim', 'Robin'] : []
+        return { ...result, answers: result.answers.map((answer, i) => ({ ...answer, names: named.slice(i, i + 1), unnamed: 0 })) }
+      }
+      // the second answer has a name from the start, the first one only while it is the own choice
+      const named = (id: string) => [...(id === '2' ? ['Kim'] : []), ...(now.includes(id) ? ['Alex'] : [])]
+      return { ...result, answers: result.answers.map((answer) => ({ ...answer, names: named(answer.id), unnamed: 0 })) }
     })
     const card = body.querySelector<HTMLElement>('.poll')!
+    if (stale) {
+      offline = true
+      await pollUpdate(events.find((event) => event.poll)!.eventId)
+      if (!card.querySelector('[role="status"]')) throw new Error('the card does not say that the load failed')
+    }
     const inView = async () => {
-      if (place === 'last') body.scrollTop = body.scrollHeight
+      if (place !== 'middle') body.scrollTop = body.scrollHeight
       else card.scrollIntoView({ block: 'center' })
-      await settle()
+      await settle(1)
     }
     await inView()
     if (choose || what === 'vote' || what === 'change') {
       card.querySelectorAll<HTMLInputElement>('input')[1]!.click()
-      await settle()
+      await settle(1)
       await inView()
     }
     if (what === 'keep' || what === 'confirm') {
       card.querySelector<HTMLButtonElement>('[data-poll="end"]')!.click()
-      await settle()
-      // the whole question, as a reader would scroll to it
-      await inView()
+      await settle(1)
     }
+    reachable = true
     const button =
       what === 'ask'
         ? card.querySelector<HTMLButtonElement>('[data-poll="end"]')!
         : what === 'keep'
           ? card.querySelector<HTMLButtonElement>('[data-poll="keep"]')!
-          : [...card.querySelectorAll<HTMLButtonElement>('button:not([data-poll])')].find(
+          : [...card.querySelectorAll<HTMLButtonElement>('button:not([data-poll="end"])')].findLast(
               (b) => b.textContent?.trim() === LABELS[lang][what],
             )!
+    if (what === 'retry') button.scrollIntoView({ block: 'nearest' })
     const points = pointsOf(button)
+    const row = () => card.querySelector('.poll-controls button')?.getBoundingClientRect().top
+    const before = row()
     button.click()
-    await settle()
-    return { written, points }
+    await settle(2)
+    const after = row()
+    // the end takes the row away
+    const moved = before !== undefined && after !== undefined ? after - before : 0
+    return { written, points, moved }
   }
 
   /** The corners, the edges and the middle of a button. */
@@ -311,8 +360,17 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
     { what: 'vote', canEnd: true, mine: [] },
     { what: 'change', canEnd: false, mine: ['1'] },
     { what: 'change', canEnd: true, mine: ['1'] },
+    { what: 'change', canEnd: false, mine: ['1'], names: true },
+    { what: 'change', canEnd: true, mine: ['1'], names: true },
     { what: 'withdraw', canEnd: false, mine: ['1'] },
     { what: 'withdraw', canEnd: true, mine: ['1'] },
+    ...([false, true] as const).flatMap((canEnd) => [
+      { what: 'vote' as const, canEnd, mine: [], stale: true },
+      { what: 'change' as const, canEnd, mine: ['1'], stale: true },
+      { what: 'withdraw' as const, canEnd, mine: ['1'], stale: true },
+      { what: 'retry' as const, canEnd, mine: ['1'], stale: true },
+      { what: 'retry' as const, canEnd, mine: ['1'], stale: true, names: true },
+    ]),
     ...(['ask', 'keep', 'confirm'] as const).flatMap((what) => [
       { what, canEnd: true, mine: [] },
       { what, canEnd: true, mine: [], choose: true },
@@ -324,20 +382,23 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
   test.each([
     ['de', 'last'],
     ['de', 'middle'],
+    ['de', 'alone'],
     ['en', 'last'],
     ['en', 'middle'],
+    ['en', 'alone'],
   ] as const)('finds no button that sends anything (%s, poll %s)', { timeout: 60_000 }, async (lang, place) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const found: string[] = []
-    for (const one of CASES) {
-      const { points } = await press(lang, { ...one, place })
-      for (const b of points.map(at).filter(sends)) {
-        found.push(`${one.what} end=${one.canEnd} mine=${one.mine.join()} chosen=${!!one.choose}: ${b!.textContent?.trim()}`)
-      }
-      cleanup()
-      document.body.innerHTML = ''
-      FakeEventSource.instances = []
-      roomStore.set({})
-      selectedRoomId.set(null)
+    // on its own nothing scrolls, so only a card that changes its height is of interest
+    for (const one of place === 'alone' ? CASES.filter(({ stale, names }) => stale || names) : CASES) {
+      const { points, moved } = await press(lang, { ...one, place })
+      const name = `${one.what} end=${one.canEnd} mine=${one.mine.join()} chosen=${!!one.choose} stale=${!!one.stale} names=${!!one.names}`
+      for (const b of points.map(at).filter(sends)) found.push(`${name}: ${b!.textContent?.trim()}`)
+      // Two things may move the buttons down: a row that is one line shorter without "Withdraw", and longer
+      // names that "Try again" brings into a conversation too short to scroll.
+      const still = one.what !== 'withdraw' && !(one.what === 'retry' && place === 'alone')
+      if (still && Math.abs(moved) > 1) found.push(`${name}: moved by ${moved}`)
+      clear()
     }
     expect([...new Set(found)]).toEqual([])
   })
@@ -360,23 +421,63 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
       retry.click()
       await settle()
       for (const b of points.map(at).filter(sends)) found.push(`end=${canEnd} mine=${mine.join()}: ${b!.textContent?.trim()}`)
-      cleanup()
-      document.body.innerHTML = ''
-      FakeEventSource.instances = []
-      roomStore.set({})
-      selectedRoomId.set(null)
+      clear()
     }
     expect([...new Set(found)]).toEqual([])
   })
 
   test.each([
-    ['vote', []],
-    ['change', ['1']],
-  ] as const)('sends one request for a %s and a second click after its answer', async (what, mine) => {
-    const { written, points } = await press('de', { what, canEnd: true, mine: [...mine], place: 'last' })
-    at(points[4]!)?.click()
-    await settle()
-    expect(written.map((w) => w.body)).toEqual([{ answers: ['2'] }])
+    ['de', 'vote', []],
+    ['de', 'change', ['1']],
+    ['en', 'vote', []],
+    ['en', 'change', ['1']],
+  ] as const)('sends one request for a second click after the answer (%s, %s)', async (lang, what, mine) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sent: unknown[] = []
+    for (const [stale, canEnd] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+      const { written, points } = await press(lang, { what, canEnd, mine: [...mine], stale, place: 'last' })
+      at(points[4]!)?.click()
+      await settle()
+      sent.push(...written.map((w) => w.body))
+      clear()
+    }
+    expect(sent).toEqual(Array.from({ length: 4 }, () => ({ answers: ['2'] })))
+  })
+
+  test.each(['de', 'en'] as const)('shows the whole question where "End poll" was pressed, without scrolling (%s)', { timeout: 60_000 }, async (lang) => {
+    document.documentElement.lang = lang
+    const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    const hidden: string[] = []
+    const danger: string[] = []
+    // at the end of the conversation, or with "End poll" that far from the lower edge or at the upper edge
+    const PLACES = [['end', true], [0, true], [20, true], [0, false], [45, false], ['upper', false]] as const
+    for (const mine of [[], ['1']]) for (const [where, last] of PLACES) {
+      const { body } = await mount(width, [...range(1, 20), msg(21, poll), ...(last ? [] : range(22, 40))], async () =>
+        resultOf(poll, { mine }),
+      )
+      const card = body.querySelector<HTMLElement>('.poll')!
+      const ask = card.querySelector<HTMLButtonElement>('[data-poll="end"]')!
+      const view = body.getBoundingClientRect()
+      const box = ask.getBoundingClientRect()
+      if (where === 'end') body.scrollTop = body.scrollHeight
+      else if (where === 'upper') body.scrollTop += box.top - view.top - 1
+      else body.scrollTop += box.bottom - view.bottom + where
+      await settle(1)
+      const points = pointsOf(ask)
+      const scrolled = body.scrollTop
+      ask.click()
+      await settle(2)
+      const name = `mine=${mine.join()} at=${where} last=${last}`
+      for (const part of card.querySelectorAll('.poll-question, .poll-confirm button')) {
+        const { top, bottom } = part.getBoundingClientRect()
+        if (top < view.top || bottom > view.bottom) hidden.push(`${name}: ${part.textContent?.trim()}`)
+      }
+      for (const b of points.map(at).filter(sends)) danger.push(`${name}: ${b!.textContent?.trim()}`)
+      if (body.scrollTop !== scrolled) hidden.push(`${name}: scrolled`)
+      clear()
+    }
+    expect([...new Set(hidden)]).toEqual([])
+    expect([...new Set(danger)]).toEqual([])
   })
 })
 
