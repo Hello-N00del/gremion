@@ -83,7 +83,8 @@
     const found = await ask(index)
     asking.delete(index)
     if (found !== 'there') await change(index, found)
-    else if (link.isConnected) {
+    // The line may be gone meanwhile, and the link of the large view may stand for another file by now.
+    else if (link.isConnected && link.getAttribute('href') === address(index)) {
       checked.add(link)
       link.click()
     }
@@ -158,7 +159,8 @@
             >
               {#if file.view === 'image'}
                 <img {src} alt={file.name} loading="lazy" decoding="async" onerror={() => void failedToLoad(index, false)} />
-              {:else}
+              {:else if more === 0}
+                <!-- With a number on it the tile says nothing else: both would stand on each other. -->
                 <span class="tile-video">
                   <Icon name="video" size={24} />
                   <span class="file-name">{file.name}</span>
@@ -217,10 +219,12 @@
     {@const { file, index, src } = entry}
     {#if file.view === 'audio'}
       <div class="box sound" data-box={index}>
-        <p class="caption">
-          <span class="file-name">{file.name}</span>
-          {#if file.size !== undefined}<span class="file-size mono">{fileSize(file.size)}</span>{/if}
-        </p>
+        {#if states[index] !== 'unplayable'}
+          <p class="caption">
+            <span class="file-name">{file.name}</span>
+            {#if file.size !== undefined}<span class="file-size mono">{fileSize(file.size)}</span>{/if}
+          </p>
+        {/if}
         {#if states[index]}
           {@render notice(entry)}
         {:else}
@@ -439,6 +443,12 @@
   .notice p,
   .unavailable {
     margin: 0;
+  }
+  /* Outside a box of its own it stands at the edge, like the line it replaces. */
+  .box > .notice {
+    align-items: flex-start;
+    padding-inline: 0;
+    text-align: left;
   }
   .unavailable {
     color: var(--ink-muted);

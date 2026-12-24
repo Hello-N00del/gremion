@@ -175,6 +175,69 @@ describe('the large view', () => {
     expect([...dialog()!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain(address(3))
   })
 
+  it('keeps the focus inside when the arrow keys move on from the download', async () => {
+    await open()
+    control('Herunterladen').focus()
+
+    await press('ArrowRight')
+
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    await press('Escape')
+    expect(dialog()).toBeNull()
+  })
+
+  it('keeps the focus inside when the file it moves to is gone', async () => {
+    answer(404)
+    await open()
+    await press('ArrowRight')
+    await fireEvent.error(dialog()!.querySelector('img')!)
+    await settle()
+    await press('ArrowLeft')
+    control('Herunterladen').focus()
+
+    await press('ArrowRight')
+
+    expect(control('Herunterladen')).toBeUndefined()
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+  })
+
+  it('does not download another file than the one that was asked for', async () => {
+    let release!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { release = r })))
+    await open()
+    const downloads: string[] = []
+    const record = (event: Event) => {
+      const link = (event.target as Element).closest('a')
+      if (!link) return
+      if (!event.defaultPrevented) downloads.push(link.getAttribute('href')!)
+      event.preventDefault()
+    }
+    document.addEventListener('click', record)
+
+    await fireEvent.click(control('Herunterladen'))
+    await press('ArrowRight')
+    release({ ok: true, status: 206, body: null } as Response)
+    await settle()
+    document.removeEventListener('click', record)
+
+    expect(downloads).toEqual([])
+  })
+
+  it('loads the shown picture again with "try again" and keeps the focus inside', async () => {
+    answer(503)
+    await open()
+    await fireEvent.error(dialog()!.querySelector('img')!)
+    await settle()
+    const retry = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Erneut versuchen')!
+    retry.focus()
+
+    await fireEvent.click(retry)
+    await settle()
+
+    expect(shown()).toEqual([address(0)])
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+  })
+
   it('goes with its message, and the page scrolls again', async () => {
     const { unmount } = await open()
     expect(document.body.style.overflow).toBe('hidden')

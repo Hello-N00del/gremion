@@ -15,7 +15,7 @@
 <script lang="ts">
   // The pictures and videos of one message, large: one at a time, previous and next with the buttons and the
   // arrow keys, download and close. Only the shown file is loaded.
-  import type { Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
   import { t } from '$lib/i18n'
   import { Dialog, DialogTitle } from '$lib/components/ui/dialog'
   import Icon from '$lib/components/ui/Icon.svelte'
@@ -35,16 +35,22 @@
   let item = $derived(at === null ? undefined : items[at])
   let state = $derived(item ? states[item.index] : undefined)
 
-  function move(step: -1 | 1) {
-    if (at !== null && items[at + step]) at += step
+  let viewer = $state<HTMLElement>()
+
+  async function move(step: -1 | 1) {
+    if (at === null || !items[at + step]) return
+    at += step
+    await tick()
+    // What had the focus may have gone with the file before: outside the dialog its keys do nothing.
+    if (viewer && !viewer.contains(document.activeElement)) viewer.focus()
   }
 
   function arrows(event: KeyboardEvent) {
     if (at === null || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     // A player with the focus uses them to move in its recording.
     if (event.target instanceof HTMLMediaElement) return
-    if (event.key === 'ArrowLeft') move(-1)
-    else if (event.key === 'ArrowRight') move(1)
+    if (event.key === 'ArrowLeft') void move(-1)
+    else if (event.key === 'ArrowRight') void move(1)
     else return
     event.preventDefault()
   }
@@ -55,7 +61,7 @@
 
 <Dialog open={item !== undefined} onClose={() => (at = null)} class="photo-dialog">
   {#if item && at !== null}
-    <div class="viewer" data-box={item.index} tabindex="-1">
+    <div class="viewer" data-box={item.index} tabindex="-1" bind:this={viewer}>
       <div class="head">
         <DialogTitle class="photo-title">{item.file.name}</DialogTitle>
         {#if items.length > 1}
@@ -66,20 +72,18 @@
       <div class="controls">
         {#if items.length > 1}
           <!-- aria-disabled, not disabled: the focus stays on the button at an end of the list. -->
-          <button type="button" class="btn btn-sm" aria-label={$t('messaging.files.previous')} title={$t('messaging.files.previous')} aria-disabled={at === 0} onclick={() => move(-1)}>
+          <button type="button" class="btn btn-sm" aria-label={$t('messaging.files.previous')} title={$t('messaging.files.previous')} aria-disabled={at === 0} onclick={() => void move(-1)}>
             <Icon name="chevron-left" size={18} />
           </button>
-          <button type="button" class="btn btn-sm" aria-label={$t('messaging.files.next')} title={$t('messaging.files.next')} aria-disabled={at === items.length - 1} onclick={() => move(1)}>
+          <button type="button" class="btn btn-sm" aria-label={$t('messaging.files.next')} title={$t('messaging.files.next')} aria-disabled={at === items.length - 1} onclick={() => void move(1)}>
             <Icon name="chevron-right" size={18} />
           </button>
         {/if}
         <span class="gap"></span>
         {#if state !== 'gone'}
-          {#key item.index}
-            <a class="btn btn-sm" href={item.src} download={item.file.name} aria-label={$t('messaging.files.download')} title={$t('messaging.files.download')} onclick={(e) => ondownload(e, item.index)}>
-              <Icon name="download" size={18} />
-            </a>
-          {/key}
+          <a class="btn btn-sm" href={item.src} download={item.file.name} aria-label={$t('messaging.files.download')} title={$t('messaging.files.download')} onclick={(e) => ondownload(e, item.index)}>
+            <Icon name="download" size={18} />
+          </a>
         {/if}
         <button type="button" class="btn btn-sm" aria-label={$t('palette.hint.close')} title={$t('palette.hint.close')} onclick={() => (at = null)}>
           <Icon name="x" size={18} />

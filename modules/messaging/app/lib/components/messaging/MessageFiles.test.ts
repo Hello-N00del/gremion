@@ -120,6 +120,15 @@ describe('several pictures and videos', () => {
     expect(container.querySelectorAll('.tile button')[1]!.querySelector('svg')).not.toBeNull()
   })
 
+  it('shows only the number on the last tile when a video stands there, and keeps its name for screen readers', () => {
+    const { container } = show([photo(1), photo(2), photo(3), video(4), photo(5)])
+
+    const last = container.querySelectorAll('.tile button')[3]!
+    expect(last.textContent!.trim()).toBe('+1')
+    expect(last.querySelector('svg')).toBeNull()
+    expect(last.getAttribute('aria-label')).toContain('film4.mp4')
+  })
+
   it('counts only pictures and videos for the tiles, keeps the place of each in the address, and lists the rest below', () => {
     const { container } = show([paper, photo(1), broken, photo(2), sound])
 
@@ -369,6 +378,15 @@ describe('video and sound', () => {
     expect(container.textContent).toContain(sentence)
     expect(links(container).map((a) => [a.getAttribute('href'), a.hasAttribute('download')])).toEqual([[address(0), true]])
     expect(button(container, RETRY)).toBeUndefined()
+  })
+
+  it('names a sound that cannot be played once', async () => {
+    const { container } = show([sound])
+
+    await fireEvent.error(container.querySelector('audio')!)
+    await settle()
+
+    expect(container.textContent!.match(/ton\.mp3/g)).toHaveLength(1)
   })
 
   it.each([['video', video(1)], ['audio', sound]])('says that a %s is gone', async (tag, file) => {
