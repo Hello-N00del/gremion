@@ -85,6 +85,16 @@ describe('member slide-over', () => {
     expect(h.goto).toHaveBeenCalledWith('/members?member=jo', expect.objectContaining({ replaceState: true, noScroll: true, keepFocus: true }))
   })
 
+  it('says so when nothing about the terms and rights of the chosen person can be shown', async () => {
+    const none = 'Ämter und Rechte dieser Person werden hier nicht angezeigt.'
+    h.search = '?member=mira'
+    mount({ roster: 'kernel', memberAdmin: true, memberDetail: null })
+    expect(panel().textContent).toContain(none)
+    // the page's data still belong to the person chosen before
+    await open('Jo Beispiel')
+    expect(panel().textContent).not.toContain(none)
+  })
+
   it('does not list a parked record as an office the person held', async () => {
     h.search = '?member=mira'
     const parked = tenure({ id: 't9', office: 'Abgestellt', startsOn: '1900-01-01', endedOn: '1900-01-01', live: false, closed: true, canEnd: false })
@@ -150,6 +160,7 @@ describe('member slide-over', () => {
     h.search = '?member=mira'
     mount({ roster: 'kernel', memberAdmin: true, memberDetail: null, detailFailed: true })
     expect(panel().textContent).toContain('konnten nicht geladen werden')
+    expect(panel().textContent).not.toContain('nicht angezeigt')
   })
 })
 
@@ -195,5 +206,15 @@ describe('the initials beside a name', () => {
     mount({ members: [person('a', 'Mira (#K7QD)'), person('b', 'Jo Beispiel (#M2PX)')] })
     const initials = [...document.querySelectorAll('.member-list .mav')].map((n) => n.textContent)
     expect(initials).toEqual(['M', 'JB'])
+  })
+})
+
+describe('a person whose address the reader is not told', () => {
+  it('has a name and nothing in the address’s place, in the list and in the panel', async () => {
+    const { container } = render(Page, { props: { data: { members: [{ ...person('mira', 'Mira Kowalski'), email: null }], isAdmin: false } } as never })
+    expect(container.querySelector('.member-email')).toBeNull()
+    await open('Mira Kowalski')
+    expect(panel()).toBeTruthy()
+    expect(container.querySelector('.member-email')).toBeNull()
   })
 })

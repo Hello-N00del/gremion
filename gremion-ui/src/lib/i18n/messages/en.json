@@ -2985,6 +2985,7 @@
   "members.admin.detail.admins.revoke_question": "Do you really want to revoke the role {name} ({unit})?",
   "members.admin.detail.admins.appoint_yes": "Yes, appoint",
   "members.admin.detail.load_failed": "The administration data of this person could not be loaded. Reload the page.",
+  "members.admin.detail.not_shown": "This person's offices and permissions are not shown here.",
   "members.admin.detail.terms.title": "Offices and terms",
   "members.admin.detail.terms.none": "No offices.",
   "members.admin.detail.terms.range": "{from} to {to}",

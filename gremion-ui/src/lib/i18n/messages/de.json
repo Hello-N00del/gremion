@@ -2985,6 +2985,7 @@
   "members.admin.detail.admins.revoke_question": "Willst du die Rolle {name} ({unit}) wirklich entziehen?",
   "members.admin.detail.admins.appoint_yes": "Ja, ernennen",
   "members.admin.detail.load_failed": "Die Verwaltungsdaten dieser Person konnten nicht geladen werden. Lade die Seite neu.",
+  "members.admin.detail.not_shown": "Ämter und Rechte dieser Person werden hier nicht angezeigt.",
   "members.admin.detail.terms.title": "Ämter und Amtszeiten",
   "members.admin.detail.terms.none": "Keine Ämter.",
   "members.admin.detail.terms.range": "{from} bis {to}",

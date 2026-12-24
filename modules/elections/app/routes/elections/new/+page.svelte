@@ -49,7 +49,8 @@
 
   // Step 3: Voters
   let members = $state<MemberPreview[]>([])
-  let removedEmails = $state<Set<string>>(new Set())
+  // by account id: the wizard is not told every voter's address
+  let removedIds = $state<Set<string>>(new Set())
   let loadingMembers = $state(false)
   let extraVoters = $state<MemberPreview[]>([])
   let voterSearch = $state('')
@@ -93,7 +94,7 @@
   )
 
   const voterCount = $derived(
-    members.filter((m) => !removedEmails.has(m.email)).length + extraVoters.length,
+    members.filter((m) => !removedIds.has(m.keycloakId)).length + extraVoters.length,
   )
 
   // ── Actions ─────────────────────────────────────────────────────────────
@@ -109,10 +110,9 @@
         members = []
       } else {
         const body = await res.json()
-        // The governance members endpoint returns DB rows; we need email+name.
-        // Fall back to keycloakId display if email missing.
+        // The governance members endpoint returns DB rows with a name, and an address only for who may read it.
         members = (body.data ?? []).map((m: { user_keycloak_id: string; email?: string; name?: string }) => ({
-          email: m.email ?? m.user_keycloak_id,
+          email: m.email ?? '',
           name: m.name ?? m.user_keycloak_id,
           keycloakId: m.user_keycloak_id,
         }))
@@ -154,11 +154,11 @@
     }
   }
 
-  function toggleRemoved(email: string) {
-    const next = new Set(removedEmails)
-    if (next.has(email)) next.delete(email)
-    else next.add(email)
-    removedEmails = next
+  function toggleRemoved(id: string) {
+    const next = new Set(removedIds)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    removedIds = next
   }
 
   async function searchVoters() {
@@ -221,7 +221,7 @@
         min: q.min,
         max: q.max,
       })),
-      removedVoterEmails: Array.from(removedEmails),
+      removedVoterIds: Array.from(removedIds),
       extraVoters: extraVoters.map((v) => ({ email: v.email, name: v.name })),
       createCalendarEvents,
       freeze,
@@ -377,10 +377,10 @@
           <div class="wiz-voterbox">
             {#each members as m (m.keycloakId)}
               <label class="wiz-voter" style="cursor:pointer">
-                <input type="checkbox" checked={!removedEmails.has(m.email)} onchange={() => toggleRemoved(m.email)} aria-label={$t('elections.include', { name: m.name })} />
+                <input type="checkbox" checked={!removedIds.has(m.keycloakId)} onchange={() => toggleRemoved(m.keycloakId)} aria-label={$t('elections.include', { name: m.name })} />
                 <div style="flex:1;min-width:0">
                   <div class="nm">{m.name}</div>
-                  <div class="em">{m.email}</div>
+                  {#if m.email}<div class="em">{m.email}</div>{/if}
                 </div>
               </label>
             {/each}

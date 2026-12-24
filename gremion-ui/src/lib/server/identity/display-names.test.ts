@@ -47,6 +47,11 @@ describe('createDisplayNameResolver', () => {
     expect(await r.resolve('uuid-3')).toBe('uuid-3')
   })
 
+  test('a user name that is an address is no display name: the account’s mark stands for it', async () => {
+    const r = createDisplayNameResolver(lookupFrom(() => ({ id: 'uuid-4', username: 'x.person@example.org', firstName: '', lastName: '' })))
+    expect(await r.resolve('uuid-4')).toMatch(/^#[2-9A-Z]{4}$/)
+  })
+
   test('falls back to the raw id (never throws) when lookup fails', async () => {
     const r = createDisplayNameResolver(lookupFrom(() => { throw new Error('404 not found') }))
     expect(await r.resolve('ghost')).toBe('ghost')
