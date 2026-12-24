@@ -248,7 +248,7 @@ function scriptTestFiles(root) {
   // docker/keycloak/*.test.mjs: the guard of the e-mail theme bundles lives beside the theme it guards, for the same reason.
   return [...globSync('scripts/**/*.test.mjs', { cwd: root }), ...globSync('gremion-ui/scripts/*.test.mjs', { cwd: root }), ...globSync('docker/keycloak/*.test.mjs', { cwd: root })]
     .filter((f) => !f.split(/[\\/]/).includes('__fixtures__'))
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 /**
