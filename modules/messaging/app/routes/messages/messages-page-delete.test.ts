@@ -231,6 +231,18 @@ describe('/messages — confirm step', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('shows the deleted line once the server confirms, without waiting for the sync', async () => {
+    await open(Role.Member)
+
+    await confirm(await startDelete('Testperson Eins'))
+
+    await waitFor(() => expectDeletedRow('Testperson Eins', MINE.body))
+    // A sync that still carries the old text does not bring it back.
+    await deliver(sync([MINE, THEIRS]))
+    expectDeletedRow('Testperson Eins', MINE.body)
+    expect(get(roomStore)[ROOM.roomId]!.messages[0]!.body).toBe('')
+  })
+
   it('cancel closes the step, sends nothing and keeps the message', async () => {
     const { fetchMock } = await open(Role.Member)
 
