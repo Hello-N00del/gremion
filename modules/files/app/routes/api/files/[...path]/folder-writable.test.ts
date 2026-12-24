@@ -19,7 +19,7 @@ vi.mock('$lib/server/files/unit-folders', async (importOriginal) => ({
 import { GET } from './+server'
 
 /** What the folder's own entry reports; null = the property is not reported. 'fails' answers 500. */
-let permissions: string | null | 'fails' = null
+let permissions: string | null = null
 
 const server = createServer((req, res) => {
   req.resume()
@@ -61,9 +61,9 @@ describe('the listing of a folder', () => {
   })
 
   it.each([
-    ['one the person may write in', 'RGDNVCK' as const],
+    ['one the person may write in', 'RGDNVCK'],
     ['one Nextcloud reports no permissions for', null],
-    ['one whose permissions cannot be read', 'fails' as const],
+    ['one whose permissions cannot be read', 'fails'],
   ])('says nothing of it for %s', async (_name, value) => {
     permissions = value
     expect(await listing()).toEqual({ success: true, files: [] })
