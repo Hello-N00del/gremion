@@ -306,7 +306,7 @@ describe('service twin: files go through the messages leaf', () => {
     const eventId = await (await twin()).sendMessage('user-token', ROOM, content, 'send-1')
 
     expect(eventId).toBe('$sent')
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
       userToken: 'user-token',
       roomId: ROOM,
       content,
@@ -373,7 +373,7 @@ describe('sending a file', () => {
 
     expect(eventId).toBe('$sent')
     expect(calls()[0]!.url).toMatch(/\/send\/m\.room\.message\/11111111-2222-4333-8444-555555555555$/)
-    expect(JSON.parse(String(calls()[0]!.init.body))).toEqual(content)
+    expect(JSON.parse(calls()[0]!.init.body as string)).toEqual(content)
   })
 
   it('makes a transaction id of its own for a message without a send id', async () => {

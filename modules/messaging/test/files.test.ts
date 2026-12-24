@@ -180,7 +180,7 @@ describe('the leaf: sending a file', () => {
 
     expect(await send({ txnId: 'send-1' })).toEqual({ status: 200, body: { eventId: '$sent' } })
     expect(sent()[0]).toMatch(/\/send\/m\.room\.message\/send-1$/)
-    expect(JSON.parse(String(sent()[1].body))).toEqual(content)
+    expect(JSON.parse(sent()[1].body as string)).toEqual(content)
   })
 
   it('makes a transaction id of its own without one', async () => {
