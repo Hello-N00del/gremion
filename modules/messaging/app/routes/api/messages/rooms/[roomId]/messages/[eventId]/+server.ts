@@ -23,7 +23,7 @@ function chatFailure(err: unknown): Response {
 }
 
 /** The optional body; null when it is not valid. */
-async function readBody(request: Request): Promise<z.infer<typeof bodySchema> | null> {
+async function readBody(request: Request): Promise<{ reason?: string | undefined } | null> {
   const text = await request.text()
   if (text.trim() === '') return {}
   let raw: unknown
@@ -48,7 +48,7 @@ async function isArchived(roomId: string): Promise<boolean> {
 }
 
 export const DELETE: RequestHandler = async (event) => {
-  const user = event.locals.user as SessionUser | undefined
+  const user = event.locals.user as SessionUser
   if (!user) return refuse(401, 'Unauthenticated')
   const { roomId, eventId } = event.params
   if (!roomId || !eventId) return refuse(404, 'not_found')
