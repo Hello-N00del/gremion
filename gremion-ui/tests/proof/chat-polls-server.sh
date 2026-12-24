@@ -5,6 +5,7 @@
 #   chat-polls-server.sh prepare            key pair, key stub, network, image
 #   chat-polls-server.sh up raised 8008     a chat server with its own database, limits raised
 #   chat-polls-server.sh up shipped 8009    the same image and template, the limits of a deployment
+#   chat-polls-server.sh up small 8010      limits raised, and a small daily amount of uploads
 #   chat-polls-server.sh logs <directory>   container states and logs, secrets masked
 #
 # The chat server is the image built from modules/messaging/synapse, started by its own entrypoint,
@@ -20,6 +21,8 @@ NET=proof-chat
 IDP=proof-idp
 IMAGE=proof-synapse
 ISSUER=https://idp.proof.test/auth/realms/proof
+# The daily amount of the small server: two uploads of 1.2 MB fit into it, a third does not.
+SMALL_DAILY=3M
 
 die() {
   echo "ERROR: $*" >&2
@@ -69,7 +72,7 @@ prepare() {
 
 # The template of the raised server: the repository's template plus the limits that have no setting.
 raised_template() {
-  local out="$WORK/raised.yaml.tpl" high='{ per_second: 1000, burst_count: 10000 }'
+  local out="$1" high='{ per_second: 1000, burst_count: 10000 }'
   cp "$ROOT/modules/messaging/synapse/homeserver.yaml" "$out"
   cat >>"$out" <<EOF
 
@@ -84,6 +87,16 @@ rc_invites:
   per_issuer: $high
 rc_room_creation: $high
 EOF
+  chmod 0644 "$out"
+  printf '%s' "$out"
+}
+
+# The template of the small server: the raised one with a small daily amount of one account.
+small_template() {
+  local out="$WORK/small.yaml.tpl" base
+  base="$(raised_template "$WORK/small.base.tpl")"
+  sed -E "s/^( +max_size:) 1G$/\1 $SMALL_DAILY/" "$base" >"$out"
+  grep -qE "^ +max_size: $SMALL_DAILY$" "$out" || die "homeserver.yaml holds no daily amount of 1G to lower"
   chmod 0644 "$out"
   printf '%s' "$out"
 }
@@ -139,9 +152,9 @@ BOOTSTRAP_MODE=1
 EOF
   umask 022
 
-  local mounts=()
+  local mounts=() template
   case "$name" in
-    raised)
+    raised | small)
       cat >>"$WORK/$name.matrix.env" <<EOF
 SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND=1000
 SYNAPSE_RC_LOGIN_ADDRESS_BURST=10000
@@ -150,7 +163,12 @@ SYNAPSE_RC_LOGIN_ACCOUNT_BURST=10000
 SYNAPSE_RC_MESSAGE_PER_SECOND=1000
 SYNAPSE_RC_MESSAGE_BURST=10000
 EOF
-      mounts=(-v "$(raised_template):/config/homeserver.yaml.tpl:ro")
+      if [[ "$name" == small ]]; then
+        template="$(small_template)"
+      else
+        template="$(raised_template "$WORK/raised.yaml.tpl")"
+      fi
+      mounts=(-v "$template:/config/homeserver.yaml.tpl:ro")
       ;;
     shipped)
       shipped_limits >>"$WORK/$name.matrix.env"
@@ -181,6 +199,9 @@ EOF
   export_setting "PROOF_${upper}_MATRIX_URL" "http://localhost:$port"
   export_setting "PROOF_${upper}_SERVER_NAME" "$server"
   export_setting "PROOF_${upper}_ADMIN_TOKEN" "$token"
+  # For the cases that look into the media store and the database.
+  export_setting "PROOF_${upper}_MATRIX_CONTAINER" "$matrix"
+  export_setting "PROOF_${upper}_DB_CONTAINER" "$db"
   echo "$matrix is healthy"
 }
 
@@ -206,5 +227,5 @@ case "${1:-}" in
   prepare) prepare ;;
   up) up "${2:?server name}" "${3:?port}" ;;
   logs) logs "${2:?directory}" ;;
-  *) die "usage: chat-polls-server.sh prepare | up <raised|shipped> <port> | logs <directory>" ;;
+  *) die "usage: chat-polls-server.sh prepare | up <raised|shipped|small> <port> | logs <directory>" ;;
 esac

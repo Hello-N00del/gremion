@@ -1,9 +1,10 @@
 name: Proof of the chat polls
 
 # TEMPORARY, never merged: it lives on the branch proof/chat-polls only. It runs
-# gremion-ui/tests/proof/chat-polls.proof.ts, the app's own chat code, against a
-# real chat server built from modules/messaging/synapse, with its database. A
-# second server from the same image keeps the limits of a deployment.
+# gremion-ui/tests/proof/chat-polls.proof.ts, the app's own chat code for polls
+# and files, against a real chat server built from modules/messaging/synapse,
+# with its database. A second server from the same image keeps the limits of a
+# deployment, a third has a small daily amount of uploads.
 # Every secret is generated on the runner for this run.
 on:
   push:
@@ -26,7 +27,7 @@ jobs:
   chat-polls:
     name: "Proof: chat polls on a real chat server"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # The number of cases the spec must collect.
       PROOF_CASES: "28"
@@ -64,9 +65,13 @@ jobs:
         timeout-minutes: 7
         run: bash gremion-ui/tests/proof/chat-polls-server.sh up shipped 8009
 
+      - name: "Chat server with a small daily amount: start"
+        timeout-minutes: 7
+        run: bash gremion-ui/tests/proof/chat-polls-server.sh up small 8010
+
       - name: Run the proof
         id: proof
-        timeout-minutes: 20
+        timeout-minutes: 25
         working-directory: gremion-ui
         run: >-
           pnpm exec vitest run --config vitest.proof-chat-polls.config.ts
