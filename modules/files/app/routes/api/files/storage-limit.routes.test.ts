@@ -186,6 +186,28 @@ describe('the bytes of a write stay with the write', () => {
   })
 })
 
+// SvelteKit hands a route no body for a request without a Content-Type, whatever length it declares
+describe('a request that brings no body', () => {
+  const declared = 500 * 1024 ** 2
+  const writes = [
+    ['an upload', () => inTenant(() => PUT(event('Docs/a.bin', { method: 'PUT', length: declared })))],
+    [
+      'a last chunk',
+      () => {
+        const query = `?${new URLSearchParams({ uploadId: 'up-1', finalPath: 'Docs/big.bin', chunkIndex: '0', totalChunks: '1', totalSize: '0' })}`
+        return inTenant(() => POST(event('upload-chunk', { method: 'POST', length: declared, query })))
+      },
+    ],
+  ] as const
+
+  for (const [name, run] of writes) {
+    it(`counts nothing for ${name}, whatever length it declares`, async () => {
+      expect(await statusOf(run())).toBe(200)
+      expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3)
+    })
+  }
+})
+
 describe('the total a chunked upload names', () => {
   const total = 500 * 1024 ** 2
 

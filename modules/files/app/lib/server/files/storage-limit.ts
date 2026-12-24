@@ -207,8 +207,12 @@ export async function assertRoomFor(
   }
 }
 
-/** The bytes a request brings: its Content-Length, or the largest upload the app takes when it names none. */
+/**
+ * The bytes a request brings: its Content-Length, or the largest upload the app takes when it names none. A request
+ * without a body brings none, whatever it declares: SvelteKit hands over no body for one without a Content-Type.
+ */
 export function incomingBytes(request: Request): number {
+  if (request.body === null) return 0
   const declared = request.headers.get('Content-Length')?.trim() ?? ''
   return /^\d+$/.test(declared) ? Number(declared) : MAX_UPLOAD_BYTES
 }

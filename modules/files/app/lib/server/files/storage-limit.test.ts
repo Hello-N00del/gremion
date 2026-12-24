@@ -149,6 +149,11 @@ describe('the limit', () => {
     expect(incomingBytes(request({ 'Content-Length': '-1' }))).toBe(100 * MIB)
   })
 
+  it('counts a request without a body as 0 bytes, whatever length it declares', () => {
+    const request = new Request('http://localhost/', { method: 'PUT', headers: { 'Content-Length': '1234' } })
+    expect(incomingBytes(request)).toBe(0)
+  })
+
   it('adds what it let through to the figure it keeps, without measuring again', async () => {
     aHolds(STORAGE_LIMIT_BYTES - 100)
     await room(60, true)
