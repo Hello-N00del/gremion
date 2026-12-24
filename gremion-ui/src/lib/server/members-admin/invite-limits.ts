@@ -22,14 +22,16 @@ async function rowLimits(facts: Facts, row: InviteRow, info: (key: string) => Pr
   const placed = row.placed
   const lost = unanswered(placed)
   const grants = await openGrants(Object.values(placed.grants ?? {}))
-  const levelOf = async (key: string, customerWide: boolean): Promise<RoleLevel> => (await info(key))?.scopeLevel ?? (customerWide ? 'customer' : 'body')
+  // one read after the other, as for the access of a row
+  const held: { inUnit: boolean; level: RoleLevel }[] = []
+  for (const g of grants) held.push({ inUnit: g.orgUnitId !== null, level: (await info(g.key))?.scopeLevel ?? (g.orgUnitId === null ? 'customer' : 'body') })
 
   const canRevoke =
     lost.size > 0 ||
     mayRevokeInvitation(facts, {
       unitId: row.unitId,
       placement: (placed.tenureId ? (await openTenure(placed.tenureId)) !== null : false) || (placed.membershipId ? await membershipOpen(placed.membershipId) : false),
-      grants: await Promise.all(grants.map(async (g) => ({ inUnit: g.orgUnitId !== null, level: await levelOf(g.key, g.orgUnitId === null) }))),
+      grants: held,
     })
 
   const open = new Set(grants.map((g) => g.grantId))

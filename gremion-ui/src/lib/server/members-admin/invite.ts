@@ -60,7 +60,7 @@ import { ACT_RIGHTS } from './act-rights'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
-import { heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
+import { fewAtATime, heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
 import { inviteLimits, type InviteLimits } from './invite-limits'
 import {
@@ -1067,13 +1067,11 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     if (has) await markAccepted(row.id).catch((err: unknown) => console.error(`[invite] an accepted invitation could not be noted (code accept_not_noted, ${causeOf(err)})`))
     return has
   }
-  const limitsOf = await inviteLimits(actor)
   type Listed = Omit<PendingInvite, 'access'>
   const one = async (row: InviteRow): Promise<Listed | null> => {
     if (await accepted(row)) return null
     const invitee = await account(row.kcUserId)
     return {
-      ...(await limitsOf(row)),
       inviteId: row.id,
       ...personName(invitee),
       accountOff: invitee !== null && !invitee.enabled,
@@ -1097,7 +1095,10 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     const entries = await Promise.all(batch.map(one))
     entries.forEach((entry, n) => entry !== null && listed.push({ row: batch[n]!, entry }))
   }
-  const access = await readAccess(listed.map((l) => l.row))
+  // what the model says of the listed ones, in a pass each: which buttons, then what access
+  const listedRows = listed.map((l) => l.row)
+  const limits = await fewAtATime(listedRows, await inviteLimits(actor))
+  const access = await readAccess(listedRows)
   // namesakes among all the names of this answer, invited and inviting, are told apart; the account ids go no further
   const labels = markNamesakes(
     listed.flatMap(({ row, entry }) => [
@@ -1105,8 +1106,9 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
       { subject: row.invitedBy, name: entry.invitedBy.name ?? '' },
     ]),
   )
-  const invites = listed.map(({ row, entry }): PendingInvite => ({
+  const invites = listed.map(({ row, entry }, n): PendingInvite => ({
     ...entry,
+    ...limits[n],
     ...access.get(row.id)!,
     name: labels.get(row.kcUserId) ?? entry.name,
     invitedBy: { ...entry.invitedBy, name: labels.get(row.invitedBy) ?? entry.invitedBy.name },

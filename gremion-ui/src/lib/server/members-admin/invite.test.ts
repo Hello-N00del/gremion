@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   /** the reads of the roster model that fail */
   modelDown: new Set<string>(),
   labelReads: [] as string[][],
+  /** the roster reads that are running, the most that ran at the same time, and the memberships asked about */
+  reads: { running: 0, peak: 0, memberships: [] as string[] },
   units: new Map<string, { appUnitId: string; orgUnitId: string; bodyId: string; kindKey: string; state: string }>(),
   clock: 0,
   claims: 0,
@@ -177,6 +179,13 @@ vi.mock('./invite-reads', () => {
   const up = (read: string) => {
     if (h.modelDown.has(read)) throw new Error('model down')
   }
+  /** A read that takes a turn of the event loop, so that reads that are started together are seen together. */
+  const counted = async <T>(answer: () => T): Promise<T> => {
+    h.reads.peak = Math.max(h.reads.peak, ++h.reads.running)
+    await new Promise((r) => setTimeout(r, 0))
+    h.reads.running--
+    return answer()
+  }
   return {
     roleLabels: async (keys: readonly string[]) => {
       up('roleLabels')
@@ -191,7 +200,7 @@ vi.mock('./invite-reads', () => {
     personBySubject: async (s: string) => h.people.find((p) => p.subject === s) ?? null,
     addressOfSubject: async () => null,
     today: async () => '2030-01-01',
-    roleInfo: async (key: string) => ({ key, scopeLevel: key === 'council_admin' ? 'customer' : 'body', ownerOrgUnitId: null, active: true, privileged: key.endsWith('_admin') }),
+    roleInfo: (key: string) => counted(() => ({ key, scopeLevel: key === 'council_admin' ? 'customer' : 'body', ownerOrgUnitId: null, active: true, privileged: key.endsWith('_admin') })),
     seatInfo: async (id: string) => {
       const seat = h.seats.get(id)
       return seat ? { seatId: id, orgUnitId: seat.orgUnitId, bodyId: 'body', active: true, single: true, heldBy: h.tenures.filter((t) => t.live && t.seatId === id).map((t) => t.personId), conferredRoleKey: null } : null
@@ -205,11 +214,14 @@ vi.mock('./invite-reads', () => {
     liveTenure: async (personId: string, seatId: string) => h.tenures.find((t) => t.live && t.personId === personId && t.seatId === seatId)?.id ?? null,
     liveGrant: async (personId: string, key: string, orgUnitId: string | null, until?: string | null) =>
       h.grants.find((g) => g.live && g.personId === personId && g.key === key && g.orgUnitId === orgUnitId && upTo(g.at, until))?.id ?? null,
-    openGrants: async (ids: string[]) => h.grants.filter((g) => g.live && ids.includes(g.id)).map((g) => ({ grantId: g.id, key: g.key, orgUnitId: g.orgUnitId, privileged: true })),
+    openGrants: (ids: string[]) => counted(() => h.grants.filter((g) => g.live && ids.includes(g.id)).map((g) => ({ grantId: g.id, key: g.key, orgUnitId: g.orgUnitId, privileged: true }))),
     openTenure: async () => null,
-    membershipOpen: async (id: string) => {
-      if (id === h.unreadableMembership) throw new Error('model down')
-      return h.memberships.some((m) => m.id === id && m.live)
+    membershipOpen: (id: string) => {
+      h.reads.memberships.push(id)
+      return counted(() => {
+        if (id === h.unreadableMembership) throw new Error('model down')
+        return h.memberships.some((m) => m.id === id && m.live)
+      })
     },
     holdsAnything: async (personId: string) => h.memberships.some((m) => m.live && m.personId === personId) || h.grants.some((g) => g.live && g.personId === personId),
   }
@@ -455,7 +467,7 @@ function gate(op: string) {
 }
 
 beforeEach(() => {
-  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], tenures: [], labelReads: [], clock: 0, claims: 0, scopeUnreadable: false, unreadableMembership: null, audited: [], actorGrants: null })
+  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], tenures: [], labelReads: [], clock: 0, claims: 0, scopeUnreadable: false, unreadableMembership: null, audited: [], actorGrants: null, reads: { running: 0, peak: 0, memberships: [] } })
   h.before.clear()
   h.units.clear()
   h.seats.clear()
@@ -802,14 +814,33 @@ describe('the pending list takes away the buttons the server would answer with a
     })
   }
   const buttons = async () => (await listPending(actor)).invites.map((i) => ({ canResend: i.canResend ?? true, canRevoke: i.canRevoke ?? true }))
-  const membership = () => {
-    h.memberships.push({ id: 'm1', personId: 'p1', orgUnitId: h.units.get(U1)!.orgUnitId, kind: 'initiative_member', voting: true, live: true, at: 1 })
-    return 'm1'
+  const membership = (id = 'm1') => {
+    h.memberships.push({ id, personId: 'p1', orgUnitId: h.units.get(U1)!.orgUnitId, kind: 'initiative_member', voting: true, live: true, at: 1 })
+    return id
   }
   const councilRole = () => {
     h.grants.push({ id: 'g1', personId: 'p1', key: 'council_admin', orgUnitId: null, live: true, at: 1 })
     return { council_admin: 'g1' }
   }
+
+  // a customer's pool of database connections is small
+  it('reads the buttons of three invitations at a time, and nothing for one that was accepted', async () => {
+    officeOnly()
+    for (let i = 0; i < 9; i++) stored({ placed: { membershipId: membership(`m${i}`) } })
+    stored({ state: 'applied', placed: { membershipId: membership('accepted') } })
+    dir.users.get(h.rows.at(-1).kcUserId)!.credentials = true
+    expect(await buttons()).toEqual(Array.from({ length: 9 }, () => ({ canResend: false, canRevoke: false })))
+    expect(h.reads.peak).toBe(3)
+    expect(h.reads.memberships.toSorted()).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8'])
+  })
+
+  it('reads one after the other within an invitation', async () => {
+    officeOnly()
+    h.grants.push({ id: 'g1', personId: 'p1', key: 'auditor', orgUnitId: null, live: true, at: 1 }, { id: 'g2', personId: 'p1', key: 'finance', orgUnitId: null, live: true, at: 1 })
+    stored({ placed: { grants: { auditor: 'g1', finance: 'g2' } } })
+    expect(await buttons()).toHaveLength(1)
+    expect(h.reads.peak).toBe(1)
+  })
 
   it('a council admin keeps every button, and the rows say nothing about it', async () => {
     await invite(body(U1, { admin: true }))
