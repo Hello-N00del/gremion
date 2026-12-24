@@ -587,3 +587,85 @@ describe('selectionFromDrop', () => {
     expect(selection.files.map((f) => f.file.name)).toEqual(['ok'])
   })
 })
+
+// A drop can hold loose files from different places, so two of them may want the same name in the same folder.
+describe('two files of one selection with the same folder and name', () => {
+  const written = (api: ReturnType<typeof server>) => api.writes().map((c) => c.url).sort()
+
+  it('keeps both of two new files, the second under a numbered name, and finds both on a second run', async () => {
+    const api = server()
+    const picked = [file('a.pdf', 3), file('a.pdf', 3)]
+    const { end } = await run(api, picked)
+    expect(written(api)).toEqual(['/api/files/a%20(2).pdf?overwrite=false', '/api/files/a.pdf?overwrite=false'])
+    expect(end).toMatchObject({ uploaded: 2, skipped: 0, failed: [] })
+
+    const again = await run(api, picked)
+    expect(again.end).toMatchObject({ uploaded: 0, skipped: 2, failed: [] })
+    expect(api.writes()).toHaveLength(2)
+  })
+
+  it('replace: one of them replaces the file that is there, the other is kept beside it', async () => {
+    const api = server({ 'a.pdf': 9 })
+    const { states, end } = await run(api, [file('a.pdf', 3), file('a.pdf', 4)], { choice: 'replace' })
+    expect(states.find((s) => s.phase === 'asking')!.conflicts).toEqual({ count: 2, names: ['a.pdf', 'a.pdf'] })
+    expect(Object.fromEntries(api.files)).toEqual({ 'a.pdf': 3, 'a (2).pdf': 4 })
+    expect(end).toMatchObject({ uploaded: 2, failed: [] })
+  })
+
+  it('does not write over the file that one of them is already there as, whichever was picked first', async () => {
+    const api = server({ 'a.pdf': 3 })
+    const { states, end } = await run(api, [file('a.pdf', 4), file('a.pdf', 3)], { choice: 'replace' })
+    expect(states.some((s) => s.phase === 'asking')).toBe(false)
+    expect(Object.fromEntries(api.files)).toEqual({ 'a.pdf': 3, 'a (2).pdf': 4 })
+    expect(end).toMatchObject({ uploaded: 1, skipped: 1, failed: [] })
+  })
+
+  it('keep both: a numbered copy from an earlier run stands for one of them only', async () => {
+    const api = server({ 'a.pdf': 9, 'a (2).pdf': 3 })
+    const { end } = await run(api, [file('a.pdf', 3), file('a.pdf', 3)], { choice: 'keep' })
+    expect(written(api)).toEqual(['/api/files/a%20(3).pdf?overwrite=false'])
+    expect(end).toMatchObject({ uploaded: 1, skipped: 1, failed: [] })
+  })
+
+  it('a second one in a folder where nothing can be created is refused, not sent and not counted as there', async () => {
+    const api = server()
+    api.scripted.push({
+      match: (c) => c.url === '/api/files/?list=1',
+      answer: () => api.json(200, { success: true, can_create: false, files: [{ path: 'a.pdf', name: 'a.pdf', is_dir: false, size: 3 }] }),
+    })
+    const { end } = await run(api, [file('a.pdf', 3), file('a.pdf', 3)])
+    expect(api.writes()).toEqual([])
+    expect(end).toMatchObject({ uploaded: 0, skipped: 1, failed: [{ name: 'a.pdf', reason: 'denied' }] })
+  })
+
+  it('counts two Unicode forms as one name, and two spellings in upper and lower case as two', async () => {
+    const composed = 'Pr\u00fcfung.pdf'
+    const decomposed = 'Pru\u0308fung.pdf'
+    const api = server()
+    await run(api, [file(composed), file(decomposed), file('b.pdf'), file('B.pdf')])
+    expect(written(api)).toEqual(
+      [composed, decomposed.replace('.pdf', ' (2).pdf'), 'b.pdf', 'B.pdf']
+        .map((name) => `/api/files/${encodeURIComponent(name)}?overwrite=false`)
+        .sort(),
+    )
+  })
+
+  it('the same name in two folders stays as it is', async () => {
+    const api = server()
+    await run(api, [file('a.pdf', 3, 'x/a.pdf'), file('a.pdf', 3, 'y/a.pdf')])
+    expect([...api.files.keys()].sort()).toEqual(['x/a.pdf', 'y/a.pdf'])
+  })
+
+  it.each([3, 4])('a try again sends the second one (%i bytes) under a numbered name, without a question', async (bytes) => {
+    const api = server()
+    api.scripted.push({ match: (c) => c.url.includes('a%20(2)'), answer: () => api.json(500, {}) })
+    const { importRun, end } = await run(api, [file('a.pdf', 3), file('a.pdf', bytes)])
+    expect(end).toMatchObject({ uploaded: 1, failed: [{ name: 'a.pdf', reason: 'server' }] })
+
+    const states: ImportState[] = []
+    await importRun.retry((s) => states.push(s))
+    expect(states.some((s) => s.phase === 'asking')).toBe(false)
+    expect(states.at(-1)).toMatchObject({ uploaded: 1, skipped: 0, failed: [] })
+    expect(Object.fromEntries(api.files)).toEqual({ 'a.pdf': 3, 'a (2).pdf': bytes })
+  })
+})

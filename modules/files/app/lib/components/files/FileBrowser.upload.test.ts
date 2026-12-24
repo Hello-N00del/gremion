@@ -82,6 +82,17 @@ describe('FileBrowser upload', () => {
     expect(urls.filter((u) => u.startsWith('/api/files/upload-chunk?'))).toHaveLength((150 * MIB) / PART_BYTES)
   })
 
+  it('asks about two files of the same name, lists both, and replaces with one while it keeps the other', async () => {
+    const { writes } = stubFetch(stored, [['a.pdf', 9]])
+    const { container } = show()
+    await pick(container, [fileOfSize('a.pdf', 1 * MIB), fileOfSize('a.pdf', 2 * MIB)])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getAllByText('a.pdf')).toHaveLength(2)
+    await fireEvent.click(within(dialog).getByRole('button', { name: de['files.importReplace'] }))
+    await finished(2)
+    expect(writes().map((c) => c.url).sort()).toEqual(['/api/files/a%20(2).pdf?overwrite=false', '/api/files/a.pdf'])
+  })
+
   it('encodes each path segment: a # or ? in the name stays in the path, never becomes a fragment or a query', async () => {
     const { writes } = stubFetch()
     const { container } = show({ rootPath: 'docs/Sitzung 1' })
