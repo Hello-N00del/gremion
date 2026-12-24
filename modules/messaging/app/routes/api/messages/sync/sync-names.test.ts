@@ -8,6 +8,8 @@ const m = vi.hoisted(() => ({
   sync: vi.fn(),
   listUsers: vi.fn(),
   resolveMatrixCreds: vi.fn(),
+  /** The sign-in ids the erasure reports know. */
+  erased: new Set<string>(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
@@ -20,6 +22,13 @@ vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a'
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClientForCurrentTenant: () => ({ listUsers: m.listUsers }),
 }))
+vi.mock('$lib/server/messages/synapse-admin', () => ({ getSynapseAdmin: () => ({ isAccountActive: async () => true }) }))
+vi.mock('$lib/server/db', () => ({ getDb: () => 'the tenant database' }))
+vi.mock('$lib/server/erasure/erased-people', () => ({
+  erasedSubjects: async (_db: unknown, _tenantId: string, ids: readonly string[]) => new Set(ids.filter((id) => m.erased.has(id))),
+}))
+
+import { m as messages } from '$lib/i18n/paraglide/messages.js'
 
 const ERIKA = '@erika_40example.org:matrix.test'
 const MAX = '@max.mustermann_40example.org:matrix.test'
@@ -31,6 +40,7 @@ function ev(id: string, from: string) {
 }
 
 beforeEach(async () => {
+  m.erased = new Set()
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
   m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
   // one snapshot, then a failure so the stream ends and can be read to the end
@@ -53,6 +63,22 @@ beforeEach(async () => {
 })
 
 describe('GET /api/messages/sync', () => {
+  it('writes no part of the name of an erased person into a live snapshot', async () => {
+    m.resolveMatrixCreds.mockResolvedValue({ userId: MAX, accessToken: 'mx' })
+    m.erased.add('k1')
+    const { GET } = await import('./+server')
+
+    const res = await GET({
+      locals,
+      request: new Request('http://localhost/api/messages/sync'),
+      url: new URL('http://localhost/api/messages/sync'),
+    } as never)
+    const line = (await res.text()).split('\n').find((l) => l.startsWith('data: '))!
+
+    expect(line.toLowerCase()).not.toMatch(/erika|muster(?!mann)/)
+    expect(line).toContain(messages['api.deletedMember']())
+  })
+
   it('writes snapshots whose senders carry display names', async () => {
     const { GET } = await import('./+server')
     const res = await GET({
@@ -69,9 +95,10 @@ describe('GET /api/messages/sync', () => {
     }
     expect(snap.nextBatch).toBe('b1')
     expect(snap.rooms[0]!.unreadCount).toBe(1)
-    expect(snap.rooms[0]!.events.map((e) => e.senderDisplayName)).toEqual(['Erika Muster', 'Max Mustermann'])
+    expect(snap.rooms[0]!.events.map((e) => e.senderDisplayName)).toEqual(['Erika Muster', messages['api.deletedMember']()])
     expect(snap.rooms[1]!.events[0]!.senderDisplayName).toBe('Erika Muster')
     expect(snap.rooms[0]!.events[0]!.sender).toBe(ERIKA)
+    expect(snap.rooms[0]!.events[1]!.sender).toBe('@deleted:invalid')
     // one lookup per distinct sender across the whole snapshot
     expect(m.listUsers).toHaveBeenCalledTimes(2)
   })

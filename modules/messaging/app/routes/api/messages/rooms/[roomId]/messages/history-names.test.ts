@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
   getMessages: vi.fn(),
   listUsers: vi.fn(),
   resolveMatrixCreds: vi.fn(),
+  /** The sign-in ids the erasure reports know. */
+  erased: new Set<string>(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
@@ -25,12 +27,19 @@ vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a'
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClientForCurrentTenant: () => ({ listUsers: m.listUsers }),
 }))
+vi.mock('$lib/server/messages/synapse-admin', () => ({ getSynapseAdmin: () => ({ isAccountActive: async () => true }) }))
+vi.mock('$lib/server/db', () => ({ getDb: () => 'the tenant database' }))
+vi.mock('$lib/server/erasure/erased-people', () => ({
+  erasedSubjects: async (_db: unknown, _tenantId: string, ids: readonly string[]) => new Set(ids.filter((id) => m.erased.has(id))),
+}))
 
 const ROOM = '!room1:matrix.test'
 const ERIKA = '@erika_40example.org:matrix.test'
 const MAX = '@max.mustermann_40example.org:matrix.test'
 const user = { id: 'u', email: 'u@example.org', name: 'u' }
 const locals = { user, auth: async () => ({ user, accessToken: 'kc-jwt' }) }
+
+import { m as messages } from '$lib/i18n/paraglide/messages.js'
 
 let history: (e: unknown) => Promise<Response>
 let sender: typeof import('$lib/server/messages/sender-names')
@@ -51,6 +60,7 @@ async function get() {
 
 beforeEach(async () => {
   process.env.AUTH_SECRET = 'test-secret'
+  m.erased = new Set()
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
   m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
   m.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
@@ -69,10 +79,20 @@ beforeEach(async () => {
 })
 
 describe('GET /api/messages/rooms/[roomId]/messages', () => {
-  it('returns the member display name, with a readable fallback for an unknown sender', async () => {
+  it('returns the member display name, and the neutral text for a sender without a sign-in account', async () => {
     const { data } = await get()
-    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', 'Max Mustermann', 'Erika Muster'])
-    expect(data.messages.map((x) => x.sender)).toEqual([ERIKA, MAX, ERIKA])
+    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', messages['api.deletedMember'](), 'Erika Muster'])
+    expect(data.messages.map((x) => x.sender)).toEqual([ERIKA, '@deleted:invalid', ERIKA])
+  })
+
+  it('holds no part of the name of an erased person, and all the content', async () => {
+    m.resolveMatrixCreds.mockResolvedValue({ userId: MAX, accessToken: 'mx' })
+    m.erased.add('k1')
+
+    const answer = await get()
+
+    expect(JSON.stringify(answer).toLowerCase()).not.toMatch(/erika|muster(?!mann)/)
+    expect((answer.data.messages as Array<{ body?: string }>).map((x) => x.body)).toEqual(['$1', '$2', '$3'])
   })
 
   it('looks each sender up once, not once per message', async () => {
