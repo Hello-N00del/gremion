@@ -216,18 +216,19 @@ vendor_mail() { "${CUSTOMER_OPS_BIN}/gremion-vendor-mail" "$@"; }
 # request, the router and the host lock.
 KERNEL_RUN_LIMIT="${GREMION_KERNEL_RUN_LIMIT_SECONDS:-900}"
 
-# kernel_run_watchdog <label> <seconds> <flag file> -- after <seconds> says so in
-# the flag file and stops the run's container, found by the run's own label. The
-# caller ends it when the run returns. It counts in one-second steps, so nothing
-# of it outlives the run by more than one, and it ends with the shell ($$).
+# kernel_run_watchdog <label> <seconds> <flag file> <shell pid> -- after <seconds>
+# says so in the flag file and stops the run's container, found by the run's own
+# label. The caller ends it when the run returns; it also ends by itself once the
+# shell that started the run is gone (that is a subshell, so not $$). It counts in
+# one-second steps, so nothing of it stays behind for long.
 kernel_run_watchdog() {
-    local label="$1" limit="$2" flag="$3" ids="" waited=0
+    local label="$1" limit="$2" flag="$3" shell="$4" ids="" waited=0
     while (( waited < limit )); do
         sleep 1; waited=$((waited + 1))
-        kill -0 $$ 2>/dev/null || return 0
+        kill -0 "$shell" 2>/dev/null || return 0
     done
     echo reached > "$flag"
-    while kill -0 $$ 2>/dev/null; do
+    while kill -0 "$shell" 2>/dev/null; do
         ids="$(docker ps -q --filter "label=${label}")" || ids=""
         # shellcheck disable=SC2086  # one id per word
         [[ -z "$ids" ]] || docker kill $ids || true
@@ -252,10 +253,10 @@ kernel_api_once() {
     [[ "$service" != kernel-api ]] || label+=(--label org.gremion.events-metrics=)
     [[ "$KERNEL_RUN_LIMIT" =~ ^[1-9][0-9]{0,5}$ ]] \
         || die "GREMION_KERNEL_RUN_LIMIT_SECONDS is not a number of seconds: '${KERNEL_RUN_LIMIT}'" "$GREMION_EXIT_USAGE"
-    local run="gremion.kernel-run=$$-${RANDOM}${RANDOM}" flag="" dog="" rc=0
+    local run="gremion.kernel-run=$$-${RANDOM}${RANDOM}" flag="" dog="" rc=0 shell="$BASHPID"
     flag="$(mktemp)" || die "cannot make a temporary file" "$GREMION_EXIT_ASSERT"
     # without the host lock (fd 9) and the caller's streams: it must hold neither open
-    kernel_run_watchdog "$run" "$KERNEL_RUN_LIMIT" "$flag" < /dev/null > /dev/null 2>&1 9>&- &
+    kernel_run_watchdog "$run" "$KERNEL_RUN_LIMIT" "$flag" "$shell" < /dev/null > /dev/null 2>&1 9>&- &
     dog=$!
     ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm --no-deps --pull never -T \
         ${label[@]+"${label[@]}"} --label "$run" \

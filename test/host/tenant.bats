@@ -436,6 +436,18 @@ adopt_verb() {   # [verb args...]
     assert_absent 'adopt-kernel-roster' "$ORDER" "adopted after a stopped sync"
 }
 
+@test "the run watchdog ends with the shell that started the run, also when the script itself lives on" {
+    local flag="${GREMION_ROOT}/limit-flag" t0=$SECONDS
+    # `sleep 2` stands for the shell of the run; this script lives on, waiting for the watchdog
+    run timeout 45 bash -c 'set -euo pipefail; . "$1/common.sh"; . "$1/customer-ops.sh"
+        sleep 2 > /dev/null 2>&1 3>&- & p=$!
+        kernel_run_watchdog unit-label 30 "$2" "$p" < /dev/null > /dev/null 2>&1 3>&- & w=$!
+        wait "$w"' _ "${REL}/infra/host/lib" "$flag"
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    (( SECONDS - t0 < 20 )) || { echo "it ran on for $((SECONDS - t0)) s"; return 1; }
+    [ ! -s "$flag" ]
+}
+
 @test "adopt-kernel-roster takes the host lock: busy -> exit 3, nothing recorded, nothing run" {
     touch "${GREMION_ROOT}/lock-held"
     adopt_verb --reason "$ADOPT_REASON"
