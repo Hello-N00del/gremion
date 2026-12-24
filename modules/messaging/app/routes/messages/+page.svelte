@@ -217,8 +217,10 @@
   }
 
   // Puts a page into its own room, open or not, and keeps the message at the top of the view where it
-  // is. A first page loaded again leaves a position that is already set. At the start of the room the
-  // line takes the place of the button, and its focus if it had it. Returns how many entries were new.
+  // is: the browser's scroll anchoring does that in most places, and what it has left is measured and
+  // scrolled here (at the very top it does nothing). A first page loaded again leaves a position that is
+  // already set. At the start of the room the line takes the place of the button, and its focus if it
+  // had it. Returns how many entries were new.
   async function addHistory(
     roomId: string,
     history: { messages: MatrixMessage[]; end: string | null },
@@ -1362,9 +1364,6 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
-    /* The page keeps the message being read in place when earlier ones come in above it; the
-       browser's own scroll anchoring would add to that. */
-    overflow-anchor: none;
   }
   .chat-earlier {
     display: flex;
