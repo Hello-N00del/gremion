@@ -99,7 +99,8 @@ import {
   configPathForTenant,
   type Tenant,
 } from '../src/lib/server/tenant/registry'
-import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
+import { adminApiStatus, KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
+import { createWithNeutralUsername } from '../src/lib/server/tenant/provisioner/neutral-username'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
 import { formerOpsTemplates, repairOpsRealm } from '../src/lib/server/tenant/provisioner/ops-realm-repair'
 import { appLoginPassword, customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
@@ -995,14 +996,19 @@ async function cmdOperatorAdd(): Promise<void> {
     return
   }
   const temporary = randomBytes(18).toString('base64url')
-  await raw('POST', `/admin/realms/${OPS_REALM}/users`, {
-    username: email.toLowerCase(),
-    email: email.toLowerCase(),
-    enabled: true,
-    emailVerified: true,
-    requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'],
-    credentials: [{ type: 'password', value: temporary, temporary: true }],
-  })
+  // No account holds the address (looked up above), so a conflict is about the drawn username. Sign-in is by address.
+  await createWithNeutralUsername(
+    (username) =>
+      raw('POST', `/admin/realms/${OPS_REALM}/users`, {
+        username,
+        email: email.toLowerCase(),
+        enabled: true,
+        emailVerified: true,
+        requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'],
+        credentials: [{ type: 'password', value: temporary, temporary: true }],
+      }),
+    (err) => adminApiStatus(err) === 409,
+  )
   const [user] = ((await raw('GET', `/admin/realms/${OPS_REALM}/users?email=${encodeURIComponent(email.toLowerCase())}&exact=true`)) as Array<{ id: string }>) ?? []
   if (!user?.id) throw new Error(`operator ${email} is absent after create`)
   const role = await raw('GET', `/admin/realms/${OPS_REALM}/roles/operator`)

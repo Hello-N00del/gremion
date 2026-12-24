@@ -298,10 +298,13 @@ run against a scratch Keycloak that imports `realm-export.ops.json`):
   the existing one first.
 - The ops realm has **no self-service password reset**: `resetPasswordAllowed` is
   `false`, the sign-in page carries no link and the endpoint answers 400.
-  **Recovery of an operator's password is the host administrator's**: set a
-  temporary password with `kcadm.sh set-password -r platform --username <email>
-  --temporary ...` inside the Keycloak container; the operator changes it at the
-  next sign-in. This is an operator decision recorded here, not a Keycloak default.
+  **Recovery of an operator's password is the host administrator's**: inside the
+  Keycloak container, find the account by its address
+  (`kcadm.sh get users -r platform -q email=<email> -q exact=true --fields id`; the
+  user name can be a random one, not the address), then set a temporary password with
+  `kcadm.sh set-password -r platform --userid <id> --temporary ...`; the operator
+  changes it at the next sign-in. This is an operator decision recorded here, not a
+  Keycloak default.
 - The `control-panel` client carries `default.acr.values` and `minimum.acr.value`
   `loa2`, like the `grafana` client, so a token below `loa2` is never issued for it.
 
