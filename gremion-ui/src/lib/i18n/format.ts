@@ -29,6 +29,19 @@ export function formatDate(value: Date | string | number, locale: Locale): strin
   }).format(date)
 }
 
+/** A date with its time of day, for a moment that matters to the minute (the end of a link). Seconds are cut off, never rounded up. */
+export function formatDateTime(value: Date | string | number, locale: Locale): string {
+  const date = value instanceof Date ? value : new Date(value)
+  return new Intl.DateTimeFormat(INTL_TAG[locale], {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: TIME_ZONE
+  }).format(date)
+}
+
 export function formatNumber(value: number, locale: Locale, fractionDigits = 2): string {
   return new Intl.NumberFormat(INTL_TAG[locale], {
     minimumFractionDigits: fractionDigits,

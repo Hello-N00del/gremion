@@ -21,6 +21,8 @@ export interface InviteData {
   steps: InviteSteps
   code?: string
   message?: string
+  /** set when this run sent the mail: when its link stops working */
+  linkEndsAt?: string
   skipped: { key: string; code: string }[]
 }
 

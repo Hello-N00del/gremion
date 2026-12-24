@@ -11,6 +11,7 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
 import { rosterControls } from '../roster-controls.server'
 import { groupMemberSetting } from '$lib/server/members-admin/terms'
+import { markNamesakes } from '$lib/server/members/person-mark'
 
 // The label the customer's kind catalogue gives this unit's kind, for the page's running text
 // ("Fachbereich löschen"). Only a name: a catalogue that cannot be read leaves the page with the
@@ -58,6 +59,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 
   // Names are resolved live from Keycloak — never cached in the DB (GDPR §7).
   const userMap: Record<string, string> = {}
+  // the ids the directory answered: only their names can be namesakes, never a text that stands in for one
+  const answered: string[] = []
   await Promise.allSettled(
     allIds.map(async (id) => {
       // an erased person has no account: a marker, never a lookup and never an id
@@ -68,11 +71,13 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
       try {
         const kcUser = await getKeycloakAdminClient(locals.tenant).getUser(id)
         userMap[id] = [kcUser.firstName, kcUser.lastName].filter(Boolean).join(' ') || kcUser.username
+        answered.push(id)
       } catch {
         userMap[id] = controls ? m['members.admin.committee.person_unknown']() : id
       }
     })
   )
+  for (const [id, label] of markNamesakes(answered.map((id) => ({ subject: id, name: userMap[id]! })))) userMap[id] = label
 
   return {
     committee,
