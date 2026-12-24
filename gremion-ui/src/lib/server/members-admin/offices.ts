@@ -24,6 +24,7 @@ import { assertOfficeTitleAllowed } from '$lib/server/governance/office-title'
 import { reconcileUserRoleGroups, unionRoleGroupGrants } from '$lib/server/governance/role-group-reconcile'
 import { failure, stepUpRequired, success, textOf, type Warning } from './errors'
 import { appRefusal, commit, deny, refuse, type Entered } from './flow'
+import { ACT_RIGHTS } from './act-rights'
 import { authoriseAll, authoriseAny, locateSeat, locateUnit, scopeIdOf } from './scope'
 
 type Ev = Parameters<typeof authoriseAll>[0]
@@ -175,7 +176,7 @@ const bundleNeedsFreshLogin = (keys: readonly string[] | undefined, e: Entered):
 export async function createOfficeFlow(site: string, e: Entered, event: Ev, raw: Record<string, unknown>): Promise<Response> {
   const u = await locateUnit(raw.unitId)
   const asked = Array.isArray(raw.capabilityKeys) && raw.capabilityKeys.length > 0
-  const denied = await authoriseAll(event, e.user, asked ? ['idt.structure.manage', 'idt.role.manage'] : ['idt.structure.manage'], u.scope, site)
+  const denied = await authoriseAll(event, e.user, asked ? [ACT_RIGHTS.officeCreate, ACT_RIGHTS.officeBundle] : [ACT_RIGHTS.officeCreate], u.scope, site)
   const parsed = createSchema.safeParse(raw)
   if (denied !== null || u.row === null) return refuse(e, 'office.create', denied ?? { code: 'forbidden', scopeId: await scopeIdOf(null) }, [], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)
@@ -242,10 +243,10 @@ async function setFirstBundle(e: Entered, unitId: string, officeId: string, keys
 export async function updateOfficeFlow(site: string, e: Entered, event: Ev, officeId: string, raw: Record<string, unknown>): Promise<Response> {
   const located = await locateSeat(officeId)
   const needs = [
-    ...(raw.title !== undefined || raw.graceDays !== undefined ? (['idt.structure.manage'] as const) : []),
-    ...(raw.capabilityKeys !== undefined ? (['idt.role.manage'] as const) : []),
+    ...(raw.title !== undefined || raw.graceDays !== undefined ? [ACT_RIGHTS.officeEdit] : []),
+    ...(raw.capabilityKeys !== undefined ? [ACT_RIGHTS.officeBundle] : []),
   ]
-  const denied = await authoriseAll(event, e.user, needs.length > 0 ? needs : ['idt.structure.manage'], located.scope, site)
+  const denied = await authoriseAll(event, e.user, needs.length > 0 ? needs : [ACT_RIGHTS.officeEdit], located.scope, site)
   const parsed = updateSchema.safeParse(raw)
   if (denied !== null) return refuse(e, 'office.update', denied, located.row ? [located.row.seatId] : [], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)

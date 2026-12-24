@@ -56,11 +56,13 @@ import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { rosterWrite, RosterPortError } from '$lib/server/roster/write-fence'
 import { getTenantOrNull } from '$lib/server/tenant/context'
 import { normaliseHost } from '$lib/server/tenant/host'
+import { ACT_RIGHTS } from './act-rights'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
-import { heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
+import { fewAtATime, heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
+import { inviteLimits, type InviteLimits } from './invite-limits'
 import {
   addressOfSubject,
   holdsAnything,
@@ -255,10 +257,10 @@ async function checkChoices(actor: InviteActor, sel: Selections, holders: readon
   if (sel.unitId !== null) {
     unit = (await locateUnit(sel.unitId)).row
     if (unit === null || unit.state !== 'active') throw new InviteRefusal('unit_unavailable', 422)
-    await need(actor, 'idt.membership.manage', { unit: unit.appUnitId }, site)
+    await need(actor, ACT_RIGHTS.invitePlace, { unit: unit.appUnitId }, site)
   } else {
     // a person who is placed nowhere is made by the kernel's customer-wide right
-    await need(actor, 'idt.person.manage', 'customer', site)
+    await need(actor, ACT_RIGHTS.inviteUnplaced, 'customer', site)
   }
 
   let seat: SeatInfo | null = null
@@ -290,8 +292,8 @@ async function checkChoices(actor: InviteActor, sel: Selections, holders: readon
   }
   if (seat?.conferredRoleKey) privileged ||= (await roleInfo(seat.conferredRoleKey))?.privileged === true
 
-  if (chosenRoles.some((r) => r.inUnit)) await need(actor, 'idt.grant.manage', { unit: unit!.appUnitId }, site)
-  if (chosenRoles.some((r) => !r.inUnit)) await need(actor, 'idt.grant.manage', 'customer', site)
+  if (chosenRoles.some((r) => r.inUnit)) await need(actor, ACT_RIGHTS.grant, { unit: unit!.appUnitId }, site)
+  if (chosenRoles.some((r) => !r.inUnit)) await need(actor, ACT_RIGHTS.grant, 'customer', site)
   let granterInUnit: string | null = null
   let granterCustomer: string | null = null
   if (chosenRoles.length > 0) {
@@ -454,7 +456,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
       // checked again at the moment it is applied: the committee and the actor's reach
       const now = (await locateUnit(c.unit.appUnitId)).row
       if (now === null || now.state !== 'active') throw new InviteRefusal('unit_unavailable', 422)
-      if (!(await can(actor, 'idt.membership.manage', { unit: c.unit.appUnitId }))) throw new InviteRefusal('forbidden', 403)
+      if (!(await can(actor, ACT_RIGHTS.invitePlace, { unit: c.unit.appUnitId }))) throw new InviteRefusal('forbidden', 403)
       const existing = await liveMembership(person, c.unit.orgUnitId)
       const { kind, voting } = PARTICIPATION[c.sel.standing!]
       if (existing === null) {
@@ -503,7 +505,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
     for (const role of c.chosenRoles) {
       const info = await roleInfo(role.key)
       const scope: Scope = role.inUnit ? { unit: c.unit!.appUnitId } : 'customer'
-      if (info === null || !info.active || !(await can(actor, 'idt.grant.manage', scope))) {
+      if (info === null || !info.active || !(await can(actor, ACT_RIGHTS.grant, scope))) {
         run.skipped.push({ key: role.key, code: 'role_unavailable' })
         continue
       }
@@ -650,7 +652,7 @@ function leavesBehind(s: Selections, row: InviteRow): boolean {
 }
 
 /** May the actor act on an invitation of this committee (null: of the customer)? */
-const inReach = (actor: InviteActor, unitId: string | null) => can(actor, 'idt.invite.send', unitId === null ? 'customer' : { unit: unitId })
+const inReach = (actor: InviteActor, unitId: string | null) => can(actor, ACT_RIGHTS.inviteSend, unitId === null ? 'customer' : { unit: unitId })
 
 /**
  * The claim on an unfinished invitation for a direct placement that applies exactly its choices (the mail language places nobody), or null: then
@@ -665,7 +667,7 @@ async function claimSameChoices(actor: InviteActor, sel: Selections, open: Invit
 export async function inviteMember(actor: InviteActor, raw: Record<string, unknown>, site: string = SITE): Promise<InviteResult> {
   // the right first, for the committee the request names (an id nobody has is refused like a foreign one)
   const scope: Scope | null = raw.unitId === undefined ? 'customer' : (await locateUnit(raw.unitId)).scope
-  await need(actor, 'idt.invite.send', scope, site)
+  await need(actor, ACT_RIGHTS.inviteSend, scope, site)
 
   const parsed = schema.safeParse(raw)
   if (!parsed.success) throw new InviteRefusal('bad_request', 400)
@@ -783,7 +785,7 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
 async function authorisedInvite(actor: InviteActor, inviteId: string, site: string): Promise<InviteRow> {
   const row = isUuid(inviteId) ? await inviteById(inviteId) : null
   const scope: Scope | null = row === null ? null : row.unitId === null ? 'customer' : (await locateUnit(row.unitId)).scope
-  await need(actor, 'idt.invite.send', scope, site)
+  await need(actor, ACT_RIGHTS.inviteSend, scope, site)
   return row!
 }
 
@@ -870,9 +872,9 @@ async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, si
   const grants = await openGrants(Object.values(placed.grants ?? {}))
   const tenure = placed.tenureId ? await openTenure(placed.tenureId) : null
   const membership = placed.membershipId ? await membershipOpen(placed.membershipId) : false
-  if (tenure !== null || membership) await need(actor, 'idt.membership.manage', unit === null ? null : { unit: unit.appUnitId }, site)
-  if (grants.some((g) => g.orgUnitId !== null)) await need(actor, 'idt.grant.manage', unit === null ? null : { unit: unit.appUnitId }, site)
-  if (grants.some((g) => g.orgUnitId === null)) await need(actor, 'idt.grant.manage', 'customer', site)
+  if (tenure !== null || membership) await need(actor, ACT_RIGHTS.invitePlace, unit === null ? null : { unit: unit.appUnitId }, site)
+  if (grants.some((g) => g.orgUnitId !== null)) await need(actor, ACT_RIGHTS.grant, unit === null ? null : { unit: unit.appUnitId }, site)
+  if (grants.some((g) => g.orgUnitId === null)) await need(actor, ACT_RIGHTS.grant, 'customer', site)
   if ((tenure?.privileged || grants.some((g) => g.privileged)) && !freshLogin(actor)) throw new InviteStepUp()
 
   if (found) await save()
@@ -967,7 +969,7 @@ interface PersonName {
   name: string | null
 }
 
-interface PendingInvite extends PersonName {
+interface PendingInvite extends PersonName, InviteLimits {
   inviteId: string
   language: 'de' | 'en'
   unitId: string | null
@@ -1019,7 +1021,7 @@ function linkTimes(row: InviteRow): { expiresAt: string | null; mayEndAt: string
 
 /** The open invitations the actor may manage (every one with a customer-wide reach, else those of their committees). Accepted ones are not pending. */
 export async function listPending(actor: InviteActor): Promise<PendingList> {
-  const reach = await reachFor(actor, 'idt.invite.send')
+  const reach = await reachFor(actor, ACT_RIGHTS.inviteSend)
   if (!reach.customerWide && reach.units.length === 0) throw new InviteRefusal('forbidden', 403)
   const found = await listOpenInvites(reach.customerWide ? null : reach.units, PENDING_LIMIT + 1)
   const rows = found.slice(0, PENDING_LIMIT)
@@ -1093,7 +1095,10 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     const entries = await Promise.all(batch.map(one))
     entries.forEach((entry, n) => entry !== null && listed.push({ row: batch[n]!, entry }))
   }
-  const access = await readAccess(listed.map((l) => l.row))
+  // what the model says of the listed ones, in a pass each: which buttons, then what access
+  const listedRows = listed.map((l) => l.row)
+  const limits = await fewAtATime(listedRows, await inviteLimits(actor))
+  const access = await readAccess(listedRows)
   // namesakes among all the names of this answer, invited and inviting, are told apart; the account ids go no further
   const labels = markNamesakes(
     listed.flatMap(({ row, entry }) => [
@@ -1101,8 +1106,9 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
       { subject: row.invitedBy, name: entry.invitedBy.name ?? '' },
     ]),
   )
-  const invites = listed.map(({ row, entry }): PendingInvite => ({
+  const invites = listed.map(({ row, entry }, n): PendingInvite => ({
     ...entry,
+    ...limits[n],
     ...access.get(row.id)!,
     name: labels.get(row.kcUserId) ?? entry.name,
     invitedBy: { ...entry.invitedBy, name: labels.get(row.invitedBy) ?? entry.invitedBy.name },
