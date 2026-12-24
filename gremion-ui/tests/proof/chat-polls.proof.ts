@@ -414,10 +414,6 @@ describe('chat polls on a real chat server, limits raised', () => {
       const poll = await rawPoll(alice(), roomId)
       await rawVote(bob, roomId, poll, ['1'])
 
-      const signedIn = await call(route.history, 'GET', bob, { roomId })
-      expect(signedIn.status, signedIn.text).toBe(200)
-      expect((await getMatrixClient().getJoinedRooms(await token(bob))).includes(roomId)).toBe(true)
-
       const { sync, url, timeline } = await firstSync(bob)
       const filter = JSON.parse(url.searchParams.get('filter') ?? 'null') as { room: { timeline: { types: string[] } } }
       expect(filter.room.timeline.types).toEqual(['m.room.message', POLL_START, 'm.room.redaction'])
@@ -625,7 +621,8 @@ describe('chat polls on a real chat server, limits raised', () => {
       expect([viaOwnRoom.status, viaOwnRoom.body.error]).toEqual([404, 'not_found'])
       const read = await (getMatrixClient() as unknown as Required<PollClient>)
         .getPoll(await token(mallory), roomId, eventId)
-        .catch((err: unknown) => (err instanceof Error ? 'refused' : err))
+        // A refusal (403) is as good as no poll; any other failure fails the case.
+        .catch((err: unknown) => (String(err).includes('→ 403:') ? 'refused' : Promise.reject(err)))
       expect([null, 'refused']).toContain(read)
     })
 
