@@ -236,30 +236,57 @@ describe.each([375, 1024])('poll card at %i px', (width) => {
 
 describe.each([320, 375, 1280])('poll card at %i px, a second click on the same place', (width) => {
   const LABELS = {
-    de: { vote: 'Abstimmen', change: 'Stimme ändern', withdraw: 'Stimme zurückziehen', end: 'Umfrage beenden' },
-    en: { vote: 'Vote', change: 'Change vote', withdraw: 'Withdraw vote', end: 'End poll' },
+    de: { vote: 'Abstimmen', change: 'Stimme ändern', withdraw: 'Stimme zurückziehen', confirm: 'Umfrage beenden' },
+    en: { vote: 'Vote', change: 'Change vote', withdraw: 'Withdraw vote', confirm: 'End poll' },
   }
-  type Press = keyof typeof LABELS.de
+  /** `ask` opens the question before the end, `keep` closes it again, `confirm` ends the poll. */
+  type Press = 'vote' | 'change' | 'withdraw' | 'ask' | 'keep' | 'confirm'
+  interface Case {
+    what: Press
+    canEnd: boolean
+    /** The counted vote. */
+    mine: string[]
+    /** A choice that is made and not sent. */
+    choose?: boolean
+    /** Where the poll stands: as the last message, or with messages below it. */
+    place: 'last' | 'middle'
+  }
 
-  /** The conversation scrolled to its end, with the poll as its last message, then one click on a button. */
-  async function press(lang: 'de' | 'en', what: Press, canEnd: boolean, before: string[]) {
+  /** The conversation with the poll in view, then one click on a button. */
+  async function press(lang: 'de' | 'en', { what, canEnd, mine, choose, place }: Case) {
     document.documentElement.lang = lang
     const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
-    const { body, written } = await mount(width, [...range(1, 20), msg(21, poll)], async (_, sent) => {
+    const events = [...range(1, 20), msg(21, poll), ...(place === 'middle' ? range(22, 40) : [])]
+    const { body, written } = await mount(width, events, async (_, sent) => {
       const last = sent.at(-1)?.body as { answers: string[] } | null | undefined
-      return resultOf(poll, { mine: last?.answers ?? before, canEnd, ended: last === null })
+      return resultOf(poll, { mine: last?.answers ?? mine, canEnd, ended: last === null })
     })
-    body.scrollTop = body.scrollHeight
-    await settle()
-    if (what === 'vote' || what === 'change') {
-      body.querySelectorAll<HTMLInputElement>('.poll input')[1]!.click()
-      await settle()
-      body.scrollTop = body.scrollHeight
+    const card = body.querySelector<HTMLElement>('.poll')!
+    const inView = async () => {
+      if (place === 'last') body.scrollTop = body.scrollHeight
+      else card.scrollIntoView({ block: 'center' })
       await settle()
     }
-    const button = [...body.querySelectorAll<HTMLButtonElement>('.poll button')].find(
-      (b) => b.textContent?.trim() === LABELS[lang][what],
-    )!
+    await inView()
+    if (choose || what === 'vote' || what === 'change') {
+      card.querySelectorAll<HTMLInputElement>('input')[1]!.click()
+      await settle()
+      await inView()
+    }
+    if (what === 'keep' || what === 'confirm') {
+      card.querySelector<HTMLButtonElement>('[data-poll="end"]')!.click()
+      await settle()
+      // the whole question, as a reader would scroll to it
+      await inView()
+    }
+    const button =
+      what === 'ask'
+        ? card.querySelector<HTMLButtonElement>('[data-poll="end"]')!
+        : what === 'keep'
+          ? card.querySelector<HTMLButtonElement>('[data-poll="keep"]')!
+          : [...card.querySelectorAll<HTMLButtonElement>('button:not([data-poll])')].find(
+              (b) => b.textContent?.trim() === LABELS[lang][what],
+            )!
     // the corners, the edges and the middle
     const box = button.getBoundingClientRect()
     const points = [0.08, 0.5, 0.92].flatMap((down) =>
@@ -271,39 +298,51 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
   }
 
   const at = ([x, y]: readonly [number, number]) => document.elementFromPoint(x, y)?.closest('button') ?? null
-  /** A button that sends a request when clicked: the two that only open and close the question do not. */
+  /** A button that sends a request when clicked: the one that opens and closes the question does not. */
   const sends = (b: HTMLButtonElement | null) =>
     b !== null && b.getAttribute('aria-disabled') !== 'true' && !b.matches('[data-poll]')
 
-  const CASES: [Press, boolean, string[]][] = [
-    ['vote', false, []],
-    ['vote', true, []],
-    ['change', false, ['1']],
-    ['change', true, ['1']],
-    ['withdraw', false, ['1']],
-    ['withdraw', true, ['1']],
-    ['end', true, []],
-    ['end', true, ['1']],
+  const CASES: Omit<Case, 'place'>[] = [
+    { what: 'vote', canEnd: false, mine: [] },
+    { what: 'vote', canEnd: true, mine: [] },
+    { what: 'change', canEnd: false, mine: ['1'] },
+    { what: 'change', canEnd: true, mine: ['1'] },
+    { what: 'withdraw', canEnd: false, mine: ['1'] },
+    { what: 'withdraw', canEnd: true, mine: ['1'] },
+    ...(['ask', 'keep', 'confirm'] as const).flatMap((what) => [
+      { what, canEnd: true, mine: [] },
+      { what, canEnd: true, mine: [], choose: true },
+      { what, canEnd: true, mine: ['1'] },
+      { what, canEnd: true, mine: ['1'], choose: true },
+    ]),
   ]
 
-  test.each(['de', 'en'] as const)('finds no button that sends anything (%s)', async (lang) => {
-    for (const [what, canEnd, before] of CASES) {
-      const { points } = await press(lang, what, canEnd, before)
-      const found = points.map(at).filter(sends).map((b) => b!.textContent?.trim())
-      expect(found, `after ${what}, end ${canEnd}, own vote ${before.join()}`).toEqual([])
+  test.each([
+    ['de', 'last'],
+    ['de', 'middle'],
+    ['en', 'last'],
+    ['en', 'middle'],
+  ] as const)('finds no button that sends anything (%s, poll %s)', { timeout: 60_000 }, async (lang, place) => {
+    const found: string[] = []
+    for (const one of CASES) {
+      const { points } = await press(lang, { ...one, place })
+      for (const b of points.map(at).filter(sends)) {
+        found.push(`${one.what} end=${one.canEnd} mine=${one.mine.join()} chosen=${!!one.choose}: ${b!.textContent?.trim()}`)
+      }
       cleanup()
       document.body.innerHTML = ''
       FakeEventSource.instances = []
       roomStore.set({})
       selectedRoomId.set(null)
     }
+    expect([...new Set(found)]).toEqual([])
   })
 
   test.each([
     ['vote', []],
     ['change', ['1']],
-  ] as const)('sends one request for a %s and a second click after its answer', async (what, before) => {
-    const { written, points } = await press('de', what, true, [...before])
+  ] as const)('sends one request for a %s and a second click after its answer', async (what, mine) => {
+    const { written, points } = await press('de', { what, canEnd: true, mine: [...mine], place: 'last' })
     at(points[4]!)?.click()
     await settle()
     expect(written.map((w) => w.body)).toEqual([{ answers: ['2'] }])

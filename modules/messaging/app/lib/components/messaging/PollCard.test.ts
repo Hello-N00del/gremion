@@ -587,14 +587,35 @@ describe('poll card: ending', () => {
   it('asks before it ends, and cancel sends nothing', async () => {
     const fetchMock = serve(result({ canEnd: true }))
     const { container } = await mount()
+    const ask = button(container, 'Umfrage beenden')
+    ask.focus()
     await press(container, 'Umfrage beenden')
     expect(text(container)).toContain('Umfrage jetzt beenden? Danach kann niemand mehr abstimmen.')
-    expect(buttons(container)).toEqual(['Abbrechen', 'Umfrage beenden'])
-    expect(document.activeElement).toBe(button(container, 'Abbrechen'))
+    expect(buttons(container)).toEqual(['Abstimmen', 'Abbrechen', 'Umfrage beenden'])
+    // the same button, with the focus still on it, now closes the question
+    expect(button(container, 'Abbrechen')).toBe(ask)
+    expect(document.activeElement).toBe(ask)
+    expect(description(ask)).toEqual(['Umfrage jetzt beenden? Danach kann niemand mehr abstimmen.'])
     await press(container, 'Abbrechen')
     expect(writes(fetchMock)).toEqual([])
     expect(text(container)).not.toContain('Umfrage jetzt beenden?')
-    expect(document.activeElement).toBe(button(container, 'Umfrage beenden'))
+    expect(button(container, 'Umfrage beenden')).toBe(ask)
+    expect(ask.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('takes no vote, change or withdrawal while it asks about the end', async () => {
+    const fetchMock = serve(result({ mine: ['1'], canEnd: true }))
+    const { container } = await mount()
+    await choose(container, 1)
+    await press(container, 'Umfrage beenden')
+    expect(inactive(container, 'Stimme ändern')).toBe(true)
+    expect(inactive(container, 'Stimme zurückziehen')).toBe(true)
+    await press(container, 'Stimme ändern')
+    await press(container, 'Stimme zurückziehen')
+    expect(writes(fetchMock)).toEqual([])
+    await press(container, 'Abbrechen')
+    expect(inactive(container, 'Stimme ändern')).toBe(false)
+    expect(inactive(container, 'Stimme zurückziehen')).toBe(false)
   })
 
   it('ends after the confirmation, once for two quick clicks', async () => {
@@ -620,7 +641,7 @@ describe('poll card: ending', () => {
     await press(container, 'Umfrage beenden')
     await press(container, 'Umfrage beenden')
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Bitte warte einen Moment und versuche es dann erneut.')
-    expect(buttons(container)).toEqual(['Abbrechen', 'Umfrage beenden'])
+    expect(buttons(container)).toEqual(['Abstimmen', 'Abbrechen', 'Umfrage beenden'])
   })
 })
 

@@ -161,18 +161,6 @@
     sending = false
   }
 
-  async function askEnd() {
-    confirming = true
-    await tick()
-    card?.querySelector<HTMLElement>('[data-poll="keep"]')?.focus()
-  }
-
-  async function keepOpen() {
-    confirming = false
-    await tick()
-    card?.querySelector<HTMLElement>('[data-poll="end"]')?.focus()
-  }
-
   function choose(id: string, on: boolean) {
     const next = single ? [id] : on ? [...selected, id] : selected.filter((other) => other !== id)
     choices++
@@ -284,25 +272,47 @@
   {#if open && (result || !failed)}
     <!-- The row is there before the result, so that the card hardly changes its height when it arrives.
          aria-disabled, not disabled: the focus stays on a button while its request runs. -->
-    <div class="poll-actions" class:poll-confirm={controls && confirming}>
-      {#if controls && confirming}
-        <p class="poll-note poll-question">{$t('messaging.poll.endConfirm')}</p>
-        <Button variant="outline" size="sm" data-poll="keep" onclick={() => void keepOpen()}>{$t('members.new.cancel')}</Button>
-        <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
-      {:else if controls}
-        <!-- The first button stays in its place and is inactive once the choice is counted, so a second click
-             there sends nothing. Withdraw comes last, so that no other button moves into its place. -->
-        <Button size="sm" aria-disabled={sending || !unsent} onclick={() => { if (unsent) void vote(inPollOrder(selected)) }}>
+    <!-- No button takes the place of another, so a second click on the same place sends nothing: the first
+         one stays and is inactive once the choice is counted, "End poll" turns into "Cancel" where it is, and
+         "Withdraw" comes last. The question and the button that ends the poll stand below the row. -->
+    <div class="poll-actions">
+      {#if controls}
+        <Button
+          size="sm"
+          aria-disabled={sending || confirming || !unsent}
+          onclick={() => { if (unsent && !confirming) void vote(inPollOrder(selected)) }}
+        >
           {mine.length === 0 ? $t('messaging.poll.vote') : $t('messaging.poll.change')}
         </Button>
         {#if result?.canEnd}
-          <Button variant="ghost" size="sm" data-poll="end" onclick={() => void askEnd()}>{$t('messaging.poll.end')}</Button>
+          <Button
+            variant={confirming ? 'outline' : 'ghost'}
+            size="sm"
+            data-poll={confirming ? 'keep' : 'end'}
+            aria-describedby={confirming ? `${uid}-end-question` : undefined}
+            onclick={() => { confirming = !confirming }}
+          >
+            {confirming ? $t('members.new.cancel') : $t('messaging.poll.end')}
+          </Button>
         {/if}
         {#if mine.length > 0}
-          <Button variant="outline" size="sm" aria-disabled={sending} onclick={() => void vote([])}>{$t('messaging.poll.withdraw')}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-disabled={sending || confirming}
+            onclick={() => { if (!confirming) void vote([]) }}
+          >
+            {$t('messaging.poll.withdraw')}
+          </Button>
         {/if}
       {/if}
     </div>
+    {#if controls && confirming}
+      <div class="poll-confirm">
+        <p class="poll-note poll-question" id="{uid}-end-question">{$t('messaging.poll.endConfirm')}</p>
+        <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
+      </div>
+    {/if}
   {/if}
 
   <p class="poll-note poll-binding">{$t('messaging.poll.notBinding')}</p>
@@ -437,11 +447,13 @@
     gap: 8px;
     min-height: var(--touch-target-min);
   }
-  /* The question and the two buttons stand under each other, and the question is as high as a button. So
-     the button that ends the poll comes further down than "End poll" stood, in whichever row that was. */
+  /* The question is as high as a button: also when the row becomes shorter with "Cancel", the button that
+     ends the poll stays below where "End poll" stood. */
   .poll-confirm {
+    display: flex;
     flex-direction: column;
     align-items: flex-start;
+    gap: 8px;
   }
   .poll-question {
     display: flex;
