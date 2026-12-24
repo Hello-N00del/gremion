@@ -59,6 +59,7 @@ import { normaliseHost } from '$lib/server/tenant/host'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
+import { heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
 import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
 import {
   addressOfSubject,
@@ -101,6 +102,7 @@ import {
   type Standing,
 } from './invite-store'
 import { NOT_OFFERED_ROLES, ROSTER_ROLES } from './roles'
+import { markNamesakes } from '$lib/server/members/person-mark'
 import { authorise, isUuid, locateUnit, reachFor, ROLE_KEY, type UnitRef } from './scope'
 import { basisSchema } from './voting'
 
@@ -343,9 +345,6 @@ const codeOf = (err: unknown): string | null => {
 
 // ---- the record of the writes -------------------------------------------------------------------------------------------------
 
-type Write = 'membership' | 'tenure' | `grant:${string}`
-const roleOf = (what: `grant:${string}`): string => what.slice('grant:'.length)
-
 /** The id recorded for a write. A noted write without one is a write whose answer was lost. */
 function recordedId(p: Placed, what: Write): string | undefined {
   if (what === 'membership') return p.membershipId
@@ -361,19 +360,6 @@ function record(p: Placed, what: Write, id: string | undefined): void {
     const { [roleOf(what)]: _old, ...others } = p.grants ?? {}
     p.grants = id === undefined ? others : { ...others, [roleOf(what)]: id }
   }
-}
-
-/** What the model holds now of one of these writes (made no later than `until`), or null. */
-async function heldNow(what: Write, sel: Selections, unit: UnitRef | null, personId: string, until: string | null = null): Promise<string | null> {
-  if (what === 'membership') return unit === null ? null : ((await liveMembership(personId, unit.orgUnitId, until))?.id ?? null)
-  if (what === 'tenure') {
-    const seat = sel.seatId === null ? null : await seatInfo(sel.seatId)
-    return seat === null ? null : liveTenure(personId, seat.seatId, until)
-  }
-  const info = await roleInfo(roleOf(what))
-  if (info === null) return null
-  if (info.scopeLevel !== 'body') return liveGrant(personId, info.key, null, until)
-  return unit === null ? null : liveGrant(personId, info.key, unit.orgUnitId, until)
 }
 
 /** Records what the model holds for every noted write that has no id. True when it found one. */
@@ -985,10 +971,15 @@ interface PendingInvite extends PersonName {
   inviteId: string
   language: 'de' | 'en'
   unitId: string | null
+  /** the standing the person has now; the chosen one while there is none */
   standing: Standing | null
   seatId: string | null
   roleKeys: string[]
   admin: boolean
+  /** what of the choices the person has */
+  access: InviteAccess
+  /** the account of the invited person is switched off: no link signs them in */
+  accountOff: boolean
   state: InviteState
   invitedAt: string
   /** when the link of the last confirmed mail stops working; null when no mail is known to have gone */
@@ -1043,18 +1034,20 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
   }
 
   const inviters = new Map<string, Promise<PersonName>>()
-  const lookUp = async (id: string): Promise<PersonName> => {
+  /** null = the directory did not name the account */
+  const account = async (id: string): Promise<KcUser | null> => {
     try {
-      return nameOf(await kc.getUser(id))
+      return await kc.getUser(id)
     } catch (err) {
       if (!(err instanceof Error && err.message === 'User not found')) unavailable('getUser', err)
-      return { handle: null, name: null }
+      return null
     }
   }
+  const personName = (u: KcUser | null): PersonName => (u === null ? { handle: null, name: null } : nameOf(u))
   const inviter = (id: string) => {
     let hit = inviters.get(id)
     if (!hit) {
-      hit = lookUp(id)
+      hit = account(id).then(personName)
       inviters.set(id, hit)
     }
     return hit
@@ -1072,11 +1065,14 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
     if (has) await markAccepted(row.id).catch((err: unknown) => console.error(`[invite] an accepted invitation could not be noted (code accept_not_noted, ${causeOf(err)})`))
     return has
   }
-  const one = async (row: InviteRow): Promise<PendingInvite | null> => {
+  type Listed = Omit<PendingInvite, 'access'>
+  const one = async (row: InviteRow): Promise<Listed | null> => {
     if (await accepted(row)) return null
+    const invitee = await account(row.kcUserId)
     return {
       inviteId: row.id,
-      ...(await lookUp(row.kcUserId)),
+      ...personName(invitee),
+      accountOff: invitee !== null && !invitee.enabled,
       language: row.language,
       unitId: row.unitId,
       standing: row.standing,
@@ -1091,9 +1087,25 @@ export async function listPending(actor: InviteActor): Promise<PendingList> {
       invitedBy: await inviter(row.invitedBy),
     }
   }
-  const invites: PendingInvite[] = []
+  const listed: { row: InviteRow; entry: Listed }[] = []
   for (let i = 0; i < rows.length; i += 8) {
-    for (const entry of await Promise.all(rows.slice(i, i + 8).map(one))) if (entry !== null) invites.push(entry)
+    const batch = rows.slice(i, i + 8)
+    const entries = await Promise.all(batch.map(one))
+    entries.forEach((entry, n) => entry !== null && listed.push({ row: batch[n]!, entry }))
   }
+  const access = await readAccess(listed.map((l) => l.row))
+  // namesakes among all the names of this answer, invited and inviting, are told apart; the account ids go no further
+  const labels = markNamesakes(
+    listed.flatMap(({ row, entry }) => [
+      { subject: row.kcUserId, name: entry.name ?? '' },
+      { subject: row.invitedBy, name: entry.invitedBy.name ?? '' },
+    ]),
+  )
+  const invites = listed.map(({ row, entry }): PendingInvite => ({
+    ...entry,
+    ...access.get(row.id)!,
+    name: labels.get(row.kcUserId) ?? entry.name,
+    invitedBy: { ...entry.invitedBy, name: labels.get(row.invitedBy) ?? entry.invitedBy.name },
+  }))
   return { invites, directoryUnavailable, truncated: found.length > PENDING_LIMIT }
 }
