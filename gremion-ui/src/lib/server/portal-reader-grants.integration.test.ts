@@ -279,9 +279,8 @@ const INTERNAL_COLUMNS = {
 async function columnsOf(sql: postgres.Sql, table: string): Promise<string[]> {
   const rows = await sql<{ name: string }[]>`
     SELECT attname::text AS name FROM pg_attribute
-    WHERE attrelid = ${'public.' + table}::regclass AND attnum > 0 AND NOT attisdropped
-    ORDER BY attname`
-  return rows.map((r) => r.name)
+    WHERE attrelid = ${'public.' + table}::regclass AND attnum > 0 AND NOT attisdropped`
+  return rows.map((r) => r.name).sort()
 }
 
 /**
