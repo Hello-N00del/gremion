@@ -40,6 +40,11 @@ describe('files page: the storage figure', () => {
     await waitFor(() => expect(line(container)).toBe('Speicherplatz für Dateien: 0,0 GB von 200 GB belegt Persönliche Ordner ließen sich nicht vollständig messen.'))
   })
 
+  it('adds that group folders are missing from the figure', async () => {
+    const { container } = show(Promise.resolve({ usedBytes: 0, limitBytes: 200 * GIB, personalFoldersMissing: false, groupFoldersMissing: true }))
+    await waitFor(() => expect(line(container)).toBe('Speicherplatz für Dateien: 0,0 GB von 200 GB belegt Nicht alle Gruppenordner ließen sich messen.'))
+  })
+
   it('says so when there is no figure', async () => {
     const { container } = show(Promise.resolve({ usedBytes: null, limitBytes: 200 * GIB, personalFoldersMissing: true }))
     await waitFor(() => expect(line(container)).toBe('Der belegte Speicherplatz für Dateien lässt sich gerade nicht ermitteln.'))

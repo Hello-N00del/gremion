@@ -77,8 +77,8 @@ describe('what is counted', () => {
     h.folders = [folder(1, mount(A, 'u1'), 10), folder(2, mount(B, 'u2'), 1000), folder(3, 'Vorstand', 7000)]
     h.accounts = new Map([[A, ['a1', 'a2']], [B, ['b1']]])
     h.usage = new Map([['a1', 1], ['a2', 2], ['b1', 4000], ['admin', 8000]])
-    expect(await inA(storageOverview)).toEqual({ usedBytes: 13, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: false })
-    expect(await inB(storageOverview)).toEqual({ usedBytes: 5000, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: false })
+    expect(await inA(storageOverview)).toEqual({ usedBytes: 13, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: false, groupFoldersMissing: false })
+    expect(await inB(storageOverview)).toEqual({ usedBytes: 5000, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: false, groupFoldersMissing: false })
   })
 
   it('includes a folder of a unit without the folder flag and a keyed folder no ledger row names, each once', async () => {
@@ -92,9 +92,21 @@ describe('what is counted', () => {
     expect(await used()).toBe(321)
   })
 
-  it('counts a folder that is not scanned yet as 0', async () => {
-    h.folders = [folder(1, mount(A, 'u1'), -1), folder(2, mount(A, 'u2'), 7)]
-    expect(await used()).toBe(7)
+  it('counts a folder that is not scanned yet as 0, marks the figure and logs how many there are', async () => {
+    h.folders = [folder(1, mount(A, 'u1'), -1), folder(2, mount(A, 'u2'), 7), folder(3, mount(B, 'u3'), -1)]
+    expect(await inA(storageOverview)).toMatchObject({ usedBytes: 7, groupFoldersMissing: true })
+    await expect(room(1)).resolves.toBeTypeOf('function')
+    expect(logged.join()).toContain('[files:storage]')
+    expect(logged.join()).toContain('"folders":2,"withoutFigure":1')
+    expect(logged.join()).not.toContain('Vorstand')
+  })
+
+  it('takes the mark away once every folder has a figure', async () => {
+    aHolds(-1)
+    expect(await inA(storageOverview)).toMatchObject({ groupFoldersMissing: true })
+    aHolds(3)
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(await inA(storageOverview)).toMatchObject({ usedBytes: 3, groupFoldersMissing: false })
   })
 
   it('sums more than one page of realm accounts', async () => {
@@ -251,7 +263,7 @@ describe('when measuring fails', () => {
     h.userUsage.mockRejectedValue(Object.assign(new Error('answer names person-one'), { status: 500 }))
     await expect(room(10)).resolves.toBeTypeOf('function')
     await expect(room(11)).rejects.toMatchObject({ status: 507 })
-    expect(await inA(storageOverview)).toEqual({ usedBytes: STORAGE_LIMIT_BYTES - 10, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: true })
+    expect(await inA(storageOverview)).toEqual({ usedBytes: STORAGE_LIMIT_BYTES - 10, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: true, groupFoldersMissing: false })
     expect(logged.join()).toContain('"status":500')
     expect(logged.join()).not.toContain('person-one')
   })

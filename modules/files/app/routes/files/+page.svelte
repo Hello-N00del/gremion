@@ -45,6 +45,7 @@
             {:else}
               {$t('files.storageUsed', { used: gigabytes(storage.usedBytes, 1), limit: gigabytes(storage.limitBytes, 0) })}
               {#if storage.personalFoldersMissing}{$t('files.storagePersonalMissing')}{/if}
+              {#if storage.groupFoldersMissing}{$t('files.storageFoldersMissing')}{/if}
             {/if}
           </p>
         {/await}

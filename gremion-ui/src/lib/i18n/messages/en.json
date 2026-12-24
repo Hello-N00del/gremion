@@ -2668,6 +2668,7 @@
   "files.storageUsed": "File storage: {used} of {limit} used",
   "files.storageUnknown": "The used file storage cannot be determined right now.",
   "files.storagePersonalMissing": "Personal folders could not be fully measured.",
+  "files.storageFoldersMissing": "Not all group folders could be measured.",
   "files.unitFolderFixed": "The folder of a committee cannot be renamed or moved here. It follows the name of the committee.",
   "files.unitFolderKept": "The folder of a committee cannot be deleted here. It disappears only with the committee.",
   "board.cardCountOne": "{n} card",

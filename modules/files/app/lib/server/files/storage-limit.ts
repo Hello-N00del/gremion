@@ -8,9 +8,11 @@
 //
 // The figure is measured at most every five minutes and before an upload is refused. What is being written is added
 // to it until the write ends; a failed write gives its bytes back, a successful one stays added until a measurement
-// that began after it ended. A group folder figure that was never measured refuses uploads (503), so the limit is never
-// silently off. Personal storage comes from one call over all accounts of the instance; when that fails, uploads
-// go on with the last personal figure (or none), and the overview says that it is missing.
+// that began after it ended. A group folder figure that was never measured refuses uploads (503), so the limit is
+// never silently off. A group folder Nextcloud has no figure for (a negative size: not scanned yet) counts as 0:
+// uploads go on, it is logged and the overview says that the figure is incomplete. Personal storage comes from one
+// call over all accounts of the instance; when that fails, uploads go on with the last personal figure (or none),
+// and the overview says that it is missing.
 import { error } from '@sveltejs/kit'
 import { m } from '$lib/i18n/paraglide/messages.js'
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
@@ -38,6 +40,8 @@ interface Figure {
   /** bytes in the group folders; null until they were measured once */
   folders: number | null
   foldersAt: number
+  /** true while the folder figure is not a full one */
+  foldersMissing: boolean
   personal: number
   /** true while the personal figure is not a full one */
   personalMissing: boolean
@@ -55,7 +59,7 @@ function figureOfCurrentTenant(): Figure {
   const id = getTenant().id
   let figure = figures.get(id)
   if (!figure) {
-    figure = { folders: null, foldersAt: 0, personal: 0, personalMissing: true, writing: 0, written: 0, startedAt: 0, running: null }
+    figure = { folders: null, foldersAt: 0, foldersMissing: true, personal: 0, personalMissing: true, writing: 0, written: 0, startedAt: 0, running: null }
     figures.set(id, figure)
   }
   return figure
@@ -78,18 +82,23 @@ function logFailure(part: string, err: unknown): void {
   })
 }
 
-async function groupFolderBytes(): Promise<number> {
+async function groupFolderBytes(): Promise<{ bytes: number; complete: boolean }> {
   const key = currentTenantKey()
   const [folders, units] = await Promise.all([createNextcloudClient().listGroupFolders(), listOrgUnits()])
   // a folder from before the namespace carries no key: the ledger of its unit says whose it is
   const recorded = new Set((await listUnitFolders(units)).map((f) => f.mountPoint))
   let bytes = 0
+  let counted = 0
+  let withoutFigure = 0
   for (const folder of folders) {
     if (mountKeyOf(folder.mountPoint) !== key && !recorded.has(folder.mountPoint)) continue
     if (folder.size === undefined) throw Object.assign(new Error('a group folder reports no size'), { name: 'FolderSizeMissing' })
-    bytes += Math.max(0, folder.size)
+    counted++
+    if (folder.size < 0) withoutFigure++
+    else bytes += folder.size
   }
-  return bytes
+  if (withoutFigure > 0) console.warn('[files:storage] not every group folder has a size figure:', { folders: counted, withoutFigure })
+  return { bytes, complete: withoutFigure === 0 }
 }
 
 async function personalFolderBytes(): Promise<{ bytes: number; complete: boolean }> {
@@ -130,8 +139,9 @@ function measure(figure: Figure): Promise<unknown> {
   const writtenBefore = figure.written
   figure.startedAt = startedAt
   const folders = groupFolderBytes().then(
-    (bytes) => {
+    ({ bytes, complete }) => {
       figure.folders = bytes
+      figure.foldersMissing = !complete
       figure.foldersAt = startedAt
       figure.written -= writtenBefore
     },
@@ -204,7 +214,12 @@ export function incomingBytes(request: Request): number {
 }
 
 /** The figure as an administrator is shown it. Never rejects: `usedBytes` is null when there is none. */
-export async function storageOverview(): Promise<{ usedBytes: number | null; limitBytes: number; personalFoldersMissing: boolean }> {
+export async function storageOverview(): Promise<{
+  usedBytes: number | null
+  limitBytes: number
+  personalFoldersMissing: boolean
+  groupFoldersMissing: boolean
+}> {
   try {
     const figure = figureOfCurrentTenant()
     await refresh(figure, FRESH_MS)
@@ -212,9 +227,10 @@ export async function storageOverview(): Promise<{ usedBytes: number | null; lim
       usedBytes: figure.folders === null ? null : usedBytes(figure),
       limitBytes: STORAGE_LIMIT_BYTES,
       personalFoldersMissing: figure.personalMissing,
+      groupFoldersMissing: figure.foldersMissing,
     }
   } catch (err) {
     logFailure('overview', err)
-    return { usedBytes: null, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: true }
+    return { usedBytes: null, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: true, groupFoldersMissing: true }
   }
 }
