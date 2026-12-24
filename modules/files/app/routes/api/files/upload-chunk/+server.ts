@@ -58,7 +58,7 @@ export const POST: RequestHandler = async (event) => {
   // The chunk PUT + assemble MOVE go through the files backend seam. Flag OFF
   // (FILES_BACKEND unset) → the inprocess client runs the SAME raw admin-Basic
   // fetch path this handler used before the seam (env via $env/dynamic/private,
-  // PUT the padded chunk, MOVE-assemble on the last chunk — byte-identical);
+  // PUT the padded chunk, MOVE-assemble on the last chunk);
   // FILES_BACKEND=service routes the chunk to the files leaf, which assembles it
   // Nextcloud-side. Auth + uploadId/path validation stay above so a rejected
   // request never reaches Nextcloud.

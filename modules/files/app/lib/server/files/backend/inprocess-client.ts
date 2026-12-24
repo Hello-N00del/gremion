@@ -70,9 +70,10 @@ export class InprocessFilesClient implements FilesBackendPort {
   }
 
   // ── Chunked upload assembly ───────────────────────────────────────────────────
-  // Byte-identical to routes/api/files/upload-chunk/+server.ts steps 4–6: env
+  // Steps 4–6 of the upload-chunk route as it was before the seam: env
   // resolution via $env/dynamic/private, PUT the padded chunk, MOVE-assemble on
-  // the last chunk. Auth + param/path validation stay in the route handler
+  // the last chunk, with the literal name encoded per segment in the
+  // Destination. Auth + param/path validation stay in the route handler
   // (thrown BEFORE this is called), so no fetch runs on a rejected request.
   async uploadChunk(input: UploadChunkInput): Promise<UploadChunkResult> {
     // G-023: env via `$env/dynamic/private`, not `process.env`.
