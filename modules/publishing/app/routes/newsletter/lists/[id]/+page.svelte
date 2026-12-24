@@ -118,11 +118,9 @@
 <style>
   /* The page takes its width from its content in the app shell: never more than the column gives. */
   .list-page { max-width: min(48rem, 100%); }
-  /* The larger touch text (app.css, #219), or a window zoomed as narrow as a phone, must not push the button off the
-     screen: the row wraps, so both fields keep a usable width. A style rule, not a utility class, as in the create row
-     one level up. */
-  @media (pointer: coarse), (max-width: 439.98px) {
-    form { flex-wrap: wrap; }
-    form input { flex-basis: 12em; min-width: 0; }
-  }
+  /* Where the row does not hold both fields and the button, it wraps, so both fields keep a usable width and the button
+     stays on the screen. At every width and with every pointer: the row needs more room than a phone's. A style rule,
+     not a utility class, as in the create row one level up. */
+  form { flex-wrap: wrap; }
+  form input { flex-basis: 12em; min-width: 0; }
 </style>
