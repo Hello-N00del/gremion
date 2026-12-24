@@ -32,7 +32,7 @@ function causeKinds(err: unknown): string {
   let link = err instanceof Error ? err.cause : undefined
   while (link instanceof Error && kinds.length < 5) {
     const { code, status } = link as { code?: unknown; status?: unknown }
-    kinds.push(String(code ?? status ?? link.name))
+    kinds.push(typeof code === 'string' ? code : typeof status === 'number' ? String(status) : link.name)
     link = link.cause
   }
   return kinds.join(', ')

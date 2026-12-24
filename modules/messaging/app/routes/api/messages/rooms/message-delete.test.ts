@@ -498,7 +498,7 @@ describe('DELETE message: a message that is deleted already', () => {
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
-    expectNothingRedacted()
+    expect(h.redactEventAsAdmin).not.toHaveBeenCalled()
     expectAudit('ca-1', 'ok')
   })
 
@@ -548,6 +548,7 @@ describe('DELETE message: a room whose unit cannot be read', () => {
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
+    expect(h.redactEventAsAdmin).toHaveBeenCalledTimes(1)
     expectAudit('ca-1', 'ok')
   })
 })
