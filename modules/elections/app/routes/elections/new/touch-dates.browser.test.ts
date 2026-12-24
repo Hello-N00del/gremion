@@ -110,7 +110,7 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
           expect(field.getBoundingClientRect().width, 'field width').toBeGreaterThanOrEqual(neededWidth(field) - 0.5)
         }
         const gap = parseFloat(getComputedStyle(row).columnGap)
-        const bothFit = neededWidth(start) + gap + neededWidth(end) <= row.getBoundingClientRect().width + 0.5
+        const bothFit = neededWidth(start) + gap + neededWidth(end) <= row.getBoundingClientRect().width + 0.05
         expect(stacked, 'side by side exactly where the row holds both').toBe(!bothFit)
         asserted++
       })
