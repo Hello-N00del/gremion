@@ -433,6 +433,8 @@ deleted files free room; a figure younger than 30 seconds is not measured again.
 - A write that is still running is counted from the moment it is let through.
 - A write that fails gives its bytes back at once. Should Nextcloud have stored it all the same, the next
   measurement finds it.
+- A write that Nextcloud does not answer in time counts as failed, although Nextcloud may still be carrying it out,
+  as with a very large copy. It is then not counted until a measurement finds what was stored.
 - A write that succeeded stays added until a measurement that began after it ended. A measurement taken while a
   write ran may hold part of it already, so for that time the figure can count those bytes twice.
 - The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
