@@ -8,7 +8,7 @@ import { Role, type SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import { requireSetupRateLimit, checkAndIncrement, RATE_LIMITS } from '$lib/server/rate-limit'
 import { clientIpWithReason } from '$lib/server/client-ip'
-import { isAllowedSmtpPort, resolveSmtpTarget, REFUSAL_HINT, DNS_FAILURE_HINT } from '$lib/server/mail/smtp-target-guard'
+import { isAllowedSmtpPort, resolveSmtpTarget, DNS_TIMEOUT_MS } from '$lib/server/mail/smtp-target-guard'
 import { currentTenantId, getTenant } from '$lib/server/tenant/context'
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { readConfig } from '$lib/server/config'
@@ -122,7 +122,7 @@ export const POST: RequestHandler = async (event) => {
   // TASK-042 R28: the per-USER cap (same budget as the per-IP one above).
   const { limit, windowMs } = RATE_LIMITS.setup
   if (!checkAndIncrement(`${currentTenantId()}|setup:test-smtp-user:${sessionUser.id}`, limit, windowMs)) {
-    return json({ success: false, error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': '60' } })
+    return json({ success: false, error: m['smtpTest.rateLimited']() }, { status: 429, headers: { 'Retry-After': '60' } })
   }
 
   // The recipient is the admin's own address from the session, decided before any
@@ -139,7 +139,7 @@ export const POST: RequestHandler = async (event) => {
   const parsed = smtpTestSchema.safeParse(body)
   if (!parsed.success) {
     return json(
-      { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' },
+      { success: false, error: m['smtpTest.invalidInput']() },
       { status: 400 },
     )
   }
@@ -167,6 +167,8 @@ export const POST: RequestHandler = async (event) => {
   // exists, so no timing or error-string difference leaks the probe result.
   const target = await resolveSmtpTarget(host)
   if (!target.allowed) {
+    // Two causes, two hints: the private-range opt-in is the wrong advice for a name that did not
+    // resolve (usually a typo or a resolver outage). The refusal hint names the guard's exact rule.
     const dns = target.reason === 'dns'
     return json(
       {
@@ -174,7 +176,9 @@ export const POST: RequestHandler = async (event) => {
         error: dns
           ? m['smtpTest.hostUnresolved']()
           : m['smtpTest.hostNotAllowed'](),
-        hint: dns ? DNS_FAILURE_HINT : REFUSAL_HINT,
+        hint: dns
+          ? m['smtpTest.dnsFailureHint']({ seconds: DNS_TIMEOUT_MS / 1000 })
+          : m['smtpTest.refusalHint'](),
       },
       { status: 400 },
     )

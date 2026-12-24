@@ -17,6 +17,8 @@
   import { senderInitials, senderLabel } from '$lib/components/messaging/sender-label'
   import { groupByDay } from '$lib/components/messaging/day-groups'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
+  import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
+  import { Button } from '$lib/components/ui/button'
 
   let rooms = $derived(Object.values($roomStore))
   // FLOW-MSG-001 (TASK-009 lane B, row 15): archived rooms move to their own
@@ -176,6 +178,24 @@
     }
   }
 
+  // A deleted message keeps its sender and time; its content leaves the store.
+  function asDeleted(message: MatrixMessage): MatrixMessage {
+    return { ...message, body: '', url: undefined, deleted: true }
+  }
+
+  // One room's messages after a sync batch. A message already loaded is replaced where it stands (a
+  // reconnect delivers the timeline again) and never loses its deleted state. A redaction of a message
+  // that is not loaded is ignored.
+  function mergeMessages(loaded: MatrixMessage[], events: MatrixMessage[], redactions: string[]): MatrixMessage[] {
+    const byId = new Map(loaded.map((m) => [m.eventId, m]))
+    for (const event of events) byId.set(event.eventId, byId.get(event.eventId)?.deleted ? asDeleted(event) : event)
+    for (const eventId of redactions) {
+      const message = byId.get(eventId)
+      if (message) byId.set(eventId, asDeleted(message))
+    }
+    return [...byId.values()]
+  }
+
   onMount(async () => {
     clockTimer = setInterval(() => { clock = Date.now() }, CLOCK_TICK_MS)
     if (typeof window.matchMedia === 'function') {
@@ -205,7 +225,7 @@
       try {
         const sync = JSON.parse(e.data as string) as {
           nextBatch: string
-          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number }>
+          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[] }>
         }
         // Real data flowed again — re-arm the outage toast. Deliberately NOT on
         // onopen: a permanently failing sync reconnects every 15 s, and re-arming
@@ -217,7 +237,7 @@
             if (updated[r.roomId]) {
               updated[r.roomId] = {
                 ...updated[r.roomId],
-                messages: [...updated[r.roomId].messages, ...r.events],
+                messages: mergeMessages(updated[r.roomId].messages, r.events, r.redactions ?? []),
                 unreadCount: r.unreadCount
               }
             }
@@ -288,6 +308,67 @@
       toast.error($t('messages.messageCouldNotBe'))
     } finally {
       sending = false
+    }
+  }
+
+  // ── Deleting a message (issue 208): own messages in an active room; room admins every message ──
+  // Who may really delete is decided by the server; this only decides where the action is offered.
+  let pendingDelete = $state.raw<{ roomId: string; eventId: string } | null>(null)
+  let deleteReason = $state('')
+  let deletingMessage = $state(false)
+
+  function askDelete(eventId: string) {
+    const roomId = $selectedRoomId
+    if (!roomId) return
+    deleteReason = ''
+    pendingDelete = { roomId, eventId }
+  }
+
+  function closeDelete() {
+    if (!deletingMessage) pendingDelete = null
+  }
+
+  function deleteFailure(code: unknown): string {
+    switch (code) {
+      case 'forbidden': return $t('messages.deleteForbidden')
+      case 'room_archived': return $t('messages.deleteRoomArchived')
+      case 'not_found': return $t('messages.deleteNotFound')
+      case 'chat_unavailable': return $t('messages.deleteChatUnavailable')
+      default: return $t('messages.deleteFailed')
+    }
+  }
+
+  async function confirmDeleteMessage() {
+    if (!pendingDelete || deletingMessage) return
+    const { roomId, eventId } = pendingDelete
+    const reason = deleteReason.trim()
+    deletingMessage = true
+    try {
+      const res = await fetch(
+        `/api/messages/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(eventId)}`,
+        {
+          method: 'DELETE',
+          ...(reason ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) } : {})
+        }
+      )
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        console.error('[messages] deleting a message failed', { roomId, status: res.status, body })
+        toast.error(deleteFailure(body?.error))
+        return
+      }
+      // The server has deleted it: show that now, not only when the sync brings the redaction.
+      roomStore.update((store) =>
+        store[roomId]
+          ? { ...store, [roomId]: { ...store[roomId], messages: mergeMessages(store[roomId].messages, [], [eventId]) } }
+          : store
+      )
+    } catch (err) {
+      console.error('[messages] deleting a message threw', { roomId, error: err instanceof Error ? err.message : String(err) })
+      toast.error($t('messages.deleteFailed'))
+    } finally {
+      deletingMessage = false
+      pendingDelete = null
     }
   }
 
@@ -691,8 +772,23 @@
                   <span class="mname">{who}</span>
                   {#if msg.ts}<span class="mtime mono">{fmtRoomTs(msg.ts)}</span>{/if}
                 </div>
-                <div class="mtext">{msg.body}</div>
+                {#if msg.deleted}
+                  <div class="mtext mdeleted">{$t('messages.messageDeleted')}</div>
+                {:else}
+                  <div class="mtext">{msg.body}</div>
+                {/if}
               </div>
+              {#if !msg.deleted && (isRoomAdmin || (msg.own && !activeRoom.archived))}
+                <button
+                  type="button"
+                  class="msg-delete"
+                  onclick={() => askDelete(msg.eventId)}
+                  aria-label={$t('messages.deleteMessage')}
+                  title={$t('messages.deleteMessage')}
+                >
+                  <Icon name="trash" size={15} />
+                </button>
+              {/if}
             </div>
           {/each}
         {:else}
@@ -731,6 +827,26 @@
   </div>
   {/if}
 </div>
+
+<Dialog open={pendingDelete !== null} onClose={closeDelete}>
+  <DialogHeader>
+    <DialogTitle>{$t('messages.deleteMessage')}</DialogTitle>
+  </DialogHeader>
+  <p class="text-sm text-ink-muted">{$t('messages.deleteMessageBody')}</p>
+  {#if isRoomAdmin}
+    <div>
+      <label class="field">
+        <span>{$t('messages.deleteReason')}</span>
+        <input class="delete-reason" bind:value={deleteReason} maxlength="200" />
+      </label>
+      <p class="field-hint mono">{$t('messages.deleteReasonHint')}</p>
+    </div>
+  {/if}
+  <DialogFooter class="gap-2">
+    <Button variant="outline" class="min-h-11" disabled={deletingMessage} onclick={closeDelete}>{$t('members.new.cancel')}</Button>
+    <Button variant="destructive" class="min-h-11" disabled={deletingMessage} onclick={() => void confirmDeleteMessage()}>{$t('members.action.delete')}</Button>
+  </DialogFooter>
+</Dialog>
 
 {#if showCreateDialog}
   <div
@@ -1171,6 +1287,34 @@
     margin-top: 2px;
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+  .mdeleted {
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+  /* Always visible (no hover reveal): a 44 px target for touch and keyboard. */
+  .msg-delete {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+  .msg-delete:hover {
+    background: var(--surface-2);
+    color: var(--rust-ink, var(--rust));
+  }
+  .msg-delete:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .delete-reason {
+    min-height: 44px;
   }
   .chat-empty,
   .chat-placeholder {

@@ -889,3 +889,24 @@ describe('loadModuleOverview: the Karenz view of a module that is off', () => {
     log.mockRestore()
   })
 })
+
+// The notice gets one string and cannot tell the app's own sentence from the host's reason: the overview says which it is.
+describe('loadModuleOverview: lastFailureIsRaw marks a text that is not in the language of the page', () => {
+  const switchRow = (state: string, outcome: string | null, configError: string | null = null) => ({
+    requestId: 'r1', moduleId: 'calendar', action: 'enable', actorUserId: PERSON, submittedAt: new Date('2026-10-31T08:00:00Z'), state, outcome, configError,
+  })
+  const STORED_TEXT = 'Die Anfrage ist fehlgeschlagen. Die Einstellungen der App wurden nicht geändert.'
+
+  it.each([
+    ['the reason of the host', [switchRow('failed', 'DPIA gate refused: NO_DPIA_DECISION')], true],
+    ['a config error', [switchRow('applying', null, 'config.json not writable')], true],
+    ['a fixed text the app stored itself', [switchRow('failed', STORED_TEXT)], false],
+    ['a failure without a reason', [switchRow('failed', null)], false],
+    ['the unreadable-config sentence', [switchRow('applying', null, CONFIG_UNREADABLE_DEFERRAL)], false],
+    ['no failure at all', [], false],
+  ])('%s', async (_name, rows, raw) => {
+    h.listSwitches.mockResolvedValue(rows)
+    const o = await loadModuleOverview(tenant)
+    expect(o.modules.find((m) => m.moduleId === 'calendar')).toMatchObject({ lastFailureIsRaw: raw })
+  })
+})

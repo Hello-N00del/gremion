@@ -20,6 +20,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WebdavClient } from '../src/nextcloud/webdav-client.ts'
 import { createServer } from '../src/http/server.ts'
+import { buildWebdavPath, toUpstreamDavPath } from '../src/nextcloud/webdav-path.ts'
 
 const BASE = 'http://nc.test'
 const ADMIN_BASIC = 'Basic ' + Buffer.from('admin:admin-pw').toString('base64')
@@ -282,5 +283,37 @@ describe('WebdavClient propfind sizes', () => {
     } finally {
       vi.stubGlobal('fetch', stubFetch)
     }
+  })
+})
+
+describe('names with %, # and ? reach Nextcloud as they are written', () => {
+  it.each(['Ordner/100%.pdf', 'Ordner/a%20b.pdf', 'x%2541.txt', '50% Anträge/q#?+ ü.odt'])(
+    'a forwarded path for %j goes upstream unchanged',
+    (name) => {
+      const wire = buildWebdavPath('alice', name)
+      expect(toUpstreamDavPath(wire)).toBe(wire)
+      expect(decodeURIComponent(toUpstreamDavPath(wire))).toBe(`/remote.php/dav/files/alice/${name}`)
+    },
+  )
+
+  it('a forwarded path with a % that is no escape is refused', () => {
+    expect(() => toUpstreamDavPath('/remote.php/dav/files/alice/100%.pdf')).toThrow('Invalid path encoding')
+  })
+
+  const chunk = (finalPath: string) =>
+    post('/api/v1/upload-chunk', { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': finalPath }, 'abc')
+
+  it('upload-chunk reads x-final-path as percent-encoded and decodes it once', async () => {
+    const r = await chunk('Antr%C3%A4ge/100%25%20a%2520b%20%E2%82%AC.pdf')
+    expect(r.status).toBe(200)
+    expect(calls.find((c) => c.method === 'MOVE')!.headers.Destination).toBe(
+      `${BASE}/remote.php/dav/files/alice/Antr%C3%A4ge/100%25%20a%2520b%20%E2%82%AC.pdf`,
+    )
+  })
+
+  it.each(['100%.pdf', '%2e%2e/bob/x', '..%2Fbob/x'])('upload-chunk answers 400 to x-final-path %j and fetches nothing', async (finalPath) => {
+    const r = await chunk(finalPath)
+    expect(r.status).toBe(400)
+    expect(calls).toEqual([])
   })
 })
