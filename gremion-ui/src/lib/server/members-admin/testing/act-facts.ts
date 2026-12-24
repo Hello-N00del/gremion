@@ -16,6 +16,7 @@ export type Persona =
   | 'officeInviteOnly'
   | 'officeRolesOnly'
   | 'officeGrantsOnly'
+  | 'officeStructureOnly'
   | 'plainMember'
 
 const grant = (roleKey: string, bodyId: string, resourceId: string | null): GrantFact => ({
@@ -32,6 +33,7 @@ const OFFICE_BUNDLES: Record<string, RightKey[]> = {
   ofc_invite: ['idt.invite.send'],
   ofc_roles: ['idt.role.manage'],
   ofc_grants: ['idt.grant.manage'],
+  ofc_structure: ['idt.structure.manage'],
 }
 
 /** A member of committee A, with the office of the given key there. */
@@ -45,6 +47,7 @@ const GRANTS: Record<Persona, GrantFact[]> = {
   officeInviteOnly: officeHolder('ofc_invite'),
   officeRolesOnly: officeHolder('ofc_roles'),
   officeGrantsOnly: officeHolder('ofc_grants'),
+  officeStructureOnly: officeHolder('ofc_structure'),
   plainMember: [grant('member', BODY_A, A)],
 }
 

@@ -151,3 +151,52 @@ describe('office page', () => {
     expect(screen.queryByRole('button', { name: /stilllegen|löschen|entfernen/i })).toBeNull()
   })
 })
+
+describe('offices pages: only what the person may do is offered', () => {
+  const detail = (over: Record<string, unknown> = {}) => ({ selected: UNIT, office: office(), rights: RIGHTS, error: null, ...over })
+  const button = (name: string) => screen.queryByRole('button', { name })
+  const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+
+  it('no button to create an office for a person who may not', () => {
+    render(Page, { props: { data: listData({ mayCreate: false }) as never } })
+    expect(button(m['members.admin.offices.new']())).toBeNull()
+    expect(screen.getByText('Kassenwart')).toBeTruthy()
+  })
+
+  it('creates without offering rights to a person who may not set them', async () => {
+    fetchMock.mockResolvedValue(answer(201, { success: true, data: office() }))
+    render(Page, { props: { data: listData({ mayPickRights: false }) as never } })
+    const d = await create(false)
+    expect(within(d).queryByRole('checkbox')).toBeNull()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(calls()[0]!.body).not.toHaveProperty('capabilityKeys')
+  })
+
+  it('title and grace period are read-only with the reason, and only the rights are sent', async () => {
+    fetchMock.mockResolvedValue(answer(200, { success: true, data: office() }))
+    render(Detail, { props: { data: detail({ mayEditBasics: false }) as never } })
+    expect(input(m['members.admin.offices.name']()).disabled).toBe(true)
+    expect(input(m['members.admin.offices.graceDays']()).disabled).toBe(true)
+    expect(document.body.textContent).toContain(m['members.admin.offices.basicsLocked']())
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Personen einladen' }))
+    await fireEvent.click(screen.getByRole('button', { name: m['members.admin.roles.save']() }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(Object.keys(calls()[0]!.body!)).toEqual(['capabilityKeys'])
+  })
+
+  it('the rights are read-only with the reason, and only the title is sent', async () => {
+    fetchMock.mockResolvedValue(answer(200, { success: true, data: office({ title: 'Kasse' }) }))
+    render(Detail, { props: { data: detail({ mayEditRights: false }) as never } })
+    expect((screen.getByRole('checkbox', { name: 'Personen einladen' }) as HTMLInputElement).disabled).toBe(true)
+    expect(document.body.textContent).toContain(m['members.admin.offices.rightsLocked']())
+    await fireEvent.input(input(m['members.admin.offices.name']()), { target: { value: 'Kasse' } })
+    await fireEvent.click(screen.getByRole('button', { name: m['members.admin.roles.save']() }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(calls()[0]!.body).toEqual({ title: 'Kasse' })
+  })
+
+  it('no save button for a person who may change neither', () => {
+    render(Detail, { props: { data: detail({ mayEditBasics: false, mayEditRights: false }) as never } })
+    expect(button(m['members.admin.roles.save']())).toBeNull()
+  })
+})
