@@ -61,7 +61,7 @@
 # customer-*): render-env adds the calendar and vault module servers to the
 # state profiles, publishes the vendor mail server's submission port on
 # 127.0.0.1:587 and its management API on the host's 127.0.0.1:8086 (the only
-# STALWART_ADMIN_URL gremion-vendor-mail accepts), takes the six module
+# STALWART_ADMIN_URL gremion-vendor-mail accepts), takes the seven module
 # server credentials from gremion-init-secrets (TASK-043b F5), and lets the
 # state Keycloak reach mail.<PLATFORM_DOMAIN>:587
 # through host-gateway, trusting the scratch mail certificate. SCRATCH
@@ -226,9 +226,16 @@ teardown_rm() {
 # pre-migration dump directory (state.env GREMION_MIGRATION_DUMP_DIR, 0700) is
 # bind-mounted with create_host_path: false by tenant-create and
 # kernel-api-migrate, so a missing one fails the run.
+# On Linux as root the two directories a host's deploy user owns (uid 1000,
+# bootstrap.sh) are handed to that uid: migration-dumps, which kernel-api-migrate
+# writes as uid 1000, and etc/secrets, whose owner gremion-tenant gives to the
+# 0700 tenant secrets directory gremion-ui and the kernel API read as uid 1000.
 precreate_bind_dirs() {
     mkdir -p "$SROOT/etc/edge" "$SROOT/secrets/tenants" "$SROOT/etc/secrets/control-panel" "$SROOT/etc/secrets/tenant-create" "$SROOT/etc/secrets/governance" "$SROOT/data/module-exports" "$SROOT/migration-dumps"
     chmod 700 "$SROOT/migration-dumps"
+    if [[ "$(uname -s)" == Linux && "$(id -u)" == 0 ]]; then
+        chown 1000:1000 "$SROOT/migration-dumps" "$SROOT/etc/secrets" || die "cannot hand ${SROOT}/migration-dumps and etc/secrets to uid 1000"
+    fi
 }
 
 # host_gateway_ip -- the address host-gateway resolves to for a container, when
@@ -345,7 +352,7 @@ overlay_ref() {
     else printf '%s/%s' "$OVL_HOST" "$1"; fi
 }
 
-# The six module servers' <ID>_PG_USER/<ID>_PG_PASSWORD lines of state.env, plus the governance pair.
+# The seven module servers' <ID>_PG_USER/<ID>_PG_PASSWORD lines of state.env, plus the governance pair.
 # POOLED_CUSTOMER (TASK-043b F5): from a FRESH gremion-init-secrets render of
 # the product's own state.env.tmpl, never this script's gen() -- generating
 # them here hid a template that lacked the keys `gremion-tenant init` needs.
@@ -355,7 +362,7 @@ overlay_ref() {
 module_pg_keys() {
     local id u p f="$OUT/init-secrets/etc/env/state.env"
     if [[ "${POOLED_CUSTOMER:-0}" != 1 ]]; then
-        for id in BOARD CALENDAR CONTENT FINANCE NEWSLETTER VAULT; do printf '%s_PG_PASSWORD=%s\n' "$id" "$(gen)"; done
+        for id in BOARD CALENDAR CONTENT FINANCE HANDOVER NEWSLETTER VAULT; do printf '%s_PG_PASSWORD=%s\n' "$id" "$(gen)"; done
         # TASK-084-a: governance-postgres has no profile and no password default
         printf 'GOVERNANCE_PG_USER=governance\nGOVERNANCE_PG_PASSWORD=%s\n' "$(gen)"
         return 0
@@ -364,7 +371,7 @@ module_pg_keys() {
     bash "$ROOT/infra/host/bin/gremion-init-secrets" --root "$(host_path "$OUT/init-secrets")" --stack "$STACK" \
         > "$OUT/ledger/init-secrets.log" 2>&1 \
         || { rm -rf "$OUT/init-secrets"; tail -n 5 "$OUT/ledger/init-secrets.log" >&2; die "gremion-init-secrets failed (ledger/init-secrets.log)"; }
-    for id in BOARD CALENDAR CONTENT FINANCE NEWSLETTER VAULT; do
+    for id in BOARD CALENDAR CONTENT FINANCE HANDOVER NEWSLETTER VAULT; do
         u="$(sed -n "s/^${id}_PG_USER=//p" "$f" | tr -d '\r' | tail -n1)"
         p="$(sed -n "s/^${id}_PG_PASSWORD=//p" "$f" | tr -d '\r' | tail -n1)"
         [[ -n "$u" && -n "$p" && "$p" != CHANGE_ME* ]] \
@@ -380,7 +387,7 @@ module_pg_keys() {
     printf 'GOVERNANCE_PG_USER=%s\nGOVERNANCE_PG_PASSWORD=%s\n' "$u" "$p"
     p=""
     rm -rf "$OUT/init-secrets"
-    printf '%s F5: the six <ID>_PG_USER/_PG_PASSWORD keys came from a fresh gremion-init-secrets render of state.env.tmpl\n' "$(now)" >> "$OUT/ledger/init-secrets.log"
+    printf '%s F5: the seven <ID>_PG_USER/_PG_PASSWORD keys came from a fresh gremion-init-secrets render of state.env.tmpl\n' "$(now)" >> "$OUT/ledger/init-secrets.log"
 }
 
 # The env files and the proof overlays, and nothing else: no docker engine
@@ -471,6 +478,8 @@ CONTROL_DB_PASSWORD=${pw_ctl}
 PUBLIC_DB_PASSWORD=${pw_pub}
 PGBOUNCER_AUTH_PASSWORD=${pw_bnc}
 TENANT_PROXY_SHARED_SECRET=${sec_proxy}
+# the host's dump ledger (gremion-migration-dump reads it here), the directory app-<colour>.env names
+GREMION_MIGRATION_DUMP_DIR=${SROOT_H}/migration-dumps
 # #50: the HEAD this run is about (head_guard; customer-provision-proof.sh
 # names its own stack after it and refuses a moved HEAD the same way)
 PROOF_HEAD_SHA=${head}
@@ -693,18 +702,27 @@ skip { next }
 # group the host's render gives it, and a userlist the PgBouncer container
 # (uid/gid 70) cannot read passed every check here. gremion-render is run the
 # way a deploy runs it -- --release <tree> -- against a scratch GREMION_ROOT
-# whose state.env carries only the auth password; the keycloak CA it keeps
-# and the ipcrypt key it makes land in that scratch root (removed with $SROOT
-# at teardown), and the certificates it finds in the tree were minted by the
-# step before. On a filesystem with POSIX modes the file is read back: 0640,
-# group 70. (Docker Desktop's bind mounts ignore modes; the pgbouncer-routed
-# phase is what proves the container reads the file there too.)
+# that holds what its other steps ask for: the auth password, the two host names
+# the release templates name, and an etc/legal.env without placeholders. The
+# keycloak CA it keeps and the ipcrypt key it makes land in that scratch root
+# (removed with $SROOT at teardown), the certificates it finds in the tree were
+# minted by the step before, and the tree's own legal/legal.env is put back.
+# On a filesystem with POSIX modes the file is read back: 0640, group 70.
+# (Docker Desktop's bind mounts ignore modes; the pgbouncer-routed phase is
+# what proves the container reads the file there too.)
 stage_userlist() {
-    local pw="$1" rroot="$SROOT/render-root" log="$OUT/ledger/userlist-render.log" out="$ROOT/docker/pgbouncer/userlist.txt" seen
+    local pw="$1" rroot="$SROOT/render-root" log="$OUT/ledger/userlist-render.log" out="$ROOT/docker/pgbouncer/userlist.txt" seen rc=0
     mkdir -p "$rroot/etc/env" "$OUT/ledger"
-    ( umask 077; printf 'PGBOUNCER_AUTH_PASSWORD=%s\n' "$pw" > "$rroot/etc/env/state.env" )
-    GREMION_ROOT="$rroot" bash "$ROOT/infra/host/bin/gremion-render" --release "$ROOT" > "$log" 2>&1 \
-        || { tail -n 15 "$log" >&2; die "gremion-render could not write the pgbouncer userlist (ledger/userlist-render.log)"; }
+    ( umask 077
+      printf 'PGBOUNCER_AUTH_PASSWORD=%s\nPLATFORM_DOMAIN=proof.example.org\nPILOT_TENANT_HOST=proof.example.org\n' "$pw" > "$rroot/etc/env/state.env"
+      tr -d '\r' < "$ROOT/legal/legal.env.example" \
+          | sed -E 's/^(ORG_NAME|ORG_ADDRESS|ORG_EMAIL|RESPONSIBLE_PERSON|RESPONSIBLE_PERSON_EMAIL|DOMAIN)=.*/\1=proof.example.org/' > "$rroot/etc/legal.env" )
+    cp -p "$ROOT/legal/legal.env" "$rroot/legal.env.tree"
+    GREMION_ROOT="$rroot" bash "$ROOT/infra/host/bin/gremion-render" --release "$ROOT" > "$log" 2>&1 || rc=$?
+    cp -p "$rroot/legal.env.tree" "$ROOT/legal/legal.env"
+    # The userlist is the first thing the render writes. After a failed render it goes again: prepare
+    # calls this function only while the file is absent, so a kept one would skip the next render.
+    (( rc == 0 )) || { rm -f "$out"; tail -n 15 "$log" >&2; die "gremion-render could not write the pgbouncer userlist (ledger/userlist-render.log)"; }
     [[ -s "$out" ]] || die "gremion-render wrote no pgbouncer userlist at $out"
     if [[ "$(uname -s)" == Linux ]]; then
         seen="$(stat -c '%a %g' "$out")"

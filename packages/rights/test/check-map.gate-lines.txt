@@ -194,6 +194,7 @@ modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.ITAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/messages/[eventId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/archive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unarchive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unit/+server.ts#GET:GET:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {

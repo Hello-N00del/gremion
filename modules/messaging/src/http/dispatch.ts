@@ -6,9 +6,11 @@
 // test/forwarding.test.ts against contracts/messages/openapi.messages-internal.json.
 //
 // This is the code the MESSAGES_BACKEND=service cutover switches on; flag OFF the
-// kernel uses its in-process clients and never reaches here. Any upstream failure
-// is mapped to a 502 UpstreamError envelope (never thrown out of dispatch) so the
-// http server always sends a well-formed response.
+// kernel uses its in-process clients and never reaches here. No failure is thrown
+// out of dispatch, so the http server always sends a well-formed response: an
+// upstream failure is mapped to a 502 UpstreamError envelope (a 403 on the
+// single-event read or messages.redact stays a 403), and a refusal the leaf
+// decides itself (DispatchError) keeps its own status.
 import { randomUUID } from 'node:crypto'
 import type { Operation } from '../operations.js'
 import type { LeafDeps } from './deps.js'
@@ -41,12 +43,18 @@ class DispatchError extends Error {
   }
 }
 
+function isEventOp(op: Operation, body: Record<string, unknown>): boolean {
+  return op.op === 'messages.redact' || (op.op === 'messages.list' && typeof body.eventId === 'string')
+}
+
 export async function dispatchOp(op: Operation, body: Record<string, unknown>, deps: LeafDeps): Promise<DispatchResult> {
   try {
     return { status: 200, body: await route(op, body, deps) }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    const status = err instanceof DispatchError ? err.status : 502
+    // A refused single-event read or deletion keeps its 403, so the kernel can tell it from a failure.
+    const refused = err instanceof MatrixHttpError && err.status === 403 && isEventOp(op, body)
+    const status = err instanceof DispatchError ? err.status : refused ? 403 : 502
     // Synapse's token-invalidation signal travels as a structured field (status
     // stays 502) so the kernel evicts its cached token without parsing prose.
     // A 401 without errcode is treated the same: Synapse rejected the bearer.

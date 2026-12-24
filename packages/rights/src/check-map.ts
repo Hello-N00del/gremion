@@ -361,6 +361,7 @@ const messagingSites: CheckSite[] = [
   msg(`${rooms}+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('PATCH:PATCH:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.delete', 'customer', IT),
+  msg(`${rooms}[roomId]/messages/[eventId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/archive/+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/unarchive/+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/unit/+server.ts`)('GET:GET:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
