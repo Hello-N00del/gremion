@@ -263,7 +263,7 @@ describe('leaf op forwarding (dispatchOp) — contract-identical envelopes', () 
     expect(r.status).toBe(200)
     expect(r.body).toEqual({
       nextBatch: 'nb1',
-      rooms: [{ roomId: '!r:s', events: [{ eventId: '$e', sender: '@a:s', senderDisplayName: '@a:s', type: 'm.text', body: 'hi', url: undefined, ts: 100 }], unreadCount: 1, redactions: [] }],
+      rooms: [{ roomId: '!r:s', events: [{ eventId: '$e', sender: '@a:s', senderDisplayName: '@a:s', type: 'm.text', body: 'hi', url: undefined, ts: 100 }], unreadCount: 1, redactions: [], pollUpdates: [] }],
     })
   })
 

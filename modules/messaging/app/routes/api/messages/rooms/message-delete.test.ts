@@ -456,6 +456,44 @@ describe('DELETE message: moderation by an admin', () => {
   })
 })
 
+describe('DELETE message: a poll', () => {
+  const START = 'org.matrix.msc3381.poll.start'
+
+  it('an own poll is deleted with the caller\'s own token', async () => {
+    h.getEvent.mockResolvedValue(eventBy(ME, START))
+
+    const result = await remove({ user: MEMBER })
+
+    expect(result.status).toBeLessThan(300)
+    expect(h.redactEvent).toHaveBeenCalledTimes(1)
+    expect(h.redactEvent.mock.calls[0]!.slice(0, 3)).toEqual([TOKEN, ROOM, EVENT])
+    expectNoServiceAccountUse()
+  })
+
+  it('an admin deletes another person\'s poll as the service account, audited', async () => {
+    h.getEvent.mockResolvedValue(eventBy(OTHER, START))
+
+    const result = await remove({ user: COUNCIL_ADMIN })
+
+    expect(result.status).toBeLessThan(300)
+    expect(h.redactEventAsAdmin).toHaveBeenCalledTimes(1)
+    expectAudit('ca-1', 'ok')
+  })
+
+  it.each(['org.matrix.msc3381.poll.response', 'org.matrix.msc3381.poll.end'])(
+    '404 and never redacted for a vote or an end (%s)',
+    async (type) => {
+      h.getEvent.mockResolvedValue(eventBy(ME, type))
+      h.getEventAsAdmin.mockResolvedValue(eventBy(ME, type))
+
+      for (const user of [MEMBER, COUNCIL_ADMIN]) {
+        expect(await remove({ user })).toEqual({ status: 404, code: 'not_found' })
+      }
+      expectNothingRedacted()
+    },
+  )
+})
+
 describe('DELETE message: the service account takes the power it needs, once', () => {
   it('for the redaction', async () => {
     h.redactEventAsAdmin.mockRejectedValueOnce(inProcess(403))
