@@ -12,9 +12,9 @@ const file = { room: ROOM, user: USER, mxc: 'mxc://matrix.test/abc', name: 'a.jp
 const HOUR = 60 * 60 * 1000
 
 /** A receipt made by hand, so that the key derivation is pinned from outside. */
-function forge(claims: object, info: string, secret = 'test-secret', salt = 'customer-a'): string {
+function forge(claims: object, info: string, base = 'test-secret', salt = 'customer-a'): string {
   const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
-  const key = Buffer.from(hkdfSync('sha256', secret, salt, info, 32))
+  const key = Buffer.from(hkdfSync('sha256', base, salt, info, 32))
   return `${payload}.${createHmac('sha256', key).update(payload).digest('base64url')}`
 }
 const LABEL = 'gremion/messaging/file-receipt/v1'
