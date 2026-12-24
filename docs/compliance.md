@@ -93,6 +93,29 @@ stored data goes later, and not all of it.
 - **Not reached.** Deleting a message does not change backups made before it, or copies on
   members' devices.
 
+### 1.2 Erasing a person: the name goes, the content stays
+
+An erasure request for a person, run by the administration, treats the chat like this.
+
+- **The chat account.** The messaging step switches it off and removes its display name and its
+  picture. It does not set the chat server's erase flag, so what the person wrote stays readable,
+  also for people who join a room later.
+- **What members see.** In place of the name the chat shows "[deleted member]", the text the rest
+  of Gremion uses for an erased person, in loaded messages and in the live view. The answers carry
+  a neutral sender id in place of the person's chat id. A poll still counts the vote and does not
+  name the voter. A page that is open keeps what it has already shown until it is loaded again.
+- **When the name is left out.** When the erasure reports know the person (found through the
+  sign-in account), when the sign-in account is gone, or when the chat account is switched off. A
+  report counts from the start of its run, so a run that stopped halfway counts too.
+- **What stays.** Messages, files and votes. A name written in a message text or in a file name is
+  content and stays.
+- **What the chat server keeps.** It keeps the messages under the chat id of their sender, which is
+  made from the user name. Its room history also keeps the join entries with the display name as it
+  was when they were written. The answers of the Gremion chat show neither.
+- **Repeating a run.** The step needs the sign-in account to find the chat account. When that
+  account is already removed, the report says `skipped`. When the chat server has not yet taken
+  the account out of its rooms, the step fails; a repeated run ends the same.
+
 ---
 
 ## 2. Retention config fields

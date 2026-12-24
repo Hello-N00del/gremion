@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=9f990129c40c3ebbf555b4c84de67a1b88705330d18d86c0e3bb08c5b62fe749 -->
+<!-- i18n-sync: source=compliance.md sha256=08a678d026f26923d9f5b5cb6a6299d561490eeb81ae500cef251f2759aa6bbe -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -99,6 +99,31 @@ Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
   geöffnet wird, bleibt also länger erhalten.
 - **Nicht erfasst.** Das Löschen einer Nachricht ändert weder Backups, die davor erstellt wurden,
   noch Kopien auf den Geräten der Mitglieder.
+
+### 1.2 Eine Person löschen: Der Name geht, der Inhalt bleibt
+
+Ein Löschantrag für eine Person, den die Verwaltung ausführt, behandelt den Chat so.
+
+- **Das Chat-Konto.** Der Schritt des Moduls Messaging schaltet es ab und entfernt seinen
+  Anzeigenamen und sein Bild. Er setzt das Erase-Kennzeichen des Chat-Servers nicht. Was die Person
+  geschrieben hat, bleibt deshalb lesbar, auch für Personen, die einem Raum später beitreten.
+- **Was Mitglieder sehen.** Anstelle des Namens zeigt der Chat „[gelöschtes Mitglied]“, den Text,
+  den Gremion auch sonst für eine gelöschte Person verwendet, in geladenen Nachrichten und in der
+  Live-Ansicht. Die Antworten tragen anstelle der Chat-ID der Person eine neutrale Absender-ID. Eine
+  Umfrage zählt die Stimme weiter und nennt die Person nicht. Eine geöffnete Seite behält, was sie
+  schon angezeigt hat, bis sie neu geladen wird.
+- **Wann der Name wegbleibt.** Wenn die Löschberichte die Person kennen (gefunden über das
+  Anmeldekonto), wenn es das Anmeldekonto nicht mehr gibt oder wenn das Chat-Konto abgeschaltet
+  ist. Ein Bericht zählt ab dem Beginn seines Laufs, also auch ein Lauf, der auf halbem Weg
+  stehen geblieben ist.
+- **Was bleibt.** Nachrichten, Dateien und Stimmen. Ein Name, der in einem Nachrichtentext oder in
+  einem Dateinamen steht, ist Inhalt und bleibt.
+- **Was der Chat-Server behält.** Er behält die Nachrichten unter der Chat-ID ihres Absenders, die
+  aus dem Benutzernamen gebildet ist. Sein Raumverlauf behält außerdem die Beitrittseinträge mit
+  dem Anzeigenamen, wie er beim Schreiben war. Die Antworten des Gremion-Chats zeigen beides nicht.
+- **Einen Lauf wiederholen.** Der Schritt braucht das Anmeldekonto, um das Chat-Konto zu finden.
+  Ist dieses Konto schon entfernt, meldet der Bericht `skipped`. Hat der Chat-Server das Konto noch
+  nicht aus seinen Räumen genommen, schlägt der Schritt fehl; ein wiederholter Lauf endet gleich.
 
 ---
 

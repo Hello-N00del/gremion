@@ -119,6 +119,16 @@ under the compose profile `messaging` (`MESSAGING_PG_USER`, `MESSAGING_PG_PASSWO
 - Leaf: `docker build -f modules/messaging/Dockerfile .` from the repository root. Synapse:
   `docker build modules/messaging/synapse` (the compose service builds it).
 
+## Erasing a person
+
+The name goes, the content stays. The erasure step (`app/lib/server/messages/erasure.ts`) switches
+the chat account off without the chat server's erase flag, waits until the account has left its
+rooms and then removes its picture and display name. Every step can be repeated. The answers of the
+chat (`sender-names.ts`) show the neutral text of an erased person and a neutral sender id for a
+sender whom the erasure reports know, whose sign-in account is gone or whose chat account is
+switched off, and name no such voter. What is kept is described in
+[`docs/compliance.md`](../../docs/compliance.md) §1.2.
+
 ## Tests
 
 - `pnpm --filter messages-service test` (unit, `test/`), `test:integration`, `typecheck`.

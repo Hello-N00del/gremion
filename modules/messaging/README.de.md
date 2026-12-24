@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=1da55a752e988db3e9638f88a45cbbabe975e8f9d5154138b03377bc5332cbca -->
+<!-- i18n-sync: source=README.md sha256=aaf4238ad4f36ea8513f8b566cb59bcd849f0d7d96c087dff093fafd3d287a2c -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -120,6 +120,16 @@ laufen unter dem Compose-Profil `messaging` (`MESSAGING_PG_USER`, `MESSAGING_PG_
   beide Navigationseinträge.
 - Leaf: `docker build -f modules/messaging/Dockerfile .` im Wurzelverzeichnis des Repositorys.
   Synapse: `docker build modules/messaging/synapse` (der Compose-Dienst baut es).
+
+## Löschung einer Person
+
+Der Name geht, der Inhalt bleibt. Der Löschschritt (`app/lib/server/messages/erasure.ts`) schaltet
+das Chat-Konto ohne das Erase-Kennzeichen des Chat-Servers ab, wartet, bis das Konto seine Räume
+verlassen hat, und entfernt dann Bild und Anzeigenamen. Jeder Schritt lässt sich wiederholen. Die
+Antworten des Chats (`sender-names.ts`) zeigen für einen Absender, den die Löschberichte kennen,
+dessen Anmeldekonto es nicht mehr gibt oder dessen Chat-Konto abgeschaltet ist, den neutralen Text
+für eine gelöschte Person und eine neutrale Absender-ID und nennen ihn auch nicht als Abstimmenden.
+Was erhalten bleibt, steht in [`docs/compliance.de.md`](../../docs/compliance.de.md) §1.2.
 
 ## Tests
 
