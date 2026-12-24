@@ -340,6 +340,8 @@ const fileSites: CheckSite[] = [
   files('routes/api/files/upload-chunk/+server.ts')('fn:requireWrite:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/api/files/[...path]/+server.ts')('fn:isGuestOnly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/[...path]/+page.server.ts')('fn:requireFolderThere:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
+  files('routes/files/+page.server.ts')('load:load:1', 'files', 'files.groups.manage', 'customer', COUNCIL,
+    'shows how full the file storage is; a display for those who administer the files, no write'),
   files('routes/files/+page.svelte')('script:readonly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/[...path]/+page.svelte')('script:readonly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/groups/[group]/+page.svelte')('script:hasAccess:1', 'files', 'files.groups.manage', 'customer', COUNCIL_OR_IT,

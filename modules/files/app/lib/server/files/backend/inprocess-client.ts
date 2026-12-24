@@ -88,7 +88,8 @@ export class InprocessFilesClient implements FilesBackendPort {
     const chunkPadded = String(input.chunkIndex).padStart(10, '0')
     const chunkUrl = `${ncUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/${chunkPadded}`
 
-    const chunkRes = await fetch(chunkUrl, {
+    // The DOM typings lack `duplex`; widen only that one field, as nextcloud-client.ts does.
+    const chunkInit: RequestInit & { duplex?: 'half' } = {
       method: 'PUT',
       headers: {
         Authorization: authHeader,
@@ -96,7 +97,10 @@ export class InprocessFilesClient implements FilesBackendPort {
         'X-Nextcloud-User': userId,
       },
       body: input.body,
-    })
+      // Node fetch requires duplex for a streaming request body: the route hands over the request's stream.
+      ...(input.body instanceof ReadableStream ? { duplex: 'half' } : {}),
+    }
+    const chunkRes = await fetch(chunkUrl, chunkInit)
     if (!chunkRes.ok) {
       const snippet = await chunkRes.text().then((t) => t.slice(0, 200)).catch(() => '')
       // The response body can echo the DAV path and the user's Nextcloud id: log it, never answer it.
