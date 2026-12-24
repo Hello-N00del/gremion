@@ -12,6 +12,11 @@
 // Every leaf endpoint is POST (internal RPC-style, like the files leaf's
 // /api/v1/<op>): the kernel client translates its public GET/POST/PUT/DELETE
 // route into the corresponding internal POST.
+//
+// Polls in the chat have no operation of their own in the route contract:
+// messages.list with a pollId answers { poll: PollData | null }, and
+// messages.send with a type sends the poll event of that type (400 for a type
+// that is not the start, a vote or an end of a poll).
 
 export interface Operation {
   /** Stable op id (also used in logs/spans as messages.acl.<op>). */
