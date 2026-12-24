@@ -1,9 +1,12 @@
 // The multipart form of an upload. The parser makes an object of every part, however small, and reads other
-// kinds of form as well, so the Content-Type is checked before the body is read and the parts are counted
-// before they are parsed.
+// kinds of form as well, so the Content-Type is checked before the body is read, and the parts are counted and
+// their headers measured before they are parsed.
 
 // The upload has four fields: file, width, height and claim. The end of the form counts as one more.
 const MAX_DELIMITERS = 10
+// The most bytes the header of one part may have, counted from its delimiter to the blank line that ends it.
+const MAX_HEADER_BYTES = 16 * 1024
+const BLANK_LINE = Buffer.from('\r\n\r\n')
 
 // The characters RFC 2046 allows in a boundary, without the space.
 const FORM_TYPE = /^multipart\/form-data\s*;(?:.*;)?\s*boundary=("?)([\w'()+,./:=?-]{1,70})\1\s*(?:;|$)/i
@@ -13,24 +16,64 @@ export function formBoundary(contentType: string | null): string | null {
   return FORM_TYPE.exec(contentType ?? '')?.[2] ?? null
 }
 
-/** Passes the body on while it counts the delimiters in it, and fails at its end when there are too many. The
- *  rest of such a body is read and dropped: cancelling it would close the connection before the answer. */
+/** Passes the body on while it counts the delimiters in it and measures the header behind each, and fails at
+ *  its end when there are too many or one is too long. The rest of such a body is read and dropped: cancelling
+ *  it would close the connection before the answer. */
 function limitParts(boundary: string): TransformStream<Uint8Array, Uint8Array> {
   const delimiter = Buffer.from(`--${boundary}`)
-  let found = 0
-  // The end of what was seen, one byte short of a delimiter, for one that arrives in two pieces.
+  // The end of what was seen is kept, one byte short of a delimiter or of a blank line, for one that arrives in
+  // two pieces.
+  const keep = Math.max(delimiter.length, BLANK_LINE.length) - 1
   let tail = Buffer.alloc(0)
+  let found = 0
+  // Where the open header begins, counted in what is looked at now: below zero when it began before. null
+  // between headers.
+  let header: number | null = null
+  let refused = ''
+
+  /** Takes the next piece; false when the form is refused with it. */
+  function measure(chunk: Uint8Array): boolean {
+    const seen = Buffer.concat([tail, chunk])
+    const starts: number[] = []
+    // A delimiter that lies wholly in the kept end was counted with the piece before.
+    let at = seen.indexOf(delimiter, Math.max(0, tail.length - delimiter.length + 1))
+    while (at !== -1) {
+      if (++found > MAX_DELIMITERS) {
+        refused = 'too many parts'
+        return false
+      }
+      starts.push(at + delimiter.length)
+      at = seen.indexOf(delimiter, at + 1)
+    }
+    // A delimiter inside an open header does not begin it anew.
+    let closed = 0
+    for (;;) {
+      if (header === null) {
+        const start = starts.find((position) => position >= closed)
+        if (start === undefined) break
+        header = start
+      }
+      const end = seen.indexOf(BLANK_LINE, Math.max(header, 0))
+      closed = end === -1 ? seen.length : end + BLANK_LINE.length
+      if (closed - header > MAX_HEADER_BYTES) {
+        refused = 'header too long'
+        return false
+      }
+      if (end === -1) break
+      header = null
+    }
+    const from = Math.max(0, seen.length - keep)
+    if (header !== null) header -= from
+    tail = seen.subarray(from)
+    return true
+  }
+
   return new TransformStream({
     transform(chunk, controller) {
-      if (found > MAX_DELIMITERS) return
-      const seen = Buffer.concat([tail, chunk])
-      let at = seen.indexOf(delimiter)
-      while (at !== -1 && ++found <= MAX_DELIMITERS) at = seen.indexOf(delimiter, at + 1)
-      tail = seen.subarray(1 - delimiter.length)
-      if (found <= MAX_DELIMITERS) controller.enqueue(chunk)
+      if (!refused && measure(chunk)) controller.enqueue(chunk)
     },
     flush() {
-      if (found > MAX_DELIMITERS) throw new Error('too many parts')
+      if (refused) throw new Error(refused)
     },
   })
 }

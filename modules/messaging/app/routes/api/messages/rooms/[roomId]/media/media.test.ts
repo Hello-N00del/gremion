@@ -273,6 +273,46 @@ describe('a refused upload', () => {
     expect(chat.uploadMedia).toHaveBeenCalledOnce()
   })
 
+  // A part's header runs from its delimiter to the blank line, which belongs to it.
+  const CAP = 16 * 1024
+  const START = '\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nX-Fill: '
+  /** A form whose one file part has a header of exactly `bytes` bytes; `before` is a part ahead of it. */
+  const headerOf = (bytes: number, before = '') => ({
+    type: 'multipart/form-data; boundary=x',
+    body: `${before}--x${START}${'a'.repeat(bytes - START.length - 4)}\r\n\r\nhello\r\n--x--\r\n`,
+  })
+  const SMALL = '--x\r\nContent-Disposition: form-data; name="width"\r\n\r\n1\r\n'
+
+  it.each([1, 7, 65536])('takes a part header of 16 KB and none of one byte more, when %i bytes arrive at a time', async (chunk) => {
+    const exact = await upload({ raw: headerOf(CAP), chunk })
+    const over = await upload({ raw: headerOf(CAP + 1), chunk })
+
+    expect([exact.status, over.status, over.body]).toEqual([200, 400, failed('invalid_request')])
+    expect(chat.uploadMedia).toHaveBeenCalledOnce()
+  })
+
+  it('counts the header of every part', async () => {
+    const { status } = await upload({ raw: headerOf(CAP + 1, SMALL) })
+
+    expect(status).toBe(400)
+  })
+
+  it('counts no byte of a file towards a header', async () => {
+    const text = 'a line without a blank one\n'.repeat(4000)
+
+    const { status } = await upload({ file: new File([text], 'long.txt', { type: 'text/plain' }), chunk: 7 })
+
+    expect(status).toBe(200)
+  })
+
+  it('parses none of a form with a header above the cap', async () => {
+    const parse = vi.spyOn(Response.prototype, 'formData')
+    const { status } = await upload({ raw: headerOf(CAP * 4) })
+
+    expect(status).toBe(400)
+    await expect(parse.mock.results[0]!.value).rejects.toThrow('header too long')
+  })
+
   it('parses none of a form of many parts', async () => {
     const part = '--x\r\nContent-Disposition: form-data; name="a"; filename=""\r\n\r\n\r\n'
     const parse = vi.spyOn(Response.prototype, 'formData')
