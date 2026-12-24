@@ -229,7 +229,7 @@ docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-
   `etc/secrets/governance`, named by the customer id without dashes), so after a restore check that file separately.
 - One line per customer on standard output, by customer id. A failed customer does not stop the others. With `--all`
   a failure names the error code only; run the same command for that customer alone to read the message.
-- The command takes a slug, not an id, and no `tenant-create` verb looks a customer up by id. For a printed id, open
+- The command takes a slug, not an id. To find the slug for a printed id, open
   the customers in the control panel (its list is by slug, "Kurzname") until the page's "Kennung" is that id, or run
   `tenant-create status <slug>` the same way as above, which prints the id as `customerId`.
 - Exit 0; 1 when a customer failed or no active or suspended customer was examined; 2 on a usage error or a
