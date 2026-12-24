@@ -531,6 +531,19 @@ describe('DELETE message: a room whose unit cannot be read', () => {
     expectNoServiceAccountUse()
   })
 
+  it('503, not 404, when the records behind an unstamped archive marker cannot be read', async () => {
+    h.getResource.mockResolvedValue(null)
+    h.getRoomStateEvent.mockImplementation(async (_room: string, type: string) => ({
+      sender: BOT, content: type === 'm.room.create' ? {} : { org_unit_id: 'u1', archived_at: '2026-09-01T00:00:00Z' },
+    }))
+    h.auditEntryExists.mockRejectedValue(down())
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 503, code: 'chat_unavailable' })
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(ROOM)
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+
   it('404 when the marker read is refused: the service account is not in the room, so no unit has it', async () => {
     h.getRoomStateEvent.mockRejectedValue(inProcess(403))
 

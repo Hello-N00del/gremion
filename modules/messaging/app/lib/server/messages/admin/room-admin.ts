@@ -864,6 +864,9 @@ export interface RoomArchiveMarker {
    *  nothing of this customer records). Such a marker carries no org_unit_id here, so nothing matches
    *  it to one of this customer's units. */
   foreign?: true
+  /** Set beside `foreign` by getRoomArchiveMarker only: this customer's records of the archive could not be
+   *  read, so the room may well be its own. */
+  unverified?: true
   archived_at?: string
   /** Karenz (Task 15): the power levels the archive overwrote (see ArchivePriorPowerLevels). Raw Matrix
    *  state, NOT trusted: run it through sanitizePrior before reading a single field. */
@@ -935,9 +938,10 @@ export async function getRoomArchiveMarker(
   // A marker with no stamp was written by a build that stored none (every room archived before the
   // stamp). It cannot say whose it is, so it is this customer's only when this customer's own records
   // already name the room for that unit; otherwise it is treated like another customer's.
-  if (stamp === undefined && !(await recordsOwnArchive(unitId, roomId, opts.recordedUnitId))) {
+  const recorded = stamp !== undefined || (await recordsOwnArchive(unitId, roomId, opts.recordedUnitId))
+  if (!recorded) {
     console.warn('[room-admin] getRoomArchiveMarker: ignoring the unit of an unstamped archive marker nothing of this customer records', { roomId })
-    return { foreign: true }
+    return recorded === null ? { foreign: true, unverified: true } : { foreign: true }
   }
   return content as RoomArchiveMarker
 }
@@ -964,8 +968,8 @@ export async function isRoomArchived(roomId: string): Promise<boolean> {
  *  record (`recordedUnitId`, e.g. the Karenz item the messaging Karenz made for it), the unit's ledger
  *  row naming the room (an archive that has not detached it yet), or the audit trail entry the archive
  *  wrote. Both are per customer, unlike the room state of a homeserver several customers can share.
- *  A failing read proves nothing: the marker stays withheld, it never fails the caller. */
-async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?: string): Promise<boolean> {
+ *  A failing read proves nothing and answers null: the marker stays withheld, it never fails the caller. */
+async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?: string): Promise<boolean | null> {
   if (recordedUnitId === unitId) return true
   try {
     if ((await getResource(unitId, 'matrix'))?.external_id === roomId) return true
@@ -974,7 +978,7 @@ async function recordsOwnArchive(unitId: string, roomId: string, recordedUnitId?
     console.error('[room-admin] getRoomArchiveMarker: this customer\'s records of the archive could not be read, treating the marker as not its own', {
       roomId, error: err instanceof Error ? err.message : 'unknown error',
     })
-    return false
+    return null
   }
 }
 
@@ -1010,6 +1014,7 @@ export async function findUnitIdForRoom(roomId: string): Promise<string | null> 
     // Refused: the service account is not in the room, so the platform did not create it.
     if (!(err instanceof Error && err.message.includes('→ 403:'))) failure ??= unreadable(err)
   }
+  if (marker?.unverified) failure ??= unreadable(new Error('the records of its archive'))
   const markerUnitId = marker?.org_unit_id
   // LOW (house review, TASK-009 fix round 2): the archive marker is Matrix
   // room state, not this tenant's own DB — trusting org_unit_id off it

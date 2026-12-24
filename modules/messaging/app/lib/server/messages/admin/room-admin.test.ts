@@ -928,7 +928,7 @@ describe('room-admin', () => {
         routeMatrix({ [ROOM]: { marker: legacy } })
         getResource.mockRejectedValue(new Error('db down'))
         auditEntryExists.mockRejectedValue(new Error('db down'))
-        await expect(getRoomArchiveMarker(ROOM)).resolves.toEqual({ foreign: true })
+        await expect(getRoomArchiveMarker(ROOM)).resolves.toEqual({ foreign: true, unverified: true })
       })
 
       it('is restored when this customer archived it (audit trail)', async () => {
