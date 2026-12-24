@@ -76,6 +76,12 @@ test('no media storage provider and no RTC focus, even with the dropped S3 switc
   assert.doesNotMatch(JSON.stringify(r.cfg), /rtc_foci|livekit/i)
 })
 
+test('new messages are not added to a search index', () => {
+  const r = render(baseEnv())
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.cfg.enable_search, false)
+})
+
 test('registration_shared_secret is rendered only with BOOTSTRAP_MODE=1', () => {
   const off = render(baseEnv())
   assert.equal(off.status, 0, off.stderr)
