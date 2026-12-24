@@ -66,6 +66,33 @@ describe('MatrixClient token cache tenant isolation', () => {
       expect(asked).toHaveLength(1)
       expect(asked[0]![1].headers.Authorization).toBe('Bearer mx-own')
     })
+
+    it('gives each person their own id, also after a token was dropped and renewed', async () => {
+      const owners: Record<string, string> = {
+        'Bearer mx-1': '@anna:matrix.test', 'Bearer mx-2': '@ben:matrix.test', 'Bearer mx-3': '@anna:matrix.test',
+      }
+      let minted = 0
+      fetchMock.mockImplementation(async (url: string, init: { headers: Record<string, string> }) =>
+        url.endsWith('/account/whoami')
+          ? answer({ user_id: owners[init.headers.Authorization!] })
+          : answer({ access_token: `mx-${++minted}` }))
+      const { getMatrixClient, evictMatrixToken, __resetMatrixCachesForTests } = await import('./matrix-client')
+      __resetMatrixCachesForTests()
+      activeTenant = 'a'
+      const mc = getMatrixClient()
+
+      const anna = await mc.getMatrixToken(jwtWithSub('anna'))
+      const ben = await mc.getMatrixToken(jwtWithSub('ben'))
+      expect(await mc.getUserId(anna)).toBe('@anna:matrix.test')
+      expect(await mc.getUserId(ben)).toBe('@ben:matrix.test')
+      expect(await mc.getUserId(anna)).toBe('@anna:matrix.test')
+
+      evictMatrixToken(anna)
+      const renewed = await mc.getMatrixToken(jwtWithSub('anna'))
+      expect(renewed).toBe('mx-3')
+      expect(await mc.getUserId(renewed)).toBe('@anna:matrix.test')
+      expect(await mc.getUserId(ben)).toBe('@ben:matrix.test')
+    })
   })
 
   describe('TTL is fixed from mint time, independent of the Keycloak exp', () => {
