@@ -493,8 +493,9 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
 
   // The plain fields are bare elements for the touch rule, not a page: with a mouse nothing sizes them.
   for (const name of Object.keys(FORMS).filter((key) => !FORMS[key].dates && key !== 'plain fields')) {
-    // 440 px: the narrowest window the phone rules leave out; a row of two fields and a button has little room there.
-    for (const width of [320, 375, 440]) {
+    // 440 px: the narrowest window the phone rules leave out. 640 px: the narrowest where a row of two fields and a
+    // button stays in one line.
+    for (const width of [320, 375, 440, 640]) {
       test(`with a mouse, ${name}, ${width} px: the page does not scroll sideways`, async () => {
         const { host } = await renderForm(name, width, 14)
         expect(coarse(), 'control: the pointer is not coarse').toBe(false)
