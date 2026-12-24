@@ -358,7 +358,10 @@ test('this repository passes with the shipped policy', () => {
 test('a record without versions has a package to compare with on every supported platform', () => {
   const lock = createRequire(import.meta.url)('yaml').parse(readFileSync(path.join(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8'))
   const takes = (list, value) => !list || (!list.includes(`!${value}`) && (list.every((v) => v.startsWith('!')) || list.includes(value)))
-  const platforms = ['darwin', 'linux', 'win32'].flatMap((os) => ['x64', 'arm64'].map((cpu) => ({ os, cpu })))
+  const platforms = ['darwin', 'win32', 'linux-glibc', 'linux-musl'].flatMap((system) => {
+    const [os, libc] = system.split('-')
+    return ['x64', 'arm64'].map((cpu) => ({ os, cpu, libc }))
+  })
   const missing = []
   for (const record of SHIPPED.notInstalled.filter((r) => !r.versions)) {
     const prefix = record.name.replace(/\*$/, '')
@@ -366,9 +369,9 @@ test('a record without versions has a package to compare with on every supported
       .map(([key, meta]) => ({ name: key.slice(0, key.lastIndexOf('@')), version: key.slice(key.lastIndexOf('@') + 1), ...meta }))
       .filter((p) => (record.name.endsWith('*') ? p.name.startsWith(prefix) : p.name === prefix))
     for (const version of new Set(members.map((p) => p.version))) {
-      for (const { os, cpu } of platforms) {
-        if (!members.some((p) => p.version === version && takes(p.os, os) && takes(p.cpu, cpu))) {
-          missing.push(`${record.name}@${version} on ${os}-${cpu}`)
+      for (const { os, cpu, libc } of platforms) {
+        if (!members.some((p) => p.version === version && takes(p.os, os) && takes(p.cpu, cpu) && (!libc || takes(p.libc, libc)))) {
+          missing.push(`${record.name}@${version} on ${os}-${cpu}${libc ? `-${libc}` : ''}`)
         }
       }
     }
