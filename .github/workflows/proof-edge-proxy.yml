@@ -29,3 +29,14 @@ jobs:
       - name: Certificate wiring
         if: ${{ !cancelled() }}
         run: bash scripts/verify-traefik-acme-wiring.sh
+      - name: Sign-in routers (temporary)
+        if: ${{ !cancelled() }}
+        run: bash test/host/integration/temporary-signin-routers-proof.sh
+      - name: Container logs of the sign-in proof
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: signin-routers-logs
+          path: test-results/signin-routers-*/logs/
+          if-no-files-found: warn
+          retention-days: 3
