@@ -442,12 +442,11 @@ describe('the time for reading the form', () => {
     const headers = { 'content-type': 'multipart/form-data; boundary=x' }
     const request = new Request('http://localhost/', { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
     let status: number | null = null
-    const answered = POST({ locals: { user: { id: 'anna' } }, params: { roomId: ROOM }, request } as never).then(
-      async (response) => {
-        status = (response as Response).status
-        return [status, await (response as Response).json()]
-      },
-    )
+    const event = { locals: { user: { id: 'anna' } }, params: { roomId: ROOM }, request }
+    const answered = Promise.resolve(POST(event as never)).then(async (response) => {
+      status = response.status
+      return [status, await response.json()]
+    })
     const more = (text: string) => feed.enqueue(new TextEncoder().encode(text))
     // Below zero while pieces wait unread.
     const room = () => feed.desiredSize
