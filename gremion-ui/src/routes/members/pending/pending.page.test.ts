@@ -258,3 +258,14 @@ describe('pending invitations: revoke', () => {
     expect(nav.leave).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('pending invitations: only what the person may do', () => {
+  it('shows neither button where the server would refuse it, and both where it says nothing', () => {
+    show({ invites: [invite({ canResend: false }), invite({ inviteId: ID2, name: 'Alan Turing', canRevoke: false })] })
+    const name = 'Alan Turing'
+    expect(screen.queryByRole('button', { name: m['members.admin.invite.pending.resendNamed']({ name: 'Ada Lovelace' }) })).toBeNull()
+    expect(revokeButton()).toBeTruthy()
+    expect(resendButton(name)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m['members.admin.invite.pending.revokeNamed']({ name }) })).toBeNull()
+  })
+})

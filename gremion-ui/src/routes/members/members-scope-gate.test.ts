@@ -51,12 +51,14 @@ describe('GET /members (unified loader)', () => {
   it('council-admin (Vorstand) gets the admin view', async () => {
     const result = (await runLoad(['council-admin'])) as { isAdmin: boolean }
     expect(result.isAdmin).toBe(true)
-    expect(mockListMembers).toHaveBeenCalledWith({ adminView: true, viewer: { id: 'u1', roles: ['council-admin'] } })
+    // the actor: the list says whose account this person may not switch
+    expect(mockListMembers).toHaveBeenCalledWith({ adminView: true, viewer: { id: 'u1', roles: ['council-admin'] }, actor: { id: 'u1', roles: ['council-admin'] } })
   })
 
   it('it-admin gets the admin view', async () => {
     const result = (await runLoad(['it-admin'])) as { isAdmin: boolean }
     expect(result.isAdmin).toBe(true)
-    expect(mockListMembers).toHaveBeenCalledWith({ adminView: true, viewer: { id: 'u1', roles: ['it-admin'] } })
+    // the actor: the list says whose account this person may not switch
+    expect(mockListMembers).toHaveBeenCalledWith({ adminView: true, viewer: { id: 'u1', roles: ['it-admin'] }, actor: { id: 'u1', roles: ['it-admin'] } })
   })
 })

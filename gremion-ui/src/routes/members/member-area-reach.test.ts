@@ -13,11 +13,15 @@ const U1 = '00000000-0000-7000-8000-0000000000c1'
 const h = vi.hoisted(() => ({
   source: 'kernel' as 'app' | 'kernel' | 'down',
   grants: [] as unknown[],
+  mode: 'shadow' as 'shadow' | 'decide' | 'down',
 }))
 
 vi.mock('$lib/server/rollout', () => ({
   getRollout: vi.fn(async (key: string) => {
-    if (key !== 'roster.source') return 'shadow'
+    if (key !== 'roster.source') {
+      if (h.mode === 'down') throw new Error('unreadable')
+      return h.mode
+    }
     if (h.source === 'down') throw new Error('unreadable')
     return h.source
   }),
@@ -124,5 +128,40 @@ describe('the pages of the area', () => {
     h.source = 'app'
     expect((await guard(route, path, params)).allow).toBe(false)
     await expect(layout()).rejects.toMatchObject({ status: 303, location: '/auth/login' })
+  })
+})
+
+describe('the account switch of the member list', () => {
+  const load = async () => {
+    const session = { user: { id: 'sub-admin', roles: [Role.CouncilAdmin], preferredUsername: 'admin' } }
+    return (await (pageLoad as (e: unknown) => Promise<Record<string, unknown>>)({ locals: { auth: async () => session } })) as Record<string, unknown>
+  }
+
+  it('is left to the old role while that role decides the route', async () => {
+    h.source = 'kernel'
+    h.mode = 'shadow'
+    h.grants = MEMBER_ONLY
+    expect(await load()).not.toHaveProperty('mayToggle')
+  })
+
+  it('is left to the old role, and the failure logged, while the mode cannot be read', async () => {
+    h.source = 'kernel'
+    h.mode = 'down'
+    h.grants = MEMBER_ONLY
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await load()).not.toHaveProperty('mayToggle')
+    expect(logged.mock.calls).toEqual([['[members] the account switches are not told apart (Error)']])
+    logged.mockRestore()
+    h.mode = 'shadow'
+  })
+
+  it('is taken away where the right decides and is missing', async () => {
+    h.source = 'kernel'
+    h.mode = 'decide'
+    h.grants = MEMBER_ONLY
+    expect(await load()).toMatchObject({ isAdmin: true, mayToggle: false })
+    h.grants = [{ ...role('council_admin', null), bodyId: V }]
+    expect(await load()).not.toHaveProperty('mayToggle')
+    h.mode = 'shadow'
   })
 })
