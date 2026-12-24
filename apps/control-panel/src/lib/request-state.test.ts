@@ -50,6 +50,13 @@ describe('describeRequest: the new user management at the end of a creation', ()
     expect(d).toMatchObject({ phase: 'succeeded', code: 'open_point', detail: NOTE, retryable: false, active: false })
     expect(d.text).toMatch(/offen/)
   })
+  it('a success with a note is done: the note is shown, no open point and no error id', () => {
+    const note = 'the customer was already active, so its user management was not changed; if it is not on the new one yet: gremion-tenant adopt-kernel-roster proof-z --reason <text>'
+    const d = describeRequest({ ...base, state: 'succeeded', outcome: `create proof-z: succeeded, note: ${note}` })
+    expect(d).toMatchObject({ phase: 'succeeded', label: 'Erledigt', code: null, detail: note, retryable: false, active: false })
+    expect(d.text).not.toMatch(/offen/)
+    expect(d.text).toMatch(/Hinweis/)
+  })
   it('a plain success has no detail and no code', () => {
     expect(describeRequest({ ...base, state: 'succeeded', outcome: 'create proof-z: succeeded (last step trd-440)' })).toMatchObject({ phase: 'succeeded', code: null, detail: null, text: 'Die Anfrage wurde ausgeführt.' })
     expect(describeRequest({ ...base, state: 'succeeded' })).toMatchObject({ code: null, detail: null })

@@ -228,9 +228,10 @@ after a successful repeat on the host.
 
 **When the creation stops** before the activation (a failed later step, a lost executor), the customer stays
 `provisioning`: a new create request runs the three steps again, each of them idempotent. A rerun of the creation of a
-customer that exists already never switches it; the request says so and names the command. If the executor dies between
-the activation and the end of the request, the next attempt sees an active customer and reports that note; an error event
-of the first attempt stays in the request's events.
+customer that exists already never switches it; the request says so and names the command, as a note
+(`succeeded, note: ...`, shown in the panel as done with a note, not as an open point). If the executor dies between the
+activation and the end of the request, the next attempt sees an active customer and reports that note; an error event of
+the first attempt stays in the request's events.
 
 **The repeat command** (on the host, for an `active` customer only):
 

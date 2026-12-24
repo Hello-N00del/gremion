@@ -332,7 +332,8 @@ adoption_answers() {
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     ! grep -q '^run \|adopt-kernel-roster' "$ORDER" || { steps; return 1; }
-    [[ "$(outcome)" == "create alpha-rat: succeeded, open: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { outcome; return 1; }
+    # a note, not an open point: the panel cannot tell the two apart by anything but the outcome's word
+    [[ "$(outcome)" == "create alpha-rat: succeeded, note: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { outcome; return 1; }
     # nothing failed, and the progress list of an earlier run is not turned into an open one
     assert_absent '^error |^[a-z]+ (kernel-migrate|catalogue-sync|roster) ' "${GREMION_ROOT}/events.log" 'an error or a roster step event on a rerun of an active customer'
 }
