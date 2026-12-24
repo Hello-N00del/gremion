@@ -33,7 +33,7 @@
   let { items, at = $bindable(), states, notice, onfail, ondownload }: Props = $props()
 
   let item = $derived(at === null ? undefined : items[at])
-  let state = $derived(item ? states[item.index] : undefined)
+  let shownState = $derived(item ? states[item.index] : undefined)
 
   let viewer = $state<HTMLElement>()
 
@@ -80,7 +80,7 @@
           </button>
         {/if}
         <span class="gap"></span>
-        {#if state !== 'gone'}
+        {#if shownState !== 'gone'}
           <a class="btn btn-sm" href={item.src} download={item.file.name} aria-label={$t('messaging.files.download')} title={$t('messaging.files.download')} onclick={(e) => ondownload(e, item.index)}>
             <Icon name="download" size={18} />
           </a>
@@ -91,7 +91,7 @@
       </div>
       <div class="stage">
         {#key item.index}
-          {#if state}
+          {#if shownState}
             {@render notice(item)}
           {:else if item.file.view === 'image'}
             <img src={item.src} alt={item.file.name} decoding="async" onerror={() => onfail(item.index, false)} />

@@ -2741,7 +2741,7 @@
   "messaging.poll.errorCreateInvalid": "Diese Umfrage wurde nicht angenommen. Prüfe Frage und Antworten.",
   "messaging.files.gone": "Diese Datei ist nicht mehr verfügbar.",
   "messaging.files.failed": "Die Datei konnte nicht geladen werden.",
-  "messaging.files.videoNotPlayable": "Dieses Video kann hier nicht abgespielt werden.",
+  "messaging.files.notPlayable": "Dieses Video kann hier nicht abgespielt werden.",
   "messaging.files.soundNotPlayable": "Dieser Ton kann hier nicht abgespielt werden.",
   "messaging.files.openAll": "{name} öffnen, insgesamt {total} Fotos und Videos",
   "messaging.files.position": "{n} von {total}",

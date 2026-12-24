@@ -2741,7 +2741,7 @@
   "messaging.poll.errorCreateInvalid": "This poll was not accepted. Check the question and the answers.",
   "messaging.files.gone": "This file is no longer available.",
   "messaging.files.failed": "The file could not be loaded.",
-  "messaging.files.videoNotPlayable": "This video cannot be played here.",
+  "messaging.files.notPlayable": "This video cannot be played here.",
   "messaging.files.soundNotPlayable": "This sound cannot be played here.",
   "messaging.files.openAll": "Open {name}, {total} photos and videos in all",
   "messaging.files.position": "{n} of {total}",

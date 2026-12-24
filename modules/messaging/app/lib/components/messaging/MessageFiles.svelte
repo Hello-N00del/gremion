@@ -130,7 +130,7 @@
       <p>{$t('messaging.files.failed')}</p>
       <button type="button" class="btn btn-sm retry" onclick={(e) => void retry(e, entry.index)}>{$t('error.action.retry')}</button>
     {:else if state === 'unplayable'}
-      <p>{$t(entry.file.view === 'video' ? 'messaging.files.videoNotPlayable' : 'messaging.files.soundNotPlayable')}</p>
+      <p>{$t(entry.file.view === 'video' ? 'messaging.files.notPlayable' : 'messaging.files.soundNotPlayable')}</p>
       {@render line(entry)}
     {/if}
   </div>
