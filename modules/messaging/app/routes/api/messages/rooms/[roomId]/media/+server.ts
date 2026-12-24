@@ -1,22 +1,27 @@
 // POST /api/messages/rooms/[roomId]/media: one file of a message to come, in the multipart field "file", with
 // the optional fields width, height and claim. It is checked, stored in the chat server with the caller's own
 // token and answered with a receipt, from which POST .../files builds the message. No address of the chat
-// server is answered. Error answers are codes, never sentences.
+// server is answered. DELETE { receipts } removes the files of uploads that were then not sent. Error answers are
+// codes, never sentences.
 import { json } from '@sveltejs/kit'
+import { z } from 'zod'
 import type { RequestHandler } from './$types'
-import { MAX_FILE_BYTES } from '$lib/components/messaging/attachment-rules'
+import { MAX_FILE_BYTES, MAX_FILES } from '$lib/components/messaging/attachment-rules'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { cleanFileName } from '$lib/server/messages/files/file-name'
-import { signReceipt } from '$lib/server/messages/files/file-receipt'
+import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
 import { statusOf } from '$lib/server/messages/files/file-response'
 import { detectFileType } from '$lib/server/messages/files/file-type'
 import { takeUploadPlace } from '$lib/server/messages/files/upload-budget'
+import { removeFiles } from '$lib/server/messages/files/remove-files'
 import { formBoundary, readUploadForm } from '$lib/server/messages/files/upload-form'
-import { pollCaller, refuse } from '$lib/server/messages/polls/poll-request'
+import { pollCaller, readBody, refuse } from '$lib/server/messages/polls/poll-request'
 import { currentTenantId } from '$lib/server/tenant/context'
 
 // The cap of the request: the file with its form around it. The body size guard holds the same figure.
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MiB
+
+const discardSchema = z.object({ receipts: z.array(z.string()).min(1).max(MAX_FILES) }).strict()
 
 /** A side of a picture as the page says it: a whole number from 1 to 20000. */
 function side(value: FormDataEntryValue | null): number | undefined {
@@ -91,4 +96,25 @@ export const POST: RequestHandler = async (event) => {
   } finally {
     release()
   }
+}
+
+export const DELETE: RequestHandler = async (event) => {
+  const caller = await pollCaller(event)
+  if (caller instanceof Response) return caller
+  const { roomId } = event.params
+  if (!roomId) return refuse(404, 'not_found')
+  const body = await readBody(event.request, discardSchema)
+  if (!body) return refuse(400, 'invalid_request')
+
+  // A receipt proves that its file is the caller's own, also after it expired. When a message holds the file, that
+  // message loses it, which is the caller's own doing: the page therefore calls this only while no message can
+  // hold the files.
+  const mxcs: string[] = []
+  for (const receipt of body.receipts) {
+    const read = readReceipt(receipt, roomId, caller.userId)
+    if (!read) return refuse(403, 'forbidden')
+    mxcs.push(read.file.mxc)
+  }
+  const failed = await removeFiles(caller.userId, mxcs, roomId)
+  return json({ success: true, data: { failed } })
 }

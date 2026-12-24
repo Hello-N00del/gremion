@@ -1,12 +1,17 @@
 // @vitest-environment node
 // POST /api/messages/rooms/[roomId]/media: one file, checked, stored in the chat server and answered with a
-// receipt. The chat server is a mocked backend; the files and the form are real ones.
+// receipt. DELETE takes such receipts back and removes their files. The chat server is a mocked backend and a
+// mocked admin client; the files, the form and the receipts are real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const chat = vi.hoisted(() => ({
   uploadMedia: vi.fn(),
   resolveMatrixCreds: vi.fn(),
   isRoomMember: vi.fn(),
+  removeFilesOf: vi.fn(),
+}))
+vi.mock('$lib/server/messages/synapse-admin', () => ({
+  getSynapseAdmin: () => ({ removeFilesOf: chat.removeFilesOf }),
 }))
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
@@ -18,8 +23,8 @@ vi.mock('$lib/server/messages/backend', () => ({
 vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'default' }))
 
 import { MAX_FILE_BYTES } from '$lib/components/messaging/attachment-rules'
-import { readReceipt } from '$lib/server/messages/files/file-receipt'
-import { POST } from './+server'
+import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
+import { DELETE, POST } from './+server'
 
 const ROOM = '!room1:matrix.test'
 const ANNA = '@anna:matrix.test'
@@ -108,6 +113,7 @@ beforeEach(() => {
       accessToken: 'mx-token',
     }))
   chat.isRoomMember.mockReset().mockResolvedValue(true)
+  chat.removeFilesOf.mockReset().mockResolvedValue(0)
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -375,5 +381,96 @@ describe('the upload budget', () => {
       '200 ok',
       ...Array<string>(4).fill('503 chat_unavailable'),
     ])
+  })
+})
+
+describe('discarding what was uploaded and not sent', () => {
+  const BEN = '@ben:matrix.test'
+
+  const receipt = (id: string, user = ANNA, room = ROOM) =>
+    signReceipt({ room, user, mxc: `mxc://matrix.test/${id}`, name: 'a.png', type: 'image/png', size: 10 })
+
+  /** A receipt whose 60 minutes are over. */
+  function expired(id: string): string {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 2 * 60 * 60 * 1000)
+    const old = receipt(id)
+    now.mockRestore()
+    return old
+  }
+
+  async function discard(body: unknown, user: string | null = 'anna') {
+    const request = new Request('http://localhost/', {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+    const event = { locals: { user: user === null ? null : { id: user } }, params: { roomId: ROOM }, request }
+    const response = await DELETE(event as never)
+    return { status: response.status, body: (await response.json()) as unknown }
+  }
+
+  it('removes the files of the caller\'s own receipts, as the files of the caller', async () => {
+    const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
+
+    expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 0 } } })
+    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/one', 'mxc://matrix.test/two']]])
+  })
+
+  it('takes an expired receipt', async () => {
+    const old = expired('old')
+    expect(readReceipt(old, ROOM, ANNA)?.expired).toBe(true)
+
+    expect((await discard({ receipts: [old] })).status).toBe(200)
+    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/old']]])
+  })
+
+  it('answers how many files stayed', async () => {
+    chat.removeFilesOf.mockResolvedValue(1)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
+
+    expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 1 } } })
+  })
+
+  it.each([
+    ['of another person', () => receipt('theirs', BEN)],
+    ['of another room', () => receipt('elsewhere', ANNA, '!room2:matrix.test')],
+    ['with a changed signature', () => `${receipt('one').slice(0, -2)}xx`],
+    ['that is an address', () => 'mxc://matrix.test/one'],
+  ])('403 and nothing removed for a receipt %s, also beside one of the caller', async (_name, other) => {
+    const answered = await discard({ receipts: [receipt('mine'), other()] })
+
+    expect(answered).toEqual({ status: 403, body: failed('forbidden') })
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('takes 20 receipts', async () => {
+    const receipts = Array.from({ length: 20 }, (_, at) => receipt(`f${at}`))
+
+    expect((await discard({ receipts })).status).toBe(200)
+    expect(chat.removeFilesOf.mock.calls[0]![1]).toHaveLength(20)
+  })
+
+  it.each([
+    ['no JSON', () => 'receipts'],
+    ['no receipts', () => ({ receipts: [] })],
+    ['21 receipts', () => ({ receipts: Array.from({ length: 21 }, (_, at) => receipt(`f${at}`)) })],
+    ['a receipt that is no text', () => ({ receipts: [7] })],
+    ['an address beside the receipts', () => ({ receipts: [receipt('one')], mxc: 'mxc://matrix.test/two' })],
+  ])('400 and nothing removed for %s', async (_name, body) => {
+    const answered = await discard(body())
+
+    expect(answered).toEqual({ status: 400, body: failed('invalid_request') })
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('401 without a sign-in and 503 without a chat sign-in, nothing removed', async () => {
+    expect((await discard({ receipts: [receipt('one')] }, null)).status).toBe(401)
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    chat.resolveMatrixCreds.mockRejectedValue(new Error('no chat'))
+    expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 503, body: failed('chat_unavailable') })
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
   })
 })
