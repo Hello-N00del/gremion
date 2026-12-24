@@ -417,22 +417,36 @@ module. The limit reserves nothing: the disk has to hold what the customers use,
 - the customer's group folders: every folder whose mount point carries its key, and folders its units' records name;
 - the personal folders of the accounts in its realm.
 
-**Not counted:** trash and old file versions; chat media; what the app stores under the Nextcloud service account
-(protocol drafts, retention copies, news drafts, newsletter drafts); finance receipts, in the app's own storage or
-under the service account with `STORAGE_BACKEND=nextcloud`.
+**Not counted:** trash and old file versions; what the app stores under the Nextcloud service account (protocol
+drafts, retention copies, news drafts, newsletter drafts); finance receipts, in the app's own storage or under the
+service account with `STORAGE_BACKEND=nextcloud`. Files sent in chat are not counted yet.
 
 **Checked** before an upload, a copy and a chunked upload through the app. What does not fit is answered with 507
 and a plain sentence. Creating folders, moving, renaming and deleting are never refused. Files saved by the online
 editor are not checked; they count at the next measurement.
 
-**Measured** when needed, kept for five minutes (what was let through in between is added), and measured again
-before an upload is refused, so deleted files free room.
+**Measured** when needed and kept for five minutes. Before an upload is refused the use is measured again, so
+deleted files free room; a figure younger than 30 seconds is not measured again.
+
+**Writes on top of the figure**
+
+- A write that is still running is counted from the moment it is let through.
+- A write that fails gives its bytes back at once. Should Nextcloud have stored it all the same, the next
+  measurement finds it.
+- A write that succeeded stays added until a measurement that began after it ended. A measurement taken while a
+  write ran may hold part of it already, so for that time the figure can count those bytes twice.
+- The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
+  the file counts once it is assembled. While Nextcloud assembles it, at most 100 MiB of it is counted.
+
+**When a figure is missing**
 
 - As long as the group folders have never been measured (Nextcloud or the database does not answer), uploads are
   answered with 503 "cannot be checked".
 - When only the personal folders cannot be measured (Keycloak or the Nextcloud user list does not answer), uploads
   go on with the last personal figure, or none, and the figure says that it is incomplete.
-- Both cases, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
+- A group folder that Nextcloud has not scanned yet (it reports a negative size) counts as 0. Uploads go on, and the
+  figure says that it is incomplete.
+- All of these, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
   or ids.
 
 Administrators (`council-admin`, `it-admin`) see the figure under the heading of the files page. After an install
