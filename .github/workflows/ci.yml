@@ -572,7 +572,7 @@ jobs:
   # gitignored, which is what keeps the record's "this exact commit" claim true.
   # ──────────────────────────────────────────────────────────────────────────
 
-  # typecheck, migration-hash, boundary-lint, carve-lint. carve-lint is every
+  # typecheck, migration-hash, boundary-lint, carve-lint, licences. carve-lint is every
   # `make lint-*` target (shellcheck, yamllint, docker for the compose renders, jq,
   # python3), which is why the tools below are installed here.
   verify-static:
@@ -628,9 +628,9 @@ jobs:
         run: node src/lib/i18n/compile.js
         working-directory: gremion-public
 
-      - name: Run verify (typecheck, migration-hash, boundary-lint, carve-lint)
+      - name: Run verify (typecheck, migration-hash, boundary-lint, carve-lint, licences)
         id: verify
-        run: node scripts/verify/verify.mjs --only typecheck,migration-hash,boundary-lint,carve-lint
+        run: node scripts/verify/verify.mjs --only typecheck,migration-hash,boundary-lint,carve-lint,licences
 
       # control-panel.yml's `pnpm run check`. The typecheck suite walks packages/*
       # and services/*, and apps/control-panel is in neither, so its svelte-check
