@@ -9,7 +9,12 @@
   import { goto } from '$app/navigation'
   import { isEditableFile, isViewableFile } from '$lib/files/editable-types'
   import { editorTabHref } from '$lib/files/editor-close'
-  import { isUploadTooLarge, STORAGE_UNCHECKED } from '$lib/files/upload-limit'
+  import { formatSize } from '$lib/files/format-size'
+  import { importState, startImport } from '$lib/files/import-run'
+  import { selectionFromDrop, selectionFromFiles, type Selection } from '$lib/files/import-selection'
+  import ImportPanel from './ImportPanel.svelte'
+  import { untrack } from 'svelte'
+  import { get } from 'svelte/store'
   import { folderNameProblem, type FolderNameProblem } from '$lib/files/folder-name'
   import { isUnitSegment } from '$lib/files/mount-label'
   import { lang, t } from '$lib/i18n'
@@ -30,9 +35,10 @@
   // #194: set when the API reports the user has no Nextcloud account (guest).
   // Rendered as a calm "kein Dokumentenzugriff" empty state, not an error banner.
   let noAccess = $state(false)
-  // Name of the file whose single PUT is in flight (a large file can take minutes).
-  let uploadingName = $state<string | null>(null)
   let fileInput = $state<HTMLInputElement | null>(null)
+  let folderInput = $state<HTMLInputElement | null>(null)
+  // files are held over the list
+  let dragging = $state(false)
 
   let showNewFolderDialog = $state(false)
   let newFolderName = $state('')
@@ -62,7 +68,8 @@
     notFound = false
     try {
       // rootPath is decoded: encoded here, or a # or ? in a folder name would cut the URL off.
-      const url = '/api/files/' + encodedPath(rootPath.replace(/^\/+/, ''))
+      // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
+      const url = '/api/files/' + encodedPath(rootPath.replace(/^\/+/, '')) + '?list=1'
       const res = await fetch(url)
       if (res.status === 401) {
         // Session expired or Keycloak token refresh failed. The API now
@@ -164,14 +171,6 @@
     return entry.isCollection && isUnitSegment(entry.href)
   }
 
-  function formatSize(bytes: number | null): string {
-    if (bytes === null) return '—'
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
-  }
-
   function formatDate(raw: string): string {
     if (!raw) return '—'
     try {
@@ -184,58 +183,55 @@
     }
   }
 
-  /** The sentence for a refused upload. 507 is the storage limit of the customer; a 503 that carries the code is
-   *  the check of that limit, any other one is the file service. */
-  async function uploadRefusal(res: Response): Promise<string> {
-    if (res.status === 507) return 'files.storageFull'
-    if (res.status !== 503) return 'files.uploadFailed'
-    const body = (await res.json().catch(() => null)) as { code?: unknown } | null
-    return body?.code === STORAGE_UNCHECKED ? 'files.storageUnchecked' : 'files.uploadFailed'
+  const importing = $derived(
+    $importState !== null && $importState.phase !== 'done' && $importState.phase !== 'cancelled',
+  )
+  // an archived or read-only folder, and one that is not shown, takes nothing
+  const takesFiles = $derived(!readonly && !folderDenied && !notFound && !noAccess)
+
+  // the list is read again once when an import ends, not after each file
+  const endedRun = (s = $importState) => (s && (s.phase === 'done' || s.phase === 'cancelled') ? s.run : null)
+  let seenRun = endedRun(get(importState))
+  $effect(() => {
+    const run = endedRun()
+    if (run === null || run === seenRun) return
+    seenRun = run
+    untrack(() => void loadEntries())
+  })
+
+  function upload(selection: Selection) {
+    const into = breadcrumbs().map((crumb) => crumb.label).join(' / ')
+    startImport(rootPath, into, selection)
   }
 
-  async function handleFileInput(event: Event) {
+  function handlePicked(event: Event) {
     const input = event.target as HTMLInputElement
-    const files = Array.from(input.files ?? [])
-    loadError = null
-    // Every file goes through the single PUT (the chunk route /api/files/upload-chunk is
-    // unused). The app container caps the body at 100 MiB, so a larger file is refused here
-    // with a clear message instead of a 413. The whole selection is checked before the first
-    // PUT, so a batch is never half uploaded, and the message names the files.
-    const tooLarge = files.filter((f) => isUploadTooLarge(f.size))
-    if (tooLarge.length > 0) {
-      loadError = `${tooLarge.map((f) => f.name).join(', ')}: ${$t('files.uploadTooLarge')}`
-      input.value = ''
-      return
-    }
-    try {
-      for (const file of files) {
-        const filename = file.name
-        const targetPath = (rootPath ? rootPath + '/' : '') + filename
+    // copied out before the input is emptied, so that the same selection can be chosen again
+    const selection = selectionFromFiles(input.files ?? [])
+    input.value = ''
+    upload(selection)
+  }
 
-        uploadingName = filename
-        // Each segment is encoded: a raw # or ? in a name would end the URL path there, and the
-        // PUT would store the file under the truncated name and still answer 200.
-        const res = await fetch('/api/files/' + targetPath.split('/').map(encodeURIComponent).join('/'), {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type || 'application/octet-stream' },
-          body: file
-        })
-        if (!res.ok) {
-          // Surface the failure and stop — a silent PUT failure would just leave the
-          // file missing from the list with no feedback.
-          loadError = $t(await uploadRefusal(res))
-          break
-        }
-        await loadEntries()
-      }
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error('[FileBrowser] upload failed', e)
-      loadError = $t('files.uploadFailed')
-    } finally {
-      uploadingName = null
-      input.value = ''
-    }
+  const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false
+
+  function handleDragOver(event: DragEvent) {
+    if (!takesFiles || !carriesFiles(event)) return
+    // cancelled while an import runs too: otherwise the browser opens a dropped file and leaves the page
+    event.preventDefault()
+    dragging = !importing
+  }
+
+  function handleDragLeave(event: DragEvent) {
+    const area = event.currentTarget as HTMLElement
+    if (!area.contains(event.relatedTarget as Node | null)) dragging = false
+  }
+
+  async function handleDrop(event: DragEvent) {
+    if (!takesFiles || !carriesFiles(event)) return
+    event.preventDefault()
+    dragging = false
+    if (importing) return
+    upload(await selectionFromDrop(event.dataTransfer!))
   }
 
   async function handleDelete() {
@@ -374,7 +370,15 @@
 
 <!-- WCAG 3.1.2: the page is declared German while the chrome renders in the person's language. File and
      folder names are the user's own text (language unknown), so they carry lang="". -->
-<div class="fb-wrap" lang={$lang}>
+<div
+  class="fb-wrap"
+  class:fb-dragging={dragging}
+  lang={$lang}
+  role="presentation"
+  ondragover={handleDragOver}
+  ondragleave={handleDragLeave}
+  ondrop={handleDrop}
+>
   <!-- Breadcrumb -->
   <nav class="fb-breadcrumb">
     {#each breadcrumbs() as crumb, i (crumb.path)}
@@ -386,12 +390,13 @@
   <!-- Toolbar: not offered where there is nothing to act on (a folder that is not shown to this member, or not there) -->
   {#if !readonly && !folderDenied && !notFound}
     <div class="fb-toolbar">
-      <!-- A button, not a label around a hidden input: a keyboard reaches it, and a screen reader names it. The
-           native input is only the picker it opens, out of the tab order and the accessibility tree. -->
+      <!-- Buttons, not labels around hidden inputs: a keyboard reaches them, and a screen reader names them. A
+           native input is only the picker a button opens, out of the tab order and the accessibility tree. -->
       <button
         type="button"
         class="btn btn-sm"
-        disabled={uploadingName !== null}
+        aria-describedby="fb-upload-hint"
+        disabled={importing}
         onclick={() => fileInput?.click()}
       >
         <Icon name="upload" size={14} />
@@ -404,8 +409,29 @@
         class="fb-file-input"
         tabindex="-1"
         aria-hidden="true"
-        disabled={uploadingName !== null}
-        onchange={handleFileInput}
+        disabled={importing}
+        onchange={handlePicked}
+      />
+      <button
+        type="button"
+        class="btn btn-sm"
+        aria-describedby="fb-upload-hint"
+        disabled={importing}
+        onclick={() => folderInput?.click()}
+      >
+        <Icon name="folder" size={14} />
+        {$t('files.uploadFolder')}
+      </button>
+      <input
+        bind:this={folderInput}
+        type="file"
+        multiple
+        webkitdirectory
+        class="fb-file-input"
+        tabindex="-1"
+        aria-hidden="true"
+        disabled={importing}
+        onchange={handlePicked}
       />
       <button class="btn btn-primary btn-sm" onclick={openNewFolderDialog}>
         <Icon name="plus" size={14} />
@@ -414,10 +440,13 @@
     </div>
   {/if}
 
-  <!-- Upload status: one PUT per file, so no percentage, but a visible "in progress" -->
-  {#if uploadingName !== null}
-    <div class="fb-progress" role="status">{$t('files.uploading')} {uploadingName}</div>
+  {#if takesFiles}
+    <p id="fb-upload-hint" class="fb-muted fb-hint">{$t('files.existingHint')}</p>
   {/if}
+  {#if dragging}<div class="fb-drop">{$t('files.dropHere')}</div>{/if}
+
+  <!-- the import goes on while another folder is opened -->
+  {#if $importState}<ImportPanel />{/if}
 
   {#if noAccess}
     <!-- #194: guest with no Nextcloud account — calm informational state, not an
@@ -537,10 +566,8 @@
 </div>
 
 <style>
-  /* File browser rethemed against shared tokens. All file operations (upload,
-     rename, delete, navigate, open-in-Collabora) and the data fetch are
-     unchanged; only the table/toolbar chrome was restyled. Dialogs keep the
-     shadcn primitives. Values resolve to tokens so .dark auto-switches. */
+  /* File browser rethemed against shared tokens. Dialogs keep the shadcn
+     primitives. Values resolve to tokens so .dark auto-switches. */
   .fb-wrap {
     display: flex;
     flex-direction: column;
@@ -571,12 +598,26 @@
   }
   .fb-toolbar {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
+  }
+  .fb-hint {
+    margin: 0;
+  }
+  .fb-dragging {
+    outline: 2px dashed var(--ink-muted);
+    outline-offset: 6px;
+  }
+  .fb-drop {
+    border: 2px dashed var(--border);
+    border-radius: var(--r-xs);
+    padding: 16px;
+    text-align: center;
+    color: var(--ink);
   }
   .fb-file-input {
     display: none;
   }
-  .fb-progress,
   .fb-muted {
     font-size: 13px;
     color: var(--ink-muted);

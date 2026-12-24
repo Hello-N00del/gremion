@@ -1,0 +1,565 @@
+// One import of picked or dropped files into a folder: see what is there, ask once about files that differ, make
+// the folders, then send a few files at a time. It talks to /api/files only, so Nextcloud decides what the person
+// may do, and it keeps File handles, never file contents.
+import { get, writable } from 'svelte/store'
+import { folderNameProblem } from './folder-name'
+import type { PickedFile, Selection } from './import-selection'
+import { PART_BYTES, partBytesFor, STORAGE_UNCHECKED } from './upload-limit'
+
+export type ConflictChoice = 'replace' | 'keep' | 'skip'
+
+export type FailureReason =
+  | 'name' // a name that is not accepted
+  | 'unreadable' // the browser could not read it
+  | 'folder' // its folder could not be made or read
+  | 'blocked' // a file is where a folder should be, or a folder where the file should be
+  | 'taken' // a file with the name appeared meanwhile
+  | 'denied'
+  | 'full'
+  | 'unchecked'
+  | 'session'
+  | 'unreachable'
+  | 'server'
+
+export interface Failure {
+  name: string
+  reason: FailureReason
+}
+
+export interface RunningFile {
+  id: number
+  name: string
+  size: number
+  sent: number
+}
+
+export interface ImportState {
+  /** Counts the imports of this page, a retry included. */
+  run: number
+  /** The target folder as the person reads it. */
+  into: string
+  phase: 'checking' | 'asking' | 'uploading' | 'done' | 'cancelled'
+  total: number
+  uploaded: number
+  skipped: number
+  bytesTotal: number
+  bytesSent: number
+  running: RunningFile[]
+  failed: Failure[]
+  /** Set while the one question about files of another size is open. */
+  conflicts: { count: number; names: string[] } | null
+  /** Why the import ended early; null when every file got its turn. */
+  stopped: FailureReason | null
+}
+
+/** Files sent at the same time. */
+const AT_A_TIME = 3
+/** After this many files in a row that did not get through, the target folder is asked whether it still answers. */
+const CHECK_AFTER = 10
+/** Refusals that hold for every file that is left. */
+const FOR_ALL: ReadonlySet<FailureReason> = new Set(['session', 'full', 'unchecked'])
+
+interface Entry {
+  isDir: boolean
+  size: number | null
+  /** As the listing gives it: percent-encoded, a unit's folder under its unit id. */
+  address: string
+}
+
+interface Folder {
+  address: string
+  entries: Map<string, Entry>
+  /** Names (NFC) this import is already going to write. */
+  reserved: Set<string>
+  exists: boolean
+  failed: FailureReason | null
+}
+
+interface Job {
+  item: PickedFile
+  folder: Folder
+  address: string
+  overwrite: boolean
+}
+
+class Refused extends Error {
+  constructor(readonly reason: FailureReason) {
+    super(reason)
+  }
+}
+
+const pathOf = (item: PickedFile) => [...item.dirs, item.file.name].join('/')
+const nfc = (name: string) => name.normalize('NFC')
+const childAddress = (folder: string, name: string) => (folder ? `${folder}/` : '') + encodeURIComponent(name)
+const newFolder = (address: string, over: Partial<Folder> = {}): Folder => ({
+  address,
+  entries: new Map(),
+  reserved: new Set(),
+  exists: false,
+  failed: null,
+  ...over,
+})
+
+/** "a.pdf" -> "a (2).pdf" */
+export function numberedName(name: string, n: number): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`
+}
+
+async function reasonOf(res: Response): Promise<FailureReason> {
+  switch (res.status) {
+    case 400:
+      return 'name'
+    case 401:
+      return 'session'
+    case 403:
+      return 'denied'
+    case 409:
+      return 'taken'
+    case 507:
+      return 'full'
+    case 503: {
+      const body = (await res.json().catch(() => null)) as { code?: unknown } | null
+      return body?.code === STORAGE_UNCHECKED ? 'unchecked' : 'unreachable'
+    }
+    case 429:
+    case 502:
+    case 504:
+      return 'unreachable'
+    default:
+      return 'server'
+  }
+}
+
+export interface ImportRunOptions {
+  /** The target folder, decoded; '' is the top level. */
+  root: string
+  into?: string
+  run?: number
+  onChange: (state: ImportState) => void
+  fetcher?: typeof fetch
+  /** The pauses before a request that did not get through is sent again. */
+  retryDelays?: number[]
+}
+
+export class ImportRun {
+  private state!: ImportState
+  private abort = new AbortController()
+  private choice: ConflictChoice | null = null
+  private answered: ((choice: ConflictChoice | null) => void) | null = null
+  private run: number
+  private pending = new Set<PickedFile>()
+  private failedFiles: PickedFile[] = []
+  private failedFolders: string[][] = []
+  private unreadable: string[] = []
+  private inARow = 0
+  private nextId = 0
+
+  constructor(private readonly options: ImportRunOptions) {
+    this.run = options.run ?? 1
+  }
+
+  answer(choice: ConflictChoice): void {
+    this.answered?.(choice)
+  }
+
+  cancel(): void {
+    this.abort.abort()
+    this.answered?.(null)
+  }
+
+  /** The files and folders that did not get through, once more; the answer about differing files stands. */
+  retry(onChange = this.options.onChange): Promise<void> {
+    const files = this.failedFiles
+    const folders = this.failedFolders
+    const unreadable = this.unreadable
+    this.run++
+    this.options.onChange = onChange
+    return this.start({ files, folders, unreadable })
+  }
+
+  async start(selection: Selection): Promise<void> {
+    this.abort = new AbortController()
+    this.pending = new Set(selection.files)
+    this.failedFiles = []
+    this.failedFolders = []
+    this.unreadable = selection.unreadable
+    this.inARow = 0
+    this.state = {
+      run: this.run,
+      into: this.options.into ?? this.options.root,
+      phase: 'checking',
+      total: selection.files.length + selection.unreadable.length,
+      uploaded: 0,
+      skipped: 0,
+      bytesTotal: 0,
+      bytesSent: 0,
+      running: [],
+      failed: selection.unreadable.map((name) => ({ name, reason: 'unreadable' as const })),
+      conflicts: null,
+      stopped: null,
+    }
+    this.emit()
+    try {
+      await this.work(selection)
+    } catch (err) {
+      if (!this.abort.signal.aborted) {
+        console.error('[FileBrowser] import failed', err)
+        this.state.stopped ??= err instanceof Refused ? err.reason : 'server'
+      }
+    }
+    // what an early end left over is listed with that reason, so that "try again" takes it
+    const stopped = this.state.stopped
+    if (stopped && !this.abort.signal.aborted) for (const item of [...this.pending]) this.fail(item, stopped)
+    this.state.running = []
+    this.state.conflicts = null
+    this.state.phase = this.abort.signal.aborted ? 'cancelled' : 'done'
+    this.emit()
+  }
+
+  private emit(): void {
+    this.options.onChange({ ...this.state, running: this.state.running.map((r) => ({ ...r })) })
+  }
+
+  private get over(): boolean {
+    return this.abort.signal.aborted || this.state.stopped !== null
+  }
+
+  private fail(item: PickedFile, reason: FailureReason): void {
+    this.pending.delete(item)
+    this.failedFiles.push(item)
+    this.state.failed.push({ name: pathOf(item), reason })
+  }
+
+  private failFolder(path: string[], reason: FailureReason): void {
+    this.failedFolders.push(path)
+    this.state.failed.push({ name: `${path.join('/')}/`, reason })
+  }
+
+  private skip(item: PickedFile): void {
+    this.pending.delete(item)
+    this.state.skipped++
+  }
+
+  private wait(ms: number): Promise<void> {
+    const signal = this.abort.signal
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      signal.addEventListener('abort', done)
+    })
+  }
+
+  /** A request that waits when the proxy says too many, and tries again when it did not get through. */
+  private async request(url: string, init: RequestInit = {}): Promise<Response> {
+    const delays = this.options.retryDelays ?? [1000, 5000]
+    let busy = 0
+    let broken = 0
+    for (;;) {
+      this.abort.signal.throwIfAborted()
+      let res: Response
+      try {
+        res = await (this.options.fetcher ?? fetch)(url, { ...init, signal: this.abort.signal })
+      } catch (err) {
+        this.abort.signal.throwIfAborted()
+        if (broken >= delays.length) throw new Refused('unreachable')
+        console.warn('[FileBrowser] a request did not get through', err)
+        await this.wait(delays[broken++])
+        continue
+      }
+      if (res.status === 429 && busy < 20) {
+        busy++
+        const seconds = Number(res.headers.get('retry-after') ?? '5')
+        await this.wait(Math.min(Number.isFinite(seconds) ? seconds : 5, 60) * 1000)
+        continue
+      }
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && broken < delays.length) {
+        await this.wait(delays[broken++])
+        continue
+      }
+      return res
+    }
+  }
+
+  /** What is in a folder by name, or null when there is no such folder. */
+  private async list(address: string): Promise<Map<string, Entry> | null> {
+    // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
+    const res = await this.request(`/api/files/${address}?list=1`)
+    if (res.status === 404) return null
+    if (!res.ok) throw new Refused(await reasonOf(res))
+    const body = (await res.json().catch(() => null)) as {
+      success?: boolean
+      files?: Array<{ path: string; name: string; is_dir: boolean; size: number | null }>
+    } | null
+    if (!body?.success || !body.files) throw new Refused('server')
+    return new Map(body.files.map((f) => [nfc(f.name), { isDir: f.is_dir, size: f.size, address: f.path }]))
+  }
+
+  private async openFolder(address: string): Promise<Folder> {
+    try {
+      const entries = await this.list(address)
+      return entries ? newFolder(address, { entries, exists: true }) : newFolder(address, { failed: 'folder' })
+    } catch (err) {
+      if (!(err instanceof Refused)) throw err
+      if (FOR_ALL.has(err.reason)) this.state.stopped = err.reason
+      return newFolder(address, { failed: err.reason })
+    }
+  }
+
+  private async work(selection: Selection): Promise<void> {
+    const refused = (names: string[]) => names.some((n) => folderNameProblem(n) !== null)
+    const files = selection.files.filter((item) => {
+      if (!refused([...item.dirs, item.file.name])) return true
+      this.fail(item, 'name')
+      return false
+    })
+
+    // every folder that is needed, parents first
+    const paths = new Map<string, string[]>()
+    const need = (dirs: string[]) => {
+      for (let i = 1; i <= dirs.length; i++) paths.set(dirs.slice(0, i).join('/'), dirs.slice(0, i))
+    }
+    for (const item of files) need(item.dirs)
+    for (const dirs of selection.folders) {
+      if (refused(dirs)) this.failFolder(dirs, 'name')
+      else need(dirs)
+    }
+    const ordered = [...paths.values()].sort((a, b) => a.length - b.length)
+
+    const folders = new Map<string, Folder>()
+    const at = (dirs: string[]) => folders.get(dirs.join('/'))!
+    const root = this.options.root.split('/').filter(Boolean).map(encodeURIComponent).join('/')
+    folders.set('', await this.openFolder(root))
+    for (const dirs of ordered) {
+      if (this.over) return
+      const parent = at(dirs.slice(0, -1))
+      const name = dirs[dirs.length - 1]
+      const entry = parent.entries.get(nfc(name))
+      let folder: Folder
+      if (parent.failed) folder = newFolder('', { failed: parent.failed })
+      else if (entry && !entry.isDir) folder = newFolder('', { failed: 'blocked' })
+      else if (entry) folder = await this.openFolder(entry.address)
+      else folder = newFolder(childAddress(parent.address, name))
+      folders.set(dirs.join('/'), folder)
+    }
+    if (this.over) return
+
+    const jobs: Job[] = []
+    const differing: Array<{ item: PickedFile; folder: Folder; existing: Entry }> = []
+    const add = (item: PickedFile, folder: Folder, address: string, overwrite = false) =>
+      jobs.push({ item, folder, address, overwrite })
+    for (const item of files) {
+      const folder = at(item.dirs)
+      if (folder.failed) {
+        this.fail(item, folder.failed)
+        continue
+      }
+      const existing = folder.entries.get(nfc(item.file.name))
+      if (!existing) {
+        folder.reserved.add(nfc(item.file.name))
+        add(item, folder, childAddress(folder.address, item.file.name))
+      } else if (existing.isDir) this.fail(item, 'blocked')
+      else if (existing.size === item.file.size) this.skip(item)
+      else differing.push({ item, folder, existing })
+    }
+
+    if (differing.length > 0 && !this.choice) {
+      this.state.phase = 'asking'
+      this.state.conflicts = { count: differing.length, names: differing.slice(0, 5).map((d) => pathOf(d.item)) }
+      this.emit()
+      this.choice = await new Promise((resolve) => (this.answered = resolve))
+      this.answered = null
+      this.state.conflicts = null
+      if (!this.choice) return
+    }
+    for (const { item, folder, existing } of differing) {
+      if (this.choice === 'replace') add(item, folder, existing.address, true)
+      else if (this.choice === 'skip') this.skip(item)
+      else {
+        for (let n = 2; ; n++) {
+          const name = numberedName(item.file.name, n)
+          const copy = folder.entries.get(nfc(name))
+          // a numbered copy of the same size is this file from an earlier run
+          if (copy && !copy.isDir && copy.size === item.file.size) {
+            this.skip(item)
+            break
+          }
+          if (!copy && !folder.reserved.has(nfc(name))) {
+            folder.reserved.add(nfc(name))
+            add(item, folder, childAddress(folder.address, name))
+            break
+          }
+        }
+      }
+    }
+
+    this.state.phase = 'uploading'
+    this.state.bytesTotal = jobs.reduce((sum, job) => sum + job.item.file.size, 0)
+    this.emit()
+
+    for (const dirs of ordered) {
+      if (this.over) return
+      const folder = at(dirs)
+      if (folder.exists || folder.failed) continue
+      folder.failed = at(dirs.slice(0, -1)).failed ?? (await this.makeFolder(folder))
+    }
+    for (const dirs of selection.folders) {
+      const folder = folders.get(dirs.join('/'))
+      // an empty folder that could not be made has no file to carry the reason
+      if (folder?.failed && !files.some((f) => f.dirs.join('/').startsWith(dirs.join('/')))) this.failFolder(dirs, folder.failed)
+    }
+
+    let next = 0
+    const worker = async () => {
+      while (next < jobs.length && !this.over) {
+        const job = jobs[next++]
+        if (job.folder.failed) this.fail(job.item, job.folder.failed)
+        else await this.send(job, root)
+      }
+    }
+    await Promise.all(Array.from({ length: AT_A_TIME }, worker))
+  }
+
+  /** Null when the folder is there now. */
+  private async makeFolder(folder: Folder): Promise<FailureReason | null> {
+    try {
+      const res = await this.request(`/api/files/${folder.address}?mkdir=true`, { method: 'PUT' })
+      if (res.ok) return null
+      const reason = await reasonOf(res)
+      if (FOR_ALL.has(reason)) this.state.stopped = reason
+      // somebody else may have made it meanwhile
+      else if (await this.list(folder.address)) return null
+      return reason === 'denied' || FOR_ALL.has(reason) ? reason : 'folder'
+    } catch (err) {
+      if (err instanceof Refused) return err.reason
+      throw err
+    }
+  }
+
+  private async send(job: Job, root: string): Promise<void> {
+    const { file } = job.item
+    const row: RunningFile = { id: ++this.nextId, name: pathOf(job.item), size: file.size, sent: 0 }
+    this.state.running.push(row)
+    this.emit()
+    let reason: FailureReason | null = null
+    try {
+      const res = file.size <= PART_BYTES ? await this.putWhole(job) : await this.putParts(job, row)
+      if (!res.ok) reason = await reasonOf(res)
+    } catch (err) {
+      if (this.abort.signal.aborted) return
+      reason = err instanceof Refused ? err.reason : 'unreadable'
+    }
+    // the file may be there although the answer was lost, or a second try found the first one done
+    if (reason === 'taken' || reason === 'unreachable' || reason === 'server') {
+      if (await this.arrived(job)) reason = null
+      if (this.abort.signal.aborted) return
+    }
+    this.state.running = this.state.running.filter((r) => r !== row)
+    this.state.bytesSent += file.size - row.sent
+    if (reason === null) {
+      this.pending.delete(job.item)
+      this.state.uploaded++
+      this.inARow = 0
+    } else {
+      this.fail(job.item, reason)
+      if (FOR_ALL.has(reason)) this.state.stopped = reason
+      else if (reason === 'unreachable' && ++this.inARow >= CHECK_AFTER) {
+        // many files in a row: the storage is away, or these names are not taken. The folder's listing tells which
+        this.inARow = 0
+        const answers = await this.list(root).then(Boolean, () => false)
+        if (!answers && !this.abort.signal.aborted) this.state.stopped = 'unreachable'
+      }
+    }
+    this.emit()
+  }
+
+  private async arrived(job: Job): Promise<boolean> {
+    try {
+      const entries = await this.list(job.folder.address)
+      const segment = job.address.slice(job.address.lastIndexOf('/') + 1)
+      return entries?.get(nfc(decodeURIComponent(segment)))?.size === job.item.file.size
+    } catch {
+      return false
+    }
+  }
+
+  private putWhole({ item, address, overwrite }: Job): Promise<Response> {
+    // ?overwrite=false: the listing was taken earlier, so the server is told to keep whatever has the name now
+    return this.request(`/api/files/${address}${overwrite ? '' : '?overwrite=false'}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': item.file.type || 'application/octet-stream' },
+      body: item.file,
+    })
+  }
+
+  /** The parts of one file strictly in order; a part that did not get through is sent again by itself. */
+  private async putParts({ item, address, overwrite }: Job, row: RunningFile): Promise<Response> {
+    const { file } = item
+    const bytes = partBytesFor(file.size)
+    const parts = Math.ceil(file.size / bytes)
+    const uploadId = crypto.randomUUID()
+    const finalPath = address.split('/').map(decodeURIComponent).join('/')
+    for (let index = 0; ; index++) {
+      const query = new URLSearchParams({
+        uploadId,
+        finalPath,
+        chunkIndex: String(index),
+        totalChunks: String(parts),
+        totalSize: String(file.size),
+        ...(overwrite ? { overwrite: 'true' } : {}),
+      })
+      const end = Math.min(file.size, (index + 1) * bytes)
+      const res = await this.request(`/api/files/upload-chunk?${query}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file.slice(index * bytes, end),
+      })
+      if (!res.ok || index === parts - 1) return res
+      const sent = end - row.sent
+      row.sent = end
+      this.state.bytesSent += sent
+      this.emit()
+    }
+  }
+}
+
+/** The import of this page. It lives beside the component, so that opening another folder does not end it. */
+export const importState = writable<ImportState | null>(null)
+let current: ImportRun | null = null
+let runs = 0
+
+export function importRunning(): boolean {
+  const state = get(importState)
+  return state !== null && state.phase !== 'done' && state.phase !== 'cancelled'
+}
+
+export function startImport(root: string, into: string, selection: Selection): void {
+  if (importRunning() || selection.files.length + selection.folders.length + selection.unreadable.length === 0) return
+  runs++
+  current = new ImportRun({ root, into, run: runs, onChange: (state) => importState.set(state) })
+  void current.start(selection)
+}
+
+export const answerConflict = (choice: ConflictChoice): void => current?.answer(choice)
+export const cancelImport = (): void => current?.cancel()
+
+export function retryImport(): void {
+  if (!importRunning()) void current?.retry()
+}
+
+export function closeImport(): void {
+  if (importRunning()) return
+  current = null
+  importState.set(null)
+}
+
+/** Test seam: end and forget the import. */
+export function __resetImport(): void {
+  current?.cancel()
+  current = null
+  importState.set(null)
+}

@@ -65,7 +65,7 @@ describe('FileBrowser addresses a unit folder by the unit id and shows the unit 
     const fetchMock = stubListing([file(`${UNIT}/Bild.png`, 'Bild.png'), file(`${UNIT}/Sitzung.odt`, 'Sitzung.odt')])
     const { container } = render(FileBrowser, { props: { rootPath: UNIT, readonly: false, rootLabels: { [UNIT]: 'Vorstand' } } })
     await waitFor(() => expect(container.querySelectorAll('.fb-row').length).toBe(2))
-    expect(fetchMock).toHaveBeenCalledWith(`/api/files/${UNIT}`)
+    expect(fetchMock).toHaveBeenCalledWith(`/api/files/${UNIT}?list=1`)
     const hrefs = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))
     expect(hrefs).toContain(`/api/files/${UNIT}/Bild.png`)
     expect(hrefs).toContain(`/api/files/${UNIT}/Bild.png?inline=1`)

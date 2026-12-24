@@ -8,7 +8,7 @@ vi.mock('$lib/i18n', async () => {
   return { t: readable((key: string) => de[key] ?? key), lang: readable('de') }
 })
 const goto = vi.hoisted(() => vi.fn())
-vi.mock('$app/navigation', () => ({ goto }))
+vi.mock('$app/navigation', () => ({ goto, beforeNavigate: vi.fn() }))
 
 import FileBrowser from './FileBrowser.svelte'
 import de from '$lib/i18n/messages/de.json'
@@ -42,12 +42,7 @@ function stubFetch() {
       const method = init?.method ?? 'GET'
       calls.push({ url, method, body: init?.body as string | undefined })
       if (method !== 'GET') return { ok: true, status: 200 }
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        text: async () => JSON.stringify({ success: true, files: FILES }),
-      }
+      return new Response(JSON.stringify({ success: true, files: FILES }), { headers: { 'content-type': 'application/json' } })
     }),
   )
   return calls
@@ -71,7 +66,7 @@ function hrefsOf(container: HTMLElement, fileName: string) {
 describe('FileBrowser in a folder with # ? [ ] umlauts and spaces: a decoded path is encoded once', () => {
   it('asks for the listing with every segment encoded', async () => {
     const { calls } = await mount()
-    expect(calls).toEqual([{ url: `/api/files/${DIR}`, method: 'GET', body: undefined }])
+    expect(calls).toEqual([{ url: `/api/files/${DIR}?list=1`, method: 'GET', body: undefined }])
   })
 
   it('navigates a breadcrumb to the encoded address', async () => {
@@ -124,7 +119,7 @@ describe('FileBrowser in such a folder: an address from the listing is not encod
     expect(patch.method).toBe('PATCH')
     expect(patch.url).toBe(`/api/files/${DOCUMENT.path}`)
     expect(JSON.parse(patch.body!)).toEqual({ action: 'rename', destination: `${DIR}/Neu%20%236%3F%20%5B%C3%A4%5D.odt` })
-    expect(calls.at(-1)!.url).toBe(`/api/files/${DIR}`)
+    expect(calls.at(-1)!.url).toBe(`/api/files/${DIR}?list=1`)
   })
 })
 
@@ -150,6 +145,6 @@ describe('FileBrowser: a % in a name is sent encoded once', () => {
     const { calls, container } = await mount()
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     await fireEvent.change(input, { target: { files: [new File(['x'], '100%.pdf', { type: 'application/pdf' })] } })
-    await waitFor(() => expect(writes(calls).map((c) => [c.method, c.url])).toEqual([['PUT', `/api/files/${DIR}/100%25.pdf`]]))
+    await waitFor(() => expect(writes(calls).map((c) => [c.method, c.url])).toEqual([['PUT', `/api/files/${DIR}/100%25.pdf?overwrite=false`]]))
   })
 })

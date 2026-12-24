@@ -1,0 +1,334 @@
+import { describe, expect, it } from 'vitest'
+import { ImportRun, type ConflictChoice, type ImportState } from './import-run'
+import { selectionFromDrop, selectionFromFiles } from './import-selection'
+import { PART_BYTES } from './upload-limit'
+
+const MIB = 1024 * 1024
+
+function file(name: string, bytes = 3, path?: string): File {
+  const f = new File(['x'], name)
+  Object.defineProperty(f, 'size', { value: bytes })
+  if (path) Object.defineProperty(f, 'webkitRelativePath', { value: path })
+  return f
+}
+
+interface Call {
+  method: string
+  url: string
+  body: unknown
+}
+
+const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+const dec = (path: string) => path.split('/').map(decodeURIComponent).join('/')
+
+/** A files API with folders and file sizes, answering as the routes do. */
+function server(initial: Record<string, number> = {}, folders: string[] = []) {
+  const files = new Map(Object.entries(initial))
+  const dirs = new Set(['', ...folders])
+  for (const path of files.keys()) {
+    const parts = path.split('/')
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'))
+  }
+  const calls: Call[] = []
+  /** Answers given instead of the normal one, first match wins and is used once. */
+  const scripted: Array<{ match: (c: Call) => boolean; answer: () => Response }> = []
+  const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+
+  const fetcher = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    const call = { method: init?.method ?? 'GET', url, body: init?.body }
+    calls.push(call)
+    const at = scripted.findIndex((s) => s.match(call))
+    if (at !== -1) return scripted.splice(at, 1)[0].answer()
+    const parsed = new URL(url, 'http://localhost')
+    if (parsed.pathname === '/api/files/upload-chunk') {
+      const q = parsed.searchParams
+      const path = q.get('finalPath')!
+      if (Number(q.get('chunkIndex')) === Number(q.get('totalChunks')) - 1) {
+        if (files.has(path) && q.get('overwrite') !== 'true') return json(409, {})
+        files.set(path, Number(q.get('totalSize')))
+      }
+      return json(200, { success: true })
+    }
+    const path = dec(parsed.pathname.slice('/api/files/'.length))
+    if (call.method === 'GET') {
+      if (!dirs.has(path)) return json(404, {})
+      const prefix = path ? `${path}/` : ''
+      const direct = (p: string) => p !== '' && p.startsWith(prefix) && !p.slice(prefix.length).includes('/')
+      return json(200, {
+        success: true,
+        files: [
+          ...[...dirs].filter(direct).map((p) => ({ path: enc(p), name: p.slice(prefix.length), is_dir: true, size: 0 })),
+          ...[...files].filter(([p]) => direct(p)).map(([p, size]) => ({ path: enc(p), name: p.slice(prefix.length), is_dir: false, size })),
+        ],
+      })
+    }
+    if (parsed.searchParams.get('mkdir') === 'true') {
+      if (dirs.has(path)) return json(502, {})
+      dirs.add(path)
+      return json(200, { success: true })
+    }
+    if (files.has(path) && parsed.searchParams.get('overwrite') === 'false') return json(409, {})
+    files.set(path, (call.body as Blob).size)
+    return json(200, { success: true })
+  }
+  const writes = () => calls.filter((c) => c.method !== 'GET')
+  return { files, dirs, calls, writes, scripted, fetcher: fetcher as typeof fetch, json }
+}
+
+async function run(
+  api: ReturnType<typeof server>,
+  files: File[],
+  { choice, root = '' }: { choice?: ConflictChoice; root?: string } = {},
+) {
+  const states: ImportState[] = []
+  const importRun = new ImportRun({ root, fetcher: api.fetcher, retryDelays: [0, 0], onChange: (s) => {
+    states.push(s)
+    if (s.phase === 'asking' && choice) queueMicrotask(() => importRun.answer(choice))
+  } })
+  await importRun.start(selectionFromFiles(files))
+  return { importRun, states, end: states.at(-1)! }
+}
+
+/** File sizes are what a File says they are; a slice of a test file is shorter, so the parts are checked by their range. */
+const partsOf = (calls: Call[]) => calls.filter((c) => c.url.includes('upload-chunk')).map((c) => new URL(c.url, 'http://localhost').searchParams)
+
+describe('ImportRun', () => {
+  it('sends a file up to one part as one PUT that may not replace anything, a larger one in parts, in order', async () => {
+    const api = server()
+    const big = file('video.mp4', 2 * PART_BYTES + 5)
+    const slices: Array<[number, number]> = []
+    big.slice = (from?: number, to?: number) => {
+      slices.push([from!, to!])
+      return new Blob(['p'])
+    }
+    const { end } = await run(api, [file('a b.txt', 3), big])
+
+    expect(api.writes().filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/files/a%20b.txt?overwrite=false'])
+    const parts = partsOf(api.calls)
+    expect(parts.map((p) => p.get('chunkIndex'))).toEqual(['0', '1', '2'])
+    expect(new Set(parts.map((p) => p.get('uploadId'))).size).toBe(1)
+    expect(parts.map((p) => [p.get('totalChunks'), p.get('totalSize'), p.get('finalPath'), p.get('overwrite')])).toEqual(
+      Array(3).fill(['3', String(big.size), 'video.mp4', null]),
+    )
+    expect(slices).toEqual([[0, PART_BYTES], [PART_BYTES, 2 * PART_BYTES], [2 * PART_BYTES, big.size]])
+    expect(end).toMatchObject({ phase: 'done', uploaded: 2, skipped: 0, failed: [] })
+  })
+
+  it('a file of 200 GiB still goes in at most 10000 parts, each below the request limit', async () => {
+    const api = server()
+    const huge = file('archive.tar', 200 * 1024 * MIB)
+    huge.slice = () => new Blob(['p'])
+    api.scripted.push({ match: (c) => c.url.includes('upload-chunk'), answer: () => api.json(507, {}) })
+    await run(api, [huge])
+    const [first] = partsOf(api.calls)
+    expect(Number(first.get('totalChunks'))).toBeLessThanOrEqual(10000)
+    expect(huge.size / Number(first.get('totalChunks'))).toBeLessThan(100 * MIB)
+  })
+
+  it('makes subfolders parents first, once each, and lists each existing folder once', async () => {
+    const api = server({}, ['Archiv'])
+    const picked = ['Archiv/2024/b.txt', 'Archiv/2024/c.txt', 'Archiv/a.txt'].map((p) => file(p.split('/').pop()!, 3, p))
+    const { end } = await run(api, picked)
+
+    expect(api.writes().filter((c) => c.url.includes('mkdir')).map((c) => c.url)).toEqual(['/api/files/Archiv/2024?mkdir=true'])
+    expect(api.calls.filter((c) => c.method === 'GET').map((c) => c.url)).toEqual(['/api/files/?list=1', '/api/files/Archiv?list=1'])
+    expect([...api.files.keys()].sort()).toEqual(['Archiv/2024/b.txt', 'Archiv/2024/c.txt', 'Archiv/a.txt'])
+    expect(end.uploaded).toBe(3)
+  })
+
+  it('goes into an existing folder by the address the listing gives it (a unit folder has its id there)', async () => {
+    const api = server()
+    api.scripted.push({
+      match: (c) => c.url === '/api/files/?list=1',
+      answer: () => api.json(200, { success: true, files: [{ path: 'unit-7', name: 'Finanzen', is_dir: true, size: 0 }] }),
+    })
+    api.dirs.add('unit-7')
+    await run(api, [file('plan.txt', 3, 'Finanzen/plan.txt')])
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/unit-7/plan.txt?overwrite=false'])
+  })
+
+  it('skips a file that is there with the same size and counts it, without asking', async () => {
+    const api = server({ 'a.txt': 3 })
+    const { states, end } = await run(api, [file('a.txt', 3), file('b.txt', 3)])
+    expect(states.some((s) => s.phase === 'asking')).toBe(false)
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/b.txt?overwrite=false'])
+    expect(end).toMatchObject({ uploaded: 1, skipped: 1 })
+  })
+
+  it('writes nothing before the question about different sizes is answered, and asks once', async () => {
+    const api = server({ 'a.txt': 9, 'b.txt': 9 })
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: api.fetcher, onChange: (s) => states.push(s) })
+    const done = importRun.start(selectionFromFiles([file('a.txt'), file('b.txt'), file('new.txt')]))
+    await expect.poll(() => states.at(-1)?.phase).toBe('asking')
+    expect(states.at(-1)!.conflicts).toEqual({ count: 2, names: ['a.txt', 'b.txt'] })
+    expect(api.writes()).toEqual([])
+    importRun.answer('skip')
+    await done
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/new.txt?overwrite=false'])
+    expect(states.filter((s, i) => s.phase === 'asking' && states[i - 1]?.phase !== 'asking')).toHaveLength(1)
+    expect(states.at(-1)).toMatchObject({ uploaded: 1, skipped: 2 })
+  })
+
+  it('replace: writes over the file, only the ones that differ', async () => {
+    const api = server({ 'a.txt': 9 })
+    await run(api, [file('a.txt'), file('new.txt')], { choice: 'replace' })
+    expect(api.writes().map((c) => c.url).sort()).toEqual(['/api/files/a.txt', '/api/files/new.txt?overwrite=false'])
+  })
+
+  it('keep both: takes the next free name, and finds that copy again on a second run', async () => {
+    const api = server({ 'a.txt': 9, 'a (2).txt': 9 })
+    await run(api, [file('a.txt')], { choice: 'keep' })
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/a%20(3).txt?overwrite=false'])
+
+    api.files.set('a (3).txt', 3)
+    const second = await run(api, [file('a.txt')], { choice: 'keep' })
+    expect(second.end).toMatchObject({ uploaded: 0, skipped: 1 })
+    expect(api.writes()).toHaveLength(1)
+  })
+
+  it('lists a refused name at the end and sends the rest', async () => {
+    const api = server()
+    const { end } = await run(api, [file('..'), file('ok.txt')])
+    expect(end.failed).toEqual([{ name: '..', reason: 'name' }])
+    expect([...api.files.keys()]).toEqual(['ok.txt'])
+  })
+
+  it('a folder that cannot be read gets no file sent into it', async () => {
+    const api = server({}, ['Archiv'])
+    api.scripted.push({ match: (c) => c.url === '/api/files/Archiv?list=1', answer: () => api.json(403, {}) })
+    const { end } = await run(api, [file('a.txt', 3, 'Archiv/a.txt'), file('b.txt')])
+    expect(end.failed).toEqual([{ name: 'Archiv/a.txt', reason: 'denied' }])
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/b.txt?overwrite=false'])
+  })
+
+  it('a file where a folder should be: its files are listed, nothing is written', async () => {
+    const api = server({ Archiv: 3 })
+    const { end } = await run(api, [file('a.txt', 3, 'Archiv/a.txt')])
+    expect(end.failed).toEqual([{ name: 'Archiv/a.txt', reason: 'blocked' }])
+    expect(api.writes()).toEqual([])
+  })
+
+  it('waits and goes on when the proxy says too many requests', async () => {
+    const api = server()
+    api.scripted.push({ match: (c) => c.method === 'PUT', answer: () => api.json(429, {}, { 'retry-after': '0' }) })
+    const { end } = await run(api, [file('a.txt')])
+    expect(api.writes()).toHaveLength(2)
+    expect(end).toMatchObject({ uploaded: 1, failed: [] })
+  })
+
+  it('sends one part again that failed on the way, not the whole file', async () => {
+    const api = server()
+    const big = file('video.mp4', PART_BYTES + 5)
+    big.slice = () => new Blob(['p'])
+    api.scripted.push({ match: (c) => c.url.includes('chunkIndex=1'), answer: () => api.json(502, {}) })
+    const { end } = await run(api, [big])
+    expect(partsOf(api.calls).map((p) => p.get('chunkIndex'))).toEqual(['0', '1', '1'])
+    expect(end.uploaded).toBe(1)
+  })
+
+  it('counts a file as uploaded when the answer was lost but the file arrived', async () => {
+    const api = server()
+    api.scripted.push({
+      match: (c) => c.method === 'PUT',
+      answer: () => {
+        api.files.set('a.txt', 3)
+        return api.json(409, {})
+      },
+    })
+    const { end } = await run(api, [file('a.txt')])
+    expect(end).toMatchObject({ uploaded: 1, failed: [] })
+  })
+
+  it.each([
+    [507, 'full'],
+    [401, 'session'],
+  ])('a %i stops the whole import; what was not sent is listed with the reason', async (status, reason) => {
+    const api = server()
+    api.scripted.push({ match: (c) => c.method === 'PUT', answer: () => api.json(status, {}) })
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    const { end } = await run(api, names.map((n) => file(n)))
+    expect(api.writes().length).toBeLessThanOrEqual(3)
+    expect(end).toMatchObject({ phase: 'done', stopped: reason })
+    expect(end.failed.length + end.uploaded).toBe(names.length)
+    expect(end.failed.map((f) => f.reason)).toContain(reason)
+  })
+
+  it('many names the server does not take do not stop the rest, while the folder can still be listed', async () => {
+    const api = server()
+    const bad = Array.from({ length: 15 }, (_, i) => file(`x${i}.part`))
+    for (let i = 0; i < 45; i++) api.scripted.push({ match: (c) => c.url.includes('.part'), answer: () => api.json(502, {}) })
+    const { end } = await run(api, [...bad, ...Array.from({ length: 6 }, (_, i) => file(`ok${i}.txt`))])
+    expect(end.stopped).toBeNull()
+    expect(end.uploaded).toBe(6)
+    expect(end.failed).toHaveLength(15)
+  })
+
+  it('stops when the file storage is gone, and says so once for all that is left', async () => {
+    const api = server()
+    const gone = async (input: string | URL | Request, init?: RequestInit) =>
+      api.calls.length === 0 ? api.fetcher(input, init) : (api.calls.push({ method: init?.method ?? 'GET', url: String(input), body: null }), api.json(502, {}))
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: gone as typeof fetch, retryDelays: [0, 0], onChange: (s) => states.push(s) })
+    await importRun.start(selectionFromFiles(Array.from({ length: 200 }, (_, i) => file(`f${i}`))))
+    expect(states.at(-1)).toMatchObject({ stopped: 'unreachable' })
+    expect(states.at(-1)!.failed).toHaveLength(200)
+    expect(api.writes().length).toBeLessThan(60)
+  })
+
+  it('tries the failed ones again, with the answer given before', async () => {
+    const api = server({ 'b.txt': 9 })
+    api.scripted.push({ match: (c) => c.method === 'PUT' && c.url.includes('a.txt'), answer: () => api.json(500, {}) })
+    const { importRun, end } = await run(api, [file('a.txt'), file('b.txt')], { choice: 'skip' })
+    expect(end.failed).toEqual([{ name: 'a.txt', reason: 'server' }])
+
+    const states: ImportState[] = []
+    await importRun.retry((s) => states.push(s))
+    expect(states.some((s) => s.phase === 'asking')).toBe(false)
+    expect(states.at(-1)).toMatchObject({ total: 1, uploaded: 1, failed: [] })
+  })
+
+  it('cancel stops: no further file is sent', async () => {
+    const api = server()
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: api.fetcher, onChange: (s) => {
+      states.push(s)
+      if (s.uploaded === 1) importRun.cancel()
+    } })
+    await importRun.start(selectionFromFiles(Array.from({ length: 50 }, (_, i) => file(`f${i}`))))
+    expect(states.at(-1)!.phase).toBe('cancelled')
+    expect(api.writes().length).toBeLessThan(10)
+  })
+})
+
+describe('selectionFromDrop', () => {
+  const fileEntry = (name: string) => ({ isFile: true, isDirectory: false, name, file: (ok: (f: File) => void) => ok(file(name)) })
+  const dirEntry = (name: string, ...batches: unknown[][]) => ({
+    isFile: false,
+    isDirectory: true,
+    name,
+    createReader: () => {
+      const left = [...batches, []]
+      return { readEntries: (ok: (e: unknown[]) => void) => ok(left.shift() ?? []) }
+    },
+  })
+  const drop = (...entries: unknown[]) =>
+    ({ items: entries.map((e) => ({ kind: 'file', webkitGetAsEntry: () => e })), files: [] }) as unknown as DataTransfer
+
+  it('reads folders to the bottom, every batch of a long folder, and keeps empty folders', async () => {
+    const selection = await selectionFromDrop(
+      drop(dirEntry('Top', [fileEntry('1'), fileEntry('2')], [fileEntry('3'), dirEntry('Empty')]), fileEntry('loose')),
+    )
+    expect(selection.files.map((f) => [...f.dirs, f.file.name].join('/'))).toEqual(['Top/1', 'Top/2', 'Top/3', 'loose'])
+    expect(selection.folders).toEqual([['Top'], ['Top', 'Empty']])
+  })
+
+  it('names what the browser could not read and goes on', async () => {
+    const broken = { isFile: true, isDirectory: false, name: 'locked', file: (_: unknown, fail: (e: Error) => void) => fail(new Error('no')) }
+    const selection = await selectionFromDrop(drop(broken, fileEntry('ok')))
+    expect(selection.unreadable).toEqual(['locked'])
+    expect(selection.files.map((f) => f.file.name)).toEqual(['ok'])
+  })
+})
