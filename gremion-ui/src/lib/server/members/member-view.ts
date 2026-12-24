@@ -19,6 +19,7 @@ import { roleLabel } from '$lib/auth/labels'
 import { getKeycloakAdminClientForCurrentTenant, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch } from './search-words'
 import { markNamesakes } from './person-mark'
+import { statusLock, type StatusActor, type StatusLock } from './status-rule'
 import { foldedIncludes } from '$lib/server/search/fold'
 import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnit, listOrgUnitMembers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
@@ -41,6 +42,8 @@ export interface Member {
   scopes: string[] // friendly capabilities
   memberships: MemberMembership[]
   placed: boolean
+  /** there only in the admin list: why the reader may not switch this account on or off */
+  locked?: StatusLock
 }
 
 // design strings (contracts.jsx §2 FRIENDLY_SCOPES) — raw group id → capability
@@ -64,7 +67,7 @@ function formatTerm(start: string | Date | null, end: string | Date | null): str
   return `${y(start)} – ${y(end)}`
 }
 
-export async function memberView(u: KcUser): Promise<Member> {
+export async function memberView(u: KcUser, actor?: StatusActor): Promise<Member> {
   const kc = getKeycloakAdminClientForCurrentTenant()
   // Degrade-not-error: memberView runs inside listMembers' Promise.all over up to
   // 500 users, so one user's KC role/group fetch failure must NOT reject the whole
@@ -114,6 +117,8 @@ export async function memberView(u: KcUser): Promise<Member> {
   if (!placed && realmRoles.includes('guest')) roles.push(m['member.roleInvited']())
 
   const scopes = SCOPE_ORDER.filter((g) => groups.includes(g)).map((g) => SCOPE_FROM_GROUP[g]!())
+  // roles that could not be read lock nothing: the route still judges
+  const locked = actor ? statusLock(actor, { id: u.id, handle: u.username, roles: realmRoles }) : undefined
 
   return {
     id: u.username,
@@ -124,6 +129,7 @@ export async function memberView(u: KcUser): Promise<Member> {
     scopes,
     memberships,
     placed,
+    ...(locked ? { locked } : {}),
   }
 }
 
@@ -295,11 +301,12 @@ export async function searchMembers(
   return markHits(hits)
 }
 
-export async function listMembers(opts: { adminView: boolean; viewer: Viewer | null }): Promise<Member[]> {
+/** `actor`: who may switch accounts in the admin view, for the lock of each row. */
+export async function listMembers(opts: { adminView: boolean; viewer: Viewer | null; actor?: StatusActor }): Promise<Member[]> {
   const kc = getKeycloakAdminClientForCurrentTenant()
   // admin sees all incl. disabled/invited; basic view starts from enabled only
   const users = await kc.listUsers({ first: 0, max: 500, enabled: opts.adminView ? undefined : true })
-  const members = await Promise.all(users.map((u) => memberView(u)))
+  const members = await Promise.all(users.map((u) => memberView(u, opts.adminView ? opts.actor : undefined)))
   // the account id behind each handle: it goes into a namesake's mark and never into the answer
   const subjects = new Map(users.map((u, i) => [members[i]!.id, u.id]))
   const shown = opts.adminView ? members : await redactHiddenMemberships(opts.viewer, members.filter((m) => m.placed && m.enabled))

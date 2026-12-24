@@ -108,6 +108,14 @@ describe('member slide-over', () => {
     expect(within(panel()).getByRole('region', { name: 'Verwaltungsrollen' })).toBeTruthy()
   })
 
+  it('shows the change of the own vote disabled, with the reason', async () => {
+    h.search = '?member=mira'
+    mount({ ...ADMIN, memberDetail: { ...DETAIL, memberships: [{ id: 'm1', unitId: 'u1', unitName: 'Vorstand', voting: true, canManage: false, ownVote: true }] } })
+    const button = within(panel()).getByRole('button', { name: 'Stimmrecht entziehen: Vorstand' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toContain('Das eigene Stimmrecht')
+  })
+
   it('a term not yet begun can be withdrawn and one in grace ended now, an ended one neither', async () => {
     h.search = '?member=mira'
     mount(ADMIN)
@@ -160,6 +168,24 @@ describe('account switch', () => {
     answer = { status: 403, body: { success: false, error: 'x' } }
     await toggle({})
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Status der Person konnte nicht geändert werden.'))
+  })
+})
+
+describe('the account switch', () => {
+  const box = (name: string) => screen.queryByRole('checkbox', { name: new RegExp(name) }) as HTMLInputElement | null
+
+  it('is disabled with the reason for the own account and for an account above the reader', () => {
+    mount({ isAdmin: true, members: [{ ...person('mira', 'Mira Kowalski'), locked: 'own' }, { ...person('jo', 'Jo Beispiel'), locked: 'rank' }, person('li', 'Li Frei')] })
+    expect([box('Mira')!.disabled, box('Jo')!.disabled, box('Li')!.disabled]).toEqual([true, true, false])
+    const reason = (name: string) => document.getElementById(box(name)!.getAttribute('aria-describedby') ?? '')?.textContent
+    expect(reason('Mira')).toContain('Das eigene Konto kann nicht geändert werden')
+    expect(reason('Jo')).toContain('Keine Berechtigung für dieses Konto')
+    expect(box('Li')!.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('is not offered where the server says the right is missing', () => {
+    mount({ isAdmin: true, mayToggle: false })
+    expect(box('Mira')).toBeNull()
   })
 })
 

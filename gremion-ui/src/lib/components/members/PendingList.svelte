@@ -39,6 +39,9 @@
     resendCount: number
     errorText: string | null
     invitedBy: { name: string | null }
+    /** there only where the server would refuse the action */
+    canResend?: false
+    canRevoke?: false
   }
   interface Props {
     invites: Row[]
@@ -253,14 +256,16 @@
           {#if r.expired}
             <Pill tone="warn">{$t('members.admin.invite.pending.expired')}</Pill>
           {/if}
-          {#if r.resendCount < maxResends}
+          {#if r.resendCount < maxResends && r.canResend !== false}
             <Button variant="outline" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.resendNamed', { name: nameOf(r) })} onclick={() => resend(r)}>
               {$t('members.admin.invite.pending.resend')}
             </Button>
           {/if}
-          <Button variant="ghost" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.revokeNamed', { name: nameOf(r) })} onclick={() => askRevoke(r)}>
-            {$t('members.admin.invite.pending.revoke')}
-          </Button>
+          {#if r.canRevoke !== false}
+            <Button variant="ghost" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.revokeNamed', { name: nameOf(r) })} onclick={() => askRevoke(r)}>
+              {$t('members.admin.invite.pending.revoke')}
+            </Button>
+          {/if}
         </li>
       {/each}
     </ul>

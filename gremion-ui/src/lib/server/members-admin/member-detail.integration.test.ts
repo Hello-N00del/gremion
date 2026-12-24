@@ -72,6 +72,34 @@ describe('memberAdminData', () => {
     expect(d.admins).toEqual([])
   })
 
+  it('an IT admin is offered what the IT admin role covers: committee roles, not the roles of the whole organisation', async () => {
+    const it_ = await w.person({ role: 'it_admin' })
+    await w.bodyAdmin(target, u1)
+    const other = await w.person({ role: 'council_admin' })
+    const roles = (d: PersonDetail) => d.admins.map((g) => [g.key, g.canRevoke])
+    expect((await detailFor(it_)).appoint.council).toBe(false)
+    expect(roles(await detailFor(it_))).toEqual([['body_admin', true]])
+    expect(roles(await detailFor(it_, other.handle))).toEqual([['council_admin', false]])
+    expect((await detailFor(it_)).appoint.units.map((x) => x.id)).toContain(u2.appUnitId)
+    expect((await detailFor(it_)).appoint.units.map((x) => x.id)).not.toContain(u1.appUnitId)
+    expect(roles(await detailFor(council, other.handle))).toEqual([['council_admin', true]])
+    expect((await detailFor(council)).appoint.council).toBe(true)
+  })
+
+  it('a committee admin keeps taking back what was given in their own committee', async () => {
+    await directRight(target, u1, 'idt.audit.read', null)
+    await w.bodyAdmin(target, u1)
+    const d = await detailFor(admin1)
+    expect(d.grants.map((g) => [g.key, g.canRevoke])).toEqual([['idt.audit.read', true]])
+    expect(d.admins.map((g) => [g.key, g.canRevoke])).toEqual([['body_admin', true]])
+  })
+
+  it('offers no change of the reader’s own vote', async () => {
+    await w.member(council, u1, { voting: true })
+    const own = (await detailFor(council, council.handle)).memberships
+    expect(own.map((x) => [x.canManage, x.ownVote])).toEqual([[false, true]])
+  })
+
   it('a committee admin reads their own committee only, and may appoint there only', async () => {
     await w.member(target, u1)
     await w.member(target, u2)

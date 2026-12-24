@@ -35,14 +35,17 @@
   const gate = new StepUpGate<Draft>(() => `offices.edit.${data.office?.id}`, () => `/members/offices/${data.office?.id}?unit=${data.selected}`)
 
   const graceValid = $derived(grace !== null && Number.isInteger(grace) && grace >= 0 && grace <= 90)
+  // a key is there only when the person may not
+  const mayEditBasics = $derived(data.mayEditBasics !== false)
+  const mayEditRights = $derived(data.mayEditRights !== false)
   // only what changed goes out: an unchanged grace period or bundle would ask for a right, or a fresh login, for nothing
   const patch = $derived.by(() => {
     const office = data.office
     if (!office) return {}
     return {
-      ...(title.trim() !== office.title ? { title: title.trim() } : {}),
-      ...(grace !== office.graceDays ? { graceDays: grace } : {}),
-      ...(sameRights(keys, office.rights) ? {} : { capabilityKeys: keys }),
+      ...(mayEditBasics && title.trim() !== office.title ? { title: title.trim() } : {}),
+      ...(mayEditBasics && grace !== office.graceDays ? { graceDays: grace } : {}),
+      ...(!mayEditRights || sameRights(keys, office.rights) ? {} : { capabilityKeys: keys }),
     }
   })
   const unchanged = $derived(Object.keys(patch).length === 0)
@@ -119,22 +122,30 @@
       {/if}
       <label class="set-field">
         <span>{$t('members.admin.offices.name')}</span>
-        <input class="set-input min-h-[var(--touch-target-min)] !text-base" maxlength="200" required bind:value={title} />
+        <input class="set-input min-h-[var(--touch-target-min)] !text-base" maxlength="200" required disabled={!mayEditBasics} aria-describedby={mayEditBasics ? undefined : `${uid}-basics`} bind:value={title} />
       </label>
       <label class="set-field">
         <span>{$t('members.admin.offices.graceDays')}</span>
-        <input class="set-input min-h-[var(--touch-target-min)] !text-base" type="number" inputmode="numeric" min="0" max="90" step="1" aria-describedby={`${uid}-grace`} bind:value={grace} />
+        <input class="set-input min-h-[var(--touch-target-min)] !text-base" type="number" inputmode="numeric" min="0" max="90" step="1" disabled={!mayEditBasics} aria-describedby={mayEditBasics ? `${uid}-grace` : `${uid}-grace ${uid}-basics`} bind:value={grace} />
       </label>
       <p id={`${uid}-grace`} class="-mt-2 mb-3 text-xs text-ink-muted">{graceValid ? $t('members.admin.offices.graceHint') : $t('members.admin.offices.graceInvalid')}</p>
+      {#if !mayEditBasics}
+        <p id={`${uid}-basics`} class="mb-3 text-sm text-ink-muted">{$t('members.admin.offices.basicsLocked')}</p>
+      {/if}
       <h2 class="set-block-h">{$t('members.admin.offices.rights')}</h2>
-      <BundleEditor rights={data.rights} current={data.office.rights} selected={keys} onchange={(next) => (keys = next)} />
+      {#if !mayEditRights}
+        <p class="mb-3 text-sm text-ink-muted">{$t('members.admin.offices.rightsLocked')}</p>
+      {/if}
+      <BundleEditor rights={data.rights} current={data.office.rights} selected={keys} onchange={(next) => (keys = next)} disabled={!mayEditRights} />
       {#if gate.missing}
         <StepUpNotice onagain={() => gate.again()} />
       {/if}
       {#if formError}
         <p class="mb-3 text-sm text-rust" role="alert">{formError}</p>
       {/if}
-      <Button type="submit" disabled={busy || unchanged || !graceValid || title.trim() === ''}>{$t('members.admin.roles.save')}</Button>
+      {#if mayEditBasics || mayEditRights}
+        <Button type="submit" disabled={busy || unchanged || !graceValid || title.trim() === ''}>{$t('members.admin.roles.save')}</Button>
+      {/if}
     </form>
   {/if}
 </div>

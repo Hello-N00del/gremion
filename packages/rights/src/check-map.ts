@@ -472,7 +472,7 @@ export interface TargetDependentGate {
 export const TARGET_DEPENDENT_GATES: readonly TargetDependentGate[] = Object.freeze([
   {
     site: `${UI}routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1`,
-    pattern: String.raw`RANKED_ROLES\.has\([^)]*\)\s*&&\s*!hasRole\(`,
-    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it. It decides while rights.mode.kernel is shadow (and while the roster is in the app); in decide mode the stricter combination of lib/rights/standing.ts replaces it: the caller holds idt.person.manage, a target with a live customer-scoped role needs a caller with a customer-scoped council_admin or it_admin grant, a target with it_admin needs a caller with it_admin (tested in shadow and in decide: an it admin can disable a council admin, a council admin cannot disable an it admin)',
+    pattern: String.raw`rankRefused\(\s*user\.roles\s*,`,
+    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it. The comparison is in gremion-ui/src/lib/server/members/status-rule.ts, which the member list shows the switch by. It decides while rights.mode.kernel is shadow (and while the roster is in the app); in decide mode the stricter combination of lib/rights/standing.ts replaces it: the caller holds idt.person.manage, a target with a live customer-scoped role needs a caller with a customer-scoped council_admin or it_admin grant, a target with it_admin needs a caller with it_admin (tested in shadow and in decide: an it admin can disable a council admin, a council admin cannot disable an it admin)',
   },
 ])

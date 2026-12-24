@@ -50,6 +50,36 @@ describe('the member area at 375 px', () => {
     expect(sideScroll()).toBe(0)
   })
 
+  // every administrator's list has a locked switch (their own account), and its reason must not take the width of the row
+  test.each([375, 768, 1280])('a member list with locked account switches keeps every row readable at %i px', async (width) => {
+    await vpage.viewport(width, 812)
+    document.body.style.padding = '0 16px'
+    const members = [
+      person('mira', 'Maximiliane Beispielhausen-Musterfrau'),
+      { ...person('jo', 'Jo Beispiel'), locked: 'own' },
+      { ...person('li', 'Li Frei'), locked: 'rank' },
+    ]
+    const view = render(MembersPage, { props: { data: { members, isAdmin: true, roster: 'kernel' } as never } })
+    await tick()
+    const rows = Array.from(view.container.querySelectorAll<HTMLElement>('.member-row'))
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect()
+      expect(box('.member-name').width).toBeGreaterThanOrEqual(40)
+      expect(box('.member-main').width).toBeGreaterThanOrEqual(44)
+      // the switch and its label stand beside the person, never over them
+      expect(box('.toggle').left).toBeGreaterThanOrEqual(box('.member-main').right)
+    }
+    const reasons = Array.from(view.container.querySelectorAll('[id*="-lock-"]'))
+    expect(reasons).toHaveLength(2)
+    for (const reason of reasons) {
+      const toggle = reason.closest('.member-row')!.querySelector('.toggle')!
+      expect(reason.getBoundingClientRect().top).toBeGreaterThanOrEqual(toggle.getBoundingClientRect().bottom)
+    }
+    expect(Math.max(0, document.documentElement.scrollWidth - width)).toBe(0)
+    document.body.style.padding = ''
+  })
+
   const committee = () => ({
     committee: { id: 'c1', name: LONG, description: LONG },
     members: [{ id: 'm1', user_keycloak_id: 'u1', membership_type: 'elected', voting: true, displayName: 'Maximiliane Beispielhausen-Musterfrau' }],

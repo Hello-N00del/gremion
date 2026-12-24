@@ -18,6 +18,10 @@
 
   let { data }: { data: PageData } = $props()
 
+  // a key is there only when the person may not
+  const mayCreate = $derived(data.mayCreate !== false)
+  const mayPickRights = $derived(data.mayPickRights !== false)
+
   interface Draft {
     unit: string
     title: string
@@ -87,7 +91,7 @@
       electionMethod: filled === 'election' ? 'poll' : 'manual',
       isElected: filled === 'election',
       gracePeriodDays: grace,
-      ...(keys.length > 0 ? { capabilityKeys: keys } : {}),
+      ...(mayPickRights && keys.length > 0 ? { capabilityKeys: keys } : {}),
     })
     busy = false
     if (out.kind === 'step_up') {
@@ -149,7 +153,7 @@
           onValueChange={(v) => goto(`/members/offices?unit=${encodeURIComponent(v)}`)}
         />
       </div>
-      {#if data.selected !== null && data.error === null}
+      {#if data.selected !== null && data.error === null && mayCreate}
         <Button onclick={openCreate}>{$t('members.admin.offices.new')}</Button>
       {/if}
     </div>
@@ -205,7 +209,9 @@
         <input class="set-input min-h-[var(--touch-target-min)] !text-base" type="number" inputmode="numeric" min="0" max="90" step="1" aria-describedby={`${uid}-grace`} bind:value={grace} />
       </label>
       <p id={`${uid}-grace`} class="-mt-2 mb-3 text-xs text-ink-muted">{graceValid ? $t('members.admin.offices.graceHint') : $t('members.admin.offices.graceInvalid')}</p>
-      <BundleEditor rights={data.rights} selected={keys} onchange={(next) => (keys = next)} templates />
+      {#if mayPickRights}
+        <BundleEditor rights={data.rights} selected={keys} onchange={(next) => (keys = next)} templates />
+      {/if}
       {#if gate.missing}
         <StepUpNotice onagain={() => gate.again()} />
       {/if}

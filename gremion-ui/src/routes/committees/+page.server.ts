@@ -4,6 +4,9 @@ import { deriveAbbr, deriveHue } from '$lib/governance/committee-color'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { Role } from '$lib/auth/types'
 import { hasRole } from '$lib/auth'
+import { can } from '$lib/rights/can'
+import { rosterIsKernel } from '$lib/server/governance/committee-route'
+import { ACT_RIGHTS } from '$lib/server/members-admin/act-rights'
 import { GREMION_ORG_SCHEMA } from '$lib/server/governance/org-schema'
 import { unitKindLabel } from '$lib/governance/unit-kind-label'
 
@@ -40,6 +43,11 @@ function kindWord(n: OrgTreeNode): string {
   return !n.ou.kind_label && seeded && n.kind_friendly === seeded.label ? unitKindLabel({ kind: n.ou.kind }) : n.kind_friendly
 }
 
+/** On a kernel roster the create route asks the right in the kernel model. */
+async function createRefused(userId: string): Promise<boolean> {
+  return (await rosterIsKernel()) && !(await can({ id: userId }, ACT_RIGHTS.unitEdit, 'customer'))
+}
+
 export const load: PageServerLoad = async ({ locals }) => {
   const [tree, budgets] = await Promise.all([
     buildOrgTree(),
@@ -74,5 +82,8 @@ export const load: PageServerLoad = async ({ locals }) => {
   // The same check the create page (/members/committees/new) makes, so the link shows
   // for exactly the roles that page lets in.
   const canCreate = hasRole(roles, Role.CouncilAdmin)
-  return { tree: tree.map(toDTO), isAdmin, canCreate }
+  // and the right itself, where the create route asks for it
+  const userId = locals.user?.id
+  const refused = canCreate && userId !== undefined && (await createRefused(userId))
+  return { tree: tree.map(toDTO), isAdmin, canCreate: canCreate && !refused }
 }
