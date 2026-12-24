@@ -505,20 +505,12 @@
   }
 
   // ── The paperclip: what can be attached to a room. A new poll is one kind of attachment. ──
-  let attachEntries = $derived<MenuEntry[]>([
-    { id: 'poll', label: $t('messaging.poll.menu'), icon: pollIcon, onSelect: () => void openPollDialog() }
-  ])
-  // The room the dialog was opened for; it stays that room, whatever is selected meanwhile.
+  // The room the poll dialog was opened for; it stays that room, whatever is selected meanwhile.
   let pollRoomId = $state<string | null>(null)
-
-  async function openPollDialog() {
-    const roomId = $selectedRoomId
-    if (!roomId) return
-    // The menu closes first and gives the focus back to the paperclip. The dialog then takes the focus from
-    // there and returns it there.
-    await tick()
-    pollRoomId = roomId
-  }
+  // The menu hands the focus back to the paperclip as it closes; the dialog takes it from there and returns it.
+  let attachEntries = $derived<MenuEntry[]>([
+    { id: 'poll', label: $t('messaging.poll.menu'), icon: pollIcon, onSelect: () => (pollRoomId = $selectedRoomId) }
+  ])
 
   // ── Row 15: admin-only "Raum erstellen" (FLOW-MSG-001 / rows-plan.md S2.6) ──
   let showCreateDialog = $state(false)
