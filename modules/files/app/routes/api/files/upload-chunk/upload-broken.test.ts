@@ -123,6 +123,12 @@ describe('an upload that breaks off', () => {
     expect(kept.get(AT)).toBe(10_000)
   })
 
+  it('keeps a file that has the name, when the request asks for that', async () => {
+    kept.set(AT, 7)
+    await expect(put(whole(10_000), 10_000) as Promise<unknown>).rejects.toMatchObject({ status: 409 })
+    expect(kept.get(AT)).toBe(7)
+  })
+
   it('an empty file goes up as an empty file', async () => {
     const res = (await put(null, 0)) as Response
     expect(res.status).toBe(200)

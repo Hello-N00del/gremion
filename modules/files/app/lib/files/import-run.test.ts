@@ -393,6 +393,42 @@ describe('ImportRun', () => {
     expect(api.files.get('a.txt')).toBe(3)
   })
 
+  it('replace: the parts of a large file say that they may replace it', async () => {
+    const api = server({ 'video.mp4': 9 })
+    const big = file('video.mp4', PART_BYTES + 5)
+    big.slice = () => new Blob(['p'])
+    const { end } = await run(api, [big], { choice: 'replace' })
+    expect(partsOf(api.calls).map((p) => p.get('overwrite'))).toEqual(['true', 'true'])
+    expect(end).toMatchObject({ uploaded: 1, failed: [] })
+    expect(api.files.get('video.mp4')).toBe(big.size)
+  })
+
+  it('keep both: does not take a name that another file of the same selection is getting', async () => {
+    const api = server({ 'a.txt': 9 })
+    const { end } = await run(api, [file('a.txt', 3), file('a (2).txt', 5)], { choice: 'keep' })
+    expect(end).toMatchObject({ uploaded: 2, failed: [] })
+    expect(Object.fromEntries(api.files)).toEqual({ 'a.txt': 9, 'a (2).txt': 5, 'a (3).txt': 3 })
+  })
+
+  it('takes a name written in two Unicode forms for the same name', async () => {
+    // the server has the umlaut as two code points, the picked file as one
+    const api = server({ 'Pru\u0308fung.pdf': 3 })
+    const { end } = await run(api, [file('Pr\u00fcfung.pdf', 3)])
+    expect(end).toMatchObject({ uploaded: 0, skipped: 1 })
+    expect(api.writes()).toEqual([])
+  })
+
+  it('asks about a file whose size the listing does not give', async () => {
+    const api = server()
+    api.scripted.push({
+      match: (c) => c.url === '/api/files/?list=1',
+      answer: () => api.json(200, { success: true, files: [{ path: 'a.txt', name: 'a.txt', is_dir: false, size: null }] }),
+    })
+    const { states } = await run(api, [file('a.txt')], { choice: 'skip' })
+    expect(states.some((s) => s.phase === 'asking')).toBe(true)
+    expect(api.writes()).toEqual([])
+  })
+
   it('cancel stops: no further file is sent', async () => {
     const api = server()
     const states: ImportState[] = []
