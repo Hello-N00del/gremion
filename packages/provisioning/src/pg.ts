@@ -129,8 +129,8 @@ export interface BootstrapDeps {
    * as release_ref into every gremion_platform ledger row it applies.
    */
   releaseRef: string
-  /** The ops realm (Q5); omitted for a database-only bootstrap. */
-  opsRealm?: { ensure(): Promise<{ created: boolean }> }
+  /** The ops realm (Q5); omitted for a database-only bootstrap. `updated`: an existing one was changed. */
+  opsRealm?: { ensure(): Promise<{ created: boolean; updated?: boolean }> }
   log?: (line: string) => void
 }
 
@@ -138,7 +138,7 @@ export interface BootstrapResult {
   platformCreated: boolean
   applied: string[]
   catalogue: CatalogueRowsResult
-  opsRealm: { created: boolean } | null
+  opsRealm: { created: boolean; updated?: boolean } | null
 }
 
 export interface PanelReaderDeps {

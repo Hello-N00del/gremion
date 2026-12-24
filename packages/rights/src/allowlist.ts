@@ -41,6 +41,7 @@ export const ALLOWLIST: readonly AllowedFile[] = Object.freeze([
     reason: 'refuses a request whose token carries none of the roles its caller passes: the council path passes the council switching roles (the same decision as the standing check mapped at council-verify.ts), the panel path passes the operator role of the platform realm, which is no customer role',
     deferred: 'none named in the plan (the token side of the council switch, decided at council-verify.ts, and the platform operator role): the owner is to be named at G1',
   },
+  { file: 'gremion-ui/src/lib/server/tenant/provisioner/ops-realm-repair.ts', hits: 3, reason: 'compares the roles a realm holds with those of its template: names in a configuration, no decision about a person' },
   { file: 'gremion-ui/src/lib/server/tenant/provisioner/reconcile.ts', hits: 1, reason: 'realm reconcile: names the vorstand role it keeps in step' },
   { file: 'gremion-ui/src/lib/server/members/member-view.ts', hits: 8, reason: 'label tables that turn realm roles and groups into display words' },
   { file: 'gremion-ui/src/lib/server/members/status-rule.ts', hits: 2, reason: 'the rank comparison of the account status route, held by TARGET_DEPENDENT_GATES at its site; the member list reads the same rule to disable the switch' },
