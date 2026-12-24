@@ -225,11 +225,16 @@ docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-
   nothing new. A customer in any other status is skipped.
 - With `--check` nothing is written: no database, role, file or ledger row. It reads the post-condition from the
   database and reports pass or fail; a missing database is a fail. It never repairs, so it is also the content check
-  after a restore.
+  of the database after a restore. It reads the database only and does not examine the customer's credential file (in
+  `etc/secrets/governance`, named by the customer id without dashes), so after a restore check that file separately.
 - One line per customer on standard output, by customer id. A failed customer does not stop the others. With `--all`
   a failure names the error code only; run the same command for that customer alone to read the message.
+- The command takes a slug, not an id, and no `tenant-create` verb looks a customer up by id. For a printed id, open
+  the customers in the control panel (its list is by slug, "Kurzname") until the page's "Kennung" is that id, or run
+  `tenant-create status <slug>` the same way as above, which prints the id as `customerId`.
 - Exit 0; 1 when a customer failed or no active or suspended customer was examined; 2 on a usage error or a
-  missing environment variable.
+  missing environment variable. `CONTROL_DATABASE_URL` is the exception: without it the command ends with exit 1 and
+  the message `CONTROL_DATABASE_URL not configured`.
 
 ## The new user management at the end of a creation
 
