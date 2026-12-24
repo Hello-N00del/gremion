@@ -38,6 +38,8 @@ const server = {
   listStatus: 200,
   failRead: new Set<string>(),
   failDelete: new Set<string>(),
+  /** The status a failing file is answered with, where it is not 500. */
+  failStatus: new Map<string, number>(),
   /** Files that stay on the disk of the chat server: it answers their removal with 200 and a count of nothing. */
   stuck: new Set<string>(),
   running: 0,
@@ -57,7 +59,7 @@ async function chatServer(input: string, init: RequestInit): Promise<Response> {
     server.most = Math.max(server.most, ++server.running)
     await new Promise((done) => setTimeout(done, 1))
     server.running--
-    if ((method === 'GET' ? server.failRead : server.failDelete).has(id)) return answer({ error: 'broken' }, 500)
+    if ((method === 'GET' ? server.failRead : server.failDelete).has(id)) return answer({ error: 'broken' }, server.failStatus.get(id) ?? 500)
     if (!server.uploaders.has(id)) return answer({ errcode: 'M_NOT_FOUND' }, 404)
     if (method === 'GET') return answer({ media_info: { media_id: id, user_id: server.uploaders.get(id) } })
     if (server.stuck.has(id)) return answer({ deleted_media: [], total: 0 })
@@ -87,6 +89,7 @@ beforeEach(() => {
   server.listStatus = 200
   server.failRead = new Set()
   server.failDelete = new Set()
+  server.failStatus = new Map()
   server.stuck = new Set()
   server.running = 0
   server.most = 0
@@ -364,12 +367,16 @@ describe('deleteRoom: the files of the room go first', () => {
   })
 
   it('keeps the first error of a removal as the cause', async () => {
+    // Two senders, who are taken one after the other: which error comes first is certain.
     server.uploaders.set('abc', ANNA)
-    inRoom(message(ANNA, own('abc')))
+    server.uploaders.set('def', BEN)
+    inRoom(message(ANNA, own('abc')), message(BEN, own('def')))
     server.failRead.add('abc')
+    server.failDelete.add('def')
+    server.failStatus.set('def', 503)
 
     await expect(admin((a) => a.deleteRoom(ROOM))).rejects.toMatchObject({ cause: { message: 'broken', status: 500 } })
-    expect(server.log).not.toContain('delete room')
+    expect(server.log).toEqual(['list', 'GET matrix.test/abc', 'GET matrix.test/def', 'DELETE matrix.test/def'])
   })
 
   it.each([
