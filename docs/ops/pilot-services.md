@@ -435,8 +435,9 @@ deleted files free room; a figure younger than 30 seconds is not measured again.
   measurement finds it.
 - A write that Nextcloud does not answer in time counts as failed, although Nextcloud may still be carrying it out,
   as with a very large copy. It is then not counted until a measurement finds what was stored.
-- A write that succeeded stays added until a measurement that began after it ended. A measurement taken while a
-  write ran may hold part of it already, so for that time the figure can count those bytes twice.
+- A write that succeeded stays added until a measurement that began after it ended is complete, group folders and
+  personal folders both. While a measurement runs, and after one taken while a write ran, the figure can count such
+  bytes twice. An upload that does not seem to fit while a measurement runs waits for its end, 15 seconds at most.
 - The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
   the file counts once it is assembled. While Nextcloud assembles it, at most 100 MiB of it is counted.
 
@@ -445,7 +446,8 @@ deleted files free room; a figure younger than 30 seconds is not measured again.
 - As long as the group folders have never been measured (Nextcloud or the database does not answer), uploads are
   answered with 503 "cannot be checked".
 - When only the personal folders cannot be measured (Keycloak or the Nextcloud user list does not answer), uploads
-  go on with the last personal figure, or none, and the figure says that it is incomplete.
+  go on with the last personal figure, or none, and the figure says that it is incomplete. What was written to
+  personal folders since that figure counts until the next measurement, and then again once they can be measured.
 - A group folder that Nextcloud has not scanned yet (it reports a negative size) counts as 0. Uploads go on, and the
   figure says that it is incomplete.
 - All of these, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
