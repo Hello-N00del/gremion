@@ -63,16 +63,27 @@ function satisfies(expression, allowed) {
   return i === tokens.length ? value : null
 }
 
-/** The licence a package.json states, as one string; null when it states none.
+const CONFLICT = 'license and licenses differ: '
+
+/** What one licence field states, as one string; null when it states nothing.
  * The legacy array form does not say whether it means a choice, so every entry
  * must be allowed. */
-function declaredLicence(manifest) {
-  const value = manifest.license ?? manifest.licenses
+function statedBy(value) {
   if (value === undefined || value === null) return null
   const ids = (Array.isArray(value) ? value : [value]).map((v) => (typeof v === 'string' ? v : v?.type))
   if (ids.some((v) => typeof v !== 'string')) return JSON.stringify(value)
   if (ids.every((v) => v.trim() === '')) return null
   return ids.length === 1 ? ids[0] : `(${ids.join(') AND (')})`
+}
+
+/** The licence a package.json states; null when it states none. When `license`
+ * and the legacy `licenses` both state something and differ, the result names
+ * the conflict, which is no SPDX expression and so is refused. */
+function declaredLicence(manifest) {
+  const license = statedBy(manifest.license)
+  const licenses = statedBy(manifest.licenses)
+  if (license !== null && licenses !== null && license !== licenses) return `${CONFLICT}${license} / ${licenses}`
+  return (manifest.license ?? null) === null ? licenses : license
 }
 
 const show = (licence) => (licence === null ? 'none stated' : JSON.stringify(licence))
@@ -194,6 +205,7 @@ function refusals({ name, version, copies, optional }, { allowed, notInstalled, 
       const said = licence === null ? 'states no licence' : `declares ${show(licence)}`
       return [`${said}, and the exception is for version ${older.join(', ')}: read the licence of the new version and update the entry`]
     }
+    if (licence?.startsWith(CONFLICT)) return [licence]
     return [`licence ${show(licence)} is not on the allowed list`]
   })
 }

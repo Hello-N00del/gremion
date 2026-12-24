@@ -134,6 +134,23 @@ test('the legacy licenses array and the { type } object are read; an array needs
   assertRed(judge({ 'odd@1.0.0': { json: { license: 7 } } }), 'odd@1.0.0')
 })
 
+test('license and licenses that differ are refused by name', () => {
+  const both = (license, licenses) => ({ json: { license, licenses } })
+  assertGreen(judge({ 'same@1.0.0': both('MIT', [{ type: 'MIT', url: 'x' }]) }))
+  // Two allowed licences that differ are refused too: which one holds is not stated.
+  for (const other of ['SSPL-1.0', 'ISC']) {
+    assertRed(judge({ 'two@1.0.0': both('MIT', [{ type: other }]) }), `two@1.0.0: license and licenses differ: MIT / ${other}`)
+  }
+  assertRed(judge({ 'two@1.0.0': both('MIT', [{ url: 'x' }]) }), 'two@1.0.0: license and licenses differ')
+
+  // An exception for one side does not cover the pair; a reviewed one quotes the conflict and names the version.
+  const packages = { 'two@1.0.0': both('MIT', [{ type: 'ISC' }]) }
+  assertRed(judge(packages, { exceptions: [exception({ name: 'two', declared: 'MIT' })] }), 'license and licenses differ')
+  const declared = 'license and licenses differ: MIT / ISC'
+  assertRed(judge(packages, { exceptions: [exception({ name: 'two', declared })] }), '"version"')
+  assertGreen(judge(packages, { exceptions: [exception({ name: 'two', declared, version: '1.0.0' })] }))
+})
+
 test('an absent package counts only when every lockfile snapshot of it is optional', () => {
   const rules = { notInstalled: [{ name: '@plat/*', licence: 'MIT', versions: ['1.0.0'] }] }
   assertGreen(judge({ '@plat/a@1.0.0': { absent: true, optional: true }, 'here@1.0.0': licensed('MIT') }, rules))
