@@ -96,7 +96,7 @@ async function settle(rounds = 4) {
 type Written = { url: string; body: unknown }
 
 /** Renders the page at a viewport width, opens the room and delivers the messages. */
-async function mount(width: number, events: MatrixMessage[], result: (eventId: string, written: Written[]) => Promise<PollResult>) {
+async function mount(width: number, events: MatrixMessage[], result: (eventId: string, written: Written[]) => Promise<PollResult>, height = 600) {
   await vpage.viewport(width, 800)
   const written: Written[] = []
   vi.stubGlobal('EventSource', FakeEventSource)
@@ -115,7 +115,7 @@ async function mount(width: number, events: MatrixMessage[], result: (eventId: s
   )
   document.body.style.margin = '0'
   const host = document.createElement('div')
-  host.style.height = '600px'
+  host.style.height = `${height}px`
   host.style.display = 'flex'
   host.style.flexDirection = 'column'
   document.body.appendChild(host)
@@ -474,6 +474,38 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
       }
       for (const b of points.map(at).filter(sends)) danger.push(`${name}: ${b!.textContent?.trim()}`)
       if (body.scrollTop !== scrolled) hidden.push(`${name}: scrolled`)
+      clear()
+    }
+    expect([...new Set(hidden)]).toEqual([])
+    expect([...new Set(danger)]).toEqual([])
+  })
+
+  test.each(['de', 'en'] as const)('shows it in a low view too, and nothing that sends is where a button was pressed (%s)', { timeout: 60_000 }, async (lang) => {
+    document.documentElement.lang = lang
+    const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    const hidden: string[] = []
+    const danger: string[] = []
+    for (const last of [true, false]) for (const where of [0, 30, 60, 90, 120, 150]) {
+      const { body } = await mount(width, [...range(1, 20), msg(21, poll), ...(last ? [] : range(22, 40))], async () =>
+        resultOf(poll, { mine: ['1'] }), 420)
+      const card = body.querySelector<HTMLElement>('.poll')!
+      card.querySelectorAll<HTMLInputElement>('input')[1]!.click()
+      await settle(1)
+      const toggle = () => card.querySelector<HTMLButtonElement>('[data-poll]')!
+      const view = body.getBoundingClientRect()
+      body.scrollTop += toggle().getBoundingClientRect().bottom - view.bottom + where
+      await settle(1)
+      const name = `at=${where} last=${last} view=${view.height}`
+      const asked = pointsOf(toggle())
+      toggle().click()
+      await settle(2)
+      const { top, bottom } = card.querySelector('.poll-confirm')!.getBoundingClientRect()
+      if (top < view.top - 1 || bottom > view.bottom + 1) hidden.push(`${name}: ${top - view.top} to ${bottom - view.top}`)
+      for (const b of asked.map(at).filter(sends)) danger.push(`${name} open: ${b!.textContent?.trim()}`)
+      const kept = pointsOf(toggle())
+      toggle().click()
+      await settle(2)
+      for (const b of kept.map(at).filter(sends)) danger.push(`${name} close: ${b!.textContent?.trim()}`)
       clear()
     }
     expect([...new Set(hidden)]).toEqual([])

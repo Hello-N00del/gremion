@@ -38,12 +38,14 @@
   // The question before the end opens above or below the buttons; "Cancel" keeps the width of "End poll".
   let above = $state(true)
   let endWidth = $state(0)
-  // Empty room in pixels: where the line about a failed load was, and above the buttons for lines that went.
+  // Empty room in pixels that keeps the buttons where they are: at the end of the card, where the line about a
+  // failed load was, and above the buttons, for lines that went.
   let room = $state(0)
   let lift = $state(0)
   let card = $state<HTMLElement | null>(null)
   let actions = $state<HTMLElement | null>(null)
   let notice = $state<HTMLElement | null>(null)
+  let question = $state<HTMLElement | null>(null)
 
   // Requests are numbered: an answer is used only when no later one was used before it.
   let issued = 0
@@ -83,7 +85,7 @@
     const rowTop = row?.getBoundingClientRect().top ?? 0
     if (!pressed) lift = 0
     if (!pressed || !result) room = 0
-    else if (notice) room = notice.offsetHeight
+    else if (notice) room += notice.offsetHeight
     result = next
     resultReadonly = askedReadonly
     failed = false
@@ -91,6 +93,11 @@
     if (!next.canEnd) confirming = false
     await tick()
     if (row?.isConnected) {
+      const moved = row.getBoundingClientRect().top - rowTop
+      if (moved > 0 && lift) {
+        lift = Math.max(0, lift - moved)
+        await tick()
+      }
       scroller().scrollTop += row.getBoundingClientRect().top - rowTop
       lift += Math.max(0, rowTop - row.getBoundingClientRect().top)
     }
@@ -188,16 +195,40 @@
     sending = false
   }
 
-  // The question opens beside the buttons, over the card, on the side that shows more of the conversation:
-  // nothing scrolls and nothing moves, neither when it opens nor when it closes.
-  function toggleEnd(button: HTMLElement) {
-    if (!confirming && actions) {
-      const view = scroller().getBoundingClientRect()
-      const row = actions.getBoundingClientRect()
-      above = row.top - Math.max(view.top, 0) >= Math.min(view.bottom, window.innerHeight) - row.bottom
-      endWidth = button.getBoundingClientRect().width
+  // The question opens beside the buttons, over the card, on the side that shows more of the conversation, so
+  // nothing scrolls and nothing moves. Only where the view is too low for it on both sides it is scrolled in,
+  // on the side where the button that ends the poll does not come to lie where "End poll" was pressed.
+  async function toggleEnd(button: HTMLElement) {
+    if (!actions) return
+    const box = scroller()
+    const { top, bottom } = box.getBoundingClientRect()
+    const viewTop = Math.max(top, 0)
+    const viewBottom = Math.min(bottom, window.innerHeight)
+    const row = actions.getBoundingClientRect()
+    if (confirming) {
+      confirming = false
+      await tick()
+      // At the end of a conversation there can be less below the card now; the buttons stay all the same.
+      const moved = (actions?.getBoundingClientRect().top ?? row.top) - row.top
+      if (moved > 0) {
+        room += moved
+        await tick()
+        box.scrollTop += moved
+      }
+      return
     }
-    confirming = !confirming
+    const pressed = button.getBoundingClientRect()
+    above = row.top - viewTop >= viewBottom - row.bottom
+    endWidth = pressed.width
+    confirming = true
+    await tick()
+    let panel = question?.getBoundingClientRect()
+    const endTop = question?.querySelector('button')?.getBoundingClientRect().top
+    if (!panel || endTop === undefined || (panel.top >= viewTop && panel.bottom <= viewBottom)) return
+    above = pressed.bottom > viewBottom - (panel.bottom - endTop)
+    await tick()
+    panel = question?.getBoundingClientRect() ?? panel
+    box.scrollTop += above ? Math.min(0, panel.top - viewTop) : Math.max(0, panel.bottom - viewBottom)
   }
 
   function choose(id: string, on: boolean) {
@@ -336,7 +367,7 @@
               style={confirming && endWidth ? `width: ${endWidth}px` : undefined}
               data-poll={confirming ? 'keep' : 'end'}
               aria-describedby={confirming ? `${uid}-end-question` : undefined}
-              onclick={(e: MouseEvent & { currentTarget: HTMLElement }) => toggleEnd(e.currentTarget)}
+              onclick={(e: MouseEvent & { currentTarget: HTMLElement }) => void toggleEnd(e.currentTarget)}
             >
               {confirming ? $t('members.new.cancel') : $t('messaging.poll.end')}
             </Button>
@@ -354,7 +385,7 @@
         {/if}
       </div>
       {#if controls && confirming}
-        <div class="poll-confirm" class:above>
+        <div class="poll-confirm" class:above bind:this={question}>
           <p class="poll-question" id="{uid}-end-question">{$t('messaging.poll.endConfirm')}</p>
           <Button variant="destructive" size="sm" aria-disabled={sending} onclick={() => void end()}>{$t('messaging.poll.end')}</Button>
         </div>
@@ -365,7 +396,8 @@
   <p class="poll-note poll-binding">{$t('messaging.poll.notBinding')}</p>
   {#if result && (failed || stillHidden)}
     {@render loadFailed()}
-  {:else if room}
+  {/if}
+  {#if room}
     <div class="poll-room" style="height: {room}px"></div>
   {/if}
 </div>
