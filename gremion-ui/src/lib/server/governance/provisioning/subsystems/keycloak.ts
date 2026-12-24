@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { KcAdminError, type KeycloakAdminClient } from '../../../keycloak-admin'
 import type { OrgUnit } from '../../org-units-db'
-import { isPlatformGroupName } from '../platform-groups'
+import { isPlatformGroup, isPlatformGroupName } from '../platform-groups'
 import type { ProvisioningSubsystem, ProvisionContext } from '../types'
 
 /** Keycloak adapter — the membership backbone. `external_id` is the KC group id. */
@@ -48,11 +48,22 @@ export function createKeycloakSubsystem(kc: KeycloakAdminClient): ProvisioningSu
         if (err instanceof KcAdminError && err.status === 404) return null
         throw err
       })
-      if (held && held.path === `/${held.name}` && isPlatformGroupName(held.name)) {
+      if (held && isPlatformGroup(held)) {
         console.warn(`[provisioning] the sign-in group ${externalId} (${held.name}) belongs to the platform: kept, with its members`)
         return { kept: true as const }
       }
       await kc.deleteGroup(externalId)
+    },
+
+    async moveResource(externalId: string, parentExternalId: string) {
+      // A group that cannot be read is not moved. The platform's own group (top level) is never moved either.
+      const group = await kc.getGroup(externalId)
+      if (isPlatformGroup(group)) return { kept: 'platform_group' as const }
+      // The group tree can differ from the unit tree (an earlier move that was not carried out), and Keycloak does not look for a circle.
+      const parent = await kc.getGroup(parentExternalId)
+      if (parentExternalId === externalId || parent.path.startsWith(`${group.path}/`)) return { kept: 'parent_below_group' as const }
+      // the name the group has, not the unit's: a group keeps its name when its unit is renamed
+      await kc.moveGroup(parentExternalId, externalId, group.name)
     },
 
     async addMember(externalId: string, userKeycloakId: string) {
