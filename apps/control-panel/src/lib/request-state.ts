@@ -13,9 +13,10 @@
 //     evidence"                                    -> refused_evidence
 //   "refused: <other reason>"                      -> refused
 //   "no handler for <kind>"                        -> no_handler
-// A `succeeded` outcome can carry an open point of a step the handler went on
-// without: "<kind> <slug>: succeeded, open: <note>" -> open_point, the note as
-// the technical detail.
+// A `succeeded` outcome can carry what the handler said while it went on, as the
+// technical detail: "<kind> <slug>: succeeded, open: <text>" (a step did not
+// finish) -> open_point; "<kind> <slug>: succeeded, note: <text>" (information,
+// nothing failed) -> done, no code.
 
 /** The nine ledger kinds (plt.provisioning_step) in words: the customer's setup list. */
 export const LEDGER_STEP_LABEL: Record<string, string> = {
@@ -146,6 +147,8 @@ export function describeRequest(r: RequestStateInput): RequestDescription {
     case 'succeeded': {
       const open = /: succeeded, open: (.+)$/s.exec(r.outcome ?? '')
       if (open) return d('succeeded', 'Erledigt, ein Punkt offen', 'Die Anfrage wurde ausgeführt, ein Punkt ist noch offen. Die technische Begründung nennt ihn und den Befehl dazu.', { code: 'open_point', detail: open[1]! })
+      const note = /: succeeded, note: (.+)$/s.exec(r.outcome ?? '')
+      if (note) return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt. Die technische Begründung enthält einen Hinweis.', { detail: note[1]! })
       return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt.')
     }
     case 'failed': {

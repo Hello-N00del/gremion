@@ -16,9 +16,10 @@
 // --retire-dump (one customer only; the host's `adopt-kernel-roster` passes it):
 // after a run that succeeded, the dump THIS run took is retired, so it does not
 // stand in the way of the next release. A dump an earlier run left is named and
-// kept. A run that failed keeps its dump. Without the flag nothing changes.
+// kept, also when nothing was pending and this run took none. A run that failed
+// keeps its dump. Without the flag nothing changes.
 import type { Sql } from '@gremion/db'
-import { retireDump, type TakenDump } from '@gremion/tenant-store/dump'
+import { liveDumpsOfDatabase, retireDump, type TakenDump } from '@gremion/tenant-store/dump'
 import postgres from 'postgres'
 import { allowsEnvRefs, createSecretResolver } from '../tenancy/secrets.ts'
 import { kernelDatabaseOf } from '../tenancy/target.ts'
@@ -56,8 +57,19 @@ export async function settleDump(
   o: { dumpDir: string | undefined; releaseRef: string; database: string; audit(line: string): void; fs?: MigrateOptions['dumpFs']; retire?: typeof retireDump },
   io: CliIo,
 ): Promise<boolean> {
-  if (!dump) return true
-  const discard = `gremion-migration-dump discard --release ${o.releaseRef} --reason <text>`
+  const discardOf = (release: string) => `gremion-migration-dump discard --release ${release} --reason <text>`
+  if (!dump) {
+    // nothing was pending, so this run took none: what an earlier run left is only in the ledger
+    try {
+      for (const d of liveDumpsOfDatabase(o.dumpDir, o.database, o.fs ? { fs: o.fs } : {})) {
+        io.out(`the pre-migration dump ${d.id} of ${o.database} is from an earlier run and is still there; once the customer is checked, discard it: ${discardOf(d.release)}`)
+      }
+    } catch (err) {
+      io.err(`whether an earlier pre-migration dump of ${o.database} is still there could not be checked (${(err as Error).message}); look with: gremion-migration-dump status`)
+    }
+    return true
+  }
+  const discard = discardOf(o.releaseRef)
   if (dump.status === 'reused') {
     io.out(`the pre-migration dump ${dump.id} of ${o.database} is from an earlier run and was kept; once the customer is checked, discard it: ${discard}`)
     return true

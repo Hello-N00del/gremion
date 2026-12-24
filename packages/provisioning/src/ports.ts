@@ -230,7 +230,8 @@ export interface BoardLocationPort {
  * What moving a customer's roster to the kernel model answered (user management). It is an operation of its own and never a ledger step of `create`:
  * the provisioner does not run the kernel-api chain, so while the model is absent from the customer's database (the usual case in a new customer's
  * phase B) the answer is `pending`, with the command to run once the chain has run. For a new customer the host runs the chain and this operation
- * right after phase B (infra/host/lib/customer-ops.sh). `pending`, `refused` and `failed` leave the customer in app mode, fully working.
+ * right after phase B (infra/host/lib/customer-ops.sh). `pending`, `refused` and `failed` leave the customer in app mode, fully working, except
+ * a `failed` with `onKernel`: a repeat on a customer that is on the kernel roster already.
  */
 export type RosterAdoption =
   /** `projection`: a repeat of the verb on a customer that is there already projects the administrators again */
@@ -238,7 +239,7 @@ export type RosterAdoption =
   | { status: 'adopted'; runId: string; admins: Record<string, number>; projection: { projected: number; failed: number; totpRequired: number } | null }
   | { status: 'pending'; code: 'idt_missing' | 'catalogue_not_synced' | 'kinds_missing'; next: string }
   | { status: 'refused'; code: string; quarantined: number }
-  | { status: 'failed'; code: string }
+  | { status: 'failed'; code: string; onKernel?: true }
 
 /**
  * What phase B reports in the same `roster` field when it did NOT ask for the move: the customer was already active when phase B began. Switching an

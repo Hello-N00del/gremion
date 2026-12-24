@@ -220,17 +220,29 @@ after phase B and before the router and the activation, with the image of the ac
 
 The two first administrators can use the new pages right away; the second-factor rules are unchanged.
 
-**When a step does not finish,** the creation goes on: the customer is activated and works as before (app mode). The
-request ends `succeeded` with the outcome `create <slug>: succeeded, open: ...`, which names the step
-(`kernel-migrate`, `catalogue-sync` or `roster`) and the repeat command. The control panel shows "Erledigt, ein Punkt
-offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line describes the creation only: it stays as it is
-after a successful repeat on the host.
+**When a step does not finish,** the creation goes on and the customer is activated. The request ends `succeeded` with
+the outcome `create <slug>: succeeded, open: ...`, which says what is open and names the repeat command:
+
+- a step (`kernel-migrate`, `catalogue-sync` or `roster`) did not finish: the customer works as before (app mode). After
+  `roster`, the request's events say what the last step answered;
+- the move succeeded but the realm roles of an administrator did not follow: the customer **is** on the new user
+  management. Repeat the command, so that the roles follow.
+
+The control panel shows "Erledigt, ein Punkt offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line
+describes the creation only: it stays as it is after a successful repeat on the host.
+
+**A run that does not end** is stopped. Each of the two kernel-api runs (steps 1 and 2) may last 15 minutes
+(`GREMION_KERNEL_RUN_LIMIT_SECONDS`); at the limit the host stops the run's container and the step has failed, like any
+other failed step. A migration that is stopped while it takes a pre-migration dump (an `active` customer only) can leave
+`ledger.lock` and an unfinished dump file in the dump directory. The next dump refuses and names the lock: check that no
+dump is running, then remove the lock and the file that has no line in `ledger.jsonl`.
 
 **When the creation stops** before the activation (a failed later step, a lost executor), the customer stays
 `provisioning`: a new create request runs the three steps again, each of them idempotent. A rerun of the creation of a
-customer that exists already never switches it; the request says so and names the command. If the executor dies between
-the activation and the end of the request, the next attempt sees an active customer and reports that note; an error event
-of the first attempt stays in the request's events.
+customer that exists already never switches it; the request says so and names the command, as a note
+(`succeeded, note: ...`, shown in the panel as done with a note, not as an open point). If the executor dies between the
+activation and the end of the request, the next attempt sees an active customer and reports that note; an error event of
+the first attempt stays in the request's events.
 
 **The repeat command** (on the host, for an `active` customer only):
 
@@ -239,13 +251,15 @@ gremion-tenant adopt-kernel-roster <slug> --reason "<why, 10 to 500 characters>"
 ```
 
 It is recorded in the access record, takes the host lock (exit 3 when busy) and runs the same three steps. Exit 0 means
-the customer is on the new user management and every administrator's roles followed; exit 1 names the step it stopped
-at. It switches **without a preview**: for a customer whose people already work in the system, have their IT
+the customer is on the new user management and every administrator's roles followed. Exit 1 names the step it stopped
+at, or says that the customer is on the new user management and whose realm roles did not follow. When the last step
+gave no answer at all, it says that this is not known. The command can be repeated in every case. It switches **without a preview**: for a customer whose people already work in the system, have their IT
 administrator run the preview first (`POST /api/settings/roster-cutover` with `{"action":"preview"}`). On such a
-customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. If the
-migration fails, that dump stays and holds the next release until the command succeeds or the dump is discarded
-(`gremion-migration-dump discard --release <tag> --reason <text>`); a later run that reuses the dump keeps it and prints
-the discard command.
+customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. A run
+that fails after the dump was taken leaves it, and it holds the next release until it is discarded. A later run that
+succeeds does not remove it: it names the dump and prints the command,
+`gremion-migration-dump discard --release <tag> --reason <text>`. That discards every dump of the release, so look at
+`gremion-migration-dump status` first.
 
 `gremion-executor` is an installed copy (bootstrap stage `executor`): update it with the release and restart it. An
 older executor runs the three steps too, but shows an open point only among the request's events, not in its outcome.

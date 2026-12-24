@@ -211,12 +211,38 @@ tc() {
 
 vendor_mail() { "${CUSTOMER_OPS_BIN}/gremion-vendor-mail" "$@"; }
 
+# How long one kernel-api run may last. Far above what a migration or a sync of
+# one customer takes: it is there so that a run that does not end cannot keep the
+# request, the router and the host lock.
+KERNEL_RUN_LIMIT="${GREMION_KERNEL_RUN_LIMIT_SECONDS:-900}"
+
+# kernel_run_watchdog <label> <seconds> <flag file> <shell pid> -- after <seconds>
+# says so in the flag file and stops the run's container, found by the run's own
+# label. The caller ends it when the run returns; it also ends by itself once the
+# shell that started the run is gone (that is a subshell, so not $$). It counts in
+# one-second steps, so nothing of it stays behind for long.
+kernel_run_watchdog() {
+    local label="$1" limit="$2" flag="$3" shell="$4" ids="" waited=0
+    while (( waited < limit )); do
+        sleep 1; waited=$((waited + 1))
+        kill -0 "$shell" 2>/dev/null || return 0
+    done
+    echo reached > "$flag"
+    while kill -0 "$shell" 2>/dev/null; do
+        ids="$(docker ps -q --filter "label=${label}")" || ids=""
+        # shellcheck disable=SC2086  # one id per word
+        [[ -z "$ids" ]] || docker kill $ids || true
+        sleep 5
+    done
+}
+
 # kernel_api_once <service> <args...> -- one run of the kernel API's program with
 # the image of the ACTIVE colour: `kernel-api-migrate` (the migration one-shot)
 # or `kernel-api` (the serving service's environment, for the catalogue sync).
 # The whole node command is passed: arguments after a service name replace its
 # command. Same request label as tc(). The `kernel-api` one-off empties the
-# events-metrics label of its service, so the host collector skips it.
+# events-metrics label of its service, so the host collector skips it. A run that
+# does not end within KERNEL_RUN_LIMIT seconds is stopped and has failed.
 kernel_api_once() {
     local service="$1"; shift
     local envfile="${ROOT}/etc/env/app-${COLOUR}.env"
@@ -225,9 +251,23 @@ kernel_api_once() {
     request_label_args
     local -a label=(${REQUEST_LABEL[@]+"${REQUEST_LABEL[@]}"})
     [[ "$service" != kernel-api ]] || label+=(--label org.gremion.events-metrics=)
+    [[ "$KERNEL_RUN_LIMIT" =~ ^[1-9][0-9]{0,5}$ ]] \
+        || die "GREMION_KERNEL_RUN_LIMIT_SECONDS is not a number of seconds: '${KERNEL_RUN_LIMIT}'" "$GREMION_EXIT_USAGE"
+    local run="gremion.kernel-run=$$-${RANDOM}${RANDOM}" flag="" dog="" rc=0 shell="$BASHPID"
+    flag="$(mktemp)" || die "cannot make a temporary file" "$GREMION_EXIT_ASSERT"
+    # without the host lock (fd 9) and the caller's streams: it must hold neither open
+    kernel_run_watchdog "$run" "$KERNEL_RUN_LIMIT" "$flag" "$shell" < /dev/null > /dev/null 2>&1 9>&- &
+    dog=$!
     ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm --no-deps --pull never -T \
-        ${label[@]+"${label[@]}"} \
-        "$service" node services/kernel-api/dist/index.js "$@" < /dev/null )
+        ${label[@]+"${label[@]}"} --label "$run" \
+        "$service" node services/kernel-api/dist/index.js "$@" < /dev/null ) || rc=$?
+    kill "$dog" 2>/dev/null || true
+    wait "$dog" 2>/dev/null || true
+    if (( rc != 0 )) && [[ -s "$flag" ]]; then
+        bad "the ${service} run did not end within ${KERNEL_RUN_LIMIT} s; its container was stopped"
+    fi
+    rm -f -- "$flag"
+    return "$rc"
 }
 
 # The mail transport front (PLAN-mail-transport M2): ONE launcher decides, from
@@ -351,11 +391,14 @@ mail_step() {
 # customer_roster_to_kernel <slug> <customer id> [--retire-dump] -- the kernel-api
 # migration of this one customer, its catalogue sync, then adopt-kernel-roster.
 # Idempotent; stops at the first step that does not get there and returns 11
-# (migration), 12 (catalogue sync) or 13 (adoption). Called where errexit is off,
-# so every step returns explicitly; the subshells keep a `die` inside a step from
-# ending the caller. --retire-dump goes to the migration (an active customer gets
-# a pre-migration dump there). The adopt verb exits 0 for `pending` and `refused`
-# too, so its JSON line decides.
+# (migration), 12 (catalogue sync) or 13 (adoption: the customer was not moved),
+# 14 (moved, but realm roles of administrators did not follow; ROSTER_ROLES_LEFT
+# says whose) or 15 (the adopt verb gave no answer: not known). Called where
+# errexit is off, so every step returns explicitly; the subshells keep a `die`
+# inside a step from ending the caller. --retire-dump goes to the migration (an
+# active customer gets a pre-migration dump there). The adopt verb exits 0 for
+# `pending` and `refused` too, so its JSON line decides.
+ROSTER_ROLES_LEFT=""
 customer_roster_to_kernel() {
     local slug="$1" customer="$2" retire="${3:-}" out="" line="" answer="" rc=0
     [[ "$customer" =~ $UUID_RE ]] || { bad "the customer id of ${slug} could not be read"; return 13; }
@@ -366,12 +409,18 @@ customer_roster_to_kernel() {
     info "new user management of ${slug} (adopt-kernel-roster)"
     out="$(tc adopt-kernel-roster "$slug" < /dev/null)" || rc=$?
     [[ -z "$out" ]] || printf '%s\n' "$out"
-    if (( rc == 0 )); then
-        line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
-        answer="$(jq -r '.roster | if (.status == "adopted" or .status == "already_kernel") and (.projection.failed // 0) == 0 then "complete" else "\(.status // "no status") \(.code // "")" end' <<< "$line" 2>/dev/null)" || answer=""
-        [[ "$answer" != complete ]] || return 0
-    fi
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    answer="$(jq -r '.roster
+        | if .status == "adopted" or .status == "already_kernel" then
+              (if (.projection.failed // 0) == 0 then "complete" else "roles \(.projection.failed) administrator(s)" end)
+          elif .status == "failed" and .onKernel == true then "roles its administrators"
+          else "\(.status // "no status") \(.code // "")" end' <<< "$line" 2>/dev/null)" || answer=""
+    [[ "$answer" != complete || "$rc" -ne 0 ]] || return 0
     bad "the new user management of ${slug} is not complete (adopt-kernel-roster exit ${rc}: ${answer:-no answer})"
+    case "$answer" in
+        'roles '*) ROSTER_ROLES_LEFT="${answer#roles }"; return 14 ;;
+        ''|complete) return 15 ;;
+    esac
     return 13
 }
 
@@ -394,6 +443,10 @@ creation_roster() {
                 0) return 0 ;;
                 11) step=kernel-migrate ;;
                 12) step=catalogue-sync ;;
+                14)
+                    printf '@@executor-open roster the customer is on the new user management, but the realm roles of %s did not follow; repeat with: %s\n' \
+                        "$ROSTER_ROLES_LEFT" "$repeat" >&2
+                    return 0 ;;
                 *) step=roster ;;
             esac
             printf '@@executor-open %s the new user management is not complete (step %s did not finish); repeat with: %s\n' \

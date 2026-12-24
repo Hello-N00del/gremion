@@ -258,9 +258,9 @@ left_open() {
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     local argv="${GREMION_ROOT}/run-argv.log"
     [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
-    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion.request=${REQ} kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion.request=${REQ} --label gremion\.kernel-run=[0-9-]+ kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER}\$" "$argv"
     # the events collector skips the one-off: its label of the service is emptied
-    assert_present "--label gremion.request=${REQ} --label org.gremion.events-metrics= kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--label gremion.request=${REQ} --label org.gremion.events-metrics= --label gremion\.kernel-run=[0-9-]+ kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
     assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
 }
 
@@ -298,8 +298,14 @@ adoption_answers() {
 @test "roster: pending is not success" { adoption_answers '{"status":"pending","code":"catalogue_not_synced","next":"x"}'; }
 @test "roster: refused is not success" { adoption_answers '{"status":"refused","code":"no_council_admin","quarantined":0}'; }
 @test "roster: failed is not success" { adoption_answers '{"status":"failed","code":"error"}'; }
-@test "roster: adopted with an administrator whose realm roles did not follow is not success" {
-    adoption_answers '{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":1,"failed":1,"totpRequired":0}}'
+@test "roster: adopted with an administrator whose realm roles did not follow is not success: the open point says the customer IS on the new one" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":1,"failed":1,"totpRequired":0}}}' > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: the customer is on the new user management, but the realm roles of 1 administrator(s) did not follow; ${REPEAT}" ]] || { outcome; return 1; }
+    grep -q "^error roster " "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
 }
 
 @test "roster: a verb that prints no JSON line is not success" {
@@ -317,13 +323,23 @@ adoption_answers() {
     [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
 }
 
+@test "roster: a note left in the workdir by a killed attempt is not the next run's: a clean create ends without one" {
+    mkdir -p "${GREMION_ROOT}/runtime/executor/${REQ}"
+    printf 'open: the note of an attempt that was killed' > "${GREMION_ROOT}/runtime/executor/${REQ}/note"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
+}
+
 @test "roster: a rerun of the creation of an ACTIVE customer runs no migration, sync or adoption; the note names the command" {
     echo active > "${GREMION_ROOT}/customer-status"
     queue create
     run "$EXEC" --once
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     ! grep -q '^run \|adopt-kernel-roster' "$ORDER" || { steps; return 1; }
-    [[ "$(outcome)" == "create alpha-rat: succeeded, open: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { outcome; return 1; }
+    # a note, not an open point: the panel cannot tell the two apart by anything but the outcome's word
+    [[ "$(outcome)" == "create alpha-rat: succeeded, note: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { outcome; return 1; }
     # nothing failed, and the progress list of an earlier run is not turned into an open one
     assert_absent '^error |^[a-z]+ (kernel-migrate|catalogue-sync|roster) ' "${GREMION_ROOT}/events.log" 'an error or a roster step event on a rerun of an active customer'
 }

@@ -1196,7 +1196,7 @@ phase_customer_rerun() {
     events="$(roster_events "$rid")" || events="unreadable"
     if [[ -z "$events" ]]; then ok "customer-rerun: no migration, catalogue sync or adoption event"; else bad "customer-rerun: step events ${events}"; fi
     outcome="$(request_outcome "$rid")" || outcome=""
-    if [[ "$outcome" == *"open: "*"already active"*"adopt-kernel-roster ${X} "* ]]; then ok "customer-rerun: the outcome says the customer was already active and names the command"
+    if [[ "$outcome" == *"note: "*"already active"*"adopt-kernel-roster ${X} "* ]]; then ok "customer-rerun: the outcome says the customer was already active and names the command"
     else bad "customer-rerun: outcome ${outcome:-unreadable}"; fi
 }
 

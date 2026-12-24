@@ -303,9 +303,10 @@ executor_wrap_steps() {
 }
 
 # record_stream <request-id> <first step> <workdir> — every line an event; a
-# step marker renews the lease and is remembered (the failure names it). An
-# open point of a handler that goes on (@@executor-open: an error at that step;
-# @@executor-note: no error) is kept for the outcome of a successful run.
+# step marker renews the lease and is remembered (the failure names it). What a
+# handler that goes on says is kept for the outcome of a successful run, with its
+# word: @@executor-open is `open:` (an error at that step), @@executor-note is
+# `note:` (no error).
 record_stream() {
     local id="$1" step="$2" work="$3" line level
     printf '%s' "$step" > "${work}/step"
@@ -329,12 +330,12 @@ record_stream() {
         fi
         if [[ "$line" == "@@executor-open "* ]]; then
             local o="${line#@@executor-open }"
-            printf '%s' "${o#* }" > "${work}/note"
+            printf 'open: %s' "${o#* }" > "${work}/note"
             event "$id" error "${o%% *}" "${o#* }"
             continue
         fi
         if [[ "$line" == "@@executor-note "* ]]; then
-            printf '%s' "${line#@@executor-note }" > "${work}/note"
+            printf 'note: %s' "${line#@@executor-note }" > "${work}/note"
             event "$id" info "$step" "${line#@@executor-note }"
             continue
         fi
@@ -660,7 +661,7 @@ run_request() {
     elif (( rc == 0 )); then
         note="$(cat "${CURRENT_WORK}/note" 2>/dev/null || true)"
         if [[ -n "$note" ]]; then
-            finish "$id" succeeded "${kind} ${slug}: succeeded, open: ${note}"
+            finish "$id" succeeded "${kind} ${slug}: succeeded, ${note}"
         else
             finish "$id" succeeded "${kind} ${slug}: succeeded (last step ${step})"
         fi

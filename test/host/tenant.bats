@@ -73,7 +73,9 @@ teardown() {
 # the two kernel-api runs append `run kernel-migrate|catalogue-sync <id>` and
 # keep their whole argv in run-argv.log; `ps -q` and `compose config
 # --services` are stable unless a test says not. stop-after-<step> kills the
-# creating shell right after that step (a stop, not a failed step).
+# creating shell right after that step (a stop, not a failed step);
+# hang-<kernel step> makes that run last until `docker kill` stops the
+# container that `docker ps` finds by the run's own label.
 shim_docker() {
     shim docker '
 stop_after() {
@@ -87,6 +89,12 @@ kernel_run() {
   printf "run %s %s\n" "$key" "$id" >> "$ORDER"
   printf "%s\n" "$*" >> "$GREMION_ROOT/run-argv.log"
   [ -f "$GREMION_ROOT/fail-$key" ] && exit 1
+  if [ -f "$GREMION_ROOT/hang-$key" ]; then
+    prev=""; for a in "$@"; do [ "$prev" = --label ] && case "$a" in gremion.kernel-run=*) printf "%s" "$a" > "$GREMION_ROOT/running-label" ;; esac; prev="$a"; done
+    i=0; while [ ! -f "$GREMION_ROOT/stopped" ] && [ "$i" -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
+    [ -f "$GREMION_ROOT/stopped" ] && exit 137
+    touch "$GREMION_ROOT/hang-completed"; exit 0
+  fi
   echo "$key done $id" >> "$GREMION_ROOT/kernel.ledger"
   stop_after "$key"
   exit 0
@@ -95,6 +103,12 @@ case " $* " in
   *" exec "*" psql "*)
     # oac.record_access (TRD-092): the record id
     cat > /dev/null; echo "0192f0c4-0000-7000-8000-0000000000ac"; exit 0 ;;
+  *" ps -q --filter label=gremion.kernel-run="*)
+    if [ -f "$GREMION_ROOT/running-label" ] && [ ! -f "$GREMION_ROOT/stopped" ]; then
+      case " $* " in *" label=$(cat "$GREMION_ROOT/running-label") "*) echo c0ffee ;; esac
+    fi
+    exit 0 ;;
+  *" kill c0ffee "*) printf "%s\n" "$*" >> "$GREMION_ROOT/kills.log"; touch "$GREMION_ROOT/stopped"; exit 0 ;;
   *" run "*" kernel-api-migrate "*) kernel_run kernel-migrate "$@" ;;
   *" run "*" kernel-api "*) kernel_run catalogue-sync "$@" ;;
   *" run "*" tenant-create "*)
@@ -159,6 +173,7 @@ case " $* " in
           if grep -qx roster "$GREMION_ROOT/kernel.ledger" 2>/dev/null; then st=already_kernel; else st=adopted; echo roster >> "$GREMION_ROOT/kernel.ledger"; fi
           printf "{\"verb\":\"adopt-kernel-roster\",\"slug\":\"%s\",\"roster\":{\"status\":\"%s\",\"projection\":{\"projected\":2,\"failed\":0,\"totpRequired\":0}}}\n" "$slug" "$st"
         fi
+        [ -f "$GREMION_ROOT/adopt-exit-1" ] && exit 1
         stop_after adopt ;;
       render-router)
         printf "# tenant-%s.yml\nhttp:\n  routers:\n    tenant-%s:\n      rule: \"Host(\`x\`)\"\n    tenant-%s.kc:\n      rule: \"x\"\n" "$slug" "$slug" "$slug" ;;
@@ -393,10 +408,44 @@ adopt_verb() {   # [verb args...]
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     local argv="${GREMION_ROOT}/run-argv.log"
     [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
-    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER} --retire-dump\$" "$argv"
-    assert_present "--label org.gremion.events-metrics= kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion\.kernel-run=[0-9-]+ kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER} --retire-dump\$" "$argv"
+    assert_present "--label org.gremion.events-metrics= --label gremion\.kernel-run=[0-9-]+ kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
     assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
     refute_state_secrets
+}
+
+@test "adopt-kernel-roster: a migration that does not end is stopped at the time limit by its own label, and is a failed step" {
+    touch "${GREMION_ROOT}/hang-kernel-migrate"
+    GREMION_KERNEL_RUN_LIMIT_SECONDS=2 adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; steps; return 1; }
+    [ ! -e "${GREMION_ROOT}/hang-completed" ] || { echo "the run was waited out: $output"; return 1; }
+    [ "$(cat "${GREMION_ROOT}/kills.log")" = "kill c0ffee" ] || { cat "${GREMION_ROOT}/kills.log"; return 1; }
+    [[ "$output" == *"did not end within 2 s"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"stopped at step kernel-migrate"* ]] || { echo "$output"; return 1; }
+    assert_absent 'catalogue-sync|adopt-kernel-roster' "$ORDER" "a step ran after the stopped migration"
+}
+
+@test "a create whose catalogue sync does not end goes on at the time limit, with the open point" {
+    touch "${GREMION_ROOT}/hang-catalogue-sync"
+    GREMION_KERNEL_RUN_LIMIT_SECONDS=2 create
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    [ ! -e "${GREMION_ROOT}/hang-completed" ] || { echo "the run was waited out: $output"; return 1; }
+    [ -e "${GREMION_ROOT}/active" ]
+    [ "$(cat "${GREMION_ROOT}/kills.log")" = "kill c0ffee" ] || { cat "${GREMION_ROOT}/kills.log"; return 1; }
+    [[ "$output" == *"@@executor-open catalogue-sync "* ]] || { echo "$output"; return 1; }
+    assert_absent 'adopt-kernel-roster' "$ORDER" "adopted after a stopped sync"
+}
+
+@test "the run watchdog ends with the shell that started the run, also when the script itself lives on" {
+    local flag="${GREMION_ROOT}/limit-flag" t0=$SECONDS
+    # `sleep 2` stands for the shell of the run; this script lives on, waiting for the watchdog
+    run timeout 45 bash -c 'set -euo pipefail; . "$1/common.sh"; . "$1/customer-ops.sh"
+        sleep 2 > /dev/null 2>&1 3>&- & p=$!
+        kernel_run_watchdog unit-label 30 "$2" "$p" < /dev/null > /dev/null 2>&1 3>&- & w=$!
+        wait "$w"' _ "${REL}/infra/host/lib" "$flag"
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    (( SECONDS - t0 < 20 )) || { echo "it ran on for $((SECONDS - t0)) s"; return 1; }
+    [ ! -s "$flag" ]
 }
 
 @test "adopt-kernel-roster takes the host lock: busy -> exit 3, nothing recorded, nothing run" {
@@ -437,6 +486,32 @@ stops_at() {
     echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"pending","code":"catalogue_not_synced","next":"x"}}' > "${GREMION_ROOT}/adopt-answer"
     stops_at roster
     [[ "$output" == *"pending catalogue_not_synced"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"the customer works as before"* ]] || { echo "$output"; return 1; }
+}
+# roles_left <roster json> <whose roles> -- the customer IS on the new user management: said so, never "as before"
+roles_left() {
+    printf '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":%s}\n' "$1" > "${GREMION_ROOT}/adopt-answer"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"alpha-rat is on the new user management, but the realm roles of $2 did not follow. Repeat: gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"works as before"* ]] || { echo "$output"; return 1; }
+}
+@test "adopt-kernel-roster: a move whose realm roles did not follow says the customer is on the new user management" {
+    roles_left '{"status":"adopted","projection":{"projected":1,"failed":1}}' '1 administrator(s)'
+}
+@test "adopt-kernel-roster: a repeat that reaches not every administrator says the same, with the count" {
+    roles_left '{"status":"already_kernel","projection":{"projected":0,"failed":2}}' '2 administrator(s)'
+}
+@test "adopt-kernel-roster: a repeat whose projection fails as a whole (verb exit 1) says the same, without a count" {
+    touch "${GREMION_ROOT}/adopt-exit-1"
+    roles_left '{"status":"failed","code":"error","onKernel":true}' 'its administrators'
+}
+@test "adopt-kernel-roster: a verb that gives no answer: whether the customer was switched is not known" {
+    echo 'nothing to see' > "${GREMION_ROOT}/adopt-answer"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"stopped at step roster without an answer; whether alpha-rat is on the new user management is not known"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"works as before"* ]] || { echo "$output"; return 1; }
 }
 @test "adopt-kernel-roster: already_kernel is exit 0" {
     echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"already_kernel"}}' > "${GREMION_ROOT}/adopt-answer"

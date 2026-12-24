@@ -179,10 +179,42 @@ describe('what --retire-dump does with the dump of its own run', () => {
     expect(out.lines.join('\n')).toContain('gremion-migration-dump discard --release dist-v1.0.0 --reason')
   })
 
-  it('no dump was taken: nothing to do', async () => {
-    const out = io()
-    expect(await settleDump(undefined, { ...o, retire: async () => { throw new Error('not called') } }, out)).toBe(true)
-    expect(out.lines).toEqual([])
+  // no dump taken: nothing was pending, so what an earlier run left is only in the ledger
+  const fs = { statDir: () => ({ isDirectory: true, mode: 0o700, uid: 1000 }), freeBytes: () => 10 ** 12, uid: 1000 }
+  const line = (event: string, id: string, release: string, database: string) =>
+    `${JSON.stringify({ v: 1, event, at: '2026-01-01T00:00:00.000Z', migration_dump_id: id, release, database, file: `${release}/${database}.${id}.dump` })}\n`
+  async function untaken(ledger: string) {
+    const dumpDir = mkdtempSync(join(tmpdir(), 'settle-'))
+    try {
+      writeFileSync(join(dumpDir, 'ledger.jsonl'), ledger)
+      const out = io()
+      const ok = await settleDump(undefined, { ...o, dumpDir, fs, retire: async () => { throw new Error('not called') } }, out)
+      return { ok, lines: out.lines }
+    } finally {
+      rmSync(dumpDir, { recursive: true, force: true })
+    }
+  }
+
+  it('no dump was taken and none of this database is live: nothing is said', async () => {
+    const ledger =
+      line('created', 'dump-0', 'dist-v1.0.0', 't_0192__kernel') +
+      line('deleted', 'dump-0', 'dist-v1.0.0', 't_0192__kernel') +
+      line('created', 'dump-9', 'dist-v1.0.0', 't_other__kernel')
+    expect(await untaken(ledger)).toEqual({ ok: true, lines: [] })
+  })
+
+  it('no dump was taken but an earlier run left one live: named with its id and the command for ITS release', async () => {
+    const r = await untaken(line('created', 'dump-7', 'dist-v0.9.0', 't_0192__kernel'))
+    expect(r.ok).toBe(true)
+    expect(r.lines).toHaveLength(1)
+    expect(r.lines[0]).toContain('dump-7')
+    expect(r.lines[0]).toContain('gremion-migration-dump discard --release dist-v0.9.0 --reason')
+  })
+
+  it('no dump was taken and the ledger cannot be read: said, never taken as no dump', async () => {
+    const r = await untaken('not json\n')
+    expect(r.ok).toBe(true)
+    expect(r.lines.join('\n')).toMatch(/could not be checked.*gremion-migration-dump status/)
   })
 
   it('a retire that fails is reported with the command, never swallowed', async () => {
