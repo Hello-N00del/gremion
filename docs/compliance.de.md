@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=ec67c9bdc4296c8d6f8d675682b0cd0abe7d9be17573d4649b813d65c002aff0 -->
+<!-- i18n-sync: source=compliance.md sha256=9f990129c40c3ebbf555b4c84de67a1b88705330d18d86c0e3bb08c5b62fe749 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -86,6 +86,12 @@ Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
   daher gilt der Standardwert von Synapse: 7 Tage ab der Löschung (Synapse v1.166.0, die Version im
   [Dockerfile](../modules/messaging/synapse/Dockerfile)). Danach überschreibt eine
   Hintergrundaufgabe die gespeicherte Nachricht mit ihrer geleerten Form.
+- **Suchindex.** Gremion hat keine Nachrichtensuche, und der Chat-Server nimmt keine Nachricht in
+  einen Suchindex auf (`enable_search: false` in `homeserver.yaml`). Ein Server, der schon vor der
+  Einführung dieser Einstellung lief, kann ältere Indexzeilen mit Wörtern früherer Nachrichten
+  enthalten, bis ein Betreiber sie entfernt.
+- **Grund der Löschung.** Der optionale Grund bleibt im Raum sichtbar: Die Mitglieder des Raums
+  können ihn sehen, auch nach den 7 Tagen.
 - **Angehängte Dateien.** Das Löschen einer Nachricht entfernt ihren Anhang nicht. Die Datei bleibt
   im Medienspeicher des Chat-Servers und unterliegt `media_retention` (`homeserver.yaml`:
   `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem letzten Abruf der Datei vom

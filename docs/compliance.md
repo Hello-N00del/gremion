@@ -79,6 +79,12 @@ stored data goes later, and not all of it.
   Synapse's default applies: 7 days from the deletion (Synapse v1.166.0, the version in
   [the Dockerfile](../modules/messaging/synapse/Dockerfile)). A background task then overwrites the
   stored message with its emptied form.
+- **Search index.** Gremion has no message search, and the chat server adds no message to a search
+  index (`enable_search: false` in `homeserver.yaml`). A server that ran before this setting was
+  introduced can hold older index rows with words of earlier messages until an operator removes
+  them.
+- **Reason for the deletion.** The optional reason stays visible in the room: members of the room
+  can see it, also after the 7 days.
 - **Attached files.** Deleting a message does not remove its attached file. The file stays in the
   chat server's media store under `media_retention` (`homeserver.yaml`:
   `local_media_lifetime: 365d`). The 365 days count from the last time the file was fetched from
