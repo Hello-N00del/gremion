@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=70b5b04c0ef8f91c650ce8818111d7513f9f4dd1c8347cf2cc7d7d791e0538d9 -->
+<!-- i18n-sync: source=README.md sha256=84691b4a92690aa502b7ded35b5987dd05e8dffb4fd4e04f0318396e5c3de480 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -113,8 +113,9 @@ Office-Dokumenten.
 
 **Vom Upload zur Nachricht.** `POST .../media` speichert eine Datei auf dem Chat-Server und antwortet
 mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut
-aus den Quittungen eine Nachricht. Keine Adresse des Chat-Servers erreicht die Seite.
-`DELETE .../media` entfernt Uploads, die nicht gesendet wurden.
+eine Nachricht nur aus Quittungen, der Server übernimmt also keine Dateiadresse von der Seite. Sync
+und Verlauf führen die Dateien einer Nachricht ohne ihre Adressen auf. `DELETE .../media` entfernt
+Uploads, die nicht gesendet wurden.
 
 **In Matrix.** Eine Nachricht mit einer Datei hat die Standardform. Eine Nachricht mit mehreren Dateien
 trägt die Standardfelder der ersten und alle unter `org.gremion.message.files`
@@ -132,9 +133,9 @@ große Dateien ist das zu kurz.
 ## Erneutes Senden
 
 Eine Nachricht mit Dateien trägt einen Schlüssel aus Sende-ID und Inhalt (`org.gremion.send_id`). Vor
-dem Senden werden die neuesten Nachrichten der absendenden Person in diesem Raum nach dem Schlüssel
-durchsucht; eine Wiederholung derselben Sendung antwortet so mit der ersten Nachricht, auch nach einem
-neuen Chat-Token. Bekannte Grenzen: Eine reine Textnachricht und eine neue Umfrage haben keine
+dem Senden werden die neuesten Nachrichten der absendenden Person in diesem Raum gelesen und mit dem
+Schlüssel verglichen; eine Wiederholung derselben Sendung antwortet so mit der ersten Nachricht, auch
+nach einem neuen Chat-Token. Bekannte Grenzen: Eine reine Textnachricht und eine neue Umfrage haben keine
 Sende-ID. Nach einer verlorenen Antwort erneut gesendet, können sie doppelt dastehen.
 
 ## Migrationen

@@ -108,8 +108,9 @@ documents.
 
 **From upload to message.** `POST .../media` stores one file in the chat server and answers with a
 receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one
-message from the receipts. No address of the chat server reaches the page. `DELETE .../media` removes
-uploads that were not sent.
+message from receipts only, so the server takes no file address from the page. Sync and history
+list the files of a message without their addresses. `DELETE .../media` removes uploads that were
+not sent.
 
 **In Matrix.** A message with one file has the standard form. A message with several files carries
 the standard fields of the first one and all of them under `org.gremion.message.files`
@@ -127,8 +128,8 @@ short for large files.
 ## Sending again
 
 A message of files carries a key made of the send id and the content (`org.gremion.send_id`). Before
-a send, the sender's newest messages of the room are searched for that key, so a repeat of the same
-send answers with the first message, also after a new chat token. Known limits: a plain text message
+a send, the sender's newest messages of the room are read and compared with that key, so a repeat of
+the same send answers with the first message, also after a new chat token. Known limits: a plain text message
 and a new poll have no send id. Sent again after a lost answer, they can stand twice.
 
 ## Migrations
