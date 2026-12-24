@@ -154,6 +154,10 @@ measure native date and time fields once more in an English one, where the
 fails where a run does not draw the clock of its language. A test that measures
 text widths loads the fonts the app ships, or it measures the fonts of the
 machine.
+A test that a page fits the screen mounts it in the app shell's content
+column (`lib/test/shell-main.ts`): that column is a flex column, so a page root
+with automatic side margins takes its width from its content there, which a
+plain block does not show.
 
 ### Integration tests — `pnpm test:integration`
 
