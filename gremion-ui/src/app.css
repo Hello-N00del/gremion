@@ -900,7 +900,7 @@ h1, h2, h3, h4 {
 .set-nav { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 4px; }
 .set-nav-group {
   font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--ink-faint);
+  text-transform: uppercase; color: var(--ink-muted);
   padding: 14px 10px 6px;
 }
 .set-nav-group:first-child { padding-top: 2px; }
