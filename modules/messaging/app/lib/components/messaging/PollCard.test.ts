@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { toast } from 'svelte-sonner'
-import type { PollInfo } from '$lib/server/messages/polls/poll-events'
-import type { PollResult } from '$lib/server/messages/polls/poll-tally'
+import type { PollInfo } from '../../server/messages/polls/poll-events'
+import type { PollResult } from '../../server/messages/polls/poll-tally'
 import PollCard from './PollCard.svelte'
 
 vi.mock('$app/environment', () => ({ browser: true, building: false, dev: true, version: 'test' }))
