@@ -303,6 +303,10 @@ class FakeSynapses {
         return json(200, { event_id: '$state' })
       }
     }
+    if ((m = /^\/_synapse\/admin\/v1\/rooms\/([^/]+)\/messages$/.exec(path)) && method === 'GET') {
+      if (kind !== 'admin') return json(403)
+      return server.rooms.has(m[1]!) ? json(200, { chunk: [] }) : json(404, { errcode: 'M_NOT_FOUND' })
+    }
     if ((m = /^\/_synapse\/admin\/v1\/rooms\/([^/]+)\/members$/.exec(path)) && method === 'GET') {
       if (kind !== 'admin') return json(403)
       const room = server.rooms.get(m[1]!)

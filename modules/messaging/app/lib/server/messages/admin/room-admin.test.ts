@@ -880,7 +880,9 @@ describe('room-admin', () => {
       await deleteRoom('u1', '!r:matrix.test', { userId: 'it-admin-1' })
 
       expect(releaseSubsystem).toHaveBeenCalledWith('u1', 'matrix', expect.any(Function))
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      // The messages with a file are read before the purge, for the files of the room.
+      expect(String(fetchMock.mock.calls[0]![0])).toContain(`/rooms/${encodeURIComponent('!r:matrix.test')}/messages?`)
+      const [url, init] = deleteCalls()[0] as [string, RequestInit]
       expect(url).toBe('http://matrix.test:8008/_synapse/admin/v1/rooms/' + encodeURIComponent('!r:matrix.test'))
       expect(init.method).toBe('DELETE')
       expect(JSON.parse(init.body as string)).toEqual({ block: true, purge: true })
