@@ -562,6 +562,8 @@ describe('poll card: loading', () => {
     expect(text(container)).toContain(LOAD_FAILED)
     expect(text(container)).toContain(BINDING)
     expect(rows(container)).toHaveLength(3)
+    // no empty row is kept for buttons that cannot come
+    expect([...container.querySelectorAll('.poll-actions')].map((row) => row.getAttribute('role'))).toEqual(['status'])
     expect(toast.error).not.toHaveBeenCalled()
 
     answer = ok(result())

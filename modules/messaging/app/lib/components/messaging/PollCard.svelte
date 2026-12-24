@@ -274,7 +274,7 @@
     </div>
   {/if}
 
-  {#if open}
+  {#if open && (result || !failed)}
     <!-- The row is there before the result, so that the card hardly changes its height when it arrives.
          aria-disabled, not disabled: the focus stays on a button while its request runs. -->
     <div class="poll-actions">
@@ -370,6 +370,10 @@
     height: 18px;
     margin: 0;
     accent-color: var(--accent);
+  }
+  /* Native controls are light unless told otherwise. */
+  :global(.dark) input {
+    color-scheme: dark;
   }
   input:focus-visible {
     outline: 2px solid var(--accent);
