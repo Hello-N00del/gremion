@@ -317,6 +317,15 @@ adoption_answers() {
     [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
 }
 
+@test "roster: a note left in the workdir by a killed attempt is not the next run's: a clean create ends without one" {
+    mkdir -p "${GREMION_ROOT}/runtime/executor/${REQ}"
+    printf 'open: the note of an attempt that was killed' > "${GREMION_ROOT}/runtime/executor/${REQ}/note"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
+}
+
 @test "roster: a rerun of the creation of an ACTIVE customer runs no migration, sync or adoption; the note names the command" {
     echo active > "${GREMION_ROOT}/customer-status"
     queue create
