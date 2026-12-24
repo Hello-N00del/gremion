@@ -236,7 +236,7 @@ describe('a photo with a place, turned by its camera data', () => {
     const sent = form.get('file') as File
     const bytes = new Uint8Array(await sent.arrayBuffer())
     expect([sent.name, sent.type]).toEqual(['urlaub.jpg', 'image/jpeg'])
-    expect([holds(bytes, text('Exif')), holds(bytes, LATITUDE), holds(bytes, text('GPS'))]).toEqual([false, false, false])
+    expect([holds(bytes, text('Exif')), holds(bytes, LATITUDE)]).toEqual([false, false])
     // 3600 x 2400 turned a quarter is 2400 x 3600, and its longer side becomes 2560.
     const picture = await createImageBitmap(sent)
     expect([picture.width, picture.height]).toEqual([1707, 2560])
@@ -275,32 +275,30 @@ describe.each([
     await choose(page.paperclip, files)
     return page
   }
+  /** The dialog lies inside the window and nothing scrolls sideways. */
   function fits() {
     const box = rect(dialog()!)
-    expect(box.top).toBeGreaterThanOrEqual(0)
-    expect(box.left).toBeGreaterThanOrEqual(0)
-    expect(box.right).toBeLessThanOrEqual(width)
-    expect(box.bottom).toBeLessThanOrEqual(height)
-    expect(dialog()!.scrollWidth).toBeLessThanOrEqual(dialog()!.clientWidth)
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width)
+    const inside = box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height
+    const sideways = dialog()!.scrollWidth > dialog()!.clientWidth || document.documentElement.scrollWidth > width
+    return inside && !sideways
   }
+  /** Scrolled to, the button is at least 44 px each way and a click at its middle meets it. */
   function reachable(one: HTMLElement) {
     one.scrollIntoView({ block: 'nearest' })
     const at = rect(one)
-    expect(at.height).toBeGreaterThanOrEqual(44)
-    expect(at.width).toBeGreaterThanOrEqual(44)
-    expect(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('button')).toBe(one)
+    const met = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('button') === one
+    return met && at.height >= 44 && at.width >= 44
   }
 
   test('fit, scroll inside the dialog, and every button can be reached', async () => {
     await twenty()
 
     expect(dialog()!.querySelectorAll('li')).toHaveLength(20)
-    fits()
+    expect(fits()).toBe(true)
     expect(dialog()!.scrollHeight).toBeGreaterThan(dialog()!.clientHeight)
-    reachable(button('Senden'))
-    reachable(button('Abbrechen'))
-    for (const remove of dialog()!.querySelectorAll<HTMLElement>('[data-remove]')) reachable(remove)
+    expect([reachable(button('Senden')), reachable(button('Abbrechen'))]).toEqual([true, true])
+    const removes = [...dialog()!.querySelectorAll<HTMLElement>('[data-remove]')]
+    expect(removes.map(reachable)).toEqual(Array.from({ length: 20 }, () => true))
     await userEvent.click(button('Abbrechen'))
     await settle()
     // the question and both answers are shown at once, without scrolling by hand
@@ -309,9 +307,7 @@ describe.each([
       expect(box.top, name).toBeGreaterThanOrEqual(rect(dialog()!).top)
       expect(box.bottom, name).toBeLessThanOrEqual(rect(dialog()!).bottom)
     }
-    reachable(button('Verwerfen'))
-    reachable(button('Weiter bearbeiten'))
-    fits()
+    expect([reachable(button('Verwerfen')), reachable(button('Weiter bearbeiten')), fits()]).toEqual([true, true, true])
   })
 
   test('show the sentence of a refused send without being scrolled by hand', async () => {

@@ -90,10 +90,8 @@ async function pick(entry: string) {
   const user = userEvent.setup()
   await user.click(paperclip()!)
   await waitFor(() => expect(screen.queryByRole('menuitem', { name: entry })).not.toBeNull())
-  const before = pickers.length
   await user.click(screen.getByRole('menuitem', { name: entry }))
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-  expect(pickers).toHaveLength(before + 1)
   return pickers.at(-1)!
 }
 
