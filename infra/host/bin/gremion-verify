@@ -964,8 +964,7 @@ check_emitted_routers() {
                     # The host router tenant-<slug>[-i], its Collabora sibling tenant-<slug>[-i].office, the
                     # realm router tenant-<slug>.kc and its sign-in router tenant-<slug>.signin (neither
                     # indexed): the dot cannot occur in a slug, so a suffixed name never collides with another
-                    # customer's host router. Nothing wider. A file without .signin still passes: an upgrade
-                    # does not rewrite a customer's file.
+                    # customer's host router. Nothing wider. .signin is accepted, not required.
                     [[ "$obj" =~ ^tenant-${slug}(-[1-9][0-9]*)?(\.office)?$ || "$obj" == "tenant-${slug}.kc" || "$obj" == "tenant-${slug}.signin" ]] \
                         || fail "${rel} declares router ${obj}, which is not tenant-${slug}[-i], tenant-${slug}[-i].office, tenant-${slug}.kc or tenant-${slug}.signin"
                     [[ -z "${seen_name[r:$obj]:-}" ]] \
