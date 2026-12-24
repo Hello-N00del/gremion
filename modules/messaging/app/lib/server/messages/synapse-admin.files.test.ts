@@ -38,6 +38,8 @@ const server = {
   listStatus: 200,
   failRead: new Set<string>(),
   failDelete: new Set<string>(),
+  /** Files that stay on the disk of the chat server: it answers their removal with 200 and a count of nothing. */
+  stuck: new Set<string>(),
   running: 0,
   most: 0,
 }
@@ -58,6 +60,7 @@ async function chatServer(input: string, init: RequestInit): Promise<Response> {
     if ((method === 'GET' ? server.failRead : server.failDelete).has(id)) return answer({ error: 'broken' }, 500)
     if (!server.uploaders.has(id)) return answer({ errcode: 'M_NOT_FOUND' }, 404)
     if (method === 'GET') return answer({ media_info: { media_id: id, user_id: server.uploaders.get(id) } })
+    if (server.stuck.has(id)) return answer({ deleted_media: [], total: 0 })
     server.uploaders.delete(id)
     return answer({ deleted_media: [id], total: 1 })
   }
@@ -84,6 +87,7 @@ beforeEach(() => {
   server.listStatus = 200
   server.failRead = new Set()
   server.failDelete = new Set()
+  server.stuck = new Set()
   server.running = 0
   server.most = 0
   __resetSynapseAdminForTests()
@@ -159,6 +163,14 @@ describe('deleteFile', () => {
 
     await expect(admin((a) => a.deleteFile(own('abc')))).rejects.toThrow('broken')
   })
+
+  it('throws when the chat server answers that it removed nothing', async () => {
+    server.uploaders.set('abc', ANNA)
+    server.stuck.add('abc')
+
+    await expect(admin((a) => a.deleteFile(own('abc')))).rejects.toThrow('was not removed')
+    expect(server.uploaders.has('abc')).toBe(true)
+  })
 })
 
 describe('a file of another server, or no address at all', () => {
@@ -216,6 +228,14 @@ describe('removeFilesOf', () => {
 
     expect(await admin((a) => a.removeFilesOf(ANNA, mxcs))).toBe(2)
     expect([...server.uploaders.keys()]).toEqual(['a', 'b', 'other'])
+  })
+
+  it('counts a file the chat server answers it did not remove', async () => {
+    for (const id of ['abc', 'fine']) server.uploaders.set(id, ANNA)
+    server.stuck.add('abc')
+
+    expect(await admin((a) => a.removeFilesOf(ANNA, [own('abc'), own('fine')]))).toBe(1)
+    expect([...server.uploaders.keys()]).toEqual(['abc'])
   })
 
   it('asks for at most five files at once', async () => {
@@ -325,6 +345,7 @@ describe('deleteRoom: the files of the room go first', () => {
   it.each([
     ['the uploader cannot be read', () => server.failRead.add('abc')],
     ['the removal fails', () => server.failDelete.add('abc')],
+    ['the chat server removes nothing and answers 200', () => server.stuck.add('abc')],
   ])('keeps the room when %s; the error names no file', async (_name, arrange) => {
     server.uploaders.set('abc', ANNA)
     server.uploaders.set('fine', BEN)

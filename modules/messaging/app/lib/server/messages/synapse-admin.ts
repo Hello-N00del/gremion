@@ -292,11 +292,13 @@ class SynapseAdminClient {
     }
   }
 
-  /** Removes a file of this server; one that is gone counts as removed.
+  /** Removes a file of this server; one that is gone counts as removed. A file the chat server cannot delete from
+   *  its storage stays, and the answer is still 200, with a count of nothing: only a count of one is a removal.
    *  DELETE /_synapse/admin/v1/media/{server}/{id} */
   async deleteFile(mxc: string): Promise<void> {
     try {
-      await this.apiRequest('DELETE', this.mediaPath(mxc))
+      const res = (await this.apiRequest('DELETE', this.mediaPath(mxc))) as { total?: unknown } | null
+      if (res?.total !== 1) throw new Error('Synapse: the file was not removed')
     } catch (err) {
       if (!(err instanceof SynapseError && err.status === 404)) throw err
     }
@@ -307,9 +309,10 @@ class SynapseAdminClient {
    *  A message can name any address, so the uploader is looked at: without that, somebody could name the file of
    *  another person in a message of their own and remove it by deleting that message.
    *
-   *  The content of a message is free, so only a failed request for a file of this server counts. An address that
-   *  is unreadable, names another server, is unknown here or is the file of somebody else is skipped and not
-   *  counted: it can never be removed, and a repeat could never succeed. */
+   *  The content of a message is free, so only a file of this server counts, when a request for it fails or its
+   *  removal is answered with nothing removed. An address that is unreadable, names another server, is unknown here
+   *  or is the file of somebody else is skipped and not counted: it can never be removed, and a repeat could never
+   *  succeed. */
   async removeFilesOf(sender: string, mxcs: ReadonlyArray<string | null>): Promise<number> {
     const own = [...new Set(mxcs)].filter((mxc): mxc is string => this.ownMediaId(mxc) !== null)
     let next = 0
