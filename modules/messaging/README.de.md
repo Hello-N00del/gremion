@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=915d234a6a11b7cda88a6d0147a2c35c9a5325671640a18e100c949fe2860b8c -->
+<!-- i18n-sync: source=README.md sha256=45bf414bdb2b3c30d7eea4bb335c9977cc98eebde65dae32942b246e8f38f709 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -39,6 +39,7 @@ Kernel-App (`app/routes/`):
 | `/api/messages/rooms/[roomId]` | PATCH, DELETE |
 | `/api/messages/rooms/[roomId]/{archive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
+| `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
 | `/api/messages/rooms/[roomId]/media` | GET, POST |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |
@@ -51,7 +52,7 @@ Kernel-App (`app/routes/`):
 | `/api/internal/push` | POST (Callback für Push-Benachrichtigungen) |
 
 Leaf (`src/operations.ts`), Guard mit gemeinsamem Geheimnis außer bei `/healthz`, alle `POST`:
-`/api/v1/messages/{sync,rooms,list,send,read,typing}`, `/api/v1/messages/media/{download,upload}`,
+`/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` und
 `/api/v1/auth/{matrix-token,matrix-device}`.
 

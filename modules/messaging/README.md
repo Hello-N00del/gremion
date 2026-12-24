@@ -38,6 +38,7 @@ Kernel app (`app/routes/`):
 | `/api/messages/rooms/[roomId]` | PATCH, DELETE |
 | `/api/messages/rooms/[roomId]/{archive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
+| `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
 | `/api/messages/rooms/[roomId]/media` | GET, POST |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |
@@ -50,7 +51,7 @@ Kernel app (`app/routes/`):
 | `/api/internal/push` | POST (push notification callback) |
 
 Leaf (`src/operations.ts`), shared-secret guard except `/healthz`, all `POST`:
-`/api/v1/messages/{sync,rooms,list,send,read,typing}`, `/api/v1/messages/media/{download,upload}`,
+`/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` and
 `/api/v1/auth/{matrix-token,matrix-device}`.
 

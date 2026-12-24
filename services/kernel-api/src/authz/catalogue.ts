@@ -8,14 +8,15 @@
 //
 // Key shape: DOMAIN's literal name where it has one (newsletter.send), else
 // <owning context>.<action> [A]. module_key resolves the owning module; kernel
-// capabilities (idt.*) belong to no module and decide without a module test.
+// capabilities (idt.*) and the meeting rights of the governance core belong to no
+// module and decide without a module test.
 import { BUNDLES, CATALOGUE_VERSION as RIGHTS_VERSION, RIGHTS, VENDOR_ROLES, type RightKey } from '@gremion/rights'
 
 export const CATALOGUE_VERSION: string = RIGHTS_VERSION
 
 export interface CapabilityDef {
   key: string
-  /** The module that owns it (plt.module.module_key), or null for a kernel (idt.*) capability. */
+  /** The module that owns it (plt.module.module_key), or null for a kernel (idt.*) capability and a meeting right of the governance core. */
   moduleKey: string | null
   privileged: boolean
   resourceKind?: string
