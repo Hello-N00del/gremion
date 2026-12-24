@@ -199,6 +199,35 @@ describe('files backend seam — FILES_BACKEND unset → inprocess delegation', 
     expect(mkClient).not.toHaveBeenCalled()
   })
 
+  // A header holds no character outside printable ASCII, and a raw # or ? would end the URL path.
+  const SPECIAL = 'Anträge #2/100% Wer? Wie? a%20b €.pdf'
+  const SPECIAL_ENCODED = 'Antr%C3%A4ge%20%232/100%25%20Wer%3F%20Wie%3F%20a%2520b%20%E2%82%AC.pdf'
+
+  it('uploadChunk sends the Destination of the assembled file encoded once, segment by segment', async () => {
+    fetchMock.mockImplementation(async () => new Response('', { status: 201 }))
+    const { getFilesBackend } = await import('./index')
+    await getFilesBackend().uploadChunk({
+      userId: 'u', uploadId: 'abc123', chunkIndex: 0, totalChunks: 1, sanitizedPath: SPECIAL, totalSize: null, body: null,
+    })
+    expect(fetchMock.mock.calls[1][1].headers.Destination).toBe(
+      `https://cloud.example.com/remote.php/dav/files/u/${SPECIAL_ENCODED}`,
+    )
+  })
+
+  it('the service client sends the final path in its header encoded once, segment by segment', async () => {
+    vi.stubEnv('FILES_SERVICE_URL', 'http://files.test')
+    vi.stubEnv('INTERNAL_FILES_SECRET', 'leaf-secret')
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => Response.json({ complete: true }))
+    const { ServiceFilesClient } = await import('./service-client')
+    const { runWithTenant } = await import('$lib/server/tenant/context')
+    const client = new ServiceFilesClient({ fetchImpl: fetchImpl as typeof fetch })
+    await runWithTenant({ id: 'tenant-a', slug: 'tenant-a' } as never, () =>
+      client.uploadChunk({ userId: 'u', uploadId: 'abc123', chunkIndex: 0, totalChunks: 1, sanitizedPath: SPECIAL, totalSize: null, body: null }),
+    )
+    expect((fetchImpl.mock.calls[0][1]!.headers as Record<string, string>)['x-final-path']).toBe(SPECIAL_ENCODED)
+    vi.unstubAllEnvs()
+  })
+
   it('uploadChunk throws a 500 when NC env is missing (before any fetch)', async () => {
     envState.values = {}
     const { getFilesBackend } = await import('./index')

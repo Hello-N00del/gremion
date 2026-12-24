@@ -24,8 +24,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 
   // Nextcloud user id = Keycloak UUID (user_oidc --unique-uid=0), not username.
   const username = user.id
-  // The same guard as every files route (loop decode, backslash and control
-  // characters, `..`): a hand-rolled copy let `.<LF>.` and `%252e%252e` through.
+  // The same guard as every files route (backslash, control characters and dot
+  // segments, as written and as they would decode); paramPath itself is literal.
   // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
   const resolved = await resolveAddress(paramPath, '[files:upstream]', { op: 'edit-page', requestPath: paramPath })
   const webdavPath = buildWebdavPath(username, resolved.path)
