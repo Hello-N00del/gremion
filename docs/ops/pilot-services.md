@@ -93,7 +93,8 @@ create with messaging ticked never connects to `messaging-postgres`.
   `tenant-<slug>.signin` on a customer host. Page loads and theme files stay on
   the app tier. A request over the limit is answered with 429. The ops realm
   keeps the stricter auth tier. The customer create flow writes the `.signin`
-  router into the customer's router file.
+  router into the customer's router file. The file of a customer created before
+  this tier existed is not written again: its form posts stay on the app tier.
 - Collabora is routed per tenant host: `@gremion/edge-routers` emits a
   `tenant-<slug>.office` router (`Host(...) && PathPrefix(/office)`, service
   `collabora@docker`) beside each host's app router, with the same chain minus
