@@ -173,6 +173,17 @@ services:
       - "traefik.http.routers.keycloak-ops.priority=105"
       - "traefik.http.routers.keycloak-ops.service=keycloak"
       - "traefik.http.routers.keycloak-ops.middlewares=edge-hostpin-apex@docker,edge-hsts-platform@docker,edge-ratelimit-auth@docker"
+      # Sign-in form posts have their own rate tier (60/min, burst 120 per connection address),
+      # sized for a room behind one address: POSTs under the realm paths only, so page loads and
+      # theme files stay on the app tier of the router above. It ranks above that router and below
+      # the ops router, whose stricter tier keeps the operator sign-in.
+      - "traefik.http.routers.keycloak-signin.rule=Host(`${PLATFORM_DOMAIN:?PLATFORM_DOMAIN required}`) && Method(`POST`) && PathPrefix(`/auth/realms/`)"
+      - "traefik.http.routers.keycloak-signin.entrypoints=websecure"
+      - "traefik.http.routers.keycloak-signin.tls=true"
+      - "traefik.http.routers.keycloak-signin.tls.certresolver=${TRAEFIK_CERT_RESOLVER-le-http}"
+      - "traefik.http.routers.keycloak-signin.priority=103"
+      - "traefik.http.routers.keycloak-signin.service=keycloak"
+      - "traefik.http.routers.keycloak-signin.middlewares=edge-hostpin-apex@docker,edge-hsts-platform@docker,edge-ratelimit-signin@docker"
       # ADMIN router — Keycloak admin console + Admin REST API. Protected by
       # the kc-admin-allowlist IPAllowList middleware (declared on the traefik
       # container's labels, further down).
@@ -368,6 +379,10 @@ services:
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.burst=10"
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.period=1m"
       - "traefik.http.middlewares.edge-ratelimit-auth.ratelimit.sourcecriterion.ipstrategy.depth=0"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.average=60"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.burst=120"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.period=1m"
+      - "traefik.http.middlewares.edge-ratelimit-signin.ratelimit.sourcecriterion.ipstrategy.depth=0"
       # The pilot's platform-host routers (matrix, livekit; above). edge-hostpin-apex is the platform
       # pin they chain: it SETS X-Forwarded-Host to the platform host, so a client value never reaches
       # Synapse, which builds URLs from it. edge-hostpin-control is the pin of the opt-in control-panel
