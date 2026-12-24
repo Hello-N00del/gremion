@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   audited: [] as { field: string; value: string }[],
   /** the grants of the person who acts; null: a council admin */
   actorGrants: null as null | { roleKey: string; bodyId: string; resourceId: string | null }[],
+  /** the server side of the rights answers from those grants; without it every act is allowed */
+  judged: false,
   /** runs before a kernel write of this operation is carried out; may throw */
   before: new Map<string, () => Promise<void> | void>(),
   /** the external systems of a committee, in the order they were asked: the removal outbox, the roster end and the member calls */
@@ -128,7 +130,11 @@ vi.mock('$lib/server/db', () => ({ getDb: () => ({}) }))
 vi.mock('$lib/server/rate-limit', () => ({ requireInviteRateLimit: () => null }))
 vi.mock('$lib/server/rollout', async (original) => ({ ...(await original<object>()), getRolloutFresh: async () => 'kernel', getRollout: async () => 'shadow' }))
 vi.mock('$lib/server/tenant/context', async (original) => ({ ...(await original<object>()), getTenantOrNull: () => ({ primaryHost: 'tenant.example.org' }) }))
-vi.mock('$lib/rights/can', () => ({ can: async () => true }))
+vi.mock('$lib/rights/can', async () => {
+  const { evaluate } = await import('@gremion/rights')
+  const { loadFacts } = await import('$lib/rights/load')
+  return { can: async (user: { id: string }, right: never, scope: never) => !h.judged || evaluate(await loadFacts(user), right, scope) }
+})
 vi.mock('$lib/rights/load', async () => {
   const { vendorRoleFacts } = await import('@gremion/rights')
   const council = { roleKey: 'council_admin', bodyId: 'administration-body', resourceId: null }
@@ -162,17 +168,22 @@ vi.mock('./audit', () => {
     },
   }
 })
-vi.mock('./scope', () => ({
+vi.mock('./scope', async () => {
+  const { can } = await import('$lib/rights/can')
+  return {
   ROLE_KEY: /^[a-z][a-z0-9_]{1,39}$/,
   isUuid: (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v),
-  authorise: async () => null,
+  // as the real one: a scope that does not resolve is refused
+  authorise: async (_event: unknown, user: { id: string }, right: never, scope: never) =>
+    !h.judged || (scope !== null && (await can(user, right, scope))) ? null : { code: 'forbidden', scopeId: 'administration' },
   locateUnit: async (id: string) => {
     const row = h.units.get(id) ?? null
     return { scope: row === null ? null : { unit: row.appUnitId }, row }
   },
   reachFor: async () => ({ customerWide: true, units: [] }),
   scopeIdOf: async () => 'administration',
-}))
+  }
+})
 
 vi.mock('./invite-reads', () => {
   const upTo = (at: number, until?: string | null) => until === undefined || until === null || at <= Number(until)
@@ -341,21 +352,38 @@ vi.mock('$lib/server/roster/write-fence', async (original) => ({
       },
     }),
 }))
+/**
+ * The kernel's part of a refusal, which the app does not ask itself: a role is given or taken back only by somebody who holds a built-in role
+ * that grants roles of its level (`roleIncludes` of the kernel's catalogue).
+ */
+const kernelReach = (key: string) => {
+  if (!h.judged) return
+  const level = VENDOR_ROLES.find((r) => r.key === key)!.scopeLevel
+  const reaches = (h.actorGrants ?? [{ roleKey: 'council_admin' }]).some((g) => {
+    const grants = VENDOR_ROLES.find((r) => r.key === g.roleKey)?.grants
+    return grants === 'all' || (grants === 'body' && level === 'body')
+  })
+  if (!reaches) throw new KernelWriteError('granter_role_mismatch', 403)
+}
 vi.mock('$lib/server/roster/kernel-rights-writes', () => ({
   kernelRightsWrites: () => ({
     issueAuthzGrant: async (i: { subjectPersonId: string; key: string; resource?: { id: string } }) => {
       await before('issueAuthzGrant')
+      kernelReach(i.key)
       const grantId = randomUUID()
       h.grants.push({ id: grantId, personId: i.subjectPersonId, key: i.key, orgUnitId: i.resource?.id ?? null, live: true, at: at() })
       return { grantId }
     },
     revokeAuthzGrant: async (id: string) => {
       await before('revokeAuthzGrant')
-      h.grants.find((g) => g.id === id)!.live = false
+      const grant = h.grants.find((g) => g.id === id)!
+      kernelReach(grant.key)
+      grant.live = false
     },
   }),
 }))
 
+import { VENDOR_ROLES } from '@gremion/rights'
 import de from '$lib/i18n/messages/de.json'
 import en from '$lib/i18n/messages/en.json'
 import { KcAdminError, type KcUser } from '$lib/server/keycloak-admin'
@@ -363,6 +391,7 @@ import { portDeps, resetPortDepsForTest } from '$lib/server/roster/kernel-port'
 import { KernelWriteError } from '$lib/server/roster/kernel-writes'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { inviteDeps, inviteMember, listPending, resendInvite, revokeInvite, type InviteActor, type InviteKc } from './invite'
+import { InviteRefusal } from './invite-errors'
 import { personMark } from '$lib/server/members/person-mark'
 import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { POST as invitePOST } from '../../../routes/api/members/invite/+server'
@@ -467,7 +496,7 @@ function gate(op: string) {
 }
 
 beforeEach(() => {
-  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], tenures: [], labelReads: [], clock: 0, claims: 0, scopeUnreadable: false, unreadableMembership: null, audited: [], actorGrants: null, reads: { running: 0, peak: 0, memberships: [] } })
+  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], tenures: [], labelReads: [], clock: 0, claims: 0, scopeUnreadable: false, unreadableMembership: null, audited: [], actorGrants: null, judged: false, reads: { running: 0, peak: 0, memberships: [] } })
   h.before.clear()
   h.units.clear()
   h.seats.clear()
@@ -814,6 +843,34 @@ describe('the pending list takes away the buttons the server would answer with a
     })
   }
   const buttons = async () => (await listPending(actor)).invites.map((i) => ({ canResend: i.canResend ?? true, canRevoke: i.canRevoke ?? true }))
+  /**
+   * What the server says to both acts on a stored invitation, each on the world as it is now: false where it refuses for a missing right. Any
+   * other way an act can stop is thrown on.
+   */
+  const server = async (nth = 0) => {
+    const world = structuredClone({ rows: h.rows, people: h.people, memberships: h.memberships, grants: h.grants })
+    const id: string = h.rows[nth].id
+    const allows = async (act: () => Promise<object>) => {
+      h.judged = true
+      try {
+        const out = (await act()) as { result?: string; code?: string }
+        if (out.result !== 'partial') return true
+        // the kernel refused a write of a send that had started
+        if (out.code === 'granter_role_mismatch') return false
+        throw new Error(`unfinished for another reason: ${out.code}`)
+      } catch (err) {
+        if (err instanceof InviteRefusal && ['forbidden', 'unit_scope', 'no_granter_role'].includes(err.code)) return false
+        if (err instanceof KernelWriteError && err.code === 'granter_role_mismatch') return false
+        throw err
+      } finally {
+        h.judged = false
+        Object.assign(h, structuredClone(world))
+      }
+    }
+    return { canResend: await allows(() => resendInvite(actor, id)), canRevoke: await allows(() => revokeInvite(actor, id)) }
+  }
+  /** the account of the first stored invitation has its person in the model */
+  const bound = () => h.people.push({ personId: 'p1', subject: h.rows[0].kcUserId, email: 'stored0@example.org', state: 'active' })
   const membership = (id = 'm1') => {
     h.memberships.push({ id, personId: 'p1', orgUnitId: h.units.get(U1)!.orgUnitId, kind: 'initiative_member', voting: true, live: true, at: 1 })
     return id
@@ -846,18 +903,21 @@ describe('the pending list takes away the buttons the server would answer with a
     await invite(body(U1, { admin: true }))
     const [entry] = (await listPending(actor)).invites
     expect(Object.keys(entry!).filter((k) => k.startsWith('can'))).toEqual([])
+    expect(await server()).toEqual({ canResend: true, canRevoke: true })
   })
 
   it('the invite right alone: nothing to send again, and an invitation that placed nothing can still be taken back', async () => {
     officeOnly()
     stored()
     expect(await buttons()).toEqual([{ canResend: false, canRevoke: true }])
+    expect(await server()).toEqual({ canResend: false, canRevoke: true })
   })
 
   it('the invite right alone cannot take back what placed a membership', async () => {
     officeOnly()
     stored({ placed: { membershipId: membership() } })
     expect(await buttons()).toEqual([{ canResend: false, canRevoke: false }])
+    expect(await server()).toEqual({ canResend: false, canRevoke: false })
   })
 
   // the membership alone would take the button away (see above): only the unanswered write keeps it
@@ -865,14 +925,17 @@ describe('the pending list takes away the buttons the server would answer with a
     officeOnly()
     stored({ placed: { membershipId: membership(), intent: ['membership', 'tenure'] } })
     expect((await buttons())[0]!.canRevoke).toBe(true)
+    // the one place where a button stays although the act is refused: what the lost write made is not known
+    expect((await server()).canRevoke).toBe(false)
   })
 
   it('a role the person holds already, given beside the invitation, is not one still to be given', async () => {
     itAdmin()
     stored({ unitId: null, standing: null, roleKeys: ['council_admin'] })
-    h.people.push({ personId: 'p1', subject: h.rows[0].kcUserId, email: 'stored0@example.org', state: 'active' })
+    bound()
     councilRole()
-    expect((await buttons())[0]!.canResend).toBe(true)
+    expect(await buttons()).toEqual([{ canResend: true, canRevoke: true }])
+    expect(await server()).toEqual({ canResend: true, canRevoke: true })
   })
 
   it('a row that cannot be read keeps its buttons and the list still answers', async () => {
@@ -886,24 +949,31 @@ describe('the pending list takes away the buttons the server would answer with a
       { canResend: true, canRevoke: true },
     ])
     expect(logged.filter((l) => l.includes('limits_unread'))).toHaveLength(1)
+    expect(await server(1)).toEqual({ canResend: false, canRevoke: true })
+    // the buttons the unreadable one keeps: taking it back fails on the same read
+    await expect(revokeInvite(actor, h.rows[0].id)).rejects.toThrow('model down')
   })
 
   it('an IT admin cannot take back a role of the whole organisation, and may send it again while it is in place', async () => {
     itAdmin()
     stored({ unitId: null, standing: null, roleKeys: ['council_admin'], placed: { grants: councilRole() } })
+    bound()
     expect(await buttons()).toEqual([{ canResend: true, canRevoke: false }])
+    expect(await server()).toEqual({ canResend: true, canRevoke: false })
   })
 
   it('an IT admin cannot send an invitation whose role of the whole organisation is still to be given', async () => {
     itAdmin()
     stored({ unitId: null, standing: null, roleKeys: ['council_admin'] })
     expect(await buttons()).toEqual([{ canResend: false, canRevoke: true }])
+    expect(await server()).toEqual({ canResend: false, canRevoke: true })
   })
 
   it('an IT admin may do both where the invitation only made a committee admin', async () => {
     itAdmin()
     stored({ admin: true })
     expect(await buttons()).toEqual([{ canResend: true, canRevoke: true }])
+    expect(await server()).toEqual({ canResend: true, canRevoke: true })
   })
 })
 
