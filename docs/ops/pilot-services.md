@@ -445,7 +445,8 @@ deleted files free room; a figure younger than 30 seconds is not measured again.
   as with a very large copy. It is then not counted until a measurement finds what was stored.
 - A write that succeeded stays added until a measurement that began after it ended is complete, group folders and
   personal folders both. While a measurement runs, and after one taken while a write ran, the figure can count such
-  bytes twice. An upload that does not seem to fit while a measurement runs waits for its end, 15 seconds at most.
+  bytes twice. An upload that does not seem to fit while a measurement runs waits for its end, up to 15 seconds, or twice that when the
+  request had already waited for the same measurement.
 - The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
   the file counts once it is assembled. While Nextcloud assembles it, at most 100 MiB of it is counted.
 

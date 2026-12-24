@@ -288,6 +288,15 @@ describe('the limit', () => {
 })
 
 describe('when measuring fails', () => {
+  it('keeps a finished write counted when the group folders could not be measured after it', async () => {
+    aHolds(STORAGE_LIMIT_BYTES - 100)
+    const settle = await room(100, true)
+    settle(true)
+    h.listGroupFolders.mockRejectedValueOnce(new Error('down'))
+    vi.advanceTimersByTime(31_000)
+    await expect(room(1)).rejects.toMatchObject({ status: 507 })
+  })
+
   it('refuses with 503 while there was never a figure, and measures again on the next request', async () => {
     h.listGroupFolders.mockRejectedValueOnce(new Error('down'))
     await expect(room(1)).rejects.toMatchObject({ status: 503 })
