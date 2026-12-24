@@ -298,8 +298,14 @@ adoption_answers() {
 @test "roster: pending is not success" { adoption_answers '{"status":"pending","code":"catalogue_not_synced","next":"x"}'; }
 @test "roster: refused is not success" { adoption_answers '{"status":"refused","code":"no_council_admin","quarantined":0}'; }
 @test "roster: failed is not success" { adoption_answers '{"status":"failed","code":"error"}'; }
-@test "roster: adopted with an administrator whose realm roles did not follow is not success" {
-    adoption_answers '{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":1,"failed":1,"totpRequired":0}}'
+@test "roster: adopted with an administrator whose realm roles did not follow is not success: the open point says the customer IS on the new one" {
+    echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"adopted","runId":"r1","admins":{},"projection":{"projected":1,"failed":1,"totpRequired":0}}}' > "${GREMION_ROOT}/adopt-answer"
+    queue create
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: the customer is on the new user management, but the realm roles of 1 administrator(s) did not follow; ${REPEAT}" ]] || { outcome; return 1; }
+    grep -q "^error roster " "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
 }
 
 @test "roster: a verb that prints no JSON line is not success" {

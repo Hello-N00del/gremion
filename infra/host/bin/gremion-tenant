@@ -20,8 +20,9 @@ set -euo pipefail
 # is the repeat command of a creation that left it open: the kernel-api
 # migration of this customer (a pre-migration dump it takes is retired after
 # success), its catalogue sync, then the container verb of the same name. Exit 0
-# only when the customer is on it and every administrator's roles followed. A
-# customer that is still being created is refused: repeat its creation.
+# only when the customer is on it and every administrator's roles followed; a
+# move whose roles did not follow says that the customer is on it. A customer
+# that is still being created is refused: repeat its creation.
 #
 # `export` (TRD-149/150/151): the tenant's data in open formats (CSV + JSON per
 # table, manifest.json listing what is included and what is excluded and why),
@@ -612,6 +613,8 @@ cmd_adopt_kernel_roster() {
         0) ok "${slug} is on the new user management"; return 0 ;;
         11) step=kernel-migrate ;;
         12) step=catalogue-sync ;;
+        14) die "${slug} is on the new user management, but the realm roles of ${ROSTER_ROLES_LEFT} did not follow. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT" ;;
+        15) die "adopt-kernel-roster of ${slug} stopped at step roster without an answer; whether ${slug} is on the new user management is not known. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT" ;;
         *) step=roster ;;
     esac
     die "adopt-kernel-roster of ${slug} stopped at step ${step}; the customer works as before. Repeat: gremion-tenant adopt-kernel-roster ${slug} --reason <text>" "$GREMION_EXIT_ASSERT"

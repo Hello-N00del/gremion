@@ -56,8 +56,8 @@ export type RosterAdoption =
   | { status: 'pending'; code: PendingCode; next: string }
   /** the cutover refused or blocked (e.g. `no_council_admin`, `blocked`): nothing was changed, the customer stays in app mode */
   | { status: 'refused'; code: string; quarantined: number }
-  /** an unexpected failure (Keycloak, the database): the code is a token, never a message */
-  | { status: 'failed'; code: string }
+  /** an unexpected failure (Keycloak, the database): the code is a token, never a message; `onKernel`: the customer is on the kernel roster already */
+  | { status: 'failed'; code: string; onKernel?: true }
 
 /** The log line of the `adopt-kernel-roster` verb. */
 export function adoptionLine(slug: string, r: RosterAdoption): string {
@@ -138,7 +138,7 @@ async function projectAgain(deps: AdoptDeps): Promise<RosterAdoption> {
     const d = diagnose(err)
     console.error('[kernel-adoption] the administrators could not be projected again:', JSON.stringify(d))
     log(`roster: the administrators could not be projected again (${failureToken(d)}); the customer stays on the kernel roster, run ${deps.nextCommand} again`)
-    return { status: 'failed', code: failureToken(d) }
+    return { status: 'failed', code: failureToken(d), onKernel: true }
   }
 }
 

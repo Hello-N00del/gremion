@@ -159,6 +159,7 @@ case " $* " in
           if grep -qx roster "$GREMION_ROOT/kernel.ledger" 2>/dev/null; then st=already_kernel; else st=adopted; echo roster >> "$GREMION_ROOT/kernel.ledger"; fi
           printf "{\"verb\":\"adopt-kernel-roster\",\"slug\":\"%s\",\"roster\":{\"status\":\"%s\",\"projection\":{\"projected\":2,\"failed\":0,\"totpRequired\":0}}}\n" "$slug" "$st"
         fi
+        [ -f "$GREMION_ROOT/adopt-exit-1" ] && exit 1
         stop_after adopt ;;
       render-router)
         printf "# tenant-%s.yml\nhttp:\n  routers:\n    tenant-%s:\n      rule: \"Host(\`x\`)\"\n    tenant-%s.kc:\n      rule: \"x\"\n" "$slug" "$slug" "$slug" ;;
@@ -437,6 +438,32 @@ stops_at() {
     echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"pending","code":"catalogue_not_synced","next":"x"}}' > "${GREMION_ROOT}/adopt-answer"
     stops_at roster
     [[ "$output" == *"pending catalogue_not_synced"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"the customer works as before"* ]] || { echo "$output"; return 1; }
+}
+# roles_left <roster json> <whose roles> -- the customer IS on the new user management: said so, never "as before"
+roles_left() {
+    printf '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":%s}\n' "$1" > "${GREMION_ROOT}/adopt-answer"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"alpha-rat is on the new user management, but the realm roles of $2 did not follow. Repeat: gremion-tenant adopt-kernel-roster alpha-rat --reason <text>"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"works as before"* ]] || { echo "$output"; return 1; }
+}
+@test "adopt-kernel-roster: a move whose realm roles did not follow says the customer is on the new user management" {
+    roles_left '{"status":"adopted","projection":{"projected":1,"failed":1}}' '1 administrator(s)'
+}
+@test "adopt-kernel-roster: a repeat that reaches not every administrator says the same, with the count" {
+    roles_left '{"status":"already_kernel","projection":{"projected":0,"failed":2}}' '2 administrator(s)'
+}
+@test "adopt-kernel-roster: a repeat whose projection fails as a whole (verb exit 1) says the same, without a count" {
+    touch "${GREMION_ROOT}/adopt-exit-1"
+    roles_left '{"status":"failed","code":"error","onKernel":true}' 'its administrators'
+}
+@test "adopt-kernel-roster: a verb that gives no answer: whether the customer was switched is not known" {
+    echo 'nothing to see' > "${GREMION_ROOT}/adopt-answer"
+    adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"stopped at step roster without an answer; whether alpha-rat is on the new user management is not known"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"works as before"* ]] || { echo "$output"; return 1; }
 }
 @test "adopt-kernel-roster: already_kernel is exit 0" {
     echo '{"verb":"adopt-kernel-roster","slug":"alpha-rat","roster":{"status":"already_kernel"}}' > "${GREMION_ROOT}/adopt-answer"

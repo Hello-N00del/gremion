@@ -351,11 +351,14 @@ mail_step() {
 # customer_roster_to_kernel <slug> <customer id> [--retire-dump] -- the kernel-api
 # migration of this one customer, its catalogue sync, then adopt-kernel-roster.
 # Idempotent; stops at the first step that does not get there and returns 11
-# (migration), 12 (catalogue sync) or 13 (adoption). Called where errexit is off,
-# so every step returns explicitly; the subshells keep a `die` inside a step from
-# ending the caller. --retire-dump goes to the migration (an active customer gets
-# a pre-migration dump there). The adopt verb exits 0 for `pending` and `refused`
-# too, so its JSON line decides.
+# (migration), 12 (catalogue sync) or 13 (adoption: the customer was not moved),
+# 14 (moved, but realm roles of administrators did not follow; ROSTER_ROLES_LEFT
+# says whose) or 15 (the adopt verb gave no answer: not known). Called where
+# errexit is off, so every step returns explicitly; the subshells keep a `die`
+# inside a step from ending the caller. --retire-dump goes to the migration (an
+# active customer gets a pre-migration dump there). The adopt verb exits 0 for
+# `pending` and `refused` too, so its JSON line decides.
+ROSTER_ROLES_LEFT=""
 customer_roster_to_kernel() {
     local slug="$1" customer="$2" retire="${3:-}" out="" line="" answer="" rc=0
     [[ "$customer" =~ $UUID_RE ]] || { bad "the customer id of ${slug} could not be read"; return 13; }
@@ -366,12 +369,18 @@ customer_roster_to_kernel() {
     info "new user management of ${slug} (adopt-kernel-roster)"
     out="$(tc adopt-kernel-roster "$slug" < /dev/null)" || rc=$?
     [[ -z "$out" ]] || printf '%s\n' "$out"
-    if (( rc == 0 )); then
-        line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
-        answer="$(jq -r '.roster | if (.status == "adopted" or .status == "already_kernel") and (.projection.failed // 0) == 0 then "complete" else "\(.status // "no status") \(.code // "")" end' <<< "$line" 2>/dev/null)" || answer=""
-        [[ "$answer" != complete ]] || return 0
-    fi
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    answer="$(jq -r '.roster
+        | if .status == "adopted" or .status == "already_kernel" then
+              (if (.projection.failed // 0) == 0 then "complete" else "roles \(.projection.failed) administrator(s)" end)
+          elif .status == "failed" and .onKernel == true then "roles its administrators"
+          else "\(.status // "no status") \(.code // "")" end' <<< "$line" 2>/dev/null)" || answer=""
+    [[ "$answer" != complete || "$rc" -ne 0 ]] || return 0
     bad "the new user management of ${slug} is not complete (adopt-kernel-roster exit ${rc}: ${answer:-no answer})"
+    case "$answer" in
+        'roles '*) ROSTER_ROLES_LEFT="${answer#roles }"; return 14 ;;
+        ''|complete) return 15 ;;
+    esac
     return 13
 }
 
@@ -394,6 +403,10 @@ creation_roster() {
                 0) return 0 ;;
                 11) step=kernel-migrate ;;
                 12) step=catalogue-sync ;;
+                14)
+                    printf '@@executor-open roster the customer is on the new user management, but the realm roles of %s did not follow; repeat with: %s\n' \
+                        "$ROSTER_ROLES_LEFT" "$repeat" >&2
+                    return 0 ;;
                 *) step=roster ;;
             esac
             printf '@@executor-open %s the new user management is not complete (step %s did not finish); repeat with: %s\n' \

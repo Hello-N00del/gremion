@@ -220,11 +220,16 @@ after phase B and before the router and the activation, with the image of the ac
 
 The two first administrators can use the new pages right away; the second-factor rules are unchanged.
 
-**When a step does not finish,** the creation goes on: the customer is activated and works as before (app mode). The
-request ends `succeeded` with the outcome `create <slug>: succeeded, open: ...`, which names the step
-(`kernel-migrate`, `catalogue-sync` or `roster`) and the repeat command. The control panel shows "Erledigt, ein Punkt
-offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line describes the creation only: it stays as it is
-after a successful repeat on the host.
+**When a step does not finish,** the creation goes on and the customer is activated. The request ends `succeeded` with
+the outcome `create <slug>: succeeded, open: ...`, which says what is open and names the repeat command:
+
+- a step (`kernel-migrate`, `catalogue-sync` or `roster`) did not finish: the customer works as before (app mode). After
+  `roster`, the request's events say what the last step answered;
+- the move succeeded but the realm roles of an administrator did not follow: the customer **is** on the new user
+  management. Repeat the command, so that the roles follow.
+
+The control panel shows "Erledigt, ein Punkt offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line
+describes the creation only: it stays as it is after a successful repeat on the host.
 
 **When the creation stops** before the activation (a failed later step, a lost executor), the customer stays
 `provisioning`: a new create request runs the three steps again, each of them idempotent. A rerun of the creation of a
@@ -240,8 +245,9 @@ gremion-tenant adopt-kernel-roster <slug> --reason "<why, 10 to 500 characters>"
 ```
 
 It is recorded in the access record, takes the host lock (exit 3 when busy) and runs the same three steps. Exit 0 means
-the customer is on the new user management and every administrator's roles followed; exit 1 names the step it stopped
-at. It switches **without a preview**: for a customer whose people already work in the system, have their IT
+the customer is on the new user management and every administrator's roles followed. Exit 1 names the step it stopped
+at, or says that the customer is on the new user management and whose realm roles did not follow. When the last step
+gave no answer at all, it says that this is not known. The command can be repeated in every case. It switches **without a preview**: for a customer whose people already work in the system, have their IT
 administrator run the preview first (`POST /api/settings/roster-cutover` with `{"action":"preview"}`). On such a
 customer the migration takes a pre-migration dump when it has something to apply, and retires it after success. A run
 that fails after the dump was taken leaves it, and it holds the next release until it is discarded. A later run that
