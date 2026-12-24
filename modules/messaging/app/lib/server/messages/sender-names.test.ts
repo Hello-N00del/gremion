@@ -255,6 +255,7 @@ describe('withSenderNames', () => {
     m.tenantId = null
     const out = await withSenderNames([msg(MAX)])
     expect(out[0]!.senderDisplayName).toBe(messages['status.unknown']())
+    expect(out[0]!.sender).toBe('@unknown:invalid')
   })
 
   it('leaves a message without a sender alone', async () => {
@@ -481,6 +482,7 @@ describe('voterNames', () => {
 
 describe('a removed name', () => {
   const GONE_ID = '@deleted:invalid'
+  const UNKNOWN_ID = '@unknown:invalid'
   const removed = () => messages['api.deletedMember']()
   const unknown = () => messages['status.unknown']()
 
@@ -530,14 +532,36 @@ describe('a removed name', () => {
     const out = await answer()
 
     expect(out.senderDisplayName).toBe(unknown())
-    expect(out.sender).toBe(ERIKA)
+    expect(out.sender).toBe(UNKNOWN_ID)
+    expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
+  })
+
+  it('gives every unknown sender the same neutral id, which is not the one of an erased person', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockRejectedValue(new Error('down'))
+
+    const out = await withSenderNames([msg(ERIKA, '$1'), msg(MAX, '$2')])
+
+    expect(out.map((x) => x.sender)).toEqual([UNKNOWN_ID, UNKNOWN_ID])
+    expect(UNKNOWN_ID).not.toBe(GONE_ID)
+    expect(out.map((x) => x.eventId)).toEqual(['$1', '$2'])
+    expect(JSON.stringify(out).toLowerCase()).not.toMatch(/erika|mustermann/)
+  })
+
+  it('sends no chat id when the naming fails as a whole', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const broken = { resolveMany: () => Promise.reject(new Error('broken')), resolveVoters: async () => new Map(), clear: () => {} }
+
+    const [out] = await withSenderNames([msg(ERIKA, '$1')], broken)
+
+    expect(out).toStrictEqual({ eventId: '$1', sender: UNKNOWN_ID, senderDisplayName: unknown(), type: 'm.text', body: 'hi', ts: 1 })
   })
 
   it('shows no name at all when the erasure reports cannot be read, and logs no id', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     m.erasedError = Object.assign(new Error('u1 of erika'), { name: 'PostgresError' })
 
-    expect((await answer()).senderDisplayName).toBe(unknown())
+    expect(await answer()).toMatchObject({ sender: UNKNOWN_ID, senderDisplayName: unknown() })
     expect((await voterNames([ERIKA])).size).toBe(0)
     expect(warn.mock.calls[0]).toEqual([expect.stringContaining('erasure reports'), { tenant: 'tenant-a', error: 'PostgresError' }])
     warn.mockRestore()

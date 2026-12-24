@@ -15,7 +15,8 @@
 // from the id is that user name, so it is shown only for a member the sign-in service answered about
 // and while the chat account is known to be active; otherwise the label says that the sender is
 // unknown. A lookup that failed or has not ended is such a case, so every sender reads as unknown
-// while the sign-in service is down.
+// while the sign-in service is down. The id of an unknown sender is replaced too, by one neutral id
+// for all of them: whoever needs to know which messages are the caller's own marks them first.
 //
 // A voter of a poll is named (resolveVoters) only with a real name from the identity data, never
 // one derived from the id, only while the chat account is active and never when erased.
@@ -23,7 +24,7 @@
 import { currentTenantId } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { getSynapseAdmin } from './synapse-admin'
-import { fallbackSenderName, isShowableName, localpartOf, REMOVED_SENDER } from '$lib/components/messaging/sender-label'
+import { fallbackSenderName, isShowableName, localpartOf, REMOVED_SENDER, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
 import { getDb } from '$lib/server/db'
 import { erasedSubjects } from '$lib/server/erasure/erased-people'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -361,7 +362,7 @@ export function getSenderNameResolver(): SenderNameResolver {
   return resolver
 }
 
-/** The resolver, or null when there is no tenant context (callers then use the id-derived fallback). */
+/** The resolver, or null when there is no tenant context (withSenderNames then shows every sender as unknown). */
 export function tryGetSenderNameResolver(): SenderNameResolver | null {
   let tenantId: string
   try {
@@ -404,7 +405,7 @@ function senderOf(message: object): string | null {
 }
 
 /** Set `senderDisplayName` on every message that has a sender, and replace the sender id of one whose name is
- *  removed. Without a resolver every sender is unknown. Never throws. */
+ *  removed or who is unknown. Without a resolver every sender is unknown. Never throws. */
 export async function withSenderNames<T extends object>(
   messages: readonly T[],
   resolver: SenderNameResolver | null = tryGetSenderNameResolver(),
@@ -426,7 +427,8 @@ export async function withSenderNames<T extends object>(
     if (sender === null) return message
     const name = names.get(sender)
     if (name === null) return { ...message, sender: REMOVED_SENDER, senderDisplayName: m['api.deletedMember']() }
-    return { ...message, senderDisplayName: name ?? m['status.unknown']() }
+    if (name === undefined) return { ...message, sender: UNKNOWN_SENDER, senderDisplayName: m['status.unknown']() }
+    return { ...message, senderDisplayName: name }
   })
 }
 

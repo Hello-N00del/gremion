@@ -79,6 +79,27 @@ describe('GET /api/messages/sync', () => {
     expect(line).toContain(messages['api.deletedMember']())
   })
 
+  it('keeps the caller\'s own messages marked, and writes no chat id, while the identity service is down', async () => {
+    m.listUsers.mockReset().mockRejectedValue(new Error('down'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { GET } = await import('./+server')
+
+    const res = await GET({
+      locals,
+      request: new Request('http://localhost/api/messages/sync'),
+      url: new URL('http://localhost/api/messages/sync'),
+    } as never)
+    const line = (await res.text()).split('\n').find((l) => l.startsWith('data: '))!
+    const snap = JSON.parse(line.slice('data: '.length)) as {
+      rooms: Array<{ events: Array<{ own?: boolean; sender: string }> }>
+    }
+    const events = snap.rooms.flatMap((r) => r.events)
+
+    expect(events.map((e) => e.own === true)).toEqual([true, false, true])
+    expect(events.map((e) => e.sender)).toEqual(['@unknown:invalid', '@unknown:invalid', '@unknown:invalid'])
+    expect(line.toLowerCase()).not.toMatch(/erika|mustermann/)
+  })
+
   it('writes snapshots whose senders carry display names', async () => {
     const { GET } = await import('./+server')
     const res = await GET({

@@ -13,6 +13,10 @@ const unknownName = (): string => m['status.unknown']()
 /** Stands for the id of a sender whose name is removed: the real one is made from the user name. */
 export const REMOVED_SENDER = '@deleted:invalid'
 
+/** Stands for the id of every sender who is unknown, for the same reason. It is not one person's id:
+ *  nothing may group or compare messages by it. */
+export const UNKNOWN_SENDER = '@unknown:invalid'
+
 /** The part of a Matrix id between the leading @ and the first colon. */
 export function localpartOf(userId: string): string {
   const withoutAt = userId.startsWith('@') ? userId.slice(1) : userId

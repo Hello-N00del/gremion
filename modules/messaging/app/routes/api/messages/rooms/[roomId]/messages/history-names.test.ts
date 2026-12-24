@@ -116,6 +116,16 @@ describe('GET /api/messages/rooms/[roomId]/messages', () => {
     expect(data.messages.map((x) => x.senderDisplayName)).toEqual([unknown, unknown, unknown])
     expect(data.messages.map((x) => (x as { body?: string }).body)).toEqual(['$1', '$2', '$3'])
   })
+
+  it('keeps the caller\'s own messages marked, and sends no chat id, while the identity service is down', async () => {
+    m.listUsers.mockReset().mockRejectedValue(new Error('down'))
+
+    const answer = await get()
+
+    expect(answer.data.messages.map((x) => (x as { own?: boolean }).own === true)).toEqual([true, false, true])
+    expect(answer.data.messages.map((x) => x.sender)).toEqual(['@unknown:invalid', '@unknown:invalid', '@unknown:invalid'])
+    expect(JSON.stringify(answer).toLowerCase()).not.toMatch(/erika|mustermann/)
+  })
 })
 
 describe('GET /api/messages/rooms/[roomId]/messages: own and deleted messages', () => {

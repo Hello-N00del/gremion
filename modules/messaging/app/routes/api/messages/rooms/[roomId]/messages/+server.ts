@@ -40,15 +40,15 @@ export const GET: RequestHandler = async (event) => {
 
   const from = event.url.searchParams.get('from') ?? undefined
   const { messages: raw, end } = await mc.getMessages(matrixToken, roomId, from)
-  // The client returns the Matrix id as the display name; name each sender from the tenant's
-  // identity data (one lookup per sender, never throws).
-  const messages = await withSenderNames(raw)
   // One lookup of the caller's chat id per request; without one nothing is marked as their own.
   const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
+  // Marked before the senders are named: naming replaces the id of a sender who is unknown or removed.
+  const marked = raw.map((message) => (userId && message.sender === userId ? { ...message, own: true } : message))
+  // The client returns the Matrix id as the display name; name each sender from the tenant's
+  // identity data (one lookup per sender, never throws).
+  const messages = await withSenderNames(marked)
 
-  const marked = messages.map((message) => (userId && message.sender === userId ? { ...message, own: true } : message))
-
-  return json({ success: true, data: { messages: marked, end } })
+  return json({ success: true, data: { messages, end } })
 }
 
 const messageSchema = z.object({
