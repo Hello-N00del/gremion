@@ -17,6 +17,9 @@
 // messages.list with a pollId answers { poll: PollData | null }, and
 // messages.send with a type sends the poll event of that type (400 for a type
 // that is not the start, a vote or an end of a poll).
+//
+// messages.media.download answers { data, contentType } with the file in base64, and { data: null } for a
+// file the chat server no longer has.
 
 export interface Operation {
   /** Stable op id (also used in logs/spans as messages.acl.<op>). */
@@ -38,7 +41,7 @@ export const OPERATIONS: readonly Operation[] = [
   { op: 'messages.list', path: '/api/v1/messages/list', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'GET' },
   { op: 'messages.send', path: '/api/v1/messages/send', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'POST' },
   { op: 'messages.redact', path: '/api/v1/messages/redact', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages/[eventId]', kernelMethod: 'DELETE' },
-  { op: 'messages.media.download', path: '/api/v1/messages/media/download', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'GET' },
+  { op: 'messages.media.download', path: '/api/v1/messages/media/download', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]', kernelMethod: 'GET' },
   { op: 'messages.media.upload', path: '/api/v1/messages/media/upload', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'POST' },
   { op: 'messages.read', path: '/api/v1/messages/read', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/read', kernelMethod: 'POST' },
   { op: 'messages.typing', path: '/api/v1/messages/typing', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/typing', kernelMethod: 'PUT' },
