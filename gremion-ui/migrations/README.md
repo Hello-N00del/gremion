@@ -325,13 +325,6 @@ The consequence is the rule: a
 anonymous portal on exactly `protocols` and `org_units`, and a content-ON
 install additionally grants `news_posts`.
 
-Row-level exposure is a separate, still-open gap: the table grants above let
-the anonymous role's own database connection select unpublished protocols and
-`committee_only` org units directly. Today only `public-db.ts`'s own `WHERE`
-clauses keep the portal's HTTP responses to published, publicly-visible rows —
-not a database-level restriction. A view or row-level-security policy that
-enforces that at the grant is a residual, not yet built.
-
 Enforced by `src/lib/modules/migration-portal-grants.test.ts` (`portal_tables`
 is exactly `org_units` and `protocols`, `revoked_tables` covers the four
 newly-narrowed tables, and no executable line here names the retired
