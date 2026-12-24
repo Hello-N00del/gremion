@@ -66,6 +66,13 @@ test('governance-service mounting a parent of the directory at the governance ta
   )
 })
 
+test('governance-service mounting the filesystem root, a parent of the directory, is reported', () => {
+  assert.match(
+    violations({ 'governance-service': [allowedMount(), bind('/', '/host', { read_only: true })] }),
+    /app-blue[:/] ?governance-service\b.*governance credential directory/,
+  )
+})
+
 test('the allowed mount does not excuse a second, read-write mount on governance-service', () => {
   assert.match(
     violations({ 'governance-service': [allowedMount(), bind(GOV_SOURCE, '/run/secrets/other')] }),
