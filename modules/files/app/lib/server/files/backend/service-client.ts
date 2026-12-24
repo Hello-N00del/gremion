@@ -221,11 +221,12 @@ export class ServiceFilesClient implements FilesBackendPort {
     )
   }
 
-  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string): Promise<void> {
+  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts: { onlyNew?: boolean } = {}): Promise<void> {
     const headers = this.buildHeaders({
       'content-type': contentType,
       'x-webdav-path': webdavPath,
       'x-webdav-user': uname,
+      ...(opts.onlyNew ? { 'x-only-new': 'true' } : {}),
     })
     await this.leafFetchRaw('upload', 'POST', '/api/v1/upload', headers, body, false)
   }
@@ -256,6 +257,7 @@ export class ServiceFilesClient implements FilesBackendPort {
       // encoded segment by segment: a header holds printable ASCII only. The leaf decodes it once.
       'x-final-path': encodeRelPath(input.sanitizedPath),
       ...(input.totalSize ? { 'x-total-size': input.totalSize } : {}),
+      ...(input.overwrite ? { 'x-overwrite': 'true' } : {}),
     })
     const res = await this.leafFetchRaw(
       'upload-chunk',

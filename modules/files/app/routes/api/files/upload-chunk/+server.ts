@@ -5,6 +5,7 @@ import type { SessionUser } from '$lib/auth'
 import { sanitizeRelPath } from '$lib/server/files/webdav-path'
 import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
+import { describeUpstreamFailure, nameTaken, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 
@@ -32,6 +33,9 @@ function requireWrite(user: SessionUser): void {
 // folder once fetch normalises the URL.
 const UPLOAD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
+// Nextcloud numbers the parts of one upload from 1 to 10000
+const MAX_CHUNKS = 10_000
+
 export const POST: RequestHandler = async (event) => {
   const user = requireAuth(event)
   requireWrite(user)
@@ -45,7 +49,7 @@ export const POST: RequestHandler = async (event) => {
 
   if (!uploadId || !finalPath) throw error(400, 'Missing uploadId or finalPath')
   if (!UPLOAD_ID_PATTERN.test(uploadId)) throw error(400, 'Invalid uploadId format')
-  if (isNaN(chunkIndex) || isNaN(totalChunks)) throw error(400, 'Invalid chunk params')
+  if (!(chunkIndex >= 0 && chunkIndex < totalChunks && totalChunks <= MAX_CHUNKS)) throw error(400, 'Invalid chunk params')
 
   // Apply the same path-traversal guard as `routes/api/files/[...path]`. finalPath is literal: reading it from
   // the query decoded it once.
@@ -63,14 +67,13 @@ export const POST: RequestHandler = async (event) => {
   const total = totalSize !== null && /^\d+$/.test(totalSize) ? Number(totalSize) : null
   if (isLast && total === null) throw error(400, 'Missing totalSize')
 
-  // The chunk PUT + assemble MOVE go through the files backend seam. Flag OFF
-  // (FILES_BACKEND unset) → the inprocess client runs the SAME raw admin-Basic
-  // fetch path this handler used before the seam (env via $env/dynamic/private,
-  // PUT the padded chunk, MOVE-assemble on the last chunk);
-  // FILES_BACKEND=service routes the chunk to the files leaf, which assembles it
-  // Nextcloud-side. Auth + uploadId/path validation stay above so a rejected
-  // request never reaches Nextcloud.
-  const resolved = resolveFilesBackendOr503()
+  // The upload folder, the chunk PUT and the assemble MOVE go through the files
+  // backend seam with the person's own token, as every other file operation
+  // does: Nextcloud decides what they may write. Flag OFF (FILES_BACKEND unset)
+  // → the inprocess client; FILES_BACKEND=service routes the chunk to the files
+  // leaf. Auth + uploadId/path validation stay above so a rejected request never
+  // reaches Nextcloud.
+  const resolved = resolveFilesBackendOr503({ webdavBearer: event.locals.accessToken ?? undefined })
   if (resolved instanceof Response) return resolved
   // every chunk is checked, the file is counted once. The total is the page's word until Nextcloud has assembled a
   // file of that length, so until then no more than one request can bring is held for it
@@ -87,10 +90,16 @@ export const POST: RequestHandler = async (event) => {
       totalChunks,
       sanitizedPath,
       totalSize,
+      overwrite: p.get('overwrite') === 'true',
       body: body as ReadableStream<Uint8Array> | null
     })
     stored = true
     return json({ success: true, complete })
+  } catch (err) {
+    // the assembly never replaces a file unless the request says so: Nextcloud answers 412 for a taken name
+    if (upstreamStatus(err) !== 412) throw err
+    describeUpstreamFailure(err, '[files:upstream]', { op: 'upload-chunk' })
+    throw error(409, nameTaken())
   } finally {
     settle(stored)
   }

@@ -299,7 +299,8 @@ export class NextcloudClient {
     path: string,
     userId: string,
     body: BodyInit,
-    contentType: string
+    contentType: string,
+    opts: { onlyNew?: boolean } = {}
   ): Promise<void> {
     const url = this.baseUrl.replace(/\/$/, '') + path
     const userAuth = this.webdavUserAuth(userId)
@@ -310,6 +311,7 @@ export class NextcloudClient {
         Authorization: userAuth ?? this.authHeader(),
         'OCS-APIRequest': 'true',
         'Content-Type': contentType,
+        ...(opts.onlyNew ? { 'If-None-Match': '*' } : {}),
         ...(!userAuth ? { 'X-Nextcloud-User': userId } : {})
       },
       body,

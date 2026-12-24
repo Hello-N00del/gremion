@@ -54,8 +54,13 @@ afterEach(() => {
 
 describe('chunked upload failures', () => {
   test('a refused chunk answers 502 without the Nextcloud response body, and logs it', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(SABRE, { status: 409 })))
-    const out = await failure(() => new InprocessFilesClient().uploadChunk(input(0, 2)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { method: string }) =>
+        init.method === 'PUT' ? new Response(SABRE, { status: 409 }) : new Response(null, { status: 201 }),
+      ),
+    )
+    const out = await failure(() => new InprocessFilesClient({ webdavBearer: 'tok' }).uploadChunk(input(0, 2)))
     expect(out.status).toBe(502)
     expect(out.text).toContain('Dokumentenspeicher')
     expectClean(out.text)
@@ -69,7 +74,7 @@ describe('chunked upload failures', () => {
         init.method === 'MOVE' ? new Response(SABRE, { status: 404 }) : new Response(null, { status: 201 }),
       ),
     )
-    const out = await failure(() => new InprocessFilesClient().uploadChunk(input(1, 2)))
+    const out = await failure(() => new InprocessFilesClient({ webdavBearer: 'tok' }).uploadChunk(input(1, 2)))
     expect(out.status).toBe(502)
     expect(out.text).toContain('Dokumentenspeicher')
     expectClean(out.text)

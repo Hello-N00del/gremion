@@ -149,7 +149,8 @@ export const GET: RequestHandler = async (event) => {
   const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
-    const hasExtension = /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
+    // ?list=1 asks for a listing: a folder's name may end like a file name ("Sitzung 12.03.2024")
+    const hasExtension = !event.url.searchParams.has('list') && /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
     if (hasExtension) {
       const upstream = await backend.download(webdavPath, ncUsername(user))
       const filename = paramPath.split('/').pop() ?? 'download'
@@ -264,17 +265,26 @@ export const PUT: RequestHandler = async (event) => {
     ? undefined
     : await assertRoomFor(incomingBytes(event.request), { reserve: true, heldAtMost: MAX_UPLOAD_BYTES })
   let stored = false
+  // ?overwrite=false: a file that has the name is kept, and the answer is 409
+  const onlyNew = event.url.searchParams.get('overwrite') === 'false'
 
   try {
     if (mkdir) {
       await backend.mkcol(webdavPath, uname)
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
-      await backend.upload(webdavPath, uname, event.request.body as ReadableStream<Uint8Array>, contentType)
+      const body = event.request.body as ReadableStream<Uint8Array>
+      await (onlyNew
+        ? backend.upload(webdavPath, uname, body, contentType, { onlyNew })
+        : backend.upload(webdavPath, uname, body, contentType))
       stored = true
     }
     return json({ success: true })
   } catch (err) {
+    if (onlyNew && upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+      throw error(409, nameTaken())
+    }
     throwBadGateway(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
   } finally {
     settle?.(stored)
