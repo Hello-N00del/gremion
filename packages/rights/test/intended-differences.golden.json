@@ -1169,6 +1169,18 @@
       ]
     },
     {
+      "site": "modules/files/app/routes/files/+page.server.ts#load:load:1",
+      "module": "files",
+      "right": "files.groups.manage",
+      "scope": "customer",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
       "site": "modules/files/app/routes/files/+page.svelte#script:readonly:1",
       "module": "files",
       "right": "files.use",
