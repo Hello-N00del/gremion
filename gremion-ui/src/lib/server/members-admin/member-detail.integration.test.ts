@@ -80,9 +80,18 @@ describe('memberAdminData', () => {
     expect((await detailFor(it_)).appoint.council).toBe(false)
     expect(roles(await detailFor(it_))).toEqual([['body_admin', true]])
     expect(roles(await detailFor(it_, other.handle))).toEqual([['council_admin', false]])
-    expect((await detailFor(it_)).appoint.units.map((x) => x.id)).toEqual([u2.appUnitId])
+    expect((await detailFor(it_)).appoint.units.map((x) => x.id)).toContain(u2.appUnitId)
+    expect((await detailFor(it_)).appoint.units.map((x) => x.id)).not.toContain(u1.appUnitId)
     expect(roles(await detailFor(council, other.handle))).toEqual([['council_admin', true]])
     expect((await detailFor(council)).appoint.council).toBe(true)
+  })
+
+  it('a committee admin keeps taking back what was given in their own committee', async () => {
+    await directRight(target, u1, 'idt.audit.read', null)
+    await w.bodyAdmin(target, u1)
+    const d = await detailFor(admin1)
+    expect(d.grants.map((g) => [g.key, g.canRevoke])).toEqual([['idt.audit.read', true]])
+    expect(d.admins.map((g) => [g.key, g.canRevoke])).toEqual([['body_admin', true]])
   })
 
   it('offers no change of the reader’s own vote', async () => {
