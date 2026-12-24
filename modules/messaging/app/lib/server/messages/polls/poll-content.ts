@@ -1,6 +1,6 @@
 // The content of the events the poll routes send (MSC3381, unstable names). What a start event holds is read
 // back by the parser in poll-events.ts.
-import { POLL_START } from './poll-events'
+import { POLL_RESPONSE, POLL_START } from './poll-events'
 
 const DISCLOSED = 'org.matrix.msc3381.poll.disclosed'
 const UNDISCLOSED = 'org.matrix.msc3381.poll.undisclosed'
@@ -26,4 +26,12 @@ export function pollStartContent(input: {
     [TEXT]: [input.question, ...input.answers.map((text, i) => `${i + 1}. ${text}`)].join('\n'),
     ...(input.showVoters ? { [SHOW_VOTERS]: true } : {}),
   }
+}
+
+/** How a vote and an end name their poll. */
+const relatesTo = (pollId: string) => ({ 'm.relates_to': { rel_type: 'm.reference', event_id: pollId } })
+
+/** A vote; an empty list withdraws it. */
+export function pollResponseContent(pollId: string, answers: string[]): Record<string, unknown> {
+  return { ...relatesTo(pollId), [POLL_RESPONSE]: { answers } }
 }

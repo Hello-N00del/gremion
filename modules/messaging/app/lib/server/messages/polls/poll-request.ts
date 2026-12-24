@@ -1,9 +1,12 @@
-// What the poll routes share: who is calling, with their own chat token, and the answer for each failure.
-// Error answers are codes, never sentences.
+// What the poll routes share: who is calling, with their own chat token, the answer for each failure, and for
+// the writing routes the poll they act on. Error answers are codes, never sentences.
 import { json, type RequestEvent } from '@sveltejs/kit'
 import type { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import { isRefused } from '../admin/message-moderation'
+import type { PollData } from './poll-events'
+import { buildPollResult } from './poll-result'
+import type { PollResult } from './poll-tally'
 
 export function refuse(status: number, code: string): Response {
   return json({ success: false, error: code }, { status })
@@ -26,10 +29,10 @@ export function chatFailure(err: unknown): Response {
   return refuse(503, 'chat_unavailable')
 }
 
+type Caller = { userId: string; accessToken: string; mc: MatrixClientPort }
+
 /** The signed-in caller with their chat id and token, or the answer to send instead. */
-export async function pollCaller(
-  event: RequestEvent,
-): Promise<{ userId: string; accessToken: string; mc: MatrixClientPort } | Response> {
+export async function pollCaller(event: RequestEvent): Promise<Caller | Response> {
   if (!event.locals.user) return refuse(401, 'Unauthenticated')
   try {
     const backend = getMessagesBackend()
@@ -54,4 +57,25 @@ export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promi
   }
   const parsed = schema.safeParse(raw)
   return parsed.success ? parsed.data : null
+}
+
+/** The poll a write acts on, for who has joined the room, or the answer to send instead. A failed read is
+ *  thrown. */
+export async function joinedPoll(caller: Caller, roomId: string, eventId: string): Promise<PollData | Response> {
+  const joined = await caller.mc.getJoinedRooms(caller.accessToken)
+  if (!joined.includes(roomId)) return refuse(403, 'forbidden')
+  return (await caller.mc.getPoll(caller.accessToken, roomId, eventId)) ?? refuse(404, 'not_found')
+}
+
+/** The answer after an event was sent: the poll as it now stands. The event stands when this read fails, so
+ *  the answer is then a success without a result. */
+export async function resultAfterSending(caller: Caller, roomId: string, eventId: string): Promise<Response> {
+  let result: PollResult | null = null
+  try {
+    const data = await caller.mc.getPoll(caller.accessToken, roomId, eventId)
+    if (data) result = await buildPollResult(data, caller.userId, roomId)
+  } catch (err) {
+    console.error('[messages] reading a poll after a write failed', err instanceof Error ? err.message : String(err))
+  }
+  return json({ success: true, data: result })
 }

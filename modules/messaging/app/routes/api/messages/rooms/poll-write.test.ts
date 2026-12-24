@@ -2,7 +2,7 @@
 // the name resolver run for real; the chat clients, the identity data, the tenant and the archive marker are
 // replaced. No database, no chat server.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parsePollStart } from '$lib/server/messages/polls/poll-events'
+import { parsePollStart, type PollData, type PollInfo } from '$lib/server/messages/polls/poll-events'
 
 const h = vi.hoisted(() => ({
   resolveMatrixCreds: vi.fn(),
@@ -37,6 +37,7 @@ vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 
 const { POST: CREATE } = await import('./[roomId]/polls/+server')
+const { PUT: VOTE } = await import('./[roomId]/polls/[eventId]/vote/+server')
 const { __resetSenderNamesForTests } = await import('$lib/server/messages/sender-names')
 
 const ROOM = '!room1:matrix.test'
@@ -44,7 +45,35 @@ const OTHER_ROOM = '!room2:matrix.test'
 const EVENT = '$poll1:matrix.test'
 const TOKEN = 'token-of-the-caller'
 const ME = '@me_40example.org:matrix.test'
+const ANNA = '@anna_40example.org:matrix.test'
+const BEN = '@ben_40example.org:matrix.test'
 const MEMBER = { id: 'm-1', roles: [], groups: [], email: 'm@example.org', name: 'm' }
+
+const PEOPLE: Record<string, { firstName: string; lastName: string }> = {
+  'anna_40example.org': { firstName: 'Anna', lastName: 'Arnold' },
+  'ben_40example.org': { firstName: 'Ben', lastName: 'Brandt' },
+}
+
+const POLL: PollInfo = {
+  question: 'Which day?',
+  answers: [{ id: '1', text: 'Monday' }, { id: '2', text: 'Tuesday' }, { id: '3', text: 'Friday' }],
+  maxSelections: 1,
+  hidden: false,
+}
+
+let sequence = 0
+/** A vote; a later one of the same person has a later time. */
+function vote(sender: string, answers: string[]): PollData['votes'][number] {
+  sequence++
+  return { eventId: `$vote-${sequence}`, sender, ts: sequence, answers }
+}
+
+function pollData(
+  poll: Partial<PollInfo> = {},
+  { votes = [] as PollData['votes'], endedAt = null as number | null, sender = ME } = {},
+): PollData {
+  return { poll: { ...POLL, ...poll }, sender, endedAt, votes }
+}
 
 // The two shapes a failed chat-server call has in the web app.
 const inProcess = (status: number) => new Error(`Matrix PUT /_matrix/client/v3/rooms/x/send/t/1 → ${status}: no`)
@@ -86,7 +115,9 @@ beforeEach(() => {
   h.sendPollEvent.mockReset().mockResolvedValue(EVENT)
   h.getRoomArchiveMarker.mockReset().mockResolvedValue(null)
   h.isAccountActive.mockReset().mockResolvedValue(true)
-  h.listUsers.mockReset().mockResolvedValue([])
+  h.listUsers.mockReset().mockImplementation(async ({ username }: { username: string }) =>
+    PEOPLE[username] ? [{ id: username, username, ...PEOPLE[username] }] : [],
+  )
   h.serviceAccount.mockReset()
 })
 
@@ -244,5 +275,222 @@ describe('POST a new poll', () => {
 
     expect([res.status, res.body]).toStrictEqual([status, { success: false, error: code }])
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/Which day|Monday|Tuesday/)
+  })
+})
+
+describe('PUT a vote', () => {
+  const cast = (answers: unknown, opts: Call = {}) => call(VOTE, 'PUT', { body: { answers }, ...opts })
+  const RELATES = { rel_type: 'm.reference', event_id: EVENT }
+
+  beforeEach(() => {
+    h.getPoll.mockResolvedValue(pollData())
+  })
+
+  it('sends the response event with the caller\'s token and answers the poll as it now stands', async () => {
+    h.getPoll
+      .mockResolvedValueOnce(pollData({}, { votes: [vote(ANNA, ['2'])] }))
+      .mockResolvedValueOnce(pollData({}, { votes: [vote(ANNA, ['2']), vote(ME, ['1'])] }))
+
+    const res = await cast(['1'])
+
+    expect(h.sendPollEvent.mock.calls).toStrictEqual([[TOKEN, ROOM, 'org.matrix.msc3381.poll.response', {
+      'm.relates_to': RELATES,
+      'org.matrix.msc3381.poll.response': { answers: ['1'] },
+    }]])
+    expect([res.status, res.body]).toStrictEqual([200, {
+      success: true,
+      data: {
+        answers: [{ id: '1', votes: 1 }, { id: '2', votes: 1 }, { id: '3', votes: 0 }],
+        voters: 2,
+        mine: ['1'],
+        ended: false,
+        hidden: false,
+        canEnd: true,
+      },
+    }])
+    expect(h.getPoll.mock.calls).toStrictEqual([[TOKEN, ROOM, EVENT], [TOKEN, ROOM, EVENT]])
+    expect(h.serviceAccount).not.toHaveBeenCalled()
+  })
+
+  it('changes a vote', async () => {
+    const old = vote(ME, ['1'])
+    h.getPoll
+      .mockResolvedValueOnce(pollData({}, { votes: [old] }))
+      .mockResolvedValueOnce(pollData({}, { votes: [old, vote(ME, ['2'])] }))
+
+    const res = await cast(['2'])
+
+    expect(h.sendPollEvent.mock.calls[0]?.[3]).toMatchObject({ 'org.matrix.msc3381.poll.response': { answers: ['2'] } })
+    expect(res.body.data).toMatchObject({ voters: 1, mine: ['2'] })
+  })
+
+  it('withdraws a vote with an empty list', async () => {
+    const old = vote(ME, ['1'])
+    h.getPoll
+      .mockResolvedValueOnce(pollData({}, { votes: [old] }))
+      .mockResolvedValueOnce(pollData({}, { votes: [old, vote(ME, [])] }))
+
+    const res = await cast([])
+
+    expect(h.sendPollEvent.mock.calls[0]?.[3]).toStrictEqual({
+      'm.relates_to': RELATES,
+      'org.matrix.msc3381.poll.response': { answers: [] },
+    })
+    expect(res.body.data).toMatchObject({ voters: 0, mine: [] })
+  })
+
+  it('takes as many answers as the poll allows', async () => {
+    h.getPoll.mockResolvedValue(pollData({ maxSelections: 2 }))
+
+    const res = await cast(['1', '3'])
+
+    expect(res.status).toBe(200)
+    expect(h.sendPollEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a vote on a hidden poll and answers without counts', async () => {
+    h.getPoll.mockResolvedValue(pollData({ hidden: true }, { votes: [vote(ME, ['1'])] }))
+
+    const res = await cast(['1'])
+
+    expect(res.body.data).toMatchObject({ hidden: true, voters: 1, mine: ['1'] })
+    expect((res.body.data as { answers: { votes: unknown }[] }).answers.map((a) => a.votes)).toEqual([null, null, null])
+  })
+
+  it.each([
+    ['more answers than one', 1, ['1', '2']],
+    ['more answers than allowed', 2, ['1', '2', '3']],
+    ['an unknown id', 1, ['9']],
+    ['an empty id', 1, ['']],
+    ['a repeated id', 3, ['1', '1']],
+  ])('answers 400 invalid_request to %s and sends nothing', async (_name, maxSelections, answers) => {
+    h.getPoll.mockResolvedValue(pollData({ maxSelections }))
+
+    const res = await cast(answers)
+
+    expect([res.status, res.body.error]).toEqual([400, 'invalid_request'])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no body', undefined],
+    ['no JSON', '{'],
+    ['no answers', {}],
+    ['one id instead of a list', { answers: '1' }],
+    ['a number in the list', { answers: [1] }],
+  ])('answers 400 invalid_request to %s and sends nothing', async (_name, body) => {
+    const res = await call(VOTE, 'PUT', { body })
+
+    expect([res.status, res.body.error]).toEqual([400, 'invalid_request'])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 409 poll_ended for an ended poll and sends nothing', async () => {
+    h.getPoll.mockResolvedValue(pollData({}, { endedAt: 99 }))
+
+    const res = await cast(['1'])
+
+    expect([res.status, res.body]).toStrictEqual([409, { success: false, error: 'poll_ended' }])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an unknown poll', ROOM],
+    ['the poll of another room', OTHER_ROOM],
+  ])('answers 404 not_found for %s and sends nothing', async (_name, roomId) => {
+    h.getPoll.mockImplementation(async (_token: string, room: string) =>
+      room === ROOM && roomId !== ROOM ? pollData() : null,
+    )
+
+    const res = await cast(['1'], { roomId })
+
+    expect([res.status, res.body.error]).toEqual([404, 'not_found'])
+    expect(h.getPoll).toHaveBeenCalledWith(TOKEN, roomId, EVENT)
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 forbidden to a caller who has not joined the room and reads no poll', async () => {
+    h.getJoinedRooms.mockResolvedValue([OTHER_ROOM])
+
+    const res = await cast(['1'])
+
+    expect([res.status, res.body.error]).toEqual([403, 'forbidden'])
+    expect(h.getPoll).not.toHaveBeenCalled()
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers names for a poll that shows who voted', async () => {
+    h.getPoll.mockResolvedValue(pollData({ showVoters: true }, { votes: [vote(ANNA, ['1']), vote(BEN, ['2'])] }))
+
+    const res = await cast(['1'])
+
+    expect((res.body.data as { answers: unknown }).answers).toStrictEqual([
+      { id: '1', votes: 1, names: ['Anna Arnold'], unnamed: 0 },
+      { id: '2', votes: 1, names: ['Ben Brandt'], unnamed: 0 },
+      { id: '3', votes: 0, names: [], unnamed: 0 },
+    ])
+    expect(res.text).not.toContain('matrix.test')
+  })
+
+  it('answers no name and no key names for a poll without the choice', async () => {
+    h.getPoll.mockResolvedValue(pollData({}, { votes: [vote(ANNA, ['1']), vote(BEN, ['2'])] }))
+
+    const res = await cast(['1'])
+
+    for (const value of ['Anna', 'Brandt', '"names"', '"unnamed"', 'matrix.test']) {
+      expect(res.text).not.toContain(value)
+    }
+    expect(h.listUsers).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['fails', () => Promise.reject(fromService(502))],
+    ['is refused', () => Promise.reject(inProcess(403))],
+    ['finds no poll any more', () => Promise.resolve(null)],
+  ])('answers 200 without a result when the read after sending %s', async (_name, second) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.getPoll.mockResolvedValueOnce(pollData()).mockImplementationOnce(second)
+
+    const res = await cast(['1'])
+
+    expect([res.status, res.body]).toStrictEqual([200, { success: true, data: null }])
+    expect(h.sendPollEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers 403 forbidden when the chat server refuses the vote in an archived room', async () => {
+    h.getRoomArchiveMarker.mockResolvedValue({ org_unit_id: 'u1' })
+    h.sendPollEvent.mockRejectedValue(inProcess(403))
+
+    const res = await cast(['1'])
+
+    expect([res.status, res.body]).toStrictEqual([403, { success: false, error: 'forbidden' }])
+  })
+
+  it.each([
+    ['reading the poll', inProcess(403), 403, 'forbidden'],
+    ['reading the poll', fromService(429), 429, 'rate_limited'],
+    ['reading the poll', inProcess(500), 503, 'chat_unavailable'],
+    ['sending the vote', fromService(403), 403, 'forbidden'],
+    ['sending the vote', inProcess(429), 429, 'rate_limited'],
+    ['sending the vote', fromService(429), 429, 'rate_limited'],
+    ['sending the vote', fromService(502), 503, 'chat_unavailable'],
+  ])('answers the code when %s fails with %s', async (step, failure, status, code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    if (step === 'reading the poll') h.getPoll.mockRejectedValue(failure)
+    else h.sendPollEvent.mockRejectedValue(failure)
+
+    const res = await cast(['1'])
+
+    expect([res.status, res.body]).toStrictEqual([status, { success: false, error: code }])
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/answers|Which day|Monday/)
+  })
+
+  it('answers 401 without a sign-in and 503 without a chat token, and sends nothing', async () => {
+    const signedOut = await cast(['1'], { user: null })
+    h.resolveMatrixCreds.mockResolvedValue({ userId: '', accessToken: '' })
+    const noToken = await cast(['1'])
+
+    expect([signedOut.status, noToken.status, noToken.body.error]).toEqual([401, 503, 'chat_unavailable'])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
   })
 })
