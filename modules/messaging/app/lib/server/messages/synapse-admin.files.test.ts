@@ -91,8 +91,6 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const fileRequests = () => server.log.filter((line) => line !== 'list' && line !== 'delete room')
-
 /** An m.room.message with one file. */
 const message = (sender: string, url: string, extra: Record<string, unknown> = {}) => ({
   type: 'm.room.message',
@@ -167,8 +165,8 @@ describe('a file of another server, or no address at all', () => {
   it.each(['mxc://elsewhere.test/abc', 'mxc://matrix.test/../abc', 'mxc://matrix.test/', 'http://matrix.test/abc'])(
     'is refused before any request (%s)',
     async (mxc) => {
-      await expect(admin((a) => a.getFileUploader(mxc))).rejects.toThrow()
-      await expect(admin((a) => a.deleteFile(mxc))).rejects.toThrow()
+      await expect(admin((a) => a.getFileUploader(mxc))).rejects.toThrow('not the address')
+      await expect(admin((a) => a.deleteFile(mxc))).rejects.toThrow('not the address')
       expect(server.log).toEqual([])
     },
   )
@@ -256,7 +254,7 @@ describe('deleteRoom: the files of the room go first', () => {
     await admin((a) => a.deleteRoom(ROOM))
 
     expect(server.uploaders.size).toBe(0)
-    expect(server.log.at(-1)).toBe('delete room')
+    // Once, and after the last file.
     expect(server.log.indexOf('delete room')).toBe(server.log.length - 1)
   })
 
@@ -305,7 +303,7 @@ describe('deleteRoom: the files of the room go first', () => {
     server.pages.set('', { chunk: [], end: 't1' })
     server.pages.set('t1', { chunk: [], end: 't1' })
 
-    await expect(admin((a) => a.deleteRoom(ROOM))).rejects.toThrow()
+    await expect(admin((a) => a.deleteRoom(ROOM))).rejects.toThrow('does not move on')
     expect(server.log).toEqual(['list', 'list'])
   })
 
