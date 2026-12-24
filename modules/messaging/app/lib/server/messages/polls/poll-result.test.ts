@@ -23,6 +23,7 @@ vi.mock('../synapse-admin', () => ({
 vi.mock('../admin/room-admin', () => ({ getRoomArchiveMarker: h.getRoomArchiveMarker }))
 vi.mock('../matrix-client', () => ({ getMatrixClient: vi.fn() }))
 vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
+vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set() }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 
 const { buildPollResult } = await import('./poll-result')

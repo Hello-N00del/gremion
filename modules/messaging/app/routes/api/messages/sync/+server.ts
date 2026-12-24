@@ -67,12 +67,13 @@ export const GET: RequestHandler = async (event) => {
           try {
             const syncResp = await mc.sync(matrixToken, since)
             since = syncResp.nextBatch
-            const named = await nameSyncResponse(syncResp, senderNames)
-            const rooms = named.rooms.map((room) => ({
+            // Marked before the senders are named: naming replaces the id of a sender who is unknown or removed.
+            const rooms = syncResp.rooms.map((room) => ({
               ...room,
               events: room.events.map((m) => (userId && m.sender === userId ? { ...m, own: true } : m)),
             }))
-            write(`data: ${JSON.stringify({ ...named, rooms })}\n\n`)
+            const named = await nameSyncResponse({ ...syncResp, rooms }, senderNames)
+            write(`data: ${JSON.stringify(named)}\n\n`)
           } catch (e) {
             if (clientGone) break
             // Observable, not silent. The previous bare `catch {}` discarded the

@@ -58,4 +58,8 @@ describe('senderInitials', () => {
   it('takes two letters of a single word', () => {
     expect(senderInitials('Unbekannt')).toBe('UN')
   })
+  it('leaves the brackets of a neutral text out', () => {
+    expect(senderInitials('[gelöschtes Mitglied]')).toBe('GM')
+    expect(senderInitials('[deleted member]')).toBe('DM')
+  })
 })

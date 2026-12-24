@@ -10,6 +10,13 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 
 const unknownName = (): string => m['status.unknown']()
 
+/** Stands for the id of a sender whose name is removed: the real one is made from the user name. */
+export const REMOVED_SENDER = '@deleted:invalid'
+
+/** Stands for the id of every sender who is unknown, for the same reason. It is not one person's id:
+ *  nothing may group or compare messages by it. */
+export const UNKNOWN_SENDER = '@unknown:invalid'
+
 /** The part of a Matrix id between the leading @ and the first colon. */
 export function localpartOf(userId: string): string {
   const withoutAt = userId.startsWith('@') ? userId.slice(1) : userId
@@ -70,7 +77,7 @@ export function senderLabel(sender: string, displayName: string | null | undefin
 }
 
 export function senderInitials(label: string): string {
-  const words = label.split(/[\s._-]+/).filter(Boolean)
+  const words = label.split(/[\s._\-[\]]+/).filter(Boolean)
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
   return label.slice(0, 2).toUpperCase()
 }

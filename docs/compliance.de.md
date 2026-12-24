@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=9f990129c40c3ebbf555b4c84de67a1b88705330d18d86c0e3bb08c5b62fe749 -->
+<!-- i18n-sync: source=compliance.md sha256=73b1e9bd1fbf8b656f19e20003dc648e404c02e00ab84f62a22b58dbf6363f70 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -66,7 +66,8 @@ ist das eine Lücke und kein Merkmal.
 ### 1.1 Eine Chat-Nachricht löschen
 
 Wird eine Nachricht im Chat-Modul (`modules/messaging`) gelöscht, verschwindet sie sofort aus der
-Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
+Ansicht. Der gespeicherte Text wird erst später entfernt, die angehängten Dateien sofort, und nicht
+alles wird entfernt.
 
 - **Wer löschen kann.** Die Autorin oder der Autor kann die eigene Nachricht löschen; ein Mitglied
   kann das nicht mehr, sobald der Raum archiviert ist. CouncilAdmin und ITAdmin können jede
@@ -92,13 +93,58 @@ Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
   enthalten, bis ein Betreiber sie entfernt.
 - **Grund der Löschung.** Der optionale Grund bleibt im Raum sichtbar: Die Mitglieder des Raums
   können ihn sehen, auch nach den 7 Tagen.
-- **Angehängte Dateien.** Das Löschen einer Nachricht entfernt ihren Anhang nicht. Die Datei bleibt
-  im Medienspeicher des Chat-Servers und unterliegt `media_retention` (`homeserver.yaml`:
-  `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem letzten Abruf der Datei vom
-  Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine Datei, die weiterhin
-  geöffnet wird, bleibt also länger erhalten.
+- **Angehängte Dateien.** Wird eine Nachricht in diesem Chat gelöscht, werden auch ihre Dateien
+  sofort aus dem Medienspeicher des Chat-Servers entfernt: das Foto, das Video, die Tonaufnahme oder
+  die andere Datei, oder die Dateien einer Gruppe (bis zu 20). Entfernt wird nur eine Datei, die der
+  Absender der Nachricht auf diesen Chat-Server hochgeladen hat; die Datei eines anderen Kontos
+  bleibt, auch wenn die Nachricht sie nennt. Eine Datei, die auch eine zweite Nachricht in einem
+  beliebigen Raum nennt, etwa eine weitergeleitete, ist dann auch für diese Nachricht weg. Das gilt
+  auch für eine Nachricht, die aus einer anderen Chat-App gesendet wurde, außer für ein eigenes
+  Vorschaubild, das die App neben der Datei hochgeladen hat.
+- **Wann eine Datei nicht entfernt wird.** Eine Löschung in einer anderen Chat-App entfernt keine
+  Datei. In einer verschlüsselten Nachricht ist auch die Adresse der Datei verschlüsselt, ihre Datei
+  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, bleibt die Nachricht gelöscht,
+  der Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum und der Zahl der
+  Dateien. Das Entfernen wird nicht wiederholt, auch nicht durch erneutes Löschen der Nachricht.
+- **Wie lange eine nicht entfernte Datei bleibt.** Sie bleibt im Medienspeicher und unterliegt
+  `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem
+  letzten Abruf der Datei vom Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine
+  Datei, die weiterhin geöffnet wird, bleibt also länger erhalten.
 - **Nicht erfasst.** Das Löschen einer Nachricht ändert weder Backups, die davor erstellt wurden,
   noch Kopien auf den Geräten der Mitglieder.
+
+### 1.2 Eine Person löschen: Der Name geht, der Inhalt bleibt
+
+Ein Löschantrag für eine Person, den die Verwaltung ausführt, behandelt den Chat so.
+
+- **Das Chat-Konto.** Der Schritt des Moduls Messaging schaltet es ab und entfernt seinen
+  Anzeigenamen und sein Bild. Er setzt das Erase-Kennzeichen des Chat-Servers nicht. Was die Person
+  geschrieben hat, bleibt deshalb lesbar, auch für Personen, die einem Raum später beitreten.
+- **Was Mitglieder sehen.** Anstelle des Namens zeigt der Chat „[gelöschtes Mitglied]“, den Text,
+  den Gremion auch sonst für eine gelöschte Person verwendet, in geladenen Nachrichten und in der
+  Live-Ansicht. Die Antworten tragen anstelle der Chat-ID der Person eine neutrale Absender-ID. Eine
+  Umfrage zählt die Stimme weiter und nennt die Person nicht. Eine geöffnete Seite behält, was sie
+  schon angezeigt hat, bis sie neu geladen wird.
+- **Wann ein Name unbekannt ist.** Wenn der Anmeldedienst ausfällt oder nicht rechtzeitig antwortet
+  oder die Löschberichte nicht gelesen werden können, zeigt der Chat anstelle des Namens
+  „Unbekannt“, auch für Personen, die nicht gelöscht wurden, und die Antworten tragen für sie alle
+  eine gemeinsame neutrale Absender-ID. Solange der Anmeldedienst ausgefallen ist, betrifft das
+  jeden Absender, dessen Chat-Konto eingeschaltet ist und dessen Name nicht im Zwischenspeicher
+  liegt. Dasselbe gilt für eine Person ohne verwendbaren gespeicherten Namen, wenn das Chat-Konto
+  nicht rechtzeitig gelesen werden kann. Eine Seite behält eine solche Bezeichnung, bis sie neu
+  geladen wird.
+- **Wann der Name wegbleibt.** Wenn die Löschberichte die Person kennen (gefunden über das
+  Anmeldekonto), wenn es das Anmeldekonto nicht mehr gibt oder wenn das Chat-Konto abgeschaltet
+  ist. Ein Bericht zählt ab dem Beginn seines Laufs, also auch ein Lauf, der auf halbem Weg
+  stehen geblieben ist.
+- **Was bleibt.** Nachrichten, Dateien und Stimmen. Ein Name, der in einem Nachrichtentext oder in
+  einem Dateinamen steht, ist Inhalt und bleibt.
+- **Was der Chat-Server behält.** Er behält die Nachrichten unter der Chat-ID ihres Absenders, die
+  aus dem Benutzernamen gebildet ist. Sein Raumverlauf behält außerdem die Beitrittseinträge mit
+  dem Anzeigenamen, wie er beim Schreiben war. Die Antworten des Gremion-Chats zeigen beides nicht.
+- **Einen Lauf wiederholen.** Der Schritt braucht das Anmeldekonto, um das Chat-Konto zu finden.
+  Ist dieses Konto schon entfernt, meldet der Bericht `skipped`. Hat der Chat-Server das Konto noch
+  nicht aus seinen Räumen genommen, schlägt der Schritt fehl; ein wiederholter Lauf endet gleich.
 
 ---
 
