@@ -300,7 +300,7 @@ export class NextcloudClient {
     userId: string,
     body: BodyInit,
     contentType: string,
-    opts: { onlyNew?: boolean } = {}
+    opts: { onlyNew?: boolean; length?: number } = {}
   ): Promise<void> {
     const url = this.baseUrl.replace(/\/$/, '') + path
     const userAuth = this.webdavUserAuth(userId)
@@ -312,6 +312,9 @@ export class NextcloudClient {
         'OCS-APIRequest': 'true',
         'Content-Type': contentType,
         ...(opts.onlyNew ? { 'If-None-Match': '*' } : {}),
+        // without it a stream goes up chunked, and Nextcloud keeps whatever arrived before the stream broke off.
+        // For any other body fetch names the length itself.
+        ...(opts.length !== undefined && body instanceof ReadableStream ? { 'Content-Length': String(opts.length) } : {}),
         ...(!userAuth ? { 'X-Nextcloud-User': userId } : {})
       },
       body,

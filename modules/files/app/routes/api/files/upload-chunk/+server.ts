@@ -81,6 +81,7 @@ export const POST: RequestHandler = async (event) => {
     reserve: isLast,
     heldAtMost: MAX_UPLOAD_BYTES,
   })
+  const declared = event.request.headers.get('content-length')
   let stored = false
   try {
     const { complete } = await resolved.uploadChunk({
@@ -91,7 +92,8 @@ export const POST: RequestHandler = async (event) => {
       sanitizedPath,
       totalSize,
       overwrite: p.get('overwrite') === 'true',
-      body: body as ReadableStream<Uint8Array> | null
+      body: body as ReadableStream<Uint8Array> | null,
+      ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {})
     })
     stored = true
     return json({ success: true, complete })

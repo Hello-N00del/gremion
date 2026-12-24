@@ -274,8 +274,13 @@ export const PUT: RequestHandler = async (event) => {
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
       const body = event.request.body as ReadableStream<Uint8Array>
-      await (onlyNew
-        ? backend.upload(webdavPath, uname, body, contentType, { onlyNew })
+      const declared = event.request.headers.get('content-length')
+      const opts = {
+        ...(onlyNew ? { onlyNew } : {}),
+        ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {}),
+      }
+      await (Object.keys(opts).length > 0
+        ? backend.upload(webdavPath, uname, body, contentType, opts)
         : backend.upload(webdavPath, uname, body, contentType))
       stored = true
     }

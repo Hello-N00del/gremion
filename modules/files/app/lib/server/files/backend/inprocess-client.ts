@@ -49,7 +49,7 @@ export class InprocessFilesClient implements FilesBackendPort {
     return this.nc.download(webdavPath, uname)
   }
 
-  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean }): Promise<void> {
+  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number }): Promise<void> {
     await (opts ? this.nc.upload(webdavPath, uname, body, contentType, opts) : this.nc.upload(webdavPath, uname, body, contentType))
   }
 
@@ -105,12 +105,14 @@ export class InprocessFilesClient implements FilesBackendPort {
     // Nextcloud numbers the parts from 1 to 10000 and assembles them in that order
     const part = String(input.chunkIndex + 1).padStart(5, '0')
     // The DOM typings lack `duplex`; widen only that one field, as nextcloud-client.ts does.
+    // Node fetch requires duplex for a streaming request body: the route hands over the request's stream. Its length
+    // is named only then (fetch names the length of any other body itself).
+    const stream = input.body instanceof ReadableStream
     await call('Chunk upload', `${folderUrl}/${part}`, {
       method: 'PUT',
-      headers,
+      headers: { ...headers, ...(stream && input.length !== undefined ? { 'Content-Length': String(input.length) } : {}) },
       body: input.body,
-      // Node fetch requires duplex for a streaming request body: the route hands over the request's stream.
-      ...(input.body instanceof ReadableStream ? { duplex: 'half' } : {}),
+      ...(stream ? { duplex: 'half' } : {}),
     })
 
     const isLast = input.chunkIndex === input.totalChunks - 1
