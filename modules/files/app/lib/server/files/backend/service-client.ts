@@ -15,6 +15,7 @@
 
 import { getTenant } from '$lib/server/tenant/context'
 import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
+import { encodeRelPath } from '../webdav-path'
 import type {
   DavEntry,
   FilesBackendPort,
@@ -252,7 +253,8 @@ export class ServiceFilesClient implements FilesBackendPort {
       'x-upload-user': input.userId,
       'x-chunk-index': String(input.chunkIndex),
       'x-total-chunks': String(input.totalChunks),
-      'x-final-path': input.sanitizedPath,
+      // encoded segment by segment: a header holds printable ASCII only. The leaf decodes it once.
+      'x-final-path': encodeRelPath(input.sanitizedPath),
       ...(input.totalSize ? { 'x-total-size': input.totalSize } : {}),
     })
     const res = await this.leafFetchRaw(

@@ -68,9 +68,10 @@ export function unitMountPoint(key: string, unitName: string, unitId: string): s
 }
 
 /**
- * True when a mount point can be carried in a files address: the files API refuses a path with a "%" left after
- * decoding, a backslash or a control character (webdav-path.ts), and a slash would make a nested path of it. A
- * unit may be called anything, so a name with such a character never becomes a mount point: the folder keeps the
+ * True when a rename may give a folder this mount point: no "%", backslash or control character, and no slash,
+ * which would make a nested path of it. The files API refuses a backslash and a control character (webdav-path.ts);
+ * a "%" is kept out of renamed mount points by the same rule as the operator's namespace script. A unit may be
+ * called anything, so a name with such a character does not become a mount point on a rename: the folder keeps the
  * name it has, which members never see (they are shown the unit's name).
  */
 export function isAddressableMountPoint(mountPoint: string): boolean {

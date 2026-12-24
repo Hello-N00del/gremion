@@ -88,7 +88,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
   authz: {
     'test/authz/after-migrate.int.test.ts': 1,
     // U4 (usermgmt): the sync on a database that holds catalogue 1.1.0 (release gate) and the rollback proof
-    'test/authz/catalogue-sync.int.test.ts': 12,
+    'test/authz/catalogue-sync.int.test.ts': 13,
     'test/authz/rollback-sync.int.test.ts': 4,
     'test/authz/pdp-parity.int.test.ts': 56,
     // U4: the guardrails of the grant path and the role domain

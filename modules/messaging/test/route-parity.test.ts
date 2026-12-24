@@ -45,7 +45,6 @@ const KERNEL_ROUTES: ReadonlyArray<{ method: string; route: string }> = [
   { method: 'POST', route: '/api/messages/rooms/[roomId]/media' },
   { method: 'POST', route: '/api/messages/rooms/[roomId]/read' },
   { method: 'PUT', route: '/api/messages/rooms/[roomId]/typing' },
-  // The leaf op (messages.redact) comes first; the kernel route itself arrives with a later unit.
   { method: 'DELETE', route: '/api/messages/rooms/[roomId]/messages/[eventId]' },
   { method: 'POST', route: '/api/video/token' },
   { method: 'POST', route: '/api/video/meeting-room' },

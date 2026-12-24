@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   getJoinedRooms: vi.fn(),
   getMessages: vi.fn(),
   listUsers: vi.fn(),
+  resolveMatrixCreds: vi.fn(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
@@ -17,6 +18,7 @@ vi.mock('$lib/server/messages/backend', () => ({
       getJoinedRooms: m.getJoinedRooms,
       getMessages: m.getMessages,
     }),
+    resolveMatrixCreds: m.resolveMatrixCreds,
   }),
 }))
 vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a' }))
@@ -50,6 +52,7 @@ async function get() {
 beforeEach(async () => {
   process.env.AUTH_SECRET = 'test-secret'
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
+  m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
   m.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
   m.getMessages.mockReset().mockResolvedValue({
     messages: [msg('$1', ERIKA), msg('$2', MAX), msg('$3', ERIKA)],
@@ -90,5 +93,31 @@ describe('GET /api/messages/rooms/[roomId]/messages', () => {
     m.listUsers.mockReset().mockRejectedValue(new Error('down'))
     const { data } = await get()
     expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika', 'Max Mustermann', 'Erika'])
+  })
+})
+
+describe('GET /api/messages/rooms/[roomId]/messages: own and deleted messages', () => {
+  it('sets own on the caller\'s messages only, with one id lookup per request', async () => {
+    const { data } = await get()
+
+    expect(data.messages.map((x) => (x as { own?: boolean }).own === true)).toEqual([true, false, true])
+    expect(m.resolveMatrixCreds).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes a deleted message through', async () => {
+    m.getMessages.mockResolvedValue({ messages: [{ ...msg('$1', MAX), body: '', deleted: true }], end: 'e' })
+
+    const { data } = await get()
+
+    expect(data.messages[0]).toMatchObject({ eventId: '$1', body: '', deleted: true })
+  })
+
+  it('marks nothing as own when the caller has no chat id', async () => {
+    m.resolveMatrixCreds.mockResolvedValue({ userId: '', accessToken: '' })
+
+    const { data } = await get()
+
+    expect(data.messages).toHaveLength(3)
+    expect(data.messages.some((x) => (x as { own?: boolean }).own === true)).toBe(false)
   })
 })

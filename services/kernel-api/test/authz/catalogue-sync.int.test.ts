@@ -2,6 +2,7 @@
 // The vendor member role loses the four statute-bound keys, the capability rows get statute_bound, the roster facts answer
 // them, and a second sync changes nothing. Every denial first asserts the matching allowance on the same rows.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { CORE_GOVERNANCE_OWNER_ID } from '@gremion/rights'
 import { CAPABILITIES, CATALOGUE_VERSION, ROLES } from '../../src/authz/catalogue.ts'
 import { decide } from '../../src/authz/pdp.ts'
 import { syncAuthzCatalogue } from '../../src/authz/sync.ts'
@@ -105,6 +106,43 @@ describe('the 1.2.0 sync on that database', () => {
   })
   it('the database now refuses the four keys in any role, vendor roles included', async () => {
     await expect(db.admin`UPDATE idt.role SET capability_keys = capability_keys || ARRAY['gov.vote.cast'] WHERE role_key = 'member'`).rejects.toThrow(/statute_bound_refused/)
+  })
+})
+
+describe('the meeting rights of the governance core on a database that holds catalogue 1.1.0', () => {
+  it('a sync with the votes module disabled leaves the nine available under the core owner id and the poll rights disabled under the votes module', async () => {
+    const core = [
+      'gov.agenda_item.propose', 'gov.meeting.chair', 'gov.motion.propose', 'gov.nonpublic.read', 'gov.office.hold',
+      'gov.portfolio.hold', 'gov.protocol.take', 'gov.quorum.count', 'gov.vote.cast',
+    ]
+    const old = await buildKernelDb('catsynccore')
+    try {
+      const votesId = moduleIds.get('votes')!
+      const withModules = (enabled: string[]) => ({ customerId: old.customerId, moduleIds, enabledModules: new Set(enabled) })
+      const govRows = () => old.admin<{ capability_key: string; module_id: string | null; state: string }[]>`SELECT capability_key, module_id::text, state FROM idt.capability WHERE capability_key LIKE 'gov.%' ORDER BY capability_key COLLATE "C"`
+      await legacySyncAuthzCatalogue(old.app, withModules(ALL_MODULES))
+      // as the previous release left it: the nine under the votes module
+      const before = await govRows()
+      expect(before.map((r) => r.capability_key)).toEqual(core)
+      for (const r of before) expect(r.module_id, r.capability_key).toBe(votesId)
+
+      await syncAuthzCatalogue(old.app, withModules(ALL_MODULES.filter((m) => m !== 'votes')))
+      const after = await govRows()
+      expect(after).toHaveLength(13)
+      for (const k of core) expect(after.find((r) => r.capability_key === k), k).toMatchObject({ module_id: CORE_GOVERNANCE_OWNER_ID, state: 'available' })
+      for (const k of ['gov.votes.view', 'gov.poll.use', 'gov.poll.create', 'gov.poll.manage']) {
+        expect(after.find((r) => r.capability_key === k), k).toMatchObject({ module_id: votesId, state: 'module_disabled' })
+      }
+
+      // a registry without the votes module: only its four rights are skipped, the nine need no registry row
+      const noVotes = new Map([...moduleIds].filter(([k]) => k !== 'votes'))
+      const r = await syncAuthzCatalogue(old.app, { ...withModules([]), moduleIds: noVotes })
+      expect([...r.skipped].sort()).toEqual(['gov.poll.create', 'gov.poll.manage', 'gov.poll.use', 'gov.votes.view'])
+      const unknown = await govRows()
+      for (const k of core) expect(unknown.find((x) => x.capability_key === k), k).toMatchObject({ module_id: CORE_GOVERNANCE_OWNER_ID, state: 'available' })
+    } finally {
+      await old.close()
+    }
   })
 })
 
