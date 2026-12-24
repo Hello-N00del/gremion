@@ -177,7 +177,7 @@
                   {@const pct = Math.round((count / maxCount) * 100)}
                   <li>
                     <div class="flex items-center justify-between text-sm mb-1">
-                      <span>{answer}</span>
+                      <span class="min-w-0">{answer}</span>
                       <span class="text-ink-muted">{count}</span>
                     </div>
                     <div class="h-2 rounded-full bg-surface-2 overflow-hidden">

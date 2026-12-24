@@ -40,6 +40,7 @@ const election = {
   html: null,
 }
 const voters = [{ uuid: 'v', name: WORD, voter_login_id: 'voter', cast_at: null }]
+const result = { questions: [{ question: 'Vorsitz', answers: [WORD, 'Nein'], tally: [3, 1], num_tallied: 4 }] }
 const poll = {
   id: 1,
   configuration: { title: WORD, description: WORD, anonymous: false },
@@ -50,6 +51,10 @@ const poll = {
 
 const PAGES: Record<string, { page: unknown; data: unknown }> = {
   election: { page: ElectionPage, data: { election, voters, questions: [], publicKey: null, isAdmin: true } },
+  'closed election': {
+    page: ElectionPage,
+    data: { election: { ...election, lifecycle: 'closed' }, voters, result, questions: [], publicKey: null, isAdmin: true },
+  },
   'election draft': { page: ElectionDraftPage, data: { election: { ...election, lifecycle: 'draft' }, voters } },
   'manage elections': { page: ElectionsManagePage, data: { heliosAdminUrl: '/helios', trackedUuids: [TRACKED] } },
   'new newsletter': { page: NewsletterNewPage, data: { lists: [{ id: 1, name: WORD }] } },
