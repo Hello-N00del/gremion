@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { platformMiddlewareLabels } from '../src/platform-middlewares.js'
-import { REPO_ROOT } from './helpers.js'
+import { renderTenantRouter } from '../src/render.js'
+import { REPO_ROOT, deps } from './helpers.js'
 
 const PROD = readFileSync(join(REPO_ROOT, 'docker-compose.prod.yml'), 'utf8')
 
@@ -40,6 +41,15 @@ describe('docker-compose.prod.yml traefik labels = platformMiddlewareLabels (hos
 
   it.each(independent)('declares %s = %s', (k, v) => {
     expect(block).toContain(`      - "${k}=${v}"\n`)
+  })
+
+  // The byte-exact tenant fixtures carry no realm router, so they do not show what a
+  // customer's full file chains. This renders one and checks every name against production.
+  it('declares every <name>@docker a tenant file with its realm routers chains', () => {
+    const r = renderTenantRouter({ slug: 'musterstadt', domains: [{ host: 'rat.musterstadt.example' }], ...deps, keycloak: { realm: 'musterstadt', host: 'rat.musterstadt.example' } })
+    const chained = new Set([...r.yaml!.matchAll(/^ {8}- "([^"@]+)@docker"$/gm)].map((m) => m[1]!))
+    expect([...chained]).toContain('edge-ratelimit-signin')
+    for (const name of chained) expect(block, name).toContain(`      - "traefik.http.middlewares.${name}.`)
   })
 
   it('has no bare untiered edge-ratelimit limiter', () => {
