@@ -384,6 +384,77 @@ describe('the upload budget', () => {
   })
 })
 
+describe('the time for reading the form', () => {
+  /** An upload whose body begins and then stops arriving; `more` sends a further piece of it. */
+  function stalled() {
+    let feed!: ReadableStreamDefaultController<Uint8Array>
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          feed = controller
+          controller.enqueue(new TextEncoder().encode('--x\r\nContent-Disposition: form-data; name="a"\r\n\r\n'))
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    )
+    const headers = { 'content-type': 'multipart/form-data; boundary=x' }
+    const request = new Request('http://localhost/', { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
+    let status: number | null = null
+    const answered = POST({ locals: { user: { id: 'anna' } }, params: { roomId: ROOM }, request } as never).then(
+      async (response) => {
+        status = (response as Response).status
+        return [status, await (response as Response).json()]
+      },
+    )
+    const more = (text: string) => feed.enqueue(new TextEncoder().encode(text))
+    // Below zero while pieces wait unread.
+    const room = () => feed.desiredSize
+    return { answered, status: () => status, cancel, more, room }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('answers upload_timeout after 120 seconds and gives the place back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const three = [stalled(), stalled(), stalled()]
+
+    await vi.advanceTimersByTimeAsync(119_999)
+    expect(three.map((one) => one.status())).toEqual([null, null, null])
+    expect((await upload({ file: png() })).status).toBe(503)
+
+    await vi.advanceTimersByTimeAsync(1)
+    for (const one of three) expect(await one.answered).toEqual([408, failed('upload_timeout')])
+    vi.useRealTimers()
+    expect((await upload({ file: png() })).status).toBe(200)
+    expect(chat.uploadMedia).toHaveBeenCalledOnce()
+  })
+
+  it('reads and drops the rest of a late body, without cancelling it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const late = stalled()
+    await vi.advanceTimersByTimeAsync(120_000)
+    await late.answered
+
+    for (const piece of ['one', 'two', 'three']) {
+      late.more(piece)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    expect(late.cancel).not.toHaveBeenCalled()
+    expect(late.room()).toBe(0)
+  })
+
+  it('leaves no timer behind after a form that arrived', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    expect((await upload({ file: png() })).status).toBe(200)
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('discarding what was uploaded and not sent', () => {
   const BEN = '@ben:matrix.test'
 

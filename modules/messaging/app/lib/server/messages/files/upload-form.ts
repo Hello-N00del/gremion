@@ -35,8 +35,45 @@ function limitParts(boundary: string): TransformStream<Uint8Array, Uint8Array> {
   })
 }
 
-/** The form in the body, read with the boundary its parts were counted by. Throws when it cannot be read. */
-export function readUploadForm(body: ReadableStream<Uint8Array>, boundary: string): Promise<FormData> {
+// How long the body of an upload may take to arrive. The upload holds one of the few places until then.
+const FORM_READ_MS = 120_000
+
+/** The body until `signal` aborts. It then fails for its reader, which releases what was read, and the rest is
+ *  read and dropped: cancelling it would close the connection before the answer. */
+function until(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  const drain = async () => {
+    while (!(await reader.read()).done);
+  }
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener('abort', () => {
+        controller.error(signal.reason)
+        // Nothing is left to tell when the connection ends while the rest arrives.
+        drain().catch(() => {})
+      })
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (signal.aborted) return
+      if (done) controller.close()
+      else controller.enqueue(value)
+    },
+  })
+}
+
+/** The form in the body, read with the boundary its parts were counted by; null when the body took longer to
+ *  arrive than the limit. Throws when it cannot be read. */
+export async function readUploadForm(body: ReadableStream<Uint8Array>, boundary: string): Promise<FormData | null> {
   const headers = { 'Content-Type': `multipart/form-data; boundary="${boundary}"` }
-  return new Response(body.pipeThrough(limitParts(boundary)), { headers }).formData()
+  const late = new AbortController()
+  const timer = setTimeout(() => late.abort(), FORM_READ_MS)
+  try {
+    return await new Response(until(body, late.signal).pipeThrough(limitParts(boundary)), { headers }).formData()
+  } catch (err) {
+    if (late.signal.aborted) return null
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
 }

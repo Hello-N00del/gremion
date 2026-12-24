@@ -53,12 +53,13 @@ export const POST: RequestHandler = async (event) => {
     return busy
   }
   try {
-    let form: FormData
+    let form: FormData | null
     try {
       form = await readUploadForm(event.request.body, boundary)
     } catch {
       return refuse(400, 'invalid_request')
     }
+    if (!form) return refuse(408, 'upload_timeout')
     const file = form.get('file')
     if (!(file instanceof File)) return refuse(400, 'invalid_request')
     if (file.size === 0) return refuse(400, 'file_empty')
