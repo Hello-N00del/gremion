@@ -198,6 +198,31 @@ describe('FileBrowser upload', () => {
     expect(writes().filter((c) => c.url.includes('b.pdf'))).toHaveLength(2)
   })
 
+  it('when the sign-in ends, what is missing stays on screen, with a way to sign in that keeps this page', async () => {
+    const { goto } = await import('$app/navigation')
+    vi.mocked(goto).mockClear()
+    let over = false
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`)
+      if (init?.method) over = true
+      return over ? json(401, { message: 'x' }) : json(200, { success: true, files: [] })
+    }))
+    const { container } = show({ rootPath: 'docs' })
+    await pick(container, [fileOfSize('a.pdf', 1), fileOfSize('b.pdf', 1)])
+    await finished(0, 0, 2)
+    // long enough for a reload of the list to have gone to the sign-in page
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    expect(goto).not.toHaveBeenCalled()
+    expect(calls.filter((c) => c.startsWith('GET'))).toHaveLength(2)
+    expect(screen.getByRole('list', { name: de['files.importFailedTitle'].replace('{count}', '2') })).toBeTruthy()
+    const signIn = screen.getByRole('link', { name: de['files.importSignIn'] })
+    expect(signIn.getAttribute('href')).toBe('/auth/login?callbackUrl=%2Ffiles')
+    expect(signIn.getAttribute('target')).toBe('_blank')
+    expect(screen.getByRole('button', { name: de['files.importRetry'] })).toBeTruthy()
+  })
+
   it('can be cancelled', async () => {
     stubFetch((_url, init) => new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))))
     const { container } = show()

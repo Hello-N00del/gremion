@@ -189,8 +189,10 @@
   // an archived or read-only folder, and one that is not shown, takes nothing
   const takesFiles = $derived(!readonly && !folderDenied && !notFound && !noAccess)
 
-  // the list is read again once when an import ends, not after each file
-  const endedRun = (s = $importState) => (s && (s.phase === 'done' || s.phase === 'cancelled') ? s.run : null)
+  // the list is read again once when an import ends, not after each file. Not after an import the end of the sign-in
+  // stopped: that read would go to the sign-in page and take the list of what is missing with it
+  const endedRun = (s = $importState) =>
+    s && s.stopped !== 'session' && (s.phase === 'done' || s.phase === 'cancelled') ? s.run : null
   let seenRun = endedRun(get(importState))
   $effect(() => {
     const run = endedRun()

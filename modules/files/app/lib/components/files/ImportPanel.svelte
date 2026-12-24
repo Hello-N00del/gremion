@@ -101,6 +101,10 @@
       {#if running}
         <button type="button" class="btn btn-sm" onclick={cancelImport}>{$t('files.importCancel')}</button>
       {:else}
+        <!-- a new tab: this one keeps the chosen files, so that "try again" still has them -->
+        {#if s.stopped === 'session'}
+          <a class="btn btn-sm" href="/auth/login?callbackUrl=%2Ffiles" target="_blank" rel="noopener">{$t('files.importSignIn')}</a>
+        {/if}
         {#if s.failed.length > 0}
           <button type="button" class="btn btn-primary btn-sm" onclick={retryImport}>{$t('files.importRetry')}</button>
         {/if}
