@@ -6,3 +6,14 @@ export const MAX_FILE_BYTES = 20_000_000
 export const MAX_FILES = 20
 /** The longest text that goes with files. */
 export const MAX_TEXT = 2000
+/** What the picker for "Photo or video" offers. HEIC is left out, so that a phone hands over JPEG. */
+export const MEDIA_ACCEPT = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+].join(',')

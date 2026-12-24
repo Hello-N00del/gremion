@@ -108,7 +108,7 @@ describe('/messages — the paperclip', () => {
     await user.click(paperclip()!)
 
     await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy())
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual(['Umfrage'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual(['Foto oder Video', 'Datei', 'Umfrage'])
     // the dialog is not opened by the paperclip itself
     expect(dialog()).toBeNull()
   })
@@ -119,6 +119,9 @@ describe('/messages — the paperclip', () => {
     paperclip()!.focus()
 
     await user.keyboard(key)
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeNull())
+    // the entry for a poll is the last one
+    await user.keyboard('{End}')
     await waitFor(() => expect(document.activeElement).toBe(entry()))
     await user.keyboard('{Enter}')
 

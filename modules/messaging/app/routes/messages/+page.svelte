@@ -21,6 +21,8 @@
   import PollCard from '$lib/components/messaging/PollCard.svelte'
   import MessageFiles from '$lib/components/messaging/MessageFiles.svelte'
   import PollCreateDialog from '$lib/components/messaging/PollCreateDialog.svelte'
+  import AttachDialog from '$lib/components/messaging/AttachDialog.svelte'
+  import { MEDIA_ACCEPT } from '$lib/components/messaging/attachment-rules'
   import Menu from '$lib/components/primitives/Menu.svelte'
   import type { MenuEntry } from '$lib/components/primitives/types'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
@@ -508,8 +510,36 @@
   // ── The paperclip: what can be attached to a room. A new poll is one kind of attachment. ──
   // The room the poll dialog was opened for; it stays that room, whatever is selected meanwhile.
   let pollRoomId = $state<string | null>(null)
-  // The menu hands the focus back to the paperclip as it closes; the dialog takes it from there and returns it.
+
+  // Photos, videos and one file: the picker of the device opens inside the click, because browsers refuse it
+  // later. The dialog opens for what was chosen, and stays with the room of the menu entry.
+  let mediaPicker = $state<HTMLInputElement>()
+  let filePicker = $state<HTMLInputElement>()
+  let pickedFor: string | null = null
+  let attach = $state.raw<{ roomId: string; kind: 'media' | 'file'; files: File[]; text: string } | null>(null)
+
+  function pick(picker: HTMLInputElement | undefined) {
+    pickedFor = $selectedRoomId
+    picker?.click()
+  }
+
+  function picked(event: Event, kind: 'media' | 'file') {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    // Emptied, so that the same file can be chosen again.
+    input.value = ''
+    if (files.length && pickedFor) attach = { roomId: pickedFor, kind, files, text: messageInput }
+  }
+
+  function closeAttach(row?: string) {
+    if (row !== undefined) messageInput = row
+    attach = null
+  }
+
+  // The menu hands the focus back to the paperclip as it closes; a dialog takes it from there and returns it.
   let attachEntries = $derived<MenuEntry[]>([
+    { id: 'media', label: $t('messaging.files.media'), icon: mediaIcon, onSelect: () => pick(mediaPicker) },
+    { id: 'file', label: $t('messaging.files.file'), icon: fileIcon, onSelect: () => pick(filePicker) },
     { id: 'poll', label: $t('messaging.poll.menu'), icon: pollIcon, onSelect: () => (pollRoomId = $selectedRoomId) }
   ])
 
@@ -760,6 +790,8 @@
 <PageTitle title={$t('nav.messages')} />
 
 {#snippet paperclipIcon()}<Icon name="attach" size={18} />{/snippet}
+{#snippet mediaIcon()}<Icon name="image" size={18} />{/snippet}
+{#snippet fileIcon()}<Icon name="file" size={18} />{/snippet}
 {#snippet pollIcon()}<Icon name="poll" size={18} />{/snippet}
 
 <div class="chat-shell" class:narrow>
@@ -998,6 +1030,12 @@
   </div>
   {/if}
 </div>
+
+<input type="file" hidden multiple accept={MEDIA_ACCEPT} bind:this={mediaPicker} onchange={(e) => picked(e, 'media')} />
+<input type="file" hidden bind:this={filePicker} onchange={(e) => picked(e, 'file')} />
+{#if attach}
+  <AttachDialog {...attach} onClose={closeAttach} />
+{/if}
 
 <PollCreateDialog roomId={pollRoomId} onClose={() => (pollRoomId = null)} />
 
