@@ -121,6 +121,7 @@ import { GET as messagesGet, POST as messagesPost } from '../../../routes/api/me
 import { POST as readPost } from '../../../routes/api/messages/rooms/[roomId]/read/+server'
 import { PUT as typingPut } from '../../../routes/api/messages/rooms/[roomId]/typing/+server'
 import { POST as mediaPost } from '../../../routes/api/messages/rooms/[roomId]/media/+server'
+import { POST as filesPost } from '../../../routes/api/messages/rooms/[roomId]/files/+server'
 import { GET as fileGet } from '../../../routes/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]/+server'
 import { PATCH as roomPatch, DELETE as roomDelete } from '../../../routes/api/messages/rooms/[roomId]/+server'
 import { POST as roomArchive } from '../../../routes/api/messages/rooms/[roomId]/archive/+server'
@@ -611,6 +612,22 @@ describe("B's rooms are not listed, readable or writable as A", () => {
     expect(net.since(m).some((r) => r.path.includes('/media/v3/upload'))).toBe(false)
     const ok = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
     expect(ok.status).toBe(200)
+  })
+
+  it("a receipt made for a room of A is refused in B's room, and nothing is sent there", async () => {
+    const uploaded = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
+    const { receipt } = ((await uploaded.json()) as { data: { receipt: string } }).data
+    const body = JSON.stringify({ receipts: [receipt], text: '', sendId: '11111111-2222-4333-8444-555555555555', asFile: false })
+    const sendInto = (tenant: TenantContext, who: SessionUser, sub: string, roomId: string) =>
+      route(tenant, filesPost, ev(tenant, who, sub, { roomId, method: 'POST', body, headers: { 'Content-Type': 'application/json' } })) as Promise<Response>
+
+    const m = net.mark()
+    const elsewhere = await sendInto(B_SHARED, BOB, 'bob', ROOM_B)
+    expect(elsewhere.status).toBe(403)
+    expect(net.since(m).some((r) => r.path.includes('/send/'))).toBe(false)
+    const own = await sendInto(A_SHARED, ALICE, 'alice', ROOM_A)
+    expect(own.status).toBe(200)
+    expect(net.since(m).some((r) => r.path.endsWith('/send/m.room.message/11111111-2222-4333-8444-555555555555'))).toBe(true)
   })
 
   it("a file of B's room is refused as A before its message is read or anything is downloaded", async () => {
