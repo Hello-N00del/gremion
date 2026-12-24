@@ -741,6 +741,103 @@ describe('the pending list', () => {
   })
 })
 
+// ---- the end of the link -----------------------------------------------------------------------------------------------------
+
+describe('when the link of an invitation ends', () => {
+  const LIFE = 259_200_000
+  const START = Date.parse('2030-03-01T10:00:00.000Z')
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const listed = async () => (await listPending(actor)).invites[0]!
+  /** The mail call takes `takes` ms and then answers, or fails with `error`. */
+  function mail(takes = 0, error: Error | null = null) {
+    dir.kc.executeActionsEmail = async () => {
+      vi.setSystemTime(Date.now() + takes)
+      if (error) throw error
+    }
+  }
+  const refused = () => new KcAdminError(400, 'refused')
+  const lost = () => new Error('time-out')
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(START)
+    actor.authTime = Math.floor(START / 1000)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('is counted from before the mail call, so that it is never later than the real one, and is in the answer and the list', async () => {
+    mail(9_000)
+    const first = await invite()
+    expect(first.linkEndsAt).toBe(iso(START + LIFE))
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + LIFE), mayEndAt: null, expired: false })
+    vi.setSystemTime(START + LIFE)
+    expect((await listed()).expired).toBe(true)
+  })
+
+  it('there is none after a mail that was refused', async () => {
+    mail(0, refused())
+    expect((await invite()).linkEndsAt).toBeUndefined()
+    vi.setSystemTime(START + 2 * LIFE)
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: null, expired: false })
+  })
+
+  it('a resend moves it, and a refused resend keeps the end of the earlier link', async () => {
+    mail()
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    expect((await resendInvite(actor, first.inviteId!)).linkEndsAt).toBe(iso(START + 60_000 + LIFE))
+    vi.setSystemTime(START + 120_000)
+    mail(0, refused())
+    expect((await resendInvite(actor, first.inviteId!)).linkEndsAt).toBeUndefined()
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + 60_000 + LIFE), mayEndAt: null })
+  })
+
+  it('a mail that may have gone says until when its link would work, and is not called expired before that', async () => {
+    mail(9_000, lost())
+    expect((await invite()).linkEndsAt).toBeUndefined()
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: iso(START + LIFE), expired: false })
+    vi.setSystemTime(START + LIFE)
+    expect((await listed()).expired).toBe(true)
+  })
+
+  it('a refused resend after that keeps what may have gone', async () => {
+    mail(0, lost())
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail(0, refused())
+    await resendInvite(actor, first.inviteId!)
+    expect(await listed()).toMatchObject({ expiresAt: null, mayEndAt: iso(START + LIFE) })
+  })
+
+  it('a confirmed resend after that replaces what may have gone', async () => {
+    mail(0, lost())
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail()
+    await resendInvite(actor, first.inviteId!)
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + 60_000 + LIFE), mayEndAt: null })
+  })
+
+  it('a confirmed link and a later one that may have gone are both said, and it runs out with the later', async () => {
+    mail()
+    const first = await invite()
+    vi.setSystemTime(START + 60_000)
+    mail(0, lost())
+    await resendInvite(actor, first.inviteId!)
+    vi.setSystemTime(START + LIFE)
+    expect(await listed()).toMatchObject({ expiresAt: iso(START + LIFE), mayEndAt: iso(START + 60_000 + LIFE), expired: false })
+  })
+
+  it('an invitation sent before the end was recorded shows the expiry of its row, one that was never sent shows none', async () => {
+    mail()
+    await invite()
+    delete row().placed.linkEndsAt
+    expect((await listed()).expiresAt).toBe(row().expiresAt.toISOString())
+    delete row().placed.mail
+    expect(await listed()).toMatchObject({ expiresAt: null, expired: false })
+  })
+})
+
 // ---- the texts ---------------------------------------------------------------------------------------------------------------
 
 describe('the text of the resend limit', () => {
