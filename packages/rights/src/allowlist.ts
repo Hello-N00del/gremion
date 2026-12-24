@@ -48,6 +48,7 @@ export const ALLOWLIST: readonly AllowedFile[] = Object.freeze([
   { file: 'gremion-ui/src/routes/+error.svelte', hits: 3, reason: 'display only: picks the role label shown on an error page' },
   { file: 'gremion-ui/src/routes/module-off/[id]/+page.svelte', hits: 1, reason: 'display only: picks the wording of the module-off notice' },
   { file: 'gremion-ui/src/routes/members/+page.svelte', hits: 1, reason: 'display only: filters the rendered member list by a role label' },
+  { file: 'gremion-ui/src/lib/components/members/PendingList.svelte', hits: 1, reason: 'display only: the roles an open invitation gives to the invited person, shown as read or not readable; not the roles of the viewer' },
   { file: 'modules/calendar/app/lib/components/calendar/AgendaList.svelte', hits: 1, reason: 'a local map that happens to be named groups (agenda grouping by day)' },
   { file: 'modules/handover/app/lib/components/handover/TrackAdminPanel.svelte', hits: 1, reason: 'role here is a committee office, not a realm role' },
   { file: 'modules/files/app/lib/server/files/provisioning/nextcloud-subsystem.ts', hits: 3, reason: 'folder group names of the file service, not user groups' },
