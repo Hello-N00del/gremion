@@ -156,9 +156,6 @@
   }
   .legal-doc :global(a) {
     color: var(--accent-ink);
-    text-decoration: none;
-  }
-  .legal-doc :global(a:hover) {
     text-decoration: underline;
   }
 </style>

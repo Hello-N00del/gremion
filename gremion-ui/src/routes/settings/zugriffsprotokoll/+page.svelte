@@ -34,7 +34,7 @@
       </p>
     {/if}
     <div class="mt-6 overflow-x-auto">
-      <table class="w-full text-left text-sm" data-testid="zugriffsprotokoll">
+      <table class="table-cards w-full text-left text-sm" data-testid="zugriffsprotokoll">
         <thead>
           <tr class="border-b border-line">
             <th class="py-2 pr-4 font-medium">{$t('settings.when')}</th>
@@ -47,11 +47,11 @@
         <tbody>
           {#each data.records as r (r.id)}
             <tr class="border-b border-line align-top">
-              <td class="py-2 pr-4 whitespace-nowrap">{fmt.format(new Date(r.at))}</td>
-              <td class="py-2 pr-4 font-mono text-xs">{r.actor}</td>
-              <td class="py-2 pr-4">{ORIGIN[r.origin] ?? r.origin}</td>
-              <td class="py-2 pr-4">{r.what}</td>
-              <td class="py-2">{r.why}</td>
+              <td class="py-2 pr-4 whitespace-nowrap" data-label={$t('settings.when')}>{fmt.format(new Date(r.at))}</td>
+              <td class="py-2 pr-4 font-mono text-xs" data-label={$t('settings.who')}>{r.actor}</td>
+              <td class="py-2 pr-4" data-label={$t('settings.about')}>{ORIGIN[r.origin] ?? r.origin}</td>
+              <td class="py-2 pr-4" data-label={$t('settings.what')}>{r.what}</td>
+              <td class="py-2" data-label={$t('settings.why')}>{r.why}</td>
             </tr>
           {/each}
         </tbody>
