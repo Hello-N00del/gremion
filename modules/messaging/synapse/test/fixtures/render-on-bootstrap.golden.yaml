@@ -185,6 +185,9 @@ log_config: /etc/synapse/log.config
 #     min_lifetime: 1d
 #     max_lifetime: 365d
 
+# No search index: Gremion has no message search, so the words of a message are kept once, in the message itself.
+enable_search: false
+
 # Media retention — adjust to match your retention policy
 media_retention:
   local_media_lifetime: 365d
