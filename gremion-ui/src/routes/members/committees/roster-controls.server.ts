@@ -9,6 +9,8 @@ export interface RosterControls {
   editRoster: boolean
   /** edit what an office may do */
   editRoles: boolean
+  /** rename and move the committee */
+  editStructure: boolean
   /** there only when the committee may not be deleted, nor its services set up again, by this person */
   editUnit?: false
 }
@@ -17,12 +19,19 @@ export interface RosterControls {
 export async function rosterControls(userId: string, unitId: string): Promise<RosterControls | null> {
   if (!(await rosterIsKernel())) return null
   const who = { id: userId }
-  const [editRoster, editRoles, editUnit] = await Promise.all([
+  const [editRoster, editRoles, editStructure] = await Promise.all([
     can(who, ACT_RIGHTS.rosterEdit, { unit: unitId }),
     can(who, ACT_RIGHTS.officeBundle, { unit: unitId }),
     can(who, ACT_RIGHTS.unitEdit, { unit: unitId }),
   ])
-  return { editRoster, editRoles, ...(editUnit ? {} : { editUnit: false as const }) }
+  // renaming, moving, deleting and setting the services up again ask one right
+  return { editRoster, editRoles, editStructure, ...(editStructure ? {} : { editUnit: false as const }) }
+}
+
+/** Of `units`, those the person manages the structure of: a move needs that right over the new parent too. */
+export async function structureManaged<U extends { id: string }>(userId: string, units: readonly U[]): Promise<U[]> {
+  const may = await Promise.all(units.map((u) => can({ id: userId }, ACT_RIGHTS.unitEdit, { unit: u.id })))
+  return units.filter((_, i) => may[i])
 }
 
 /** Does the person administer the members of this committee (kernel roster only)? */

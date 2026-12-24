@@ -27,16 +27,16 @@ beforeEach(() => {
 describe('rosterControls', () => {
   it('takes nothing from a council admin, or from a committee admin in their committee', async () => {
     as('councilAdmin')
-    expect(await rosterControls('u-1', A)).toEqual({ editRoster: true, editRoles: true })
+    expect(await rosterControls('u-1', A)).toEqual({ editRoster: true, editRoles: true, editStructure: true })
     as('committeeAdminA')
-    expect(await rosterControls('u-1', A)).toEqual({ editRoster: true, editRoles: true })
+    expect(await rosterControls('u-1', A)).toEqual({ editRoster: true, editRoles: true, editStructure: true })
   })
 
   it('says where deleting and retrying are not to be offered', async () => {
     as('committeeAdminA')
-    expect(await rosterControls('u-1', B)).toEqual({ editRoster: false, editRoles: false, editUnit: false })
+    expect(await rosterControls('u-1', B)).toEqual({ editRoster: false, editRoles: false, editStructure: false, editUnit: false })
     as('officeRolesOnly')
-    expect(await rosterControls('u-1', A)).toEqual({ editRoster: false, editRoles: true, editUnit: false })
+    expect(await rosterControls('u-1', A)).toEqual({ editRoster: false, editRoles: true, editStructure: false, editUnit: false })
   })
 
   it('is nothing while the roster is kept in the app', async () => {

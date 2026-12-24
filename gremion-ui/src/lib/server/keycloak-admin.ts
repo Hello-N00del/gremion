@@ -704,6 +704,13 @@ export class KeycloakAdminClient {
     return this.postCreate(`/groups/${seg(parentId)}/children`, { name }, 'createSubgroup')
   }
 
+  /** Puts an existing group under another parent: Keycloak moves a group that is posted with its id to a parent's children. The quiet request:
+   *  a move answers with no body, and a refusal names the status only (Keycloak's text names the group). */
+  async moveGroup(parentId: string, childId: string, name: string): Promise<void> {
+    seg(childId) // it travels in the body: checked like an id that travels in the path
+    await this.requestQuiet('POST', `/groups/${seg(parentId)}/children`, { id: childId, name })
+  }
+
   async updateGroup(id: string, data: { name?: string; attributes?: Record<string, string[]> }): Promise<void> {
     return this.request<void>('PUT', `/groups/${seg(id)}`, data)
   }
