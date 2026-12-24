@@ -62,7 +62,7 @@ recoverable, that is a gap, not a feature.
 ### 1.1 Deleting a chat message
 
 Deleting a message in the chat module (`modules/messaging`) removes it from view at once. The
-stored data goes later, and not all of it.
+stored text goes later, the attached files at once, and not all of it goes.
 
 - **Who can delete.** The author can delete their own message; a member cannot do so once the room
   is archived. CouncilAdmin and ITAdmin can delete any message in a room of their customer that
@@ -85,11 +85,22 @@ stored data goes later, and not all of it.
   them.
 - **Reason for the deletion.** The optional reason stays visible in the room: members of the room
   can see it, also after the 7 days.
-- **Attached files.** Deleting a message does not remove its attached file. The file stays in the
-  chat server's media store under `media_retention` (`homeserver.yaml`:
-  `local_media_lifetime: 365d`). The 365 days count from the last time the file was fetched from
-  the chat server, or from the upload if it never was, so a file that is still being opened stays
-  longer.
+- **Attached files.** Deleting a message in this chat also removes its files from the chat
+  server's media store, at once: the photo, video, sound or other file, or the files of a group (up
+  to 20). Only a file that the sender of the message uploaded to this chat server is removed; a
+  file of another account stays, also when the message names it. A file that a second message of
+  any room names too, such as a forwarded one, is then gone for that message as well. This also
+  covers a message sent from another chat app, except a separate preview picture that the app
+  uploaded beside the file.
+- **When a file is not removed.** A deletion made in another chat app removes no file. In an
+  encrypted message the address of a file is encrypted too, so its file stays. When the chat server
+  cannot remove a file, the message stays deleted, the chat shows no error and the server log gets
+  a line with the room and the number of files. The removal is not tried again, also not by
+  deleting the message again.
+- **How long a file that is not removed stays.** It stays in the media store under
+  `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). The 365 days count from the
+  last time the file was fetched from the chat server, or from the upload if it never was, so a
+  file that is still being opened stays longer.
 - **Not reached.** Deleting a message does not change backups made before it, or copies on
   members' devices.
 
@@ -104,6 +115,11 @@ An erasure request for a person, run by the administration, treats the chat like
   of Gremion uses for an erased person, in loaded messages and in the live view. The answers carry
   a neutral sender id in place of the person's chat id. A poll still counts the vote and does not
   name the voter. A page that is open keeps what it has already shown until it is loaded again.
+- **When a name is unknown.** When the sign-in service fails or does not answer in time, or the
+  erasure reports cannot be read, the chat shows "Unknown" in place of the name, also for people who
+  were not erased, and the answers carry one neutral sender id for all of them. While the sign-in
+  service is down this is every sender whose chat account is on and whose name is not held in
+  memory. A page keeps such a label until it is loaded again.
 - **When the name is left out.** When the erasure reports know the person (found through the
   sign-in account), when the sign-in account is gone, or when the chat account is switched off. A
   report counts from the start of its run, so a run that stopped halfway counts too.

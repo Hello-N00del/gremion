@@ -126,7 +126,10 @@ the chat account off without the chat server's erase flag, waits until the accou
 rooms and then removes its picture and display name. Every step can be repeated. The answers of the
 chat (`sender-names.ts`) show the neutral text of an erased person and a neutral sender id for a
 sender whom the erasure reports know, whose sign-in account is gone or whose chat account is
-switched off, and name no such voter. What is kept is described in
+switched off, and name no such voter. A sender whom the sign-in service gave no answer about, or
+whom the erasure reports cannot be read for, is shown as unknown, with a second neutral id that is
+the same for all of them; the routes therefore mark the caller's own messages before naming. What is
+kept is described in
 [`docs/compliance.md`](../../docs/compliance.md) §1.2.
 
 ## Tests

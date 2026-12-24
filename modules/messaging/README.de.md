@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=aaf4238ad4f36ea8513f8b566cb59bcd849f0d7d96c087dff093fafd3d287a2c -->
+<!-- i18n-sync: source=README.md sha256=38e361953cbfdc81a8d99006c4e68b8281662bce1ae3869edda7552765cef057 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -129,6 +129,10 @@ verlassen hat, und entfernt dann Bild und Anzeigenamen. Jeder Schritt lässt sic
 Antworten des Chats (`sender-names.ts`) zeigen für einen Absender, den die Löschberichte kennen,
 dessen Anmeldekonto es nicht mehr gibt oder dessen Chat-Konto abgeschaltet ist, den neutralen Text
 für eine gelöschte Person und eine neutrale Absender-ID und nennen ihn auch nicht als Abstimmenden.
+Ein Absender, zu dem der Anmeldedienst keine Antwort gegeben hat oder für den die Löschberichte
+nicht gelesen werden können, erscheint als unbekannt, mit einer zweiten neutralen ID, die für alle
+diese Absender dieselbe ist; die Routen markieren deshalb die eigenen Nachrichten, bevor die Namen
+gesetzt werden.
 Was erhalten bleibt, steht in [`docs/compliance.de.md`](../../docs/compliance.de.md) §1.2.
 
 ## Tests
