@@ -13,7 +13,6 @@
   "gremion-ui/src/lib/server/governance/resolution-challenges-db.ts": 9,
   "gremion-ui/src/lib/server/governance/resolution-decision.ts": 4,
   "gremion-ui/src/lib/server/loeschkonzept.ts": 20,
-  "gremion-ui/src/lib/server/mail/smtp-target-guard.ts": 11,
   "gremion-ui/src/lib/server/module-karenz/mail.ts": 13,
   "gremion-ui/src/lib/server/module-karenz/notices.ts": 1,
   "gremion-ui/src/lib/server/module-karenz/retained/serve.ts": 1,

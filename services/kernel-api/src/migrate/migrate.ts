@@ -21,14 +21,15 @@
 //      idt.schema_migration (G3), preApply = TASK-029's chainPreApply, then
 //      TASK-075's dump hook (ONE `created` line before the first BEGIN, scope
 //      customer), then SET ROLE k_<hex32>_owner -- in that order (C10), so a
-//      chain-refused run takes no dump and every object is the owner's;
+//      chain-refused run takes no dump and every object is the owner's. A
+//      customer still `provisioning` gets no dump (kernelPreApply);
 //   5. verified after apply: the gate's own check says current (or ahead).
 import type { Sql } from '@gremion/db'
 import { checkSchemaCurrent, runMigrations } from '@gremion/tenant-store'
-import { composePreApply, dumpTools, migratePreApply, type DumpFs } from '@gremion/tenant-store/dump'
+import { composePreApply, dumpTools, migratePreApply, type DumpFs, type DumpHookOptions, type PreApply, type TakenDump } from '@gremion/tenant-store/dump'
 import type { Exporter } from '@gremion/tenant-store/lifecycle'
 import postgres from 'postgres'
-import { chainFileNames } from '../../../../scripts/migrations/pre-apply.mjs'
+import { chainFileNames, chainPreApply } from '../../../../scripts/migrations/pre-apply.mjs'
 import { directUrlFor, kernelDatabaseOf } from '../tenancy/target.ts'
 import { KERNEL_API_CHAIN, KERNEL_API_LEDGER } from './chain.ts'
 import { afterKernelRun, beforeKernelRun } from './idt-hooks.ts'
@@ -93,6 +94,8 @@ export interface MigrateOptions {
   tools?: { exporter: Exporter; pgDumpMajor(): Promise<number> }
   pgDumpContainer?: string
   dumpFs?: DumpFs
+  /** Called with the dump this run took or reused (`migrate --retire-dump`). */
+  onDump?: (d: TakenDump) => void
   openSql?: (url: string) => Sql
 }
 
@@ -117,6 +120,21 @@ export function setRoleHook(owner: string) {
     const [me] = await ctx.sql<{ who: string }[]>`SELECT current_user AS who`
     if (me?.who !== owner) throw new MigrateError('WRONG_DATABASE', `SET ROLE ${owner} did not take (current_user ${String(me?.who)})`)
   }
+}
+
+/**
+ * The run's one preApply before SET ROLE: the chain check, then the dump. A customer that is still `provisioning` gets the chain check
+ * and no dump: the creation that is running made the database, no user has reached it, and there is nothing to go back to (the enable
+ * path does the same for a database it has just created). A dump there would stay live and refuse the next release (DUMP_SERIES).
+ */
+export function kernelPreApply(status: string, o: { chainFiles: string[]; log(line: string): void; dump: DumpHookOptions }): PreApply {
+  if (status !== 'provisioning') return migratePreApply(o)
+  const said = new WeakSet<object>()
+  return composePreApply(chainPreApply({ chainFiles: o.chainFiles, log: (l) => o.log(l) }), (_file, ctx) => {
+    if (said.has(ctx)) return
+    said.add(ctx)
+    o.log('no pre-migration dump: the customer is still being created')
+  })
 }
 
 export async function migrateKernelDb(customerId: string, o: MigrateOptions & { statuses?: ReadonlySet<string> }): Promise<CustomerResult> {
@@ -162,7 +180,7 @@ export async function migrateKernelDb(customerId: string, o: MigrateOptions & { 
       log,
       hooks: {
         preApply: composePreApply(
-          migratePreApply({
+          kernelPreApply(row.status, {
             chainFiles: chainFileNames(KERNEL_API_CHAIN, { root: o.kernelRoot }),
             log,
             dump: {
@@ -172,6 +190,7 @@ export async function migrateKernelDb(customerId: string, o: MigrateOptions & { 
               pgDumpMajor: () => tools.pgDumpMajor(),
               audit: (line) => o.audit(line),
               ...(o.dumpFs ? { fs: o.dumpFs } : {}),
+              ...(o.onDump ? { onDump: o.onDump } : {}),
             },
           }),
           setRoleHook(owner),

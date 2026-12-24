@@ -835,7 +835,7 @@ async function cmdPhase(which: 'a' | 'b'): Promise<void> {
       console.log(JSON.stringify({ phase: 'a', slug, customerId: r.customer.id, token: r.customer.token, ran: r.run.ran }))
     } else {
       const r = await createPhaseB(spec, deps)
-      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}; roster ${r.roster === null ? 'not asked' : r.roster.status}${r.roster?.status === 'pending' ? ` (${r.roster.code}: run ${r.roster.next} after the kernel-api chain)` : ''}${r.roster?.status === 'not_asked' ? ` (${r.roster.code}: run ${r.roster.next} to switch it)` : ''}${r.roster?.status === 'adopted' && (r.roster.projection?.failed ?? 0) > 0 ? `; ${projectionNote(r.roster.projection, `adopt-kernel-roster ${slug}`)}` : ''}`)
+      log(`phase B ${slug}: ran [${r.run.ran.join(', ')}]; enabled [${r.enabled.join(', ')}]; broker ${r.reloaded ? 'reloaded' : 'unchanged'}; ${r.activated ? 'activated' : 'already active'}; roster ${r.roster === null ? 'not asked' : r.roster.status}${r.roster?.status === 'pending' ? ` (${r.roster.code}: the kernel-api chain has not run for this customer yet; a creation on the host runs it next, without it run ${r.roster.next} once the chain has run)` : ''}${r.roster?.status === 'not_asked' ? ` (${r.roster.code}: run ${r.roster.next} to switch it)` : ''}${r.roster?.status === 'adopted' && (r.roster.projection?.failed ?? 0) > 0 ? `; ${projectionNote(r.roster.projection, `adopt-kernel-roster ${slug}`)}` : ''}`)
       // `roster` is part of the create's report: a customer that is not on the kernel roster yet says why and which command comes next; a customer that was
       // already active when phase B began is never switched by it (`not_asked`, naming the explicit command)
       console.log(JSON.stringify({ phase: 'b', slug, enabled: r.enabled, reloaded: r.reloaded, activated: r.activated, ran: r.run.ran, roster: r.roster }))
@@ -844,8 +844,8 @@ async function cmdPhase(which: 'a' | 'b'): Promise<void> {
 }
 
 // The move of a customer's roster to the kernel model, as an operation of its own: phase B asks for it too, but only while the customer is still being
-// created (it never switches a customer that was already active: that is this verb, run by the operator), and a new customer's kernel model only
-// exists once the kernel-api chain has run (deploy / CD data step). Idempotent; a customer that is already there is left alone.
+// created (it never switches a customer that was already active: that is this verb, run by the operator). A customer's kernel model only exists once
+// the kernel-api chain has run for it: the host runs chain and verb for a new customer. Idempotent; a customer that is already there is left alone.
 async function cmdAdoptKernelRoster(): Promise<void> {
   const slug = slugArg('adopt-kernel-roster')
   await withLive({}, async (deps) => {
@@ -1233,7 +1233,7 @@ const USAGE = `usage: tenant-create <verb> ...
   record-step <slug> mail_principal_issued --operator <uuid> [--sender-json <json>]
   phase-b <slug> (the phase-a flags) [--defer-activation, a no-op: phase-b never activates]
   activate <slug>
-  adopt-kernel-roster <slug>   (moves the customer's roster to the kernel model once the kernel-api chain has run; idempotent; phase-b asks for it only while the customer is still being created, never for an active one)
+  adopt-kernel-roster <slug>   (moves the customer's roster to the kernel model once the kernel-api chain has run; idempotent; a creation on the host runs chain and verb itself; phase-b asks for it only while the customer is still being created, never for an active one)
   render-router <slug>
   suspend <slug> --operator <uuid> | resume <slug> --operator <uuid>
   reconcile [--verify-only] <slug>|--all [--sender-json <json>]

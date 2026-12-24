@@ -3,7 +3,7 @@
   import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
-  import { onMount, onDestroy } from 'svelte'
+  import { onMount, onDestroy, tick, untrack } from 'svelte'
   import { page } from '$app/stores'
   import { page as pageState } from '$app/state'
   import { invalidate, replaceState } from '$app/navigation'
@@ -16,7 +16,10 @@
   import { toast } from 'svelte-sonner'
   import { senderInitials, senderLabel } from '$lib/components/messaging/sender-label'
   import { groupByDay } from '$lib/components/messaging/day-groups'
+  import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
+  import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
+  import { Button } from '$lib/components/ui/button'
 
   let rooms = $derived(Object.values($roomStore))
   // FLOW-MSG-001 (TASK-009 lane B, row 15): archived rooms move to their own
@@ -39,6 +42,10 @@
       yesterday: $t('messaging.dayYesterday'),
       intlTag: currentIntlTag()
     })
+  )
+  // One keyed list, so that a message keeps its element when older ones of its day come in above it.
+  let rows = $derived(
+    dayGroups.flatMap((group) => group.messages.map((msg, i) => ({ msg, label: i === 0 ? group.label : null })))
   )
 
   let user = $derived($page.data.session?.user as SessionUser | undefined)
@@ -139,7 +146,8 @@
         for (const r of json.data as Array<{
           roomId: string; name: string; unreadCount: number; lastMessageTs: number; archived?: boolean; encrypted?: boolean
         }>) {
-          loaded[r.roomId] = { ...r, messages: $roomStore[r.roomId]?.messages ?? [] }
+          const kept = $roomStore[r.roomId]
+          loaded[r.roomId] = { ...r, messages: kept?.messages ?? [], historyEnd: kept?.historyEnd }
         }
         roomStore.set(loaded)
         const linkedRoomId = linkedRoomPending ? pageState.url.searchParams.get('room') : null
@@ -176,6 +184,116 @@
     }
   }
 
+  // ── Earlier messages ──
+  // The stream fills a room with what its first snapshot holds; the rest comes from the history route.
+  // The first sync asks for this many messages, polls and deletions per room (FIRST_SYNC_FILTER in
+  // $lib/server/messages/matrix-client.ts, which the page must not import at runtime). The chat server
+  // looks only at the newest events of a room for them, votes and calls included, so a room can arrive
+  // with fewer although it has more.
+  const FIRST_SYNC_LIMIT = 30
+  // A page can hold nothing new; one click then asks for the next, up to this many requests.
+  const CLICK_REQUEST_LIMIT = 3
+  // Every redaction the stream or a deletion on this page reported. All merges apply them, so an
+  // answer that was under way when a message was deleted does not bring it back.
+  const deletedIds = new Set<string>()
+  // Set when the page is left. The rooms stay in their store, but the deletions above end with this
+  // page, so an answer that arrives later is dropped; the page opened next asks for itself.
+  let left = false
+  // Rooms with a history request under way: one at a time per room.
+  let loadingHistory = $state<Record<string, boolean>>({})
+  // Entries per room in the first snapshot of the current stream; null before the first one.
+  let snapshotEntries = $state.raw<Map<string, number> | null>(null)
+  const askedForSnapshot = new Set<string>()
+  let awaitingFirstSnapshot = true
+  let chatBody = $state<HTMLElement | null>(null)
+  let loadButton = $state<HTMLButtonElement | null>(null)
+  let startLine = $state<HTMLElement | null>(null)
+
+  // One history page, newest first; end is null at the start of the room.
+  async function fetchHistory(roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string | null }> {
+    const query = from ? `?from=${encodeURIComponent(from)}` : ''
+    const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/messages${query}`)
+    if (!res.ok) throw new Error(`status ${res.status}`)
+    const data = (await res.json())?.data
+    if (!Array.isArray(data?.messages)) throw new Error('an answer without messages')
+    return { messages: data.messages, end: data.end || null }
+  }
+
+  // Puts a page into its own room, open or not, and keeps the message at the top of the view where it
+  // is: the browser's scroll anchoring does that in most places, and what it has left is measured and
+  // scrolled here (at the very top it does nothing). A first page loaded again leaves a position that is
+  // already set. At the start of the room the line takes the place of the button, and its focus if it
+  // had it. Returns how many entries were new.
+  async function addHistory(
+    roomId: string,
+    history: { messages: MatrixMessage[]; end: string | null },
+    byHand: boolean
+  ): Promise<number> {
+    const body = $selectedRoomId === roomId ? chatBody : null
+    const viewTop = body?.getBoundingClientRect().top ?? 0
+    const row = Array.from(body?.querySelectorAll<HTMLElement>('.msg') ?? []).find(
+      (el) => el.getBoundingClientRect().bottom > viewTop
+    )
+    const rowTop = row?.getBoundingClientRect().top ?? 0
+    const onButton = body !== null && document.activeElement === loadButton
+    let added = 0
+    roomStore.update((store) => {
+      const room = store[roomId]
+      if (!room) return store
+      const messages = mergeMessages(room.messages, [...history.messages].reverse(), deletedIds)
+      added = messages.length - room.messages.length
+      const historyEnd = byHand || room.historyEnd === undefined ? history.end : room.historyEnd
+      return { ...store, [roomId]: { ...room, messages, historyEnd } }
+    })
+    await tick()
+    if (body && row?.isConnected) body.scrollTop += row.getBoundingClientRect().top - rowTop
+    if (onButton) startLine?.focus({ preventScroll: true })
+    return added
+  }
+
+  async function loadFirstPage(roomId: string) {
+    loadingHistory[roomId] = true
+    try {
+      const history = await fetchHistory(roomId)
+      if (!left) await addHistory(roomId, history, false)
+    } catch (err) {
+      console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
+    } finally {
+      loadingHistory[roomId] = false
+    }
+  }
+
+  async function loadEarlier(roomId: string) {
+    if (loadingHistory[roomId]) return
+    loadingHistory[roomId] = true
+    try {
+      for (let request = 0; request < CLICK_REQUEST_LIMIT; request++) {
+        const room = $roomStore[roomId]
+        if (!room || room.historyEnd === null) break
+        const history = await fetchHistory(roomId, room.historyEnd)
+        if (left) break
+        if ((await addHistory(roomId, history, true)) > 0) break
+      }
+    } catch (err) {
+      console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
+      toast.error($t('messages.earlierLoadFailed'))
+    } finally {
+      loadingHistory[roomId] = false
+    }
+  }
+
+  // By itself, at most once per first snapshot: the first history page of the open room, when the
+  // snapshot brought it fewer entries than the limit. A request already under way is waited for.
+  let openRoomId = $derived(activeRoom?.roomId ?? null)
+  $effect(() => {
+    const roomId = openRoomId
+    const entries = snapshotEntries
+    if (!roomId || !entries || loadingHistory[roomId] || askedForSnapshot.has(roomId)) return
+    if ((entries.get(roomId) ?? 0) >= FIRST_SYNC_LIMIT) return
+    askedForSnapshot.add(roomId)
+    untrack(() => void loadFirstPage(roomId))
+  })
+
   onMount(async () => {
     clockTimer = setInterval(() => { clock = Date.now() }, CLOCK_TICK_MS)
     if (typeof window.matchMedia === 'function') {
@@ -187,7 +305,11 @@
     await loadRooms()
 
     eventSource = new EventSource('/api/messages/sync')
-    eventSource.onopen = () => syncStatus.set('live')
+    eventSource.onopen = () => {
+      // Every stream that opens, the first one and each reconnect, starts with a first snapshot.
+      awaitingFirstSnapshot = true
+      syncStatus.set('live')
+    }
     eventSource.onerror = () => syncStatus.set('error')
     // Server-side sync failure. It arrives as a NAMED event so it never reaches
     // onmessage below, whose parser only understands the { nextBatch, rooms }
@@ -205,25 +327,34 @@
       try {
         const sync = JSON.parse(e.data as string) as {
           nextBatch: string
-          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number }>
+          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[] }>
         }
         // Real data flowed again — re-arm the outage toast. Deliberately NOT on
         // onopen: a permanently failing sync reconnects every 15 s, and re-arming
         // there would toast on every cycle.
         syncErrorNotified = false
+        for (const r of sync.rooms) for (const eventId of r.redactions ?? []) deletedIds.add(eventId)
         roomStore.update((store) => {
           const updated = { ...store }
           for (const r of sync.rooms) {
             if (updated[r.roomId]) {
               updated[r.roomId] = {
                 ...updated[r.roomId],
-                messages: [...updated[r.roomId].messages, ...r.events],
+                messages: mergeMessages(updated[r.roomId].messages, r.events, deletedIds),
                 unreadCount: r.unreadCount
               }
             }
           }
           return updated
         })
+        if (awaitingFirstSnapshot) {
+          awaitingFirstSnapshot = false
+          askedForSnapshot.clear()
+          // A room that is not in the list got none of its entries.
+          snapshotEntries = new Map(
+            sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
+          )
+        }
       } catch {
         // ignore parse errors
       }
@@ -231,6 +362,7 @@
   })
 
   onDestroy(() => {
+    left = true
     narrowQuery?.removeEventListener('change', onNarrowChange)
     eventSource?.close()
     if (clockTimer !== null) clearInterval(clockTimer)
@@ -288,6 +420,68 @@
       toast.error($t('messages.messageCouldNotBe'))
     } finally {
       sending = false
+    }
+  }
+
+  // ── Deleting a message (issue 208): own messages in an active room; room admins every message ──
+  // Who may really delete is decided by the server; this only decides where the action is offered.
+  let pendingDelete = $state.raw<{ roomId: string; eventId: string } | null>(null)
+  let deleteReason = $state('')
+  let deletingMessage = $state(false)
+
+  function askDelete(eventId: string) {
+    const roomId = $selectedRoomId
+    if (!roomId) return
+    deleteReason = ''
+    pendingDelete = { roomId, eventId }
+  }
+
+  function closeDelete() {
+    if (!deletingMessage) pendingDelete = null
+  }
+
+  function deleteFailure(code: unknown): string {
+    switch (code) {
+      case 'forbidden': return $t('messages.deleteForbidden')
+      case 'room_archived': return $t('messages.deleteRoomArchived')
+      case 'not_found': return $t('messages.deleteNotFound')
+      case 'chat_unavailable': return $t('messages.deleteChatUnavailable')
+      default: return $t('messages.deleteFailed')
+    }
+  }
+
+  async function confirmDeleteMessage() {
+    if (!pendingDelete || deletingMessage) return
+    const { roomId, eventId } = pendingDelete
+    const reason = deleteReason.trim()
+    deletingMessage = true
+    try {
+      const res = await fetch(
+        `/api/messages/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(eventId)}`,
+        {
+          method: 'DELETE',
+          ...(reason ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) } : {})
+        }
+      )
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        console.error('[messages] deleting a message failed', { roomId, status: res.status, body })
+        toast.error(deleteFailure(body?.error))
+        return
+      }
+      // The server has deleted it: show that now, not only when the sync brings the redaction.
+      deletedIds.add(eventId)
+      roomStore.update((store) =>
+        store[roomId]
+          ? { ...store, [roomId]: { ...store[roomId], messages: mergeMessages(store[roomId].messages, [], [eventId]) } }
+          : store
+      )
+    } catch (err) {
+      console.error('[messages] deleting a message threw', { roomId, error: err instanceof Error ? err.message : String(err) })
+      toast.error($t('messages.deleteFailed'))
+    } finally {
+      deletingMessage = false
+      pendingDelete = null
     }
   }
 
@@ -677,26 +871,57 @@
         </div>
       </div>
 
-      <div class="chat-body">
-        {#each dayGroups as group (group.messages[0]?.eventId)}
-          {#if group.label}
-            <div class="divider-label">{group.label}</div>
+      <div class="chat-body" bind:this={chatBody}>
+        <div class="chat-earlier">
+          {#if activeRoom.historyEnd === null}
+            <p class="chat-start mono" tabindex="-1" bind:this={startLine}>{$t('messages.roomStart')}</p>
+          {:else}
+            <!-- aria-disabled, not disabled: the focus stays on the button while its request runs. -->
+            <button
+              type="button"
+              class="btn btn-sm chat-load"
+              bind:this={loadButton}
+              aria-disabled={loadingHistory[activeRoom.roomId]}
+              onclick={() => void loadEarlier(activeRoom.roomId)}
+            >
+              {$t('messages.loadEarlier')}
+            </button>
           {/if}
-          {#each group.messages as msg (msg.eventId)}
-            {@const who = senderLabel(msg.sender, msg.senderDisplayName)}
-            <div class="msg">
-              <div class="mav">{senderInitials(who)}</div>
-              <div class="mbody">
-                <div class="mhead">
-                  <span class="mname">{who}</span>
-                  {#if msg.ts}<span class="mtime mono">{fmtRoomTs(msg.ts)}</span>{/if}
-                </div>
-                <div class="mtext">{msg.body}</div>
+        </div>
+        {#each rows as { msg, label } (msg.eventId)}
+          {@const who = senderLabel(msg.sender, msg.senderDisplayName)}
+          {#if label}
+            <div class="divider-label">{label}</div>
+          {/if}
+          <div class="msg">
+            <div class="mav">{senderInitials(who)}</div>
+            <div class="mbody">
+              <div class="mhead">
+                <span class="mname">{who}</span>
+                {#if msg.ts}<span class="mtime mono">{fmtRoomTs(msg.ts)}</span>{/if}
               </div>
+              {#if msg.deleted}
+                <div class="mtext mdeleted">{$t('messages.messageDeleted')}</div>
+              {:else}
+                <div class="mtext">{msg.body}</div>
+              {/if}
             </div>
-          {/each}
+            {#if !msg.deleted && (isRoomAdmin || (msg.own && !activeRoom.archived))}
+              <button
+                type="button"
+                class="msg-delete"
+                onclick={() => askDelete(msg.eventId)}
+                aria-label={$t('messages.deleteMessage')}
+                title={$t('messages.deleteMessage')}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            {/if}
+          </div>
         {:else}
-          <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+          {#if !loadingHistory[activeRoom.roomId]}
+            <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+          {/if}
         {/each}
       </div>
 
@@ -731,6 +956,26 @@
   </div>
   {/if}
 </div>
+
+<Dialog open={pendingDelete !== null} onClose={closeDelete}>
+  <DialogHeader>
+    <DialogTitle>{$t('messages.deleteMessage')}</DialogTitle>
+  </DialogHeader>
+  <p class="text-sm text-ink-muted">{$t('messages.deleteMessageBody')}</p>
+  {#if isRoomAdmin}
+    <div>
+      <label class="field">
+        <span>{$t('messages.deleteReason')}</span>
+        <input class="delete-reason" bind:value={deleteReason} maxlength="200" />
+      </label>
+      <p class="field-hint mono">{$t('messages.deleteReasonHint')}</p>
+    </div>
+  {/if}
+  <DialogFooter class="gap-2">
+    <Button variant="outline" class="min-h-11" disabled={deletingMessage} onclick={closeDelete}>{$t('members.new.cancel')}</Button>
+    <Button variant="destructive" class="min-h-11" disabled={deletingMessage} onclick={() => void confirmDeleteMessage()}>{$t('members.action.delete')}</Button>
+  </DialogFooter>
+</Dialog>
 
 {#if showCreateDialog}
   <div
@@ -1126,6 +1371,22 @@
     gap: 14px;
     min-height: 0;
   }
+  .chat-earlier {
+    display: flex;
+    justify-content: center;
+  }
+  .chat-load {
+    min-height: 44px;
+  }
+  .chat-load[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: progress;
+  }
+  .chat-start {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
   .msg {
     display: flex;
     gap: 10px;
@@ -1171,6 +1432,34 @@
     margin-top: 2px;
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+  .mdeleted {
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+  /* Always visible (no hover reveal): a 44 px target for touch and keyboard. */
+  .msg-delete {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+  .msg-delete:hover {
+    background: var(--surface-2);
+    color: var(--rust-ink, var(--rust));
+  }
+  .msg-delete:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .delete-reason {
+    min-height: 44px;
   }
   .chat-empty,
   .chat-placeholder {

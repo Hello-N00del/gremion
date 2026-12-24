@@ -34,7 +34,7 @@ export interface UploadChunkInput {
   uploadId: string
   chunkIndex: number
   totalChunks: number
-  /** finalPath after sanitizeRelPath() — relative to the user webdav root. */
+  /** finalPath after sanitizeRelPath() — the literal name (not percent-encoded), relative to the user webdav root. */
   sanitizedPath: string
   /** OC-Total-Length for the final assemble MOVE (optional). */
   totalSize: string | null

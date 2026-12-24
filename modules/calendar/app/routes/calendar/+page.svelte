@@ -25,6 +25,7 @@
   import AgendaList from '$lib/components/calendar/AgendaList.svelte'
   import EventDetailDialog from '$lib/components/calendar/EventDetailDialog.svelte'
   import CreateEventDialog from '$lib/components/calendar/CreateEventDialog.svelte'
+  import { eventTypeLabel } from '$lib/components/calendar/event-type-label'
   import Icon from '$lib/components/ui/Icon.svelte'
 
   let { data }: { data: PageData } = $props()
@@ -161,7 +162,7 @@
         class:active={$calendarFilter.committeeId === null}
         aria-pressed={$calendarFilter.committeeId === null}
       >
-        {$t('calendar.every')}
+        {$t('calendar.chipAll')}
       </button>
       {#each committees as c}
         {@const active = $calendarFilter.committeeId === c.key}
@@ -204,10 +205,10 @@
   {#if eventTypes.length}
     <div class="cal-legend">
       <span class="eyebrow">{$t('calendar.eventKind')}</span>
-      {#each eventTypes as t (t.id)}
+      {#each eventTypes as type (type.id)}
         <div class="cal-legend-item">
-          <span class="cal-legend-swatch" style="background: {t.color};"></span>
-          <span class="cal-legend-label">{t.name}</span>
+          <span class="cal-legend-swatch" style="background: {type.color};"></span>
+          <span class="cal-legend-label">{eventTypeLabel(type, $t)}</span>
         </div>
       {/each}
       <span class="cal-legend-key">{$t('calendar.bar', { gremiumSingular })}</span>

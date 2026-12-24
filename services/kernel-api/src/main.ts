@@ -2,7 +2,8 @@
 // dist/index.js in the image).
 //
 //   node dist/index.js                         serve (port PORT, default 3000)
-//   node dist/index.js migrate [--customer id] the kernel-api-migrate one-shot (Q10)
+//   node dist/index.js migrate [--customer id [--retire-dump]]
+//                                              the kernel-api-migrate one-shot (Q10)
 //   node dist/index.js authz sync|sweep [--customer id]  the authz catalogue / grant sweep verbs (TASK-081)
 //   node dist/index.js bodies <verb> ...       the operator's engine interface to the identity domain (TASK-080-a)
 //
@@ -120,6 +121,6 @@ if (argv[0] === 'migrate') {
     process.exit(1)
   }
 } else {
-  console.error('usage: kernel-api            (serve)\n       kernel-api migrate [--customer <customer id>]')
+  console.error('usage: kernel-api            (serve)\n       kernel-api migrate [--customer <customer id> [--retire-dump]]')
   process.exitCode = 2
 }

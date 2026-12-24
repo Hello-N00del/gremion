@@ -15,6 +15,9 @@
 //         literals — switched against the shared NewsletterEvent type from
 //         @gremion/ports/broker), value = payload JSON, correlation_id from envelope.
 //  - Unknown tenantId (not in registry) → log + ack-skip (no crash, no retry).
+//  - A database that does not answer (customer lookup or write) makes the event wait and be
+//    tried again (./audit-retry). Later events of the same customer wait behind it, the other
+//    customers are not held back.
 //  - Boot wiring: startNewsletterAuditConsumer() is called from hooks.server.ts
 //    inside the boot() function, env-gated on NATS_URL being set.
 //    Absent NATS_URL → consumer stays off, one console.info logged.
@@ -31,6 +34,7 @@ import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
 import { getDb } from '$lib/server/db'
 import { resolveTenantById } from '$lib/server/tenant/registry'
 import { runWithTenant } from '$lib/server/tenant/context'
+import { createAuditRetry } from './audit-retry'
 import { noteWorkerFault } from './consumer-state'
 
 /** The consumer name used as the deduplication key in event_consumption. */
@@ -119,18 +123,17 @@ async function processEnvelope(envelope: EventEnvelope): Promise<'consumed' | 'd
  *                span carrying the envelope's correlationId. Defaults to noopTracer.
  */
 export function wireNewsletterAuditConsumer(broker: BrokerPort, tracer: TracerPort = noopTracer) {
-  return broker.subscribe(
-    NEWSLETTER_CONSUMER_PATTERN,
-    async (envelope: EventEnvelope) => {
-      const tenantId = envelope.tenantId
+  // The unit that is tried again is the whole event, the customer lookup included. There is one
+  // queue per customer and wiring.
+  const deliver = createAuditRetry('newsletter-audit-consumer', async (tenantId: string, envelope: EventEnvelope) => {
+    // Span wraps one try.
+    const span = tracer.startSpan('newsletter.audit.consume', {
+      eventType: envelope.eventType,
+      tenant: tenantId,
+      correlationId: envelope.correlationId ?? 'none',
+    })
 
-      // T16 (D-P1-8): span wraps the full envelope handling lifecycle.
-      const span = tracer.startSpan('newsletter.audit.consume', {
-        eventType: envelope.eventType,
-        tenant: tenantId,
-        correlationId: envelope.correlationId ?? 'none',
-      })
-
+    try {
       // Resolve the tenant from the registry (active tenants only). The envelope
       // is keyed by the tenant UUID (envelope.tenantId), NOT the slug, so we MUST
       // resolve BY ID — resolveTenantBySlug(uuid) validateSlug-rejects every UUID
@@ -145,22 +148,22 @@ export function wireNewsletterAuditConsumer(broker: BrokerPort, tracer: TracerPo
       }
 
       await runWithTenant(ctx, async () => {
-        try {
-          const outcome = await processEnvelope(envelope)
-          if (outcome === 'duplicate') {
-            console.debug(
-              `[newsletter-audit-consumer] duplicate event ${envelope.eventId} (tenant ${tenantId}) — ack-skip`,
-            )
-          }
-          // 'unknown-event' and 'consumed' both ack (no retry needed for unknown events).
-          span.end()
-        } catch (err) {
-          span.end(err)
-          throw err
+        const outcome = await processEnvelope(envelope)
+        if (outcome === 'duplicate') {
+          console.debug(
+            `[newsletter-audit-consumer] duplicate event ${envelope.eventId} (tenant ${tenantId}) — ack-skip`,
+          )
         }
+        // 'unknown-event' and 'consumed' are done: there is nothing to try again.
       })
-    },
-  )
+      span.end()
+    } catch (err) {
+      span.end(err)
+      throw err
+    }
+  })
+
+  return broker.subscribe(NEWSLETTER_CONSUMER_PATTERN, (envelope: EventEnvelope) => deliver(envelope.tenantId, envelope))
 }
 
 /** The id this consumer reports under in /api/health. */

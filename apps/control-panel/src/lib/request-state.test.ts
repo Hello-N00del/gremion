@@ -39,6 +39,30 @@ describe('describeRequest: active states', () => {
   })
 })
 
+describe('describeRequest: the new user management at the end of a creation', () => {
+  const NOTE = 'the new user management is not complete (step roster did not finish); repeat with: gremion-tenant adopt-kernel-roster proof-z --reason <text>'
+  it.each(['kernel-migrate', 'catalogue-sync', 'roster'])('step %s has a German label', (s) => {
+    expect(EXECUTOR_STEP_LABEL[s]).toBeTruthy()
+    expect(describeRequest({ ...base, state: 'running', evidenceVerifiedAt: 'x', lastStep: s }).text).toContain(EXECUTOR_STEP_LABEL[s]!)
+  })
+  it('a success with an open point says so, shows the note and offers no retry', () => {
+    const d = describeRequest({ ...base, state: 'succeeded', outcome: `create proof-z: succeeded, open: ${NOTE}` })
+    expect(d).toMatchObject({ phase: 'succeeded', code: 'open_point', detail: NOTE, retryable: false, active: false })
+    expect(d.text).toMatch(/offen/)
+  })
+  it('a success with a note is done: the note is shown, no open point and no error id', () => {
+    const note = 'the customer was already active, so its user management was not changed; if it is not on the new one yet: gremion-tenant adopt-kernel-roster proof-z --reason <text>'
+    const d = describeRequest({ ...base, state: 'succeeded', outcome: `create proof-z: succeeded, note: ${note}` })
+    expect(d).toMatchObject({ phase: 'succeeded', label: 'Erledigt', code: null, detail: note, retryable: false, active: false })
+    expect(d.text).not.toMatch(/offen/)
+    expect(d.text).toMatch(/Hinweis/)
+  })
+  it('a plain success has no detail and no code', () => {
+    expect(describeRequest({ ...base, state: 'succeeded', outcome: 'create proof-z: succeeded (last step trd-440)' })).toMatchObject({ phase: 'succeeded', code: null, detail: null, text: 'Die Anfrage wurde ausgeführt.' })
+    expect(describeRequest({ ...base, state: 'succeeded' })).toMatchObject({ code: null, detail: null })
+  })
+})
+
 describe('describeRequest: failed (real outcome formats)', () => {
   it('"<kind> <slug>: failed in <step> (exit N)": code, German step, technical detail; retryable', () => {
     const d = describeRequest({ ...base, state: 'failed', outcome: FAILED('phase-a', 4) })

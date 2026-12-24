@@ -84,7 +84,7 @@ export function createNextcloudSubsystem(
     // Nextcloud trims the mount points it stores, so the names are compared trimmed
     if (stripMountSuffix(folder.mountPoint, key).trim() === unit.name.trim()) return
     if (!isAddressableMountPoint(mountPoint)) {
-      // the files address cannot carry this name: the folder keeps the name it has (members are shown the unit's name)
+      // this name does not become a mount point (namespace.ts): the folder keeps the name it has (members are shown the unit's name)
       console.warn(`[nextcloud] unit ${unit.id}: its name cannot be a mount point, group folder ${folder.id} keeps its name`)
       return
     }

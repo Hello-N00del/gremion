@@ -35,7 +35,9 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/outbox/compose.test.ts': 4,
     'test/outbox/relay-host.test.ts': 7,
     'test/conformance/conformance.test.ts': 14,
-    'test/migrate/chain.test.ts': 10,
+    'test/migrate/chain.test.ts': 21,
+    // the customer's status at the dump rule and --retire-dump, through the real runner
+    'test/migrate/cli.test.ts': 6,
     'test/registry/registry.test.ts': 7,
     'test/tenancy/host.test.ts': 29,
     'test/tenancy/module-callers.test.ts': 12,
@@ -86,7 +88,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
   authz: {
     'test/authz/after-migrate.int.test.ts': 1,
     // U4 (usermgmt): the sync on a database that holds catalogue 1.1.0 (release gate) and the rollback proof
-    'test/authz/catalogue-sync.int.test.ts': 12,
+    'test/authz/catalogue-sync.int.test.ts': 13,
     'test/authz/rollback-sync.int.test.ts': 4,
     'test/authz/pdp-parity.int.test.ts': 56,
     // U4: the guardrails of the grant path and the role domain
