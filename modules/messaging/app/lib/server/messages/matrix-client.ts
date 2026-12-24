@@ -556,12 +556,14 @@ class MatrixClient {
         'GET',
         '/_matrix/client/v3/notifications?limit=1000',
         userToken
-      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: { type?: string } }> }
+      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: RawTimelineEvent }> }
       for (const n of raw.notifications ?? []) {
         if (n.read) continue
         const type = n.event?.type
         // A new poll counts like a message. The server also marks the end of a poll as notifying; this list leaves it out.
         if (type !== 'm.room.message' && type !== 'm.room.encrypted' && type !== POLL_START) continue
+        // A poll start the conversation does not show (an edit, or one that cannot be read) is not unread.
+        if (type === POLL_START && toEntries({ ...n.event!, content: n.event!.content ?? {} }).length === 0) continue
         if (!n.room_id) continue
         counts.set(n.room_id, (counts.get(n.room_id) ?? 0) + 1)
       }

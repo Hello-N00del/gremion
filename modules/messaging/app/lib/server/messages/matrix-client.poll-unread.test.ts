@@ -23,7 +23,19 @@ const START = 'org.matrix.msc3381.poll.start'
 const RESPONSE = 'org.matrix.msc3381.poll.response'
 const END = 'org.matrix.msc3381.poll.end'
 
-const entry = (roomId: string, type: string, read = false) => ({ room_id: roomId, read, event: { type } })
+const TEXT = 'org.matrix.msc1767.text'
+const POLL = {
+  [START]: {
+    kind: 'org.matrix.msc3381.poll.disclosed',
+    question: { [TEXT]: 'Which day?' },
+    answers: [{ id: '1', [TEXT]: 'Monday' }],
+  },
+}
+const entry = (roomId: string, type: string, read = false, content: unknown = type === START ? POLL : {}) => ({
+  room_id: roomId,
+  read,
+  event: { type, content },
+})
 // What the chat server lists: the first room holds one unread message and one unread poll among entries
 // that do not count, the second one unread poll.
 const NOTIFICATIONS = [
@@ -75,6 +87,19 @@ describe('MatrixClient unread counts with polls', () => {
   it('gives the same counts through sync for a batch that holds only a vote', async () => {
     const res = await (await client()).sync('user-token', 's1')
     expect(res.rooms.map((r) => [r.roomId, r.unreadCount])).toEqual([[FIRST, 2], [SECOND, 1]])
+  })
+
+  it.each([
+    ['a poll without answers', { [START]: { question: { [TEXT]: 'Which day?' }, answers: [] } }],
+    ['a start without a poll', {}],
+    ['an edit of a poll', { ...POLL, 'm.relates_to': { rel_type: 'm.replace', event_id: '$poll' } }],
+    ['no content at all', undefined],
+  ])('does not count a poll start the conversation does not show: %s', async (_name, content) => {
+    serve([entry(FIRST, 'm.room.message'), { room_id: FIRST, read: false, event: { type: START, content } }])
+
+    const counts = await (await client()).unreadMessageCountsByRoom('user-token')
+
+    expect(Object.fromEntries(counts)).toEqual({ [FIRST]: 1 })
   })
 
   it('leaves the count of a room as it was when only a vote arrives', async () => {
