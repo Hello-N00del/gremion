@@ -6,7 +6,8 @@
  * component-scoped style asks for less. With a mouse the sizes stay as they are. The pointer is emulated through
  * the DevTools protocol and asserted in every case, so neither half can pass on the wrong device.
  *
- * The larger text must also fit: on phone widths no field or select of the forms below leaves its card.
+ * The larger text must also fit: on phone widths no field or select of the forms below leaves its card, and no form
+ * widens the content column of the app shell it stands in.
  */
 import '../../../../app.css'
 import '@fontsource/inter/400.css'
@@ -27,6 +28,7 @@ import CommitteePage from '../../../../routes/members/committees/[id]/+page.svel
 import ListsPage from '../../../../routes/newsletter/lists/+page.svelte'
 import ListMembersPage from '../../../../routes/newsletter/lists/[id]/+page.svelte'
 import ElectionWizard from '../../../../routes/elections/new/+page.svelte'
+import { contentRight, shellMain } from '../../../test/shell-main'
 
 vi.mock('$app/navigation', () => ({ invalidateAll: () => Promise.resolve(), goto: () => Promise.resolve() }))
 vi.mock('$app/stores', async () => {
@@ -141,12 +143,12 @@ describe('with a mouse the field sizes stay as they are (positive control)', () 
   }
 })
 
-/** Phone widths; the shell leaves 16 px on each side of the content. */
 const PHONE_WIDTHS = [320, 360, 375, 390, 412]
-const SHELL_PADDING = 32
 const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'reset', 'image', 'hidden'])
 const DEPARTED = { id: 'i', text: 'x', completed: false, due_date: '2026-12-31', assignee_keycloak_id: 'gone' }
 const LONG_NAME = 'Maximiliane-Friederike Beispielmann'
+const LONG_WORD = 'Kassenverantwortungsgesamtzuständigkeitsstelle'
+const LONG_EMAIL = 'maximiliane-friederike.beispielmann@studierende.example.org'
 
 function actionItem(target: HTMLElement, assignee: string) {
   render(ActionItemRow, {
@@ -175,8 +177,11 @@ const PLACES = `
 `
 
 function committeePage(target: HTMLElement) {
+  // The members layout puts its pages into a block of its own.
+  const block = target.appendChild(document.createElement('div'))
+  block.className = 'h-full'
   render(CommitteePage, {
-    target,
+    target: block,
     props: {
       data: {
         committee: { id: 'ou-1', name: 'Committee', description: null },
@@ -308,12 +313,13 @@ const FORMS: Record<string, Form> = {
   },
   'distribution list create row': {
     open: (target) => {
-      render(ListsPage, { target, props: { data: { lists: [] } as never } })
+      render(ListsPage, { target, props: { data: { lists: [{ id: 1, name: LONG_WORD }] } as never } })
     },
   },
   'distribution list member row': {
     open: (target) => {
-      render(ListMembersPage, { target, props: { data: { list: { id: 1, name: 'List' }, members: [] } as never } })
+      const members = [{ id: 1, email: LONG_EMAIL, name: LONG_NAME, source: 'manual' }]
+      render(ListMembersPage, { target, props: { data: { list: { id: 1, name: LONG_WORD }, members } as never } })
     },
   },
   'election wizard, basics': { open: (target) => electionWizard(target, 1) },
@@ -325,10 +331,9 @@ async function renderForm(name: string, width: number, base: number) {
   await vpage.viewport(width, 800)
   document.documentElement.lang = 'de'
   document.documentElement.style.setProperty('--base-font-size', `${base}px`)
-  const host = document.createElement('div')
-  host.style.width = `${width - SHELL_PADDING}px`
-  document.body.append(host)
-  added.push(host)
+  const shell = shellMain()
+  added.push({ remove: shell.remove } as Element)
+  const host = shell.main
   await FORMS[name].open(host)
   await document.fonts.ready
   await tick()
@@ -405,7 +410,12 @@ function neededWidth(field: HTMLElement): number {
 
 /** How far right a field may reach: a dialog stands on the screen, everything else in the content column. */
 const pageLimit = (host: HTMLElement, field: HTMLElement, width: number) =>
-  host.contains(field) && !field.closest('[role="dialog"]') ? host.getBoundingClientRect().right : width
+  host.contains(field) && !field.closest('[role="dialog"]') ? contentRight(host) : width
+
+/** The content column of the app shell, which holds every page, does not scroll sideways. */
+function expectNoSidewaysScroll(main: HTMLElement) {
+  expect(main.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(main.clientWidth)
+}
 
 describe('with a coarse pointer no field of a form leaves its card', () => {
   beforeEach(() => {
@@ -449,6 +459,7 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
           for (const card of new Set(fields.map(cardOf))) {
             expect(card.scrollWidth, 'the card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
           }
+          expectNoSidewaysScroll(host)
           expect(fields.filter(isDate).length, 'control: the date fields').toBe(FORMS[name].dates ?? 0)
           measured++
         })
@@ -474,6 +485,19 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
         for (const card of new Set(dates.map(cardOf))) {
           expect(card.scrollWidth, 'the card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
         }
+        expectNoSidewaysScroll(host)
+        measured++
+      })
+    }
+  }
+
+  // The plain fields are bare elements for the touch rule, not a page: with a mouse nothing sizes them.
+  for (const name of Object.keys(FORMS).filter((key) => !FORMS[key].dates && key !== 'plain fields')) {
+    for (const width of [320, 375]) {
+      test(`with a mouse, ${name}, ${width} px: the page does not scroll sideways`, async () => {
+        const { host } = await renderForm(name, width, 14)
+        expect(coarse(), 'control: the pointer is not coarse').toBe(false)
+        expectNoSidewaysScroll(host)
         measured++
       })
     }

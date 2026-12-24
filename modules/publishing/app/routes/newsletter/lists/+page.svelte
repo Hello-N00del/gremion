@@ -33,7 +33,7 @@
 
 <PageTitle title={$t('content.distributionLists')} />
 
-<div class="p-6 max-w-3xl mx-auto">
+<div class="list-page p-6 max-w-3xl mx-auto">
   <div class="flex items-center gap-3 mb-1">
     <a href="/newsletter" class="text-sm text-ink-muted hover:underline">{$t('content.newsletter')}</a>
   </div>
@@ -56,7 +56,7 @@
     <div class="rounded-md border divide-y">
       {#each data.lists as list}
         <div class="flex items-center justify-between p-3">
-          <a href="/newsletter/lists/{list.id}" class="font-medium text-sm hover:underline">{list.name}</a>
+          <a href="/newsletter/lists/{list.id}" class="min-w-0 font-medium text-sm hover:underline">{list.name}</a>
           <button onclick={() => deleteList(list.id)} class="text-sm text-rust hover:underline">{$t('members.action.delete')}</button>
         </div>
       {/each}
@@ -65,9 +65,12 @@
 </div>
 
 <style>
-  /* The larger touch text (app.css, #219) must not push the button off a phone: the field gives way. A style rule,
-     not a utility class: in the browser tests Tailwind generated no class that only a module file uses. */
-  @media (pointer: coarse) {
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .list-page { max-width: min(48rem, 100%); }
+  /* The larger touch text (app.css, #219), or a window zoomed as narrow as a phone, must not push the button off the
+     screen: the field gives way. A style rule, not a utility class: in the browser tests Tailwind generated no class
+     that only a module file uses. */
+  @media (pointer: coarse), (max-width: 439.98px) {
     form input { min-width: 0; }
   }
 </style>

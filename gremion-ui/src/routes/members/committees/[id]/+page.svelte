@@ -1060,9 +1060,10 @@
 </div>
 
 <style>
-  /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219): the row
-     wraps instead of pushing the button out of the panel, and the search field keeps a usable width. */
-  @media (pointer: coarse) {
+  /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219), and a phone
+     or a window zoomed as narrow has little room: the row wraps instead of pushing the button out of the panel, and
+     the search field keeps a usable width. */
+  @media (pointer: coarse), (max-width: 439.98px) {
     .member-add-row { flex-wrap: wrap; }
     .member-add-row input { flex-basis: 12em; min-width: 0; }
   }
