@@ -414,6 +414,26 @@ describe('/messages — the button "Ältere Nachrichten laden"', () => {
     expect(get(roomStore)[SECOND.roomId]!.messages.map((m) => m.body)).toEqual(bodies(90, 90))
   })
 
+  it('puts the answer to the button into its own room after another room was opened', async () => {
+    const running = deferred()
+    const { fetchMock } = await open({
+      rooms: [ROOM, SECOND],
+      history: async (roomId) => (roomId === ROOM.roomId ? running.promise : pageOf([])),
+    })
+    await deliver([{ events: range(11, 40) }, { roomId: SECOND.roomId, events: [msg(90)] }])
+    await clickLoad()
+
+    await fireEvent.click(roomButton(SECOND.name))
+    await settle()
+    running.resolve(pageOf(range(1, 10)))
+    await settle()
+
+    expect(historyCalls(fetchMock).filter((c) => c.roomId === ROOM.roomId)).toEqual([{ roomId: ROOM.roomId, from: null }])
+    expect(texts()).toEqual(bodies(90, 90))
+    expect(get(roomStore)[ROOM.roomId]!.messages.map((m) => m.body)).toEqual(bodies(1, 40))
+    expect(get(roomStore)[SECOND.roomId]!.messages.map((m) => m.body)).toEqual(bodies(90, 90))
+  })
+
   it('keeps a position that is further back when the first page is loaded again after a reconnect', async () => {
     const pages: Record<string, Answer> = { '': pageOf(range(21, 30), 't1'), t1: pageOf(range(11, 20), 't2'), t2: pageOf(range(1, 10), 't3') }
     const { fetchMock } = await open({ history: async (_, from) => pages[from ?? '']! })
@@ -493,6 +513,39 @@ describe('/messages — deletions and the history', () => {
 
     expect(texts()).toEqual([DELETED_LINE, 'Beitrag 2', 'Beitrag 3', 'Beitrag 4'])
     expect(get(roomStore)[ROOM.roomId]!.messages[0]!.body).toBe('')
+  })
+
+  it('drops the answer to its own request when the page was left in the meantime', async () => {
+    const running = deferred()
+    const first = await open({ history: async () => running.promise })
+    await deliver([{ events: range(3, 4) }])
+    first.unmount()
+
+    await open()
+    expect(FakeEventSource.instances).toHaveLength(2)
+    // The deletion of a message the list does not hold, reported to the page that is open now.
+    await deliver([{ events: range(5, 34), redactions: [msg(1).eventId] }])
+    running.resolve(pageOf(range(1, 4), 't1'))
+    await settle()
+
+    expect(texts()).toEqual(bodies(3, 34))
+  })
+
+  it('drops the answer to the button, and asks no further, when the page was left in the meantime', async () => {
+    const running = deferred()
+    const first = await open({ history: async () => running.promise })
+    await deliver([{ events: range(5, 34) }])
+    await clickLoad()
+    first.unmount()
+
+    const { fetchMock } = await open()
+    await deliver([{ events: range(5, 34), redactions: [msg(1).eventId] }])
+    // Nothing new in it for the list, but an end: a page that is still open would ask for the next one.
+    running.resolve(pageOf(range(5, 6), 't1'))
+    await settle()
+
+    expect(historyCalls(fetchMock)).toEqual([])
+    expect(get(roomStore)[ROOM.roomId]!.historyEnd).toBeUndefined()
   })
 
   it('takes a deleted copy of the history over the loaded message', async () => {
