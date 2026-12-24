@@ -42,6 +42,8 @@ interface Person {
 const h = vi.hoisted(() => ({
   server: 'raised' as 'raised' | 'shipped' | 'small',
   people: new Map<string, { id: string; username: string; firstName: string; lastName: string }>(),
+  // The sign-in ids the erasure reports know: there is no database, so a case writes the id here.
+  erased: new Set<string>(),
   // Set by the one case of the end of a switched-off module, which has no database for these two calls.
   karenz: null as null | { audit: string[] }
 }))
@@ -86,6 +88,16 @@ vi.mock('$lib/server/keycloak-admin', () => ({
       return person
     }
   })
+}))
+
+// No database here: whatever still asks one is refused when it asks, not when it takes the client.
+vi.mock('$lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getDb: () => () => Promise.reject(new Error('no database in this proof'))
+}))
+
+vi.mock('$lib/server/erasure/erased-people', () => ({
+  erasedSubjects: async (_db: unknown, _tenantId: string, ids: readonly string[]) => new Set(ids.filter((id) => h.erased.has(id)))
 }))
 
 vi.mock('$lib/server/governance/provisioning/ledger', async (importOriginal) => {
@@ -811,6 +823,29 @@ describe('chat polls on a real chat server, limits raised', () => {
       const data = answer.body.data as PollResult
       expect([data.voters, data.answers[0]?.votes, data.answers[0]?.names, data.answers[0]?.unnamed]).toEqual([2, 2, ['Alva Ampersand'], 1])
       for (const secret of namesAndIdsOf(erased)) expect(answer.text.includes(secret), `the answer holds ${secret}`).toBe(false)
+    })
+
+    it('an erased account: its messages stay readable for a member who joins later, and nothing names it', async () => {
+      const erased = account('gone', 'Gerda', 'Gladwell')
+      const later = account('later', 'Lena', 'Lakeland')
+      const roomId = await room('erasure and content', alice(), erased)
+      const said = await message(erased, roomId, 'the text stays')
+      const outcome = await messagingErasureHook.erase({ tenantId: `proof-${h.server}`, subjectId: erased.id, db: null })
+      expect(outcome).toMatchObject({ status: 'erased' })
+
+      // First by the switched-off chat account alone, then also by the report of the erasure.
+      await token(later)
+      await getSynapseAdmin().forceJoinRoom(roomId, later.userId)
+      for (const reported of [false, true]) {
+        if (reported) h.erased.add(erased.id)
+        __resetSenderNamesForTests()
+        for (const reader of [alice(), later]) {
+          const answer = await call(route.history, 'GET', reader, { roomId })
+          const shown = (answer.body.data as { messages: MatrixMessage[] }).messages.find((m) => m.eventId === said)
+          expect(shown?.body, `the message as ${reader.firstName} reads it: ${answer.text}`).toBe('the text stays')
+          for (const secret of namesAndIdsOf(erased)) expect(answer.text.includes(secret), `the answer for ${reader.firstName} holds ${secret}`).toBe(false)
+        }
+      }
     })
   })
 
