@@ -115,6 +115,13 @@ function numberedName(name: string, n: number): string {
   return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`
 }
 
+/** Whether the browser can still read it. Chromium gives a removed file the size 0 and reads an empty slice of it without
+ *  an error, so what says it is empty is read as a whole. */
+function readable(body: Blob): Promise<boolean> {
+  const probe = body.size > 0 ? body.slice(0, 1) : body
+  return probe.arrayBuffer().then(() => true, () => false)
+}
+
 async function reasonOf(res: Response): Promise<FailureReason> {
   switch (res.status) {
     case 400:
@@ -292,9 +299,9 @@ export class ImportRun {
       } catch (err) {
         this.abort.signal.throwIfAborted()
         // a file that is gone or was changed since it was picked breaks the request too: trying again does not help
-        const unreadable = init.body instanceof Blob && (await init.body.slice(0, 1).arrayBuffer().then(() => false, () => true))
+        const gone = init.body instanceof Blob && !(await readable(init.body))
         this.abort.signal.throwIfAborted()
-        if (unreadable) throw new Refused('unreadable')
+        if (gone) throw new Refused('unreadable')
         onBroken?.()
         if (broken >= delays.length) throw new Refused('unreachable')
         console.warn('[FileBrowser] a request did not get through', err)
@@ -508,7 +515,7 @@ export class ImportRun {
       if (this.abort.signal.aborted) return
     }
     this.state.running = this.state.running.filter((r) => r !== row)
-    this.state.bytesSent += file.size - row.sent
+    this.state.bytesSent += row.size - row.sent
     if (reason === null) {
       this.pending.delete(job.item)
       this.state.uploaded++
@@ -553,23 +560,26 @@ export class ImportRun {
   /** The parts of one file strictly in order; a part that did not get through is sent again by itself. */
   private async putParts({ item, address, overwrite }: Job, row: RunningFile): Promise<Response> {
     const { file } = item
-    const bytes = partBytesFor(file.size)
-    const parts = Math.ceil(file.size / bytes)
+    const { size } = row
+    const bytes = partBytesFor(size)
+    const parts = Math.ceil(size / bytes)
     // a file sent again goes into the same upload folder: its parts are written over, not added to the server's disk
-    const sentTo = `${address} ${file.size}`
+    const sentTo = `${address} ${size}`
     const uploadId = this.uploadIds.get(sentTo) ?? crypto.randomUUID()
     this.uploadIds.set(sentTo, uploadId)
     const finalPath = address.split('/').map(decodeURIComponent).join('/')
     for (let index = 0; ; index++) {
+      // removed or changed on the device meanwhile: its parts would not make one file
+      if (file.size !== size) throw new Refused('unreadable')
       const query = new URLSearchParams({
         uploadId,
         finalPath,
         chunkIndex: String(index),
         totalChunks: String(parts),
-        totalSize: String(file.size),
+        totalSize: String(size),
         ...(overwrite ? { overwrite: 'true' } : {}),
       })
-      const end = Math.min(file.size, (index + 1) * bytes)
+      const end = Math.min(size, (index + 1) * bytes)
       const res = await this.request(`/api/files/upload-chunk?${query}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },

@@ -326,6 +326,35 @@ describe('ImportRun', () => {
     expect(states.at(-1)).toMatchObject({ phase: 'done', stopped: null, uploaded: 1 })
   })
 
+  it('a removed file has the size 0 in some browsers: it is listed as not readable, and nothing more of it is sent', async () => {
+    const api = server()
+    let there = true
+    const removable = (name: string, bytes: number) => {
+      const f = new File(['x'], name)
+      Object.defineProperty(f, 'size', { get: () => (there ? bytes : 0) })
+      f.slice = () => new Blob(there ? ['p'] : [])
+      f.arrayBuffer = () => (there ? Promise.resolve(new ArrayBuffer(1)) : Promise.reject(new DOMException('', 'NotFoundError')))
+      return f
+    }
+    const fetcher = async (url: string, init?: RequestInit) => {
+      if (init?.body instanceof File && !there) throw new TypeError('Failed to fetch')
+      const res = await api.fetcher(url, init)
+      // both go away once the first part of the large one is through
+      if (url.includes('chunkIndex=0')) there = false
+      return res
+    }
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: fetcher as typeof fetch, retryDelays: [0, 0], onChange: (s) => states.push(s) })
+    await importRun.start({
+      files: [removable('large.mp4', 2 * PART_BYTES), removable('large2.mp4', 2 * PART_BYTES)].map((f) => ({ dirs: [], file: f })),
+      folders: [],
+      unreadable: [],
+    })
+    expect(partsOf(api.calls).map((p) => `${p.get('finalPath')}:${p.get('chunkIndex')}`)).toEqual(['large.mp4:0'])
+    expect(states.at(-1)!.failed).toEqual([{ name: 'large.mp4', reason: 'unreadable' }, { name: 'large2.mp4', reason: 'unreadable' }])
+    expect([...api.files.keys()]).toEqual([])
+  })
+
   it('tries the failed ones again, with the answer given before', async () => {
     const api = server({ 'b.txt': 9 })
     api.scripted.push({ match: (c) => c.method === 'PUT' && c.url.includes('a.txt'), answer: () => api.json(500, {}) })
