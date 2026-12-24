@@ -13,6 +13,8 @@
   import BasisFields from '$lib/components/members/BasisFields.svelte'
   import GroupMemberSetting from './GroupMemberSetting.svelte'
   import BulkEndDialog, { type BulkEndInput, type OfficeHolder } from '$lib/components/members/BulkEndDialog.svelte'
+  import EditCommitteeDialog, { type CommitteeEdit } from './EditCommitteeDialog.svelte'
+  import { folderCanCarry } from '$lib/governance/folder-name'
   import TermBadge from '$lib/components/members/TermBadge.svelte'
   import { basisBody, basisProblem, emptyBasis, type BasisInput } from '$lib/components/members/basis'
   import { FIELD, answerText, isStepUp, warningTexts, type AnswerBody } from '$lib/components/members/member-answers'
@@ -24,6 +26,7 @@
   // controls follow the right in this committee. Otherwise the page is as it always was and the old role decides.
   const kernel = $derived(data.roster === 'kernel')
   const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
+  const canEditStructure = $derived(kernel ? (data.rights?.editStructure ?? false) : data.isAdmin)
   // deleting and setting the services up again: the old role, narrowed where the server says the right is missing
   const canEditUnit = $derived(data.isAdmin && data.rights?.editUnit !== false)
 
@@ -436,6 +439,28 @@
     await invalidateAll()
   }
 
+  // ── Rename and move ───────────────────────────────────────────────────────
+  let editing = $state<{ initial?: CommitteeEdit; back?: boolean } | null>(null)
+  // The rename that was just saved, for what does not follow a new name.
+  let renamed = $state<{ unitId: string; name: string } | null>(null)
+  const renamedHere = $derived(renamed !== null && renamed.unitId === data.committee.id ? renamed.name : null)
+  const hasRoom = $derived(data.resources.some((r) => r.subsystem === 'matrix' && r.made))
+  // `never`: the folder cannot take the name (the server leaves it and holds the step as done, so the name is looked at here). `later`: it is due.
+  const folderNote = $derived.by(() => {
+    const folder = data.resources.find((r) => r.subsystem === 'nextcloud')
+    if (renamedHere === null || folder === undefined) return null
+    if (!folderCanCarry(renamedHere)) return 'never'
+    return folder.status === 'ok' ? null : 'later'
+  })
+
+  async function committeeSaved(saved: { renamedTo: string | null; notices: string[] }) {
+    editing = null
+    cameBack = false
+    renamed = saved.renamedTo === null ? null : { unitId: data.committee.id, name: saved.renamedTo }
+    rosterNotices = [...new Set([$t('members.admin.committee.edit.saved'), ...saved.notices])]
+    await invalidateAll()
+  }
+
   // Back from the second factor: the same dialog, filled in as it was left.
   interface Kept {
     bulk?: BulkEndInput
@@ -445,6 +470,7 @@
     remove?: { id: string; name: string }
     deleteUnit?: boolean
     groupRole?: string
+    edit?: CommitteeEdit
   }
   // the group setting as it was chosen before the trip to the second factor
   let groupChoice = $state<string | undefined>()
@@ -489,6 +515,9 @@
       rosterNotices = [back]
     } else if (kept.groupRole !== undefined) {
       groupChoice = kept.groupRole
+      rosterNotices = [back]
+    } else if (kept.edit) {
+      editing = { initial: kept.edit, back: true }
       rosterNotices = [back]
     }
   })
@@ -550,24 +579,36 @@
 
 <div class="w-full">
   <!-- Header -->
-  <div class="mb-5 flex items-start justify-between gap-4">
-    <div>
+  <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0 flex-1 basis-60">
       <h1 class="text-xl font-semibold">{data.committee.name}</h1>
       {#if data.committee.description}
         <p class="text-sm text-ink-muted mt-1">{data.committee.description}</p>
       {/if}
     </div>
-    {#if canEditUnit}
+    {#if canEditUnit || canEditStructure}
       <div class="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          onclick={() => (deleteDialogOpen = true)}
-          disabled={deleting}
-          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
-          title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
-        >
-          {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
-        </button>
+        {#if canEditStructure}
+          <button
+            type="button"
+            onclick={() => (editing = {})}
+            class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)] {touch}"
+            lang={$lang}
+          >
+            {$t('members.admin.committee.edit.open', { kindLabel })}
+          </button>
+        {/if}
+        {#if canEditUnit}
+          <button
+            type="button"
+            onclick={() => (deleteDialogOpen = true)}
+            disabled={deleting}
+            class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
+            title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
+          >
+            {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -605,6 +646,20 @@
   {#each rosterNotices as notice (notice)}
     <p class="mb-4 text-sm text-ink-muted" role="status">{notice}</p>
   {/each}
+  {#if renamedHere !== null && hasRoom}
+    <p class="mb-4 text-sm text-ink-muted" role="status" lang={$lang}>
+      {$t('members.admin.committee.edit.room_keeps_name')}
+      <!-- room management admits the council admin only -->
+      {#if data.isAdmin}
+        <a href="/messages/manage" class="inline-flex min-h-[var(--touch-target-min)] items-center text-accent hover:underline">{$t('members.admin.committee.edit.room_manage')}</a>
+      {/if}
+    </p>
+  {/if}
+  {#if folderNote !== null}
+    <p class="mb-4 text-sm text-ink-muted" role="status" lang={$lang}>
+      {folderNote === 'never' ? $t('members.admin.committee.edit.folder_never') : $t('members.admin.committee.edit.folder_later')}
+    </p>
+  {/if}
 
   {#if kernel && data.groupSetting}
     {#key groupChoice}
@@ -890,6 +945,22 @@
         </div>
       {/each}
     </div>
+  {/if}
+
+  {#if editing}
+    <EditCommitteeDialog
+      unitId={data.committee.id}
+      {kindLabel}
+      currentName={data.committee.name}
+      currentParentId={data.committee.parent_id}
+      parents={data.moveParents}
+      {hasRoom}
+      initial={editing.initial}
+      cameBack={editing.back ?? false}
+      onClose={() => (editing = null)}
+      onSaved={committeeSaved}
+      onStepUp={(input) => leaveForStepUp(keptName, { edit: input }, `/members/committees/${data.committee.id}`, navigate)}
+    />
   {/if}
 
   {#if bulk}

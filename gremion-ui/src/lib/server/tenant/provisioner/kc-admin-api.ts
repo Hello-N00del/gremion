@@ -13,7 +13,7 @@
 // unit-testable with a scripted fake KC; the live wiring (token fetch + fetch)
 // lives in the CLI.
 
-import { matrixSafeUsername } from './matrix-safe-username'
+import { createWithNeutralUsername } from './neutral-username'
 
 /** A method+path+body transport against KC. `path` is the full admin path
  *  starting with `/admin/realms/...`. Throws on a non-OK HTTP response (the
@@ -139,8 +139,6 @@ export function stepup2faGateProblem(execs: readonly FlowExecRep[]): string | nu
   }
   return null
 }
-
-export { matrixSafeUsername }
 
 export class KcProvisionApi {
   constructor(private readonly transport: KcTransport) {}
@@ -615,7 +613,8 @@ export class KcProvisionApi {
    * password: the user gets UPDATE_PASSWORD + CONFIGURE_TOTP and ONE
    * execute-actions mail, sent from the realm's own sender. Idempotent and
    * crash-safe: a user that exists (created now, found by email, or a 409 on
-   * create) is ADOPTED; the invite is recorded on the user
+   * create) is ADOPTED and keeps its username; a new one gets a random,
+   * neutral username (neutral-username.ts). The invite is recorded on the user
    * (attribute gremion_invited_at) and sent only while that mark is absent, so
    * a rerun sends nothing and a crash between create and send still invites.
    */
@@ -648,15 +647,20 @@ export class KcProvisionApi {
     let created = false
     if (!found) {
       try {
-        await this.realmReq(realm, 'POST', '/users', {
-          username: matrixSafeUsername(email),
-          email,
-          emailVerified: false,
-          enabled: true,
-          requiredActions,
-          ...(spec.firstName ? { firstName: spec.firstName } : {}),
-          ...(spec.lastName ? { lastName: spec.lastName } : {}),
-        })
+        await createWithNeutralUsername(
+          (username) =>
+            this.realmReq(realm, 'POST', '/users', {
+              username,
+              email,
+              emailVerified: false,
+              enabled: true,
+              requiredActions,
+              ...(spec.firstName ? { firstName: spec.firstName } : {}),
+              ...(spec.lastName ? { lastName: spec.lastName } : {}),
+            }),
+          // A conflict while no account holds the address was about the username: draw another one.
+          async (err) => statusFrom(err) === 409 && !(await find()).some((u) => u.email?.toLowerCase() === email),
+        )
         created = true
       } catch (err) {
         if (statusFrom(err) !== 409) throw err

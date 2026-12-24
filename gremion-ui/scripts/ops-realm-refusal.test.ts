@@ -12,6 +12,7 @@ const refuse = (over: Partial<Parameters<typeof opsRealmRefusal>[0]>) =>
   opsRealmRefusal({
     realm: 'platform',
     templateText: TEMPLATE,
+    formerTemplates: [OLD_TEMPLATE],
     origin: ORIGIN,
     storedFingerprint: opsRealmFingerprint(TEMPLATE, OTHER),
     storedRedirectUris: [`${OTHER}/*`],
@@ -35,12 +36,40 @@ describe('ops realm refusal', () => {
     expect(r.message).toContain('step 8a of docs/ops/runbook/upgrade.md does not apply')
   })
 
-  it('a realm made for THIS origin by an earlier template is a template mismatch: step 8a, with its precondition', () => {
+  it('a realm made for THIS origin by an earlier template is a template mismatch: step 8a', () => {
     const r = refuse({ origin: OTHER, storedFingerprint: opsRealmFingerprint(OLD_TEMPLATE, OTHER) })
     expect(r.kind).toBe('template')
+    expect(r.message).toContain('so its template is the difference')
     expect(r.message).toContain('docs/ops/runbook/upgrade.md, step 8a')
-    expect(r.message).toContain('precondition')
+    expect(r.message).not.toContain('precondition')
     expect(r.message).not.toContain('cannot change in place')
+  })
+
+  it('a fingerprint of no template this release knows as earlier is refused by name, with what to do', () => {
+    const newer = opsRealmFingerprint('{"realm":"platform","fixture":"a later template"}', OTHER)
+    const r = refuse({ origin: OTHER, storedFingerprint: newer })
+    expect(r.kind).toBe('unknown-template')
+    expect(r.message).toContain(`fingerprint ${newer}`)
+    expect(r.message).toContain('not that of an earlier template this release knows')
+    expect(r.message).toContain('a later release may have made the realm')
+    expect(r.message).toContain('Run init from that release or a later one')
+    expect(r.message).toContain('docs/ops/runbook/upgrade.md, step 8a')
+    expect(r.message).not.toContain('brings up to date')
+  })
+
+  it('an earlier template is known for the origin the realm was made for only', () => {
+    expect(refuse({ origin: OTHER, storedFingerprint: opsRealmFingerprint(OLD_TEMPLATE, ORIGIN) }).kind).toBe('unknown-template')
+  })
+
+  it('a realm with no fingerprint is not sent back to the command that just refused it', () => {
+    for (const storedFingerprint of [undefined, '']) {
+      const r = refuse({ origin: OTHER, storedFingerprint })
+      expect(r.kind).toBe('template')
+      expect(r.message).toContain('(fingerprint absent)')
+      expect(r.message).toContain('carries no fingerprint')
+      expect(r.message).toContain('leaves it unchanged')
+      expect(r.message).not.toContain('gremion-tenant init')
+    }
   })
 
   it('a client that was read and carries no redirect URI is "no redirect URI", not "unreadable": both remedies are pointed at', () => {
@@ -69,7 +98,8 @@ describe('ops realm refusal', () => {
     expect(both.message).toContain(`made for the panel origin ${OTHER}`)
     expect(both.message).toContain('the origin and the template both differ')
     expect(both.message).toContain('cannot change in place')
-    expect(both.message).toContain('step 8a (read its precondition first)')
+    expect(both.message).toContain('docs/ops/runbook/upgrade.md, step 8a')
+    expect(both.message).not.toContain('precondition')
     expect(both.message).not.toContain('does not say which origin')
   })
 

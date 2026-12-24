@@ -154,9 +154,11 @@ export interface RosterWarning {
    * `term_end_kept`: a placement of a person whose stored term has an end was asked with no end: the kernel keeps the stored end (an omitted end is
    * "no end given", not "remove the end"); `detail` is `membership`.
    * `audit_failed`: the act was done and its audit entry could not be written.
+   * `group_move_failed`: a committee was moved and its sign-in group was not moved under the new parent's group.
    */
-  code: 'projection_failed' | 'term_end_kept' | 'audit_failed'
-  /** projection_failed: keycloak_failed | realm_role_missing | sessions_not_ended | projection_error; term_end_kept: membership; audit_failed: the field of the entry */
+  code: 'projection_failed' | 'term_end_kept' | 'audit_failed' | 'group_move_failed'
+  /** projection_failed: keycloak_failed | realm_role_missing | sessions_not_ended | projection_error; term_end_kept: membership; audit_failed: the field of the
+   *  entry; group_move_failed: parent_without_group, held_by_another_unit, platform_group, or the class of the error */
   detail: string
   /** the person the warning is about; an `audit_failed` warning names no person */
   personId?: string

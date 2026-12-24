@@ -1030,8 +1030,10 @@ The hand procedure, in a window:
    as its platform step: `gremion-tenant init`, run from the new release tree with
    `GREMION_RELEASE_DIR` naming that tree, so that it starts the one-shot of the active colour and runs
    the new image's migrations. The call does more than migrate: it renders the panel and one-shot
-   secrets, creates or checks the ops realm, sets the ops realm's sender, and restarts the executor,
-   and the upgrade runbook describes the refusals of its realm and governance parts. This repository
+   secrets, creates the ops realm, checks it or brings one made from an earlier template up to date,
+   sets the ops realm's sender, and restarts the executor,
+   and the upgrade runbook describes what its realm part sets and refuses (step 8a) and the refusals
+   of its governance part. This repository
    does not say that a second run is harmless; the only evidence is that the state tier repeats the
    call on a retry. Run it once, read what it prints, and skip it only if your upgrade procedure has
    just run it.

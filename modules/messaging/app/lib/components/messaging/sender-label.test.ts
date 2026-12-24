@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fallbackSenderName, senderInitials, senderLabel } from './sender-label'
 
-// The Keycloak username of an invited user is the address with every other character encoded as
+// The Keycloak username of an account made earlier can be the address with every other character encoded as
 // _hh; Synapse takes it as the Matrix localpart. So a raw sender id can carry an address.
 const RAW = '@max.mustermann_40example.org:matrix.example.org'
 
@@ -25,6 +25,19 @@ describe('fallbackSenderName', () => {
   it('has a label for an empty or malformed id', () => {
     expect(fallbackSenderName('')).toBe('Unbekannt')
     expect(fallbackSenderName('@:matrix.example.org')).toBe('Unbekannt')
+  })
+})
+
+describe('fallbackSenderName with a random user name', () => {
+  it('makes no name from it, also behind a customer prefix the caller does not know', () => {
+    expect(fallbackSenderName('@k7md-x3qp:matrix.example.org')).toBe('Unbekannt')
+    expect(fallbackSenderName('@acme.k7md-x3qp:matrix.example.org', 'acme')).toBe('Unbekannt')
+    expect(fallbackSenderName('@acme.k7md-x3qp:matrix.example.org')).toBe('Unbekannt')
+    expect(senderLabel('@k7md-x3qp:matrix.example.org', '')).toBe('Unbekannt')
+  })
+
+  it('keeps a name of the same length that has a vowel', () => {
+    expect(fallbackSenderName('@hans-dorf:matrix.example.org')).toBe('Hans Dorf')
   })
 })
 

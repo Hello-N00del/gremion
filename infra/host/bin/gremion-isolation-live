@@ -63,7 +63,9 @@ set -euo pipefail
 #   per customer, the SAME in both:
 #     an org unit named NAME (default isoprobe), with its chat room and its files folder,
 #     a member whose username is USER (default isoprobe) -- ONLY a name that starts with
-#       `isoprobe` is accepted: this is never a real person --, a member of that unit,
+#       `isoprobe` is accepted: this is never a real person --, a member of that unit
+#       (create this user in the realm's admin console with that user name: the app's
+#       invitation draws a random one),
 #     in the unit folder one file named isoprobe-<slug>.odt,
 #     one poll titled isoprobe-<slug>,
 #     one calendar event titled isoprobe-<slug> within 366 days of today.
