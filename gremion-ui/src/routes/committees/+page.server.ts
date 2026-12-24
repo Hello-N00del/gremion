@@ -5,7 +5,7 @@ import { getDataProvider } from '$lib/server/modules/runtime-registry'
 import { Role } from '$lib/auth/types'
 import { hasRole } from '$lib/auth'
 import { can } from '$lib/rights/can'
-import { getRollout } from '$lib/server/rollout'
+import { rosterIsKernel } from '$lib/server/governance/committee-route'
 import { ACT_RIGHTS } from '$lib/server/members-admin/act-rights'
 import { GREMION_ORG_SCHEMA } from '$lib/server/governance/org-schema'
 import { unitKindLabel } from '$lib/governance/unit-kind-label'
@@ -43,14 +43,9 @@ function kindWord(n: OrgTreeNode): string {
   return !n.ou.kind_label && seeded && n.kind_friendly === seeded.label ? unitKindLabel({ kind: n.ou.kind }) : n.kind_friendly
 }
 
-/** On a kernel roster the create route asks the right in the kernel model; a source that cannot be read counts as `app`. */
+/** On a kernel roster the create route asks the right in the kernel model. */
 async function createRefused(userId: string): Promise<boolean> {
-  try {
-    if ((await getRollout('roster.source')) !== 'kernel') return false
-  } catch {
-    return false
-  }
-  return !(await can({ id: userId }, ACT_RIGHTS.unitEdit, 'customer'))
+  return (await rosterIsKernel()) && !(await can({ id: userId }, ACT_RIGHTS.unitEdit, 'customer'))
 }
 
 export const load: PageServerLoad = async ({ locals }) => {

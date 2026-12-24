@@ -16,7 +16,7 @@ import { evaluate, rightDef, type RightKey } from '@gremion/rights'
 import { m } from '$lib/i18n/paraglide/messages.js'
 import { can } from '$lib/rights/can'
 import { loadFacts } from '$lib/rights/load'
-import { getRollout } from '$lib/server/rollout'
+import { rosterIsKernel } from '$lib/server/governance/committee-route'
 import { rosterRead } from '$lib/server/roster/ids'
 import { failure, success } from './errors'
 import { customerScopeId } from './audit'
@@ -28,14 +28,6 @@ import { basisSchema } from './voting'
 import { authorise, isUuid, type Denied } from './scope'
 
 type Ev = Parameters<typeof authorise>[0]
-
-async function rosterIsKernel(): Promise<boolean> {
-  try {
-    return (await getRollout('roster.source')) === 'kernel'
-  } catch {
-    return false
-  }
-}
 
 /** The kernel's own maximum (EndTenuresBulkRequest.tenureIds.maxItems). */
 const MAX_BULK_IDS = 200

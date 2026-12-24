@@ -21,7 +21,8 @@ async function mayInvite(user: { id: string }): Promise<boolean> {
 async function switchRefused(userId: string): Promise<boolean> {
   try {
     if ((await rightsModeOf('kernel')) !== 'decide') return false
-  } catch {
+  } catch (err) {
+    console.error(`[members] the account switches are not told apart (${err instanceof Error ? err.name : 'error'})`)
     return false
   }
   return !(await can({ id: userId }, 'idt.person.manage', 'customer'))

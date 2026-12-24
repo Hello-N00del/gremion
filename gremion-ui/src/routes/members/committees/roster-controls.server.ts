@@ -1,16 +1,8 @@
 // What the members pages ask about the kernel roster (user management). While the roster is kept in the app nothing here applies and no right is asked:
 // the pages answer by the old roles alone. A source that cannot be read counts as `app`.
 import { can } from '$lib/rights/can'
+import { rosterIsKernel } from '$lib/server/governance/committee-route'
 import { ACT_RIGHTS } from '$lib/server/members-admin/act-rights'
-import { getRollout } from '$lib/server/rollout'
-
-async function rosterIsKernel(): Promise<boolean> {
-  try {
-    return (await getRollout('roster.source')) === 'kernel'
-  } catch {
-    return false
-  }
-}
 
 export interface RosterControls {
   /** add and remove members, give and take offices */

@@ -13,12 +13,15 @@ const U1 = '00000000-0000-7000-8000-0000000000c1'
 const h = vi.hoisted(() => ({
   source: 'kernel' as 'app' | 'kernel' | 'down',
   grants: [] as unknown[],
-  mode: 'shadow' as 'shadow' | 'decide',
+  mode: 'shadow' as 'shadow' | 'decide' | 'down',
 }))
 
 vi.mock('$lib/server/rollout', () => ({
   getRollout: vi.fn(async (key: string) => {
-    if (key !== 'roster.source') return h.mode
+    if (key !== 'roster.source') {
+      if (h.mode === 'down') throw new Error('unreadable')
+      return h.mode
+    }
     if (h.source === 'down') throw new Error('unreadable')
     return h.source
   }),
@@ -139,6 +142,17 @@ describe('the account switch of the member list', () => {
     h.mode = 'shadow'
     h.grants = MEMBER_ONLY
     expect(await load()).not.toHaveProperty('mayToggle')
+  })
+
+  it('is left to the old role, and the failure logged, while the mode cannot be read', async () => {
+    h.source = 'kernel'
+    h.mode = 'down'
+    h.grants = MEMBER_ONLY
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await load()).not.toHaveProperty('mayToggle')
+    expect(logged.mock.calls).toEqual([['[members] the account switches are not told apart (Error)']])
+    logged.mockRestore()
+    h.mode = 'shadow'
   })
 
   it('is taken away where the right decides and is missing', async () => {

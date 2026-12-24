@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { A, B, matrixFacts, type Persona } from '$lib/server/members-admin/testing/act-facts'
 import { Role } from '$lib/auth/types'
 
-const h = vi.hoisted(() => ({ facts: null as unknown, source: 'kernel' as 'app' | 'kernel' }))
+const h = vi.hoisted(() => ({ facts: null as unknown, source: 'kernel' as 'app' | 'kernel' | 'down' }))
 vi.mock('$lib/rights/load', () => ({ loadFacts: async () => h.facts }))
-vi.mock('$lib/server/rollout', () => ({ getRollout: async () => h.source }))
+vi.mock('$lib/server/rollout', () => ({
+  getRollout: async () => {
+    if (h.source === 'down') throw new Error('unreadable')
+    return h.source
+  },
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({ buildOrgTree: async () => [] }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({ getDataProvider: () => undefined }))
 
@@ -50,5 +55,17 @@ describe('the create link of the overview', () => {
     expect(await canCreate()).toBe(false)
     h.source = 'app'
     expect(await canCreate()).toBe(true)
+  })
+})
+
+describe('a roster source that cannot be read', () => {
+  it('counts as app for both pages, and is logged by each', async () => {
+    h.source = 'down'
+    as('plainMember')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await rosterControls('u-1', A)).toBeNull()
+    expect(await canCreate()).toBe(true)
+    expect(logged.mock.calls).toEqual(Array(2).fill(['[committee-route] the roster source could not be read (code roster_source_unreadable, Error)']))
+    logged.mockRestore()
   })
 })
