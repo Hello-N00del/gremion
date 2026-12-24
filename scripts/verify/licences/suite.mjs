@@ -13,8 +13,9 @@
 //                 so compared with it. A record that lists versions holds for
 //                 those only, on every machine
 //   exceptions    name, exact declared string (or null), reason, date; with
-//                 null also the exact version, since there is no string whose
-//                 change could be noticed
+//                 null, or with text that is no SPDX expression, also the exact
+//                 version: what such a statement means can change with a release
+//                 while the statement stays the same
 // A name may end in `*`. Whatever is not shown to be allowed is refused.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -143,7 +144,10 @@ function readPolicy(policy) {
     if (e.declared !== null && !isText(e.declared)) return 'needs "declared" (the exact string, or null for none stated)'
     if (!isText(e.reason)) return 'needs a reason'
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date ?? '')) return 'needs the date of the review (YYYY-MM-DD)'
-    if (e.declared === null && !isText(e.version)) return 'declares none stated, so it needs an exact "version"'
+    const isExpression = e.declared !== null && satisfies(e.declared, new Set()) !== null
+    if (!isExpression && !isText(e.version)) {
+      return `${e.declared === null ? 'declares none stated' : 'declares text that is no SPDX expression'}, so it needs an exact "version"`
+    }
     return null
   })
   return { allowed: new Set(policy.allowed), notInstalled, exceptions, problems }
@@ -185,9 +189,10 @@ function refusals({ name, version, copies, optional }, { allowed, notInstalled, 
   return stated.flatMap((licence) => {
     if (licence !== null && satisfies(licence, allowed) === true) return []
     if (excepted.some((e) => e.declared === licence)) return []
-    const older = licence === null ? named.filter((e) => e.declared === null).map((e) => e.version) : []
+    const older = named.filter((e) => e.declared === licence && e.version !== undefined).map((e) => e.version)
     if (older.length > 0) {
-      return [`states no licence, and the exception is for version ${older.join(', ')}: read the licence of the new version and update the entry`]
+      const said = licence === null ? 'states no licence' : `declares ${show(licence)}`
+      return [`${said}, and the exception is for version ${older.join(', ')}: read the licence of the new version and update the entry`]
     }
     return [`licence ${show(licence)} is not on the allowed list`]
   })

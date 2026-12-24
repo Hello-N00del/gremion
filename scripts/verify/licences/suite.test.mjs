@@ -244,6 +244,17 @@ test('an exception for "none stated" goes red when the version moves', () => {
   assertRed(judge({ 'silent@1.0.1': { json: {} } }, { exceptions }), 'silent@1.0.1', 'read the licence of the new version and update the entry')
 })
 
+test('an exception for text that is no SPDX expression must name an exact version', () => {
+  for (const declared of ['SEE LICENSE IN LICENSE', 'Apache 2.0']) {
+    const bare = { exceptions: [exception({ name: 'x', declared })] }
+    assertRed(judge({ 'x@1.0.0': licensed(declared) }, bare), 'policy.json', '"version"')
+
+    const pinned = { exceptions: [exception({ name: 'x', declared, version: '1.0.0' })] }
+    assertGreen(judge({ 'x@1.0.0': licensed(declared) }, pinned))
+    assertRed(judge({ 'x@1.0.1': licensed(declared) }, pinned), 'x@1.0.1', 'read the licence of the new version and update the entry')
+  }
+})
+
 test('an entry that matches no lockfile package is red', () => {
   const packages = { 'here@1.0.0': licensed('MIT') }
   assertRed(judge(packages, { notInstalled: [{ name: 'gone-*', licence: 'MIT' }] }), 'gone-*')
