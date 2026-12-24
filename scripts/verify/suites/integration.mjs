@@ -19,6 +19,7 @@ import { combineParts } from '../lib/guard.mjs'
 import { headSha } from '../lib/git.mjs'
 import { run, spawnMissing, tail, toolAvailable } from '../lib/proc.mjs'
 import { REPO_ROOT, runVitestJson } from '../lib/vitest.mjs'
+import { MODULE_INTEGRATION_PARTS } from './integration-modules.mjs'
 
 // Q4 (recommended default, applied): test/integration/*.bats needs the full
 // stack including Keycloak, so it is excluded from every suite and listed in
@@ -567,6 +568,7 @@ export const INTEGRATION_PARTS = {
   'keycloak-stepup': (root) => keycloakStepupPart({ root }),
   'governance-db': (root) => governanceDbPart({ root }),
   'kernel-authz-db': (root) => kernelAuthzDbPart({ root }),
+  ...MODULE_INTEGRATION_PARTS,
 }
 
 export function runIntegrationSuite({ root = REPO_ROOT, only } = {}) {

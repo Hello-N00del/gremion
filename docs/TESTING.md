@@ -60,7 +60,7 @@ CI (`.github/workflows/ci.yml`) splits the same suites over the legs
 `verify-unit-bats-2`), the BATS leg that runs `test/host/cd-pipeline.bats`
 alone (`verify-unit-bats-cd-pipeline`, part `unit:bats-cd-pipeline`; the
 shards run every other bats file), `verify-integration-db`, `verify-integration-brokers`,
-`verify-integration-events-alert` and `verify-census`, and the `Lint` job fails when a
+`verify-integration-events-alert`, `verify-integration-modules` and `verify-census`, and the `Lint` job fails when a
 required suite is run by none of them or by more than one
 (`scripts/check-ci-verify-coverage.mjs`). The `unit:node` part runs
 `scripts/**/*.test.mjs`, which includes the tests of the documentation guards:
@@ -69,6 +69,11 @@ required suite is run by none of them or by more than one
 `make lint-hygiene` runs `scripts/kernel-hygiene-check.mjs` and `make
 lint-compliance` the marketing-copy check over `README.md` and
 `docs/about-gremion.md`.
+
+`verify-integration-modules` runs the database suites outside the web app.
+`integration:kernel-api` is `pnpm test:integration` in `services/kernel-api`
+(a scratch Postgres 18 with PgBouncer, and two proofs against a real
+Keycloak); it needs Docker, and `make verify` runs it too.
 
 Two CI jobs run beside the legs and are no part of the verify record:
 `browser-test` (`pnpm test:browser` in `gremion-ui`) and `e2e-smoke` (the

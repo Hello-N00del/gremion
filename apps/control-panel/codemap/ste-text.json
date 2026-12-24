@@ -1265,7 +1265,7 @@
           "nodeId": "file:apps/control-panel/Dockerfile"
         },
         {
-          "text": "This job waits for lint, for the twelve verify jobs and for docker-build. It also waits for the browser tests and for the smoke test of the pages. It joins the records of the verify jobs and judges them. It gives the one verdict of the run. On a pull request it accepts a skipped docker-build or census only when the job changes ran and found no change for it.",
+          "text": "This job waits for lint, for the thirteen verify jobs and for docker-build. It also waits for the browser tests and for the smoke test of the pages. It joins the records of the verify jobs and judges them. It gives the one verdict of the run. On a pull request it accepts a skipped docker-build or census only when the job changes ran and found no change for it.",
           "nodeId": "job:.github/workflows/ci.yml#verify-gate"
         },
         {
