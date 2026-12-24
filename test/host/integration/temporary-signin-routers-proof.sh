@@ -517,7 +517,7 @@ echo ""
 
 echo "PROBES — status, router, and what a stand-in received (recorded)"
 while read -r marker method host path code; do
-    router="$(jq -r --arg m "?m=${marker}" 'select((.RequestPath // "") | endswith($m)) | .RouterName // "-"' "$ACCESS" | head -n 1)"
+    router="$(jq -r --arg m "?m=${marker}" 'select((.RequestPath // "") | endswith($m)) | .RouterName // "-"' "$ACCESS" | head -n 1 || true)"
     arrived="$(awk -v m="?m=${marker}" 'index($4, m) && substr($4, length($4) - length(m) + 1) == m { print $2 " " $3 " " $4 }' "$WORK/received.txt" | head -n 1)"
     echo "        ${method} ${host}${path} -> ${code}, router ${router:-<no access-log entry>}, received ${arrived:-<nothing>}"
     if [[ "$code" == 000 ]]; then fail marker "${method} ${host}${path}: no answer at all"; fi
