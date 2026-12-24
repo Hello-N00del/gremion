@@ -118,7 +118,7 @@ describe('SynapseAdminClient.eraseUser', () => {
     ['clearing its profile', 'PUT /_synapse/admin/v2/users'],
   ])('ends the same when a run that stopped at %s is repeated', async (_step, failing) => {
     server.failing = failing
-    await expect(erase()).rejects.toThrow()
+    await expect(erase()).rejects.toThrow(/broken|could not be removed/)
 
     server.failing = null
     expect(await erase()).toBe(true)

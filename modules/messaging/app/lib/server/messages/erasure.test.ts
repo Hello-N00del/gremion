@@ -65,7 +65,7 @@ describe('messagingErasureHook', () => {
 
   it('forgets them also when the chat account could not be finished', async () => {
     const { h, forgetNames } = hook({ eraseUser: vi.fn<EraseUser>().mockRejectedValue(new Error('Synapse 502')) })
-    await expect(h.erase({ tenantId: 't', subjectId: 'kc-1', db: null })).rejects.toThrow()
+    await expect(h.erase({ tenantId: 't', subjectId: 'kc-1', db: null })).rejects.toThrow('Synapse 502')
     expect(forgetNames.mock.calls).toEqual([['t']])
   })
 })
