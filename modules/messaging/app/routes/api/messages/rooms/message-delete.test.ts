@@ -246,6 +246,24 @@ describe('DELETE message: the caller\'s own message', () => {
     }
   })
 
+  it('is deleted in a room whose state the service account may not read (a direct chat)', async () => {
+    h.getEvent.mockResolvedValue(eventBy(ME))
+    h.getRoomStateEvent.mockRejectedValue(inProcess(403))
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(h.redactEvent).toHaveBeenCalledTimes(1)
+    expectNoServiceAccountUse()
+  })
+
+  it('chat_unavailable and nothing redacted when the archive marker cannot be read', async () => {
+    h.getEvent.mockResolvedValue(eventBy(ME))
+    h.getRoomStateEvent.mockRejectedValue(inProcess(500))
+
+    expect(await remove({ user: MEMBER })).toEqual({ status: 503, code: 'chat_unavailable' })
+    expectNothingRedacted()
+  })
+
   it('403 room_archived in an archived room, nothing redacted', async () => {
     h.getEvent.mockResolvedValue(eventBy(ME))
     archived(ROOM)
