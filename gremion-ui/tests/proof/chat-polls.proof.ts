@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Role } from '$lib/auth/types'
 import { evictMatrixToken, getMatrixClient, type MatrixMessage } from '$lib/server/messages/matrix-client'
 import { getSynapseAdmin } from '$lib/server/messages/synapse-admin'
+import { SEND_ID } from '$lib/server/messages/send-once'
 import { applyReadOnlyPowerLevels, capturePrior, readPowerLevels, restorePowerLevels } from '$lib/server/messages/admin/archive-power-levels'
 import { messagingErasureHook } from '$lib/server/messages/erasure'
 import { __resetSenderNamesForTests } from '$lib/server/messages/sender-names'
@@ -257,6 +258,13 @@ async function related(as: Account, roomId: string, pollId: string): Promise<Raw
 }
 
 /** A new room of the admin bot with these members, made by the app's own clients. */
+/** The ids of the messages of a room that carry this key, read from the chat server itself. */
+async function keyed(as: Account, roomId: string, key: string): Promise<string[]> {
+  const filter = encodeURIComponent(JSON.stringify({ types: ['m.room.message'] }))
+  const answer = await ok(await token(as), 'GET', `${room_(roomId)}/messages?dir=b&limit=100&filter=${filter}`)
+  return (answer.chunk as RawEvent[]).filter((e) => e.content[SEND_ID] === key).map((e) => e.event_id)
+}
+
 async function room(title: string, ...members: Account[]): Promise<string> {
   // An account exists from its first sign-in on.
   for (const member of members) await token(member)
@@ -893,6 +901,24 @@ describe('chat polls on a real chat server, limits raised', () => {
       note(`filtered first sync with unread counts, ${rooms} rooms: ${times.join(', ')} ms (cap 4000)`)
       expect(Math.max(...times)).toBeLessThan(4000)
     })
+
+    // The last case of this room: the ones above expect one message in it.
+    it('a send with a key looks through this room for a person with few messages, and its repeat is found', async () => {
+      const { roomId } = await heavy()
+      const chatToken = await token(cast().dave)
+      const key = randomUUID()
+      const content = { msgtype: 'm.text', body: 'with a key' }
+      const times: number[] = []
+      const ids: string[] = []
+      for (let run = 0; run < 2; run++) {
+        const started = performance.now()
+        ids.push(await getMatrixClient().sendMessage(chatToken, roomId, content, key))
+        times.push(Math.round(performance.now() - started))
+      }
+      note(`send with a key in a room with ${TOTAL_VOTES} votes: first ${times[0]} ms, repeat ${times[1]} ms`)
+      expect(ids[1], `the first send answered ${ids[0]}, the repeat ${ids[1]}`).toBe(ids[0])
+      expect(await keyed(cast().dave, roomId, key)).toEqual([ids[0]])
+    })
   })
 })
 
@@ -1274,6 +1300,43 @@ describe('files in the chat on a real chat server, limits raised', () => {
       ).toEqual({ sameToken: true, renewedToken: true, messages: 1 })
     })
 
+    // The sign-in of the namespaced identity mode: tokens the admin API makes, which belong to no device.
+    it('a repeat under another token without a device gives one message', async () => {
+      const { alice, bob } = cast()
+      const roomId = await room('tokens without a device', alice, bob)
+      const validUntilMs = Date.now() + 3_600_000
+      const tokens = [
+        await getSynapseAdmin().getUserLoginToken(alice.username, { validUntilMs }),
+        await getSynapseAdmin().getUserLoginToken(alice.username, { validUntilMs })
+      ]
+      const who = await Promise.all(tokens.map((t) => ok(t, 'GET', '/_matrix/client/v3/account/whoami')))
+      expect(tokens[0] === tokens[1], 'both sign-ins gave the same token').toBe(false)
+      expect(who.map((w) => [w.user_id, w.device_id ?? null])).toEqual([[alice.userId, null], [alice.userId, null]])
+
+      const key = randomUUID()
+      const content = { msgtype: 'm.text', body: 'sent once' }
+      const ids: string[] = []
+      for (const chatToken of tokens) ids.push(await getMatrixClient().sendMessage(chatToken, roomId, content, key))
+      expect(ids[1], `the first token answered ${ids[0]}, the second ${ids[1]}`).toBe(ids[0])
+      expect(await keyed(bob, roomId, key)).toEqual([ids[0]])
+    })
+
+    it('another text under an old send id is a message of its own', async () => {
+      const { alice, bob } = cast()
+      const roomId = await room('another text', alice, bob)
+      const receipts = [await uploaded(alice, roomId, 'text.png', png())]
+      const sendId = randomUUID()
+      const ids = [
+        await posted(alice, roomId, receipts, { sendId, text: 'first text' }),
+        await posted(alice, roomId, receipts, { sendId, text: 'second text' })
+      ]
+      await freshToken(alice)
+      ids.push(await posted(alice, roomId, receipts, { sendId, text: 'third text' }))
+      const said = (await history(bob, roomId)).filter((m) => m.files).map((m) => m.body)
+      expect(new Set(ids).size, `the three sends answered ${ids.join(', ')}`).toBe(3)
+      expect(said.sort()).toEqual(['first text', 'second text', 'third text'])
+    })
+
     it('a Word file and a PDF come back byte for byte, with the type and disposition of the route', async () => {
       const { alice, bob } = cast()
       const roomId = await room('documents', alice, bob)
@@ -1360,8 +1423,10 @@ describe('files in the chat on a real chat server, limits raised', () => {
     })
 
     it('an address of a foreign server name answers 404 file_gone', async () => {
+      requests.length = 0
       const { answer, sentence } = await named(FOREIGN, 'foreign server name')
       expect(answer, sentence).toEqual([404, 'file_gone'])
+      expect(requests.filter((r) => r.includes('/media/download/elsewhere.proof.test'))).toEqual([])
     })
 
     it('who is not in the room, and who is in another one, gets no file', async () => {

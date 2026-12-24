@@ -95,8 +95,10 @@ EOF
 small_template() {
   local out="$WORK/small.yaml.tpl" base
   base="$(raised_template "$WORK/small.base.tpl")"
-  sed -E "s/^( +max_size:) 1G$/\1 $SMALL_DAILY/" "$base" >"$out"
-  grep -qE "^ +max_size: $SMALL_DAILY$" "$out" || die "homeserver.yaml holds no daily amount of 1G to lower"
+  # The shipped configuration sets no daily amount; the key twice would hide one of the two.
+  ! grep -q '^media_upload_limits' "$base" || die "homeserver.yaml sets a daily amount of its own"
+  cat "$base" >"$out"
+  printf '\nmedia_upload_limits:\n  - time_period: 24h\n    max_size: %s\n' "$SMALL_DAILY" >>"$out"
   chmod 0644 "$out"
   printf '%s' "$out"
 }
