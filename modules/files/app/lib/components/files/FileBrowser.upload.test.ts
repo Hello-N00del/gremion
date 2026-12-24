@@ -132,8 +132,11 @@ describe('FileBrowser upload', () => {
     expect(container.querySelector('input[type="file"]')).toBeNull()
     const data = { types: ['Files'], items: [], files: [fileOfSize('a.pdf', 1)] }
     await fireEvent.dragOver(container.querySelector('.fb-wrap')!, { dataTransfer: data })
-    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
     expect(screen.queryByText(de['files.dropHere'])).toBeNull()
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    // a drop is read and sent after the event: time for it to have started
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(screen.queryByText(de['files.importTitle'], { exact: false })).toBeNull()
     expect(writes()).toEqual([])
   })
 
