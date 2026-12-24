@@ -897,7 +897,7 @@ describe('the pending list says what access an invitation gives, as the model ho
 
   it('what a run could not write is said to be not given', async () => {
     h.before.set('startMembership', () => {
-      throw new KernelWriteError('customer-unavailable', 503)
+      throw new KernelWriteError('kernel_unavailable', 503)
     })
     await invite(full())
     expect(await only()).toMatchObject({
