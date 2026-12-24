@@ -2543,7 +2543,7 @@
   "api.invite.account_gone": "Das Konto dieser Einladung gibt es nicht mehr.",
   "api.invite.ambiguous_email": "Zu dieser Adresse gibt es mehr als ein Konto. Bitte wende dich an die IT.",
   "api.invite.email_conflict": "Die Adresse gehört schon zu einer anderen Person. Bitte wende dich an die IT.",
-  "api.invite.username_taken": "Der Kontoname zu dieser Adresse ist schon vergeben. Bitte wende dich an die IT.",
+  "api.invite.username_taken": "Es konnte kein freier Kontoname erzeugt werden. Bitte versuche es noch einmal.",
   "api.invite.directory_failed": "Die Kontenverwaltung ist gerade nicht erreichbar. Bitte versuche es später noch einmal.",
   "api.invite.invalid_email": "Bitte gib eine gültige E-Mail-Adresse an.",
   "api.invite.invalid_name": "Bitte gib Vor- und Nachnamen ohne Sonderzeichen wie < > oder $ an.",

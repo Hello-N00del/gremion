@@ -2543,7 +2543,7 @@
   "api.invite.account_gone": "The account of this invitation no longer exists.",
   "api.invite.ambiguous_email": "More than one account uses this address. Please contact IT.",
   "api.invite.email_conflict": "The address already belongs to another person. Please contact IT.",
-  "api.invite.username_taken": "The account name for this address is already taken. Please contact IT.",
+  "api.invite.username_taken": "No free account name could be made. Please try again.",
   "api.invite.directory_failed": "The account service cannot be reached right now. Please try again later.",
   "api.invite.invalid_email": "Please enter a valid e-mail address.",
   "api.invite.invalid_name": "Please enter a first and a last name without special characters such as < > or $.",

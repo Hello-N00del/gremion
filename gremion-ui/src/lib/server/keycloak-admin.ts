@@ -2,7 +2,7 @@
 // Uses client-credentials grant; Auth.js cannot do service-account flows.
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { getTenant, type TenantContext } from '$lib/server/tenant/context'
-import { matrixSafeUsername } from '$lib/server/tenant/provisioner/matrix-safe-username'
+import { createWithNeutralUsername } from '$lib/server/tenant/provisioner/neutral-username'
 
 export interface KcUser {
   readonly id: string
@@ -141,8 +141,8 @@ export class KcInviteError extends Error {
 }
 
 /**
- * A 409 on create: `user_exists` (an account with this address already exists) or `username_taken` (another account holds the username the address
- * maps to). A KcAdminError (status 409), so callers that branch on the status keep working; its body is empty.
+ * A 409 on create: `user_exists` (an account with this address already exists) or `username_taken` (another account holds the username).
+ * A KcAdminError (status 409), so callers that branch on the status keep working; its body is empty.
  */
 export class KcUserExistsError extends KcAdminError {
   readonly code: 'user_exists' | 'username_taken'
@@ -568,37 +568,38 @@ export class KeycloakAdminClient {
   }
 
   /**
-   * Creates an account for an invitation and returns its id (from the Location header). Username `matrixSafeUsername(email)`, enabled, e-mail not
-   * verified, the required actions as given. Attribute: `locale` only. The realm template turns internationalization on, which (by Keycloak's own rule
+   * Creates an account for an invitation and returns its id (from the Location header). A random, neutral username (neutral-username.ts; people
+   * sign in with their address), enabled, e-mail not verified, the required actions as given. Attribute: `locale` only. The realm template turns internationalization on, which (by Keycloak's own rule
    * for the user profile) should make `locale` a managed attribute that is kept; unmanaged attributes are off (the default), so nothing else is written.
    * That the attribute is KEPT is not proven here: a read-back of a user created this way on a real realm is owed after deploy. A 409 becomes
-   * KcUserExistsError (`user_exists` for the address, `username_taken` for the username another account holds).
+   * KcUserExistsError: `user_exists` for the address, which never makes a second account; `username_taken` only when every drawn username was held.
    */
   async createInvitedUser(i: { email: string; firstName: string; lastName: string; locale: 'de' | 'en'; requiredActions: readonly string[] }): Promise<string> {
     const email = i.email.trim().toLowerCase()
-    let answer: { location: string | null }
-    try {
-      answer = await this.requestQuiet(
-        'POST',
-        '/users',
-        {
-          username: matrixSafeUsername(email),
-          email,
-          firstName: i.firstName,
-          lastName: i.lastName,
-          enabled: true,
-          emailVerified: false,
-          requiredActions: [...i.requiredActions],
-          attributes: { locale: [i.locale] },
-        },
-        { classify409: true },
-      )
-    } catch (err) {
-      // Keycloak checks the username first, and the username of an existing account IS derived from its address: a username clash is only
-      // `username_taken` when no account holds this address.
-      if (err instanceof KcUserExistsError && err.code === 'username_taken' && (await this.findUserByEmail(email)) !== null) throw new KcUserExistsError('user_exists')
-      throw err
-    }
+    const answer = await createWithNeutralUsername(
+      (username) =>
+        this.requestQuiet(
+          'POST',
+          '/users',
+          {
+            username,
+            email,
+            firstName: i.firstName,
+            lastName: i.lastName,
+            enabled: true,
+            emailVerified: false,
+            requiredActions: [...i.requiredActions],
+            attributes: { locale: [i.locale] },
+          },
+          { classify409: true },
+        ),
+      async (err) => {
+        if (!(err instanceof KcUserExistsError) || err.code !== 'username_taken') return false
+        // Keycloak checks the username first: a name clash while an account holds this address is `user_exists`.
+        if ((await this.findUserByEmail(email)) !== null) throw new KcUserExistsError('user_exists')
+        return true
+      },
+    )
     const id = (answer.location ?? '').split('/').at(-1) ?? ''
     if (id === '' || id === '.' || id === '..' || id.includes('?') || id.includes('#')) throw new KcInviteError('no_user_id')
     return id
