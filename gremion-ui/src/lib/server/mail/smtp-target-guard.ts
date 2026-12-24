@@ -1,6 +1,7 @@
 import { env } from '$env/dynamic/private'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Shared SMTP target guard (host/port SSRF validator). Used by the
 // /api/setup/test-smtp probe AND by the Settings PATCH schema, so a stored
@@ -66,30 +67,20 @@ const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa'
  * token are gone; the endpoint is gated by the session plus Role.ITAdmin, so
  * that surface reaches it. See docs/security/test-smtp-guard.md.)
  *
- * The text names the exact rule the predicate below implements: the opt-in
- * widens RFC1918 and IPv6 ULA only.
+ * The text (catalogue message, in the language of the request) names the exact
+ * rule the predicate below implements: the opt-in widens RFC1918 and IPv6 ULA
+ * only.
  */
-export const REFUSAL_HINT =
-  'Nur öffentlich erreichbare SMTP-Server sind zugelassen. Für einen internen Relay ' +
-  '(z. B. ein Mail-Catcher im Container-Netz) SMTP_TEST_ALLOW_PRIVATE=1 in der .env ' +
-  'setzen und gremion-ui neu erstellen (docker compose up -d --force-recreate ' +
-  'gremion-ui) — docker compose restart liest die .env nicht neu. Die Freigabe gilt ' +
-  'nur für private Bereiche (10/8, 172.16/12, 192.168/16 und IPv6 fc00::/7). ' +
-  'Loopback-, Link-Local-, CGNAT- (100.64/10) und Metadaten-Adressen bleiben auch ' +
-  'dann gesperrt.'
+export const refusalHint = (): string => m['smtpTest.refusalHint']()
 
 /**
  * A refusal caused by DNS, not by the address predicate.
  *
- * Answering an unresolvable name with REFUSAL_HINT sends the operator to the
+ * Answering an unresolvable name with the refusal hint sends the operator to the
  * private-range opt-in for what is almost always a typo or a resolver outage —
  * a hint that is confidently wrong. The two causes get two answers.
  */
-export const DNS_FAILURE_HINT =
-  'Der SMTP-Host konnte nicht per DNS aufgelöst werden (kein Ergebnis, Fehler oder ' +
-  'Zeitüberschreitung nach ' +
-  `${DNS_TIMEOUT_MS / 1000} s). Namen und DNS-Erreichbarkeit des Containers prüfen; ` +
-  'Details stehen im Server-Log von gremion-ui.'
+export const dnsFailureHint = (): string => m['smtpTest.dnsFailureHint']({ seconds: DNS_TIMEOUT_MS / 1000 })
 
 /**
  * Canonical 4 bytes of a dotted-quad, or null when it is not one. STRICT: a
