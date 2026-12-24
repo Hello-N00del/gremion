@@ -429,6 +429,42 @@ describe('ImportRun', () => {
     expect(api.writes()).toEqual([])
   })
 
+  it('sends one file in parts at a time, while small files still go beside it', async () => {
+    const api = server()
+    const large = (name: string) => {
+      const f = file(name, PART_BYTES + 5)
+      f.slice = () => new Blob(['p'])
+      return f
+    }
+    const { end } = await run(api, [large('a.bin'), large('b.bin'), large('c.bin'), file('small.txt')])
+    const paths = partsOf(api.calls).map((p) => `${p.get('finalPath')}:${p.get('chunkIndex')}`)
+    expect(paths).toEqual(['a.bin:0', 'a.bin:1', 'b.bin:0', 'b.bin:1', 'c.bin:0', 'c.bin:1'])
+    // the small one did not wait for the large ones
+    expect(api.calls.findIndex((c) => c.url.includes('small.txt'))).toBeLessThan(api.calls.findIndex((c) => c.url.includes('c.bin')))
+    expect(end).toMatchObject({ uploaded: 4, failed: [] })
+  })
+
+  it('a try again of a large file goes into the same upload folder, so that parts do not pile up', async () => {
+    const api = server()
+    const big = file('video.mp4', PART_BYTES + 5)
+    big.slice = () => new Blob(['p'])
+    api.scripted.push({ match: (c) => c.url.includes('chunkIndex=1'), answer: () => api.json(500, {}) })
+    const { importRun, end } = await run(api, [big])
+    expect(end.failed).toEqual([{ name: 'video.mp4', reason: 'server' }])
+    await importRun.retry()
+    const ids = partsOf(api.calls).map((p) => p.get('uploadId'))
+    expect(ids).toHaveLength(4)
+    expect(new Set(ids).size).toBe(1)
+  })
+
+  it('a plain 503 is not said to be the storage check’s', async () => {
+    const api = server()
+    for (let i = 0; i < 3; i++) api.scripted.push({ match: (c) => c.method === 'PUT', answer: () => api.json(503, { message: 'away' }) })
+    const { end } = await run(api, [file('a.txt')])
+    expect(end.failed).toEqual([{ name: 'a.txt', reason: 'unreachable' }])
+    expect(end.stopped).toBeNull()
+  })
+
   it('cancel stops: no further file is sent', async () => {
     const api = server()
     const states: ImportState[] = []

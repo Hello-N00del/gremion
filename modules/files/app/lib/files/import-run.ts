@@ -151,6 +151,8 @@ export class ImportRun {
   /** What was answered for a file that was in the question, and the size the file of that name had then. */
   private answers = new Map<PickedFile, { choice: ConflictChoice; size: number | null }>()
   private answered: ((choice: ConflictChoice | null) => void) | null = null
+  /** The upload folder of a file sent in parts, by where it goes and how large it is. */
+  private uploadIds = new Map<string, string>()
   private run: number
   private pending = new Set<PickedFile>()
   private failedFiles: PickedFile[] = []
@@ -429,17 +431,21 @@ export class ImportRun {
       if (folder?.failed && !files.some((f) => dirs.every((name, i) => f.dirs[i] === name))) this.failFolder(dirs, folder.failed)
     }
 
-    let next = 0
-    const worker = async () => {
-      while (next < jobs.length && !this.over) {
-        const job = jobs[next++]
+    // One file in parts at a time: while Nextcloud assembles a file the storage limit counts one request's bytes of
+    // it, so files assembled together could pass the limit.
+    const inParts = jobs.filter((job) => job.item.file.size > PART_BYTES)
+    const whole = jobs.filter((job) => job.item.file.size <= PART_BYTES)
+    const drain = async (queue: Job[]) => {
+      while (queue.length > 0 && !this.over) {
+        const job = queue.shift()!
         if (job.folder.failed) this.fail(job.item, job.folder.failed)
         // as large as one there was no room for, or larger: not sent at all
         else if (job.item.file.size >= this.fullFrom) this.fail(job.item, 'full')
         else await this.send(job, root)
       }
     }
-    await Promise.all(Array.from({ length: AT_A_TIME }, worker))
+    const others = Array.from({ length: AT_A_TIME - 1 }, () => drain(whole))
+    await Promise.all([drain(inParts).then(() => drain(whole)), ...others])
   }
 
   /** Null when the folder is there now. */
@@ -528,7 +534,10 @@ export class ImportRun {
     const { file } = item
     const bytes = partBytesFor(file.size)
     const parts = Math.ceil(file.size / bytes)
-    const uploadId = crypto.randomUUID()
+    // a file sent again goes into the same upload folder: its parts are written over, not added to the server's disk
+    const sentTo = `${address} ${file.size}`
+    const uploadId = this.uploadIds.get(sentTo) ?? crypto.randomUUID()
+    this.uploadIds.set(sentTo, uploadId)
     const finalPath = address.split('/').map(decodeURIComponent).join('/')
     for (let index = 0; ; index++) {
       const query = new URLSearchParams({
