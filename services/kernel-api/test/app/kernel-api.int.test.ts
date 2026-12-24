@@ -388,7 +388,7 @@ describe('one customer while it is being created', () => {
   }
 
   it('provisioning: migrated with no pre-migration dump, and the catalogue sync takes it', async () => {
-    const P = await createCustomer(world, 'cust-p', 'p.example.org', { status: 'provisioning' })
+    const P = await createCustomer(world, 'cust-s', 's.example.org', { status: 'provisioning' })
     const { code, lines } = await migrate(['--customer', P.id])
     expect(code, lines.join('\n')).toBe(0)
     expect(lines.filter((l) => l.startsWith('premigration-dump '))).toEqual([])

@@ -140,6 +140,14 @@ jobs:
             echo "POOLED_ENV_DIR=${RUNNER_TEMP}/proof/pooled/${stack}/env"
             echo "PROOF_OUT=${RUNNER_TEMP}/proof/customer/t043-${GITHUB_SHA:0:8}"
           } >> "$GITHUB_ENV"
+          # The runner's sudo ignores -E, so the settings of this job are named one by one.
+          cat > "$RUNNER_TEMP/asroot" <<'SH'
+          #!/usr/bin/env bash
+          args=()
+          while IFS= read -r name; do args+=("${name}=${!name}"); done < <(compgen -e | grep -E '^(HOME|PATH|RUNNER_TEMP|(POOLED|PROOF|GREMION)_[A-Z0-9_]+)$')
+          exec sudo env "${args[@]}" "$@"
+          SH
+          chmod 755 "$RUNNER_TEMP/asroot"
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           sudo apt-get update -qq
           sudo apt-get install -y -qq gettext-base jq
@@ -151,7 +159,7 @@ jobs:
 
       - name: "Pooled stack: prepare"
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh prepare
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh prepare
 
       # The generated scratch credentials never show in this log, whatever a later
       # step prints. Paths (TENANT_SECRETS_DIR) are no credentials.
@@ -167,20 +175,20 @@ jobs:
 
       - name: "Pooled stack: names"
         timeout-minutes: 5
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh names
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh names
 
       # state-up starts with --pull never and no phase pulls: a fresh engine has
       # none of the pinned images.
       - name: Pull the pinned images of the state and mail projects
         timeout-minutes: 15
         run: |
-          sudo -E env "HOME=$HOME" "PATH=$PATH" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet --ignore-buildable
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet --ignore-buildable
           cd infra/host/mail || exit 1
-          sudo -E env "HOME=$HOME" "PATH=$PATH" docker compose --env-file "$POOLED_ENV_DIR/mail.env" pull --quiet
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" pull --quiet
 
       - name: Build the state images (legal, vector, fallback)
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" docker compose --env-file "$POOLED_ENV_DIR/state.env" build
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" build
 
       # One at a time: four Node builds at once do not fit the runner's memory.
       # tenant-create runs the gremion-migrate image, kernel-api-migrate the
@@ -190,35 +198,35 @@ jobs:
         run: |
           for service in gremion-ui migrate gremion-public control-panel kernel-api; do
             echo "::group::build ${service}"
-            sudo -E env "HOME=$HOME" "PATH=$PATH" docker compose --env-file "$POOLED_ENV_DIR/app-blue.env" --profile '*' build "$service"
+            "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/app-blue.env" --profile '*' build "$service"
             echo "::endgroup::"
           done
           df -h /
 
       - name: "Pooled stack: state-up"
         timeout-minutes: 10
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh state-up
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-up
 
       - name: "Pooled stack: state-wait"
         id: state_wait
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh state-wait
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-wait
 
       - name: "Pooled stack: pgbouncer-routed"
         if: ${{ !cancelled() && steps.state_wait.outcome == 'success' }}
         timeout-minutes: 5
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh pgbouncer-routed
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh pgbouncer-routed
 
       - name: "Pooled stack: app-up blue"
         id: app_up
         if: ${{ !cancelled() && steps.state_wait.outcome == 'success' }}
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh app-up blue
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-up blue
 
       - name: "Pooled stack: app-wait blue"
         if: ${{ !cancelled() && steps.app_up.outcome == 'success' }}
         timeout-minutes: 10
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh app-wait blue
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-wait blue
 
       # aux-up would also start the ops project (monitoring), which no customer
       # phase needs: the mail project alone, by the same command.
@@ -227,70 +235,70 @@ jobs:
         if: ${{ !cancelled() && steps.app_up.outcome == 'success' }}
         timeout-minutes: 5
         working-directory: infra/host/mail
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" docker compose --env-file "$POOLED_ENV_DIR/mail.env" up -d --pull never
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" up -d --pull never
 
       - name: "Pooled stack: mail-roles"
         id: mail_roles
         if: ${{ !cancelled() && steps.mail_up.outcome == 'success' }}
         timeout-minutes: 10
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh mail-roles
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-roles
 
       - name: "Pooled stack: mail-realm"
         id: mail_realm
         if: ${{ !cancelled() && steps.mail_roles.outcome == 'success' }}
         timeout-minutes: 5
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/pooled-stack-proof.sh mail-realm
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-realm
 
       - name: customer-layout
         id: layout
         if: ${{ !cancelled() && steps.mail_realm.outcome == 'success' }}
         timeout-minutes: 5
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-layout
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-layout
 
       - name: customer-before
         id: before
         if: ${{ !cancelled() && (steps.layout.outcome == 'success' || steps.layout.outcome == 'failure') }}
         timeout-minutes: 5
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-before
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-before
 
       - name: customer-init
         id: init
         if: ${{ !cancelled() && steps.before.outcome == 'success' }}
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-init
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-init
 
       - name: customer-create-refuse
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}
         timeout-minutes: 10
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-create-refuse
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-refuse
 
       - name: customer-create-x
         id: create_x
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}
         timeout-minutes: 25
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-create-x
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-x
 
       - name: customer-create-y
         id: create_y
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}
         timeout-minutes: 25
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-create-y
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-y
 
       # also after a failed create: it then shows how far the creation came
       - name: customer-create-check
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-create-check
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-check
 
       - name: customer-rerun
         if: ${{ !cancelled() && steps.create_x.outcome == 'success' }}
         timeout-minutes: 20
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-rerun
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-rerun
 
       - name: customer-roster-repeat
         if: ${{ !cancelled() && steps.create_x.outcome == 'success' }}
         timeout-minutes: 15
-        run: sudo -E env "HOME=$HOME" "PATH=$PATH" bash test/host/integration/customer-provision-proof.sh customer-roster-repeat
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-roster-repeat
 
       # The proof writes one line per finished call into its run log. A phase that
       # was skipped, died or ran no check has no green line, and that is a failure.
@@ -335,7 +343,7 @@ jobs:
           done
           root="$POOLED_OUT/root"
           echo "::group::the executor's requests (kind, customer, state, attempt, outcome)"
-          sudo -E env "HOME=$HOME" "PATH=$PATH" "GREMION_ROOT=$root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" \
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" \
             bash infra/host/bin/gremion-tenant requests 2>&1 | mask
           echo "::endgroup::"
           echo "::group::the executor's audit trail"
