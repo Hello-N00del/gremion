@@ -3,6 +3,9 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMatrixClient } from '../src/matrix/matrix-client.ts'
+import { OPERATIONS } from '../src/operations.ts'
+import { dispatchOp } from '../src/http/dispatch.ts'
+import { buildEnvDeps } from '../src/http/deps.ts'
 
 const ROOM = '!room42:matrix.test'
 const START = 'org.matrix.msc3381.poll.start'
@@ -191,6 +194,37 @@ describe('leaf client: a poll in sync and history', () => {
   ])('leaves out a poll with %s', async (_name, event) => {
     expect((await synced([text, event])).events.map((m) => m.eventId)).toEqual(['$text'])
     expect((await history([event, text])).map((m) => m.eventId)).toEqual(['$text'])
+  })
+})
+
+describe('leaf: a poll that shows who voted', () => {
+  const CHOICE = 'org.gremion.poll.show_voters'
+  const chosen = () => start('$poll', {}, { [CHOICE]: true })
+
+  it('sync and history carry the choice with the poll', async () => {
+    expect((await synced([chosen()])).events[0]?.poll).toStrictEqual({ ...PARSED, showVoters: true })
+    expect((await history([chosen()]))[0]?.poll).toStrictEqual({ ...PARSED, showVoters: true })
+  })
+
+  it.each([
+    ['false', start('$poll', {}, { [CHOICE]: false })],
+    ['the text "true"', start('$poll', {}, { [CHOICE]: 'true' })],
+    ['the number 1', start('$poll', {}, { [CHOICE]: 1 })],
+    ['no key', start('$poll')],
+    ['the key inside the poll object only', start('$poll', { [CHOICE]: true })],
+  ])('leaves the field out for %s', async (_name, event) => {
+    expect((await synced([event])).events[0]?.poll).toStrictEqual(PARSED)
+    expect((await history([event]))[0]?.poll).toStrictEqual(PARSED)
+  })
+
+  it('messages.list with a pollId answers the poll with the choice', async () => {
+    process.env.MATRIX_URL = 'http://matrix.test:8008'
+    fetchMock.mockImplementation(async (url: string) => json(url.includes('/event/') ? chosen() : { chunk: [] }))
+    const op = OPERATIONS.find((o) => o.op === 'messages.list')!
+
+    const r = await dispatchOp(op, { userToken: 'tok', roomId: ROOM, pollId: '$poll' }, buildEnvDeps())
+
+    expect(r.body).toMatchObject({ poll: { poll: { ...PARSED, showVoters: true } } })
   })
 })
 
