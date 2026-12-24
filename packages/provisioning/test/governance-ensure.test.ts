@@ -160,6 +160,75 @@ describe('governanceEnsure skips a customer that is not active or suspended', ()
   })
 })
 
+describe('governanceEnsure reads each customer again right before it', () => {
+  it('a customer set to deleted while an earlier one is migrated is skipped: nothing is called for it', async () => {
+    const w = world()
+    const d = deps(w)
+    const first = customer(w, 'first-town')
+    const second = customer(w, 'second-town')
+    for (const row of [first, second]) await seedEarlierSteps(d, row.id)
+    const real = d.governance.migrate.bind(d.governance)
+    const s = spies(d)
+    s.migrate.mockImplementation(async (c) => {
+      // a new object: the list handed to governanceEnsure keeps the old status
+      w.control.set(second.slug, { ...second, status: 'deleted' })
+      return real(c)
+    })
+    w.mutations.length = 0
+
+    const results = await governanceEnsure([first, second], ENSURE, d)
+
+    expect(results).toEqual([
+      { customerId: first.id, outcome: 'pass' },
+      { customerId: second.id, outcome: 'skipped', status: 'deleted' },
+    ])
+    for (const spy of [s.ensureDatabase, s.migrate, s.bind, s.postCondition]) {
+      expect(spy.mock.calls.map(([c]) => c.id)).toEqual([first.id])
+    }
+    expect(s.append.mock.calls.map(([id]) => id)).toEqual([first.id])
+    expect(w.mutations.filter((m) => m.includes(second.id))).toEqual([])
+    expect(await doneRows(d, second.id)).toEqual([])
+  })
+
+  it.each([
+    ['the row is no longer there', false, (w: World, row: ControlRow): void => { w.control.delete(row.slug) }],
+    ['the row is no longer there', true, (w: World, row: ControlRow): void => { w.control.delete(row.slug) }],
+    ['the slug now names another row', false, (w: World, row: ControlRow): void => { w.control.set(row.slug, { ...row, id: FOREIGN }) }],
+    ['the slug now names another row', true, (w: World, row: ControlRow): void => { w.control.set(row.slug, { ...row, id: FOREIGN }) }],
+  ] as const)('%s (check: %s): the listed customer is skipped as gone and no port is called', async (_name, check, change) => {
+    const w = world()
+    const d = deps(w)
+    const row = customer(w, 'musterstadt')
+    change(w, row)
+    const s = spies(d)
+
+    const results = await governanceEnsure([row], { operatorId: OPERATOR, check }, d)
+
+    expect(results).toEqual([{ customerId: row.id, outcome: 'skipped', status: 'gone' }])
+    for (const spy of Object.values(s)) expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('a row that cannot be read again fails that customer and the next one is still handled', async () => {
+    const w = world()
+    const d = deps(w)
+    const unread = customer(w, 'first-town')
+    const good = customer(w, 'second-town')
+    const real = d.control.getBySlug.bind(d.control)
+    vi.spyOn(d.control, 'getBySlug').mockImplementation(async (slug) => {
+      if (slug === unread.slug) throw new Error('connect ECONNREFUSED')
+      return real(slug)
+    })
+
+    const results = await governanceEnsure([unread, good], ENSURE, d)
+
+    expect(results.map((r) => [r.customerId, r.outcome])).toEqual([
+      [unread.id, 'fail'],
+      [good.id, 'pass'],
+    ])
+    expect(w.governance.has(unread.id)).toBe(false)
+  })
+})
+
 describe('governanceEnsure with check', () => {
   it('passes a sound database by reading it, and calls no writing port even when the step is not recorded', async () => {
     const w = world()
