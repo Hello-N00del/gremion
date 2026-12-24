@@ -35,7 +35,6 @@ const OFF_KEYS = [
   'report_stats',
   'log_config',
   'media_retention',
-  'media_upload_limits',
   'rc_login',
   'rc_message',
   'rc_delayed_event_mgmt',
