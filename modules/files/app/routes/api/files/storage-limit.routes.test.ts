@@ -104,7 +104,7 @@ describe('PUT /api/files/[...path]', () => {
 
   it('answers 503, not an upstream failure, while the use cannot be measured', async () => {
     h.folderList.mockRejectedValue(new Error('down'))
-    await expect(put(6)).rejects.toMatchObject({ status: 503 })
+    await expect(put(6)).rejects.toMatchObject({ status: 503, body: { code: 'storage_unchecked' } })
     expect(h.backend.upload).not.toHaveBeenCalled()
   })
 })

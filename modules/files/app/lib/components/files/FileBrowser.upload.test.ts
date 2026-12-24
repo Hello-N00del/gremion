@@ -118,4 +118,17 @@ describe('FileBrowser upload refused by the storage limit', () => {
       cleanup()
     }
   })
+
+  it("shows the storage check's own sentence on its 503, and not on a 503 of the file service", async () => {
+    const check = async () => ({ message: 'x', code: 'storage_unchecked' })
+    // the file service answers its 503 as plain text
+    const service = async () => JSON.parse('Files backend unavailable') as unknown
+    for (const [json, key] of [[check, 'files.storageUnchecked'], [service, 'files.uploadFailed']] as const) {
+      stubFetch(() => ({ ok: false, status: 503, json }))
+      const { container, findByText } = render(FileBrowser, { props: { rootPath: '', readonly: false } })
+      await pick(container, [fileOfSize('a.pdf', 1 * MIB)])
+      expect(await findByText(de[key])).toBeTruthy()
+      cleanup()
+    }
+  })
 })

@@ -15,7 +15,7 @@
 // and the overview says that it is missing.
 import { error } from '@sveltejs/kit'
 import { m } from '$lib/i18n/paraglide/messages.js'
-import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
+import { MAX_UPLOAD_BYTES, STORAGE_UNCHECKED } from '$lib/files/upload-limit'
 import { mountKeyOf } from '$lib/files/mount-label'
 import { getTenant } from '$lib/server/tenant/context'
 import { listOrgUnits } from '$lib/server/governance/org-units-db'
@@ -192,7 +192,7 @@ export async function assertRoomFor(
 ): Promise<Settle> {
   const figure = figureOfCurrentTenant()
   await refresh(figure, FRESH_MS)
-  if (figure.folders === null) throw error(503, m['files.storageUnchecked']())
+  if (figure.folders === null) throw error(503, { message: m['files.storageUnchecked'](), code: STORAGE_UNCHECKED })
   if (usedBytes(figure) + bytes > STORAGE_LIMIT_BYTES) {
     // freed space must be seen: no refusal on an old figure
     await refresh(figure, RECHECK_MS)
