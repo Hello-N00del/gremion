@@ -35,7 +35,7 @@ const POLL = {
     { id: '2', text: 'Dienstag' },
   ],
   maxSelections: 1,
-  disclosed: true,
+  hidden: false,
 }
 
 describe('mergeMessages — union and order', () => {

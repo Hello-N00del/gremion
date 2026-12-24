@@ -100,6 +100,9 @@ async function open(
       return { ok: true, json: async () => ({ success: true, data: [room] }) }
     }
     if (init?.method === 'DELETE') return onDelete()
+    if (url.endsWith('/messages') && !init?.method) {
+      return { ok: true, json: async () => ({ success: true, data: { messages: [] } }) }
+    }
     return { ok: true, json: async () => ({ success: true }) }
   })
   vi.stubGlobal('fetch', fetchMock)

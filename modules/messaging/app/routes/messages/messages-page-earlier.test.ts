@@ -6,7 +6,6 @@ import { render, fireEvent, within, waitFor } from '@testing-library/svelte'
 import { readable, get } from 'svelte/store'
 import { tick } from 'svelte'
 import { toast } from 'svelte-sonner'
-import { Role } from '$lib/auth/types'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 import type { MatrixMessage } from '$lib/stores/matrix'
 
@@ -264,6 +263,19 @@ describe('/messages — the first history page by itself', () => {
     expect(texts()).toEqual(bodies(1, 4))
   })
 
+  it('hands the focus to the line when its own request finds the start while the button has it', async () => {
+    const running = deferred()
+    await open({ history: async () => running.promise })
+    await deliver([{ events: range(3, 4) }])
+    loadButton()!.focus()
+
+    running.resolve(pageOf(range(1, 4)))
+    await settle()
+
+    expect(loadButton()).toBeNull()
+    expect(document.activeElement).toBe(within(document.body).getByText(ROOM_START))
+  })
+
   it('logs a failure without a toast, without the id of a person, and keeps the button', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { fetchMock } = await open({ history: async () => failed })
@@ -499,7 +511,7 @@ describe('/messages — deletions and the history', () => {
         { id: '2', text: 'Dienstag' },
       ],
       maxSelections: 1,
-      disclosed: true,
+      hidden: false,
     }
     await open({
       history: async () => pageOf([msg(1, { type: 'org.matrix.msc3381.poll.start', body: poll.question, poll })]),
