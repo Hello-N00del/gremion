@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe('what is counted', () => {
   it("is the customer's own group folders and own accounts, never a second customer's", async () => {
-    h.folders = [folder(1, mount(A, 'u1'), 10), folder(2, mount(B, 'u2'), 1000), folder(3, 'Vorstand', 5000)]
+    h.folders = [folder(1, mount(A, 'u1'), 10), folder(2, mount(B, 'u2'), 1000), folder(3, 'Vorstand', 7000)]
     h.accounts = new Map([[A, ['a1', 'a2']], [B, ['b1']]])
     h.usage = new Map([['a1', 1], ['a2', 2], ['b1', 4000], ['admin', 8000]])
     expect(await inA(storageOverview)).toEqual({ usedBytes: 13, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: false })
@@ -186,6 +186,12 @@ describe('when measuring fails', () => {
     h.listGroupFolders.mockRejectedValueOnce(new Error('down'))
     await expect(room(1)).rejects.toMatchObject({ status: 503 })
     await expect(room(1)).resolves.toBeUndefined()
+  })
+
+  it('logs why the group folders could not be measured: that is what an operator has to mend', async () => {
+    h.listGroupFolders.mockRejectedValue(new Error('Nextcloud group folders: OCS status 997'))
+    await expect(room(1)).rejects.toMatchObject({ status: 503 })
+    expect(logged.join()).toContain('OCS status 997')
   })
 
   it('uses the last figure when there is one', async () => {

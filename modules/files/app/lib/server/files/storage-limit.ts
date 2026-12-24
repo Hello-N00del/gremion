@@ -20,6 +20,7 @@ import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-adm
 import { createNextcloudClient } from './nextcloud-client'
 import { listUnitFolders } from './unit-folders'
 import { currentTenantKey } from './namespace'
+import { errorLogDescriptor } from './upstream-failure'
 
 /** The files one customer may keep: 200 GB, counted in 1024 steps as the upload limit is. */
 export const STORAGE_LIMIT_BYTES = 200 * 1024 ** 3
@@ -65,7 +66,7 @@ export function __resetStorageLimitCache(): void {
 const usedBytes = (figure: Figure): number => (figure.folders ?? 0) + figure.personal + figure.added
 
 function logFailure(part: string, err: unknown): void {
-  // the name and the status only: the text of an upstream error can carry a response body with names in it
+  // the name and the status only: the text of a Keycloak or account-list error can carry a response body with names in it
   const status = (err as { status?: unknown } | null)?.status
   console.error('[files:storage] measuring failed:', {
     part,
@@ -130,7 +131,8 @@ function measure(figure: Figure): Promise<unknown> {
       figure.foldersAt = startedAt
       figure.added -= addedBefore
     },
-    (err: unknown) => logFailure('group folders', err),
+    // no account is named here, and this half is the one that refuses uploads: say why
+    (err: unknown) => console.error('[files:storage] measuring failed:', { part: 'group folders', ...errorLogDescriptor(err) }),
   )
   const personal = personalFolderBytes().then(
     ({ bytes, complete }) => {
