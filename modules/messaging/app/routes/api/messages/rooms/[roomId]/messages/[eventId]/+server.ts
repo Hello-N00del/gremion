@@ -56,12 +56,24 @@ export const DELETE: RequestHandler = async (event) => {
   if (!body) return refuse(400, 'invalid_request')
   const { reason } = body
 
-  const backend = getMessagesBackend()
-  const { userId, accessToken } = await backend.resolveMatrixCreds(event)
+  let userId: string
+  let accessToken: string
+  let mc: MatrixClientPort
+  try {
+    const backend = getMessagesBackend()
+    const creds = await backend.resolveMatrixCreds(event)
+    userId = creds.userId
+    accessToken = creds.accessToken
+    mc = backend.matrix()
+  } catch (err) {
+    // A refused chat sign-in is thrown with a sentence for the user; here it is a code like every other
+    // answer. Not chatFailure: a 403 from the sign-in is not the "forbidden" of this route.
+    console.error('[messages] no chat sign-in for a message deletion', err)
+    return refuse(503, 'chat_unavailable')
+  }
   if (!userId || !accessToken) return refuse(503, 'chat_unavailable')
 
   // What the caller can see: null both for no such event and for a refused read.
-  const mc: MatrixClientPort = backend.matrix()
   let seen: Awaited<ReturnType<MatrixClientPort['getEvent']>> = null
   try {
     seen = await mc.getEvent(accessToken, roomId, eventId)

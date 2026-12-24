@@ -6,9 +6,11 @@
 // test/forwarding.test.ts against contracts/messages/openapi.messages-internal.json.
 //
 // This is the code the MESSAGES_BACKEND=service cutover switches on; flag OFF the
-// kernel uses its in-process clients and never reaches here. Any upstream failure
-// is mapped to a 502 UpstreamError envelope (never thrown out of dispatch) so the
-// http server always sends a well-formed response.
+// kernel uses its in-process clients and never reaches here. No failure is thrown
+// out of dispatch, so the http server always sends a well-formed response: an
+// upstream failure is mapped to a 502 UpstreamError envelope (a 403 on the
+// single-event read or messages.redact stays a 403), and a refusal the leaf
+// decides itself (DispatchError) keeps its own status.
 import { randomUUID } from 'node:crypto'
 import type { Operation } from '../operations.js'
 import type { LeafDeps } from './deps.js'

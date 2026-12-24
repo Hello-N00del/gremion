@@ -2,6 +2,7 @@
 // their own token; a council or IT admin deletes any message in a room of their customer, as the service
 // account, with an audit entry. The route, its helpers and room-admin run for real; only the chat clients, the
 // database layer and the audit trail are replaced. No database, no chat server.
+import { error } from '@sveltejs/kit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Role } from '$lib/auth/types'
 
@@ -178,6 +179,28 @@ describe('DELETE message: sign-in and chat identity', () => {
 
     expect(result.code).toBe('chat_unavailable')
     expect(result.status).toBeGreaterThanOrEqual(500)
+    expect(h.getEvent).not.toHaveBeenCalled()
+    expectNothingRedacted()
+    expectNoServiceAccountUse()
+  })
+})
+
+describe('DELETE message: a refused chat sign-in', () => {
+  // resolveMatrixCreds throws a deliberate refusal (an HttpError) on instead of answering with empty creds.
+  const refusal = (status: number): unknown => {
+    try {
+      error(status, 'a sentence for the user')
+    } catch (e) {
+      return e
+    }
+  }
+
+  it.each([503, 403, 401])('chat_unavailable, not the sentence of a %i refusal', async (status) => {
+    h.resolveMatrixCreds.mockRejectedValue(refusal(status))
+
+    for (const user of [MEMBER, COUNCIL_ADMIN]) {
+      expect(await remove({ user })).toEqual({ status: 503, code: 'chat_unavailable' })
+    }
     expect(h.getEvent).not.toHaveBeenCalled()
     expectNothingRedacted()
     expectNoServiceAccountUse()
