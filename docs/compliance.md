@@ -72,7 +72,7 @@ stored data goes later, and not all of it.
   message id and whether it succeeded. The message text and the reason are not recorded there.
   Deleting one's own message in an active room writes no entry, for an admin too.
 - **What other members see.** They see "Message deleted" in place of the content, in an open chat
-  at once. Sender and time stay visible. Members of the room can see the reason, if one was given.
+  at once. Sender and time stay visible.
 - **What the chat server keeps.** The chat server (Synapse) keeps the original text in its database
   until its redaction retention period ends. This stack does not set `redaction_retention_period`
   ([`modules/messaging/synapse/homeserver.yaml`](../modules/messaging/synapse/homeserver.yaml)), so

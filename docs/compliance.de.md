@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=5c4be7bf086332e2ad2235d82e3c93c39d5132b6f8a55b034d9e4800b8e67da5 -->
+<!-- i18n-sync: source=compliance.md sha256=ec67c9bdc4296c8d6f8d675682b0cd0abe7d9be17573d4649b813d65c002aff0 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -78,8 +78,7 @@ Ansicht. Die gespeicherten Daten werden erst später entfernt, und nicht alle.
   Nachrichtentext und der Grund werden dort nicht festgehalten. Das Löschen der eigenen Nachricht
   in einem aktiven Raum erzeugt keinen Eintrag, auch bei einem Admin.
 - **Was andere Mitglieder sehen.** Sie sehen anstelle des Inhalts „Nachricht gelöscht“, in einem
-  geöffneten Chat sofort. Absender und Uhrzeit bleiben sichtbar. Mitglieder des Raums können den
-  Grund einsehen, falls einer angegeben wurde.
+  geöffneten Chat sofort. Absender und Uhrzeit bleiben sichtbar.
 - **Was der Chat-Server behält.** Der Chat-Server (Synapse) behält den ursprünglichen Text in
   seiner Datenbank, bis seine Aufbewahrungsfrist für gelöschte Ereignisse endet. Dieser Stack setzt
   `redaction_retention_period` nicht
