@@ -50,7 +50,11 @@ const rect = (el: Element) => el.getBoundingClientRect()
 const TOPBAR = 52
 const MAIN_PADDING = 16
 
-async function mount(width: number, height: number, create?: () => Promise<unknown>) {
+async function mount(
+  width: number,
+  height: number,
+  { create, below = 0 }: { create?: () => Promise<unknown>; below?: number } = {},
+) {
   await vpage.viewport(width, height)
   vi.stubGlobal('EventSource', FakeEventSource)
   vi.stubGlobal(
@@ -63,7 +67,7 @@ async function mount(width: number, height: number, create?: () => Promise<unkno
   )
   document.body.style.margin = '0'
   const host = document.createElement('div')
-  host.style.cssText = `box-sizing: border-box; display: flex; flex-direction: column; margin-top: ${TOPBAR}px; height: ${height - TOPBAR}px; padding: ${MAIN_PADDING}px;`
+  host.style.cssText = `box-sizing: border-box; display: flex; flex-direction: column; margin-top: ${TOPBAR}px; height: ${height - TOPBAR - below}px; padding: ${MAIN_PADDING}px;`
   document.body.appendChild(host)
   render(Page, { target: host })
   let row: HTMLElement | null = null
@@ -218,7 +222,7 @@ describe.each([
 })
 
 test('shows that the create button waits while the poll is sent', async () => {
-  const { paperclip } = await mount(375, 667, () => new Promise(() => {}))
+  const { paperclip } = await mount(375, 667, { create: () => new Promise(() => {}) })
   await userEvent.click(paperclip)
   await settle()
   await userEvent.click(entry()!)
@@ -233,4 +237,17 @@ test('shows that the create button waits while the poll is sent', async () => {
 
   expect([getComputedStyle(create).opacity, getComputedStyle(create).cursor]).toEqual(['0.5', 'progress'])
   expect(document.activeElement).toBe(create)
+})
+
+// Under the chat of a phone there can be more than the padding, an inset for the home bar for example.
+test.each([
+  [375, 667],
+  [1280, 800],
+])('opens the menu upwards also with room under the row, at %i x %i px', async (width, height) => {
+  const { paperclip } = await mount(width, height, { below: 120 })
+
+  await userEvent.click(paperclip)
+  await settle()
+
+  expect(rect(menu()!).bottom).toBeLessThanOrEqual(rect(paperclip).top)
 })
