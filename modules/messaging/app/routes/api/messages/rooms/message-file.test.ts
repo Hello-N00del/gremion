@@ -214,6 +214,27 @@ describe('GET a file of a message', () => {
     expect(await refusal(await get())).toEqual([404, 'file_gone'])
   })
 
+  it.each(['mxc://elsewhere.test/a', 'mxc://matrix.test.evil/a', 'mxc://matrix.tes/a'])(
+    'is 404 file_gone for the address %s of another server, without asking for it',
+    async (mxc) => {
+      const tag = (await get()).headers.get('ETag')!
+      h.downloadMedia.mockClear()
+      h.getEvent.mockResolvedValue(message([file({ mxc })]))
+
+      expect(await refusal(await get())).toEqual([404, 'file_gone'])
+      expect(await refusal(await get({ headers: { 'If-None-Match': tag } }))).toEqual([404, 'file_gone'])
+      expect(h.downloadMedia).not.toHaveBeenCalled()
+    },
+  )
+
+  it('serves a file of a server name with a port', async () => {
+    h.resolveMatrixCreds.mockResolvedValue({ userId: '@u:matrix.test:8448', accessToken: TOKEN })
+    h.getEvent.mockResolvedValue(message([file({ mxc: 'mxc://matrix.test:8448/a' })]))
+
+    expect((await get()).status).toBe(200)
+    expect(h.downloadMedia).toHaveBeenCalledWith('mxc://matrix.test:8448/a')
+  })
+
   it.each([
     ['reading the message', () => h.getEvent.mockRejectedValue(inProcess(500))],
     ['the download', () => h.downloadMedia.mockRejectedValue(new Error(`no ${MXC} for ${ME}`))],
