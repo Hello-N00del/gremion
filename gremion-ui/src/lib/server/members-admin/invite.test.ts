@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   clock: 0,
   claims: 0,
   scopeUnreadable: false,
+  /** the membership id whose read fails */
+  unreadableMembership: null as null | string,
   audited: [] as { field: string; value: string }[],
   /** the grants of the person who acts; null: a council admin */
   actorGrants: null as null | { roleKey: string; bodyId: string; resourceId: string | null }[],
@@ -184,7 +186,10 @@ vi.mock('./invite-reads', () => {
       h.grants.find((g) => g.live && g.personId === personId && g.key === key && g.orgUnitId === orgUnitId && upTo(g.at, until))?.id ?? null,
     openGrants: async (ids: string[]) => h.grants.filter((g) => g.live && ids.includes(g.id)).map((g) => ({ grantId: g.id, key: g.key, orgUnitId: g.orgUnitId, privileged: true })),
     openTenure: async () => null,
-    membershipOpen: async (id: string) => h.memberships.some((m) => m.id === id && m.live),
+    membershipOpen: async (id: string) => {
+      if (id === h.unreadableMembership) throw new Error('model down')
+      return h.memberships.some((m) => m.id === id && m.live)
+    },
     holdsAnything: async (personId: string) => h.memberships.some((m) => m.live && m.personId === personId) || h.grants.some((g) => g.live && g.personId === personId),
   }
 })
@@ -420,7 +425,7 @@ function gate(op: string) {
 }
 
 beforeEach(() => {
-  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], clock: 0, claims: 0, scopeUnreadable: false, audited: [], actorGrants: null })
+  Object.assign(h, { rows: [], people: [], memberships: [], grants: [], clock: 0, claims: 0, scopeUnreadable: false, unreadableMembership: null, audited: [], actorGrants: null })
   h.before.clear()
   h.units.clear()
   Object.assign(h.ext, { trace: [], marked: [], locked: [], ledgerDown: false, ledgerUnreadable: false, noAdapters: false, modules: { messages: true, files: true }, rosterDown: false })
@@ -792,10 +797,32 @@ describe('the pending list takes away the buttons the server would answer with a
     expect(await buttons()).toEqual([{ canResend: false, canRevoke: false }])
   })
 
+  // the membership alone would take the button away (see above): only the unanswered write keeps it
   it('a write whose answer was lost keeps the button', async () => {
     officeOnly()
-    stored({ placed: { intent: ['membership'] } })
+    stored({ placed: { membershipId: membership(), intent: ['membership', 'tenure'] } })
     expect((await buttons())[0]!.canRevoke).toBe(true)
+  })
+
+  it('a role the person holds already, given beside the invitation, is not one still to be given', async () => {
+    itAdmin()
+    stored({ unitId: null, standing: null, roleKeys: ['council_admin'] })
+    h.people.push({ personId: 'p1', subject: h.rows[0].kcUserId, email: 'stored0@example.org', state: 'active' })
+    councilRole()
+    expect((await buttons())[0]!.canResend).toBe(true)
+  })
+
+  it('a row that cannot be read keeps its buttons and the list still answers', async () => {
+    officeOnly()
+    stored({ placed: { membershipId: membership() } })
+    stored()
+    h.unreadableMembership = 'm1'
+    // newest first: the row that placed nothing is judged as ever, the unreadable one is left as it was
+    expect((await buttons()).sort((a, b) => Number(a.canResend) - Number(b.canResend))).toEqual([
+      { canResend: false, canRevoke: true },
+      { canResend: true, canRevoke: true },
+    ])
+    expect(logged.filter((l) => l.includes('limits_unread'))).toHaveLength(1)
   })
 
   it('an IT admin cannot take back a role of the whole organisation, and may send it again while it is in place', async () => {
