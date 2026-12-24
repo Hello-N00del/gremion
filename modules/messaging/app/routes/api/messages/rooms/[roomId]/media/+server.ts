@@ -1,80 +1,90 @@
-import { error, json } from '@sveltejs/kit'
-import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
+// POST /api/messages/rooms/[roomId]/media: one file of a message to come, in the multipart field "file", with
+// the optional fields width, height and claim. It is checked, stored in the chat server with the caller's own
+// token and answered with a receipt, from which POST .../files builds the message. No address of the chat
+// server is answered. Error answers are codes, never sentences.
+import { json } from '@sveltejs/kit'
+import type { RequestHandler } from './$types'
+import { MAX_FILE_BYTES } from '$lib/components/messaging/attachment-rules'
 import { getMessagesBackend } from '$lib/server/messages/backend'
-import type { SessionUser } from '$lib/auth'
+import { cleanFileName } from '$lib/server/messages/files/file-name'
+import { signReceipt } from '$lib/server/messages/files/file-receipt'
+import { statusOf } from '$lib/server/messages/files/file-response'
+import { detectFileType } from '$lib/server/messages/files/file-type'
+import { takeUploadPlace } from '$lib/server/messages/files/upload-budget'
+import { pollCaller, refuse } from '$lib/server/messages/polls/poll-request'
+import { currentTenantId } from '$lib/server/tenant/context'
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MB
-const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'application/pdf', 'text/plain']
+// The cap of the request: the file with its form around it. The body size guard holds the same figure.
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MiB
 
-function requireAuth(event: RequestEvent): SessionUser {
-  const user = event.locals.user as SessionUser | undefined
-  if (!user) throw error(401, 'Unauthenticated')
-  return user
+/** A side of a picture as the page says it: a whole number from 1 to 20000. */
+function side(value: FormDataEntryValue | null): number | undefined {
+  const number = typeof value === 'string' && /^\d{1,5}$/.test(value) ? Number(value) : 0
+  return number >= 1 && number <= 20000 ? number : undefined
 }
 
-// Uploading is room-scoped: the caller must be a member of the room.
-async function requireRoomMember(event: RequestEvent, roomId: string): Promise<void> {
-  const backend = getMessagesBackend()
-  const creds = await backend.resolveMatrixCreds(event)
-  if (!creds.userId || !(await backend.synapse().isRoomMember(roomId, creds.userId))) {
-    throw error(403, 'Not a member of this room')
-  }
-}
-
-async function getKeycloakJwt(event: RequestEvent): Promise<string> {
-  const authHeader = event.request.headers.get('Authorization')
-  if (authHeader?.startsWith('Bearer ')) return authHeader.slice(7)
-  const session = await event.locals.auth()
-  const accessToken = (session as unknown as { accessToken?: string })?.accessToken
-  if (!accessToken) throw error(401, 'No Keycloak access token in session')
-  return accessToken
-}
-
-// Documented request shape: `multipart/form-data` with a single `file` field.
-// The Content-Type allowlist is enforced against the UPLOADED FILE's own MIME
-// type (file.type), NOT the request Content-Type — the request Content-Type is
-// always `multipart/form-data; boundary=…`, which by construction never matches
-// a media prefix. (The previous implementation allowlisted the request
-// Content-Type and then called formData(): multipart 415'd on the allowlist and
-// a raw body 500'd inside formData(); no shape satisfied both.)
 export const POST: RequestHandler = async (event) => {
-  requireAuth(event)
-  await requireRoomMember(event, event.params.roomId ?? '')
+  const caller = await pollCaller(event)
+  if (caller instanceof Response) return caller
+  const { userId, accessToken, mc } = caller
+  const { roomId } = event.params
+  if (!roomId) return refuse(404, 'not_found')
+  if (!(await getMessagesBackend().synapse().isRoomMember(roomId, userId))) return refuse(403, 'forbidden')
 
-  const contentLength = parseInt(event.request.headers.get('Content-Length') ?? '0', 10)
-  if (contentLength > MAX_UPLOAD_BYTES) throw error(413, 'File too large (max 20 MB)')
+  const header = event.request.headers.get('Content-Length') ?? ''
+  // Without an announced length the request counts as the largest.
+  const length = /^\d+$/.test(header) ? Number(header) : MAX_UPLOAD_BYTES
+  if (length > MAX_UPLOAD_BYTES) return refuse(413, 'file_too_large')
 
-  const requestContentType = event.request.headers.get('Content-Type') ?? ''
-  if (!requestContentType.toLowerCase().includes('multipart/form-data')) {
-    throw error(415, 'Expected multipart/form-data upload with a "file" field')
+  // Before the body is read: the place stands for the memory the file takes.
+  const release = takeUploadPlace(`${currentTenantId()}|${userId}`, length)
+  if (!release) {
+    const busy = refuse(503, 'busy')
+    busy.headers.set('Retry-After', '2')
+    return busy
   }
-
-  let formData: FormData
   try {
-    formData = await event.request.formData()
-  } catch {
-    throw error(400, 'Invalid multipart form data')
+    let form: FormData
+    try {
+      form = await event.request.formData()
+    } catch {
+      return refuse(400, 'invalid_request')
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) return refuse(400, 'invalid_request')
+    if (file.size === 0) return refuse(400, 'file_empty')
+    if (file.size > MAX_FILE_BYTES) return refuse(413, 'file_too_large')
+
+    const data = await file.arrayBuffer()
+    const claim = form.get('claim')
+    const type = detectFileType(new Uint8Array(data), file.name, typeof claim === 'string' ? claim : undefined)
+    if (!type) return refuse(415, 'type_not_allowed')
+    const name = cleanFileName(file.name, type)
+
+    let mxc: string
+    try {
+      // Without its name: the name is in the message, and an address with a name in it would stand in logs.
+      mxc = await mc.uploadMedia(accessToken, data, type, '')
+    } catch (err) {
+      // The daily amount of a person, which the chat server counts.
+      if (err instanceof Error && err.message.includes('M_USER_LIMIT_EXCEEDED')) return refuse(429, 'upload_limit')
+      console.error('[messages] an upload failed', statusOf(err))
+      return refuse(503, 'chat_unavailable')
+    }
+
+    // Width and height are the only values taken from the page. They only reserve space on the screen.
+    const [width, height] = [side(form.get('width')), side(form.get('height'))]
+    const receipt = signReceipt({
+      room: roomId,
+      user: userId,
+      mxc,
+      name,
+      type,
+      size: file.size,
+      ...(width && height ? { width, height } : {}),
+    })
+    return json({ success: true, data: { receipt, name, type, size: file.size } })
+  } finally {
+    release()
   }
-  const file = formData.get('file')
-  if (!(file instanceof File)) throw error(400, 'Missing file field')
-
-  // Validate the FILE's own content type against the media allowlist.
-  const fileType = file.type || 'application/octet-stream'
-  const isAllowed = ALLOWED_MIME_PREFIXES.some(
-    (prefix) => fileType === prefix || fileType.startsWith(prefix)
-  )
-  if (!isAllowed) throw error(415, 'Unsupported media type')
-  if (file.size > MAX_UPLOAD_BYTES) throw error(413, 'File too large (max 20 MB)')
-
-  const mc = getMessagesBackend().matrix()
-  const keycloakJwt = await getKeycloakJwt(event)
-  const matrixToken = await mc.getMatrixToken(keycloakJwt)
-
-  await mc.uploadMedia(matrixToken, await file.arrayBuffer(), file.type, file.name)
-
-  // No address of the chat server leaves the server: a file is shown through the address of its message.
-  return json({
-    success: true,
-    data: { filename: file.name, mimeType: file.type }
-  })
 }

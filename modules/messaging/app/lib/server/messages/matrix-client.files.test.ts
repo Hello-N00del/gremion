@@ -299,6 +299,30 @@ describe('service twin: files go through the messages leaf', () => {
     await expect((await twin()).downloadMedia('mxc://matrix.test/abc')).rejects.toThrow('without data')
   })
 
+  it('sendMessage passes the content and the send id on', async () => {
+    fetchMock.mockResolvedValueOnce(json({ eventId: '$sent' }))
+    const content = { msgtype: 'm.file', body: 'a.pdf', url: 'mxc://matrix.test/a', info: { size: 3 } }
+
+    const eventId = await (await twin()).sendMessage('user-token', ROOM, content, 'send-1')
+
+    expect(eventId).toBe('$sent')
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({
+      userToken: 'user-token',
+      roomId: ROOM,
+      content,
+      txnId: 'send-1',
+    })
+  })
+
+  it('an upload refused for the daily amount names the errcode in the error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockResolvedValueOnce(json({ success: false, error: 'Media upload failed: 403 M_USER_LIMIT_EXCEEDED' }, 502))
+
+    await expect((await twin()).uploadMedia('user-token', new ArrayBuffer(1), 'image/png', '')).rejects.toThrow(
+      'M_USER_LIMIT_EXCEEDED',
+    )
+  })
+
   it('getEvent gives the files of the leaf as they are', async () => {
     const event = {
       sender: ANNA,
@@ -309,5 +333,57 @@ describe('service twin: files go through the messages leaf', () => {
     fetchMock.mockResolvedValueOnce(json({ event }))
 
     await expect((await twin()).getEvent('user-token', ROOM, '$e')).resolves.toEqual(event)
+  })
+})
+
+describe('sending a file', () => {
+  const calls = () => fetchMock.mock.calls.map(([url, init]) => ({ url: String(url), init: init! }))
+  const content = { msgtype: 'm.image', body: 'a.jpg', filename: 'a.jpg', url: 'mxc://matrix.test/a' }
+
+  it('uploads with the type and, for an empty name, without a name in the address', async () => {
+    fetchMock.mockResolvedValueOnce(json({ content_uri: 'mxc://matrix.test/new' }))
+
+    const mxc = await (await client()).uploadMedia('user-token', new ArrayBuffer(3), 'image/jpeg', '')
+
+    expect(mxc).toBe('mxc://matrix.test/new')
+    expect(calls()[0]!.url).toMatch(/\/_matrix\/media\/v3\/upload$/)
+    expect(calls()[0]!.init.headers).toEqual({ Authorization: 'Bearer user-token', 'Content-Type': 'image/jpeg' })
+  })
+
+  it('still names a file that has a name', async () => {
+    fetchMock.mockResolvedValueOnce(json({ content_uri: 'mxc://matrix.test/new' }))
+
+    await (await client()).uploadMedia('user-token', new ArrayBuffer(3), 'image/jpeg', 'a b.jpg')
+
+    expect(calls()[0]!.url).toMatch(/\/_matrix\/media\/v3\/upload\?filename=a\+b\.jpg$/)
+  })
+
+  it('names the errcode of a refused upload in its error', async () => {
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_USER_LIMIT_EXCEEDED', error: 'limit of this person' }, 403))
+
+    await expect((await client()).uploadMedia('user-token', new ArrayBuffer(3), 'image/jpeg', '')).rejects.toThrow(
+      /^Media upload failed: 403 M_USER_LIMIT_EXCEEDED$/,
+    )
+  })
+
+  it('sends a content as it is, with the send id as the transaction id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
+
+    const eventId = await (await client()).sendMessage('user-token', ROOM, content, '11111111-2222-4333-8444-555555555555')
+
+    expect(eventId).toBe('$sent')
+    expect(calls()[0]!.url).toMatch(/\/send\/m\.room\.message\/11111111-2222-4333-8444-555555555555$/)
+    expect(JSON.parse(String(calls()[0]!.init.body))).toEqual(content)
+  })
+
+  it('makes a transaction id of its own for a message without a send id', async () => {
+    fetchMock.mockImplementation(async () => json({ event_id: '$sent' }))
+
+    await (await client()).sendMessage('user-token', ROOM, content)
+    await (await client()).sendMessage('user-token', ROOM, content)
+
+    const ids = calls().map(({ url }) => url.split('/').at(-1)!)
+    expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true)
+    expect(ids[0]).not.toBe(ids[1])
   })
 })

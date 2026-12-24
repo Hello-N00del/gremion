@@ -685,12 +685,15 @@ class MatrixClient {
     )
   }
 
+  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
+  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
   async sendMessage(
     userToken: string,
     roomId: string,
-    content: { msgtype: string; body: string; url?: string }
+    content: Record<string, unknown>,
+    txnId?: string
   ): Promise<string> {
-    return this.send(userToken, roomId, 'm.room.message', content)
+    return this.send(userToken, roomId, 'm.room.message', content, txnId)
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.
@@ -699,26 +702,32 @@ class MatrixClient {
     return this.send(userToken, roomId, type, content)
   }
 
-  private async send(userToken: string, roomId: string, type: string, content: unknown): Promise<string> {
-    const txnId = crypto.randomUUID()
+  private async send(
+    userToken: string,
+    roomId: string,
+    type: string,
+    content: unknown,
+    txnId: string = crypto.randomUUID()
+  ): Promise<string> {
     const res = await this.cs(
       'PUT',
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${txnId}`,
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${encodeURIComponent(txnId)}`,
       userToken,
       content
     )
     return (res as { event_id: string }).event_id
   }
 
+  // Without a name the address of the upload has none either.
   async uploadMedia(
     userToken: string,
     data: ArrayBuffer,
     mimeType: string,
     filename: string
   ): Promise<string> {
-    const params = new URLSearchParams({ filename })
+    const query = filename ? `?${new URLSearchParams({ filename })}` : ''
     const res = await fetch(
-      `${this.baseUrl}/_matrix/media/v3/upload?${params}`,
+      `${this.baseUrl}/_matrix/media/v3/upload${query}`,
       {
         method: 'POST',
         headers: {
@@ -729,8 +738,10 @@ class MatrixClient {
       }
     )
     if (!res.ok) {
-      if (isDeadTokenResponse(res.status, undefined)) evictMatrixToken(userToken)
-      throw new Error(`Media upload failed: ${res.status}`)
+      const { errcode } = (await res.json().catch(() => ({}))) as { errcode?: string }
+      if (isDeadTokenResponse(res.status, errcode)) evictMatrixToken(userToken)
+      // The errcode tells the daily amount of a person from another refusal.
+      throw new Error(`Media upload failed: ${res.status}${errcode ? ` ${errcode}` : ''}`)
     }
     const json = await res.json()
     return (json as { content_uri: string }).content_uri

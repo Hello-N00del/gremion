@@ -408,12 +408,14 @@ beforeEach(() => {
   LEDGER.ownAudit.clear()
   current = null
   shared()
+  vi.stubEnv('AUTH_SECRET', 'unit-auth-secret')
   vi.stubGlobal('fetch', vi.fn((input: string | URL, init?: RequestInit) => net.handle(String(input), init)))
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
@@ -429,10 +431,11 @@ function ev(tenant: TenantContext, who: SessionUser, sub: string, p: { roomId?: 
     _tenant: tenant,
   } as never
 }
-/** A multipart upload as the media route reads it (the route test stubs formData the same way). */
+/** A multipart upload as the media route reads it (the route test stubs formData the same way), with the
+ *  first bytes of a real PNG, because the route reads the type from the bytes. */
 function upload(roomId: string) {
   const fd = new FormData()
-  fd.set('file', new File(['x'], 'a.png', { type: 'image/png' }))
+  fd.set('file', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' }))
   const base = ev(A_SHARED, ALICE, 'alice', { roomId, method: 'POST' }) as { request: unknown }
   base.request = { headers: new Headers({ Authorization: `Bearer ${jwt('alice')}`, 'Content-Type': 'multipart/form-data; boundary=x' }), formData: async () => fd }
   return base as never
@@ -603,7 +606,8 @@ describe("B's rooms are not listed, readable or writable as A", () => {
 
   it("uploading media into B's room is refused by the membership check before any upload leaves", async () => {
     const m = net.mark()
-    await expect(route(A_SHARED, mediaPost, upload(ROOM_B))).rejects.toMatchObject({ status: 403 })
+    const refused = (await route(A_SHARED, mediaPost, upload(ROOM_B))) as Response
+    expect(refused.status).toBe(403)
     expect(net.since(m).some((r) => r.path.includes('/media/v3/upload'))).toBe(false)
     const ok = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
     expect(ok.status).toBe(200)

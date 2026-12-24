@@ -248,11 +248,11 @@ class ServiceMatrixClient implements MatrixClientPort {
     await this.leaf.leafJson('messages.redact', '/api/v1/messages/redact', { userToken, roomId, eventId, reason })
   }
 
-  async sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
+  async sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
     const res = await this.leaf.leafJson<{ eventId: string }>(
       'messages.send',
       '/api/v1/messages/send',
-      { userToken, roomId, content },
+      { userToken, roomId, content, txnId },
     )
     return res.eventId
   }

@@ -169,6 +169,61 @@ describe('the leaf: the download', () => {
   })
 })
 
+describe('the leaf: sending a file', () => {
+  const content = { msgtype: 'm.image', body: 'a.jpg', filename: 'a.jpg', url: 'mxc://matrix.test/a' }
+  const sent = () => fetchMock.mock.calls[0]! as [string, RequestInit]
+  const send = (body: Record<string, unknown>) =>
+    run('messages.send', { userToken: 'tok', roomId: ROOM, content, ...body })
+
+  it('uses the send id as the transaction id and sends the content as it is', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
+
+    expect(await send({ txnId: 'send-1' })).toEqual({ status: 200, body: { eventId: '$sent' } })
+    expect(sent()[0]).toMatch(/\/send\/m\.room\.message\/send-1$/)
+    expect(JSON.parse(String(sent()[1].body))).toEqual(content)
+  })
+
+  it('makes a transaction id of its own without one', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
+
+    await send({})
+
+    expect(sent()[0]).toMatch(/\/send\/m\.room\.message\/[0-9a-f-]{36}$/)
+  })
+
+  it.each([403, 429])('keeps a %i of a file message', async (status) => {
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_X' }, status))
+
+    expect((await send({ txnId: 'send-1' })).status).toBe(status)
+  })
+
+  it.each([403, 429])('answers 502 for a %i of a text message, as before', async (status) => {
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_X' }, status))
+
+    expect((await send({})).status).toBe(502)
+  })
+
+  it('uploads without a name in the address when there is none', async () => {
+    fetchMock.mockResolvedValueOnce(json({ content_uri: 'mxc://matrix.test/new' }))
+
+    const answer = await run('messages.media.upload', { userToken: 'tok', mimeType: 'image/png', filename: '', data: 'AAAA' })
+
+    expect(answer).toEqual({ status: 200, body: { mxc: 'mxc://matrix.test/new' } })
+    expect(sent()[0]).toBe('http://synapse.internal:8008/_matrix/media/v3/upload')
+  })
+
+  it('names the errcode of a refused upload', async () => {
+    fetchMock.mockResolvedValueOnce(json({ errcode: 'M_USER_LIMIT_EXCEEDED' }, 403))
+
+    const answer = await run('messages.media.upload', { userToken: 'tok', mimeType: 'image/png', filename: '', data: 'AAAA' })
+
+    expect(answer).toEqual({
+      status: 502,
+      body: { success: false, error: 'Media upload failed: 403 M_USER_LIMIT_EXCEEDED' },
+    })
+  })
+})
+
 describe('the file parser of the leaf', () => {
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 

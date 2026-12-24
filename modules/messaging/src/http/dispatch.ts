@@ -10,8 +10,8 @@
 // out of dispatch, so the http server always sends a well-formed response: an
 // upstream failure is mapped to a 502 UpstreamError envelope (a 403 on the
 // single-event read or messages.redact stays a 403, a 403 or 429 on reading a
-// poll or sending a poll event stays as it is), and a refusal the leaf decides
-// itself (DispatchError) keeps its own status.
+// poll, sending a poll event or sending a file message stays as it is), and a
+// refusal the leaf decides itself (DispatchError) keeps its own status.
 import { randomUUID } from 'node:crypto'
 import type { Operation } from '../operations.js'
 import type { LeafDeps } from './deps.js'
@@ -49,7 +49,9 @@ class DispatchError extends Error {
 function keptStatuses(op: Operation, body: Record<string, unknown>): readonly number[] {
   const pollCall =
     (op.op === 'messages.list' && typeof body.pollId === 'string') || (op.op === 'messages.send' && body.type !== undefined)
-  if (pollCall) return [403, 429]
+  // A message with a transaction id is one of files.
+  const fileMessage = op.op === 'messages.send' && typeof body.txnId === 'string'
+  if (pollCall || fileMessage) return [403, 429]
   const eventCall = op.op === 'messages.redact' || (op.op === 'messages.list' && typeof body.eventId === 'string')
   return eventCall ? [403] : []
 }
@@ -114,8 +116,8 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
         const pollContent = isObj(body.content) ? body.content : {}
         return { eventId: await matrix.sendPollEvent(str(body.userToken), str(body.roomId), type, pollContent) }
       }
-      const content = (isObj(body.content) ? body.content : {}) as { msgtype: string; body: string; url?: string }
-      return { eventId: await matrix.sendMessage(str(body.userToken), str(body.roomId), content) }
+      const content = isObj(body.content) ? body.content : {}
+      return { eventId: await matrix.sendMessage(str(body.userToken), str(body.roomId), content, optStr(body.txnId)) }
     }
 
     case 'messages.read':

@@ -190,8 +190,8 @@ export interface MatrixLeafClient {
   redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
   /** A poll with all its votes; null when the event is no poll to show. */
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
-  /** Send a message → the new event id. */
-  sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
   /** Send a poll start, vote or end → the new event id. Any other type is refused. */
   sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */
@@ -374,14 +374,15 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, userToken, reason ? { reason } : {})
   }
 
-  async function send(userToken: string, roomId: string, type: string, content: unknown): Promise<string> {
-    const txnId = randomUUID()
-    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${txnId}`, userToken, content)
+  async function send(userToken: string, roomId: string, type: string, content: unknown, txnId: string = randomUUID()): Promise<string> {
+    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${encodeURIComponent(txnId)}`, userToken, content)
     return (res as { event_id: string }).event_id
   }
 
-  async function sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
-    return send(userToken, roomId, 'm.room.message', content)
+  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
+  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
+  async function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
+    return send(userToken, roomId, 'm.room.message', content, txnId)
   }
 
   async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
@@ -404,15 +405,17 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string> {
-    const params = new URLSearchParams({ filename })
-    const res = await fetch(`${baseUrl}/_matrix/media/v3/upload?${params.toString()}`, {
+    // Without a name the address of the upload has none either.
+    const query = filename ? `?${new URLSearchParams({ filename }).toString()}` : ''
+    const res = await fetch(`${baseUrl}/_matrix/media/v3/upload${query}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': mimeType },
       body: data,
     })
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { errcode?: string }
-      throw new MatrixHttpError(`Media upload failed: ${res.status}`, res.status, err.errcode, true)
+      // The errcode tells the daily amount of a person from another refusal.
+      throw new MatrixHttpError(`Media upload failed: ${res.status}${err.errcode ? ` ${err.errcode}` : ''}`, res.status, err.errcode, true)
     }
     return ((await res.json()) as { content_uri: string }).content_uri
   }

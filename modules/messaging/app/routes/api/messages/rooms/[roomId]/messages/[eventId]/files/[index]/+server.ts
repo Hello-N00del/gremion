@@ -6,18 +6,10 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { getMessagesBackend, type MatrixClientPort, type MessagesBackendPort } from '$lib/server/messages/backend'
 import { isRefused } from '$lib/server/messages/admin/message-moderation'
-import { fileResponse, notModified } from '$lib/server/messages/files/file-response'
+import { fileResponse, notModified, statusOf } from '$lib/server/messages/files/file-response'
 
 function refuse(status: number, code: string): Response {
   return json({ success: false, error: code }, { status })
-}
-
-/** The status of a failed chat-server call, for the log. Not its message: it can name a room, an event, a
- *  person or a file. */
-function statusOf(err: unknown): number | string {
-  const status = (err as { status?: unknown } | null)?.status
-  if (typeof status === 'number') return status
-  return /(?:→ |failed: )(\d{3})/.exec(err instanceof Error ? err.message : '')?.[1] ?? 'no status'
 }
 
 export const GET: RequestHandler = async (event) => {

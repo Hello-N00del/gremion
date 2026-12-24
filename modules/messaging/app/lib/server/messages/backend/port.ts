@@ -44,8 +44,8 @@ export interface MatrixClientPort {
   unreadMessageCountsByRoom(userToken: string): Promise<Map<string, number>>
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
-  /** Send a message → the new event id. */
-  sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
   /** A poll with all its votes, read as the user; null when the event is no poll to show. */
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
   /** Send a poll start, vote or end as the user → the new event id. Any other type is refused. */
