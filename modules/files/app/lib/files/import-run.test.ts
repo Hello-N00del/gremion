@@ -257,7 +257,7 @@ describe('ImportRun', () => {
     const names: Array<[string, number]> = [['big', 500], ['w1', 1], ['w2', 1], ['small', 4], ['same', 500], ['larger', 900], ['tiny', 2]]
     const { end } = await run(api, names.map(([name, size]) => file(name, size)))
     expect(end.stopped).toBeNull()
-    expect(end.failed.map((f) => [f.name, f.reason]).sort()).toEqual([['big', 'full'], ['larger', 'full'], ['same', 'full']])
+    expect(end.failed.map((f) => `${f.name}:${f.reason}`).sort((a, b) => a.localeCompare(b))).toEqual(['big:full', 'larger:full', 'same:full'])
     expect(end.uploaded).toBe(4)
     expect(api.writes().some((c) => c.url.includes('/larger?'))).toBe(false)
   })
