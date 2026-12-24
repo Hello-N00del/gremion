@@ -100,7 +100,7 @@ const WIDE = '04.04.2044 04:44'
 
 /** The same text where a renderer places each character on whole pixels, as Chromium does on Linux: it is wider. */
 const wholePixelWidth = (input: HTMLInputElement, text = input.value) =>
-  [...text].reduce((sum, character) => sum + Math.round(textWidth(input, character)), 0)
+  Array.from(text).reduce((sum, character) => sum + Math.round(textWidth(input, character)), 0)
 
 describe('calendar dialog date fields: the whole value is visible', () => {
   for (const width of [320, 375, 500, 639, 640, 660, 700, 768, 1280]) {
