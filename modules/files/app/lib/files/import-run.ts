@@ -188,30 +188,37 @@ export class ImportRun {
     return this.start({ files, folders, unreadable })
   }
 
-  async start(selection: Selection): Promise<void> {
+  /** A dropped folder takes the browser a while to read: the import runs, and can be cancelled, from the drop on. */
+  async start(picked: Selection | Promise<Selection>): Promise<void> {
     this.abort = new AbortController()
-    this.pending = new Set(selection.files)
+    this.pending = new Set()
     this.failedFiles = []
     this.failedFolders = []
-    this.unreadable = selection.unreadable
+    this.unreadable = []
     this.inARow = 0
     this.fullFrom = Infinity
     this.state = {
       run: ++runs,
       into: this.options.into ?? this.options.root,
       phase: 'checking',
-      total: selection.files.length + selection.unreadable.length,
+      total: 0,
       uploaded: 0,
       skipped: 0,
       bytesTotal: 0,
       bytesSent: 0,
       running: [],
-      failed: selection.unreadable.map((name) => ({ name, reason: 'unreadable' as const })),
+      failed: [],
       conflicts: null,
       stopped: null,
     }
     this.emit()
     try {
+      const selection = await this.unlessCancelled(picked)
+      this.pending = new Set(selection.files)
+      this.unreadable = selection.unreadable
+      this.state.total = selection.files.length + selection.unreadable.length
+      this.state.failed = selection.unreadable.map((name) => ({ name, reason: 'unreadable' }))
+      this.emit()
       await this.work(selection)
     } catch (err) {
       if (!this.abort.signal.aborted) {
@@ -251,6 +258,12 @@ export class ImportRun {
   private skip(item: PickedFile): void {
     this.pending.delete(item)
     this.state.skipped++
+  }
+
+  private unlessCancelled<T>(value: T | Promise<T>): Promise<T> {
+    const { signal } = this.abort
+    const cancelled = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    return Promise.race([value, cancelled])
   }
 
   private wait(ms: number): Promise<void> {
@@ -576,8 +589,8 @@ export function importRunning(): boolean {
   return state !== null && state.phase !== 'done' && state.phase !== 'cancelled'
 }
 
-export function startImport(root: string, into: string, selection: Selection): void {
-  if (importRunning() || selection.files.length + selection.folders.length + selection.unreadable.length === 0) return
+export function startImport(root: string, into: string, selection: Selection | Promise<Selection>): void {
+  if (importRunning()) return
   current = new ImportRun({ root, into, onChange: (state) => importState.set(state) })
   void current.start(selection)
 }

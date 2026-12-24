@@ -205,7 +205,8 @@
     untrack(() => void loadEntries())
   })
 
-  function upload(selection: Selection) {
+  /** The target is the folder shown now, also when the selection is still being read and another folder is opened. */
+  function upload(selection: Selection | Promise<Selection>) {
     const into = breadcrumbs().map((crumb) => crumb.label).join(' / ')
     startImport(rootPath, into, selection)
   }
@@ -215,7 +216,7 @@
     // copied out before the input is emptied, so that the same selection can be chosen again
     const selection = selectionFromFiles(input.files ?? [])
     input.value = ''
-    upload(selection)
+    if (selection.files.length > 0) upload(selection)
   }
 
   const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false
@@ -232,12 +233,12 @@
     if (!area.contains(event.relatedTarget as Node | null)) dragging = false
   }
 
-  async function handleDrop(event: DragEvent) {
+  function handleDrop(event: DragEvent) {
     if (!takesFiles || !carriesFiles(event)) return
     event.preventDefault()
     dragging = false
     if (importing) return
-    upload(await selectionFromDrop(event.dataTransfer!))
+    upload(selectionFromDrop(event.dataTransfer!))
   }
 
   async function handleDelete() {

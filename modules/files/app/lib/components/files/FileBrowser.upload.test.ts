@@ -123,6 +123,78 @@ describe('FileBrowser upload', () => {
     expect(writes().map((c) => c.url)).toEqual(['/api/files/docs/dropped.pdf?overwrite=false'])
   })
 
+  /** A dropped folder with one file, whose entries are handed out only when `release` is called. */
+  function slowFolder(name: string, file: File) {
+    let release: () => void = () => {}
+    const left = [[{ isFile: true, isDirectory: false, name: file.name, file: (ok: (f: File) => void) => ok(file) }], []]
+    const readEntries = (ok: (entries: unknown[]) => void) => {
+      if (left.length === 2) release = () => ok(left.shift()!)
+      else ok(left.shift() ?? [])
+    }
+    const entry = { isFile: false, isDirectory: true, name, createReader: () => ({ readEntries }) }
+    const data = { types: ['Files'], files: [], items: [{ kind: 'file', webkitGetAsEntry: () => entry }] }
+    return { data, release: () => release() }
+  }
+
+  it('a dropped folder goes where it was dropped, also when another folder is opened while it is being read', async () => {
+    const { writes } = stubFetch()
+    const { container, rerender } = show({ rootPath: 'A' })
+    const { data, release } = slowFolder('Protokolle', fileOfSize('1.pdf', 1))
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    await rerender({ rootPath: 'B', readonly: false })
+    release()
+    await finished(1)
+    expect(writes().map((c) => c.url)).toEqual(['/api/files/A/Protokolle?mkdir=true', '/api/files/A/Protokolle/1.pdf?overwrite=false'])
+    const title = screen.getByRole('heading', { name: new RegExp(de['files.importTitle']) })
+    expect(title.textContent).toBe(`${de['files.importTitle']} ${de['nav.item.documents']} / A`)
+  })
+
+  it('is busy from the drop on: says so, offers no second import, asks before the files area is left', async () => {
+    const { writes } = stubFetch()
+    const { container } = show({ rootPath: 'A' })
+    const { data, release } = slowFolder('Protokolle', fileOfSize('1.pdf', 1))
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+
+    expect(screen.getByText(de['files.importChecking'])).toBeTruthy()
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="file"]')]
+    expect(inputs.map((input) => input.disabled)).toEqual([true, true])
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: de['files.upload'] }).disabled).toBe(true)
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const away = { to: { url: new URL('http://localhost/calendar') }, type: 'link', cancel: vi.fn() }
+    nav.guard!(away)
+    expect(ask).toHaveBeenCalledWith(de['files.importLeave'])
+    expect(away.cancel).toHaveBeenCalled()
+
+    release()
+    await finished(1)
+    expect(writes().map((c) => c.url)).toEqual(['/api/files/A/Protokolle?mkdir=true', '/api/files/A/Protokolle/1.pdf?overwrite=false'])
+  })
+
+  it('files picked while a dropped folder is being read do not take its place', async () => {
+    const { writes } = stubFetch()
+    const { container } = show({ rootPath: 'A' })
+    const { data, release } = slowFolder('Protokolle', fileOfSize('1.pdf', 1))
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    await pick(container, [fileOfSize('x.pdf', 1)])
+    release()
+    await finished(1)
+    expect(writes().map((c) => c.url)).toEqual(['/api/files/A/Protokolle?mkdir=true', '/api/files/A/Protokolle/1.pdf?overwrite=false'])
+  })
+
+  it('can be cancelled while a dropped folder is being read: nothing of it is sent, and the next import starts', async () => {
+    const { writes } = stubFetch()
+    const { container } = show({ rootPath: 'A' })
+    const { data, release } = slowFolder('Protokolle', fileOfSize('1.pdf', 1))
+    await fireEvent.drop(container.querySelector('.fb-wrap')!, { dataTransfer: data })
+    await fireEvent.click(screen.getByRole('button', { name: de['files.importCancel'] }))
+    expect(await screen.findByText(de['files.importCancelled'].replace('{uploaded}', '0').replace('{skipped}', '0'))).toBeTruthy()
+
+    await pick(container, [fileOfSize('x.pdf', 1)])
+    release()
+    await finished(1)
+    expect(writes().map((c) => c.url)).toEqual(['/api/files/A/x.pdf?overwrite=false'])
+  })
+
   it('a read-only folder has no button, no input and takes no drop', async () => {
     const { calls, writes } = stubFetch()
     const { container } = show({ rootPath: 'docs', readonly: true })
