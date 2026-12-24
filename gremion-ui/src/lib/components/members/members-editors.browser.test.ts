@@ -29,7 +29,9 @@ afterEach(() => cleanup())
 async function noSidewaysScroll() {
   void document.body.offsetWidth
   await document.fonts.ready
-  expect(document.fonts.check('16px Inter'), 'control: the shipped body font is loaded').toBe(true)
+  // Not document.fonts.check(): it also answers true where no face of that name is registered at all.
+  const loaded = [...document.fonts].some((f) => f.family.replace(/["']/g, '') === 'Inter' && f.status === 'loaded')
+  expect(loaded, 'control: the shipped body font is loaded').toBe(true)
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
 }
 
