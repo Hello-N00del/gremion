@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 
-// TRD-196: SynapseAdminClient.eraseUser — GDPR deactivation through the Synapse
-// admin API (POST /_synapse/admin/v1/deactivate/<user_id> {erase:true}).
+// TRD-196: SynapseAdminClient.eraseUser — an erasure removes the name and the picture of the chat account and
+// keeps what was written. The account is switched off WITHOUT the erase flag of the chat server, which would
+// hide its messages from everybody who joins a room later.
 vi.mock('$lib/server/env/service-env', async () => {
   const { env } = await import('$env/dynamic/private')
   return { serviceEnv: (name: string) => (env as Record<string, string | undefined>)[name] }
@@ -14,53 +15,142 @@ vi.mock('$env/dynamic/private', () => ({
 import { getSynapseAdmin, __resetSynapseAdminForTests } from './synapse-admin'
 
 const CTX = { id: 'tid-erase', slug: 'erase' } as unknown as TenantContext
+const USER = '@jdoe:matrix.test'
+const PICTURE = 'mxc://matrix.test/picture1'
+
+/** A chat server with one account, as far as an erasure reads and writes it. */
+function chatServer() {
+  return {
+    deactivated: false,
+    displayname: 'Jo Doe' as string | null,
+    avatar: PICTURE as string | null,
+    uploader: USER,
+    files: new Set(['picture1']),
+    /** How often the list of rooms still answers one room after the account was switched off. */
+    partingSteps: 1,
+    /** The request that fails, as "METHOD path part". */
+    failing: null as string | null,
+    calls: [] as { method: string; path: string; body: unknown; auth: string }[],
+  }
+}
 
 describe('SynapseAdminClient.eraseUser', () => {
-  let calls: { url: string; method: string; body: unknown; auth: string }[]
+  let server: ReturnType<typeof chatServer>
 
-  function stub(status: number, body: unknown = {}) {
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      calls.push({
-        url: String(url),
-        method: String(init.method),
-        body: init.body ? JSON.parse(init.body as string) : undefined,
-        auth: (init.headers as Record<string, string>).Authorization,
-      })
-      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-    })
-  }
+  const answer = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
   beforeEach(() => {
-    calls = []
+    server = chatServer()
     __resetSynapseAdminForTests()
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const method = String(init.method)
+      const path = decodeURIComponent(new URL(String(url)).pathname)
+      const body = init.body ? (JSON.parse(init.body as string) as Record<string, string>) : undefined
+      server.calls.push({ method, path, body, auth: (init.headers as Record<string, string>).Authorization! })
+      if (server.failing && `${method} ${path}`.includes(server.failing)) return answer(500, { error: 'broken' })
+      if (path === `/_synapse/admin/v1/deactivate/${USER}`) {
+        server.deactivated = true
+        return answer(200, { id_server_unbind_result: 'success' })
+      }
+      if (path === `/_synapse/admin/v1/users/${USER}/joined_rooms`) {
+        const rooms = server.partingSteps > 0 ? ['!a:matrix.test'] : []
+        server.partingSteps--
+        return answer(200, { joined_rooms: rooms, total: rooms.length })
+      }
+      if (path === `/_synapse/admin/v2/users/${USER}`) {
+        if (method === 'PUT') {
+          server.displayname = body!.displayname || null
+          server.avatar = body!.avatar_url || null
+        }
+        return answer(200, { name: USER, deactivated: server.deactivated, displayname: server.displayname, avatar_url: server.avatar })
+      }
+      if (path === '/_synapse/admin/v1/media/matrix.test/picture1') {
+        if (!server.files.has('picture1')) return answer(404, { errcode: 'M_NOT_FOUND' })
+        if (method === 'DELETE') {
+          server.files.delete('picture1')
+          return answer(200, { total: 1 })
+        }
+        return answer(200, { media_info: { user_id: server.uploader } })
+      }
+      return answer(404, { errcode: 'M_NOT_FOUND', error: 'User not found' })
+    })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('POSTs deactivate with erase:true for @localpart:server and reports true', async () => {
-    stub(200, { id_server_unbind_result: 'success' })
-    const ok = await runWithTenant(CTX, () => getSynapseAdmin().eraseUser('jdoe'))
-    expect(ok).toBe(true)
-    expect(calls).toHaveLength(1)
-    expect(calls[0].method).toBe('POST')
-    expect(calls[0].url).toBe('http://matrix.test:8008/_synapse/admin/v1/deactivate/' + encodeURIComponent('@jdoe:matrix.test'))
-    expect(calls[0].body).toEqual({ erase: true })
-    expect(calls[0].auth).toBe('Bearer admin-token')
+  const erase = (localpart = 'jdoe') => runWithTenant(CTX, () => getSynapseAdmin().eraseUser(localpart, { pauseMs: 0 }))
+  const requests = () => server.calls.map((c) => `${c.method} ${c.path}`)
+  const ENDED = { deactivated: true, displayname: null, avatar: null }
+  const state = () => ({ deactivated: server.deactivated, displayname: server.displayname, avatar: server.avatar })
+
+  it('switches the account off without the erase flag, then removes picture and name once it has left its rooms', async () => {
+    expect(await erase()).toBe(true)
+
+    expect(requests()).toEqual([
+      `POST /_synapse/admin/v1/deactivate/${USER}`,
+      `GET /_synapse/admin/v1/users/${USER}/joined_rooms`,
+      `GET /_synapse/admin/v1/users/${USER}/joined_rooms`,
+      `GET /_synapse/admin/v2/users/${USER}`,
+      'GET /_synapse/admin/v1/media/matrix.test/picture1',
+      'DELETE /_synapse/admin/v1/media/matrix.test/picture1',
+      `PUT /_synapse/admin/v2/users/${USER}`,
+    ])
+    expect(server.calls[0]!.body).toEqual({ erase: false })
+    expect(server.calls.at(-1)!.body).toEqual({ displayname: '', avatar_url: '' })
+    expect(server.calls.every((c) => c.auth === 'Bearer admin-token')).toBe(true)
+    expect(state()).toEqual(ENDED)
+    expect(server.files.size).toBe(0)
   })
 
-  it('an unknown user (404) is false, not an error', async () => {
-    stub(404, { errcode: 'M_NOT_FOUND', error: 'User not found' })
-    expect(await runWithTenant(CTX, () => getSynapseAdmin().eraseUser('nobody'))).toBe(false)
+  it('leaves a picture that somebody else uploaded, and takes it off the profile', async () => {
+    server.uploader = '@other:matrix.test'
+
+    await erase()
+
+    expect(server.files.has('picture1')).toBe(true)
+    expect(state()).toEqual(ENDED)
   })
 
-  it('any other failure throws', async () => {
-    stub(403, { errcode: 'M_FORBIDDEN', error: 'You are not a server admin' })
-    await expect(runWithTenant(CTX, () => getSynapseAdmin().eraseUser('jdoe'))).rejects.toThrow(/not a server admin/)
+  it.each([
+    ['switching the account off', 'POST /_synapse/admin/v1/deactivate'],
+    ['reading its rooms', 'joined_rooms'],
+    ['removing its picture', 'DELETE /_synapse/admin/v1/media'],
+    ['clearing its profile', 'PUT /_synapse/admin/v2/users'],
+  ])('ends the same when a run that stopped at %s is repeated', async (_step, failing) => {
+    server.failing = failing
+    await expect(erase()).rejects.toThrow()
+
+    server.failing = null
+    expect(await erase()).toBe(true)
+
+    expect(state()).toEqual(ENDED)
+    expect(server.files.size).toBe(0)
+  })
+
+  it('ends the same when it is repeated after it went through', async () => {
+    await erase()
+
+    expect(await erase()).toBe(true)
+    expect(state()).toEqual(ENDED)
+  })
+
+  it('fails while the account is still in a room, and leaves the profile for the repeat', async () => {
+    server.partingSteps = 1000
+
+    await expect(erase()).rejects.toThrow(/has not left its rooms/)
+
+    expect(requests().filter((r) => r.startsWith('PUT'))).toEqual([])
+  })
+
+  it('an unknown user (404) is false, not an error, and nothing else is asked', async () => {
+    expect(await erase('nobody')).toBe(false)
+
+    expect(server.calls).toHaveLength(1)
   })
 
   it('refuses an empty localpart and a localpart that already carries a server part', async () => {
-    stub(200)
-    await expect(runWithTenant(CTX, () => getSynapseAdmin().eraseUser(' '))).rejects.toThrow(/localpart/)
-    await expect(runWithTenant(CTX, () => getSynapseAdmin().eraseUser('@a:b'))).rejects.toThrow(/localpart/)
-    expect(calls).toHaveLength(0)
+    await expect(erase(' ')).rejects.toThrow(/localpart/)
+    await expect(erase('@a:b')).rejects.toThrow(/localpart/)
+    expect(server.calls).toHaveLength(0)
   })
 })

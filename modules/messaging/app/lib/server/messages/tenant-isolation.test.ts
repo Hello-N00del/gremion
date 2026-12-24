@@ -336,7 +336,10 @@ class FakeSynapses {
       }
       if (method === 'PUT') {
         const prior = server.users.get(id)
-        server.users.set(id, { displayname: (body.displayname as string | undefined) ?? prior?.displayname, deactivated: body.deactivated === true, erased: prior?.erased ?? false })
+        // As Synapse does: a field that is not sent stays as it was, and an empty name clears it.
+        const displayname = body.displayname === undefined ? prior?.displayname : (body.displayname as string) || undefined
+        const deactivated = body.deactivated === undefined ? (prior?.deactivated ?? false) : body.deactivated === true
+        server.users.set(id, { displayname, deactivated, erased: prior?.erased ?? false })
         return json(200, { name: id })
       }
     }
@@ -355,7 +358,13 @@ class FakeSynapses {
       if (!u) return json(404, { errcode: 'M_NOT_FOUND' })
       u.deactivated = true
       u.erased = body.erase === true
+      for (const room of server.rooms.values()) room.members.delete(m[1]!)
       return json(200, { id_server_unbind_result: 'no-support' })
+    }
+    if ((m = /^\/_synapse\/admin\/v1\/users\/(.+)\/joined_rooms$/.exec(path)) && method === 'GET') {
+      if (kind !== 'admin') return json(403)
+      const id = m[1]!
+      return json(200, { joined_rooms: [...server.rooms].filter(([, r]) => r.members.has(id)).map(([room]) => room) })
     }
     if ((m = /^\/_synapse\/admin\/v1\/join\/(.+)$/.exec(path)) && method === 'POST') {
       if (kind !== 'admin') return json(403)
@@ -931,7 +940,7 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     KC.username = 'alice'
     const res = await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
     expect(res).toEqual({ status: 'erased', counts: { matrix_accounts: 1 } })
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@acme.alice:synapse.test')).toMatchObject({ deactivated: false, erased: false })
   })
 
@@ -942,12 +951,12 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     sharedSynapse.users.get('@beta.carol:synapse.test')!.displayname = 'Name chosen by Carol'
     KC.username = 'alice'
     await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
 
     await subsystem(NS_B).reconcileMembers(b, ['kc-alice', 'kc-carol'])
     await subsystem(NS_B).addMember(b, 'kc-alice')
 
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@beta.carol:synapse.test')).toMatchObject({ deactivated: false, displayname: 'Name chosen by Carol' })
     expect(sharedSynapse.rooms.get(b)!.members.has('@beta.carol:synapse.test')).toBe(true)
   })
