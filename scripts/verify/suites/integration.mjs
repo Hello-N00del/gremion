@@ -418,19 +418,23 @@ export function judgeEventsLiveTest(res) {
  * `make fresh-init-proof` (gremion-ui/scripts/fresh-init-proof.sh). Its
  * checks print `  ok <name>` / `FAIL <name>: ...`; collected is their count,
  * and exit 0 must come with its own "[fresh-init] all post-conditions hold".
+ * Every FAIL line leads `detail`: the tail alone is filled by the warnings on
+ * stderr, and the record would not name the check that failed.
  */
 export function judgeFreshInit(res) {
   const label = 'make fresh-init-proof'
   const out = capturedText(res)
   const oks = (out.match(/^\s+ok \S/gm) ?? []).length
-  const fails = (out.match(/^FAIL \S/gm) ?? []).length
+  const failLines = out.match(/^FAIL \S.*$/gm) ?? []
+  const fails = failLines.length
+  const detail = [...failLines, tail(out)].join('\n')
   const holds = /^\[fresh-init\] all post-conditions hold\s*$/m.test(out)
   if (res.code !== 0) {
     const failed = Math.max(1, fails)
-    return { label, collected: oks + failed, passed: oks, failed, skipped: 0, detail: tail(out) }
+    return { label, collected: oks + failed, passed: oks, failed, skipped: 0, detail }
   }
   if (!holds || fails > 0) {
-    return { label, unparseable: true, detail: `exit 0 but no "[fresh-init] all post-conditions hold" line (or a FAIL line was printed) -- untrusted\n${tail(out)}` }
+    return { label, unparseable: true, detail: `exit 0 but no "[fresh-init] all post-conditions hold" line (or a FAIL line was printed) -- untrusted\n${detail}` }
   }
   return { label, collected: oks, passed: oks, failed: 0, skipped: 0 }
 }

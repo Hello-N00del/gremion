@@ -196,10 +196,14 @@ if [ -n "$WAIT_SELF_CHECK" ]; then
   exit 0
 fi
 
-# Every `grep -q` below reads a variable, never a pipe: under pipefail a writer that is still writing when
-# grep -q leaves at its first match dies of SIGPIPE, and the found line reads as missing.
-held_ports="$(docker ps --format '{{.Ports}}')"
-if grep -q ":${PORT}->" <<< "$held_ports"; then
+# A list a command is still writing is read into a variable first and searched
+# there, here and below: `grep -q` stops at its first match, the writer then dies
+# of SIGPIPE, and pipefail reports a failure although the text was found.
+published_ports="$(docker ps --format '{{.Ports}}')" || {
+  echo "[fresh-init] 'docker ps' failed, so whether port ${PORT} is free was not checked" >&2
+  exit 1
+}
+if grep -q ":${PORT}->" <<< "$published_ports"; then
   echo "[fresh-init] port ${PORT} is held by another container; set FRESH_INIT_PROOF_PORT" >&2
   exit 1
 fi
@@ -328,16 +332,26 @@ reader_probe() {
 set +e
 badpw_out="$(reader_probe proof_WRONG)"
 badpw_rc=$?
+# The whole server log, with the exit status of `docker logs` kept on its own.
+server_log="$(docker logs "$NAME" 2>&1)"
+logs_rc=$?
 set -e
-server_log="$(docker logs "$NAME" 2>&1 || true)"
+# Its last lines on one line: they go on the FAIL line itself, the part of this
+# output the CI record keeps.
+log_end="$(tail -n 8 <<< "$server_log")"
+log_end="${log_end//$'\r'/}"
+log_end="${log_end//$'\n'/ | }"
 if [ "$badpw_rc" -eq 0 ]; then
   echo "FAIL reader login: a WRONG password connected as gremion_public_reader (the probe path is not authenticating)"
   fail=1
 elif ! grep -q 'password authentication failed' <<< "$badpw_out"; then
   echo "FAIL reader login: the wrong-password probe failed, but not with 'password authentication failed': $badpw_out"
   fail=1
+elif [ "$logs_rc" -ne 0 ]; then
+  echo "FAIL reader login: 'docker logs' exited $logs_rc, so the server log was not searched for 28P01; the end of its output: $log_end"
+  fail=1
 elif ! grep -q '28P01' <<< "$server_log"; then
-  echo "FAIL reader login: no SQLSTATE 28P01 in the server log after the wrong-password probe"
+  echo "FAIL reader login: no SQLSTATE 28P01 in the server log after the wrong-password probe ('docker logs' exited 0); the last log lines: $log_end"
   fail=1
 else
   say "ok reader login: a wrong password is refused (28P01)"

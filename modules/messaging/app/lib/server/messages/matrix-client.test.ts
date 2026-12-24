@@ -391,7 +391,7 @@ describe('MatrixClient.sync — unread counts report their own failure', () => {
     )
     const { getMatrixClient } = await import('./matrix-client')
     const res = await getMatrixClient().sync('user-token')
-    expect(res.rooms).toEqual([{ roomId: '!a:matrix.test', events: [], unreadCount: 0 }])
+    expect(res.rooms).toEqual([{ roomId: '!a:matrix.test', events: [], unreadCount: 0, redactions: [] }])
     expect(res.countsDegraded).toBe(true)
   })
 

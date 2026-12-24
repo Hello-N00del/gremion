@@ -542,7 +542,7 @@
   {#if showList}
   <aside class="room-list">
     <div class="room-list-head">
-      <div class="eyebrow">Matrix</div>
+      <div class="eyebrow">{$t('nav.item.chat')}</div>
       <div class="room-list-title-row">
         <h3 class="room-list-title">{$t('nav.item.rooms')}</h3>
         {#if isRoomAdmin}

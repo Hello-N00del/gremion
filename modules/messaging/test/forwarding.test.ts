@@ -199,7 +199,8 @@ describe('livekit-jwt SFU helpers (staged; the live SFU mint stays kernel-side/e
 // service-client/openapi JSON envelope. buildEnvDeps() builds the leaf's
 // env-configured Matrix/Synapse/LiveKit clients — which call the (stubbed)
 // global fetch — so this exercises the real forwarding path, mocking only the
-// network. Covers all 14 ops incl. base64 media round-trip, the
+// network. Covers every op except messages.redact (see redaction.test.ts),
+// incl. base64 media round-trip, the
 // video.meeting-room admin multiplex (create/invite/join/forceJoin + #370
 // listRooms→roomIds), and the openid-token/widget-action leaf handlers.
 
@@ -262,7 +263,7 @@ describe('leaf op forwarding (dispatchOp) — contract-identical envelopes', () 
     expect(r.status).toBe(200)
     expect(r.body).toEqual({
       nextBatch: 'nb1',
-      rooms: [{ roomId: '!r:s', events: [{ eventId: '$e', sender: '@a:s', senderDisplayName: '@a:s', type: 'm.text', body: 'hi', url: undefined, ts: 100 }], unreadCount: 1 }],
+      rooms: [{ roomId: '!r:s', events: [{ eventId: '$e', sender: '@a:s', senderDisplayName: '@a:s', type: 'm.text', body: 'hi', url: undefined, ts: 100 }], unreadCount: 1, redactions: [] }],
     })
   })
 

@@ -67,7 +67,7 @@ describe('rail labels and the catalogue', () => {
 
   test('the English text differs from the German one, bar the words that are the same in both', () => {
     const same = Object.entries(NAV_LABEL_MESSAGE_KEYS).filter(([label, key]) => label === en[key as keyof typeof en]).map(([l]) => l)
-    expect(same.sort()).toEqual(['Matrix · Chat', 'Newsletter'])
+    expect(same.sort()).toEqual(['Chat', 'Newsletter'])
   })
 
   test('no key is used for two labels', () => {

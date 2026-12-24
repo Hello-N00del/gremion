@@ -30,6 +30,42 @@ export interface MatrixMessage {
   body: string
   url?: string
   ts: number
+  /** Set on a redacted message, which has an empty body and no url. */
+  deleted?: boolean
+  /** Whether the caller sent this message. */
+  own?: boolean
+}
+
+// A timeline event as Synapse serves it (mirrors the kernel).
+interface RawTimelineEvent {
+  event_id: string
+  sender: string
+  type: string
+  content: { body?: string; msgtype?: string; url?: string; redacts?: unknown }
+  origin_server_ts: number
+  redacts?: unknown
+  unsigned?: { redacted_because?: unknown }
+}
+
+function toMessage(e: RawTimelineEvent): MatrixMessage {
+  const message: MatrixMessage = {
+    eventId: e.event_id,
+    sender: e.sender,
+    senderDisplayName: e.sender,
+    type: e.content.msgtype ?? e.type,
+    body: e.content.body ?? '',
+    url: undefined,
+    ts: e.origin_server_ts,
+  }
+  return e.unsigned?.redacted_because ? { ...message, body: '', deleted: true } : message
+}
+
+/** The event ids that the m.room.redaction events of a timeline point at. */
+function redactedIds(events: RawTimelineEvent[]): string[] {
+  return events
+    .filter((e) => e.type === 'm.room.redaction')
+    .map((e) => e.redacts ?? e.content?.redacts)
+    .filter((id): id is string => typeof id === 'string' && id !== '')
 }
 
 /** A normalized /sync snapshot (mirrors the kernel SyncResponse). */
@@ -39,6 +75,8 @@ export interface SyncResponse {
     roomId: string
     events: MatrixMessage[]
     unreadCount: number
+    /** Ids of events redacted in this batch, empty when there is none. */
+    redactions: string[]
   }[]
 }
 
@@ -66,6 +104,10 @@ export interface MatrixLeafClient {
   unreadMessageCountsByRoom(userToken: string): Promise<Map<string, number>>
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
+  /** Read one event of a room; null when there is none. */
+  getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null>
+  /** Redact an event as the user. */
+  redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
   /** Send a message → the new event id. */
   sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
   /** Advance the user's read markers in a room. */
@@ -171,7 +213,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
         join?: Record<
           string,
           {
-            timeline?: { events?: Array<{ event_id: string; sender: string; type: string; content: { body?: string; msgtype?: string; url?: string }; origin_server_ts: number }> }
+            timeline?: { events?: RawTimelineEvent[] }
             unread_notifications?: { notification_count?: number }
           }
         >
@@ -182,20 +224,13 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
 
     const rooms: SyncResponse['rooms'] = []
     for (const [roomId, room] of Object.entries(raw.rooms?.join ?? {})) {
-      const events = (room.timeline?.events ?? [])
-        .filter((e) => e.type === 'm.room.message')
-        .map(
-          (e): MatrixMessage => ({
-            eventId: e.event_id,
-            sender: e.sender,
-            senderDisplayName: e.sender,
-            type: e.content.msgtype ?? e.type,
-            body: e.content.body ?? '',
-            url: undefined,
-            ts: e.origin_server_ts,
-          }),
-        )
-      rooms.push({ roomId, events, unreadCount: messageUnread.get(roomId) ?? 0 })
+      const timeline = room.timeline?.events ?? []
+      rooms.push({
+        roomId,
+        events: timeline.filter((e) => e.type === 'm.room.message').map(toMessage),
+        unreadCount: messageUnread.get(roomId) ?? 0,
+        redactions: redactedIds(timeline),
+      })
     }
     return { nextBatch: raw.next_batch, rooms }
   }
@@ -209,23 +244,31 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     const params = new URLSearchParams({ dir: 'b', limit: '50' })
     if (from) params.set('from', from)
     const raw = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`, userToken)) as {
-      chunk: Array<{ event_id: string; sender: string; type: string; content: { body?: string; msgtype?: string; url?: string }; origin_server_ts: number }>
+      chunk: RawTimelineEvent[]
       end: string
     }
-    const messages = raw.chunk
-      .filter((e) => e.type === 'm.room.message')
-      .map(
-        (e): MatrixMessage => ({
-          eventId: e.event_id,
-          sender: e.sender,
-          senderDisplayName: e.sender,
-          type: e.content.msgtype ?? e.type,
-          body: e.content.body ?? '',
-          url: undefined,
-          ts: e.origin_server_ts,
-        }),
-      )
+    const messages = raw.chunk.filter((e) => e.type === 'm.room.message').map(toMessage)
     return { messages, end: raw.end }
+  }
+
+  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null> {
+    let event: Partial<RawTimelineEvent>
+    try {
+      event = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, userToken)) as Partial<RawTimelineEvent>
+    } catch (err) {
+      if (err instanceof MatrixHttpError && err.status === 404) return null
+      throw err
+    }
+    return {
+      sender: typeof event.sender === 'string' ? event.sender : '',
+      type: typeof event.type === 'string' ? event.type : '',
+      deleted: Boolean(event.unsigned?.redacted_because),
+    }
+  }
+
+  async function redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
+    const txnId = randomUUID()
+    await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, userToken, reason ? { reason } : {})
   }
 
   async function sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
@@ -336,6 +379,8 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     getJoinedRooms,
     unreadMessageCountsByRoom,
     getMessages,
+    getEvent,
+    redactEvent,
     sendMessage,
     setReadMarker,
     sendTyping,

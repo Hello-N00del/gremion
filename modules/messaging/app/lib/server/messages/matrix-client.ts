@@ -79,6 +79,50 @@ export interface MatrixMessage {
   body: string
   url?: string // proxied URL, never mxc://
   ts: number
+  /** Set on a redacted message, which has an empty body and no url. */
+  deleted?: boolean
+  /** Whether the caller sent this message. */
+  own?: boolean
+}
+
+/** One event as read by getEvent: who sent it, its event type, and whether it is redacted. */
+export interface MatrixEventInfo {
+  sender: string
+  type: string
+  deleted: boolean
+}
+
+// A timeline event as Synapse serves it. A redacted one has an empty content and
+// unsigned.redacted_because; a redaction names its target in redacts (top level or content).
+interface RawTimelineEvent {
+  event_id: string
+  sender: string
+  type: string
+  content: { body?: string; msgtype?: string; url?: string; redacts?: unknown }
+  origin_server_ts: number
+  redacts?: unknown
+  unsigned?: { redacted_because?: unknown }
+}
+
+function toMessage(e: RawTimelineEvent): MatrixMessage {
+  const message: MatrixMessage = {
+    eventId: e.event_id,
+    sender: e.sender,
+    senderDisplayName: e.sender,
+    type: e.content.msgtype ?? e.type,
+    body: e.content.body ?? '',
+    url: undefined,
+    ts: e.origin_server_ts
+  }
+  return e.unsigned?.redacted_because ? { ...message, body: '', deleted: true } : message
+}
+
+/** The event ids that the m.room.redaction events of a timeline point at. */
+function redactedIds(events: RawTimelineEvent[]): string[] {
+  return events
+    .filter((e) => e.type === 'm.room.redaction')
+    .map((e) => e.redacts ?? e.content?.redacts)
+    .filter((id): id is string => typeof id === 'string' && id !== '')
 }
 
 export interface SyncResponse {
@@ -87,6 +131,8 @@ export interface SyncResponse {
     roomId: string
     events: MatrixMessage[]
     unreadCount: number
+    /** Ids of events redacted in this batch, empty when there is none. */
+    redactions: string[]
   }[]
   /** Set only when the per-room unread counts could not be read: the zeros are then a fallback, not a measurement. */
   countsDegraded?: true
@@ -454,7 +500,7 @@ class MatrixClient {
       next_batch: string
       rooms?: {
         join?: Record<string, {
-          timeline?: { events?: Array<{ event_id: string; sender: string; type: string; content: { body?: string; msgtype?: string; url?: string }; origin_server_ts: number }> }
+          timeline?: { events?: RawTimelineEvent[] }
           unread_notifications?: { notification_count?: number }
         }>
       }
@@ -466,21 +512,12 @@ class MatrixClient {
 
     const rooms: SyncResponse['rooms'] = []
     for (const [roomId, room] of Object.entries(raw.rooms?.join ?? {})) {
-      const events = (room.timeline?.events ?? [])
-        .filter((e) => e.type === 'm.room.message')
-        .map((e): MatrixMessage => ({
-          eventId: e.event_id,
-          sender: e.sender,
-          senderDisplayName: e.sender,
-          type: e.content.msgtype ?? e.type,
-          body: e.content.body ?? '',
-          url: undefined,
-          ts: e.origin_server_ts
-        }))
+      const timeline = room.timeline?.events ?? []
       rooms.push({
         roomId,
-        events,
-        unreadCount: messageUnread.get(roomId) ?? 0
+        events: timeline.filter((e) => e.type === 'm.room.message').map(toMessage),
+        unreadCount: messageUnread.get(roomId) ?? 0,
+        redactions: redactedIds(timeline)
       })
     }
     return degraded
@@ -499,20 +536,60 @@ class MatrixClient {
       'GET',
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?${params}`,
       userToken
-    ) as { chunk: Array<{ event_id: string; sender: string; type: string; content: { body?: string; msgtype?: string; url?: string }; origin_server_ts: number }>; end: string }
+    ) as { chunk: RawTimelineEvent[]; end: string }
 
-    const messages = raw.chunk
-      .filter((e) => e.type === 'm.room.message')
-      .map((e): MatrixMessage => ({
-        eventId: e.event_id,
-        sender: e.sender,
-        senderDisplayName: e.sender,
-        type: e.content.msgtype ?? e.type,
-        body: e.content.body ?? '',
-        url: undefined,
-        ts: e.origin_server_ts
-      }))
+    const messages = raw.chunk.filter((e) => e.type === 'm.room.message').map(toMessage)
     return { messages, end: raw.end }
+  }
+
+  // Read one event with the USER's own token; null when there is none (404).
+  async getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    return this.readEvent(userToken, roomId, eventId)
+  }
+
+  // Redact an event with the USER's own token, so the homeserver decides whether they may.
+  async redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
+    await this.redact(userToken, roomId, eventId, reason)
+  }
+
+  // Moderation: the same read and redaction as the admin bot. Not part of the backend port.
+  async getEventAsAdmin(roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    return this.readEvent(this.adminToken, roomId, eventId)
+  }
+
+  async redactEventAsAdmin(roomId: string, eventId: string, reason?: string): Promise<void> {
+    await this.redact(this.adminToken, roomId, eventId, reason)
+  }
+
+  // Not through cs(): a 404 is an answer here, not a failure.
+  private async readEvent(token: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`
+    const res = await fetch(this.baseUrl + path, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` }
+    })
+    if (res.status === 404) return null
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string; errcode?: string }
+      if (isDeadTokenResponse(res.status, err.errcode)) evictMatrixToken(token)
+      throw new Error(`Matrix GET ${path} → ${res.status}: ${err.error ?? ''}`)
+    }
+    const event = (await res.json()) as Partial<RawTimelineEvent>
+    return {
+      sender: typeof event.sender === 'string' ? event.sender : '',
+      type: typeof event.type === 'string' ? event.type : '',
+      deleted: Boolean(event.unsigned?.redacted_because)
+    }
+  }
+
+  private async redact(token: string, roomId: string, eventId: string, reason?: string): Promise<void> {
+    const txnId = crypto.randomUUID()
+    await this.cs(
+      'PUT',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`,
+      token,
+      reason ? { reason } : {}
+    )
   }
 
   async sendMessage(

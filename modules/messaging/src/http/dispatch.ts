@@ -73,8 +73,18 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
       return { rooms: await matrix.getJoinedRooms(str(body.userToken)) }
     }
 
-    case 'messages.list':
+    case 'messages.list': {
+      // With an eventId: that one event instead of the history.
+      const eventId = optStr(body.eventId)
+      if (eventId !== undefined) {
+        return { event: await matrix.getEvent(str(body.userToken), str(body.roomId), eventId) }
+      }
       return matrix.getMessages(str(body.userToken), str(body.roomId), optStr(body.from))
+    }
+
+    case 'messages.redact':
+      await matrix.redactEvent(str(body.userToken), str(body.roomId), str(body.eventId), optStr(body.reason))
+      return OK
 
     case 'messages.send': {
       const content = (isObj(body.content) ? body.content : {}) as { msgtype: string; body: string; url?: string }
@@ -146,7 +156,7 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
       return OK
 
     default:
-      // Unreachable: OPERATION_BY_PATH only yields the 14 known ops.
+      // Unreachable: OPERATION_BY_PATH only yields the known ops.
       throw new Error(`unhandled op: ${op.op}`)
   }
 }

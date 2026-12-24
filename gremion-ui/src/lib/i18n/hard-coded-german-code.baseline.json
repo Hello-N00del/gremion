@@ -40,7 +40,7 @@
   "modules/board/app/routes/api/board/+server.ts": 3,
   "modules/board/app/routes/api/board/[id]/promote/+server.ts": 1,
   "modules/calendar/app/lib/modules/manifests/calendar.ts": 1,
-  "modules/calendar/app/lib/server/calendar/calendar-automations.ts": 5,
+  "modules/calendar/app/lib/server/calendar/calendar-automations.ts": 6,
   "modules/calendar/app/lib/server/calendar/handover-section.ts": 1,
   "modules/calendar/app/lib/server/seed/seed-calendar.ts": 3,
   "modules/content/app/lib/modules/manifests/content.ts": 2,
