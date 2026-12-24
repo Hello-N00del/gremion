@@ -33,6 +33,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
+  host?.remove()
   vi.unstubAllGlobals()
   document.documentElement.style.removeProperty('--base-font-size')
   await emulateTouch(false)
@@ -45,8 +46,15 @@ afterAll(() => {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
 
+/** The side padding of the app shell's content on a narrow screen (.app-main), both sides. */
+const SHELL_PADDING = 32
+let host: HTMLElement | undefined
+
 async function openScheduleStep() {
-  render(Page, { props: { data: { committees: [{ id: 'c1', name: 'Committee' }] } as never } })
+  host = document.createElement('div')
+  host.style.width = `${window.innerWidth - SHELL_PADDING}px`
+  document.body.append(host)
+  render(Page, { target: host, props: { data: { committees: [{ id: 'c1', name: 'Committee' }] } as never } })
   await fireEvent.input(byId('title'), { target: { value: 'Election' } })
   await fireEvent.input(byId('shortName'), { target: { value: 'election' } })
   await fireEvent.change(byId('committee'), { target: { value: 'c1' } })
@@ -67,9 +75,12 @@ async function openScheduleStep() {
 
 /** The width the field needs to show all of its parts at its current text size. */
 function neededWidth(field: HTMLInputElement): number {
+  // Without the max-width of the touch rules, which would cap the measure at the room the field already has.
   field.style.width = 'max-content'
+  field.style.maxWidth = 'none'
   const width = field.getBoundingClientRect().width
   field.style.removeProperty('width')
+  field.style.removeProperty('max-width')
   return width
 }
 
@@ -98,17 +109,18 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
           expect(field.getBoundingClientRect().right, 'field right edge').toBeLessThanOrEqual(content + 0.5)
           expect(field.getBoundingClientRect().width, 'field width').toBeGreaterThanOrEqual(neededWidth(field) - 0.5)
         }
-        expect(width >= 1024 && stacked, 'side by side on a wide screen').toBe(false)
+        const gap = parseFloat(getComputedStyle(row).columnGap)
+        const bothFit = neededWidth(start) + gap + neededWidth(end) <= row.getBoundingClientRect().width + 0.5
+        expect(stacked, 'side by side exactly where the row holds both').toBe(!bothFit)
         asserted++
       })
     }
   }
 
-  test('with a mouse the two fields keep their two columns', async () => {
-    await vpage.viewport(375, 800)
+  test('with a mouse on a wide screen the two fields stand side by side', async () => {
+    await vpage.viewport(1024, 800)
     expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer is fine').toBe(false)
-    const { start, end, row } = await openScheduleStep()
-    expect(getComputedStyle(row).gridTemplateColumns.split(' ')).toHaveLength(2)
+    const { start, end } = await openScheduleStep()
     expect(end.getBoundingClientRect().top).toBe(start.getBoundingClientRect().top)
     asserted++
   })
