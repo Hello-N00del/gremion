@@ -806,6 +806,13 @@ describe('when the link of an invitation ends', () => {
     expect((await listed()).expired).toBe(true)
   })
 
+  it('the invite route answers it', async () => {
+    mail()
+    const request = new Request('http://localhost/api/members/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) })
+    const answer = await invitePOST({ locals: { user: actor }, params: {}, request, url: new URL(request.url) } as never)
+    expect(((await answer.json()) as { data: { linkEndsAt: string } }).data.linkEndsAt).toBe(iso(START + LIFE))
+  })
+
   it('there is none after a mail that was refused', async () => {
     mail(0, refused())
     expect((await invite()).linkEndsAt).toBeUndefined()

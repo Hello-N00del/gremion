@@ -996,7 +996,7 @@ describe('the access an invitation gives', () => {
   const access = async () => (await json(await pending(council))).data.invites[0].access
   const chosen = async () => {
     const role = await customRole(u1, ['idt.members.view'])
-    const seat = await w.office(u1, { title: 'Kasse' })
+    const seat = await w.office(u1, { title: 'Vorsitz' })
     return { role, body: placed(u1, 'voting', { seatId: seat.seatId, roleKeys: [role, 'council_admin'] }) }
   }
 
@@ -1005,7 +1005,7 @@ describe('the access an invitation gives', () => {
     expect((await invite(council, body)).status).toBe(201)
     expect(await access()).toMatchObject({
       standing: true,
-      office: { title: 'Kasse', given: true },
+      office: { title: 'Vorsitz', given: true },
       roles: [{ key: role, labelDe: 'Rolle', labelEn: 'Role', given: true }, { key: 'council_admin', given: true }],
       admin: null,
     })
@@ -1015,7 +1015,7 @@ describe('the access an invitation gives', () => {
     const { body } = await chosen()
     w.kernel.fake.script('startMembership', { kind: 'problem', status: 503, type: 'customer-unavailable' })
     await invite(council, body)
-    expect(await access()).toMatchObject({ standing: false, office: { title: 'Kasse', given: false }, roles: [{ given: false }, { given: false }] })
+    expect(await access()).toMatchObject({ standing: false, office: { title: 'Vorsitz', given: false }, roles: [{ given: false }, { given: false }] })
   })
 })
 
