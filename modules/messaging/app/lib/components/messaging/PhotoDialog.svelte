@@ -25,8 +25,8 @@
     /** The place of the shown file among the items; null while closed. */
     at: number | null
     states: Record<number, FileState | undefined>
-    /** What is said where a file cannot be shown. */
-    notice: Snippet<[ShownFile]>
+    /** What is said where a file cannot be shown; in this view the sentence takes no focus. */
+    notice: Snippet<[ShownFile, boolean]>
     onfail: (index: number, player: boolean) => void
     ondownload: (event: MouseEvent, index: number) => void
   }
@@ -42,7 +42,7 @@
     at += step
     await tick()
     // What had the focus may have gone with the file before: outside the dialog its keys do nothing.
-    if (viewer && !viewer.contains(document.activeElement)) viewer.focus()
+    if (viewer && !viewer.contains(document.activeElement)) viewer.closest<HTMLElement>('[role="dialog"]')?.focus()
   }
 
   function arrows(event: KeyboardEvent) {
@@ -59,9 +59,10 @@
 <!-- On the window and first: the dialog keeps its key events to itself. -->
 <svelte:window onkeydowncapture={arrows} />
 
+<!-- Only the dialog and its controls take the focus here: from anything else the Tab key could leave it. -->
 <Dialog open={item !== undefined} onClose={() => (at = null)} class="photo-dialog">
   {#if item && at !== null}
-    <div class="viewer" data-box={item.index} tabindex="-1" bind:this={viewer}>
+    <div class="viewer" data-box={item.index} bind:this={viewer}>
       <div class="head">
         <DialogTitle class="photo-title">{item.file.name}</DialogTitle>
         {#if items.length > 1}
@@ -92,7 +93,7 @@
       <div class="stage">
         {#key item.index}
           {#if shownState}
-            {@render notice(item)}
+            {@render notice(item, true)}
           {:else if item.file.view === 'image'}
             <img src={item.src} alt={item.file.name} decoding="async" onerror={() => onfail(item.index, false)} />
           {:else}
@@ -117,7 +118,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
-    outline: none;
   }
   .head {
     display: flex;

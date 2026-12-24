@@ -238,6 +238,18 @@ describe('the large view', () => {
     expect(dialog()!.contains(document.activeElement)).toBe(true)
   })
 
+  it('gives the focus to the file in the message when its tile has gone meanwhile', async () => {
+    const { container } = await open()
+    answer(404)
+    await fireEvent.click(control('Herunterladen'))
+    await settle()
+
+    await press('Escape')
+
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(container.querySelector('.files [data-box="0"] [data-file]'))
+  })
+
   it('goes with its message, and the page scrolls again', async () => {
     const { unmount } = await open()
     expect(document.body.style.overflow).toBe('hidden')

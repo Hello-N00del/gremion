@@ -416,6 +416,81 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
     expect(downloads).toEqual([path(1, 3)])
     expect(asked).toContain(path(1, 3))
   })
+
+  test('keeps the keyboard in the large view after a click on the picture', async () => {
+    const body = await mount(width, [message(1, [await photo(1, 0, 640, 480), await photo(1, 1, 480, 640)])])
+    await userEvent.click(body.querySelector('.tile button')!)
+    await settle()
+    const picture = dialog()!.querySelector('img')!
+    await loaded(picture)
+
+    await userEvent.click(picture)
+    await userEvent.tab({ shift: true })
+
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(dialog()).toBeNull()
+  })
+
+  test('keeps the keyboard in the large view after moving from the download to a file that is gone', async () => {
+    // the second address answers 404
+    const files = [await photo(1, 0, 640, 480), { name: 'weg.jpg', type: 'image/jpeg', view: 'image' as const }]
+    const body = await mount(width, [message(1, files)])
+    await until(() => body.textContent!.includes('Diese Datei ist nicht mehr verfügbar.'), 'the sentence for the gone file')
+    await tabTo((el) => el === body.querySelector('.tile button'))
+    await userEvent.keyboard('{Enter}')
+    await settle()
+    await tabTo(labelled('Herunterladen'))
+    await userEvent.keyboard('{ArrowRight}')
+    await settle()
+    expect(shownPosition()).toBe('2 von 2')
+
+    await userEvent.tab({ shift: true })
+
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(dialog()).toBeNull()
+  })
+
+  test('keeps the keyboard in the large view when the shown file turns out to be gone', async () => {
+    const body = await mount(width, [message(1, [await photo(1, 0, 640, 480), await photo(1, 1, 480, 640)])])
+    await tabTo((el) => el === body.querySelector('.tile button'))
+    await userEvent.keyboard('{Enter}')
+    await settle()
+    await loaded(dialog()!.querySelector('img')!)
+    served.delete(path(1, 0))
+    await tabTo(labelled('Herunterladen'))
+    await userEvent.keyboard('{Enter}')
+    await until(() => dialog()!.querySelector('.notice')?.textContent?.trim() === 'Diese Datei ist nicht mehr verfügbar.', 'the sentence')
+    await settle()
+
+    await userEvent.tab()
+
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(dialog()).toBeNull()
+  })
+
+  test('keeps the keyboard in the large view after a click on the sentence for a gone file', async () => {
+    // the only other address answers 404
+    const files = [await photo(1, 0, 640, 480), { name: 'weg.jpg', type: 'image/jpeg', view: 'image' as const }]
+    const body = await mount(width, [message(1, files)])
+    await userEvent.click(body.querySelector('.tile button')!)
+    await settle()
+    await userEvent.keyboard('{ArrowRight}')
+    await settle()
+    await userEvent.click(dialog()!.querySelector('.notice p')!)
+
+    await userEvent.tab()
+
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(dialog()).toBeNull()
+  })
 })
 
 describe.each([[375, 667], [568, 256]] as const)('the large view at %i x %i', (width, height) => {

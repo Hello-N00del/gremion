@@ -36,15 +36,29 @@
   let states = $state<Record<number, FileState | undefined>>({})
   /** The picture or video the large view shows, by its place among them; null while it is closed. */
   let viewed = $state<number | null>(null)
+  /** The tile the large view was opened from, and the box of its file, which stays when the tile is replaced. */
+  let opener: { tile: HTMLElement; box: HTMLElement } | undefined
+
+  // The closing view hands the focus back to the tile; where that has been replaced, the file takes it.
+  $effect(() => {
+    if (viewed !== null || !opener) return
+    const { tile, box } = opener
+    opener = undefined
+    if (!tile.isConnected) box.querySelector<HTMLElement>('[data-file]')?.focus()
+  })
+
+  // A tile, a link or a player takes the focus. The large view takes it itself where its file has no control.
+  function focusIn(box: HTMLElement, target: HTMLElement | null) {
+    ;(target ?? box).focus()
+    if (!box.contains(document.activeElement)) box.closest<HTMLElement>('[role="dialog"]')?.focus()
+  }
 
   // What had the focus may be replaced by what is said instead of it: the focus stays at that file.
   async function change(index: number, state: FileState | undefined) {
     const box = document.activeElement?.closest<HTMLElement>(`[data-box="${index}"]`)
     states[index] = state
     await tick()
-    if (box?.isConnected && !box.contains(document.activeElement)) {
-      ;(box.querySelector<HTMLElement>('[data-file]') ?? box).focus()
-    }
+    if (box?.isConnected && !box.contains(document.activeElement)) focusIn(box, box.querySelector('[data-file]'))
   }
 
   async function ask(index: number): Promise<'there' | 'gone' | 'failed'> {
@@ -94,15 +108,17 @@
     const box = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-box]')
     states[index] = undefined
     await tick()
-    const target = box?.querySelector<HTMLElement>('[data-file]')
-    ;(target ?? box)?.focus()
+    const target = box?.querySelector<HTMLElement>('[data-file]') ?? null
+    if (box) focusIn(box, target)
     // "Try again" of a download line starts the download.
     if (target instanceof HTMLAnchorElement) target.click()
   }
 
   function view(event: MouseEvent, position: number) {
     // Not every browser gives a clicked button the focus, and the view hands it back to what had it.
-    ;(event.currentTarget as HTMLElement).focus()
+    const tile = event.currentTarget as HTMLElement
+    tile.focus()
+    opener = { tile, box: tile.closest<HTMLElement>('[data-box]')! }
     viewed = position
   }
 
@@ -121,9 +137,9 @@
 {/snippet}
 
 <!-- What stands where a file cannot be shown; empty while the reason is asked for. -->
-{#snippet notice(entry: ShownFile)}
+{#snippet notice(entry: ShownFile, inView = false)}
   {@const state = states[entry.index]}
-  <div class="notice" role="status" tabindex="-1" data-file={entry.index}>
+  <div class="notice" role="status" tabindex={inView ? undefined : -1} data-file={entry.index}>
     {#if state === 'gone'}
       <p>{$t('messaging.files.gone')}</p>
     {:else if state === 'failed'}
