@@ -202,6 +202,18 @@ describe('the limit', () => {
     await expect(room(100)).resolves.toBeTypeOf('function')
   })
 
+  it('ends a reservation once: a second call changes nothing', async () => {
+    aHolds(10)
+    const failed = await room(5, true)
+    failed(false)
+    failed(false)
+    expect(await used()).toBe(10)
+    const stored = await room(5, true)
+    stored(true)
+    stored(true)
+    expect(await used()).toBe(15)
+  })
+
   it('measures again before it refuses, so freed space is seen', async () => {
     aHolds(STORAGE_LIMIT_BYTES)
     await expect(room(1)).rejects.toMatchObject({ status: 507 })

@@ -177,7 +177,7 @@ async function refresh(figure: Figure, maxAgeMs: number): Promise<void> {
   clearTimeout(timer)
 }
 
-/** Ends the reservation of one write; `stored` says whether it succeeded. Called once. */
+/** Ends the reservation of one write; `stored` says whether it succeeded. Only the first call counts. */
 export type Settle = (stored: boolean) => void
 
 /**
@@ -201,7 +201,10 @@ export async function assertRoomFor(
   const counted = reserve ? bytes : 0
   const held = Math.min(counted, heldAtMost)
   figure.writing += held
+  let ended = false
   return (stored) => {
+    if (ended) return
+    ended = true
     figure.writing -= held
     if (stored) figure.written += counted
   }
