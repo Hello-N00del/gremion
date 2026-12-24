@@ -8,7 +8,7 @@ import { Role, type SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import { requireSetupRateLimit, checkAndIncrement, RATE_LIMITS } from '$lib/server/rate-limit'
 import { clientIpWithReason } from '$lib/server/client-ip'
-import { isAllowedSmtpPort, resolveSmtpTarget, refusalHint, dnsFailureHint } from '$lib/server/mail/smtp-target-guard'
+import { isAllowedSmtpPort, resolveSmtpTarget, DNS_TIMEOUT_MS } from '$lib/server/mail/smtp-target-guard'
 import { currentTenantId, getTenant } from '$lib/server/tenant/context'
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { readConfig } from '$lib/server/config'
@@ -167,6 +167,8 @@ export const POST: RequestHandler = async (event) => {
   // exists, so no timing or error-string difference leaks the probe result.
   const target = await resolveSmtpTarget(host)
   if (!target.allowed) {
+    // Two causes, two hints: the private-range opt-in is the wrong advice for a name that did not
+    // resolve (usually a typo or a resolver outage). The refusal hint names the guard's exact rule.
     const dns = target.reason === 'dns'
     return json(
       {
@@ -174,7 +176,9 @@ export const POST: RequestHandler = async (event) => {
         error: dns
           ? m['smtpTest.hostUnresolved']()
           : m['smtpTest.hostNotAllowed'](),
-        hint: dns ? dnsFailureHint() : refusalHint(),
+        hint: dns
+          ? m['smtpTest.dnsFailureHint']({ seconds: DNS_TIMEOUT_MS / 1000 })
+          : m['smtpTest.refusalHint'](),
       },
       { status: 400 },
     )

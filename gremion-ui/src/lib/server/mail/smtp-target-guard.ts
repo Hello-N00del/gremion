@@ -1,11 +1,12 @@
 import { env } from '$env/dynamic/private'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { m } from '$lib/i18n/paraglide/messages.js'
 
 // Shared SMTP target guard (host/port SSRF validator). Used by the
 // /api/setup/test-smtp probe AND by the Settings PATCH schema, so a stored
 // smtp.host/port is held to the same rules as the probe.
+// No message catalogue here: tenant-mail.ts loads this file into the node scripts, which run without
+// it. The guard answers with a reason code and the route words it.
 // TASK-042 R28 (Q1 follow-up; decision in docs/security/test-smtp-guard.md):
 // since the setup token is gone this endpoint serves every tenant's IT admins
 // (Settings -> E-Mail), not only the operator before setup. The brief keeps
@@ -56,31 +57,8 @@ const BLOCKED_HOST_NAMES = ['localhost', 'metadata.google.internal', 'instance-d
  * Matching them keeps the worst case of a refused request in the same order of
  * magnitude as an accepted one.
  */
-const DNS_TIMEOUT_MS = 5000
+export const DNS_TIMEOUT_MS = 5000
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa']
-
-/**
- * Operator-facing remediation for a refusal. The in-repo SMTP surface
- * `routes/settings/tabs/TabEmail.svelte` (Settings → E-Mail) renders it, so an
- * operator pointing at an internal mail catcher is told what to do instead of
- * dead-ending on a bare refusal. (TASK-042 Q1: the first-run wizard and its
- * token are gone; the endpoint is gated by the session plus Role.ITAdmin, so
- * that surface reaches it. See docs/security/test-smtp-guard.md.)
- *
- * The text (catalogue message, in the language of the request) names the exact
- * rule the predicate below implements: the opt-in widens RFC1918 and IPv6 ULA
- * only.
- */
-export const refusalHint = (): string => m['smtpTest.refusalHint']()
-
-/**
- * A refusal caused by DNS, not by the address predicate.
- *
- * Answering an unresolvable name with the refusal hint sends the operator to the
- * private-range opt-in for what is almost always a typo or a resolver outage —
- * a hint that is confidently wrong. The two causes get two answers.
- */
-export const dnsFailureHint = (): string => m['smtpTest.dnsFailureHint']({ seconds: DNS_TIMEOUT_MS / 1000 })
 
 /**
  * Canonical 4 bytes of a dotted-quad, or null when it is not one. STRICT: a
