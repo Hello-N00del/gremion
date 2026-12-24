@@ -58,6 +58,7 @@ describe('FileBrowser new folder: a refused name says why', () => {
     ['../x', 'files.folderNameSeparator'],
     ['..', 'files.folderNameDots'],
     ['   ', 'files.folderNameEmpty'],
+    ['100%', 'files.folderNameCharacters'],
   ] as const)('%j: shows the reason, keeps the dialog open, creates nothing', async (name, key) => {
     const calls = stubFetch()
     await openDialogAndType(name)
@@ -105,10 +106,10 @@ describe('FileBrowser new folder: a valid name', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
-  it('encodes each path segment: a # ? or % in the name stays in the path and mkdir=true stays the query', async () => {
+  it('encodes each path segment: a # or ? in the name stays in the path and mkdir=true stays the query', async () => {
     const calls = stubFetch()
     render(FileBrowser, { props: { rootPath: 'docs/Sitzung 1', readonly: false } })
-    for (const name of ['Plan #2', 'Wer? Wie?', '100%']) {
+    for (const name of ['Plan #2', 'Wer? Wie?']) {
       await fireEvent.click(screen.getByRole('button', { name: de['files.newFolder'] }))
       await fireEvent.input(screen.getByPlaceholderText(de['files.folderName']), { target: { value: name } })
       await fireEvent.click(create())
@@ -118,7 +119,6 @@ describe('FileBrowser new folder: a valid name', () => {
     expect(urls).toEqual([
       '/api/files/docs/Sitzung%201/Plan%20%232?mkdir=true',
       '/api/files/docs/Sitzung%201/Wer%3F%20Wie%3F?mkdir=true',
-      '/api/files/docs/Sitzung%201/100%25?mkdir=true',
     ])
     for (const u of urls) expect(new URL(u, 'https://example.test').search).toBe('?mkdir=true')
   })
