@@ -231,6 +231,12 @@ the outcome `create <slug>: succeeded, open: ...`, which says what is open and n
 The control panel shows "Erledigt, ein Punkt offen" and the setup line "Neue Benutzerverwaltung" as `offen`. That line
 describes the creation only: it stays as it is after a successful repeat on the host.
 
+**A run that does not end** is stopped. Each of the two kernel-api runs (steps 1 and 2) may last 15 minutes
+(`GREMION_KERNEL_RUN_LIMIT_SECONDS`); at the limit the host stops the run's container and the step has failed, like any
+other failed step. A migration that is stopped while it takes a pre-migration dump (an `active` customer only) can leave
+`ledger.lock` and an unfinished dump file in the dump directory. The next dump refuses and names the lock: check that no
+dump is running, then remove the lock and the file that has no line in `ledger.jsonl`.
+
 **When the creation stops** before the activation (a failed later step, a lost executor), the customer stays
 `provisioning`: a new create request runs the three steps again, each of them idempotent. A rerun of the creation of a
 customer that exists already never switches it; the request says so and names the command, as a note

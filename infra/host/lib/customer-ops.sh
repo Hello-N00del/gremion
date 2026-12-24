@@ -211,12 +211,37 @@ tc() {
 
 vendor_mail() { "${CUSTOMER_OPS_BIN}/gremion-vendor-mail" "$@"; }
 
+# How long one kernel-api run may last. Far above what a migration or a sync of
+# one customer takes: it is there so that a run that does not end cannot keep the
+# request, the router and the host lock.
+KERNEL_RUN_LIMIT="${GREMION_KERNEL_RUN_LIMIT_SECONDS:-900}"
+
+# kernel_run_watchdog <label> <seconds> <flag file> -- after <seconds> says so in
+# the flag file and stops the run's container, found by the run's own label. The
+# caller ends it when the run returns. It counts in one-second steps, so nothing
+# of it outlives the run by more than one, and it ends with the shell ($$).
+kernel_run_watchdog() {
+    local label="$1" limit="$2" flag="$3" ids="" waited=0
+    while (( waited < limit )); do
+        sleep 1; waited=$((waited + 1))
+        kill -0 $$ 2>/dev/null || return 0
+    done
+    echo reached > "$flag"
+    while kill -0 $$ 2>/dev/null; do
+        ids="$(docker ps -q --filter "label=${label}")" || ids=""
+        # shellcheck disable=SC2086  # one id per word
+        [[ -z "$ids" ]] || docker kill $ids || true
+        sleep 5
+    done
+}
+
 # kernel_api_once <service> <args...> -- one run of the kernel API's program with
 # the image of the ACTIVE colour: `kernel-api-migrate` (the migration one-shot)
 # or `kernel-api` (the serving service's environment, for the catalogue sync).
 # The whole node command is passed: arguments after a service name replace its
 # command. Same request label as tc(). The `kernel-api` one-off empties the
-# events-metrics label of its service, so the host collector skips it.
+# events-metrics label of its service, so the host collector skips it. A run that
+# does not end within KERNEL_RUN_LIMIT seconds is stopped and has failed.
 kernel_api_once() {
     local service="$1"; shift
     local envfile="${ROOT}/etc/env/app-${COLOUR}.env"
@@ -225,9 +250,23 @@ kernel_api_once() {
     request_label_args
     local -a label=(${REQUEST_LABEL[@]+"${REQUEST_LABEL[@]}"})
     [[ "$service" != kernel-api ]] || label+=(--label org.gremion.events-metrics=)
+    [[ "$KERNEL_RUN_LIMIT" =~ ^[1-9][0-9]{0,5}$ ]] \
+        || die "GREMION_KERNEL_RUN_LIMIT_SECONDS is not a number of seconds: '${KERNEL_RUN_LIMIT}'" "$GREMION_EXIT_USAGE"
+    local run="gremion.kernel-run=$$-${RANDOM}${RANDOM}" flag="" dog="" rc=0
+    flag="$(mktemp)" || die "cannot make a temporary file" "$GREMION_EXIT_ASSERT"
+    # without the host lock (fd 9) and the caller's streams: it must hold neither open
+    kernel_run_watchdog "$run" "$KERNEL_RUN_LIMIT" "$flag" < /dev/null > /dev/null 2>&1 9>&- &
+    dog=$!
     ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm --no-deps --pull never -T \
-        ${label[@]+"${label[@]}"} \
-        "$service" node services/kernel-api/dist/index.js "$@" < /dev/null )
+        ${label[@]+"${label[@]}"} --label "$run" \
+        "$service" node services/kernel-api/dist/index.js "$@" < /dev/null ) || rc=$?
+    kill "$dog" 2>/dev/null || true
+    wait "$dog" 2>/dev/null || true
+    if (( rc != 0 )) && [[ -s "$flag" ]]; then
+        bad "the ${service} run did not end within ${KERNEL_RUN_LIMIT} s; its container was stopped"
+    fi
+    rm -f -- "$flag"
+    return "$rc"
 }
 
 # The mail transport front (PLAN-mail-transport M2): ONE launcher decides, from

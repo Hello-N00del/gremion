@@ -258,9 +258,9 @@ left_open() {
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     local argv="${GREMION_ROOT}/run-argv.log"
     [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
-    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion.request=${REQ} kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion.request=${REQ} --label gremion\.kernel-run=[0-9-]+ kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER}\$" "$argv"
     # the events collector skips the one-off: its label of the service is emptied
-    assert_present "--label gremion.request=${REQ} --label org.gremion.events-metrics= kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--label gremion.request=${REQ} --label org.gremion.events-metrics= --label gremion\.kernel-run=[0-9-]+ kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
     assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
 }
 

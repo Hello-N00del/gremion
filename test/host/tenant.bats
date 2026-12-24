@@ -73,7 +73,9 @@ teardown() {
 # the two kernel-api runs append `run kernel-migrate|catalogue-sync <id>` and
 # keep their whole argv in run-argv.log; `ps -q` and `compose config
 # --services` are stable unless a test says not. stop-after-<step> kills the
-# creating shell right after that step (a stop, not a failed step).
+# creating shell right after that step (a stop, not a failed step);
+# hang-<kernel step> makes that run last until `docker kill` stops the
+# container that `docker ps` finds by the run's own label.
 shim_docker() {
     shim docker '
 stop_after() {
@@ -87,6 +89,12 @@ kernel_run() {
   printf "run %s %s\n" "$key" "$id" >> "$ORDER"
   printf "%s\n" "$*" >> "$GREMION_ROOT/run-argv.log"
   [ -f "$GREMION_ROOT/fail-$key" ] && exit 1
+  if [ -f "$GREMION_ROOT/hang-$key" ]; then
+    prev=""; for a in "$@"; do [ "$prev" = --label ] && case "$a" in gremion.kernel-run=*) printf "%s" "$a" > "$GREMION_ROOT/running-label" ;; esac; prev="$a"; done
+    i=0; while [ ! -f "$GREMION_ROOT/stopped" ] && [ "$i" -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
+    [ -f "$GREMION_ROOT/stopped" ] && exit 137
+    touch "$GREMION_ROOT/hang-completed"; exit 0
+  fi
   echo "$key done $id" >> "$GREMION_ROOT/kernel.ledger"
   stop_after "$key"
   exit 0
@@ -95,6 +103,12 @@ case " $* " in
   *" exec "*" psql "*)
     # oac.record_access (TRD-092): the record id
     cat > /dev/null; echo "0192f0c4-0000-7000-8000-0000000000ac"; exit 0 ;;
+  *" ps -q --filter label=gremion.kernel-run="*)
+    if [ -f "$GREMION_ROOT/running-label" ] && [ ! -f "$GREMION_ROOT/stopped" ]; then
+      case " $* " in *" label=$(cat "$GREMION_ROOT/running-label") "*) echo c0ffee ;; esac
+    fi
+    exit 0 ;;
+  *" kill c0ffee "*) printf "%s\n" "$*" >> "$GREMION_ROOT/kills.log"; touch "$GREMION_ROOT/stopped"; exit 0 ;;
   *" run "*" kernel-api-migrate "*) kernel_run kernel-migrate "$@" ;;
   *" run "*" kernel-api "*) kernel_run catalogue-sync "$@" ;;
   *" run "*" tenant-create "*)
@@ -394,10 +408,32 @@ adopt_verb() {   # [verb args...]
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     local argv="${GREMION_ROOT}/run-argv.log"
     [ "$(wc -l < "$argv")" -eq 2 ] || { cat "$argv"; return 1; }
-    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER} --retire-dump\$" "$argv"
-    assert_present "--label org.gremion.events-metrics= kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
+    assert_present "--env-file ${GREMION_ROOT}/etc/env/app-blue.env run --rm --no-deps --pull never -T --label gremion\.kernel-run=[0-9-]+ kernel-api-migrate node services/kernel-api/dist/index.js migrate --customer ${CUSTOMER} --retire-dump\$" "$argv"
+    assert_present "--label org.gremion.events-metrics= --label gremion\.kernel-run=[0-9-]+ kernel-api node services/kernel-api/dist/index.js authz sync --customer ${CUSTOMER}\$" "$argv"
     assert_absent 'secret|password|PASSWORD|SECRET' "$argv" 'a secret on a kernel-api argv'
     refute_state_secrets
+}
+
+@test "adopt-kernel-roster: a migration that does not end is stopped at the time limit by its own label, and is a failed step" {
+    touch "${GREMION_ROOT}/hang-kernel-migrate"
+    GREMION_KERNEL_RUN_LIMIT_SECONDS=2 adopt_verb --reason "$ADOPT_REASON"
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; steps; return 1; }
+    [ ! -e "${GREMION_ROOT}/hang-completed" ] || { echo "the run was waited out: $output"; return 1; }
+    [ "$(cat "${GREMION_ROOT}/kills.log")" = "kill c0ffee" ] || { cat "${GREMION_ROOT}/kills.log"; return 1; }
+    [[ "$output" == *"did not end within 2 s"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"stopped at step kernel-migrate"* ]] || { echo "$output"; return 1; }
+    assert_absent 'catalogue-sync|adopt-kernel-roster' "$ORDER" "a step ran after the stopped migration"
+}
+
+@test "a create whose catalogue sync does not end goes on at the time limit, with the open point" {
+    touch "${GREMION_ROOT}/hang-catalogue-sync"
+    GREMION_KERNEL_RUN_LIMIT_SECONDS=2 create
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    [ ! -e "${GREMION_ROOT}/hang-completed" ] || { echo "the run was waited out: $output"; return 1; }
+    [ -e "${GREMION_ROOT}/active" ]
+    [ "$(cat "${GREMION_ROOT}/kills.log")" = "kill c0ffee" ] || { cat "${GREMION_ROOT}/kills.log"; return 1; }
+    [[ "$output" == *"@@executor-open catalogue-sync "* ]] || { echo "$output"; return 1; }
+    assert_absent 'adopt-kernel-roster' "$ORDER" "adopted after a stopped sync"
 }
 
 @test "adopt-kernel-roster takes the host lock: busy -> exit 3, nothing recorded, nothing run" {
