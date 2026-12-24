@@ -73,7 +73,13 @@ lint-compliance` the marketing-copy check over `README.md` and
 `verify-integration-modules` runs the database suites outside the web app.
 `integration:kernel-api` is `pnpm test:integration` in `services/kernel-api`
 (a scratch Postgres 18 with PgBouncer, and two proofs against a real
-Keycloak); it needs Docker, and `make verify` runs it too.
+Keycloak). `integration:module-db` runs each module's database specs
+(`modules/<id>/test/*.integration.test.ts`, and `test/relay.test.ts` where the
+module's integration config names it) on a scratch Postgres 18 per module, with
+one JetStream server for the broker specs. A module passes when every one of
+those files ran, nothing was skipped and nothing failed. Both parts need
+Docker, and `make verify` runs them too. A new module with database specs gets
+a row in `scripts/verify/suites/integration-modules.mjs`.
 
 Two CI jobs run beside the legs and are no part of the verify record:
 `browser-test` (`pnpm test:browser` in `gremion-ui`) and `e2e-smoke` (the

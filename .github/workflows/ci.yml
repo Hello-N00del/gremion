@@ -1426,7 +1426,9 @@ jobs:
 
   # integration:kernel-api is services/kernel-api's own database suite (pnpm run
   # test:integration: a scratch PostgreSQL 18 with PgBouncer, and two proofs against a real
-  # Keycloak). Every container is removed by name.
+  # Keycloak). integration:module-db runs the database specs of each module
+  # (modules/<id>/test) on a scratch PostgreSQL 18 of its own, with one JetStream server
+  # for the broker specs. Every container is removed by name.
   verify-integration-modules:
     name: "Verify: service and module database integration"
     runs-on: ubuntu-latest
@@ -1453,9 +1455,9 @@ jobs:
       - name: Pull the Keycloak image
         run: docker pull quay.io/keycloak/keycloak:26.6.1
 
-      - name: Run verify (integration:kernel-api)
+      - name: Run verify (integration:kernel-api, integration:module-db)
         id: verify
-        run: node scripts/verify/verify.mjs --only integration:kernel-api
+        run: node scripts/verify/verify.mjs --only integration:kernel-api,integration:module-db
 
       # The record is the leg's whole product, so it is uploaded even when a suite
       # failed (verify writes it either way) and a missing record is itself an
