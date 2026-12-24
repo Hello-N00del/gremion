@@ -37,7 +37,8 @@ import { writeAuditEntry, auditEntryExists } from '$lib/server/audit-db'
 
 /** Thrown when a Matrix/Synapse call fails for a TRANSPORT reason (unreachable,
  *  timed out, or a 502/503/504 from the homeserver) — the caller (route layer)
- *  maps this to 503, distinct from an ordinary application/upstream error (502). */
+ *  maps this to 503, distinct from an ordinary application/upstream error (502). Also thrown when this
+ *  customer's records of an archive cannot be read (archiveRecordsUnread). */
 export class MatrixUnavailableError extends Error {
   constructor(message: string, public readonly cause?: unknown) {
     super(message)
@@ -62,6 +63,12 @@ export class RoomNotFoundError extends Error {
     super(message)
     this.name = 'RoomNotFoundError'
   }
+}
+
+/** An archived room whose records could not be read may well be this customer's: unavailable for now, not
+ *  "not found". */
+function archiveRecordsUnread(roomId: string): MatrixUnavailableError {
+  return new MatrixUnavailableError(`the records of the archive of room ${roomId} could not be read`)
 }
 
 export type MatrixErrorKind = 'unavailable' | 'upstream'
@@ -414,6 +421,7 @@ export async function unarchiveRoom(
     const resource = await getResource(unitId, 'matrix')
     if (!marker || marker.org_unit_id !== unitId) {
       if (resource?.external_id === roomId) return { aliasRestored: true, priorGuessed: false } // already active
+      if (marker?.unverified) throw archiveRecordsUnread(roomId)
       throw new RoomNotFoundError(`room ${roomId} is not an archived Gremion room of unit ${unitId}`)
     }
     // Whatever the row's status: a failed member sync leaves the external id on a LIVE room, and the
@@ -478,7 +486,8 @@ export async function unarchiveRoom(
  *  unit's row is detached and the answer is `roomKept`. An archived one in that state is refused.
  *  An archived room is authorized only when its marker's org_unit_id matches
  *  unitId AND that unit still exists in this tenant's DB — otherwise 404, so
- *  only Gremion-managed rooms can ever be deleted through this path. */
+ *  only Gremion-managed rooms can ever be deleted through this path. One whose records cannot be read is
+ *  answered as unavailable. */
 export async function deleteRoom(
   unitId: string, roomId: string, opts: { userId: string }
 ): Promise<{ roomKept: boolean }> {
@@ -518,6 +527,7 @@ export async function deleteRoom(
   // admin bot wrote in a room the admin bot created (a user-forged marker in
   // a user-created room resolves to null here, so it is a 404, never a purge).
   const marker = await getRoomArchiveMarker(roomId)
+  if (marker?.unverified) throw archiveRecordsUnread(roomId)
   if (!marker || marker.org_unit_id !== unitId) {
     throw new RoomNotFoundError(`room ${roomId} is not a Gremion-managed room for unit ${unitId}`)
   }
