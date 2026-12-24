@@ -140,6 +140,7 @@ modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST
 modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.ITAdmin)) {
 modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
 modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/automations/minutes/protocol/[id]/+server.ts#fn:requireOffer:1 | hasRole(user.roles, Role.CouncilAdmin) ||
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
 modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
