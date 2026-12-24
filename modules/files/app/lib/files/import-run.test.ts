@@ -35,8 +35,7 @@ function server(initial: Record<string, number> = {}, folders: string[] = []) {
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 
-  const fetcher = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = String(input)
+  const fetcher = async (url: string, init?: RequestInit): Promise<Response> => {
     const call = { method: init?.method ?? 'GET', url, body: init?.body }
     calls.push(call)
     const at = scripted.findIndex((s) => s.match(call))
@@ -268,8 +267,8 @@ describe('ImportRun', () => {
 
   it('stops when the file storage is gone, and says so once for all that is left', async () => {
     const api = server()
-    const gone = async (input: string | URL | Request, init?: RequestInit) =>
-      api.calls.length === 0 ? api.fetcher(input, init) : (api.calls.push({ method: init?.method ?? 'GET', url: String(input), body: null }), api.json(502, {}))
+    const gone = async (url: string, init?: RequestInit) =>
+      api.calls.length === 0 ? api.fetcher(url, init) : (api.calls.push({ method: init?.method ?? 'GET', url, body: null }), api.json(502, {}))
     const states: ImportState[] = []
     const importRun = new ImportRun({ root: '', fetcher: gone as typeof fetch, retryDelays: [0, 0], onChange: (s) => states.push(s) })
     await importRun.start(selectionFromFiles(Array.from({ length: 200 }, (_, i) => file(`f${i}`))))

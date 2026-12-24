@@ -21,7 +21,7 @@ export type FailureReason =
   | 'unreachable'
   | 'server'
 
-export interface Failure {
+interface Failure {
   name: string
   reason: FailureReason
 }
@@ -101,7 +101,7 @@ const newFolder = (address: string, over: Partial<Folder> = {}): Folder => ({
 })
 
 /** "a.pdf" -> "a (2).pdf" */
-export function numberedName(name: string, n: number): string {
+function numberedName(name: string, n: number): string {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`
 }
@@ -210,7 +210,7 @@ export class ImportRun {
     }
     // what an early end left over is listed with that reason, so that "try again" takes it
     const stopped = this.state.stopped
-    if (stopped && !this.abort.signal.aborted) for (const item of [...this.pending]) this.fail(item, stopped)
+    if (stopped && !this.abort.signal.aborted) for (const item of this.pending) this.fail(item, stopped)
     this.state.running = []
     this.state.conflicts = null
     this.state.phase = this.abort.signal.aborted ? 'cancelled' : 'done'

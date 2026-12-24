@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.mock('$lib/i18n', async () => {
   const { readable } = await import('svelte/store')
   const de = (await import('$lib/i18n/messages/de.json')).default as Record<string, string>
-  const t = (key: string, params: Record<string, unknown> = {}) =>
+  const t = (key: string, params: Record<string, string | number> = {}) =>
     (de[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''))
   return { t: readable(t), lang: readable('de') }
 })
