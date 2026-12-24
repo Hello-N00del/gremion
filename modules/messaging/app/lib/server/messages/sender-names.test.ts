@@ -536,6 +536,22 @@ describe('a removed name', () => {
     expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
   })
 
+  it('makes no name from the id of a member without a stored name while the chat account cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockResolvedValue([{ id: 'u1' }])
+    m.isAccountActive.mockRejectedValue(new Error('down'))
+
+    const out = await answer()
+
+    expect(out).toMatchObject({ sender: UNKNOWN_ID, senderDisplayName: unknown() })
+    expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
+
+    // The same member, once the account reads as on, is one whose name is made from the id.
+    __resetSenderNamesForTests()
+    m.isAccountActive.mockResolvedValue(true)
+    expect((await answer()).sender).toBe(ERIKA)
+  })
+
   it('gives every unknown sender the same neutral id, which is not the one of an erased person', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     m.listUsers.mockRejectedValue(new Error('down'))
