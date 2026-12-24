@@ -3,6 +3,7 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
+import { createRawSnippet } from 'svelte'
 
 import Menu from './Menu.svelte'
 import { installDomShims } from './__tests__/dom-shims'
@@ -88,5 +89,52 @@ describe('primitives/Menu', () => {
     await waitFor(() => expect(focusedItem()).not.toBeNull())
     await user.keyboard('a')
     await waitFor(() => expect(focusedItem()?.textContent?.trim()).toBe('Absagen'))
+  })
+})
+
+/** A snippet that renders one element with a text, as an icon would render its drawing. */
+const picture = (text: string) => createRawSnippet(() => ({ render: () => `<i data-picture>${text}</i>` }))
+
+describe('primitives/Menu: an icon button and entries with an icon', () => {
+  test('with a trigger snippet the button shows the snippet, and triggerLabel is its name and title', () => {
+    const { items } = make()
+    render(Menu, { props: { triggerLabel: 'Aktionen', items, trigger: picture('+') } })
+    expect(button()).toHaveAttribute('title', 'Aktionen')
+    expect(button()).toHaveAttribute('aria-label', 'Aktionen')
+    expect(button()).toHaveAttribute('aria-haspopup', 'menu')
+    expect(button().textContent?.trim()).toBe('+')
+    // no arrow beside the picture
+    expect(button().querySelector('svg')).toBeNull()
+    expect([...button().classList]).toEqual(expect.arrayContaining(['gp-icon-button', 'gp-menu-icon-button']))
+    expect(button()).not.toHaveClass('gp-field-control')
+    expect(button()).not.toHaveClass('gp-field-button')
+  })
+
+  test('an entry with an icon is named by its label alone and puts the icon first', async () => {
+    const user = userEvent.setup()
+    const items = [{ id: 'poll', label: 'Umfrage', icon: picture('PICTURE'), onSelect: vi.fn() }]
+    render(Menu, { props: { triggerLabel: 'Aktionen', items } })
+    button().focus()
+    await user.keyboard('{Enter}')
+    const item = await screen.findByRole('menuitem', { name: 'Umfrage' })
+    expect(item.firstElementChild).toHaveAttribute('aria-hidden', 'true')
+    expect(item.firstElementChild?.querySelector('[data-picture]')).not.toBeNull()
+    expect([...item.classList]).toEqual(expect.arrayContaining(['gp-popover-item', 'gp-popover-item-icon']))
+  })
+
+  test('without the two snippets the button and the entries keep their classes', async () => {
+    const user = userEvent.setup()
+    const { items } = make()
+    render(Menu, { props: { triggerLabel: 'Aktionen', items } })
+    expect([...button().classList]).toEqual(expect.arrayContaining(['gp-field-control', 'gp-field-button']))
+    expect(button()).not.toHaveClass('gp-icon-button')
+    expect(button()).not.toHaveAttribute('aria-label')
+    expect(button()).not.toHaveAttribute('title')
+    button().focus()
+    await user.keyboard('{Enter}')
+    const item = await screen.findByRole('menuitem', { name: 'Bearbeiten' })
+    expect(item).toHaveClass('gp-popover-item')
+    expect(item).not.toHaveClass('gp-popover-item-icon')
+    expect(item.querySelector('[aria-hidden]')).toBeNull()
   })
 })
