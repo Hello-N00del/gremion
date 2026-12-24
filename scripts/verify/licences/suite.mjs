@@ -16,8 +16,12 @@
 //   exceptions    name, exact declared string (or null), reason, date; with
 //                 null, or with text that is no SPDX expression, also the exact
 //                 version: what such a statement means can change with a release
-//                 while the statement stays the same
-// A name may end in `*`. Whatever is not shown to be allowed is refused.
+//                 while the statement stays the same. `UNLICENSED` is such
+//                 text. There is no list of SPDX ids here, so any other single
+//                 word (`Proprietary`, say) is read as an id: a reviewer gives
+//                 its exception a version by hand
+// A name may end in `*`. Whatever is not shown to be allowed is refused, and so
+// is a package from a git, tarball or file source, which is not read.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -27,6 +31,7 @@ const WHERE = 'scripts/verify/licences/policy.json'
 const PUNCTUATION = new Set(['(', ')', 'AND', 'OR', 'WITH'])
 
 /** true / false for a well-formed SPDX expression, null for any other text.
+ * An id is taken by its shape, so a word that is no licence gives false.
  * A `WITH` term is never satisfied on its own; an `OR` beside it may be. */
 function satisfies(expression, allowed) {
   const tokens = expression.match(/[()]|[^\s()]+/g) ?? []
@@ -156,7 +161,8 @@ function readPolicy(policy) {
     if (e.declared !== null && !isText(e.declared)) return 'needs "declared" (the exact string, or null for none stated)'
     if (!isText(e.reason)) return 'needs a reason'
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date ?? '')) return 'needs the date of the review (YYYY-MM-DD)'
-    const isExpression = e.declared !== null && satisfies(e.declared, new Set()) !== null
+    // UNLICENSED has the shape of an id; npm defines it as "no licence granted".
+    const isExpression = e.declared !== null && !e.declared.includes('UNLICENSED') && satisfies(e.declared, new Set()) !== null
     if (!isExpression && !isText(e.version)) {
       return `${e.declared === null ? 'declares none stated' : 'declares text that is no SPDX expression'}, so it needs an exact "version"`
     }
@@ -166,7 +172,10 @@ function readPolicy(policy) {
 }
 
 /** Every reason to refuse one lockfile package; none means it is allowed. */
-function refusals({ name, version, copies, optional }, { allowed, notInstalled, exceptions }, packages) {
+function refusals({ key, name, version, copies, optional }, { allowed, notInstalled, exceptions }, packages) {
+  // Only a registry package has a plain version in its key, and only that can be
+  // matched with an installed copy: an install would not change the answer.
+  if (!copies && key.includes(':')) return ['comes from a git, tarball or file source, which this check does not read: depend on a version from the registry']
   const family = notInstalled.filter((r) => covers(r.name, name))
   const records = family.filter((r) => r.versions?.includes(version) ?? true)
   const readIt = `read its licence (pnpm view ${name}@${version} license), then`

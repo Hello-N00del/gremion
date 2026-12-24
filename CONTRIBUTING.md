@@ -125,8 +125,9 @@ reviewed in the pull request like code:
 - `exceptions`: the package name (it may end in `*`), `declared` as the suite
   prints it (`null` if the package states none), `reason` and `date`. With
   `null`, or with text that is not an SPDX expression (such as
-  `SEE LICENSE IN LICENSE`), also the exact `version`, so that a new version is
-  read again.
+  `SEE LICENSE IN LICENSE` or npm's `UNLICENSED`), also the exact `version`, so
+  that a new version is read again. Give one for a made-up word such as
+  `Proprietary` as well: the suite cannot tell it from a licence id.
 - `notInstalled`: platform and wasm packages that your machine does not install
   are judged from the licence recorded here. A new family needs an entry with the
   licence the registry states (`pnpm view <name>@<version> license`). Where a
@@ -154,6 +155,8 @@ what the line says:
 - *but its notInstalled entry records ...*: the package states another licence
   than before. If the new one fits, correct the record.
 - *is not installed here and has no record*: add a `notInstalled` entry.
+- *comes from a git, tarball or file source*: the check does not read such a
+  package, and no entry allows it. Depend on a version from the registry.
 - *is not on the allowed list*, or *license and licenses differ*: prefer another
   dependency or version; otherwise have the package reviewed and add an
   `exceptions` entry.

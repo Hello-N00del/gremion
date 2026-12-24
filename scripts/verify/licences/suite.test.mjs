@@ -265,13 +265,24 @@ test('an exception for "none stated" goes red when the version moves', () => {
 })
 
 test('an exception for text that is no SPDX expression must name an exact version', () => {
-  for (const declared of ['SEE LICENSE IN LICENSE', 'Apache 2.0']) {
+  for (const declared of ['SEE LICENSE IN LICENSE', 'Apache 2.0', 'UNLICENSED']) {
     const bare = { exceptions: [exception({ name: 'x', declared })] }
     assertRed(judge({ 'x@1.0.0': licensed(declared) }, bare), 'policy.json', '"version"')
 
     const pinned = { exceptions: [exception({ name: 'x', declared, version: '1.0.0' })] }
     assertGreen(judge({ 'x@1.0.0': licensed(declared) }, pinned))
     assertRed(judge({ 'x@1.0.1': licensed(declared) }, pinned), 'x@1.0.1', 'read the licence of the new version and update the entry')
+  }
+})
+
+test('a package from a git, tarball or file source is refused with a sentence of its own', () => {
+  // An install does not help with these, so the line must not ask for one.
+  const keys = ['g@https://example.invalid/g.tgz', 'f@file:f.tgz', 'h@git+ssh://git@example.invalid/h.git#abc']
+  for (const optional of [false, true]) {
+    const result = judge({ ...Object.fromEntries(keys.map((k) => [k, { absent: true, optional }])), 'here@1.0.0': licensed('MIT') })
+    assertRed(result, ...keys.map((k) => `${k}: comes from a git, tarball or file source`))
+    assert.equal(result.failed, keys.length)
+    assert.ok(!result.detail.includes('pnpm install'), result.detail)
   }
 })
 
