@@ -188,6 +188,18 @@ describe('POST a new poll', () => {
     },
   )
 
+  it('sends a question and answers as one composed line each, every run of line breaks as one space', async () => {
+    await create({
+      question: 'Which \r\n day?\n\nA\u0308rne asks\n',
+      answers: ['Mon\u2028day', ' Tues\rday ', 'Fri\u0085\u2029day'],
+    })
+
+    expect(parsePollStart(sentContent())).toMatchObject({
+      question: 'Which day? \u00c4rne asks',
+      answers: [{ id: '1', text: 'Mon day' }, { id: '2', text: 'Tues day' }, { id: '3', text: 'Fri day' }],
+    })
+  })
+
   const answers = (count: number) => Array.from({ length: count }, (_, i) => `answer ${i + 1}`)
 
   it.each([
@@ -198,6 +210,8 @@ describe('POST a new poll', () => {
     ['an answer of one character', { answers: ['a', 'b'] }],
     ['an answer of 200 characters between spaces', { answers: [` ${'a'.repeat(200)} `, 'b'] }],
     ['answers that differ only in case', { answers: ['Yes', 'yes'] }],
+    ['a question of 300 characters once composed', { question: 'A\u0308'.repeat(300) }],
+    ['an answer that is one emoji', { answers: ['\u{1F44D}', '\u{1F44E}'] }],
   ])('accepts %s', async (_name, more) => {
     const res = await create(more)
 
@@ -225,6 +239,11 @@ describe('POST a new poll', () => {
     ['the same answer twice', { answers: ['Monday', 'Monday'] }],
     ['the same answer twice after trimming', { answers: ['Monday', ' Monday '] }],
     ['an answer that is no text', { answers: ['Monday', 2] }],
+    ['a question of characters nobody can see', { question: '\u200b\u2060\u00ad' }],
+    ['a question of line breaks and control characters', { question: '\n\u0000\u0007\n' }],
+    ['an answer that is a blank filler', { answers: ['Monday', '\u3164'] }],
+    ['the same answer twice after folding', { answers: ['Mon day', 'Mon\nday'] }],
+    ['the same answer twice after composing', { answers: ['\u00c4', 'A\u0308'] }],
     ['several as text', { several: 'true' }],
     ['hidden as a number', { hidden: 1 }],
     ['showVoters as text', { showVoters: 'true' }],
