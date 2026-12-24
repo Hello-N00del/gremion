@@ -288,8 +288,8 @@ test('a package from a git, tarball or file source is refused with a sentence of
 
 test('an entry that matches no lockfile package is red', () => {
   const packages = { 'here@1.0.0': licensed('MIT') }
-  assertRed(judge(packages, { notInstalled: [{ name: 'gone-*', licence: 'MIT' }] }), 'gone-*')
-  assertRed(judge(packages, { exceptions: [exception({ name: 'gone', declared: 'SSPL-1.0' })] }), 'gone')
+  assertRed(judge(packages, { notInstalled: [{ name: 'gone-*', licence: 'MIT' }] }), 'notInstalled entry "gone-*" matches no lockfile package')
+  assertRed(judge(packages, { exceptions: [exception({ name: 'gone', declared: 'SSPL-1.0' })] }), 'exceptions entry "gone" matches no lockfile package')
   assertRed(judge(packages, { exceptions: [exception({ name: 'here', declared: null, version: '0.9.0' })] }), 'here', '0.9.0')
 })
 
