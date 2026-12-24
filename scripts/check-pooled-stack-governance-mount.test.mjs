@@ -8,7 +8,8 @@
 //   governanceMountViolations(render, label = 'render') -> string[]
 //
 // Each entry starts with the label and the service name and speaks of the
-// "governance credential directory". tenant-create mounts that directory, and a
+// "governance credential directory"; runAll passes the project id as the label.
+// tenant-create mounts that directory, and a
 // render where it does not is itself a violation. One other service may mount
 // it: governance-service, at /run/secrets/governance, from the same source,
 // read-only. Every case below is a synthetic render one mutation away from that
@@ -111,4 +112,22 @@ test('runAll reports a read-write mount of governance-service in both colours', 
   const found = mountProblems(runOver(appRender({ 'governance-service': [tenantCreateMount()] })).problems).join('\n')
   assert.match(found, /app-blue[:/] ?governance-service\b/)
   assert.match(found, /app-green[:/] ?governance-service\b/)
+})
+
+test('runAll reports exactly what governanceMountViolations reports, for the allowed render and each refused one', () => {
+  const cases = {
+    allowed: { 'governance-service': [allowedMount()] },
+    'read-write': { 'governance-service': [tenantCreateMount()] },
+    'other target': { 'governance-service': [bind(GOV_SOURCE, '/run/secrets/other', { read_only: true })] },
+    'parent directory': { 'governance-service': [bind(GOV_PARENT, GOV_TARGET, { read_only: true })] },
+    'second mount': { 'governance-service': [allowedMount(), bind(GOV_SOURCE, '/run/secrets/other')] },
+    'named governance': { governance: [allowedMount()] },
+    'another service': { 'gremion-ui': [allowedMount()] },
+  }
+  assert.equal(Object.keys(cases).length, 7)
+  for (const [label, others] of Object.entries(cases)) {
+    const render = appRender(others)
+    const fromRunAll = mountProblems(runOver(render).problems).filter((p) => p.startsWith('app-blue'))
+    assert.deepEqual(fromRunAll, guard.governanceMountViolations(render, 'app-blue'), label)
+  }
 })
