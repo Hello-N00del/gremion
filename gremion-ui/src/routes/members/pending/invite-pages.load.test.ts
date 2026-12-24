@@ -68,7 +68,6 @@ describe('invite page data', () => {
     expect(data.units).toEqual([{ id: A, name: 'Plenum' }])
     expect(data.customerWide).toBe(false)
     expect(data.customerRoles).toEqual([])
-    expect(data.lifespanSeconds).toBe(259200)
     expect(api).not.toHaveBeenCalled()
   })
 

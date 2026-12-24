@@ -84,7 +84,7 @@
         </label>
       {/each}
       {#if data.lists.length === 0}
-        <p class="text-sm text-ink-muted">{$t('content.noDistributionListsAvailable')} <a href="/newsletter/lists" class="text-accent hover:underline">{$t('content.createNow')}</a></p>
+        <p class="text-sm text-ink-muted">{$t('content.noDistributionListsAvailable')} <a href="/newsletter/lists" class="text-accent underline">{$t('content.createNow')}</a></p>
       {/if}
     </div>
 

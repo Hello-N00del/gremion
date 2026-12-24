@@ -597,7 +597,8 @@ gremion-tenant init --realm-only             # the ops realm is now "present and
    directory `etc/secrets/governance` (0700). Without them `gremion-tenant`
    exits 2 on a customer create or delete, naming `GOVERNANCE_PG_ADMIN_FILE`;
    suspend, resume, the Karenz timer, module enable and disable and imports do
-   not read the governance server and keep running. Run it after the deploy has
+   not read the governance server and keep running (`governance-ensure`, Known
+   gap (g), reads it). Run it after the deploy has
    recorded the release (`current` names it); it adds only these things, apart
    from the executor restart and the ops-realm template check `init` always
    does, and is idempotent: a key that is there is kept, `gremion-tenant init`
@@ -785,7 +786,7 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 - (e) The register renumbered the kernel chain from three to four digits. The kernel data plane compares its ledger by name only and refuses no ledger that still records the old names: on a kernel database created before the renumber it treats every migration as pending and stops at the first `already exists` error without naming the cause. Such a database is re-initialised, not upgraded; step 1's ledger count observes it.
 - (c) TRD-189: a release with `overlap: false` makes the deploy's step 6 stop the old colour before the migration, so that release has downtime, where TRD-189 asks for a zero-downtime switch. The idle-colour test against live council data with its records marked as test data and removed afterwards (TRD-179) is not done by `gremion-deploy`, whose step 9 checks health and the verification contract only.
 - (f) Kernel #47: whether the GHCR packages are public or the host pulls with a token is not decided; this procedure is written for the token. `gremion-deploy` logs in whatever the answer, and the `deploy` verb of `gremion-hostd` still takes a `TOKEN` line even where the token file is configured ([host-tooling.md](../host-tooling.md), "The registry token on the host").
-- (g) TASK-084-a: a customer made before the governance server existed has no governance database and no ledger row of the kind `governance_database_created`, so the control panel counts its setup as eight of nine kinds. Neither reconcile (step 8) nor this runbook creates it afterwards, and no backfill exists yet; it has to exist before TASK-084-b, the first consumer of that database, can serve such a customer. Deleting such a customer is not affected (the drop is a no-op and the log line says `no governance database was present`).
+- (g) TASK-084-a: a customer made before the governance server existed has no governance database and no ledger row of the kind `governance_database_created`, so the control panel counts its setup as eight of nine kinds. Reconcile (step 8) does not create it; `governance-ensure` does, once, after step 9 and after the release that ships the verb is live (`<colour>` is the live colour, `<uuid>` the operator's ops-realm user id): `cd /opt/gremion/current && docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-create governance-ensure --all --operator <uuid>`, then the same command with `--check`; both exit 0 and print one `pass` line per active or suspended customer ([tenant-lifecycle.md](../../runbooks/tenant-lifecycle.md#the-governance-database-of-an-existing-customer)). The database has to exist before TASK-084-b, the first consumer of it, can serve such a customer. Deleting such a customer is not affected (the drop is a no-op and the log line says `no governance database was present`).
 
 ## Changelog
 

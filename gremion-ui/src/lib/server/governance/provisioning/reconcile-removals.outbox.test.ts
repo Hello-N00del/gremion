@@ -1,0 +1,253 @@
+// reconcileRemovals and the removal outbox: whoever the pass takes out of a unit's group also leaves its chat room and folder.
+// Wiring only, without a database: which rows are written, when they are made due and when they go. That the rows are the
+// right ones and that the drain acts on them is proven on a real database in reconcile-removals.kernel.integration.test.ts.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({
+  /** what happened, in order */
+  events: [] as string[],
+  /** subjects with an ended membership (the pass's evidence) */
+  ended: new Set<string>(),
+  /** subjects with a membership that is live or still to start */
+  open: new Set<string>(),
+  /** subjects placed by an office */
+  offices: new Set<string>(),
+  resources: [] as { subsystem: string; external_id: string | null }[],
+  memberOps: [] as { user_keycloak_id: string; subsystem: string; status: string; first_failed_at: string | null; updated_at?: string }[],
+  /** when the last placement of a subject ended */
+  lastEnd: new Map<string, Date>(),
+  enqueueFails: new Set<string>(),
+  /** subjects whose placement cannot be read */
+  unreadable: new Set<string>(),
+  /** the group rows marked failed */
+  marked: [] as string[],
+  source: 'kernel',
+  /** the units with a recorded group, as the tick reads them */
+  unitIds: [] as string[],
+  /** given-up rows the outbox takes up again; an Error: it cannot */
+  revivable: [] as { org_unit_id: string; subsystem: string }[] | Error,
+}))
+
+vi.mock('$lib/server/db', () => ({ getDb: () => async () => state.unitIds.map((org_unit_id) => ({ org_unit_id })) }))
+vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn(async () => {}) }))
+vi.mock('$lib/server/tenant/context', () => ({ requireTenant: () => ({ id: 't' }) }))
+vi.mock('$lib/server/keycloak-admin', () => ({ getKeycloakAdminClientForCurrentTenant: () => null }))
+vi.mock('../../rollout', () => ({ getRolloutFresh: async () => state.source }))
+vi.mock('../../roster/ids', () => ({ unitIdFor: async () => 'k-unit' }))
+vi.mock('../../roster/read', () => ({
+  kernelOrgUnitIdsWithOfficesForUser: async (subject: string) => {
+    if (state.unreadable.has(subject)) throw new Error(`idt unreachable for ${subject}`)
+    return state.offices.has(subject) ? ['unit'] : []
+  },
+  kernelRosterFacts: async () => ({ voting: [], nonVoting: [], members: [], holders: [] }),
+}))
+// the two membership reads of the pass, answered from the sets above: the one asks for open memberships, the other for ended ones
+vi.mock('../../roster/kernel-read', () => ({
+  kernelRead: async (fn: (tx: unknown) => Promise<unknown>) =>
+    fn(async (strings: TemplateStringsArray, ...args: unknown[]) => {
+      const sql = strings.join(' ')
+      // when the person's last placement ended: (unit, unit, subject)
+      if (sql.includes('max(greatest')) return [{ ended_at: state.lastEnd.get(args[2] as string) ?? null }]
+      const from = sql.includes('m.ended_at IS NULL OR') ? state.open : state.ended
+      return (args[1] as string[]).filter((s) => from.has(s)).map((subject) => ({ subject }))
+    }),
+}))
+vi.mock('../org-units-db', () => ({ getOrgUnit: async () => ({ id: 'unit' }) }))
+vi.mock('./ledger', () => ({
+  GIVE_UP_AFTER_SECONDS: 24 * 3600,
+  getResource: async () => ({ external_id: 'kc-group' }),
+  getResources: async () => state.resources,
+  markResourceFailed: vi.fn(async (_unit: string, subsystem: string, reason: string) => { state.marked.push(`${subsystem} ${reason}`) }),
+}))
+vi.mock('./mutex', () => ({ withUnitLock: async (_id: string, fn: () => Promise<unknown>) => fn() }))
+vi.mock('./orchestrator', () => ({ defaultAdapters: () => ({}) }))
+vi.mock('./member-ops', () => ({
+  getMemberOps: async () => state.memberOps,
+  reviveGivenUpRemoveOps: async (limit: number) => {
+    state.events.push(`revive ${limit}`)
+    if (state.revivable instanceof Error) throw state.revivable
+    return state.revivable
+  },
+}))
+vi.mock('./member-remove-guard', () => ({
+  enqueueDormantRemoveOps: async (_unit: string, subject: string, subsystems: string[]) => {
+    if (state.enqueueFails.has(subject)) throw new Error(`insert failed for ${subject}`)
+    if (subsystems.length > 0) state.events.push(`queue ${subject} ${subsystems.join(',')}`)
+    return subsystems.map((s) => `${subject}/${s}`)
+  },
+  activateRemoveOps: async (ids: string[]) => { if (ids.length > 0) state.events.push(`due ${ids.join(' ')}`) },
+  dropRemoveOps: async (ids: string[]) => { if (ids.length > 0) state.events.push(`drop ${ids.join(' ')}`) },
+}))
+
+const { reconcileRemovals, reconcileRemovalsTick } = await import('./reconcile-removals')
+
+interface Hooks { remove?: (subject: string) => Promise<void> | void; add?: (subject: string) => Promise<void> | void }
+function fakes(inGroup: string[], hooks: Hooks = {}) {
+  const keycloak = {
+    removeMember: async (_group: string, subject: string) => { state.events.push(`group-remove ${subject}`); await hooks.remove?.(subject) },
+    addMember: async (_group: string, subject: string) => { state.events.push(`group-add ${subject}`); await hooks.add?.(subject) },
+  }
+  return {
+    adapters: { keycloak } as never,
+    kc: { getGroupMembers: async () => inGroup.map((id) => ({ id })) } as never,
+  }
+}
+const run = (inGroup: string[], hooks: Hooks = {}) => reconcileRemovals('unit', fakes(inGroup, hooks))
+
+beforeEach(() => {
+  state.events.length = 0
+  state.marked.length = 0
+  for (const set of [state.ended, state.open, state.offices, state.enqueueFails, state.unreadable]) set.clear()
+  state.resources = [
+    { subsystem: 'keycloak', external_id: 'kc-group' },
+    { subsystem: 'matrix', external_id: '!room' },
+    { subsystem: 'nextcloud', external_id: '7' },
+  ]
+  state.memberOps = []
+  state.lastEnd.clear()
+  state.source = 'kernel'
+  state.unitIds = []
+  state.revivable = []
+  state.ended.add('gone')
+})
+
+describe('reconcileRemovals: chat room and folder', () => {
+  it('writes the rows before the group is touched and makes them due once the person is out', async () => {
+    const report = await run(['gone'])
+    expect(report).toMatchObject({ removed: ['gone'], failed: 0 })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+  })
+
+  it('queues nothing for a person who is still placed, or placed for a later date', async () => {
+    state.ended.add('later')
+    state.open.add('later')
+    state.ended.add('officer')
+    state.offices.add('officer')
+    const report = await run(['later', 'officer'])
+    expect(report.removed).toEqual([])
+    expect(state.events).toEqual([])
+  })
+
+  it('queues only what the unit holds outside, and nothing without an external id', async () => {
+    state.resources = [{ subsystem: 'matrix', external_id: null }, { subsystem: 'nextcloud', external_id: null }]
+    const report = await run(['gone'])
+    expect(report.removed).toEqual(['gone'])
+    expect(state.events).toEqual(['group-remove gone'])
+  })
+
+  it('does not write a second row beside one that can still run; a finished or given-up row does not count', async () => {
+    state.memberOps = [
+      { user_keycloak_id: 'gone', subsystem: 'matrix', status: 'pending', first_failed_at: null },
+      { user_keycloak_id: 'gone', subsystem: 'nextcloud', status: 'ok', first_failed_at: null },
+      { user_keycloak_id: 'someone-else', subsystem: 'nextcloud', status: 'pending', first_failed_at: null },
+    ]
+    await run(['gone'])
+    expect(state.events[0]).toBe('queue gone nextcloud')
+
+    state.events.length = 0
+    state.memberOps = [
+      { user_keycloak_id: 'gone', subsystem: 'matrix', status: 'failed', first_failed_at: new Date(Date.now() - 60_000).toISOString() },
+      { user_keycloak_id: 'gone', subsystem: 'nextcloud', status: 'failed', first_failed_at: new Date(Date.now() - 48 * 3600_000).toISOString() },
+    ]
+    await run(['gone'])
+    expect(state.events[0]).toBe('queue gone nextcloud')
+  })
+
+  const finished = (at: string) =>
+    ['matrix', 'nextcloud'].map((subsystem) => ({ user_keycloak_id: 'gone', subsystem, status: 'ok', first_failed_at: null, updated_at: at }))
+
+  it('does not write a removal again that finished after the last placement ended, however often the group refuses', async () => {
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = finished('2026-03-02T00:00:00Z')
+    const report = await run(['gone'], { remove: () => { throw new Error('keycloak down') } })
+    expect(report).toMatchObject({ removed: [], failed: 1 })
+    expect(state.events).toEqual(['group-remove gone'])
+  })
+
+  it('writes it again when a placement has ended since it finished', async () => {
+    state.lastEnd.set('gone', new Date('2026-03-03T00:00:00Z'))
+    state.memberOps = finished('2026-03-02T00:00:00Z')
+    await run(['gone'])
+    expect(state.events[0]).toBe('queue gone matrix,nextcloud')
+  })
+
+  it('a person whose rows cannot be written stays in the group for the next pass; the others go on', async () => {
+    state.ended.add('other')
+    state.enqueueFails.add('gone')
+    const report = await run(['gone', 'other'])
+    expect(report).toMatchObject({ removed: ['other'], failed: 1 })
+    expect(report.reason).toBe('insert failed for <subject>')
+    expect(state.events).toEqual(['queue other matrix,nextcloud', 'group-remove other', 'due other/matrix other/nextcloud'])
+  })
+
+  it('a group removal that fails still makes the rows due: the roster does not place the person', async () => {
+    const report = await run(['gone'], { remove: () => { throw new Error('keycloak down') } })
+    expect(report).toMatchObject({ removed: [], failed: 1 })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+  })
+
+  it('a person placed again during the removal keeps chat and folder: the group takes them back, then the rows go', async () => {
+    const report = await run(['gone'], { remove: (s) => { state.offices.add(s) } })
+    expect(report.readded).toEqual(['gone'])
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'group-add gone', 'drop gone/matrix gone/nextcloud'])
+  })
+
+  it('a placement that cannot be read before the removal leaves the person alone, and says so', async () => {
+    state.unreadable.add('gone')
+    const report = await run(['gone'])
+    expect(report).toMatchObject({ removed: [], failed: 1, reason: 'idt unreachable for <subject>' })
+    expect(state.events).toEqual([])
+  })
+
+  it('a placement that cannot be read after the removal keeps the rows for the worker to decide, and puts the person back', async () => {
+    const report = await run(['gone'], { remove: (s) => { state.unreadable.add(s) } })
+    expect(report).toMatchObject({ removed: [], readded: [], failed: 1, reason: 'idt unreachable for <subject>' })
+    // neither dropped (that needs a positive answer) nor made due (that needs a negative one): they wake up on their own
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'group-add gone'])
+    expect(state.marked).toEqual([])
+  })
+
+  it('after a placement that cannot be read, a put-back that fails still keeps the rows and marks the group row', async () => {
+    const report = await run(['gone'], { remove: (s) => { state.unreadable.add(s) }, add: () => { throw new Error('keycloak down') } })
+    expect(report).toMatchObject({ removed: [], failed: 1 })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'group-add gone'])
+    expect(state.marked).toEqual(['keycloak member add: keycloak down'])
+  })
+
+  // out of the group, the person would not be found again when an office ends: the rows are what is left to do it
+  it('a put-back that fails keeps the rows, dormant, for the worker', async () => {
+    const report = await run(['gone'], { remove: (s) => { state.offices.add(s) }, add: () => { throw new Error('no') } })
+    expect(report).toMatchObject({ readded: [], failed: 1 })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'group-add gone'])
+  })
+})
+
+describe('reconcileRemovalsTick: removals that had given up', () => {
+  // the person may have left the group long ago, so the pass would not see them: the outbox row is all that is left
+  it('takes them up again on every tick, whether or not any unit has a group, and names unit and system, no person', async () => {
+    state.revivable = ['matrix', 'matrix', 'nextcloud'].map((subsystem) => ({ org_unit_id: 'u1', subsystem, user_keycloak_id: 'gone' }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await reconcileRemovalsTick()
+    expect(state.events).toEqual(['revive 25'])
+    expect(log.mock.calls.map((c) => c.join(' '))).toEqual([
+      '[provisioning-reconcile] 3 removal row(s) had given up and are tried again: u1/matrix, u1/nextcloud',
+    ])
+    log.mockRestore()
+  })
+
+  it('does not stop the pass when they cannot be taken up', async () => {
+    state.unitIds = ['unit']
+    state.revivable = new Error('database away')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const reports = await reconcileRemovalsTick(fakes(['gone']))
+    expect(reports.map((r) => r.removed)).toEqual([['gone']])
+    expect(log.mock.calls.map((c) => c.join(' '))).toEqual(['[provisioning-reconcile] given-up removals could not be taken up again: database away'])
+    log.mockRestore()
+  })
+
+  it('does nothing in app mode', async () => {
+    state.source = 'app'
+    await reconcileRemovalsTick()
+    expect(state.events).toEqual([])
+  })
+})

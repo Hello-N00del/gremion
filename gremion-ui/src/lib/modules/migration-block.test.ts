@@ -55,6 +55,10 @@ export const KERNEL_BLOCK_BASENAMES = [
   '0069_audit_scope_index.sql',
   // User management: invitations made from inside the app (claimed through register.mjs).
   '0070_member_invite.sql',
+  // The public portal role sees the rows the portal shows (claimed through register.mjs).
+  '0071_public_reader_rows.sql',
+  // The public portal role reads the columns the portal uses (claimed through register.mjs).
+  '0072_public_reader_columns.sql',
 ]
 
 /** Module-owned or unshipped numbers that must never appear in the kernel block. */
@@ -70,8 +74,8 @@ describe('kernel data-plane migration block', () => {
     expect(onDisk).toEqual([...KERNEL_BLOCK_BASENAMES].sort())
   })
 
-  it('is 43 files', () => {
-    expect(KERNEL_BLOCK_BASENAMES.length).toBe(43)
+  it('is 45 files', () => {
+    expect(KERNEL_BLOCK_BASENAMES.length).toBe(45)
   })
 
   it('carries no module-owned or unshipped file', () => {
@@ -109,7 +113,7 @@ export const PORTED_BASENAMES = [
  * through the TASK-029 register. They are neither pre-port-back nor ported, so
  * they must not move the pre-port-back high-water mark.
  */
-export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql']
+export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql']
 const PRE_PORT_BACK_BASENAMES = KERNEL_BLOCK_BASENAMES.filter(
   (f) => !PORTED_BASENAMES.includes(f) && !POST_PORT_BACK_BASENAMES.includes(f),
 )

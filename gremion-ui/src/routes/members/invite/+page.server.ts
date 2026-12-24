@@ -1,7 +1,6 @@
 import type { PageServerLoad } from './$types'
 import { loadFacts } from '$lib/rights/load'
 import { ACT_RIGHTS, mayAppointCouncil, mayGrantInUnit, mayInviteInto, mayInviteUnplaced } from '$lib/server/members-admin/act-rights'
-import { INVITE_LIFESPAN_SECONDS } from '$lib/server/members-admin/invite-store'
 import type { RoleOut } from '$lib/server/members-admin/roles'
 import { managedUnits, readApi } from '../roles/rights-load.server'
 import { inviteGate } from './invite-gate.server'
@@ -29,5 +28,5 @@ export const load: PageServerLoad = async ({ locals, fetch }) => {
       console.error(`[members/invite] the roles of the organisation could not be read (status ${roles.status}, code ${roles.code ?? 'none'})`)
     }
   }
-  return { units, customerWide, customerRoles, customerRolesFailed, lifespanSeconds: INVITE_LIFESPAN_SECONDS }
+  return { units, customerWide, customerRoles, customerRolesFailed }
 }

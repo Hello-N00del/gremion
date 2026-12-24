@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import userEvent from '@testing-library/user-event'
 import InviteForm from './InviteForm.svelte'
 import { installDomShims } from '$lib/components/primitives/__tests__/dom-shims'
-import { formatDate } from '$lib/i18n/format'
+import { formatDateTime } from '$lib/i18n/format'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const nav = vi.hoisted(() => ({ leave: vi.fn() }))
@@ -61,7 +61,6 @@ const props = (over: Record<string, unknown> = {}) => ({
   units: [{ id: UNIT, name: 'Plenum' }, { id: UNIT2, name: 'Referat' }],
   customerWide: false,
   customerRoles: [],
-  lifespanSeconds: 259200,
   ...over,
 })
 
@@ -232,11 +231,12 @@ const line = (key: string) => (m as unknown as Record<string, () => string>)[`me
 
 describe('invite form: what was done', () => {
   it('a new invitation: each step, the date the link is good until, and the form is free for the next person', async () => {
-    const day = formatDate(Date.now() + 259200_000, 'de')
-    await send(201, done())
+    // the date and time the server recorded for the link, whatever the clock of this computer says
+    const ends = '2030-03-04T10:15:00.000Z'
+    await send(201, done({ linkEndsAt: ends }))
     const r = await result()
     for (const k of ['result.created', 'step.account.done', 'step.placement.done', 'step.roles.none', 'step.mail.done']) expect(r.textContent).toContain(line(k))
-    expect(r.textContent).toContain(day)
+    expect(r.textContent).toContain(m['members.admin.invite.linkUntil']({ date: formatDateTime(ends, 'de') }))
     expect(valueOf(m['members.admin.invite.email']())).toBe('')
   })
 

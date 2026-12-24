@@ -237,7 +237,18 @@ describe('expand-contract suite (TDD 3)', () => {
       const none = run(fixture({ files: { 'db/alpha/002_c.sql': TI } }))
       assert.match(none.detail, /index-on-existing-table/)
       assert.match(none.detail, /trigger-on-existing-table/)
-      assert.match(run(waived({ text: TI, waiver: { rules: [...both, 'rls-on-existing-table'] } })).detail, /rules must be a non-empty subset/)
+      assert.match(run(waived({ text: TI, waiver: { rules: [...both, 'foreign-key'] } })).detail, /rules must be a non-empty subset/)
+    })
+    test('row security and a policy on an existing table are waivable per file; an unwaived file with either is still refused', () => {
+      const RP = "-- gremion:phase expand\nSET LOCAL lock_timeout = '5s';\nALTER TABLE a ENABLE ROW LEVEL SECURITY;\nCREATE POLICY a_read ON a FOR SELECT TO PUBLIC USING (id > 0);\n"
+      const both = ['rls-on-existing-table', 'policy-on-existing-table']
+      const ok = run(waived({ text: RP, waiver: { rules: both } }))
+      assert.equal(ok.failed, 0, ok.detail)
+      assert.match(run(waived({ text: RP, waiver: { rules: [both[0]] } })).detail, /statement 3: policy-on-existing-table/)
+      assert.match(run(waived({ text: RP, waiver: { rules: [both[1]] } })).detail, /statement 2: rls-on-existing-table/)
+      const none = run(fixture({ files: { 'db/alpha/002_c.sql': RP } }))
+      assert.match(none.detail, /statement 2: rls-on-existing-table/)
+      assert.match(none.detail, /statement 3: policy-on-existing-table/)
     })
     test('an unlocked file, a wrong sha, a short reason and an unwaivable rule are each refused', () => {
       assert.match(run(waived({ locked: false })).detail, /not in applied\.lock\.json: only a locked file/)

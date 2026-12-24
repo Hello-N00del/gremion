@@ -55,6 +55,15 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
 }))
 
+// The storage limit reads across the whole instance by design and has its own two-customer tests
+// (storage-limit.test.ts): here it lets everything through. The size a copy reads is NOT stubbed: it goes to the
+// recording fake with the caller's bearer, like every other request.
+vi.mock('$lib/server/files/storage-limit', () => ({
+  assertRoomFor: async () => () => undefined,
+  incomingBytes: () => 0,
+  storageOverview: async () => ({ usedBytes: 0, limitBytes: 1, personalFoldersMissing: false }),
+}))
+
 import { GET as listOrDownload, PUT, DELETE, PATCH } from '../../../routes/api/files/[...path]/+server'
 import { POST as uploadChunk } from '../../../routes/api/files/upload-chunk/+server'
 import { GET as editToken } from '../../../routes/api/files/edit-token/[...path]/+server'
@@ -183,7 +192,7 @@ class FakeNextcloud {
           else kids.set(`${key}/${rest.slice(0, slash)}`, true)
         }
         const row = (href: string, coll: boolean) =>
-          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
+          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype>${coll ? '' : `<d:getcontentlength>${this.files.get(href)?.length ?? 0}</d:getcontentlength>`}</d:prop></d:propstat></d:response>`
         const rows = isDir ? [row(`${key}/`, true), ...[...kids].map(([k, coll]) => row(coll ? `${k}/` : k, coll))] : [row(key, false)]
         return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows.join('')}</d:multistatus>`, { status: 207 })
       }
@@ -608,7 +617,7 @@ describe('PATCH /api/files/[...path]: A cannot move or copy from or into B', () 
 
 describe('POST /api/files/upload-chunk: the admin-credentialed chunk path cannot write outside the caller', () => {
   const post = (query: string, body = 'chunk') => call(uploadChunk, event(A, 'tok-A', { route: '/api/files/upload-chunk', query, method: 'POST', body }))
-  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', finalPath: 'Docs/x.bin', ...o }).toString()}`
+  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', totalSize: '5', finalPath: 'Docs/x.bin', ...o }).toString()}`
 
   for (const [what, p] of TRAVERSALS) {
     it(`finalPath, ${what}: refused before the first chunk leaves`, attack(R.chunk, async () => {
@@ -931,7 +940,9 @@ describe("LOAD /files/[...path]: an old address leads to the unit's id, and only
     const own = fake.seed(old, [`ou-${KEY_A}-${UNIT_A}`])
     db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
     subsystemOn(fake)
-    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    await expect(loadPath(`${old}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    // the router hands the path over decoded: an encoded spelling is another name, not this folder's old address
+    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).resolves.toBeTruthy()
   })
 
   it('the editor page redirects the mount point from before a rename to the unit id as well, keeping the tab marker', async () => {
@@ -1085,10 +1096,6 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     ['a trailing dot segment', `${UNIT_A}/.`],
     ['a leading dot segment', `./${UNIT_A}`],
     ['a doubled slash', `${UNIT_A}//`],
-    // the files routes decode an address until it is stable; the guard has to read the same name
-    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
-    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
-    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
   ] as const) {
     it(`PATCH rename: ${what} does not get around the guard on the top level of a unit folder`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1101,6 +1108,26 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     }))
   }
 
+  // A route parameter is decoded once, by the router. What still looks encoded after that is the name itself, so it
+  // names something else than the unit's folder: Nextcloud is asked for exactly that name, and the folder stays.
+  for (const [what, p] of [
+    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
+    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
+    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
+  ] as const) {
+    it(`PATCH rename: ${what} is a name of its own and leaves the unit folder alone`, attack(R.patch, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const outcome = await asA(() => call(PATCH, event(A, 'tok-A', { path: p, method: 'PATCH', body: JSON.stringify({ action: 'rename', destination: 'Anderes' }) }))).then(() => 'done', (e: { status?: number }) => e.status)
+      expect(outcome === 'done' || outcome === undefined).toBe(false)
+      expect(nc.since(m).filter((r) => r.method === 'MOVE').map((r) => r.path)).toEqual([`${A_ROOT}/${p}`])
+      expect(nc.read(A_ID, `${mount(KEY_A, 'Vorstand', UNIT_A)}/Plan.txt`)).toBe('canary-plan')
+      expect([...nc.files.keys()].filter((k) => k.startsWith(`${A_ROOT}/Anderes`))).toEqual([])
+    }))
+  }
+
   for (const action of ['rename', 'move'] as const) {
     it(`the top level of a unit folder cannot be ${action}d through the files API (by address or by mount point); nothing is sent to Nextcloud`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1109,7 +1136,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
       const m = nc.mark()
       const patch = (path: string) => asA(() => call(PATCH, event(A, 'tok-A', { path, method: 'PATCH', body: JSON.stringify({ action, destination: 'Anderes' }) })))
       await expect(patch(UNIT_A)).rejects.toMatchObject({ status: 403, body: { message: expect.stringContaining('Gremiums') } })
-      await expect(patch(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))).rejects.toMatchObject({ status: 403 })
+      await expect(patch(mount(KEY_A, 'Vorstand', UNIT_A))).rejects.toMatchObject({ status: 403 })
       expect(nc.since(m).filter((r) => r.method === 'MOVE')).toEqual([])
     }))
   }

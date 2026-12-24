@@ -16,6 +16,7 @@ import { createNextcloudClient } from '../nextcloud-client'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { throwBadGateway } from '$lib/server/files/upstream-failure'
 import type { DavEntry, FilesBackendPort, UploadChunkInput, UploadChunkResult } from './port'
+import { encodeRelPath } from '../webdav-path'
 
 export class InprocessFilesClient implements FilesBackendPort {
   readonly kind = 'inprocess' as const
@@ -69,9 +70,10 @@ export class InprocessFilesClient implements FilesBackendPort {
   }
 
   // ── Chunked upload assembly ───────────────────────────────────────────────────
-  // Byte-identical to routes/api/files/upload-chunk/+server.ts steps 4–6: env
+  // Steps 4–6 of the upload-chunk route as it was before the seam: env
   // resolution via $env/dynamic/private, PUT the padded chunk, MOVE-assemble on
-  // the last chunk. Auth + param/path validation stay in the route handler
+  // the last chunk, with the literal name encoded per segment in the
+  // Destination. Auth + param/path validation stay in the route handler
   // (thrown BEFORE this is called), so no fetch runs on a rejected request.
   async uploadChunk(input: UploadChunkInput): Promise<UploadChunkResult> {
     // G-023: env via `$env/dynamic/private`, not `process.env`.
@@ -86,7 +88,8 @@ export class InprocessFilesClient implements FilesBackendPort {
     const chunkPadded = String(input.chunkIndex).padStart(10, '0')
     const chunkUrl = `${ncUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/${chunkPadded}`
 
-    const chunkRes = await fetch(chunkUrl, {
+    // The DOM typings lack `duplex`; widen only that one field, as nextcloud-client.ts does.
+    const chunkInit: RequestInit & { duplex?: 'half' } = {
       method: 'PUT',
       headers: {
         Authorization: authHeader,
@@ -94,7 +97,10 @@ export class InprocessFilesClient implements FilesBackendPort {
         'X-Nextcloud-User': userId,
       },
       body: input.body,
-    })
+      // Node fetch requires duplex for a streaming request body: the route hands over the request's stream.
+      ...(input.body instanceof ReadableStream ? { duplex: 'half' } : {}),
+    }
+    const chunkRes = await fetch(chunkUrl, chunkInit)
     if (!chunkRes.ok) {
       const snippet = await chunkRes.text().then((t) => t.slice(0, 200)).catch(() => '')
       // The response body can echo the DAV path and the user's Nextcloud id: log it, never answer it.
@@ -104,7 +110,7 @@ export class InprocessFilesClient implements FilesBackendPort {
     const isLast = input.chunkIndex === input.totalChunks - 1
     if (isLast) {
       const sourceUrl = `${ncUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/.file`
-      const destUrl = `${ncUrl}/remote.php/dav/files/${encodeURIComponent(userId)}/${input.sanitizedPath}`
+      const destUrl = `${ncUrl}/remote.php/dav/files/${encodeURIComponent(userId)}/${encodeRelPath(input.sanitizedPath)}`
       const moveHeaders: Record<string, string> = {
         Authorization: authHeader,
         'OCS-APIRequest': 'true',

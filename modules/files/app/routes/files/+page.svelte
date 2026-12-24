@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t } from '$lib/i18n'
+  import { lang, t } from '$lib/i18n'
+  import { formatNumber } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { Role } from '$lib/auth'
@@ -22,6 +23,9 @@
   // initialWorkspace (#157) is the loader-resolved folder path for a `?ou=` deep-link
   // from the Gremien detail panel; absent a deep-link it is '' ("Alle Dateien").
   let activeWorkspace = $state(data.initialWorkspace ?? '')
+
+  // 1024 steps, as the sizes in the file list are
+  const gigabytes = (bytes: number, digits: number) => `${formatNumber(bytes / 1024 ** 3, $lang, digits)} GB`
 </script>
 
 <PageTitle title={$t('nav.item.documents')} />
@@ -32,6 +36,20 @@
       <div class="eyebrow">{$t('files.kicker')}</div>
       <!-- One name for the area: the rail entry, this title and the first crumb of the browser all say "Dokumente". -->
       <h1 class="page-title">{$t('nav.item.documents')}</h1>
+      <!-- administrators only: the loader answers null to everybody else, and streams the figure in -->
+      {#if data.storage}
+        {#await data.storage then storage}
+          <p class="storage-line">
+            {#if storage.usedBytes === null}
+              {$t('files.storageUnknown')}
+            {:else}
+              {$t('files.storageUsed', { used: gigabytes(storage.usedBytes, 1), limit: gigabytes(storage.limitBytes, 0) })}
+              {#if storage.personalFoldersMissing}{$t('files.storagePersonalMissing')}{/if}
+              {#if storage.groupFoldersMissing}{$t('files.storageFoldersMissing')}{/if}
+            {/if}
+          </p>
+        {/await}
+      {/if}
     </div>
   </div>
 
@@ -94,6 +112,12 @@
     font-weight: 500;
     letter-spacing: -0.015em;
     line-height: 1.1;
+  }
+
+  .storage-line {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    margin-top: 4px;
   }
 
   .handoff-card {

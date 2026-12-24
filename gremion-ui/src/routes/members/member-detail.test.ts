@@ -188,3 +188,12 @@ describe('the account switch', () => {
     expect(box('Mira')).toBeNull()
   })
 })
+
+describe('the initials beside a name', () => {
+  // a namesake's mark is part of the name (lib/server/members/person-mark.ts) and is no word of it
+  it('are those of the name, never of the mark behind it', () => {
+    mount({ members: [person('a', 'Mira (#K7QD)'), person('b', 'Jo Beispiel (#M2PX)')] })
+    const initials = [...document.querySelectorAll('.member-list .mav')].map((n) => n.textContent)
+    expect(initials).toEqual(['M', 'JB'])
+  })
+})

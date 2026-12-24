@@ -164,6 +164,11 @@ describe('check map pin', () => {
     })
   })
 
+  it('the role check of the message delete route is mapped to the room-management right, per unit', () => {
+    const site = 'modules/messaging/app/routes/api/messages/rooms/[roomId]/messages/[eventId]/+server.ts#DELETE:DELETE:1'
+    expect(CHECK_MAP.find((c) => c.site === site)).toMatchObject({ module: 'messaging', right: 'messages.rooms.manage', scope: 'unit' })
+  })
+
   it('the listing has one line per site, no site twice', () => {
     const rows = readFileSync(LISTING, 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('#'))
     expect(rows.length).toBe(CHECK_MAP.length)

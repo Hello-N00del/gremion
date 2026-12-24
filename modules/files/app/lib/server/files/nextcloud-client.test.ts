@@ -302,3 +302,72 @@ describe('NextcloudClient propfind sizes', () => {
     expect(size('a.txt')).toBe(12)
   })
 })
+
+// The reads behind the per-customer storage limit (storage-limit.ts).
+describe('NextcloudClient storage figures', () => {
+  const json = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch
+
+  it('listGroupFolders reports the size of a folder, and leaves it out when there is no number', async () => {
+    const rows = [
+      { id: 1, mount_point: 'a', groups: [], size: 12 },
+      { id: 2, mount_point: 'b', groups: [], size: '34' },
+      { id: 3, mount_point: 'c', groups: [], size: -1 },
+      { id: 4, mount_point: 'd', groups: [] },
+      { id: 5, mount_point: 'e', groups: [], size: 'much' },
+      { id: 6, mount_point: 'f', groups: [], size: null },
+    ]
+    const folders = await clientWithFetch(json({ ocs: { data: rows } })).listGroupFolders()
+    expect(folders.map((f) => f.size)).toEqual([12, 34, -1, undefined, undefined, undefined])
+  })
+
+  it('userUsage asks for all accounts at once and answers the bytes of each, null where none is reported', async () => {
+    const calls: Array<{ url: string; signal: unknown }> = []
+    const users = {
+      a: { id: 'a', quota: { used: 5 }, email: 'a@example.org' },
+      b: { id: 'b' },
+      c: { id: 'c', quota: [] },
+      d: { id: 'd', quota: { used: -3 } },
+      e: { id: 'e', quota: { used: 'x' } },
+    }
+    const c = clientWithFetch((async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), signal: init.signal })
+      return new Response(JSON.stringify({ ocs: { meta: { statuscode: 100 }, data: { users } } }), { status: 200 })
+    }) as typeof fetch)
+    const abort = new AbortController()
+    const usage = await c.userUsage({ signal: abort.signal })
+    expect([...usage]).toEqual([['a', 5], ['b', null], ['c', null], ['d', 0], ['e', null]])
+    expect(calls).toEqual([{ url: 'http://nc/ocs/v1.php/cloud/users/details?format=json', signal: abort.signal }])
+  })
+
+  it('userUsage throws on a refused or unreadable answer instead of reporting nobody', async () => {
+    const reply = (body: unknown) => clientWithFetch(json(body)).userUsage()
+    await expect(reply({ ocs: { meta: { statuscode: 997 }, data: { users: {} } } })).rejects.toThrow('997')
+    await expect(reply({ ocs: { meta: { statuscode: 100 }, data: null } })).rejects.toThrow('no users')
+    await expect(reply({ ocs: { meta: { statuscode: 100 }, data: {} } })).rejects.toThrow('no users')
+    await expect(reply({})).rejects.toThrow('no users')
+  })
+
+  const entry = (props: string) =>
+    `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/x</d:href><d:propstat><d:prop>${props}</d:prop></d:propstat></d:response></d:multistatus>`
+  const sized = (props: string, calls: Array<{ method: string; depth: string; auth: string }> = []) => {
+    vi.stubGlobal('fetch', (async (_url: string, init: RequestInit) => {
+      const h = init.headers as Record<string, string>
+      calls.push({ method: String(init.method), depth: h.Depth, auth: h.Authorization })
+      return new Response(entry(props), { status: 207 })
+    }) as typeof fetch)
+    return new NextcloudClient('http://nc', 'admin', 'pw', '', '', 'tok').sizeOf('/remote.php/dav/files/u/x', 'u')
+  }
+
+  it('sizeOf reads the size of the entry itself, of a file and of a folder, with the caller bearer', async () => {
+    const calls: Array<{ method: string; depth: string; auth: string }> = []
+    expect(await sized('<d:getcontentlength>7</d:getcontentlength><oc:size>7</oc:size>', calls)).toBe(7)
+    expect(await sized('<d:getcontentlength/><oc:size>4096</oc:size>', calls)).toBe(4096)
+    expect(await sized('<d:getcontentlength>9</d:getcontentlength>', calls)).toBe(9)
+    expect(calls[0]).toEqual({ method: 'PROPFIND', depth: '0', auth: 'Bearer tok' })
+  })
+
+  it('sizeOf counts a folder that is not scanned yet as 0 and throws only when no size is reported at all', async () => {
+    expect(await sized('<oc:size>-1</oc:size>')).toBe(0)
+    await expect(sized('<d:getcontentlength/>')).rejects.toThrow('no size')
+  })
+})

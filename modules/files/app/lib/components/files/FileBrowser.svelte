@@ -9,7 +9,7 @@
   import { goto } from '$app/navigation'
   import { isEditableFile, isViewableFile } from '$lib/files/editable-types'
   import { editorTabHref } from '$lib/files/editor-close'
-  import { isUploadTooLarge } from '$lib/files/upload-limit'
+  import { isUploadTooLarge, STORAGE_UNCHECKED } from '$lib/files/upload-limit'
   import { folderNameProblem, type FolderNameProblem } from '$lib/files/folder-name'
   import { isUnitSegment } from '$lib/files/mount-label'
   import { lang, t } from '$lib/i18n'
@@ -61,13 +61,14 @@
     folderDenied = false
     notFound = false
     try {
-      const url = '/api/files/' + rootPath.replace(/^\/+/, '')
+      // rootPath is decoded: encoded here, or a # or ? in a folder name would cut the URL off.
+      const url = '/api/files/' + encodedPath(rootPath.replace(/^\/+/, ''))
       const res = await fetch(url)
       if (res.status === 401) {
         // Session expired or Keycloak token refresh failed. The API now
         // returns 401 JSON (not an HTML login redirect), so bounce the user
         // through login and back rather than showing a dead error.
-        goto('/auth/login?callbackUrl=' + encodeURIComponent('/files' + (rootPath ? '/' + rootPath.replace(/^\/+/, '') : '')))
+        goto('/auth/login?callbackUrl=' + encodeURIComponent('/files' + (rootPath ? '/' + encodedPath(rootPath.replace(/^\/+/, '')) : '')))
         return
       }
 
@@ -152,7 +153,8 @@
       // the first segment can be a unit's id: shown by the unit's name, navigated by its address
       const label = accumulated === '' ? (rootLabels[p] ?? p) : p
       accumulated = accumulated ? accumulated + '/' + p : p
-      crumbs.push({ label, path: accumulated })
+      // navigate() takes the address as it goes into the URL, like a listing entry's href
+      crumbs.push({ label, path: encodedPath(accumulated) })
     }
     return crumbs
   }
@@ -180,6 +182,15 @@
     } catch {
       return raw
     }
+  }
+
+  /** The sentence for a refused upload. 507 is the storage limit of the customer; a 503 that carries the code is
+   *  the check of that limit, any other one is the file service. */
+  async function uploadRefusal(res: Response): Promise<string> {
+    if (res.status === 507) return 'files.storageFull'
+    if (res.status !== 503) return 'files.uploadFailed'
+    const body = (await res.json().catch(() => null)) as { code?: unknown } | null
+    return body?.code === STORAGE_UNCHECKED ? 'files.storageUnchecked' : 'files.uploadFailed'
   }
 
   async function handleFileInput(event: Event) {
@@ -212,7 +223,7 @@
         if (!res.ok) {
           // Surface the failure and stop — a silent PUT failure would just leave the
           // file missing from the list with no feedback.
-          loadError = $t('files.uploadFailed')
+          loadError = $t(await uploadRefusal(res))
           break
         }
         await loadEntries()
@@ -265,7 +276,7 @@
     renameError = null
   }
 
-  /** A path as it goes into the JSON body of a rename: each segment percent-encoded once, as the API reads it. */
+  /** A decoded path as it goes into a URL or the JSON body of a rename: each segment percent-encoded once. */
   function encodedPath(path: string): string {
     return path.split('/').map(encodeURIComponent).join('/')
   }

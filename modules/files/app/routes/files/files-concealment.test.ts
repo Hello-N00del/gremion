@@ -44,6 +44,8 @@ vi.mock('$lib/server/files/backend/resolve', () => ({
   resolveFilesBackendOr503: () => ({ propfind: h.propfind }),
 }))
 vi.mock('$lib/server/files/stale-address', () => ({ lookupCurrentAddress: async () => null }))
+// the sidebar loads the page as an administrator too; the storage figure has its own tests
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0, storageOverview: async () => null }))
 
 import { load as sidebarLoad } from './+page.server'
 import { load as layoutLoad } from './+layout.server'

@@ -63,7 +63,7 @@
   }
   .head-link {
     color: var(--accent-ink);
-    text-decoration: none;
+    text-decoration: underline;
   }
   .head-link:hover {
     color: var(--ink);

@@ -29,6 +29,5 @@
     truncated={data.truncated}
     error={data.error}
     maxResends={data.maxResends}
-    lifespanSeconds={data.lifespanSeconds}
   />
 </div>
