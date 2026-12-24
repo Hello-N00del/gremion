@@ -86,7 +86,9 @@ export const load: PageServerLoad = async ({ locals }) => {
   const isAdmin = roles.includes(Role.CouncilAdmin) || roles.includes(Role.ITAdmin)
   // The same check the create page (/members/committees/new) makes, so the link shows
   // for exactly the roles that page lets in.
+  const canCreate = hasRole(roles, Role.CouncilAdmin)
+  // and the right itself, where the create route asks for it
   const userId = locals.user?.id
-  const canCreate = hasRole(roles, Role.CouncilAdmin) && !(userId !== undefined && (await createRefused(userId)))
-  return { tree: tree.map(toDTO), isAdmin, canCreate }
+  const refused = canCreate && userId !== undefined && (await createRefused(userId))
+  return { tree: tree.map(toDTO), isAdmin, canCreate: canCreate && !refused }
 }

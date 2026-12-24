@@ -17,6 +17,8 @@
 
   let { data, navigate = toUrl }: { data: PageData; navigate?: (url: string) => void } = $props()
 
+  const uid = $props.id()
+
   // The "all" chip is a sentinel the filter compares with; its text is the catalogue's.
   const ALL = '\u0000all'
   let roleFilter = $state<string>(ALL)
@@ -186,16 +188,21 @@
             <span class="status mono" class:off={!m.enabled} lang={$lang}>{m.enabled ? $t('members.status.active') : $t('members.status.inactive')}</span>
           {/if}
         </button>
-        {#if data.isAdmin}
+        {#if data.isAdmin && data.mayToggle !== false}
           <label class="toggle" lang={$lang}>
             <input
               type="checkbox"
               aria-label={`${$t('members.accountActive')}: ${m.name}`}
+              aria-describedby={m.locked ? `${uid}-lock-${m.id}` : undefined}
+              disabled={m.locked !== undefined}
               checked={m.enabled}
               onchange={(e) => toggleEnabled(m.id, (e.currentTarget as HTMLInputElement).checked)}
             />
             {$t('members.accountActive')}
           </label>
+          {#if m.locked}
+            <span id={`${uid}-lock-${m.id}`} class="max-w-[11rem] text-xs text-ink-muted" lang={$lang}>{m.locked === 'own' ? $t('api.ownAccountCannotBe') : $t('api.noPermissionAccount')}</span>
+          {/if}
         {/if}
       </li>
     {/each}

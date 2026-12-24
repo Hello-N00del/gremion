@@ -162,3 +162,21 @@ describe('account switch', () => {
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Status der Person konnte nicht geändert werden.'))
   })
 })
+
+describe('the account switch', () => {
+  const box = (name: string) => screen.queryByRole('checkbox', { name: new RegExp(name) }) as HTMLInputElement | null
+
+  it('is disabled with the reason for the own account and for an account above the reader', () => {
+    mount({ isAdmin: true, members: [{ ...person('mira', 'Mira Kowalski'), locked: 'own' }, { ...person('jo', 'Jo Beispiel'), locked: 'rank' }, person('li', 'Li Frei')] })
+    expect([box('Mira')!.disabled, box('Jo')!.disabled, box('Li')!.disabled]).toEqual([true, true, false])
+    const reason = (name: string) => document.getElementById(box(name)!.getAttribute('aria-describedby') ?? '')?.textContent
+    expect(reason('Mira')).toContain('Das eigene Konto kann nicht geändert werden')
+    expect(reason('Jo')).toContain('Keine Berechtigung für dieses Konto')
+    expect(box('Li')!.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('is not offered where the server says the right is missing', () => {
+    mount({ isAdmin: true, mayToggle: false })
+    expect(box('Mira')).toBeNull()
+  })
+})
