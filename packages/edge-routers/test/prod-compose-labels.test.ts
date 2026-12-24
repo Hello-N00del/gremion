@@ -26,7 +26,7 @@ describe('docker-compose.prod.yml traefik labels = platformMiddlewareLabels (hos
   const all = platformMiddlewareLabels({ apex: 'example.org', sales: 'sales.example.org' })
   const independent = Object.entries(all).filter(([k]) => !k.includes('.edge-hostpin-'))
 
-  it('is non-trivial: both HSTS middlewares and the three rate-limit tiers', () => {
+  it('is non-trivial: both HSTS middlewares and the four rate-limit tiers', () => {
     const names = new Set(independent.map(([k]) => String(/middlewares\.([a-z-]+)\./.exec(k)?.[1])))
     expect([...names].sort((a, b) => a.localeCompare(b))).toEqual([
       'edge-hsts-custom',
@@ -34,6 +34,7 @@ describe('docker-compose.prod.yml traefik labels = platformMiddlewareLabels (hos
       'edge-ratelimit-app',
       'edge-ratelimit-auth',
       'edge-ratelimit-portal',
+      'edge-ratelimit-signin',
     ])
   })
 
