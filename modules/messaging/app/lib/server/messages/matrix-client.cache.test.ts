@@ -47,6 +47,27 @@ describe('MatrixClient token cache tenant isolation', () => {
     expect(first).toBe('mx-1'); expect(second).toBe('mx-1')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  describe('the chat id beside the cached token', () => {
+    const answer = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+
+    it('asks the chat server once for a token and keeps the id', async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/account/whoami') ? answer({ user_id: '@me:matrix.test' }) : answer({ access_token: 'mx-own' }))
+      const { getMatrixClient, __resetMatrixCachesForTests } = await import('./matrix-client')
+      __resetMatrixCachesForTests()
+      activeTenant = 'a'
+      const token = await getMatrixClient().getMatrixToken(jwtWithSub('own-id'))
+
+      expect(await getMatrixClient().getUserId(token)).toBe('@me:matrix.test')
+      expect(await getMatrixClient().getUserId(token)).toBe('@me:matrix.test')
+
+      const asked = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/account/whoami'))
+      expect(asked).toHaveLength(1)
+      expect(asked[0]![1].headers.Authorization).toBe('Bearer mx-own')
+    })
+  })
+
   describe('TTL is fixed from mint time, independent of the Keycloak exp', () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2030-01-01T00:00:00Z')) })
     afterEach(() => vi.useRealTimers())

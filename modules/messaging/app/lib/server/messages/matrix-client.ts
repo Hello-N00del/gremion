@@ -29,6 +29,8 @@ interface CachedMatrixToken {
   matrixToken: string
   // Fixed TTL from mint time; independent of the Keycloak JWT exp
   expiresAt: number
+  // The chat id of the account behind the token, once it was asked (getUserId).
+  userId?: string
 }
 // A Matrix token is cached for this long from mint time. It is deliberately NOT
 // bound to the Keycloak access-token exp: every Keycloak rotation would otherwise
@@ -294,6 +296,17 @@ class MatrixClient {
 
     matrixTokenInflight.set(cacheKey, loginPromise)
     return loginPromise
+  }
+
+  // The chat id behind a token of this cache: asked once per token and kept beside it, so that marking a
+  // caller's own messages takes no further sign-in.
+  async getUserId(userToken: string): Promise<string> {
+    const held = [...matrixTokenCache.values()].find((entry) => entry.matrixToken === userToken)
+    if (held?.userId) return held.userId
+    const res = (await this.cs('GET', '/_matrix/client/v3/account/whoami', userToken)) as { user_id?: string }
+    const userId = res.user_id ?? ''
+    if (held && userId) held.userId = userId
+    return userId
   }
 
   // MATRIX_IDENTITY=namespaced: Matrix token of a customer's member, minted by the app.

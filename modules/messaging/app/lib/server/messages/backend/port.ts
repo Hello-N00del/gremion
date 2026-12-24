@@ -36,6 +36,8 @@ export type { MatrixCreds } from '../matrix-creds'
 export interface MatrixClientPort {
   /** Exchange a Keycloak access token for a Synapse access token (JWT login). */
   getMatrixToken(keycloakJwt: string, deviceId?: string): Promise<string>
+  /** The chat id behind a token from getMatrixToken, kept beside the cached token; '' when there is none. */
+  getUserId(userToken: string): Promise<string>
   /** Long-poll /sync → the normalized SyncResponse. */
   sync(userToken: string, since?: string): Promise<SyncResponse>
   /** The caller's joined room ids. */

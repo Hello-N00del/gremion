@@ -7,13 +7,12 @@ const m = vi.hoisted(() => ({
   getMatrixToken: vi.fn(),
   sync: vi.fn(),
   listUsers: vi.fn(),
-  resolveMatrixCreds: vi.fn(),
+  getUserId: vi.fn(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
-    matrix: () => ({ getMatrixToken: m.getMatrixToken, sync: m.sync }),
-    resolveMatrixCreds: m.resolveMatrixCreds,
+    matrix: () => ({ getMatrixToken: m.getMatrixToken, sync: m.sync, getUserId: m.getUserId }),
   }),
 }))
 vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a' }))
@@ -32,7 +31,7 @@ function ev(id: string, from: string) {
 
 beforeEach(async () => {
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
-  m.resolveMatrixCreds.mockReset().mockResolvedValue({ userId: ERIKA, accessToken: 'mx' })
+  m.getUserId.mockReset().mockResolvedValue(ERIKA)
   // one snapshot, then a failure so the stream ends and can be read to the end
   m.sync.mockReset()
     .mockResolvedValueOnce({
@@ -107,6 +106,6 @@ describe('GET /api/messages/sync: own and deleted messages', () => {
     expect(snaps[0]!.rooms[0]!.redactions).toEqual(['$0'])
     expect(snaps[1]!.rooms[0]!.events[0]).toMatchObject({ own: true, deleted: true, body: '' })
     expect(snaps[1]!.rooms[0]!.redactions).toEqual([])
-    expect(m.resolveMatrixCreds).toHaveBeenCalledTimes(1)
+    expect(m.getUserId.mock.calls).toEqual([['mx']])
   })
 })
