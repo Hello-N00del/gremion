@@ -155,13 +155,18 @@ afterAll(() => {
   docker(['rm', '-f', '-v', NAME], true)
 })
 
+/** The names and values of what differs, for the message of a failed case (a realm of this test, no secret in it). */
+const named = (all: Awaited<ReturnType<typeof differences>>) => all.map((d) => (typeof d === 'string' ? d : `${d.name}: have ${JSON.stringify(d.have)} want ${JSON.stringify(d.want)}`)).join(' | ')
+
 describe('a realm the present template made', () => {
   it('differs in nothing, after the create and after the second run of init', async () => {
     const r = await create(TEMPLATE)
     await r.kc.configureStepupFlow('platform')
-    expect(await differences(r)).toEqual([])
+    const left = await differences(r)
+    expect(left, named(left)).toEqual([])
     await r.kc.configureStepupFlow('platform')
-    expect(await differences(r)).toEqual([])
+    const again = await differences(r)
+    expect(again, named(again)).toEqual([])
     freshOptional = await optionalScopes(r)
     console.info(`optional client scopes after a create from the template: ${JSON.stringify(freshOptional)}`)
   }, 120_000)
@@ -178,7 +183,8 @@ describe.each(formerOpsTemplates().map((t) => t.name))('a realm the template %s 
     expect(before.secret).toBeTruthy()
 
     await expect(repaired(r)).resolves.toMatchObject({ changed: expect.arrayContaining(['realm setting resetPasswordAllowed']) as unknown })
-    expect(await differences(r)).toEqual([])
+    const left = await differences(r)
+    expect(left, named(left)).toEqual([])
     // the two clients hold the optional scopes a create from the present template gives them
     expect(await optionalScopes(r)).toEqual(freshOptional)
     expect(await fingerprintOf(r)).toBe(opsRealmFingerprint(TEMPLATE, ORIGIN))
@@ -244,7 +250,8 @@ describe('a later template change', () => {
       'client grafana',
     ]
     await expect(repaired(r)).resolves.toMatchObject({ changed: expect.arrayContaining(changed) as unknown })
-    expect(await differences(r)).toEqual([])
+    const left = await differences(r)
+    expect(left, named(left)).toEqual([])
     expect(await secretOf(r, 'control-panel')).toBe(secret)
     expect(await secretOf(r, 'grafana')).toBeTruthy()
   }, 120_000)
@@ -258,7 +265,8 @@ describe('the sign-in flow', () => {
     await r.raw('PUT', REALM, { realm: 'platform', browserFlow: 'browser' })
     await r.raw('DELETE', `${REALM}/authentication/flows/${await flowId(r, 'browser-stepup')}`)
     await expect(repaired(r)).resolves.toMatchObject({ changed: expect.arrayContaining(['flow browser-stepup: missing']) as unknown })
-    expect(await differences(r)).toEqual([])
+    const left = await differences(r)
+    expect(left, named(left)).toEqual([])
   }, 120_000)
 
   it('with a difference the repair does not set is refused by name with the settings as they were', async () => {
