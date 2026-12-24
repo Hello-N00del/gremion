@@ -76,6 +76,11 @@ describe.each([320, 375])('at %i px', (width) => {
     const list = document.querySelector<HTMLElement>('[role=listbox]')!.getBoundingClientRect()
     expect(list.left).toBeGreaterThanOrEqual(0)
     expect(list.right).toBeLessThanOrEqual(width)
+    // The long name wraps inside its option, and neither mark is squeezed to make room for it.
+    const option = document.querySelector<HTMLElement>('[role=option]')!
+    expect(option.scrollWidth, 'the name stays inside its option').toBeLessThanOrEqual(option.clientWidth)
+    expect(option.querySelector('svg')!.getBoundingClientRect().width, 'check mark').toBe(16)
+    expect(document.querySelector('[role=combobox] svg')!.getBoundingClientRect().width, 'arrow of the button').toBe(16)
   })
 
   test('the office page: targets, text size and the keyboard', async () => {

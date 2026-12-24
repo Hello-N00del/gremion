@@ -5,8 +5,6 @@
 
 .gp-field {
   display: grid;
-  /* The column is the width of the box, not of its longest word. */
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--field-gap);
 }
 .gp-field-label {
@@ -109,6 +107,7 @@
   color: var(--popover-text-muted);
 }
 .gp-check {
+  flex: none;
   color: var(--popover-item-selected-indicator);
 }
 .gp-popover-empty:empty {
