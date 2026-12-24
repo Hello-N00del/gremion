@@ -297,6 +297,35 @@ describe('ImportRun', () => {
     expect(api.writes().length).toBeLessThan(60)
   })
 
+  it('a file that is gone from the device is listed as not readable at once, not as a storage that does not answer', async () => {
+    const api = server()
+    const gone = (name: string, bytes: number) => {
+      // what a browser answers for a file that was removed or changed after it was picked
+      const part = new Blob(['p'])
+      part.arrayBuffer = () => Promise.reject(new DOMException('', 'NotReadableError'))
+      part.slice = () => part
+      const f = file(name, bytes)
+      f.slice = () => part
+      return f
+    }
+    const small = gone('small.pdf', 3)
+    const large = gone('large.mp4', PART_BYTES + 5)
+    const sent: string[] = []
+    const fetcher = async (url: string, init?: RequestInit) => {
+      if (init?.method && !url.includes('/ok.txt')) {
+        sent.push(url)
+        throw new TypeError('Failed to fetch')
+      }
+      return api.fetcher(url, init)
+    }
+    const states: ImportState[] = []
+    const importRun = new ImportRun({ root: '', fetcher: fetcher as typeof fetch, retryDelays: [0, 0], onChange: (s) => states.push(s) })
+    await importRun.start(selectionFromFiles([small, large, file('ok.txt')]))
+    expect(sent).toHaveLength(2)
+    expect(states.at(-1)!.failed.map((f) => `${f.name}:${f.reason}`).sort((a, b) => a.localeCompare(b))).toEqual(['large.mp4:unreadable', 'small.pdf:unreadable'])
+    expect(states.at(-1)).toMatchObject({ phase: 'done', stopped: null, uploaded: 1 })
+  })
+
   it('tries the failed ones again, with the answer given before', async () => {
     const api = server({ 'b.txt': 9 })
     api.scripted.push({ match: (c) => c.method === 'PUT' && c.url.includes('a.txt'), answer: () => api.json(500, {}) })

@@ -291,6 +291,10 @@ export class ImportRun {
         res = await (this.options.fetcher ?? fetch)(url, { ...init, signal: this.abort.signal })
       } catch (err) {
         this.abort.signal.throwIfAborted()
+        // a file that is gone or was changed since it was picked breaks the request too: trying again does not help
+        const unreadable = init.body instanceof Blob && (await init.body.slice(0, 1).arrayBuffer().then(() => false, () => true))
+        this.abort.signal.throwIfAborted()
+        if (unreadable) throw new Refused('unreadable')
         onBroken?.()
         if (broken >= delays.length) throw new Refused('unreachable')
         console.warn('[FileBrowser] a request did not get through', err)
