@@ -128,24 +128,28 @@ describe('FileBrowser in such a folder: an address from the listing is not encod
   })
 })
 
-describe('FileBrowser dialogs: a name with % is refused before any request', () => {
+describe('FileBrowser: a % in a name is sent encoded once', () => {
   it('new folder', async () => {
     const { calls } = await mount()
     await fireEvent.click(button(de['files.newFolder']))
     await fireEvent.input(screen.getByPlaceholderText(de['files.folderName']), { target: { value: '100%' } })
     await fireEvent.click(button(de['files.create']))
-    expect((await screen.findByRole('alert')).textContent).toContain(de['files.folderNameCharacters'])
-    expect(screen.getByRole('dialog')).toBeTruthy()
-    expect(writes(calls)).toEqual([])
+    await waitFor(() => expect(writes(calls)).toEqual([{ url: `/api/files/${DIR}/100%25?mkdir=true`, method: 'PUT', body: undefined }]))
   })
 
   it('rename', async () => {
     const { calls } = await mount()
     await fireEvent.click(button(`${de['files.rename']}: ${DOCUMENT.name}`))
-    await fireEvent.input(screen.getByLabelText(de['files.newName']), { target: { value: '100%.odt' } })
+    await fireEvent.input(screen.getByLabelText(de['files.newName']), { target: { value: 'a%20b 100%.odt' } })
     await fireEvent.click(button(de['files.rename']))
-    expect((await screen.findByRole('alert')).textContent).toContain(de['files.nameCharacters'])
-    expect(screen.getByRole('dialog')).toBeTruthy()
-    expect(writes(calls)).toEqual([])
+    await waitFor(() => expect(writes(calls)).toHaveLength(1))
+    expect(JSON.parse(writes(calls)[0].body!)).toEqual({ action: 'rename', destination: `${DIR}/a%2520b%20100%25.odt` })
+  })
+
+  it('upload', async () => {
+    const { calls, container } = await mount()
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await fireEvent.change(input, { target: { files: [new File(['x'], '100%.pdf', { type: 'application/pdf' })] } })
+    await waitFor(() => expect(writes(calls).map((c) => [c.method, c.url])).toEqual([['PUT', `/api/files/${DIR}/100%25.pdf`]]))
   })
 })
