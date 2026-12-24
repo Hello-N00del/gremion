@@ -437,8 +437,8 @@ export class ImportRun {
       if (folder?.failed && !files.some((f) => dirs.every((name, i) => f.dirs[i] === name))) this.failFolder(dirs, folder.failed)
     }
 
-    // One file in parts at a time: while Nextcloud assembles a file the storage limit counts one request's bytes of
-    // it, so files assembled together could pass the limit.
+    // One file in parts at a time, so that Nextcloud assembles one at a time and the storage count stays close to what
+    // is stored. The others of the few at a time take the files that go as one request.
     const inParts = jobs.filter((job) => job.item.file.size > PART_BYTES)
     const whole = jobs.filter((job) => job.item.file.size <= PART_BYTES)
     const drain = async (queue: Job[]) => {

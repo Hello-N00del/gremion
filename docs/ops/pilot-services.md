@@ -436,13 +436,10 @@ of its own, and no limit per day or per person; what a customer may keep is the 
   ends during an import, the list of what is missing stays, and the person signs in again in a new tab.
 - A folder that the person may only read, an archived one included, offers no upload. Every write is Nextcloud's to
   decide all the same.
-- While Nextcloud assembles a file, the storage limit counts 100 MiB of it. A page assembles one file at a time, but
-  large files that two people or two tabs finish at the same moment can pass the limit together.
 - Imported files carry the time of the upload, not the time they had on the computer they came from. A folder picker
   names no empty folders; a dropped folder keeps them.
-- Parts of an upload that was cancelled or broke off stay in the person's upload folder in Nextcloud. They are
-  not part of the files and are not counted in the storage limit. "Try these again" writes over them; nothing removes
-  them otherwise, so look at the disk after a large import.
+- An upload that was cancelled or broke off can leave parts behind in the person's upload folder in Nextcloud. They
+  are not part of the files. Look at the free space on the disk during and after a large import.
 
 After an install or an upgrade, upload one file larger than 10 MiB on a test customer and download it again: an
 upload in parts runs against a real Nextcloud only there.
