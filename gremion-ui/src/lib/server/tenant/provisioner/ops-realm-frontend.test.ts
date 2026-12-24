@@ -39,3 +39,33 @@ describe('ops realm refusal wiring', () => {
     expect(differs).not.toMatch(/catch \(e\)/)
   })
 })
+
+// A realm that carries a stamp and differs only by its template is brought up to the present template
+// (ops-realm-repair.ts, held by its own tests); every other difference is refused as before.
+describe('ops realm repair wiring', () => {
+  const differs = body.slice(body.indexOf('An ORIGIN mismatch'), body.indexOf('const secretPath'))
+
+  it('repairs a stamped realm whose template is the difference, before the refusal', () => {
+    const call = differs.indexOf("if (why.kind === 'template' && have) {")
+    expect(call).toBeGreaterThan(differs.indexOf('opsRealmRefusal({'))
+    expect(differs.indexOf('await repairOpsRealm({')).toBeGreaterThan(call)
+    expect(differs.indexOf('throw new ProvisioningError')).toBeGreaterThan(differs.indexOf('await repairOpsRealm({'))
+  })
+
+  it('hands the refusal the earlier templates, so that only a realm one of them made is repaired', () => {
+    expect(differs).toMatch(/opsRealmRefusal\(\{[^}]*formerTemplates: formerOpsTemplates\(\)\.map\([^}]*\}\)/)
+  })
+
+  it('hands the repair the stamp that says equal: the fingerprint and the frontendUrl', () => {
+    expect(differs).toMatch(/stamp: \{ \[OPS_FINGERPRINT_ATTR\]: fingerprint, frontendUrl \}/)
+  })
+
+  it('init --realm-only says whether it brought the realm up to date', () => {
+    expect(src).toContain("r.created ? 'created' : r.updated ? 'brought up to date' : 'present and equal'")
+  })
+
+  it('the summary of a plain init says it too', () => {
+    const summary = src.split('\n').find((l) => l.includes('log(`init: gremion_platform '))
+    expect(summary).toContain("r.opsRealm?.created ? 'created' : r.opsRealm?.updated ? 'brought up to date' : 'present'")
+  })
+})

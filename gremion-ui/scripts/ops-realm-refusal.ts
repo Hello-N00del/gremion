@@ -6,8 +6,10 @@
 //   - ORIGIN: the realm was made for another panel origin. The origin is bound to the
 //     realm's redirect URIs, web origin and fingerprint and cannot change in place; the
 //     install needs a new ops realm.
-//   - TEMPLATE: the realm was made by an earlier release's template (same origin). It is
-//     brought up to the current template by hand and re-stamped (upgrade runbook, step 8a).
+//   - TEMPLATE: the realm was made by another template (same origin). On the pooled stack
+//     init brings a realm of an earlier one up to date by itself (ops-realm-repair.ts). It
+//     refuses here a realm that carries no fingerprint, and one whose fingerprint is not
+//     that of an earlier template this release knows (upgrade runbook, step 8a).
 // The realm's own control-panel client says which origin it was made for (its one redirect
 // URI is `<origin>/*`): the fingerprint of the CURRENT template with THAT origin equals the
 // stored one exactly when only the origin differs. gremion-tenant's kcadm path
@@ -15,17 +17,20 @@
 // test/host/tenant.bats holds that side, and scripts/check-control-panel-access.test.mjs
 // holds the phrases both sides share.
 //
-// Five outcomes, so that "the client could not be read" is never worded like "the client
+// Six outcomes, so that "the client could not be read" is never worded like "the client
 // says nothing":
 //   origin      the stored origin is another one and the fingerprint is the current template's for it
-//   template    the stored origin is this one: the template is the difference
+//   template    the stored origin is this one: the template is the difference (an earlier
+//               one, or no fingerprint at all)
+//   unknown-template  the stored origin is this one and the fingerprint is that of no
+//               template this release knows as earlier: a later release may have made it
 //   both        the stored origin is another one and the fingerprint is not the current template's
 //               for it either: origin and template differ (or the realm was edited by hand)
 //   no-redirect the client was read and carries no `<origin>/*` redirect URI
 //   unreadable  the client could not be read: the refusal carries a short form of the error
 import { createHash } from 'node:crypto'
 
-export type OpsRealmRefusalKind = 'origin' | 'template' | 'both' | 'no-redirect' | 'unreadable'
+export type OpsRealmRefusalKind = 'origin' | 'template' | 'unknown-template' | 'both' | 'no-redirect' | 'unreadable'
 
 export interface OpsRealmRefusal {
   readonly kind: OpsRealmRefusalKind
@@ -93,6 +98,8 @@ export async function readStoredPanelClient(
 export function opsRealmRefusal(args: {
   realm: string
   templateText: string
+  /** The texts of the earlier templates this release knows (formerOpsTemplates). */
+  formerTemplates: readonly string[]
   origin: string
   storedFingerprint: string | undefined
   storedRedirectUris: readonly string[] | undefined
@@ -103,7 +110,7 @@ export function opsRealmRefusal(args: {
   const stored = storedPanelOrigin(args.storedRedirectUris)
   const head = `realm ${realm} differs from realm-export.ops.json for panel origin ${origin}`
   const fp = storedFingerprint ?? 'absent'
-  const notKnown = `either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a, whose precondition tells which)`
+  const notKnown = `either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a)`
   if (args.storedReadError !== undefined && args.storedReadError !== '') {
     return {
       kind: 'unreadable',
@@ -119,13 +126,25 @@ export function opsRealmRefusal(args: {
     }
     return {
       kind: 'both',
-      message: `${head} (fingerprint ${fp}): it was made for the panel origin ${stored}, and its fingerprint is not the current template's for ${stored} either, so the origin and the template both differ (or the realm was changed by hand). An origin cannot change in place: this install needs a new ops realm for ${origin}, or its origin put back to ${stored}, and then docs/ops/runbook/upgrade.md, step 8a (read its precondition first) decides about the template`,
+      message: `${head} (fingerprint ${fp}): it was made for the panel origin ${stored}, and its fingerprint is not the current template's for ${stored} either, so the origin and the template both differ (or the realm was changed by hand). An origin cannot change in place: this install needs a new ops realm for ${origin}, or its origin put back to ${stored}; the template difference is then handled as docs/ops/runbook/upgrade.md, step 8a says`,
     }
   }
   if (stored === origin) {
+    // The repair only ever goes forward: any other fingerprint may be that of a newer template.
+    if (storedFingerprint && !args.formerTemplates.some((t) => opsRealmFingerprint(t, origin) === storedFingerprint)) {
+      return {
+        kind: 'unknown-template',
+        message: `${head} (fingerprint ${storedFingerprint}): that fingerprint is not that of an earlier template this release knows, so a later release may have made the realm, and init leaves it unchanged. Run init from that release or a later one (docs/ops/runbook/upgrade.md, step 8a)`,
+      }
+    }
+    // With a fingerprint the CLI repairs the realm instead of refusing (tenant-provision.ts), so the
+    // refusal it shows for this kind is the one for a realm that carries none.
+    const why = storedFingerprint
+      ? `(fingerprint ${storedFingerprint}). Init on the pooled stack brings up to date a realm its own init made`
+      : '(fingerprint absent). The realm carries no fingerprint, so init cannot tell that its own init made it and leaves it unchanged'
     return {
       kind: 'template',
-      message: `${head}: the origin is the one it was made for, so its template is the difference (fingerprint ${fp}). A realm made by an earlier release's template is brought up to this one with kcadm, then re-stamped: docs/ops/runbook/upgrade.md, step 8a (read its precondition first)`,
+      message: `${head}: the origin is the one it was made for, so its template is the difference ${why}: docs/ops/runbook/upgrade.md, step 8a`,
     }
   }
   return {

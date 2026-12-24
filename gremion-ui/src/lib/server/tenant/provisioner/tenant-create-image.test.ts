@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { formerOpsTemplates } from './ops-realm-repair'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..')
 const dockerfile = readFileSync(join(REPO, 'gremion-ui', 'Dockerfile'), 'utf-8')
@@ -52,6 +53,14 @@ describe('the tenant-create image (G4)', () => {
       expect(manifest, `COPY packages/${d}/package.json`).toBeGreaterThan(-1)
       expect(source, `COPY packages/${d}`).toBeGreaterThan(manifest)
     }
+  })
+
+  // The compose file mounts the present ops template only: the earlier ones init repairs from ride in with
+  // gremion-ui/, beside the repair module.
+  it('carries the earlier ops templates', () => {
+    expect(copies).toContain('gremion-ui')
+    expect(formerOpsTemplates().length).toBeGreaterThan(0)
+    expect(readFileSync(join(REPO, '.dockerignore'), 'utf-8')).not.toContain('ops-realm-former')
   })
 
   it('no module package.json is copied (it would join the frozen install as a workspace project)', () => {

@@ -101,6 +101,7 @@ import {
 } from '../src/lib/server/tenant/registry'
 import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
+import { formerOpsTemplates, repairOpsRealm } from '../src/lib/server/tenant/provisioner/ops-realm-repair'
 import { appLoginPassword, customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
 import { adoptionLine, projectionNote } from '../src/lib/server/tenant/provisioner/kernel-adoption'
 import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
@@ -680,10 +681,11 @@ function panelOrigin(): string {
 
 /**
  * The ops realm: create when absent, skip when equal (the template fingerprint
- * stored on the realm matches), fail when different. The control-panel client
+ * stored on the realm matches), bring up to date when an earlier template made
+ * it, fail on any other difference. The control-panel client
  * secret goes to a 0600 file, never to stdout.
  */
-async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ created: boolean }> {
+async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ created: boolean; updated?: boolean }> {
   const origin = panelOrigin()
   const templateText = readFileSync(join(kcDir, 'realm-export.ops.json'), 'utf-8')
   const fingerprint = opsRealmFingerprint(templateText, origin)
@@ -709,7 +711,13 @@ async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ c
     // an expired session, an unparsable answer) is not "the client names no origin": readStoredPanelClient
     // returns the short, masked error, and it goes to the refusal with the rest (ops-realm-frontend.test.ts).
     const stored = await readStoredPanelClient(raw, OPS_REALM)
-    const why = opsRealmRefusal({ realm: OPS_REALM, templateText, origin, storedFingerprint: have, ...stored })
+    const why = opsRealmRefusal({ realm: OPS_REALM, templateText, formerTemplates: formerOpsTemplates().map((t) => t.text), origin, storedFingerprint: have, ...stored })
+    // Same origin, the fingerprint of an earlier template: that template made the realm. The repair sets what the
+    // present one says and stamps the realm only when nothing differs any more (upgrade runbook step 8a).
+    if (why.kind === 'template' && have) {
+      await repairOpsRealm({ raw, kc, templateText, origin, stamp: { [OPS_FINGERPRINT_ATTR]: fingerprint, frontendUrl }, log })
+      return { created: false, updated: true }
+    }
     throw new ProvisioningError('PRECONDITION', `${why.message}; refusing to overwrite an ops realm by hand`)
   }
   const secretPath = process.env.OPS_CLIENT_SECRET_FILE ?? join(tenantSecretsDir(), 'platform_client_control-panel')
@@ -740,7 +748,7 @@ async function cmdInit(): Promise<void> {
   const kc = provisionerKc()
   if (process.argv.includes('--realm-only')) {
     const r = await ensureOpsRealm(kc, rawProvisionerTransport())
-    log(`init --realm-only: ops realm ${r.created ? 'created' : 'present and equal'}`)
+    log(`init --realm-only: ops realm ${r.created ? 'created' : r.updated ? 'brought up to date' : 'present and equal'}`)
     return
   }
   const catalogue = loadModules()
@@ -777,7 +785,7 @@ async function cmdInit(): Promise<void> {
       opsRealm: { ensure: () => ensureOpsRealm(kc, rawProvisionerTransport()) },
       log,
     })
-    log(`init: gremion_platform ${r.platformCreated ? 'created' : 'present'}; ${r.applied.length} migration(s) applied; catalogue rows: +${r.catalogue.insertedModules.length} module(s), +${r.catalogue.insertedVersions.length} version(s); ops realm ${r.opsRealm?.created ? 'created' : 'present'}`)
+    log(`init: gremion_platform ${r.platformCreated ? 'created' : 'present'}; ${r.applied.length} migration(s) applied; catalogue rows: +${r.catalogue.insertedModules.length} module(s), +${r.catalogue.insertedVersions.length} version(s); ops realm ${r.opsRealm?.created ? 'created' : r.opsRealm?.updated ? 'brought up to date' : 'present'}`)
     for (const u of r.catalogue.undecided) log(`init: ${u.moduleKey} not loaded (${u.reason})`)
     for (const row of r.catalogue.load) if (row.provisional) log(`init: ${provisionalNote(row)}`)
     const panel = await ensurePanelRequester({ kernelAdmin, openAdminOn, role: panelRole, password: panelPassword, controlDatabase })

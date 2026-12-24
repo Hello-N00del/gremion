@@ -305,21 +305,14 @@ run against a scratch Keycloak that imports `realm-export.ops.json`):
 - The `control-panel` client carries `default.acr.values` and `minimum.acr.value`
   `loa2`, like the `grafana` client, so a token below `loa2` is never issued for it.
 
-These apply to the realm **at its creation**. `gremion-tenant init` refuses an
-existing ops realm whose template or origin differs from the one it is given
-("differs from realm-export.ops.json"), **opted in or not**, so on any host
-whose ops realm was made from the previous template `init` is refused until the
-realm is brought up to this one. A clean install makes the realm from the new
-template and needs nothing. For a host that keeps its realm there is no program,
-but a short by-hand upgrade: `docs/ops/runbook/upgrade.md`, step 8a (the
-password reset off, the unused required actions off, the client's two ACR
-attributes and its description, then the re-stamp of the fingerprint), which the
-refusal names when the **template** is what differs. That step starts with a
-precondition: the realm's stored fingerprint must be the previous template's for
-this origin, or the step stops. It does not change the origin: a realm made for
-another origin is refused as an **origin** mismatch (the refusal says so and does
-not offer step 8a), because the origin cannot be changed in place; the install
-then needs a new ops realm.
+The template sets these when the realm is created. When a later release changes
+the template, `gremion-tenant init` on the pooled stack brings a realm it made up
+to it, **opted in or not**: what the template names is set again, while users,
+passwords, authenticators and client secrets stay (`docs/ops/runbook/upgrade.md`,
+step 8a, which also says what it refuses). It does not change the origin: a realm
+made for another origin is refused as an **origin** mismatch, because the origin
+cannot be changed in place; the install then needs a new ops realm. A realm made
+with `--keycloak-container` has no automatic repair.
 
 The ops realm enables only the required actions it uses: the password, the
 authenticator and the profile and e-mail ones. `realm-export.ops.json` lists the
