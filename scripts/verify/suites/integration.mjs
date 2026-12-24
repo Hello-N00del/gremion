@@ -504,41 +504,46 @@ export const GOVERNANCE_DB_DIR = 'packages/tenant-store/test/t084'
 export const GOVERNANCE_DB_MIN_TESTS = 46
 
 /**
- * The repo-relative spec files of the suite as they stand on disk, sorted: every *.test.ts under the
- * folder at any depth, because the suite's vitest config includes test/t084/** and so runs a nested file too.
+ * The files under the repo-relative folder `dirName` (at any depth) whose name ends in `suffix`, sorted, as
+ * repo-relative paths with forward slashes. A folder that cannot be read lists nothing; the judge fails a
+ * suite with no file at all.
  */
-export function governanceDbSpecFiles(root) {
-  const dir = path.join(root, ...GOVERNANCE_DB_DIR.split('/'))
+function specFilesUnder(root, dirName, suffix) {
+  const dir = path.join(root, ...dirName.split('/'))
   try {
     return readdirSync(dir, { recursive: true })
       .map((f) => f.replaceAll('\\', '/'))
-      .filter((f) => f.endsWith('.test.ts'))
+      .filter((f) => f.endsWith(suffix))
       .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      .map((f) => `${GOVERNANCE_DB_DIR}/${f}`)
+      .map((f) => `${dirName}/${f}`)
   } catch {
     return []
   }
 }
 
 /**
+ * The judgement shared by the database suites that run on one scratch PostgreSQL: a green exit counts only
+ * when every spec file on disk was among the files vitest ran, no case skipped, and at least `floor` cases
+ * passed.
+ *
  * @param {{toolMissing?: unknown, unparseable?: boolean, collected?: number, passed?: number, failed?: number, skipped?: number, collectedFiles?: string[], detail?: string}} part a runVitestJson part
- * @param {{files: string[]}} expected the spec files on disk
+ * @param {{files: string[], where: string, suite: string, floor: number}} expected the spec files on disk, where they were looked for, the suite's name and its floor
  */
-export function judgeGovernanceDb(part, { files }) {
+function judgeDbSuite(part, { files, where, suite, floor }) {
   if (part.toolMissing || part.unparseable) return part
   const problems = []
-  if (files.length === 0) problems.push(`no spec file found under ${GOVERNANCE_DB_DIR}; an empty suite is not a pass`)
+  if (files.length === 0) problems.push(`no spec file found under ${where}; an empty suite is not a pass`)
   const ran = part.collectedFiles ?? []
   for (const f of files) {
     if (!ran.includes(f)) problems.push(`${f} was not among the files vitest reported running (saw: ${ran.join(', ') || '(none)'})`)
   }
   if ((part.skipped ?? 0) > 0) {
-    problems.push(`skipped ${part.skipped} case(s); the governance database suite allows no skips (a skipped case is a case nobody ran)`)
+    problems.push(`skipped ${part.skipped} case(s); the ${suite} suite allows no skips (a skipped case is a case nobody ran)`)
   }
   // A case that really failed is already in `failed`; a short pass count is only news when nothing failed.
   const realFailures = part.failed ?? 0
-  if (realFailures === 0 && (part.passed ?? 0) < GOVERNANCE_DB_MIN_TESTS) {
-    problems.push(`only ${part.passed ?? 0} of the ${GOVERNANCE_DB_MIN_TESTS} governance database cases passed`)
+  if (realFailures === 0 && (part.passed ?? 0) < floor) {
+    problems.push(`only ${part.passed ?? 0} of the ${floor} ${suite} cases passed`)
   }
   if (problems.length === 0) return part
   const detail = [part.detail, ...problems].filter(Boolean).join('\n')
@@ -546,11 +551,58 @@ export function judgeGovernanceDb(part, { files }) {
   return { ...part, collected: (part.collected ?? 0) + 1, failed: 1, detail }
 }
 
+/**
+ * The repo-relative spec files of the suite as they stand on disk, sorted: every *.test.ts under the
+ * folder at any depth, because the suite's vitest config includes test/t084/** and so runs a nested file too.
+ */
+export function governanceDbSpecFiles(root) {
+  return specFilesUnder(root, GOVERNANCE_DB_DIR, '.test.ts')
+}
+
+/**
+ * @param {Parameters<typeof judgeDbSuite>[0]} part a runVitestJson part
+ * @param {{files: string[]}} expected the spec files on disk
+ */
+export function judgeGovernanceDb(part, { files }) {
+  return judgeDbSuite(part, { files, where: GOVERNANCE_DB_DIR, suite: 'governance database', floor: GOVERNANCE_DB_MIN_TESTS })
+}
+
 function governanceDbPart({ root }) {
   const label = '@gremion/tenant-store governance database (test:t084)'
   if (!toolAvailable('docker')) return { label, toolMissing: 'docker' }
   const cwd = path.join(root, 'packages', 'tenant-store')
   return judgeGovernanceDb(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['run', 'test:t084'], root }), { files: governanceDbSpecFiles(root) })
+}
+
+/**
+ * The kernel API's authorisation database suites: `pnpm run test:authz-int` in services/kernel-api. The
+ * harness (test/authz/stack.mjs) starts ONE scratch PostgreSQL 18 by explicit name, runs the *.int.test.ts
+ * files of KERNEL_AUTHZ_DB_DIRS against it and removes the container. Nothing needs a service container.
+ *
+ * Judged like the governance database suite. The floor is the sum of the `authz` block of
+ * services/kernel-api/test/suite-size.test.ts; dropping a case means lowering it here, in review.
+ */
+const KERNEL_AUTHZ_DB_DIRS = ['services/kernel-api/test/authz', 'services/kernel-api/test/isolation/body']
+export const KERNEL_AUTHZ_DB_MIN_TESTS = 581
+
+/** The repo-relative *.int.test.ts files of both folders, at any depth, as the suite's vitest config includes them. */
+export function kernelAuthzDbSpecFiles(root) {
+  return KERNEL_AUTHZ_DB_DIRS.flatMap((dir) => specFilesUnder(root, dir, '.int.test.ts'))
+}
+
+/**
+ * @param {Parameters<typeof judgeDbSuite>[0]} part a runVitestJson part
+ * @param {{files: string[]}} expected the spec files on disk
+ */
+export function judgeKernelAuthzDb(part, { files }) {
+  return judgeDbSuite(part, { files, where: KERNEL_AUTHZ_DB_DIRS.join(' and '), suite: 'authorisation database', floor: KERNEL_AUTHZ_DB_MIN_TESTS })
+}
+
+function kernelAuthzDbPart({ root }) {
+  const label = 'kernel-api authorisation database (test:authz-int)'
+  if (!toolAvailable('docker')) return { label, toolMissing: 'docker' }
+  const cwd = path.join(root, 'services', 'kernel-api')
+  return judgeKernelAuthzDb(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['run', 'test:authz-int'], root }), { files: kernelAuthzDbSpecFiles(root) })
 }
 
 export const INTEGRATION_PARTS = {
@@ -562,6 +614,7 @@ export const INTEGRATION_PARTS = {
   'events-alert': (root) => makePart('test-events-alert', judgeEventsAlertTest, root),
   'keycloak-stepup': (root) => keycloakStepupPart({ root }),
   'governance-db': (root) => governanceDbPart({ root }),
+  'kernel-authz-db': (root) => kernelAuthzDbPart({ root }),
 }
 
 export function runIntegrationSuite({ root = REPO_ROOT, only } = {}) {
