@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=73b1e9bd1fbf8b656f19e20003dc648e404c02e00ab84f62a22b58dbf6363f70 -->
+<!-- i18n-sync: source=compliance.md sha256=1082e253e9a4abeefbdfffaa87b031474f4f50c7cd6c4f5267099b1f13cec1a0 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -145,6 +145,80 @@ Ein Löschantrag für eine Person, den die Verwaltung ausführt, behandelt den C
 - **Einen Lauf wiederholen.** Der Schritt braucht das Anmeldekonto, um das Chat-Konto zu finden.
   Ist dieses Konto schon entfernt, meldet der Bericht `skipped`. Hat der Chat-Server das Konto noch
   nicht aus seinen Räumen genommen, schlägt der Schritt fehl; ein wiederholter Lauf endet gleich.
+
+### 1.3 Chat-Umfragen
+
+Eine Chat-Umfrage ist ein Stimmungsbild, kein Beschluss. Ein Mitglied legt sie über das
+Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
+
+- **Was gespeichert wird.** Der Start einer Umfrage (Frage und Antworten), jede Stimme und das Ende
+  einer Umfrage sind Ereignisse des Chatraums auf dem Chat-Server, jedes mit seinem Absender. Eine
+  Stimme enthält die Nummern der gewählten Antworten. Der Text des Ende-Ereignisses enthält die
+  Frage und jede Antwort mit ihrer Anzahl.
+- **Was Mitglieder sehen.** Nur Anzahlen, außer die erstellende Person hat eine Umfrage mit Namen
+  gewählt („Zeigen, wer wofür gestimmt hat“, gedacht für die Terminsuche). Dann sehen alle, die den
+  Raum lesen können, die Namen je Antwort, sobald das Ergebnis sichtbar ist. Die Karte sagt das vor
+  der Stimmabgabe, und die Wahl lässt sich später nicht ändern. Eine andere Matrix-App kann bei jeder
+  Umfrage zeigen, wer wofür gestimmt hat.
+- **Wer genannt wird.** Abstimmende werden mit dem gespeicherten Namen der Person genannt, nie mit
+  einem aus der Chat-ID gebildeten Namen, und nur solange das Chat-Konto eingeschaltet ist. Alle
+  anderen werden als Personen ohne Namen gezählt. Die App hält einen Namen und den Zustand eines
+  Chat-Kontos bis zu 5 Minuten im Speicher; ein Löschlauf leert ihn. Was eine Löschung bewirkt, steht
+  in §1.2: Die Stimme zählt weiter, der Name wird nicht gezeigt.
+- **Wer eine Umfrage beendet.** In Gremion nur die erstellende Person. Ein Ende, das aus einer
+  anderen Matrix-App gesendet wird, zählt ebenfalls, wenn die absendende Person in diesem Raum
+  Nachrichten anderer löschen darf.
+- **Verborgenes Ergebnis.** Beim Erstellen lässt sich wählen, dass das Ergebnis erst nach dem Ende
+  gezeigt wird. Wird der Raum archiviert, wird das Ergebnis einer solchen, nicht beendeten Umfrage den
+  Mitgliedern gezeigt, die den archivierten Raum lesen können. Wird der Raum wiederhergestellt, ist
+  die Umfrage wieder offen und ihr Ergebnis wieder verborgen.
+- **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
+  Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
+- **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).
+  Frage und Antworten verschwinden aus der Ansicht, und der Chat-Server behandelt das Start-Ereignis
+  wie eine gelöschte Nachricht. Die Stimmen bleiben, mit Absender und Antwortnummern, ohne die
+  Antworttexte. Das Ende-Ereignis einer beendeten Umfrage wird nicht mitgelöscht: Es behält Frage,
+  Antworten und Anzahlen auf dem Chat-Server.
+- **Wie lange.** Umfragen und Stimmen sind Ereignisse des Chatraums. Sie fallen unter die Zeile
+  RC-MSG-ROOM des [Aufbewahrungskatalogs](./compliance/retention-catalogue.md) und bestehen so lange
+  wie ihr Raum.
+
+### 1.4 Dateien im Chat
+
+Ein Mitglied sendet Fotos, Videos, Tonaufnahmen und Dokumente in einer Chat-Nachricht, über das
+Büroklammer-Menü („Foto oder Video“ oder „Datei“).
+
+- **Wo eine Datei liegt.** Im Medienspeicher des Chat-Servers. Die Nachricht nennt sie.
+- **Wer sie öffnen kann.** Gremion gibt eine Datei nur an ein angemeldetes Mitglied des Raums heraus,
+  das die Nachricht lesen darf, und prüft Anmeldung, Mitgliedschaft und Nachricht jedes Mal. Ein
+  Browser darf eine Kopie behalten und zeigt sie erst nach derselben Prüfung. Eine Datei, die ein
+  Mitglied gespeichert hat, bleibt auf dessen Gerät.
+- **Das Löschen einer Nachricht** entfernt ihre Dateien sofort. §1.1 nennt die Ausnahmen, darunter
+  eine in einer anderen Matrix-App gelöschte Nachricht.
+- **Das Löschen eines Raums** (durch ITAdmin oder am Ende der 30 Tage, nachdem das Modul abgeschaltet
+  wurde) entfernt zuerst die Dateien, die die Nachrichten des Raums nennen und die ihre Absender
+  hochgeladen haben. Solange eine davon nicht entfernt werden kann, bleibt der Raum bestehen, und das
+  Löschen lässt sich wiederholen. Dateien verschlüsselter Nachrichten, Dateien von Nachrichten, die in
+  einer anderen Matrix-App gelöscht wurden, und Uploads, die keine Nachricht nennt, sind über den Raum
+  nicht zu finden.
+- **Das Archivieren eines Raums** behält seine Dateien.
+- **Beim Löschen einer Person** bleiben ihre Dateien wie ihre Nachrichten (§1.2). Ein Name in einer
+  Datei oder in einem Dateinamen bleibt.
+- **365 Tage.** Der Chat-Server entfernt eine Datei, die vor mehr als 365 Tagen zuletzt geöffnet wurde
+  (`local_media_lifetime`), auch in einem archivierten Raum. Die Nachricht bleibt, und der Chat
+  meldet, dass die Datei nicht mehr verfügbar ist. „Geöffnet“ heißt vom Chat-Server abgerufen: Die
+  Anzeige der Kopie, die ein Browser behalten hat, zählt nicht. Bei einer nie abgerufenen Datei zählen
+  die Tage ab dem Hochladen.
+- **Wie lange sonst.** So lange wie der Raum: Zeile RC-MSG-ROOM des
+  [Aufbewahrungskatalogs](./compliance/retention-catalogue.md).
+- **Nicht gesendete Uploads.** Dateien werden beim Senden der Nachricht hochgeladen. Wird das Senden
+  aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Eine
+  übrig gebliebene Datei verschwindet nach der 365-Tage-Regel.
+- **Was eine Datei enthält.** Ein Foto, das als „Foto oder Video“ gewählt wird, wird vor dem Hochladen
+  im Browser neu gezeichnet; dabei werden der Ort und die übrigen Kameradaten entfernt. Videos, GIFs
+  und alles, was als „Datei“ gesendet wird, werden unverändert gespeichert und können den Aufnahmeort
+  enthalten. Das Neuzeichnen übernimmt die Gremion-Seite; der Server speichert, was er erhält.
+- **Kein Virenscan.** Dateien werden nicht auf Viren geprüft.
 
 ---
 

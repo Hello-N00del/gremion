@@ -133,6 +133,72 @@ An erasure request for a person, run by the administration, treats the chat like
   account is already removed, the report says `skipped`. When the chat server has not yet taken
   the account out of its rooms, the step fails; a repeated run ends the same.
 
+### 1.3 Chat polls
+
+A chat poll is an opinion poll, not a resolution. A member creates one from the paperclip menu of a
+room (entry "Poll").
+
+- **What is stored.** The start of a poll (question and answers), each vote and the end of a poll are
+  events of the chat room in the chat server, each with its sender. A vote holds the numbers of the
+  chosen answers. The text of the end event holds the question and each answer with its count.
+- **What members see.** Counts only, unless the creator chose a poll with names ("Show who voted for
+  what", meant for finding a date). Then everybody who can read the room sees the names per answer,
+  once the result is visible. The card says so before the vote, and the choice cannot be changed
+  later. Another Matrix client can show who voted for what in any poll.
+- **Who is named.** A voter is named by the stored name of the person, never by a name made from the
+  chat id, and only while the chat account is switched on. Every other voter is counted as a person
+  without a name. The app keeps a name and the state of a chat account in memory for up to 5
+  minutes; an erasure run clears them. §1.2 says what an erasure does: the vote stays counted, the
+  name is not shown.
+- **Who ends a poll.** In Gremion only its creator. An end sent from another Matrix client also
+  counts when its sender may delete other people's messages in that room.
+- **Hidden result.** The creator can choose to show the result only after the end. When the room is
+  archived, the result of such a poll that was not ended is shown to the members who can read the
+  archived room. If the room is restored, the poll is open again and its result is hidden again.
+- **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
+  earlier votes stay in the chat server.
+- **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and
+  answers leave the view, and the chat server treats the start event like a deleted message. The
+  votes stay, with their sender and the answer numbers, without the answer texts. The end event of an
+  ended poll is not deleted with it: it keeps the question, the answers and the counts in the chat
+  server.
+- **How long.** Polls and votes are events of the chat room. They fall under the row RC-MSG-ROOM of
+  the [retention catalogue](./compliance/retention-catalogue.md) and live as long as their room.
+
+### 1.4 Files in the chat
+
+A member sends photos, videos, sound and documents in a chat message, from the paperclip menu
+("Photo or video" or "File").
+
+- **Where a file is.** In the media store of the chat server. The message names it.
+- **Who can open it.** Gremion hands a file out only to a signed-in member of the room who may read
+  the message, and checks sign-in, membership and message each time. A browser may keep a copy and
+  shows it only after the same check. A file that a member saved stays on their device.
+- **Deleting a message** removes its files at once. §1.1 lists the exceptions, among them a message
+  deleted in another Matrix client.
+- **Deleting a room** (by an ITAdmin, or at the end of the 30 days after the module was switched
+  off) first removes the files that the messages of the room name and that their sender uploaded.
+  While one of them cannot be removed, the room stays and the deletion can be repeated. Files of
+  encrypted messages, files of messages that were deleted in another Matrix client and uploads that
+  no message names cannot be found through the room.
+- **Archiving a room** keeps its files.
+- **Erasing a person** keeps their files like their messages (§1.2). A name inside a file or in a
+  file name stays.
+- **365 days.** The chat server removes a file that was last opened more than 365 days ago
+  (`local_media_lifetime`), also in an archived room. The message stays, and the chat says that the
+  file is no longer available. "Opened" means fetched from the chat server: showing the copy that a
+  browser kept does not count. A file that was never fetched counts from its upload.
+- **How long otherwise.** As long as the room: row RC-MSG-ROOM of the
+  [retention catalogue](./compliance/retention-catalogue.md).
+- **Uploads that are not sent.** Files are uploaded when the message is sent. When a send is given
+  up and no message can hold them, the page removes what it had uploaded. A file that is left over
+  goes by the 365 days.
+- **What a file carries.** A photo chosen as "Photo or video" is drawn again in the browser before
+  the upload, which removes the place and the other camera data. Videos, GIFs and everything sent as
+  "File" are stored unchanged and can contain the place where they were taken. The drawing is done by
+  the Gremion page; the server stores what it receives.
+- **No virus scan.** Files are not scanned for viruses.
+
 ---
 
 ## 2. Retention config fields
