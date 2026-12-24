@@ -4,7 +4,7 @@
 // of this customer, and the deletion is audited. The route decides who may call this; the entry names unit,
 // room, event and outcome, never the message text or the reason.
 import { getMatrixClient, type MatrixEventInfo } from '../matrix-client'
-import { writeAuditEntry } from '$lib/server/audit-db'
+import { writeAuditEntry, auditEntryExists } from '$lib/server/audit-db'
 import { withBotAdminRetry } from './archive-power-levels'
 import { findUnitIdForRoom } from './room-admin'
 import { removeFiles } from '../files/remove-files'
@@ -53,25 +53,27 @@ export async function deleteAsModerator(input: {
   }
   if (!target || !isMessageType(target.type)) return 'not_found'
 
+  const field = 'messages.message.delete'
+  const value = (outcome: 'ok' | 'failed') => `${unitId}:${roomId}:${eventId}:${outcome}`
   const audit = (outcome: 'ok' | 'failed') =>
-    writeAuditEntry({
-      userId, field: 'messages.message.delete',
-      oldValue: null, newValue: `${unitId}:${roomId}:${eventId}:${outcome}`,
-    })
-  try {
-    await withBotAdminRetry(roomId, () => mc.redactEventAsAdmin(roomId, eventId, reason))
-  } catch (err) {
-    // The redaction's error is the answer: a failing audit write must not replace it.
+    writeAuditEntry({ userId, field, oldValue: null, newValue: value(outcome) })
+  // A message that is deleted already is not redacted again; what can still be missing is its audit entry.
+  if (!target.deleted) {
     try {
-      await audit('failed')
-    } catch (auditErr) {
-      console.error('[message-moderation] the failure audit entry could not be written', { unitId, roomId, eventId, auditErr })
+      await withBotAdminRetry(roomId, () => mc.redactEventAsAdmin(roomId, eventId, reason))
+    } catch (err) {
+      // The redaction's error is the answer: a failing audit write must not replace it.
+      try {
+        await audit('failed')
+      } catch (auditErr) {
+        console.error('[message-moderation] the failure audit entry could not be written', { unitId, roomId, eventId, auditErr })
+      }
+      throw err
     }
-    throw err
   }
   let outcome: ModerationOutcome = 'deleted'
   try {
-    await audit('ok')
+    if (!target.deleted || !(await auditEntryExists(field, value('ok')))) await audit('ok')
   } catch (auditErr) {
     console.error('[message-moderation] the message is deleted, but its audit entry could not be written', {
       unitId, roomId, eventId, userId, auditErr,

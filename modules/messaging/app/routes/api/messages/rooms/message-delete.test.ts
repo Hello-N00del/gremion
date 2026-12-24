@@ -473,6 +473,44 @@ describe('DELETE message: an audit entry that cannot be written', () => {
   })
 })
 
+describe('DELETE message: a message that is deleted already', () => {
+  const gone = { ...eventBy(OTHER), deleted: true }
+
+  it.each([
+    ['the caller\'s own read', () => h.getEvent.mockResolvedValue(gone)],
+    ['the service account\'s read', () => {
+      h.getEvent.mockResolvedValue(null)
+      h.getEventAsAdmin.mockResolvedValue(gone)
+    }],
+  ])('is answered as deleted without a second redaction or audit entry (%s)', async (_name, arrange) => {
+    arrange()
+    h.auditEntryExists.mockResolvedValue(true)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.auditEntryExists).toHaveBeenCalledWith('messages.message.delete', `u1:${ROOM}:${EVENT}:ok`)
+    expectNothingRedacted()
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('gets the audit entry that is missing', async () => {
+    h.getEvent.mockResolvedValue(gone)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expectNothingRedacted()
+    expectAudit('ca-1', 'ok')
+  })
+
+  it('answers deleted_audit_owed when the audit trail cannot be read', async () => {
+    h.getEvent.mockResolvedValue(gone)
+    h.auditEntryExists.mockRejectedValue(new Error('no database'))
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 500, code: 'deleted_audit_owed' })
+    expectNothingRedacted()
+  })
+})
+
 describe('DELETE message: a poll', () => {
   const START = 'org.matrix.msc3381.poll.start'
 
