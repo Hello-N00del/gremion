@@ -17,6 +17,7 @@ export interface MemberOp {
   first_failed_at: string | null
   last_error: string | null
   created_at: string
+  updated_at: string
 }
 
 /** Cross-subsystem inputs an adapter may need at provision time. */

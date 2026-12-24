@@ -2,12 +2,13 @@
 //
 // A removal in kernel mode is two steps in two places: the roster (the kernel ends the membership) and the durable removal outbox of the app
 // (Keycloak group, Matrix room, Nextcloud folder). Writing the outbox rows only AFTER the kernel answered leaves a crash window in which the
-// roster says "removed" and Matrix and Nextcloud still hold the person (reconcileRemovals repairs the Keycloak group only). So the rows are written
+// roster says "removed" and Matrix and Nextcloud still hold the person, with nothing left to say so (reconcileRemovals finds them only while the
+// Keycloak group still holds them, and writes its rows through this file too). So the rows are written
 // first, DORMANT: `next_attempt_at` lies a few minutes ahead, and the worker acts on due rows only (listDueMemberOps). Then
 //   * the kernel ended the membership: the rows are made due at once (`activate`) and the fan-out runs;
 //   * the kernel REFUSED, proven (`isProvenRefusal`: an answer of the kernel's own with a 4xx status, or a refusal of the port raised before any
 //     kernel call): the rows are deleted (`drop`); had they stayed, the worker would find the person still placed and mark them superseded
-//     (drainDueMemberOps asks isMemberOf), so even a failed delete does harm to nobody;
+//     (drainDueMemberOps asks placementOf, placed.ts), so even a failed delete does harm to nobody;
 //   * anything else: an unknown outcome, a 5xx (a 503 `kernel_unavailable` is also what a connection lost AT the commit looks like, and the end may
 //     be made), an error nobody recognises (the fence's own transaction failing to commit after the kernel answered), or the process dying: the rows
 //     STAY, wake up when their time comes and the worker decides by the roster: a person who is no longer placed is taken out of the resources, one who

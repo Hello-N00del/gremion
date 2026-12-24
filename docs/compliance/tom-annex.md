@@ -11,9 +11,9 @@
 
 | | |
 |---|---|
-| Version | 5 |
-| Stand | 2026-12-07 |
-| Eingabe-Digest | f7221a9a934b98f68588407f7038a48b717faa8cd152b45657e616ea6979e840 |
+| Version | 6 |
+| Stand | 2026-12-24 |
+| Eingabe-Digest | 6ed2f1600718183f3bd1b709d18f0ad23bf6dc977137299f9fd601ad5c5cae48 |
 | Massnahmen | 53 |
 
 Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Massnahmen unten.
@@ -56,7 +56,7 @@ Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Mass
 | HDR-CSP-FORM-ACTION | Content-Security-Policy: form-action | form-action 'self' | `gremion-ui/svelte.config.js` |
 | HDR-CSP-FRAME-ANCESTORS | Content-Security-Policy: frame-ancestors | frame-ancestors 'self' | `gremion-ui/src/hooks.server.ts` |
 | HDR-CSP-FRAME-SRC | Content-Security-Policy: frame-src | frame-src 'self' | `gremion-ui/svelte.config.js` |
-| HDR-CSP-IMG-SRC | Content-Security-Policy: img-src | img-src 'self' data: blob: https: | `gremion-ui/svelte.config.js` |
+| HDR-CSP-IMG-SRC | Content-Security-Policy: img-src | img-src 'self' data: blob: | `gremion-ui/svelte.config.js` |
 | HDR-CSP-OBJECT-SRC | Content-Security-Policy: object-src | object-src 'none' | `gremion-ui/svelte.config.js` |
 | HDR-CSP-SCRIPT-SRC | Content-Security-Policy: script-src | script-src 'self' 'nonce-<pro Antwort>' | `gremion-ui/svelte.config.js` |
 | HDR-CSP-STYLE-SRC | Content-Security-Policy: style-src | style-src 'self' 'unsafe-inline' | `gremion-ui/svelte.config.js` |
@@ -170,3 +170,4 @@ Der Digest ist SHA-256 ueber die Liste (Id, Wert, Quelle, Fundstelle) aller Mass
 | 3 | 2026-11-14 | 4622ceb9eb25f6cb187d933ceb4c71e290ace42284da1c469128caf6d6a6c3c9 | MOD-BOARD |
 | 4 | 2026-11-18 | 6af09b2b47c53a04eb1ef746596013986f5fdb4d593dc682eba170175d48f088 | MOD-BOARD |
 | 5 | 2026-12-07 | f7221a9a934b98f68588407f7038a48b717faa8cd152b45657e616ea6979e840 | MOD-HANDOVER |
+| 6 | 2026-12-24 | 6ed2f1600718183f3bd1b709d18f0ad23bf6dc977137299f9fd601ad5c5cae48 | HDR-CSP-IMG-SRC |
