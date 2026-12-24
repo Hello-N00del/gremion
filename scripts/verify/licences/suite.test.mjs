@@ -4,6 +4,7 @@
 // those fixtures is the shipped one, so the refusals below pin it.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
@@ -337,4 +338,27 @@ test('this repository passes with the shipped policy', () => {
   const raw = runLicencesSuite({ root: REPO_ROOT })
   assert.equal(evaluateSuite(raw).status, 'pass', raw.detail)
   assert.ok(raw.collected > 500, `collected ${raw.collected}`)
+})
+
+// The test above sees this machine only. docs/DEVELOPMENT.md names macOS, Linux
+// and Windows, and a native package need not be built for every one of them.
+test('a record without versions has a package to compare with on every supported platform', () => {
+  const lock = createRequire(import.meta.url)('yaml').parse(readFileSync(path.join(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8'))
+  const takes = (list, value) => !list || (!list.includes(`!${value}`) && (list.every((v) => v.startsWith('!')) || list.includes(value)))
+  const platforms = ['darwin', 'linux', 'win32'].flatMap((os) => ['x64', 'arm64'].map((cpu) => ({ os, cpu })))
+  const missing = []
+  for (const record of SHIPPED.notInstalled.filter((r) => !r.versions)) {
+    const prefix = record.name.replace(/\*$/, '')
+    const members = Object.entries(lock.packages)
+      .map(([key, meta]) => ({ name: key.slice(0, key.lastIndexOf('@')), version: key.slice(key.lastIndexOf('@') + 1), ...meta }))
+      .filter((p) => (record.name.endsWith('*') ? p.name.startsWith(prefix) : p.name === prefix))
+    for (const version of new Set(members.map((p) => p.version))) {
+      for (const { os, cpu } of platforms) {
+        if (!members.some((p) => p.version === version && takes(p.os, os) && takes(p.cpu, cpu))) {
+          missing.push(`${record.name}@${version} on ${os}-${cpu}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(missing, [], 'these records need "versions"')
 })

@@ -10,8 +10,9 @@
 //                 and every lockfile snapshot of it is optional. An absent
 //                 package's version must be in the record's `versions`, unless
 //                 a package of the record is installed here at that version and
-//                 so compared with it. A record that lists versions holds for
-//                 those only, on every machine
+//                 so compared with it. A record therefore needs `versions` where
+//                 a supported platform installs no package of it. A record that
+//                 lists versions holds for those only, on every machine
 //   exceptions    name, exact declared string (or null), reason, date; with
 //                 null, or with text that is no SPDX expression, also the exact
 //                 version: what such a statement means can change with a release
