@@ -34,6 +34,7 @@ const OFF_KEYS = [
   'password_config',
   'report_stats',
   'log_config',
+  'enable_search',
   'media_retention',
   'rc_login',
   'rc_message',

@@ -398,6 +398,8 @@ services:
       # creds still hand off cleanly; nothing leaves the host regardless.
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      # No request to the vendor for a newer version.
+      MP_DISABLE_VERSION_CHECK: "true"
     volumes:
       - mailpit-data:/data
     networks:
@@ -1008,7 +1010,10 @@ services:
       - dictionaries=de_DE en_GB en_US
       # logging.disable_server_audit: the admin's "check your server warnings" bar and dialog in the
       # editor. Only the UI is switched off: the same findings stay in the container log.
-      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true
+      # fetch_update_check=0 and allow_update_popup: no request to the vendor for a newer version, and no
+      # popup about one. zotero.enable: the citation manager integration, which works against the
+      # vendor's service, is off.
+      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true --o:fetch_update_check=0 --o:allow_update_popup=false --o:zotero.enable=false
     healthcheck:
       test: ["CMD", "/usr/bin/coolwsd", "--probe", "--use-env-vars"]
       interval: 30s

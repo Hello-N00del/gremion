@@ -6,6 +6,7 @@
 // `changeId` (the roster ledger row of this statute-bound change) goes into the audit value, so the entry and the ledger name each other.
 import { z } from 'zod'
 import type { Written } from '$lib/server/roster/kernel-writes'
+import { ACT_RIGHTS } from './act-rights'
 import { failure, success } from './errors'
 import { commit, refuse, type Entered } from './flow'
 import { authorise, locateMembership, scopeIdOf } from './scope'
@@ -20,7 +21,7 @@ const schema = z.object({ voting: z.boolean(), basis: basisSchema.optional() }).
 
 export async function setVotingFlow(site: string, e: Entered, event: Ev, membershipId: string, raw: Record<string, unknown>): Promise<Response> {
   const located = await locateMembership(membershipId)
-  const denied = await authorise(event, e.user, 'idt.membership.manage', located.scope, site)
+  const denied = await authorise(event, e.user, ACT_RIGHTS.vote, located.scope, site)
   const parsed = schema.safeParse(raw)
   if (denied !== null) return refuse(e, 'member.voting.set', denied, located.row ? [located.row.membershipId] : [], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)

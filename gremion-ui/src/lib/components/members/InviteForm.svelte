@@ -26,18 +26,16 @@
     holders: number
   }
   interface Props {
-    /** the committees the person may invite into */
-    units: { id: string; name: string }[]
+    /** the committees the person may invite into; `canGrant: false`: none of its roles can be given by this person */
+    units: { id: string; name: string; canGrant?: boolean }[]
     customerWide: boolean
     /** the roles of the whole organisation; empty for a committee admin */
     customerRoles: Named[]
     /** the read of those roles failed: the empty list does not mean there are none */
     customerRolesFailed?: boolean
-    /** how long the link of one mail is good */
-    lifespanSeconds: number
   }
 
-  let { units, customerWide, customerRoles, customerRolesFailed = false, lifespanSeconds }: Props = $props()
+  let { units, customerWide, customerRoles, customerRolesFailed = false }: Props = $props()
 
   const NONE = 'none'
   /** the committee admin, chosen by its own box */
@@ -77,14 +75,15 @@
   let returned = $state(false)
   let alert = $state('')
   let alertToPending = $state(false)
-  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; expiresAt: number; names: Record<string, string> } | null>(null)
+  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; names: Record<string, string> } | null>(null)
   let outcomeBox = $state<ReturnType<typeof InviteOutcome> | null>(null)
 
   const gate = new StepUpGate<Draft>(() => 'invite.send', () => '/members/invite')
 
   const nameOf = (r: Named) => ($lang === 'en' ? r.labelEn : r.labelDe)
   const unitChosen = $derived(unit !== '' && unit !== NONE)
-  const offered = $derived((unitRoles ?? []).filter((r) => r.grantable && r.scope === 'unit' && r.key !== ADMIN_ROLE))
+  const mayGiveRoles = $derived(units.find((u) => u.id === unit)?.canGrant !== false)
+  const offered = $derived(mayGiveRoles ? (unitRoles ?? []).filter((r) => r.grantable && r.scope === 'unit' && r.key !== ADMIN_ROLE) : [])
   const roleChoices = $derived([...(unitChosen ? offered : []), ...customerRoles])
   const unitOptions = $derived([
     ...units.map((u) => ({ value: u.id, label: u.name })),
@@ -163,7 +162,7 @@
       ...(unitChosen && standing === 'elected' ? { basis: basisBody(basis) } : {}),
       ...(unitChosen && office !== NONE ? { seatId: office } : {}),
       ...(roleKeys.length > 0 ? { roleKeys: [...roleKeys] } : {}),
-      ...(unitChosen && admin ? { admin: true } : {}),
+      ...(unitChosen && mayGiveRoles && admin ? { admin: true } : {}),
     }
   }
 
@@ -218,7 +217,7 @@
     // the names as they were on the form: the lists are read again for the next person
     const names = Object.fromEntries([...roleChoices.map((r) => [r.key, nameOf(r)]), [ADMIN_ROLE, $t('members.admin.invite.admin')]])
     const chosen = { unit: unitChosen, roles: roleKeys.length + (unitChosen && admin ? 1 : 0) }
-    outcome = { data: reply.data, chosen, warnings: reply.warnings, expiresAt: Date.now() + lifespanSeconds * 1000, names }
+    outcome = { data: reply.data, chosen, warnings: reply.warnings, names }
     if (reply.data.result !== 'partial') {
       // done: the committee and the language stay for the next person, everything about this one goes
       firstName = ''
@@ -240,7 +239,7 @@
 
 <div class="min-w-0 max-w-xl" lang={$lang}>
   {#if outcome}
-    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} expiresAt={outcome.expiresAt} roleName={(key) => outcome?.names[key] ?? $t('members.admin.invite.skippedRole')} />
+    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} roleName={(key) => outcome?.names[key] ?? $t('members.admin.invite.skippedRole')} />
   {/if}
 
   {#if units.length === 0 && !customerWide}
@@ -327,7 +326,7 @@
         </fieldset>
       {/if}
 
-      {#if unitChosen}
+      {#if unitChosen && mayGiveRoles}
         <label class="flex min-h-[var(--touch-target-min)] cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" class="size-5 shrink-0" bind:checked={admin} aria-label={$t('members.admin.invite.admin')} aria-describedby="invite-admin-hint" />
           <span class="min-w-0">{$t('members.admin.invite.admin')}</span>

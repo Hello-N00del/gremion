@@ -45,7 +45,7 @@ the modules the default build leaves out.
 named in `scripts/verify/required-suites.txt` — `typecheck`, `unit`,
 `integration`, `migration-hash`, `carve-lint`, `isolation`, `census`,
 `expand-contract`, `render-guards`, `boundary-lint`, `vendor-mail`,
-`observability` — judged by the fail-closed vacuity rules in
+`observability`, `licences` — judged by the fail-closed vacuity rules in
 `scripts/verify/lib/guard.mjs` (a suite that collected nothing, or skipped
 everything, fails). It writes a result record
 (`scripts/verify/out/<sha>.json`) that `scripts/verify/check-record.mjs` reads.

@@ -94,6 +94,9 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   },
   enqueueResources: vi.fn(),
   markResourceOk: vi.fn(),
+  resourceHeldByAnotherUnit: async (unitId: string, _s: string, roomId: string) =>
+    [...(LEDGER.rooms.get(LEDGER.currentTenant()) ?? [])].some(([unit, room]) => unit !== unitId && room === roomId),
+  claimResourceExternalId: async () => true,
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: async (unitId: string) => (LEDGER.rooms.get(LEDGER.currentTenant())?.has(unitId) ? { id: unitId, name: `Gremium ${unitId}` } : null),
@@ -103,6 +106,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
 vi.mock('$lib/server/governance/provisioning/mutex', () => ({ withUnitLock: async (_id: string, fn: () => unknown) => fn() }))
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({
   attachSubsystem: vi.fn(),
+  keepSharedResource: async () => false,
   releaseSubsystem: async (unitId: string, _kind: string, teardown: (externalId: string | null) => Promise<void>) => {
     const roomId = LEDGER.rooms.get(LEDGER.currentTenant())?.get(unitId) ?? null
     await teardown(roomId)
@@ -848,7 +852,7 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
   const unit = { id: 'u1', name: 'Vorstand' } as unknown as OrgUnit
   const kc = { getUser: async (id: string) => ({ id, username: id.replace(/^kc-/, ''), firstName: 'Vorname', lastName: 'Nachname' }) }
   const subsystem = (t: TenantContext) =>
-    as(t, () => createMatrixSubsystem({ matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc: kc as never }, 'synapse.test', { slug: t.slug, tenantId: t.id }))
+    as(t, () => createMatrixSubsystem({ matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc: kc as never, isRoomArchived: async () => false }, 'synapse.test', { slug: t.slug, tenantId: t.id }))
   const CTX = { parentKeycloakGroupId: null }
   const ALIAS_A = '#stura.acme.vorstand:synapse.test'
   const mint = (t: TenantContext, username: string) => as(t, () => getMatrixClient().getMatrixToken(nsJwt(t, username)))

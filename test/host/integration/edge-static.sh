@@ -29,8 +29,9 @@
 #
 # Everything is scoped to this checkout and commit: project and STACK
 # t022-<sha8>, container names ${STACK}-<svc>, a pinned scratch subnet, high
-# ports probed free, the external ${STACK}_traefik_acme volume created here, and
-# the override, env file and GREMION_ROOT under test-results/ (git-ignored).
+# ports probed free, the external ${STACK}_traefik_acme volume and ${STACK}_edge
+# network created here (the composition declares both external), and the
+# override, env file and GREMION_ROOT under test-results/ (git-ignored).
 # Teardown is `docker rm -f` / `docker volume rm` / `docker network rm` BY
 # EXPLICIT NAME. This script never runs `docker compose down` and never prunes.
 #
@@ -87,7 +88,10 @@ OVERRIDE_REL="${WORK_REL}/docker-compose.local-edge.yml"
 ENV_FILE="${WORK}/state.env"
 ACME_VOLUME="${STACK}_traefik_acme"
 LOGS_VOLUME="${STACK}_traefik_logs"
-NETWORK="${STACK}_net"
+# The composition's `edge` network is external under this name; `socket` is the
+# project's own, which compose creates and nothing here takes `down`.
+NETWORK="${STACK}_edge"
+SOCKET_NETWORK="${STACK}_socket"
 C_TRAEFIK="${STACK}-traefik"
 C_PROXY="${STACK}-socket-proxy"
 C_PEBBLE="${STACK}-pebble"
@@ -107,10 +111,10 @@ cleanup() {
     if [[ "${EDGE_STATIC_KEEP:-0}" != 1 ]]; then
         docker rm -f "$C_TRAEFIK" "$C_PROXY" "$C_PEBBLE" "$C_CHALL" >/dev/null 2>&1 || true
         docker volume rm "$ACME_VOLUME" "$LOGS_VOLUME" >/dev/null 2>&1 || true
-        docker network rm "$NETWORK" >/dev/null 2>&1 || true
+        docker network rm "$NETWORK" "$SOCKET_NETWORK" >/dev/null 2>&1 || true
         rm -rf "$WORK"
     else
-        echo "EDGE_STATIC_KEEP=1: left ${STACK} running; remove by name: $C_TRAEFIK $C_PROXY $C_PEBBLE $C_CHALL $ACME_VOLUME $LOGS_VOLUME $NETWORK $WORK" >&2
+        echo "EDGE_STATIC_KEEP=1: left ${STACK} running; remove by name: $C_TRAEFIK $C_PROXY $C_PEBBLE $C_CHALL $ACME_VOLUME $LOGS_VOLUME $NETWORK $SOCKET_NETWORK $WORK" >&2
     fi
     exit "$rc"
 }
@@ -119,7 +123,7 @@ trap cleanup EXIT
 # Leftovers of an interrupted run of THIS commit are removed by name first.
 docker rm -f "$C_TRAEFIK" "$C_PROXY" "$C_PEBBLE" "$C_CHALL" >/dev/null 2>&1 || true
 docker volume rm "$ACME_VOLUME" "$LOGS_VOLUME" >/dev/null 2>&1 || true
-docker network rm "$NETWORK" >/dev/null 2>&1 || true
+docker network rm "$NETWORK" "$SOCKET_NETWORK" >/dev/null 2>&1 || true
 if docker network ls -q | xargs -r docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null \
         | tr ' ' '\n' | grep -qx "$SUBNET"; then
     precondition "scratch subnet ${SUBNET} is already used by another docker network"
@@ -292,7 +296,7 @@ services:
       - ${PROOF_YML}:/etc/traefik/traefik.yml:ro
       - ${WORK}/pebble/pebble.minica.pem:/pebble/pebble.minica.pem:ro
     networks:
-      gremion-net:
+      edge:
         ipv4_address: ${IP_TRAEFIK}
   docker-socket-proxy:
     container_name: ${C_PROXY}
@@ -308,7 +312,7 @@ services:
     volumes:
       - ${WORK}/pebble/pebble-config.json:/t022/pebble-config.json:ro
     networks:
-      gremion-net:
+      edge:
         ipv4_address: ${IP_PEBBLE}
   challtestsrv:
     profiles: [production]
@@ -316,17 +320,11 @@ services:
     container_name: ${C_CHALL}
     command: ["-defaultIPv4", "${IP_TRAEFIK}", "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", ""]
     networks:
-      gremion-net:
+      edge:
         ipv4_address: ${IP_CHALL}
 volumes:
   traefik-logs:
     name: ${LOGS_VOLUME}
-networks:
-  gremion-net:
-    name: ${NETWORK}
-    ipam:
-      config:
-        - subnet: ${SUBNET}
 EOF
 
 cat > "$ENV_FILE" <<EOF
@@ -359,8 +357,10 @@ compose() {
         docker compose --env-file "$ENV_FILE" "$@"
 }
 
-# ── bring up ONLY the four services; the ACME volume exists first ───────────
+# ── bring up ONLY the four services; the two externals exist first ──────────
 docker volume create "$ACME_VOLUME" >/dev/null
+docker network create --subnet "$SUBNET" "$NETWORK" >/dev/null \
+    || precondition "could not create the network ${NETWORK} with subnet ${SUBNET}"
 compose up -d pebble challtestsrv >/dev/null 2>"$WORK/up-ca.err" \
     || { cat "$WORK/up-ca.err" >&2; precondition "the scratch CA did not start"; }
 ca_ready=false

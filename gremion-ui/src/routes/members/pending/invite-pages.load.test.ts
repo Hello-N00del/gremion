@@ -1,16 +1,19 @@
 // What the two invite pages load: nothing before the cutover, the right for any committee with no old gate, the committees the
 // person reaches, and for the open invitations the committee names and the text of what failed.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { A, B, matrixFacts, type Persona } from '$lib/server/members-admin/testing/act-facts'
 
 const h = vi.hoisted(() => ({
   source: 'kernel' as 'app' | 'kernel',
-  reach: { customerWide: false, units: ['a'] as string[] },
+  reach: { customerWide: false, units: [] as string[] },
+  facts: null as unknown,
   requireRight: vi.fn(),
 }))
+vi.mock('$lib/rights/load', () => ({ loadFacts: async () => h.facts }))
 vi.mock('$lib/server/rollout', () => ({ getRollout: async () => h.source }))
 vi.mock('$lib/rights/check', () => ({ requireRight: h.requireRight }))
 vi.mock('$lib/server/members-admin/scope', async (original) => ({ ...(await original<object>()), reachFor: async () => h.reach }))
-vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnits: async () => [{ id: 'a', name: 'Plenum' }, { id: 'b', name: 'Referat' }] }))
+vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnits: async () => [{ id: A, name: 'Plenum' }, { id: B, name: 'Referat' }] }))
 
 import { load as inviteLoad } from '../invite/+page.server'
 import { load as pendingLoad } from './+page.server'
@@ -22,11 +25,16 @@ const ok = (data: unknown) => new Response(JSON.stringify({ success: true, data 
 const api = vi.fn<(url: string) => Promise<Response>>()
 const run = (load: unknown, over: Record<string, unknown> = {}) => (load as (e: unknown) => Promise<Record<string, unknown>>)({ locals, fetch: api, url: new URL('http://localhost/members/invite'), ...over })
 
-const row = (over: Record<string, unknown>) => ({ inviteId: 'i', unitId: 'a', lastErrorCode: null, ...over })
+const person = (who: Persona, reach: { customerWide: boolean; units: string[] }) => {
+  h.facts = matrixFacts(who)
+  h.reach = reach
+}
+
+const row = (over: Record<string, unknown>) => ({ inviteId: 'i', unitId: A, lastErrorCode: null, ...over })
 
 beforeEach(() => {
   h.source = 'kernel'
-  h.reach = { customerWide: false, units: ['a'] }
+  person('committeeAdminA', { customerWide: false, units: [A] })
   h.requireRight.mockReset()
   api.mockReset()
 })
@@ -57,15 +65,14 @@ describe.each([
 describe('invite page data', () => {
   it('a committee admin: their own committees only, and no role of the whole organisation is asked for', async () => {
     const data = await run(inviteLoad)
-    expect(data.units).toEqual([{ id: 'a', name: 'Plenum' }])
+    expect(data.units).toEqual([{ id: A, name: 'Plenum' }])
     expect(data.customerWide).toBe(false)
     expect(data.customerRoles).toEqual([])
-    expect(data.lifespanSeconds).toBe(259200)
     expect(api).not.toHaveBeenCalled()
   })
 
   it('a council admin: every committee, and the roles of the organisation that can be given by hand', async () => {
-    h.reach = { customerWide: true, units: [] }
+    person('councilAdmin', { customerWide: true, units: [] })
     const role = (key: string, scope: string, grantable: boolean) => ({ key, labelDe: key, labelEn: key, scope, grantable, rights: [] })
     api.mockResolvedValue(ok([role('auditor', 'customer', true), role('chair', 'unit', true), role('old', 'customer', false)]))
     const data = await run(inviteLoad)
@@ -75,9 +82,35 @@ describe('invite page data', () => {
   })
 })
 
+describe('invite page data: only what the person may choose', () => {
+  it('an IT admin: every committee and no committee, and no role of the whole organisation', async () => {
+    person('itAdmin', { customerWide: true, units: [] })
+    const data = await run(inviteLoad)
+    expect(data.units).toEqual([{ id: A, name: 'Plenum' }, { id: B, name: 'Referat' }])
+    expect(data).toMatchObject({ customerWide: true, customerRoles: [], customerRolesFailed: false })
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('a committee the person may not place somebody in is not offered', async () => {
+    person('officeInviteOnly', { customerWide: false, units: [A] })
+    expect((await run(inviteLoad)).units).toEqual([])
+  })
+
+  it('a committee where the person may not give roles is marked', async () => {
+    person('officeInviteAndMembers', { customerWide: false, units: [A] })
+    expect((await run(inviteLoad)).units).toEqual([{ id: A, name: 'Plenum', canGrant: false }])
+  })
+
+  it('without the right to add a person, nobody is invited without a committee', async () => {
+    person('officeInviteOnly', { customerWide: true, units: [] })
+    api.mockResolvedValue(ok([]))
+    expect((await run(inviteLoad)).customerWide).toBe(false)
+  })
+})
+
 describe('the roles of the whole organisation, when they cannot be read', () => {
   beforeEach(() => {
-    h.reach = { customerWide: true, units: [] }
+    person('councilAdmin', { customerWide: true, units: [] })
   })
 
   it.each([

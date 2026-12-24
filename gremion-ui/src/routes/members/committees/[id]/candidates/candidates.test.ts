@@ -17,6 +17,10 @@ const h = vi.hoisted(() => ({
   grants: [] as unknown[],
   found: [] as { id: string; username: string; email?: string; firstName?: string; lastName?: string }[],
   listUsers: vi.fn(),
+  /** the committees: each with who is in it */
+  committees: [] as { id: string; name: string; visibility: 'all_members' | 'committee_only'; members: string[] }[],
+  committeesDown: false,
+  committeeReads: vi.fn(),
 }))
 
 vi.mock('$lib/server/rollout', () => ({
@@ -50,8 +54,21 @@ vi.mock('$lib/server/roster/ids', () => ({
 }))
 vi.mock('$lib/server/members-admin/audit', () => ({ audit: vi.fn(async () => true), customerScopeId: vi.fn(async () => V) }))
 vi.mock('$lib/server/keycloak-admin', () => ({ getKeycloakAdminClient: () => ({ listUsers: h.listUsers }) }))
+vi.mock('$lib/server/governance/org-units-db', () => {
+  const unitsOf = (user: string) => h.committees.filter((c) => c.members.includes(user)).map((c) => c.id)
+  return {
+    listOrgUnits: vi.fn(async () => h.committees),
+    getOrgUnitIdsForUser: vi.fn(async (id: string) => unitsOf(id)),
+    getOrgUnitIdsForUsers: vi.fn(async (ids: string[]) => {
+      h.committeeReads(ids)
+      if (h.committeesDown) throw new Error('roster down')
+      return new Map(ids.map((id) => [id, unitsOf(id)]))
+    }),
+  }
+})
 
 import { pageVerdict } from '$lib/rights/page-guard'
+import { personMark } from '$lib/server/members/person-mark'
 import { __resetRateLimits } from '$lib/server/rate-limit'
 import { Role } from '$lib/auth/types'
 import { GET } from './+server'
@@ -77,6 +94,9 @@ beforeEach(() => {
   ]
   h.listUsers.mockReset()
   h.listUsers.mockImplementation(async () => h.found)
+  h.committees = []
+  h.committeesDown = false
+  h.committeeReads.mockReset()
 })
 
 describe('GET /members/committees/[id]/candidates', () => {
@@ -172,6 +192,48 @@ describe('GET /members/committees/[id]/candidates', () => {
     const res = await ask(U1)
     expect(res.status).toBe(502)
     expect(res.body.success).toBe(false)
+  })
+})
+
+describe('two people with the same name', () => {
+  const namesake = (id: string) => ({ id, username: id, email: `${id}@example.org`, firstName: 'Mia', lastName: 'Neu' })
+  const committee = (id: string, name: string, members: string[], visibility: 'all_members' | 'committee_only' = 'all_members') => ({ id, name, visibility, members })
+
+  beforeEach(() => {
+    h.found = [namesake('u-one'), namesake('u-two'), { ...namesake('u-three'), firstName: 'Mira' }]
+    h.committees = [committee('c-fin', 'Finance', ['u-one']), committee('c-closed', 'Closed', ['u-one', 'u-two'], 'committee_only')]
+  })
+
+  it('are told apart by the committees the viewer may see and a mark, and the answer holds nothing else', async () => {
+    const res = await ask(U1, 'neu', { id: 'sub-admin', roles: [Role.Member] })
+    expect(res.body.data).toEqual([
+      { id: 'u-one', name: `Mia Neu (Finance, ${personMark('u-one')})` },
+      { id: 'u-two', name: `Mia Neu (${personMark('u-two')})` },
+      { id: 'u-three', name: 'Mira Neu' },
+    ])
+    expect(JSON.stringify(res.body)).not.toContain('@')
+    expect(h.committeeReads).toHaveBeenCalledWith(['u-one', 'u-two'])
+  })
+
+  it('a committee admin without the member role is told no committee they are not in', async () => {
+    const res = await ask(U1, 'neu', { id: 'sub-admin', roles: [] })
+    expect(res.body.data.map((x: { name: string }) => x.name)).toEqual([`Mia Neu (${personMark('u-one')})`, `Mia Neu (${personMark('u-two')})`, 'Mira Neu'])
+    expect(JSON.stringify(res.body)).not.toMatch(/Closed|Finance/)
+  })
+
+  it('when the committees cannot be read the search still answers, with the marks alone', async () => {
+    h.committeesDown = true
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const res = await ask(U1, 'neu', { id: 'sub-admin', roles: [Role.Member] })
+    expect(res.status).toBe(200)
+    expect(res.body.data[0]).toEqual({ id: 'u-one', name: `Mia Neu (${personMark('u-one')})` })
+    log.mockRestore()
+  })
+
+  it('with no two alike the committees are not asked at all', async () => {
+    h.found = [namesake('u-one'), { ...namesake('u-three'), firstName: 'Mira' }]
+    expect((await ask(U1, 'neu')).body.data.map((x: { name: string }) => x.name)).toEqual(['Mia Neu', 'Mira Neu'])
+    expect(h.committeeReads).not.toHaveBeenCalled()
   })
 })
 

@@ -54,10 +54,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The image the stack pins. Read from compose so this proof can never drift on
-# to a version the stack does not run.
-IMAGE="$(grep -oE 'image: traefik:v[0-9.]+' docker-compose.yml | head -n1 | sed 's/image: //')"
+# to a version the stack does not run. Tag AND digest: the digest is what runs.
+IMAGE="$(grep -oE 'image: traefik:v[0-9.]+@sha256:[0-9a-f]{64}' docker-compose.yml | head -n1 | sed 's/image: //')"
 if [[ -z "$IMAGE" ]]; then
-    echo "FAIL: could not read the pinned Traefik image out of docker-compose.yml" >&2
+    echo "FAIL: could not read the pinned Traefik image (tag and digest) out of docker-compose.yml" >&2
     exit 1
 fi
 

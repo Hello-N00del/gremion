@@ -190,7 +190,8 @@ Properties the pipeline keeps:
    half-provisioned tenant is structurally non-resolvable.
 4. **Data plane.** `ensureKernelDatabase` creates `t_<hex32>__kernel` with its
    roles (and the `pgbouncer.get_auth` lookup stays in place); the governance
-   database and its credential file follow. The generated connection URL and the
+   database and its credential file follow (for a customer that has none, see
+   [The governance database of an existing customer](#the-governance-database-of-an-existing-customer)). The generated connection URL and the
    per-tenant **backup key** are written as host files under `TENANT_SECRETS_DIR`.
 5. **Realm.** The per-tenant realm is composed (identity, issuer, exact redirect
    URIs, confidential-client secrets, `sslRequired:'all'`) and created over the
@@ -204,6 +205,37 @@ The environment contract of the one-shot (every variable is checked before it
 connects anywhere; a missing one is a named exit-2 failure) is the table in
 [docs/ops/pooled-stack-layout.md](../ops/pooled-stack-layout.md), section "The
 tenant-create environment contract".
+
+### The governance database of an existing customer
+
+A customer created before the governance server existed has no governance database and no ledger row of the kind
+`governance_database_created`. `tenant-create governance-ensure` creates it, and checks it. On the host, with the
+governance server running ([upgrade.md](../ops/runbook/upgrade.md), step 9) and `<colour>` the live colour:
+
+```bash
+cd /opt/gremion/current
+docker compose --env-file /opt/gremion/etc/env/app-<colour>.env run --rm tenant-create governance-ensure --all --operator <uuid>
+```
+
+`<uuid>` is the operator's user id in the ops realm; one slug instead of `--all` handles that customer only.
+
+- For every customer with status `active` or `suspended` it makes the four calls of the create step (database and
+  credential file, migrations, binding, post-condition) and records that step as done if the ledger does not have it,
+  so the control panel counts the setup as complete. Each call creates only what is missing: a second run writes
+  nothing new. A customer in any other status is skipped. The status is read again right before each customer; one
+  whose row is no longer there is printed as `skipped (status gone)`.
+- With `--check` nothing is written: no database, role, file or ledger row. It reads the post-condition from the
+  database and reports pass or fail; a missing database is a fail. It never repairs, so it is also the content check
+  of the database after a restore. It reads the database only and does not examine the customer's credential file (in
+  `etc/secrets/governance`, named by the customer id without dashes), so after a restore check that file separately.
+- One line per customer on standard output, by customer id. A failed customer does not stop the others. With `--all`
+  a failure names the error code only; run the same command for that customer alone to read the message.
+- The command takes a slug, not an id. To find the slug for a printed id, open
+  the customers in the control panel (its list is by slug, "Kurzname") until the page's "Kennung" is that id, or run
+  `tenant-create status <slug>` the same way as above, which prints the id as `customerId`.
+- Exit 0; 1 when a customer failed or no active or suspended customer was examined; 2 on a usage error or a
+  missing environment variable. `CONTROL_DATABASE_URL` is the exception: without it the command ends with exit 1 and
+  the message `CONTROL_DATABASE_URL not configured`.
 
 ## The new user management at the end of a creation
 

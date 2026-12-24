@@ -1,0 +1,26 @@
+{
+  "name": "@gremion/service-auth",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "description": "What a service needs to check a request: the secret-ref resolver, the access token check and the customer registry reader",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@gremion/db": "workspace:*",
+    "jose": "^6.2.12"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.0",
+    "typescript": "^5.4.5",
+    "vitest": "^5.0.1"
+  }
+}

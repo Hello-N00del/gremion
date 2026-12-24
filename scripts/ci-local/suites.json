@@ -602,6 +602,17 @@
       "testGlobs": ["packages/tenancy-core/test/**/*.test.ts"]
     },
     {
+      "id": "kernel-service-auth-unit",
+      "repo": "kernel",
+      "category": "unit",
+      "cwd": "packages/service-auth",
+      "kind": "vitest",
+      "command": "pnpm run test",
+      "timeoutMs": 600000,
+      "requiresStack": false,
+      "testGlobs": ["packages/service-auth/test/**/*.test.ts"]
+    },
+    {
       "id": "kernel-generated-clients-dart-unit",
       "repo": "kernel",
       "category": "unit",

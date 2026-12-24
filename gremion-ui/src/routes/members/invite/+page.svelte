@@ -23,5 +23,5 @@
     <a class="inline-flex min-h-[var(--touch-target-min)] items-center underline" href="/members">{$t('members.admin.invite.back')}</a>
   </p>
 
-  <InviteForm units={data.units} customerWide={data.customerWide} customerRoles={data.customerRoles} customerRolesFailed={data.customerRolesFailed} lifespanSeconds={data.lifespanSeconds} />
+  <InviteForm units={data.units} customerWide={data.customerWide} customerRoles={data.customerRoles} customerRolesFailed={data.customerRolesFailed} />
 </div>

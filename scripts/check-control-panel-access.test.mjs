@@ -274,6 +274,8 @@ test('realm: no self-service password reset in the ops realm, no registration, b
   assert.equal(REALM.resetPasswordAllowed, false)
   assert.equal(REALM.registrationAllowed, false)
   assert.equal(REALM.bruteForceProtected, true)
+  assert.equal(REALM.permanentLockout, false, 'a lock ends by itself')
+  assert.ok(REALM.maxFailureWaitSeconds <= 900, `a lock lasts at most 15 minutes, not ${REALM.maxFailureWaitSeconds} s`)
 })
 
 test('upgrade runbook step 8a: the by-hand ops-realm upgrade names every setting this template changed, and both init refusals point at it', () => {

@@ -185,11 +185,12 @@ test('step 11 creates the server container after the deploy, names no secret and
   const entry = /^(- 9\.5\.0 [^\n]*)$/m.exec(runbook)
   assert.ok(entry, 'the changelog keeps its 9.5.0 entry')
   for (const word of ['INTERNAL_HANDOVER_SECRET', 'HANDOVER_APP_PASSWORD', 'COMPOSE_PROFILES', 'step 11', 'gremion-validate-env']) assert.ok(entry[1].includes(word), word)
-  const newest = /^## Changelog\n\n(- 9\.5\.1 [^\n]*)\n/m.exec(runbook)
-  assert.ok(newest, 'the newest changelog entry is 9.5.1')
-  for (const word of ['handover-postgres', 'BACKUP_POSTGRES_SERVICES', 'step 11']) assert.ok(newest[1].includes(word), word)
-  assert.match(/^- Version: (\S+)$/m.exec(runbook)[1], /^9\.5\.1$/)
-  assert.match(read('docs/ops/runbook/README.md'), /\| 9\.5\.1 \(provisional\) \|/)
+  const newest = /^## Changelog\n\n(- 9\.5\.2 [^\n]*)\n(- 9\.5\.1 [^\n]*)\n/m.exec(runbook)
+  assert.ok(newest, 'the newest changelog entry is 9.5.2 and 9.5.1 follows it')
+  for (const word of ['governance-ensure', 'step 9']) assert.ok(newest[1].includes(word), word)
+  for (const word of ['handover-postgres', 'BACKUP_POSTGRES_SERVICES', 'step 11']) assert.ok(newest[2].includes(word), word)
+  assert.match(/^- Version: (\S+)$/m.exec(runbook)[1], /^9\.5\.2$/)
+  assert.match(read('docs/ops/runbook/README.md'), /\| 9\.5\.2 \(provisional\) \|/)
 })
 
 test('step 11 adds handover-postgres to BACKUP_POSTGRES_SERVICES once, only after the server was created, and keeps the quotes', () => {

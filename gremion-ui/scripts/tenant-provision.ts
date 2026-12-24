@@ -17,6 +17,8 @@
 //   reconcile [--verify-only] <slug>|--all          the realm contract incl. smtp-server (repair: host), plus the kernel audit-append-only,
 //                                                   purger-connect, kernel-api-nats-seed and kernel-app-reader checks (apply re-ensures what an older release never gave)
 //   status <slug>                                   provisioning status JSON on STDOUT
+//   governance-ensure <slug>|--all --operator <uuid> [--check]
+//                                                   create or check a customer's governance database
 //   operator-add <email> [--no-mail]                an operator in the ops realm `platform` (Q5, Q23)
 //   delete <slug>                                   crypto-shred delete (kernel database by tenant id)
 //   bootstrap-provisioner                           the least-privilege Keycloak provisioner SA
@@ -123,6 +125,7 @@ import { KARENZ_USAGE, KARENZ_VERBS, karenzVerb, liveModuleDatabases, liveModule
 import { IMPORT_USAGE, IMPORT_VERBS, importVerb } from './tenant-provision-import'
 import { PURGE_USAGE, PURGE_VERBS, purgeVerb } from './tenant-provision-purge'
 import { MODULE_USAGE, MODULE_VERBS, moduleVerb } from './tenant-provision-modules'
+import { GOVERNANCE_ENSURE_USAGE, GOVERNANCE_ENSURE_VERBS, governanceEnsureVerb } from '../src/lib/server/tenant/provisioner/governance-ensure'
 import { parseDpiaMap, scratchFixturesAllowed } from './tenant-provision-scratch'
 
 const repoRoot = join(import.meta.dirname, '..', '..')
@@ -504,7 +507,7 @@ function moduleServerFor(adminUrl: string): ModuleServer & { close(): Promise<vo
  */
 function resolveLiveEnv(needEdge: boolean, needGovernance: boolean) {
   // `needGovernance`: only create (phase A makes the customer's governance database and credential file)
-  // reads the governance server. Every other live verb (suspend, resume, activate, record-step, the gate,
+  // and governance-ensure read the governance server. Every other live verb (suspend, resume, activate, record-step, the gate,
   // import and Karenz verbs) must keep working on a host that has not brought the governance server up
   // yet, so it neither requires GOVERNANCE_PG_ADMIN_FILE nor touches GOVERNANCE_SECRETS_DIR. `delete`
   // reads them itself (it drops the governance database).
@@ -1238,6 +1241,7 @@ const USAGE = `usage: tenant-create <verb> ...
   suspend <slug> --operator <uuid> | resume <slug> --operator <uuid>
   reconcile [--verify-only] <slug>|--all [--sender-json <json>]
   status <slug>
+${GOVERNANCE_ENSURE_USAGE}
   operator-add <email> [--no-mail]
   delete <slug> | bootstrap-provisioner [--adopt-realm <realm>] | materialize-config <slug> [--config <path>]
   request-verify <request-id>   (TASK-043d: the executor's trusted-layer verdict, one JSON line)
@@ -1278,6 +1282,16 @@ async function main(): Promise<void> {
       return cmdSuspendResume(verb)
     case 'status':
       return cmdStatus()
+    // the governance database of an existing customer, created or checked (provisioner/governance-ensure.ts)
+    case 'governance-ensure':
+      if (!GOVERNANCE_ENSURE_VERBS.has(verb)) throw new UsageError(`unknown verb ${verb}`)
+      return governanceEnsureVerb(verb, {
+        args: process.argv.slice(3),
+        listSlugs: async () => (await listTenants()).map((t) => t.slug),
+        withDeps: (fn) => withLive({ needGovernance: true }, fn),
+        usage: (m) => new UsageError(m),
+        log,
+      })
     case 'operator-add':
       return cmdOperatorAdd()
     case 'reconcile':

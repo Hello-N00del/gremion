@@ -10,7 +10,7 @@
 // This module does not write labels anywhere. It is the single statement of the
 // values so that the emitter's chain, the edge-proto fixture labels and the
 // production compose labels can all be asserted against one source. TASK-043c
-// landed the HOST-INDEPENDENT half (both HSTS middlewares and the three
+// landed the HOST-INDEPENDENT half (both HSTS middlewares and the
 // rate-limit tiers) on the traefik service in docker-compose.prod.yml; the
 // platform host pins (edge-hostpin-*) are declared there as their routers
 // arrive: apex (the pilot routers) and control (the opt-in control-panel
@@ -25,6 +25,12 @@ export const RATE_LIMIT_TIERS = Object.freeze({
   app: Object.freeze({ average: 3000, burst: 1500, period: '1m' }),
   portal: Object.freeze({ average: 100, burst: 50, period: '1m' }),
   auth: Object.freeze({ average: 30, burst: 10, period: '1m' }),
+  // Sign-in form posts of a customer's realm and of the platform host's realms: the burst
+  // holds 25 people behind one address who start at the same time, up to four posts each.
+  // Not only people post there: the chat server and Nextcloud, where they sign members in
+  // with the customer's realm, send their token requests through the public address too,
+  // and all members share the bucket of the address those come from.
+  signin: Object.freeze({ average: 60, burst: 120, period: '1m' }),
 })
 export type RateLimitTier = keyof typeof RATE_LIMIT_TIERS
 
@@ -36,6 +42,8 @@ export type PlatformPin = (typeof PLATFORM_PINS)[number]
 export const MW_HSTS_CUSTOM = 'edge-hsts-custom@docker'
 export const MW_HSTS_PLATFORM = 'edge-hsts-platform@docker'
 export const MW_RATELIMIT_APP = 'edge-ratelimit-app@docker'
+/** Sign-in form posts (POST only, under the realm paths); page loads and theme files stay on the app tier. */
+export const MW_RATELIMIT_SIGNIN = 'edge-ratelimit-signin@docker'
 /**
  * The edge's shared-secret x-proxy-trust stamp (docker-compose.prod.yml, the
  * interim name TASK-040 Q5; 34b renames it everywhere). gremion-ui 403s any

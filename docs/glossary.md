@@ -43,7 +43,7 @@ names are in [`tenant_domain`](../gremion-ui/migrations-control/004_tenant_domai
 
 Another word for a tenant, used by the control panel, the provisioning library and the `plt`,
 `idt` and `gov` schemas. There is no separate customer table: a `customer_id` is the `id` of the
-tenant row, as [`store.ts`](../services/kernel-api/src/tenancy/store.ts) shows.
+tenant row, as [`registry.ts`](../packages/service-auth/src/registry.ts) shows.
 
 ### Realm
 

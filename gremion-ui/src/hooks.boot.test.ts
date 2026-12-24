@@ -1215,6 +1215,7 @@ describe('cspGuard (G-011b)', () => {
     expect(v).toContain("object-src 'none'")
     expect(v).toContain("base-uri 'self'")
     expect(v).toContain("form-action 'self'")
+    expect(v.split('; ')).toContain("img-src 'self' data: blob:")
   })
 
   it('sets nosniff + Referrer-Policy on EVERY response, including non-html', async () => {

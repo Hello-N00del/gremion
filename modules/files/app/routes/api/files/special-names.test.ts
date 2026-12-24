@@ -29,6 +29,10 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
 }))
 
+// The storage limit has its own tests (storage-limit.test.ts, storage-limit.routes.test.ts): here it lets everything
+// through. The size a copy reads is not stubbed: it goes to the fake by the literal name.
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
+
 import { GET as listOrDownload, PUT, DELETE, PATCH } from './[...path]/+server'
 import { POST as uploadChunk } from './upload-chunk/+server'
 import { GET as editToken } from './edit-token/[...path]/+server'
@@ -96,7 +100,7 @@ class FakeNextcloud {
         const dir = key === '' || key.endsWith('/')
         const href = `${ROOT}/${key}`.split('/').map(encodeURIComponent).join('/')
         const name = key.replace(/\/$/, '').split('/').pop()
-        return `<d:response><d:href>${href}</d:href><d:propstat><d:prop><oc:fileid>42</oc:fileid><d:displayname>${name}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:resourcetype>${dir ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
+        return `<d:response><d:href>${href}</d:href><d:propstat><d:prop><oc:fileid>42</oc:fileid><d:displayname>${name}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:resourcetype>${dir ? '<d:collection/>' : ''}</d:resourcetype>${dir ? '' : `<d:getcontentlength>${this.files.get(key)?.length ?? 0}</d:getcontentlength>`}</d:prop></d:propstat></d:response>`
       }
       const rows = [row(isDir && rel !== '' ? `${rel}/` : rel), ...children.map(row)]
       return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">${rows.join('')}</d:multistatus>`, { status: 207 })
@@ -166,7 +170,7 @@ const remove = (path: string) => call(DELETE, event(path, { method: 'DELETE' }))
 const patch = (path: string, destination: unknown, action = 'rename') =>
   call(PATCH, event(path, { method: 'PATCH', body: JSON.stringify({ action, destination }) }))
 const chunk = (finalPath: string, content: string) =>
-  call(uploadChunk, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&finalPath=${encodeURIComponent(finalPath)}` }))
+  call(uploadChunk, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&totalSize=${content.length}&finalPath=${encodeURIComponent(finalPath)}` }))
 
 const FOLDER = '50% Anträge'
 // The folder and the name, and the name a second decode would turn it into, where there is one.

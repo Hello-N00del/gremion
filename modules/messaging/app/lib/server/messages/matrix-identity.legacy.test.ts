@@ -80,7 +80,7 @@ describe('legacy identity, MATRIX_IDENTITY unset', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]!.url).toBe('http://synapse.test:8008/_matrix/client/v3/createRoom')
     expect(calls[0]!.body).toBe(
-      '{"name":"Vorstand","topic":"Gruppenraum fuer Vorstand","preset":"private_chat","power_level_content_override":{"events":{"org.matrix.msc4143.rtc.member":0,"org.matrix.msc3401.call.member":0,"m.call.member":0,"io.element.call.encryption_keys":0}},"room_alias_name":"stura-vorstand"}',
+      '{"name":"Vorstand","topic":"Gruppenraum fuer Vorstand","preset":"private_chat","power_level_content_override":{"invite":50,"events":{"org.matrix.msc4143.rtc.member":0,"org.matrix.msc3401.call.member":0,"m.call.member":0,"io.element.call.encryption_keys":0}},"room_alias_name":"stura-vorstand"}',
     )
   })
 

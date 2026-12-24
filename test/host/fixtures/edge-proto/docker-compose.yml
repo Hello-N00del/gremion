@@ -101,6 +101,10 @@ services:
       traefik.http.middlewares.edge-ratelimit-auth.ratelimit.burst: "10"
       traefik.http.middlewares.edge-ratelimit-auth.ratelimit.period: "1m"
       traefik.http.middlewares.edge-ratelimit-auth.ratelimit.sourcecriterion.ipstrategy.depth: "0"
+      traefik.http.middlewares.edge-ratelimit-signin.ratelimit.average: "60"
+      traefik.http.middlewares.edge-ratelimit-signin.ratelimit.burst: "120"
+      traefik.http.middlewares.edge-ratelimit-signin.ratelimit.period: "1m"
+      traefik.http.middlewares.edge-ratelimit-signin.ratelimit.sourcecriterion.ipstrategy.depth: "0"
       # TASK-043c (Qc3): the interim proxy-trust stamp every tenant APP router
       # chains last (production: docker-compose.prod.yml, value from
       # TENANT_PROXY_SHARED_SECRET). A dummy value here, never a secret.

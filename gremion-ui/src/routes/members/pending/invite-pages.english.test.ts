@@ -17,7 +17,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }))
 installDomShims()
 
 const units = [{ id: 'u', name: 'Plenary' }]
-const invitePage = (over: Record<string, unknown> = {}) => ({ units, customerWide: true, customerRoles: [{ key: 'auditor', labelDe: 'Auditor', labelEn: 'Auditor' }], lifespanSeconds: 259200, ...over })
+const invitePage = (over: Record<string, unknown> = {}) => ({ units, customerWide: true, customerRoles: [{ key: 'auditor', labelDe: 'Auditor', labelEn: 'Auditor' }], ...over })
 const row = (over: Record<string, unknown>) => ({
   inviteId: 'a',
   name: 'Ada Lovelace',
@@ -26,22 +26,27 @@ const row = (over: Record<string, unknown>) => ({
   standing: 'elected',
   roleKeys: [],
   admin: true,
+  access: { standing: true, office: null, roles: [], admin: true },
+  accountOff: false,
   state: 'applied',
   invitedAt: '2030-03-01T10:00:00.000Z',
   expiresAt: '2030-03-04T10:00:00.000Z',
+  mayEndAt: null,
   expired: false,
   resendCount: 0,
   errorText: null,
   invitedBy: { name: 'Grace Hopper' },
   ...over,
 })
-const pendingPage = (over: Record<string, unknown> = {}) => ({ invites: [], directoryUnavailable: false, truncated: false, error: null, maxResends: 5, lifespanSeconds: 259200, ...over })
+const pendingPage = (over: Record<string, unknown> = {}) => ({ invites: [], directoryUnavailable: false, truncated: false, error: null, maxResends: 5, ...over })
+/** every line a row can have: nothing entered, the access unread, a mail that may have gone */
+const access = (given: boolean | null) => ({ standing: given, office: { title: given === null ? null : 'Treasury', given }, roles: [{ key: 'auditor', labelDe: given === null ? null : 'Kassenprüfung', labelEn: given === null ? null : 'Audit', given }], admin: given })
 
 const AREAS: Array<[string, unknown, Record<string, unknown>, string | null]> = [
   ['invite form', InvitePage, { data: invitePage() }, null],
   ['invite form, nothing to invite into', InvitePage, { data: invitePage({ units: [], customerWide: false, customerRoles: [] }) }, null],
   ['invite form, a refused send', InvitePage, { data: invitePage() }, 'Send invitation'],
-  ['open invitations in every state', PendingPage, { data: pendingPage({ directoryUnavailable: true, truncated: true, invites: [row({}), row({ inviteId: 'b', state: 'failed', expired: true, name: null, unitId: null, unitName: null, standing: null, admin: false }), row({ inviteId: 'c', state: 'pending', resendCount: 5, invitedBy: { name: null } })] }) }, null],
+  ['open invitations in every state', PendingPage, { data: pendingPage({ directoryUnavailable: true, truncated: true, invites: [row({}), row({ inviteId: 'b', state: 'failed', expired: true, name: null, unitId: null, unitName: null, standing: null, admin: false }), row({ inviteId: 'c', state: 'pending', resendCount: 5, invitedBy: { name: null } }), row({ inviteId: 'd', accountOff: true, expiresAt: null, access: access(false) }), row({ inviteId: 'e', expiresAt: null, mayEndAt: '2030-03-05T10:00:00.000Z', access: access(null) })] }) }, null],
   ['open invitations, the question', PendingPage, { data: pendingPage({ invites: [row({})] }) }, 'Take back the invitation to Ada Lovelace'],
   ['open invitations, none', PendingPage, { data: pendingPage() }, null],
   ['open invitations, not loaded', PendingPage, { data: pendingPage({ error: { message: null } }) }, null],

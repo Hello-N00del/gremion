@@ -55,6 +55,15 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
 }))
 
+// The storage limit reads across the whole instance by design and has its own two-customer tests
+// (storage-limit.test.ts): here it lets everything through. The size a copy reads is NOT stubbed: it goes to the
+// recording fake with the caller's bearer, like every other request.
+vi.mock('$lib/server/files/storage-limit', () => ({
+  assertRoomFor: async () => () => undefined,
+  incomingBytes: () => 0,
+  storageOverview: async () => ({ usedBytes: 0, limitBytes: 1, personalFoldersMissing: false }),
+}))
+
 import { GET as listOrDownload, PUT, DELETE, PATCH } from '../../../routes/api/files/[...path]/+server'
 import { POST as uploadChunk } from '../../../routes/api/files/upload-chunk/+server'
 import { GET as editToken } from '../../../routes/api/files/edit-token/[...path]/+server'
@@ -183,7 +192,7 @@ class FakeNextcloud {
           else kids.set(`${key}/${rest.slice(0, slash)}`, true)
         }
         const row = (href: string, coll: boolean) =>
-          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
+          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype>${coll ? '' : `<d:getcontentlength>${this.files.get(href)?.length ?? 0}</d:getcontentlength>`}</d:prop></d:propstat></d:response>`
         const rows = isDir ? [row(`${key}/`, true), ...[...kids].map(([k, coll]) => row(coll ? `${k}/` : k, coll))] : [row(key, false)]
         return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows.join('')}</d:multistatus>`, { status: 207 })
       }
@@ -608,7 +617,7 @@ describe('PATCH /api/files/[...path]: A cannot move or copy from or into B', () 
 
 describe('POST /api/files/upload-chunk: the admin-credentialed chunk path cannot write outside the caller', () => {
   const post = (query: string, body = 'chunk') => call(uploadChunk, event(A, 'tok-A', { route: '/api/files/upload-chunk', query, method: 'POST', body }))
-  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', finalPath: 'Docs/x.bin', ...o }).toString()}`
+  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', totalSize: '5', finalPath: 'Docs/x.bin', ...o }).toString()}`
 
   for (const [what, p] of TRAVERSALS) {
     it(`finalPath, ${what}: refused before the first chunk leaves`, attack(R.chunk, async () => {

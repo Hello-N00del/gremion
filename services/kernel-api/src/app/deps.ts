@@ -5,38 +5,12 @@
 // unwiredDeps() (C18: construct without a database, a secret or a network;
 // fail on USE, never at construction).
 import type { Sql } from '@gremion/db'
+import type { TenancyStore, TenantRow, TokenVerifier } from '@gremion/service-auth'
 import type { HostRejectionLog } from '@gremion/tenancy-core'
 import { denyAll, type WriteAuthorizer } from '../bodies/authz.ts'
 import type { ModuleRuntimeDecl } from '../registry/declarations.ts'
 
-/** Control tenant status vocabulary (migrations-control 001). */
-export type TenantStatus = 'provisioning' | 'active' | 'suspended' | 'deleting' | 'deleted'
-
-/** One customer as the control registry holds it (Q1: control tenant / tenant_domain, read-only). */
-export interface TenantRow {
-  customerId: string
-  slug: string
-  status: TenantStatus
-  realm: string
-  issuer: string
-  /** The realm's base URL on the internal network (JWKS: <kcInternal>/protocol/openid-connect/certs). */
-  kcInternal: string
-  /** Secret ref of the customer's kernel database URL (file:/run/secrets/... ; env: in tests). */
-  dbConnRef: string
-}
-
-export interface TenancyStore {
-  /** ONE lookup of the WHOLE host (TRD-082 pinned exemption 1); null = no tenant_domain row. */
-  lookupHost(host: string): Promise<TenantRow | null>
-  /** A module caller's asserted customer, by id (customer-scoped). */
-  lookupId(customerId: string): Promise<TenantRow | null>
-  /**
-   * Every `active` customer (TRD-082 pinned exemption 4: the event relay's tenant
-   * iteration, like the migrate job's): the relay supervisor starts one relay per
-   * customer whose database the gate calls current.
-   */
-  listActive(): Promise<TenantRow[]>
-}
+export type { TenancyStore, TenantRow, TenantStatus, TokenVerifier } from '@gremion/service-auth'
 
 export interface EnabledModuleRow {
   moduleKey: string
@@ -48,15 +22,6 @@ export interface RegistryStore {
   listEnabled(customerId: string): Promise<EnabledModuleRow[]>
   /** Is `moduleKey` enabled for the customer (a module caller's fourth clause)? */
   isEnabled(customerId: string, moduleKey: string): Promise<boolean>
-}
-
-export interface TokenVerifier {
-  /**
-   * Resolves when `token` is an access token of `tenant`'s realm the kernel API
-   * accepts (Q7: exact iss, aud contains gremion-kernel-api, RS256, exp/nbf);
-   * rejects otherwise. Never consults another customer's keys.
-   */
-  verify(token: string, tenant: TenantRow): Promise<Record<string, unknown>>
 }
 
 export type GateVerdict = { ok: true } | { ok: false; reason: 'behind' | 'diverged' | 'unavailable' | 'ahead' | 'current'; retryAfterSeconds: number }

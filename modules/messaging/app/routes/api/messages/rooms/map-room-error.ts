@@ -43,7 +43,8 @@ export function mapRoomError(err: unknown, context: RoomErrorContext = {}): Resp
   }
   if (err instanceof RoomConflictError) {
     console.error('[messages] room mutation failed: conflict', { ...context, error: message })
-    return json({ success: false, error: 'room already exists', data: { roomId: err.roomId } }, { status: 409 })
+    const error = err.heldByAnotherUnit ? 'room belongs to another unit' : 'room already exists'
+    return json({ success: false, error, data: { roomId: err.roomId } }, { status: 409 })
   }
   if (err instanceof RoomNotFoundError) {
     console.error('[messages] room mutation failed: not found', { ...context, error: message })

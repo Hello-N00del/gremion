@@ -27,7 +27,7 @@
 // module, BEFORE the phase's first write.
 import type { UnprovenEnablement } from '@gremion/tenant-store/lifecycle'
 import { assertUuid, ProvisioningError } from './errors.ts'
-import { doneKinds, latestStatus } from './ledger.ts'
+import { doneKinds, isDuplicateDone, latestStatus } from './ledger.ts'
 import { openLedger, runPhase, type RunPhaseResult } from './machine.ts'
 import { BOARD_MODULE, enableOne, ensureBoardLocation, preflightGate } from './module-gate.ts'
 import { assertEnableList, CREATE_TIME_CLOSED } from './operator-gate.ts'
@@ -202,12 +202,7 @@ export async function createPhaseA(spec: CreateSpec, deps: ProvisioningDeps): Pr
         if (pc.committees !== 0) throw new ProvisioningError('POSTCONDITION', `the fresh kernel database holds ${pc.committees} committee(s), expected 0`)
         if (pc.orgUnits !== 0) throw new ProvisioningError('POSTCONDITION', `the fresh kernel database holds ${pc.orgUnits} org unit(s) before the first body, expected 0`)
       },
-      governance_database_created: async () => {
-        await deps.governance.ensureDatabase(c)
-        await deps.governance.migrate(c)
-        await deps.governance.bind(c)
-        assertGovernancePostCondition(c, await deps.governance.postCondition(c))
-      },
+      governance_database_created: () => makeGovernanceDatabase(c, deps),
       domain_bound: () => deps.domain.assertBound(c),
       storage_prefix_reserved: () => deps.storage.reservePrefix(c),
       first_body_created: async () => {
@@ -223,6 +218,14 @@ export async function createPhaseA(spec: CreateSpec, deps: ProvisioningDeps): Pr
     },
   })
   return { customer: c, run, registered: created }
+}
+
+/** The governance step, the same for a create and for `governanceEnsure`: each call creates only what is missing. */
+async function makeGovernanceDatabase(c: CustomerRef, deps: Pick<ProvisioningDeps, 'governance'>): Promise<void> {
+  await deps.governance.ensureDatabase(c)
+  await deps.governance.migrate(c)
+  await deps.governance.bind(c)
+  assertGovernancePostCondition(c, await deps.governance.postCondition(c))
 }
 
 /**
@@ -494,5 +497,66 @@ export async function provisioningStatus(slug: string, deps: Pick<ProvisioningDe
     complete: isComplete(done),
     steps: EXECUTION_ORDER.map((kind) => ({ kind, status: latest.get(kind) ?? 'absent' })),
     unprovenEnablements: (await deps.gate.unproven(row.id)).map((u) => ({ moduleKey: u.moduleKey, codes: u.codes, reason: u.reason })),
+  }
+}
+
+export type GovernanceEnsureResult =
+  | { customerId: string; outcome: 'pass' }
+  /** `gone`: when its turn came, the slug had no row, or named a row with another id. */
+  | { customerId: string; outcome: 'skipped'; status: ControlRow['status'] | 'gone' }
+  /** `error` is whatever was thrown; its message may name the customer's slug, so the caller decides what to print. */
+  | { customerId: string; outcome: 'fail'; error: unknown }
+
+/**
+ * The governance database of existing customers: a customer created before the governance step has none. For each
+ * `active` or `suspended` row the create step's four calls, then that step recorded as done if the ledger lacks it.
+ * With `check` only the post-condition is read, and nothing is written (also the content check after a restore, so
+ * it never repairs). One result per row, in the order given; a failing customer does not stop the others.
+ *
+ * `rows` was collected before the run, and handling one customer takes time, so each row is read again right
+ * before its turn and that reading decides. This narrows the window in which a status change goes unseen; it is
+ * no lock, and a status can still change while its customer is handled.
+ */
+export async function governanceEnsure(
+  rows: readonly ControlRow[],
+  opts: { operatorId: string; check: boolean },
+  deps: Pick<ProvisioningDeps, 'control' | 'governance' | 'ledger'>,
+): Promise<GovernanceEnsureResult[]> {
+  assertUuid(opts.operatorId, 'operator id')
+  const results: GovernanceEnsureResult[] = []
+  for (const listed of rows) {
+    try {
+      const row = await deps.control.getBySlug(listed.slug)
+      if (row === null || row.id !== listed.id) {
+        results.push({ customerId: listed.id, outcome: 'skipped', status: 'gone' })
+        continue
+      }
+      if (row.status !== 'active' && row.status !== 'suspended') {
+        results.push({ customerId: row.id, outcome: 'skipped', status: row.status })
+        continue
+      }
+      // the governance calls read id, slug and token; an unbound host does not stop them
+      const c = refOf(row, row.host ?? '')
+      if (opts.check) {
+        assertGovernancePostCondition(c, await deps.governance.postCondition(c))
+      } else {
+        await makeGovernanceDatabase(c, deps)
+        await recordGovernanceStep(c.id, opts.operatorId, deps)
+      }
+      results.push({ customerId: row.id, outcome: 'pass' })
+    } catch (error) {
+      results.push({ customerId: listed.id, outcome: 'fail', error })
+    }
+  }
+  return results
+}
+
+async function recordGovernanceStep(customerId: string, operatorId: string, deps: Pick<ProvisioningDeps, 'ledger'>): Promise<void> {
+  if (doneKinds(await deps.ledger.rows(customerId)).has('governance_database_created')) return
+  try {
+    await deps.ledger.append(customerId, 'governance_database_created', 'done', operatorId)
+  } catch (err) {
+    // a concurrent run recorded it first
+    if (!isDuplicateDone(err)) throw err
   }
 }

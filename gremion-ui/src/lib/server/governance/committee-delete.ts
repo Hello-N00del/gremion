@@ -20,12 +20,14 @@
 //        --- the point of no return: the unit is archived in the kernel ---
 //        e. the dormant rows are owed their activation. It has to commit on its own (a rollback must not take it back) and this transaction holds
 //           its connection, so it is made the moment the transaction has ended (step 3);
-//        f. the ledger is read, the anchor is DELETEd for real (uncommitted) and the external resources are torn down (children first, Keycloak
-//           last); a failure rolls the delete back and answers 207.
+//        f. the ledger and the open removal rows are read, the anchor is DELETEd for real (uncommitted) and the external resources are torn down
+//           (children first, Keycloak last); a failure rolls the delete back and answers 207. A resource another unit holds too is not torn down:
+//           the people, those of the open removal rows included, are taken out of it (keepSharedResource).
 //   3. the transaction ends. Committed: the anchor is gone (the ledger and the pending ops with it). Rolled back after the archive: the dormant rows
 //      are made due now (2e). The boards of the unit are cleaned up after a commit.
 //
-// Everything the transaction reads or writes, it does on its own connection: it never asks the pool for a second one while it holds one.
+// Everything the transaction reads or writes, it does on its own connection, with one exception: for a resource another unit holds too,
+// keepSharedResource reads the member lists through the pool, so it asks for a second connection while it holds one.
 //
 // CRASH POINTS (each one is a test; `repeat` = the same DELETE again, which skips the archive when the unit is archived already):
 //   before 2d            nothing happened outside the database: the dormant rows are dropped (a PROVEN refusal: the kernel's own 4xx answer, or the
@@ -48,8 +50,9 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 import { deleteOrgUnitAnchor } from './org-units-db'
 import { describeOrgUnitDependents, getOrgUnitDependents, isForeignKeyViolation, orgUnitStillReferenced, type ModuleRefCounts } from './org-unit-dependents'
 import { deprovisionOrgUnit } from './provisioning/orchestrator'
+import type { Subsystem } from './provisioning/types'
 import { getResources } from './provisioning/ledger'
-import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal } from './provisioning/member-remove-guard'
+import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefusal, openRemovalSubjects } from './provisioning/member-remove-guard'
 import { setRosterWriter, withRosterWriteLock } from '../roster/cutover-lock'
 import { archiveCommitteeInKernel, prepareKernelDelete } from '../roster/unit-writer'
 import { RosterPortError } from '../roster/write-fence'
@@ -65,8 +68,9 @@ class RollbackWith extends Error {
   }
 }
 
-/** What a run of the delete did: a Response to answer with, or null when the unit is gone. */
-export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRefCounts): Promise<Response | null> {
+/** What a run of the delete did: a Response to answer with, or null when the unit is gone. `kept` is filled with the
+ *  subsystems whose resource was not deleted (another unit holds it too, or it is a group of the platform). */
+export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRefCounts, kept: Subsystem[] = []): Promise<Response | null> {
   const prep = await prepareKernelDelete(unitId)
   // 1. dormant rows for everybody the archive ends or withdraws (one per subsystem the ledger holds an external resource for)
   const subsystems = (await getResources(unitId)).filter((r) => r.external_id != null).map((r) => r.subsystem)
@@ -109,13 +113,17 @@ export async function deleteCommitteeInKernel(unitId: string, modules: ModuleRef
         }
         // the point of no return. The ledger is read here: the DELETE below takes its rows with it
         const held = await getResources(unitId, tx)
+        // the archive has ended the seats, so the people are handed on for a resource that stays. After an earlier
+        // attempt only the open removal rows still name them; the DELETE below takes those too
+        const ended = [...prep.subjects, ...(await openRemovalSubjects(unitId, tx))]
         // the real DELETE (CASCADE clears the unit's own rows, org-unit-dependents.ts); nothing is committed yet
         await deleteOrgUnitAnchor(tx, unitId)
-        const report = await deprovisionOrgUnit(unitId, undefined, held)
+        const report = await deprovisionOrgUnit(unitId, undefined, held, { tx, ended })
         if (report.subsystems.some((s) => s.status === 'failed')) {
           // Keep the unit so the teardown can be retried: the rollback puts the row back. The roster is archived; a repeat completes.
           throw new RollbackWith(json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 }))
         }
+        kept.push(...report.subsystems.filter((s) => s.kept).map((s) => s.subsystem))
       })
     })
   } catch (err) {

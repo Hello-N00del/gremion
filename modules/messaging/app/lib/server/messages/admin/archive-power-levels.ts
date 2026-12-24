@@ -42,9 +42,10 @@ export interface ArchivePriorPowerLevels {
   events?: Record<string, number>
 }
 
-// The createRoom defaults (private_chat preset plus the PL0 call-member override of
-// matrix-client.ts createRoom): what unarchiveRoom restores for a marker that carries no prior.
-export const CREATE_ROOM_DEFAULTS = Object.freeze({ events_default: 0, invite: 0, state_default: 50, callMemberLevel: 0 })
+// The createRoom defaults (private_chat preset plus the overrides of matrix-client.ts createRoom:
+// invite 50, call-member events 0): what unarchiveRoom restores for a marker that carries no prior.
+// A captured prior is restored as it was, whatever its invite level.
+export const CREATE_ROOM_DEFAULTS = Object.freeze({ events_default: 0, invite: 50, state_default: 50, callMemberLevel: 0 })
 
 /** Runs `fn`; on a forbidden answer grants the bot PL100 ONCE (S2.2 step 5 - a
  *  legacy room/demo seed where the bot is below PL100) and retries; a second

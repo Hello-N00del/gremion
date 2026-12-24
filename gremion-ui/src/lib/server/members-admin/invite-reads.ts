@@ -198,3 +198,21 @@ export function holdsAnything(personId: string): Promise<boolean> {
     return rows[0]!.held
   })
 }
+
+/** The names of roles in both languages, by role key, in one read. */
+export function roleLabels(keys: readonly string[]): Promise<Map<string, { labelDe: string; labelEn: string }>> {
+  return rosterRead({}, async (tx) => {
+    const rows = (await tx`SELECT role_key, label_de, label_en FROM idt.role WHERE role_key = ANY(${[...keys]}::text[])`) as unknown as { role_key: string; label_de: string; label_en: string }[]
+    return new Map(rows.map((r) => [r.role_key, { labelDe: r.label_de, labelEn: r.label_en }]))
+  })
+}
+
+/** The titles of offices, each under its kernel seat id and its legacy id, in one read. */
+export function officeTitles(ids: readonly string[]): Promise<Map<string, string>> {
+  return rosterRead({}, async (tx) => {
+    const rows = (await tx`
+      SELECT s.seat_id::text, s.app_seat_id::text, s.title FROM idt.seat s
+       WHERE s.seat_kind = 'office' AND (s.seat_id = ANY(${[...ids]}::uuid[]) OR s.app_seat_id = ANY(${[...ids]}::uuid[]))`) as unknown as { seat_id: string; app_seat_id: string | null; title: string }[]
+    return new Map(rows.flatMap((r) => [r.seat_id, ...(r.app_seat_id === null ? [] : [r.app_seat_id])].map((id) => [id, r.title] as const)))
+  })
+}
