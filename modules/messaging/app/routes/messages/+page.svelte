@@ -18,6 +18,7 @@
   import { groupByDay } from '$lib/components/messaging/day-groups'
   import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
+  import PollCard from '$lib/components/messaging/PollCard.svelte'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
 
@@ -294,6 +295,13 @@
     untrack(() => void loadFirstPage(roomId))
   })
 
+  // ── Polls: when a card asks for its result again ──
+  // Votes and end events per poll id, as the stream reports them.
+  let pollChanges = $state<Record<string, number>>({})
+  // Times the stream opened again after a break. A first snapshot leaves votes out, so every card asks once.
+  let streamReopened = $state(0)
+  let streamBroke = false
+
   onMount(async () => {
     clockTimer = setInterval(() => { clock = Date.now() }, CLOCK_TICK_MS)
     if (typeof window.matchMedia === 'function') {
@@ -308,9 +316,16 @@
     eventSource.onopen = () => {
       // Every stream that opens, the first one and each reconnect, starts with a first snapshot.
       awaitingFirstSnapshot = true
+      if (streamBroke) {
+        streamBroke = false
+        streamReopened++
+      }
       syncStatus.set('live')
     }
-    eventSource.onerror = () => syncStatus.set('error')
+    eventSource.onerror = () => {
+      streamBroke = true
+      syncStatus.set('error')
+    }
     // Server-side sync failure. It arrives as a NAMED event so it never reaches
     // onmessage below, whose parser only understands the { nextBatch, rooms }
     // snapshot shape — an error object there was silently dropped. The server
@@ -327,13 +342,14 @@
       try {
         const sync = JSON.parse(e.data as string) as {
           nextBatch: string
-          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[] }>
+          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[] }>
         }
         // Real data flowed again — re-arm the outage toast. Deliberately NOT on
         // onopen: a permanently failing sync reconnects every 15 s, and re-arming
         // there would toast on every cycle.
         syncErrorNotified = false
         for (const r of sync.rooms) for (const eventId of r.redactions ?? []) deletedIds.add(eventId)
+        for (const r of sync.rooms) for (const pollId of r.pollUpdates ?? []) pollChanges[pollId] = (pollChanges[pollId] ?? 0) + 1
         roomStore.update((store) => {
           const updated = { ...store }
           for (const r of sync.rooms) {
@@ -902,6 +918,14 @@
               </div>
               {#if msg.deleted}
                 <div class="mtext mdeleted">{$t('messages.messageDeleted')}</div>
+              {:else if msg.poll}
+                <PollCard
+                  roomId={activeRoom.roomId}
+                  eventId={msg.eventId}
+                  poll={msg.poll}
+                  readonly={activeRoom.archived === true}
+                  refresh={(pollChanges[msg.eventId] ?? 0) + streamReopened}
+                />
               {:else}
                 <div class="mtext">{msg.body}</div>
               {/if}

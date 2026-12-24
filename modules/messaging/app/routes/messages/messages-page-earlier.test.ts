@@ -572,7 +572,9 @@ describe('/messages — deletions and the history', () => {
 
     await deliver([{ events: [msg(2)] }])
 
-    expect(texts()).toEqual([poll.question, 'Beitrag 2'])
+    // the poll stands as its card, the question as the legend; the message after it keeps its text line
+    expect(document.body.querySelector('.msg legend')?.textContent).toBe(poll.question)
+    expect(texts()).toEqual([undefined, 'Beitrag 2'])
     expect(get(roomStore)[ROOM.roomId]!.messages[0]!.poll).toEqual(poll)
   })
 })
