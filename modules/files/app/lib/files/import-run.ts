@@ -53,6 +53,9 @@ export interface ImportState {
   stopped: FailureReason | null
 }
 
+/** The number of the last import; every start takes the next one, so that a page can tell two imports apart. */
+let runs = 0
+
 /** Files sent at the same time. */
 const AT_A_TIME = 3
 /** After this many files in a row that did not get through, the target folder is asked whether it still answers. */
@@ -141,7 +144,6 @@ export interface ImportRunOptions {
   /** The target folder, decoded; '' is the top level. */
   root: string
   into?: string
-  run?: number
   onChange: (state: ImportState) => void
   fetcher?: typeof fetch
   /** The pauses before a request that did not get through is sent again. */
@@ -156,7 +158,6 @@ export class ImportRun {
   private answered: ((choice: ConflictChoice | null) => void) | null = null
   /** The upload folder of a file sent in parts, by where it goes and how large it is. */
   private uploadIds = new Map<string, string>()
-  private run: number
   private pending = new Set<PickedFile>()
   private failedFiles: PickedFile[] = []
   private failedFolders: string[][] = []
@@ -166,9 +167,7 @@ export class ImportRun {
   /** The smallest size the storage had no room for. */
   private fullFrom = Infinity
 
-  constructor(private readonly options: ImportRunOptions) {
-    this.run = options.run ?? 1
-  }
+  constructor(private readonly options: ImportRunOptions) {}
 
   answer(choice: ConflictChoice): void {
     this.answered?.(choice)
@@ -185,7 +184,6 @@ export class ImportRun {
     const files = this.failedFiles
     const folders = this.failedFolders
     const unreadable = this.unreadable
-    this.run++
     this.options.onChange = onChange
     return this.start({ files, folders, unreadable })
   }
@@ -199,7 +197,7 @@ export class ImportRun {
     this.inARow = 0
     this.fullFrom = Infinity
     this.state = {
-      run: this.run,
+      run: ++runs,
       into: this.options.into ?? this.options.root,
       phase: 'checking',
       total: selection.files.length + selection.unreadable.length,
@@ -572,7 +570,6 @@ export class ImportRun {
 /** The import of this page. It lives beside the component, so that opening another folder does not end it. */
 export const importState = writable<ImportState | null>(null)
 let current: ImportRun | null = null
-let runs = 0
 
 export function importRunning(): boolean {
   const state = get(importState)
@@ -581,8 +578,7 @@ export function importRunning(): boolean {
 
 export function startImport(root: string, into: string, selection: Selection): void {
   if (importRunning() || selection.files.length + selection.folders.length + selection.unreadable.length === 0) return
-  runs++
-  current = new ImportRun({ root, into, run: runs, onChange: (state) => importState.set(state) })
+  current = new ImportRun({ root, into, onChange: (state) => importState.set(state) })
   void current.start(selection)
 }
 

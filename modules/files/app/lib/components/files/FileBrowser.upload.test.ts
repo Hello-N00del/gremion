@@ -216,6 +216,23 @@ describe('FileBrowser upload', () => {
     expect(writes().filter((c) => c.url.includes('b.pdf'))).toHaveLength(2)
   })
 
+  it('reads the list at the end of an import that follows a try again', async () => {
+    let refuse = true
+    const { calls } = stubFetch((url) => (url.includes('b.pdf') && refuse ? json(403, {}) : stored()))
+    const reads = () => calls.filter((c) => c.method === 'GET').length
+    const { container } = show()
+    await pick(container, [fileOfSize('a.pdf', 1), fileOfSize('b.pdf', 1)])
+    await finished(1, 0, 1)
+    refuse = false
+    await fireEvent.click(screen.getByRole('button', { name: de['files.importRetry'] }))
+    await finished(1)
+    // the first view, then for each import the look before it and the view after it
+    await waitFor(() => expect(reads()).toBe(5))
+    await pick(container, [fileOfSize('c.pdf', 1), fileOfSize('d.pdf', 1)])
+    await finished(2)
+    await waitFor(() => expect(reads()).toBe(7))
+  })
+
   it('when the sign-in ends, what is missing stays on screen, with a way to sign in that keeps this page', async () => {
     const { goto } = await import('$app/navigation')
     vi.mocked(goto).mockClear()
