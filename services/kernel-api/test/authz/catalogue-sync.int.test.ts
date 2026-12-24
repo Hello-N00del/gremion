@@ -133,6 +133,13 @@ describe('the meeting rights of the governance core on a database that holds cat
       for (const k of ['gov.votes.view', 'gov.poll.use', 'gov.poll.create', 'gov.poll.manage']) {
         expect(after.find((r) => r.capability_key === k), k).toMatchObject({ module_id: votesId, state: 'module_disabled' })
       }
+
+      // a registry without the votes module: only its four rights are skipped, the nine need no registry row
+      const noVotes = new Map([...moduleIds].filter(([k]) => k !== 'votes'))
+      const r = await syncAuthzCatalogue(old.app, { ...withModules([]), moduleIds: noVotes })
+      expect([...r.skipped].sort()).toEqual(['gov.poll.create', 'gov.poll.manage', 'gov.poll.use', 'gov.votes.view'])
+      const unknown = await govRows()
+      for (const k of core) expect(unknown.find((x) => x.capability_key === k), k).toMatchObject({ module_id: CORE_GOVERNANCE_OWNER_ID, state: 'available' })
     } finally {
       await old.close()
     }
