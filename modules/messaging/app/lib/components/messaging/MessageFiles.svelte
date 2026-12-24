@@ -500,6 +500,7 @@
   .over .notice p {
     flex: 1 1 5rem;
     min-width: 0;
+    max-width: max-content;
   }
   .retry {
     min-height: var(--touch-target-min);

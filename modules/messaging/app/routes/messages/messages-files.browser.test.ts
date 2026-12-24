@@ -529,6 +529,17 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
       }).map((el) => `${i}: ${el.tagName}`)
     })
     expect.soft(outside).toEqual([])
+    // beside each other, the button stays with its sentence however wide the space is
+    const apart = rows.flatMap((row) => {
+      // the words themselves, not the paragraph, which can be wider than they are
+      const words = document.createRange()
+      words.selectNodeContents(row.querySelector('.notice p')!)
+      const said = words.getBoundingClientRect()
+      const button = row.querySelector('.retry')?.getBoundingClientRect()
+      return button && button.top < said.bottom ? [Math.round(button.left - said.right)] : []
+    })
+    expect.soft(apart.length).toBeGreaterThan(0)
+    expect.soft(Math.max(...apart)).toBeLessThanOrEqual(44)
     expectNoSidewaysScroll(body, width)
   })
 })
