@@ -172,8 +172,9 @@
         {#each open as c (c.key)}
           {@const draft = drafts[c.key]!}
           <li class="space-y-2 rounded-md border p-3">
-            <label class="flex items-center gap-2 text-sm font-medium cursor-pointer">
+            <label for="pick-{c.key}" class="flex items-center gap-2 text-sm font-medium cursor-pointer">
               <input
+                id="pick-{c.key}"
                 type="checkbox"
                 class="h-4 w-4"
                 aria-describedby={c.doubt ? `doubt-${c.key}` : undefined}
