@@ -34,7 +34,7 @@ vi.mock('$lib/server/env/service-env', () => ({
   serviceEnv: (name: string) => envState.values[name]
 }))
 // the storage limit has its own tests (storage-limit.test.ts, storage-limit.routes.test.ts): here it lets everything through
-vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => undefined, incomingBytes: () => 0 }))
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 function makeUser(role: Role = Role.Member): SessionUser {
   return {

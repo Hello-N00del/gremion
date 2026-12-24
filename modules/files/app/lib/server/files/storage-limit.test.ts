@@ -126,7 +126,7 @@ describe('the limit', () => {
 
   it('allows an upload that fills it exactly and refuses one byte more with 507', async () => {
     aHolds(STORAGE_LIMIT_BYTES - 100)
-    await expect(room(100)).resolves.toBeUndefined()
+    await expect(room(100)).resolves.toBeTypeOf('function')
     await expect(room(101)).rejects.toMatchObject({ status: 507 })
   })
 
@@ -152,12 +152,45 @@ describe('the limit', () => {
     expect(await used()).toBe(5)
   })
 
+  it('keeps counting a write that still runs when it measures again', async () => {
+    aHolds(STORAGE_LIMIT_BYTES - 100)
+    await room(100, true)
+    vi.advanceTimersByTime(31_000)
+    await expect(room(1)).rejects.toMatchObject({ status: 507 })
+    vi.advanceTimersByTime(6 * 60_000)
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES)
+  })
+
+  it('drops a finished write with a measurement that begins after it ended, not with one already under way', async () => {
+    aHolds(10)
+    const settle = await room(5, true)
+    let answer: (folders: typeof h.folders) => void = () => undefined
+    h.listGroupFolders.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    vi.advanceTimersByTime(5 * 60_000)
+    const during = used()
+    await vi.advanceTimersByTimeAsync(0)
+    settle(true)
+    answer(h.folders)
+    expect(await during).toBe(15)
+    aHolds(15)
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(await used()).toBe(15)
+  })
+
+  it('gives the bytes of a failed write back at once', async () => {
+    aHolds(STORAGE_LIMIT_BYTES - 100)
+    const settle = await room(100, true)
+    settle(false)
+    expect(await used()).toBe(STORAGE_LIMIT_BYTES - 100)
+    await expect(room(100)).resolves.toBeTypeOf('function')
+  })
+
   it('measures again before it refuses, so freed space is seen', async () => {
     aHolds(STORAGE_LIMIT_BYTES)
     await expect(room(1)).rejects.toMatchObject({ status: 507 })
     aHolds(0)
     vi.advanceTimersByTime(31_000)
-    await expect(room(1)).resolves.toBeUndefined()
+    await expect(room(1)).resolves.toBeTypeOf('function')
   })
 
   it('does not measure again for every refused upload', async () => {
@@ -170,7 +203,8 @@ describe('the limit', () => {
 
   it('measures again after five minutes, and the new figure replaces what was added', async () => {
     aHolds(10)
-    await room(5, true)
+    const settle = await room(5, true)
+    settle(true)
     aHolds(12)
     vi.advanceTimersByTime(5 * 60_000 - 1)
     expect(await used()).toBe(15)
@@ -185,7 +219,7 @@ describe('when measuring fails', () => {
   it('refuses with 503 while there was never a figure, and measures again on the next request', async () => {
     h.listGroupFolders.mockRejectedValueOnce(new Error('down'))
     await expect(room(1)).rejects.toMatchObject({ status: 503 })
-    await expect(room(1)).resolves.toBeUndefined()
+    await expect(room(1)).resolves.toBeTypeOf('function')
   })
 
   it('logs why the group folders could not be measured: that is what an operator has to mend', async () => {
@@ -199,7 +233,7 @@ describe('when measuring fails', () => {
     await room(1)
     h.listGroupFolders.mockRejectedValue(new Error('down'))
     vi.advanceTimersByTime(6 * 60_000)
-    await expect(room(10)).resolves.toBeUndefined()
+    await expect(room(10)).resolves.toBeTypeOf('function')
     await expect(room(11)).rejects.toMatchObject({ status: 507 })
   })
 
@@ -208,14 +242,14 @@ describe('when measuring fails', () => {
     await expect(room(1)).rejects.toMatchObject({ status: 503 })
     __resetStorageLimitCache()
     h.folders = [folder(1, mount(A, 'u1'), 3), folder(2, mount(B, 'u2'))]
-    await expect(room(1)).resolves.toBeUndefined()
+    await expect(room(1)).resolves.toBeTypeOf('function')
   })
 
   it('does not stop uploads when only the personal folders cannot be measured', async () => {
     aHolds(STORAGE_LIMIT_BYTES - 10)
     h.accounts.set(A, ['person-one'])
     h.userUsage.mockRejectedValue(Object.assign(new Error('answer names person-one'), { status: 500 }))
-    await expect(room(10)).resolves.toBeUndefined()
+    await expect(room(10)).resolves.toBeTypeOf('function')
     await expect(room(11)).rejects.toMatchObject({ status: 507 })
     expect(await inA(storageOverview)).toEqual({ usedBytes: STORAGE_LIMIT_BYTES - 10, limitBytes: STORAGE_LIMIT_BYTES, personalFoldersMissing: true })
     expect(logged.join()).toContain('"status":500')

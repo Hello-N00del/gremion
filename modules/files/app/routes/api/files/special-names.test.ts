@@ -31,7 +31,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 
 // The storage limit has its own tests (storage-limit.test.ts, storage-limit.routes.test.ts): here it lets everything
 // through. The size a copy reads is not stubbed: it goes to the fake by the literal name.
-vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => undefined, incomingBytes: () => 0 }))
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 import { GET as listOrDownload, PUT, DELETE, PATCH } from './[...path]/+server'
 import { POST as uploadChunk } from './upload-chunk/+server'

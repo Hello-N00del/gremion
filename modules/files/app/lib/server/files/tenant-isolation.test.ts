@@ -59,7 +59,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 // (storage-limit.test.ts): here it lets everything through. The size a copy reads is NOT stubbed: it goes to the
 // recording fake with the caller's bearer, like every other request.
 vi.mock('$lib/server/files/storage-limit', () => ({
-  assertRoomFor: async () => undefined,
+  assertRoomFor: async () => () => undefined,
   incomingBytes: () => 0,
   storageOverview: async () => ({ usedBytes: 0, limitBytes: 1, personalFoldersMissing: false }),
 }))

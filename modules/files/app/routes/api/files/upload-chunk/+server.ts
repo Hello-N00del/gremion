@@ -72,16 +72,21 @@ export const POST: RequestHandler = async (event) => {
   const resolved = resolveFilesBackendOr503()
   if (resolved instanceof Response) return resolved
   // every chunk is checked, the file is counted once
-  await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), { reserve: isLast })
-  const { complete } = await resolved.uploadChunk({
-    userId: user.id,
-    uploadId,
-    chunkIndex,
-    totalChunks,
-    sanitizedPath,
-    totalSize,
-    body: body as ReadableStream<Uint8Array> | null
-  })
-
-  return json({ success: true, complete })
+  const settle = await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), { reserve: isLast })
+  let stored = false
+  try {
+    const { complete } = await resolved.uploadChunk({
+      userId: user.id,
+      uploadId,
+      chunkIndex,
+      totalChunks,
+      sanitizedPath,
+      totalSize,
+      body: body as ReadableStream<Uint8Array> | null
+    })
+    stored = true
+    return json({ success: true, complete })
+  } finally {
+    settle(stored)
+  }
 }

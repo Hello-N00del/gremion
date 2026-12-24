@@ -6,8 +6,9 @@
 //   the customer's group folders (the mount point carries its key, or its ledger records the folder)
 // + the personal storage of the accounts of its realm
 //
-// The figure is measured at most every five minutes and before an upload is refused; what was let through since
-// is added to it. A group folder figure that was never measured refuses uploads (503), so the limit is never
+// The figure is measured at most every five minutes and before an upload is refused. What is being written is added
+// to it until the write ends; a failed write gives its bytes back, a successful one stays added until a measurement
+// that began after it ended. A group folder figure that was never measured refuses uploads (503), so the limit is never
 // silently off. Personal storage comes from one call over all accounts of the instance; when that fails, uploads
 // go on with the last personal figure (or none), and the overview says that it is missing.
 import { error } from '@sveltejs/kit'
@@ -40,8 +41,10 @@ interface Figure {
   personal: number
   /** true while the personal figure is not a full one */
   personalMissing: boolean
-  /** bytes let through since the folders were measured */
-  added: number
+  /** bytes of the writes that still run */
+  writing: number
+  /** bytes of the successful writes that no measurement has seen yet */
+  written: number
   startedAt: number
   running: Promise<unknown> | null
 }
@@ -52,7 +55,7 @@ function figureOfCurrentTenant(): Figure {
   const id = getTenant().id
   let figure = figures.get(id)
   if (!figure) {
-    figure = { folders: null, foldersAt: 0, personal: 0, personalMissing: true, added: 0, startedAt: 0, running: null }
+    figure = { folders: null, foldersAt: 0, personal: 0, personalMissing: true, writing: 0, written: 0, startedAt: 0, running: null }
     figures.set(id, figure)
   }
   return figure
@@ -63,7 +66,7 @@ export function __resetStorageLimitCache(): void {
   figures.clear()
 }
 
-const usedBytes = (figure: Figure): number => (figure.folders ?? 0) + figure.personal + figure.added
+const usedBytes = (figure: Figure): number => (figure.folders ?? 0) + figure.personal + figure.writing + figure.written
 
 function logFailure(part: string, err: unknown): void {
   // the name and the status only: the text of a Keycloak or account-list error can carry a response body with names in it
@@ -123,13 +126,14 @@ async function personalFolderBytes(): Promise<{ bytes: number; complete: boolean
 /** One measurement. Each half is kept as soon as it is there, so one that hangs does not hold back the other. */
 function measure(figure: Figure): Promise<unknown> {
   const startedAt = Date.now()
-  const addedBefore = figure.added
+  // only a write that had ended by now is in what this measurement reads
+  const writtenBefore = figure.written
   figure.startedAt = startedAt
   const folders = groupFolderBytes().then(
     (bytes) => {
       figure.folders = bytes
       figure.foldersAt = startedAt
-      figure.added -= addedBefore
+      figure.written -= writtenBefore
     },
     // no account is named here, and this half is the one that refuses uploads: say why
     (err: unknown) => console.error('[files:storage] measuring failed:', { part: 'group folders', ...errorLogDescriptor(err) }),
@@ -163,11 +167,15 @@ async function refresh(figure: Figure, maxAgeMs: number): Promise<void> {
   clearTimeout(timer)
 }
 
+/** Ends the reservation of one write; `stored` says whether it succeeded. Called once. */
+export type Settle = (stored: boolean) => void
+
 /**
  * Refuses (507) when `bytes` more would pass the limit of the current customer, and 503 when its use was never
- * measured. With `reserve` the bytes are counted until the next measurement.
+ * measured. With `reserve` the bytes are counted from here on; the caller says how the write ended with the
+ * function it is given back.
  */
-export async function assertRoomFor(bytes: number, { reserve }: { reserve: boolean }): Promise<void> {
+export async function assertRoomFor(bytes: number, { reserve }: { reserve: boolean }): Promise<Settle> {
   const figure = figureOfCurrentTenant()
   await refresh(figure, FRESH_MS)
   if (figure.folders === null) throw error(503, m['files.storageUnchecked']())
@@ -176,7 +184,12 @@ export async function assertRoomFor(bytes: number, { reserve }: { reserve: boole
     await refresh(figure, RECHECK_MS)
     if (usedBytes(figure) + bytes > STORAGE_LIMIT_BYTES) throw error(507, m['files.storageFull']())
   }
-  if (reserve) figure.added += bytes
+  const held = reserve ? bytes : 0
+  figure.writing += held
+  return (stored) => {
+    figure.writing -= held
+    if (stored) figure.written += held
+  }
 }
 
 /** The bytes a request brings: its Content-Length, or the largest upload the app takes when it names none. */

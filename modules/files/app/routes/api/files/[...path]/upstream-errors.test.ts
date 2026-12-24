@@ -26,7 +26,7 @@ vi.mock('$lib/server/files/backend/resolve', () => ({
 }))
 
 // the storage limit has its own tests (storage-limit.test.ts, storage-limit.routes.test.ts): here it lets everything through
-vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => undefined, incomingBytes: () => 0 }))
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 import { GET, PUT, DELETE, PATCH } from './+server'
 

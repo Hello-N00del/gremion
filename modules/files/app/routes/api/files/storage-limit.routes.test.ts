@@ -149,6 +149,43 @@ describe('PATCH /api/files/[...path]', () => {
   })
 })
 
+describe('the bytes of a write stay with the write', () => {
+  const failures = [
+    ['an upload', () => h.backend.upload.mockRejectedValueOnce(new Error('down')), () => put(6), 502],
+    ['a copy', () => h.backend.copy.mockRejectedValueOnce(new Error('down')), () => patch('copy'), 502],
+    ['a copy onto a name that is taken', () => h.backend.copy.mockRejectedValueOnce(nextcloud(412)), () => patch('copy'), 409],
+    ['a last chunk', () => h.backend.uploadChunk.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 502 })), () => chunk({ totalSize: '6' }), 502],
+  ] as const
+
+  for (const [name, fail, run, status] of failures) {
+    it(`gives them back when ${name} fails`, async () => {
+      left(10)
+      fail()
+      expect(await statusOf(run())).toBe(status)
+      expect(await used()).toBe(STORAGE_LIMIT_BYTES - 10)
+    })
+  }
+
+  it('counts a copy for as long as it runs, also over a new measurement', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      left(10)
+      let finish: () => void = () => undefined
+      h.backend.copy.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)))
+      const first = patch('copy')
+      await vi.waitFor(() => expect(h.backend.copy).toHaveBeenCalledTimes(1))
+      vi.setSystemTime(Date.now() + 31_000)
+      await expect(patch('copy')).rejects.toMatchObject({ status: 507 })
+      finish()
+      await first
+      expect(h.backend.copy).toHaveBeenCalledTimes(1)
+      expect(await used()).toBe(STORAGE_LIMIT_BYTES - 4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('POST /api/files/upload-chunk', () => {
   it('refuses every chunk of a file that does not fit, by its total size', async () => {
     left(100)

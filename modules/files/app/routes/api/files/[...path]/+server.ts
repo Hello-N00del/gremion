@@ -5,7 +5,7 @@ import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
-import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
+import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/storage-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
@@ -258,7 +258,8 @@ export const PUT: RequestHandler = async (event) => {
   const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PUT', requestPath: paramPath })).path)
   const mkdir = event.url.searchParams.get('mkdir') === 'true'
   // the storage limit, outside the try: its refusal is answered as it is, never as an upstream failure
-  if (!mkdir) await assertRoomFor(incomingBytes(event.request), { reserve: true })
+  const settle = mkdir ? undefined : await assertRoomFor(incomingBytes(event.request), { reserve: true })
+  let stored = false
 
   try {
     if (mkdir) {
@@ -266,10 +267,13 @@ export const PUT: RequestHandler = async (event) => {
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
       await backend.upload(webdavPath, uname, event.request.body as ReadableStream<Uint8Array>, contentType)
+      stored = true
     }
     return json({ success: true })
   } catch (err) {
     throwBadGateway(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+  } finally {
+    settle?.(stored)
   }
 }
 
@@ -320,6 +324,9 @@ export const PATCH: RequestHandler = async (event) => {
   const { action, destination } = body
   if (!action || !destination) throw error(400, 'Missing action or destination')
   const target = decodeDestination(destination)
+  // set by a copy only: a move or a rename brings no new bytes
+  let settle: Settle | undefined
+  let stored = false
 
   try {
     if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath, lookup))) {
@@ -338,8 +345,9 @@ export const PATCH: RequestHandler = async (event) => {
       const destPath = buildWebdavPath(uname, (await resolveAddress(target, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       // a copy brings as many new bytes as its source holds
       const size = await createNextcloudClient({ webdavBearer: event.locals.accessToken ?? undefined }).sizeOf(webdavPath, uname)
-      await assertRoomFor(size, { reserve: true })
+      settle = await assertRoomFor(size, { reserve: true })
       await backend.copy(webdavPath, destPath, uname)
+      stored = true
     } else {
       throw error(400, `Unknown action: ${action}`)
     }
@@ -352,5 +360,7 @@ export const PATCH: RequestHandler = async (event) => {
       throw error(409, nameTaken())
     }
     throwBadGateway(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
+  } finally {
+    settle?.(stored)
   }
 }
