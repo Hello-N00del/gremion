@@ -127,8 +127,9 @@ function openDocumentType(bytes: Uint8Array): string {
   return ascii(bytes, 38 + view.getUint16(28, true), Math.min(view.getUint32(18, true), 100))
 }
 
-// Where the macros of a document stand. The two lists of libraries are there also without any macro.
-const OPEN_DOCUMENT_MACRO = /^(?:scripts\/|basic\/(?!(?:.*\/)?script-l[bc]\.xml$)).*[^/]$/
+// Where the macros of a document stand. The two lists of libraries are there also without any macro. The name
+// of an entry may hold any character, line breaks too.
+const OPEN_DOCUMENT_MACRO = /^(?:scripts\/|basic\/(?!(?:.*\/)?script-l[bc]\.xml$)).*[^/]$/s
 
 /** The type of an office document by its entries and the ending of its name; no document with macros. */
 function zipDocument(bytes: Uint8Array, ending: string): string | null {

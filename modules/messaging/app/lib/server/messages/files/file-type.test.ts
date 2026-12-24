@@ -81,6 +81,7 @@ const refused: [what: string, name: string, bytes: Uint8Array][] = [
   ['a macro file named .xlsx', 'a.xlsx', office('xl', ['xl/VBAProject.BIN'])],
   ['a text document with a Basic module', 'a.odt', odf('text', ['Basic/Standard/Module1.xml'])],
   ['a text document with a script', 'a.odt', odf('text', ['Scripts/python/run.py'])],
+  ['a text document with a script whose name holds a line break', 'a.odt', odf('text', ['Scripts/python/a\nb.py'])],
   ['a text document named .ods', 'a.ods', odf('text')],
   ['a drawing of the OpenDocument kind', 'a.odg', odf('graphics')],
   ['a ZIP without its directory', 'a.docx', office('word').subarray(0, 60)],
