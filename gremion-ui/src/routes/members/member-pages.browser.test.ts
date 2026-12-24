@@ -69,10 +69,13 @@ describe('the member area at 375 px', () => {
       expect(box('.member-main').width).toBeGreaterThanOrEqual(44)
       // the switch and its label stand beside the person, never over them
       expect(box('.toggle').left).toBeGreaterThanOrEqual(box('.member-main').right)
-      const reason = row.querySelector('[id*="-lock-"]')
-      if (reason) expect(reason.getBoundingClientRect().top).toBeGreaterThanOrEqual(box('.toggle').bottom)
     }
-    expect(view.container.querySelectorAll('[id*="-lock-"]')).toHaveLength(2)
+    const reasons = Array.from(view.container.querySelectorAll('[id*="-lock-"]'))
+    expect(reasons).toHaveLength(2)
+    for (const reason of reasons) {
+      const toggle = reason.closest('.member-row')!.querySelector('.toggle')!
+      expect(reason.getBoundingClientRect().top).toBeGreaterThanOrEqual(toggle.getBoundingClientRect().bottom)
+    }
     expect(Math.max(0, document.documentElement.scrollWidth - width)).toBe(0)
     document.body.style.padding = ''
   })
