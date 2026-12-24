@@ -891,6 +891,19 @@ describe('the pending list takes away the buttons the server would answer with a
     expect(h.reads.memberships.toSorted()).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8'])
   })
 
+  it('each row carries its own buttons, also beside an accepted one', async () => {
+    officeOnly()
+    stored({ placed: { membershipId: membership() } })
+    stored({ state: 'applied', placed: { membershipId: membership('accepted') } })
+    dir.users.get(h.rows[1].kcUserId)!.credentials = true
+    stored()
+    const listed = (await listPending(actor)).invites
+    expect(listed).toHaveLength(2)
+    const revocable = new Map(listed.map((i) => [i.inviteId, i.canRevoke ?? true]))
+    expect(revocable.get(h.rows[0].id)).toBe(false)
+    expect(revocable.get(h.rows[2].id)).toBe(true)
+  })
+
   it('reads one after the other within an invitation', async () => {
     officeOnly()
     h.grants.push({ id: 'g1', personId: 'p1', key: 'auditor', orgUnitId: null, live: true, at: 1 }, { id: 'g2', personId: 'p1', key: 'finance', orgUnitId: null, live: true, at: 1 })
