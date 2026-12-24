@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=7972160923d17199f041acb1776d238ae40349798cf952394942d602d7541d06 -->
+<!-- i18n-sync: source=compliance.md sha256=73b1e9bd1fbf8b656f19e20003dc648e404c02e00ab84f62a22b58dbf6363f70 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -130,7 +130,9 @@ Ein Löschantrag für eine Person, den die Verwaltung ausführt, behandelt den C
   „Unbekannt“, auch für Personen, die nicht gelöscht wurden, und die Antworten tragen für sie alle
   eine gemeinsame neutrale Absender-ID. Solange der Anmeldedienst ausgefallen ist, betrifft das
   jeden Absender, dessen Chat-Konto eingeschaltet ist und dessen Name nicht im Zwischenspeicher
-  liegt. Eine Seite behält eine solche Bezeichnung, bis sie neu geladen wird.
+  liegt. Dasselbe gilt für eine Person ohne verwendbaren gespeicherten Namen, wenn das Chat-Konto
+  nicht rechtzeitig gelesen werden kann. Eine Seite behält eine solche Bezeichnung, bis sie neu
+  geladen wird.
 - **Wann der Name wegbleibt.** Wenn die Löschberichte die Person kennen (gefunden über das
   Anmeldekonto), wenn es das Anmeldekonto nicht mehr gibt oder wenn das Chat-Konto abgeschaltet
   ist. Ein Bericht zählt ab dem Beginn seines Laufs, also auch ein Lauf, der auf halbem Weg

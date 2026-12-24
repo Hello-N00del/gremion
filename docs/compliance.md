@@ -119,7 +119,8 @@ An erasure request for a person, run by the administration, treats the chat like
   erasure reports cannot be read, the chat shows "Unknown" in place of the name, also for people who
   were not erased, and the answers carry one neutral sender id for all of them. While the sign-in
   service is down this is every sender whose chat account is on and whose name is not held in
-  memory. A page keeps such a label until it is loaded again.
+  memory. The same holds for a person without a usable stored name when the chat account cannot be
+  read in time. A page keeps such a label until it is loaded again.
 - **When the name is left out.** When the erasure reports know the person (found through the
   sign-in account), when the sign-in account is gone, or when the chat account is switched off. A
   report counts from the start of its run, so a run that stopped halfway counts too.
