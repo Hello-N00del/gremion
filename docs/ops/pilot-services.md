@@ -87,6 +87,13 @@ create with messaging ticked never connects to `messaging-postgres`.
   `tls.certresolver`, and a chain whose members the `traefik` service itself
   declares (`edge-hostpin-apex`, `edge-hsts-platform`, `edge-ratelimit-app`,
   `livekit-sfu-strip`). `/_synapse` (the admin API) is never routed.
+- Sign-in form posts have their own rate tier, `edge-ratelimit-signin` (60 a
+  minute, burst 120, per connection address): POSTs under the realm paths, taken
+  by the `keycloak-signin` router on the platform host and by
+  `tenant-<slug>.signin` on a customer host. Page loads and theme files stay on
+  the app tier. A request over the limit is answered with 429. The ops realm
+  keeps the stricter auth tier. A customer router file written by an earlier
+  release has no `.signin` router until it is written again.
 - Collabora is routed per tenant host: `@gremion/edge-routers` emits a
   `tenant-<slug>.office` router (`Host(...) && PathPrefix(/office)`, service
   `collabora@docker`) beside each host's app router, with the same chain minus
