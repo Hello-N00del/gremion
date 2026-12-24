@@ -146,6 +146,58 @@ describe('createAuditRetry', () => {
     expect(tries).toEqual(['a:1', 'b:3', 'a:2'])
   })
 
+  it('warns after 5 s and then every minute while one try is still running, and stops with it', async () => {
+    let settle!: () => void
+    const hanging = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    const deliver = createAuditRetry('test', async (_tenantId: string, event: Ev) => {
+      if (event.eventId === '1') await hanging
+    })
+
+    void deliver('a', ev('1'))
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(warn).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]![0])).toBe(
+      '[test] a write for tenant "a" is still running after 5 s, 1 event(s) queued',
+    )
+
+    await deliver('a', ev('2'))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(warn).toHaveBeenCalledTimes(3)
+    expect(String(warn.mock.calls[2]![0])).toContain('still running after 125 s, 2 event(s) queued')
+
+    settle()
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(warn).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('goes on when the warning about a running try cannot be logged', async () => {
+    warn.mockImplementation(() => {
+      throw new Error('log sink gone')
+    })
+    let settle!: () => void
+    const hanging = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    const written: string[] = []
+    const deliver = createAuditRetry('test', async (_tenantId: string, event: Ev) => {
+      if (event.eventId === '1') await hanging
+      written.push(event.eventId)
+    })
+
+    void deliver('a', ev('1'))
+    await deliver('a', ev('2'))
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(warn).toHaveBeenCalledTimes(2)
+    settle()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(written).toEqual(['1', '2'])
+  })
+
   it('retries a try that fails after the caller was released', async () => {
     let fail!: (err: unknown) => void
     const hanging = new Promise<void>((_resolve, reject) => {

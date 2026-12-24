@@ -16,6 +16,9 @@ const RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000]
 /** How long the caller waits for the first try. The try itself goes on. */
 const FIRST_TRY_WAIT_MS = 5_000
 
+/** While one try keeps running it is reported after FIRST_TRY_WAIT_MS and then again after each of these. */
+const STILL_RUNNING_EVERY_MS = 60_000
+
 /**
  * Codes that are retried on top of the ones isTransientDbStartupError knows. That function also
  * decides at boot between waiting and exiting, so it is not widened here.
@@ -54,6 +57,25 @@ function startTimer(run: () => void, ms: number): ReturnType<typeof setTimeout> 
 }
 
 /**
+ * Calls `report` with the seconds passed while something is still running. The returned function ends it.
+ * A report that throws is ignored: it runs in a timer, where nothing could catch it.
+ */
+function reportWhileRunning(report: (seconds: number) => void): () => void {
+  let passed = FIRST_TRY_WAIT_MS
+  const tick = (): void => {
+    timer = startTimer(tick, STILL_RUNNING_EVERY_MS)
+    try {
+      report(passed / 1000)
+    } catch {
+      // The write itself goes on, and the next report comes in a minute.
+    }
+    passed += STILL_RUNNING_EVERY_MS
+  }
+  let timer = startTimer(tick, FIRST_TRY_WAIT_MS)
+  return () => clearTimeout(timer)
+}
+
+/**
  * Deliver events through `work`, in order per customer. `work` is tried again after a database that
  * does not answer, so it has to be safe to run twice for one event. Any other error is logged and the
  * event is dropped.
@@ -76,9 +98,15 @@ export function createAuditRetry<E extends { eventId: string }>(
       try {
         // One try at a time. It is never given up on, so a hanging query is not run a second time
         // beside itself in the customer's small pool.
+        const stopReports = reportWhileRunning((seconds) =>
+          console.warn(
+            `[${label}] a write for tenant "${tenantId}" is still running after ${seconds} s, ${queue.length} event(s) queued`,
+          ),
+        )
         try {
           await work(tenantId, event)
         } finally {
+          stopReports()
           firstTrySettled()
         }
       } catch (err) {
