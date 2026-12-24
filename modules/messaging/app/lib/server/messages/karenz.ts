@@ -22,7 +22,7 @@ import {
   getRoomArchiveMarker, unarchiveRoom, archiveRoom, resolveMatrixError, MatrixUnavailableError, RoomNotFoundError,
 } from './admin/room-admin'
 import { getOrgUnit, listOrgUnits } from '$lib/server/governance/org-units-db'
-import { getResource } from '$lib/server/governance/provisioning/ledger'
+import { getResource, resourceHeldByAnotherUnit } from '$lib/server/governance/provisioning/ledger'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { getTenant, runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 import {
@@ -322,6 +322,12 @@ async function finalize(ctx: KarenzContext, opts: { dryRun: boolean }): Promise<
         // untrusted marker means the deletion did not happen. The item stays locked, so every pass reports it.
         ctx.log(`messaging: ${unitLabel(unitId)} has no trusted archive marker, nothing deleted`)
         if (!opts.dryRun) failures.push(unitLabel(unitId)) // a preview only counts, it does not fail
+        continue
+      }
+      // Nor a room that another unit's row holds. The item stays locked and is reported, as above.
+      if (await resourceHeldByAnotherUnit(unitId, 'matrix', item.externalId)) {
+        ctx.log(`messaging: ${unitLabel(unitId)} has a room that another unit holds, nothing deleted`)
+        if (!opts.dryRun) failures.push(unitLabel(unitId))
         continue
       }
       if (opts.dryRun) { rooms++; continue }

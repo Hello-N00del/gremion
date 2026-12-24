@@ -81,10 +81,9 @@ describe('seedUsers', () => {
 })
 
 function recordingAdapter(name: ProvisioningSubsystem['name'], log: string[]): ProvisioningSubsystem {
-  let n = 0
   return {
     name,
-    async ensureResource(unit) { log.push(`${name}:${unit.name}`); return { externalId: `${name}-${++n}` } },
+    async ensureResource(unit) { log.push(`${name}:${unit.name}`); return { externalId: `${name}-${unit.id}` } },
     async removeResource() {},
     async addMember() {}, async removeMember() {}, async reconcileMembers() {}
   }
