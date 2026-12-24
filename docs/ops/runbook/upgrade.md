@@ -1,6 +1,6 @@
 # Upgrade: one release onto a running installation
 
-- Version: 9.5.1
+- Version: 9.5.2
 - Status: provisional (see Known gaps)
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-200 (upgrade), TRD-206 (the pre-migration dump, R18-4), TRD-189 (blue/green as the deploy path)
@@ -637,6 +637,9 @@ docker compose --env-file "$f" ps governance-postgres                    # runni
 gremion-tenant init                           # renders etc/secrets/tenant-create/governance_pg_admin and etc/secrets/governance
 ```
 
+   Customers made before this step have no governance database yet: once the
+   release that ships `governance-ensure` is live, run it once (Known gap (g)).
+
 10. **Make gremion-ui's enablement reader (installations first brought up before TASK-044-b, once).**
     Run it right after the deploy has recorded the release (`runtime/current-tag` names the new tag), not
     before: `gremion-tenant init` runs the image of the colour that is live, and only the new release has
@@ -790,6 +793,7 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 
 ## Changelog
 
+- 9.5.2 (2026-12-24): the command `tenant-create governance-ensure` (Known gap (g)) makes the governance database of a customer created before the governance server existed, and with `--check` reads it; step 9 now ends with a pointer to it. Patch: one command and its check added to an existing procedure.
 - 9.5.1 (2026-12-13): step 11 adds `handover-postgres` to `BACKUP_POSTGRES_SERVICES` in `state.env` once the server runs, and says to run one backup afterwards. Without it every nightly backup is refused from the first night on (the registry check of `gremion-backup`). Patch: one command and its check added to an existing step. Since 2026-12-23 the post-condition also asks every customer's reconcile report for the check `kernel-app-reader`, which step 8 already names.
 - 9.5.0 (2026-12-09): the handover leaf. Step 2 gains a conditional, once-per-host block after the handover server keys: an `app-<colour>.env` rendered before the `handover-service` leaf lacks the two required keys `INTERNAL_HANDOVER_SECRET` and `HANDOVER_APP_PASSWORD` (required by the compose render whether or not the profile is on: the continuous deployment stops at its render stage and `gremion-deploy` at its image-set resolution, before any container is started, and `gremion-validate-env` fails closed); they are added by hand (no `--force` re-render), the password from the module password file `gremion-tenant init` writes, with the leaf URL the template declares, and `handover` is appended to `COMPOSE_PROFILES` of both colour files (not optional: gremion-ui is told to call the leaf, so a colour without it fails `gremion-verify`). `state.env` does not name the profile before the container exists: a state project with a profile service and no container is unhealthy: the release precheck refuses every release (`state_unhealthy`) and the watch of a running release marks `shared.state_ok` false and pauses. The order that does not break a release: the `state.env` keys and `gremion-tenant init`, this block, the validation, the deploy, then the new step 11, which creates the `handover-postgres` container after the deploy (the deploy never recreates the state project; the create waits for healthy with `--wait`) and only then appends `handover` to the `COMPOSE_PROFILES` of `state.env`. Minor: a conditional step part and a once-per-host step added that an install already carrying them skips.
 - 9.4.0 (2026-12-08): gremion-ui's enablement reader (TASK-044-b). Step 2 gains a conditional, once-per-host block: a `state.env` and an `app-<colour>.env` rendered before the role lack the two keys `UI_ENABLEMENT_DB_USER` and `UI_ENABLEMENT_DB_PASSWORD`; both are appended by hand (no `--force` re-render), ONE generated value in all three files. New step 10, after the deploy: `gremion-tenant init` (it reads the live colour's env file) makes the role (before the deploy it runs the old image and makes none), with its post-condition line and a check of the enabled rows. Nothing fails to start without the keys (the compose treats them as optional); until step 2 ran, `gremion-validate-env` fails closed on them and `gremion-tenant init` exits 2 naming the key. An empty URL means level 1 is not enforced; filled keys turn it on for a gremion-ui that reads level 1, and then every toggleable module of every customer answers 503 until the role exists and a module without an enabled row goes off: the role (step 10) and the row check come before the gremion-ui that reads level 1 is released, so hold that release. Minor: a step added that an install already carrying the role skips.

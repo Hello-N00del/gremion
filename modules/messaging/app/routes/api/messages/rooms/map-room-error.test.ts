@@ -42,6 +42,15 @@ describe('mapRoomError', () => {
     })
   })
 
+  it('409s a room that another unit holds with a text that says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = mapRoomError(new RoomConflictError('!held:matrix.test', true))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      success: false, error: 'room belongs to another unit', data: { roomId: '!held:matrix.test' },
+    })
+  })
+
   it('404s RoomNotFoundError with its own (application-level, not upstream) message', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = mapRoomError(new RoomNotFoundError('org unit not found: u1'))

@@ -21,6 +21,7 @@ import { deprovisionOrgUnit, updateOrgUnitProvisioned } from '$lib/server/govern
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
 import { forbidden, recordAudit, recordNewAudit, refuse, rosterSource, sourceUnreadable, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { deleteCommitteeInKernel } from '$lib/server/governance/committee-delete'
+import type { Subsystem } from '$lib/server/governance/provisioning/types'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
 import { renameOrMoveCommittee } from '$lib/server/roster/unit-writer'
 import { RosterPortError } from '$lib/server/roster/write-fence'
@@ -169,11 +170,13 @@ export const DELETE: RequestHandler = async (event) => {
 
   const source = await rosterSource()
   if (source === null) return sourceUnreadable()
+  // the services whose resource was not deleted (held by another unit too, or a group of the platform): said in the answer
+  const kept: Subsystem[] = []
   if (source === 'kernel') {
     // KERNEL MODE: the order of committee-delete.ts (every step that can still refuse comes before the first destruction outside the database)
     let refusal: Response | null
     try {
-      refusal = await deleteCommitteeInKernel(params.id, modules)
+      refusal = await deleteCommitteeInKernel(params.id, modules, kept)
     } catch (err) {
       const failure = writeFailure(err)
       if (failure) return failure
@@ -209,6 +212,7 @@ export const DELETE: RequestHandler = async (event) => {
             json({ success: false, error: m['api.tearingDownIndividualServices'](), data: { report } }, { status: 207 })
           )
         }
+        kept.push(...report.subsystems.filter((s) => s.kept).map((s) => s.subsystem))
       })
     } catch (err) {
       if (err instanceof RollbackWith) return err.response
@@ -223,5 +227,5 @@ export const DELETE: RequestHandler = async (event) => {
   await recordAudit(source, {
     userId: user.id, field: 'org_unit.delete', oldValue: unit.name, newValue: params.id
   })
-  return json(withWarnings({ success: true, data: null }))
+  return json(withWarnings({ success: true, data: kept.length > 0 ? { kept } : null }))
 }

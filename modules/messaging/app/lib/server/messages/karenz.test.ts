@@ -27,6 +27,8 @@ vi.mock('$lib/server/tenant/context', () => ({
 interface Unit { id: string; name: string }
 const units: Unit[] = []
 const ledger = new Map<string, { status: string; external_id: string | null }>()
+const heldElsewhere = (unitId: string, externalId: string) =>
+  [...ledger].some(([unit, row]) => unit !== unitId && row.external_id === externalId)
 let detachFailures = 0
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: async (id: string) => units.find((u) => u.id === id) ?? null,
@@ -36,12 +38,15 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => ledger.get(unitId) ?? null,
   enqueueResources: async () => undefined,
+  resourceHeldByAnotherUnit: async (unitId: string, _s: string, externalId: string) => heldElsewhere(unitId, externalId),
+  claimResourceExternalId: async (unitId: string, _s: string, externalId: string) => !heldElsewhere(unitId, externalId),
   markResourceOk: async (unitId: string, _s: string, externalId: string) => {
     ledger.set(unitId, { status: 'ok', external_id: externalId })
   },
 }))
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({
   attachSubsystem: vi.fn(),
+  keepSharedResource: async () => false,
   releaseSubsystem: async (unitId: string, _s: string, teardown: (id: string | null) => Promise<void>) => {
     const before = ledger.get(unitId)
     await teardown(before?.external_id ?? null)
@@ -83,6 +88,7 @@ const rooms = new Map<string, FakeRoom>()
 const aliases = new Map<string, string>()
 let faults: Array<{ match: (url: string, method: string) => boolean; once: boolean; status?: number; error?: string }> = []
 let writes: Array<{ method: string; url: string }> = []
+let createdRooms = 0
 
 function addRoom(id: string, opts: { alias?: string; creator?: string } = {}): FakeRoom {
   const room: FakeRoom = { id, creator: opts.creator ?? BOT, state: new Map() }
@@ -138,9 +144,22 @@ async function homeserver(url: string, init?: RequestInit): Promise<Response> {
   const dir = /^\/_matrix\/client\/v3\/directory\/room\/([^?]+)/.exec(path)
   if (dir) {
     const alias = decodeURIComponent(dir[1]!)
-    if (method === 'PUT') { aliases.set(alias, JSON.parse(init!.body as string).room_id); return json({}) }
+    if (method === 'PUT') {
+      // Synapse refuses to create an alias that exists
+      if (aliases.has(alias)) return json({ errcode: 'M_UNKNOWN', error: `Room alias ${alias} already exists` }, 409)
+      aliases.set(alias, JSON.parse(init!.body as string).room_id)
+      return json({})
+    }
     if (method === 'DELETE') { aliases.delete(alias); return json({}) }
     return aliases.has(alias) ? json({ room_id: aliases.get(alias) }) : notFound()
+  }
+
+  if (path === '/_matrix/client/v3/createRoom') {
+    const localpart = (JSON.parse(init!.body as string) as { room_alias_name?: string }).room_alias_name
+    const alias = localpart ? `#${localpart}:matrix.test` : undefined
+    if (alias && aliases.has(alias)) return json({ errcode: 'M_ROOM_IN_USE', error: 'Room alias already taken' }, 400)
+    const room = addRoom(`!new${++createdRooms}:matrix.test`, alias ? { alias } : {})
+    return json({ room_id: room.id })
   }
 
   if (path.endsWith('/make_room_admin')) return json({})
@@ -231,6 +250,7 @@ describe('messagingKarenz', () => {
     aliases.clear()
     faults = []
     writes = []
+    createdRooms = 0
     fetchMock = vi.fn(homeserver)
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -273,6 +293,27 @@ describe('messagingKarenz', () => {
       expect(writes.filter((w) => w.url.includes(encodeURIComponent('!meet:matrix.test')))).toEqual([])
       expect(markerOf('!meet:matrix.test')).toBeUndefined()
       expect(levelsOf('!meet:matrix.test')).toEqual(originalLevels())
+    })
+
+    it('two units of one name that are archived in the same minute get an archive alias each, and both restore', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-01T12:00:00Z') })
+      try {
+        addUnitRoom({ id: 'u1', name: 'Vorstand' }, '!r1:matrix.test', '#stura-vorstand:matrix.test')
+        units.push({ id: 'u2', name: 'Vorstand' })
+        ledger.set('u2', { status: 'ok', external_id: '!r2:matrix.test' })
+        addRoom('!r2:matrix.test')
+
+        await karenz.messagingKarenz.switchOff(ctx)
+        const archiveAliases = ['!r1:matrix.test', '!r2:matrix.test'].map((id) => markerOf(id)!.archive_alias as string)
+        expect(new Set(archiveAliases).size).toBe(2)
+        expect(archiveAliases.map((a) => aliases.get(a))).toEqual(['!r1:matrix.test', '!r2:matrix.test'])
+        expect([stateOf({ externalId: '!r1:matrix.test' }), stateOf({ externalId: '!r2:matrix.test' })]).toEqual(['locked', 'locked'])
+
+        await karenz.messagingKarenz.restore(ctx)
+        expect([ledger.get('u1')?.external_id, ledger.get('u2')?.external_id]).toEqual(['!r1:matrix.test', '!r2:matrix.test'])
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('a meeting-linked room that sits in the ledger is kept, never archived', async () => {
@@ -846,6 +887,35 @@ describe('messagingKarenz', () => {
     })
   })
 
+  describe('a room that another unit holds', () => {
+    it('is not deleted on the final day, and the step reports it', async () => {
+      units.push({ id: 'u1', name: 'Vorstand' }, { id: 'u2', name: 'Vorstand' })
+      ledger.set('u2', { status: 'ok', external_id: '!r:matrix.test' })
+      addRoom('!r:matrix.test').state.set('org.gremion.room.archived', { org_unit_id: 'u1', tenant_id: 'default', archived_at: '2026-11-01T00:00:00Z' })
+      await store.items.upsert({ kind: 'room', externalId: '!r:matrix.test', state: 'locked', payload: { unitId: 'u1' } })
+
+      await expect(karenz.messagingKarenz.finalize(ctx, { dryRun: true })).resolves.toEqual({ deleted: { rooms: 0 } })
+      await expect(karenz.messagingKarenz.finalize(ctx, { dryRun: false })).rejects.toThrow(KarenzPartialError)
+      expect(rooms.has('!r:matrix.test')).toBe(true)
+      expect(stateOf({ externalId: '!r:matrix.test' })).toBe('locked')
+    })
+  })
+
+  describe('the room overview', () => {
+    it('offers no restore of an archived room that another unit holds, and says why', async () => {
+      const list = [{ id: 'u1', name: 'Vorstand' }, { id: 'u2', name: 'Vorstand' }]
+      units.push(...list)
+      ledger.set('u2', { status: 'ok', external_id: '!r:matrix.test' })
+      for (const id of ['!r:matrix.test', '!mine:matrix.test']) {
+        addRoom(id).state.set('org.gremion.room.archived', { org_unit_id: 'u1', tenant_id: 'default', archived_at: '2026-11-01T00:00:00Z' })
+      }
+      const { listOverview } = await import('./admin/room-admin')
+      const byRoom = new Map((await listOverview(list)).archivedRooms.map((room) => [room.roomId, room]))
+      expect(byRoom.get('!r:matrix.test')).toMatchObject({ restorable: false, restoreBlockedBy: 'held_elsewhere' })
+      expect(byRoom.get('!mine:matrix.test')).toMatchObject({ restorable: true })
+    })
+  })
+
   describe('the deletion preview', () => {
     it('counts a room whose ledger row is failed but still names it', async () => {
       seed()
@@ -1024,6 +1094,134 @@ describe('messagingKarenz', () => {
       expect(d.retained).toHaveLength(1)
       expect(d.retained[0]).toMatchObject({ count: 1, retentionClass: 'RC-MSG-LINK' })
       expect(d.retained[0]!.label).toContain('Terminbezug')
+    })
+  })
+
+  describe('which unit a room belongs to', () => {
+    /** The provisioning of a unit, as the orchestrator runs it: the real adapter, asking the ledger for each room. */
+    async function provision(unit: Unit): Promise<string> {
+      const { createMatrixSubsystem } = await import('./provisioning/matrix-subsystem')
+      const { getMatrixClient } = await import('./matrix-client')
+      const { getSynapseAdmin } = await import('./synapse-admin')
+      const roomAdmin = await import('./admin/room-admin')
+      const subsystem = createMatrixSubsystem(
+        { matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc: {} as never, isRoomArchived: roomAdmin.isRoomArchived },
+        'matrix.test',
+      )
+      const { externalId } = await subsystem.ensureResource(
+        unit as never,
+        { parentKeycloakGroupId: null, claimExternalId: async (id: string) => !heldElsewhere(unit.id, id) },
+        null,
+      )
+      ledger.set(unit.id, { status: 'ok', external_id: externalId })
+      return externalId
+    }
+    const KULTUR = '#stura-kultur:matrix.test'
+    const archivedFor = (roomId: string, unitId: string) =>
+      addRoom(roomId, { alias: KULTUR }).state.set('org.gremion.room.archived', { org_unit_id: unitId, tenant_id: 'default', archived_at: '2026-10-01T00:00:00Z' })
+
+    it('an archived room that still carries a unit alias stays with the unit that archived it', async () => {
+      units.push({ id: 'a', name: 'Kunst' })
+      archivedFor('!old:matrix.test', 'a')
+      const b = { id: 'b', name: 'Kultur' }
+      units.push(b)
+
+      const own = await provision(b)
+      expect(own).not.toBe('!old:matrix.test')
+      expect(rooms.has(own)).toBe(true)
+
+      const { unarchiveRoom, deleteRoom } = await import('./admin/room-admin')
+      await unarchiveRoom('a', '!old:matrix.test', { userId: 'admin' })
+      expect(ledger.get('a')?.external_id).toBe('!old:matrix.test')
+      expect(ledger.get('b')?.external_id).toBe(own)
+      await deleteRoom('a', '!old:matrix.test', { userId: 'admin' })
+      expect(rooms.has(own)).toBe(true)
+    })
+
+    it('a unit whose own archived room still carries its alias gets a new room, and the archived one is left as it is', async () => {
+      const a = { id: 'a', name: 'Kultur' }
+      units.push(a)
+      archivedFor('!old:matrix.test', 'a')
+      expect(await provision(a)).not.toBe('!old:matrix.test')
+      expect(markerOf('!old:matrix.test')?.org_unit_id).toBe('a')
+    })
+
+    it('an archived room that the admin bot did not create is not taken either', async () => {
+      const b = { id: 'b', name: 'Kultur' }
+      units.push(b)
+      addRoom('!older:matrix.test', { alias: KULTUR, creator: '@someone:matrix.test' })
+        .state.set('org.gremion.room.archived', { org_unit_id: 'a', tenant_id: 'default', archived_at: '2026-10-01T00:00:00Z' })
+      expect(await provision(b)).not.toBe('!older:matrix.test')
+    })
+
+    it('namespaced: archiving a renamed unit frees the customer alias its room was made with', async () => {
+      process.env.MATRIX_IDENTITY = 'namespaced'
+      try {
+        const alias = '#stura.default.kultur:matrix.test'
+        addUnitRoom({ id: 'a', name: 'Kunst' }, '!a:matrix.test', alias)
+        const { archiveRoom } = await import('./admin/room-admin')
+        await archiveRoom('a', { userId: 'admin' })
+        expect(aliases.has(alias)).toBe(false)
+      } finally {
+        delete process.env.MATRIX_IDENTITY
+      }
+    })
+
+    it('archiving a renamed unit frees the alias its room was made with, and the next unit of that name takes it', async () => {
+      addUnitRoom({ id: 'a', name: 'Kultur' }, '!a:matrix.test', KULTUR)
+      units[0]!.name = 'Kunst'
+      const { archiveRoom, unarchiveRoom } = await import('./admin/room-admin')
+      await archiveRoom('a', { userId: 'admin' })
+      expect(aliases.has(KULTUR)).toBe(false)
+
+      const b = { id: 'b', name: 'Kultur' }
+      units.push(b)
+      const own = await provision(b)
+      expect(aliases.get(KULTUR)).toBe(own)
+      await unarchiveRoom('a', '!a:matrix.test', { userId: 'admin' })
+      expect(aliases.get('#stura-kunst:matrix.test')).toBe('!a:matrix.test')
+      expect(aliases.get(KULTUR)).toBe(own)
+    })
+
+    it('the archive leaves a unit alias that points at another room', async () => {
+      addUnitRoom({ id: 'a', name: 'Kunst' }, '!a:matrix.test', KULTUR)
+      addRoom('!other:matrix.test')
+      aliases.set(KULTUR, '!other:matrix.test')
+      const { archiveRoom } = await import('./admin/room-admin')
+      await archiveRoom('a', { userId: 'admin' })
+      expect(aliases.get(KULTUR)).toBe('!other:matrix.test')
+    })
+
+    it('the archive releases no alias that is not a unit alias', async () => {
+      addUnitRoom({ id: 'a', name: 'Kunst' }, '!a:matrix.test', '#meeting-evt1:matrix.test')
+      const { archiveRoom } = await import('./admin/room-admin')
+      await archiveRoom('a', { userId: 'admin' })
+      expect(aliases.get('#meeting-evt1:matrix.test')).toBe('!a:matrix.test')
+    })
+
+    it('a restored room behind the alias is taken again', async () => {
+      const a = { id: 'a', name: 'Kultur' }
+      units.push(a)
+      addRoom('!back:matrix.test', { alias: KULTUR }).state.set('org.gremion.room.archived', { unarchived_at: '2026-10-02T00:00:00Z' })
+      expect(await provision(a)).toBe('!back:matrix.test')
+    })
+
+    it('a room behind the alias whose state the admin bot cannot read is taken as before', async () => {
+      const a = { id: 'a', name: 'Kultur' }
+      units.push(a)
+      addRoom('!closed:matrix.test', { alias: KULTUR })
+      faults.push({ match: (url) => url.includes(encodeURIComponent('!closed:matrix.test')), once: false, status: 403, error: 'User is not in the room' })
+      expect(await provision(a)).toBe('!closed:matrix.test')
+    })
+
+    it('a state read that fails for another reason fails the provisioning, and no room is taken or made', async () => {
+      const a = { id: 'a', name: 'Kultur' }
+      units.push(a)
+      addRoom('!slow:matrix.test', { alias: KULTUR })
+      faults.push({ match: (url) => url.includes('org.gremion.room.archived'), once: false, status: 503 })
+      await expect(provision(a)).rejects.toThrow(/503/)
+      expect(ledger.has('a')).toBe(false)
+      expect(createdRooms).toBe(0)
     })
   })
 })

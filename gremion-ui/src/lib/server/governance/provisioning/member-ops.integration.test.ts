@@ -20,6 +20,7 @@ describe('037 provisioning_member_ops schema', () => {
 })
 
 import { enqueueMemberRemoveOps, listDueMemberOps, getMemberOps, markMemberOpOk, markMemberOpFailed } from './member-ops'
+import { openRemovalSubjects } from './member-remove-guard'
 import { GIVE_UP_AFTER_SECONDS } from './ledger'
 
 async function seedUnit(name = 'MO Test'): Promise<string> {
@@ -48,6 +49,17 @@ describe('member-ops outbox', () => {
     await markMemberOpOk(id)
     expect((await getMemberOps(unit))[0].status).toBe('ok')
     expect((await listDueMemberOps()).some((o) => o.id === id)).toBe(false)
+  })
+  it('names the people whose removal from a unit is still open, each once, on the given transaction', async () => {
+    const [unit, other] = [await seedUnit(), await seedUnit()]
+    await getDb().begin(async (tx) => {
+      await enqueueMemberRemoveOps(tx, unit, 'user-open', ['keycloak', 'matrix'])
+      await enqueueMemberRemoveOps(tx, unit, 'user-done', ['keycloak'])
+      await enqueueMemberRemoveOps(tx, other, 'user-elsewhere', ['keycloak'])
+    })
+    const done = (await getMemberOps(unit)).find((o) => o.user_keycloak_id === 'user-done')!
+    await markMemberOpOk(done.id)
+    expect(await getDb().begin((tx) => openRemovalSubjects(unit, tx))).toEqual(['user-open'])
   })
   it('excludes a terminally-aged failed op from due', async () => {
     const unit = await seedUnit()
