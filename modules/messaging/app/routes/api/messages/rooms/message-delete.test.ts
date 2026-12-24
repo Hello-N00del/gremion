@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   redactEventAsAdmin: vi.fn(),
   getRoomStateEvent: vi.fn(),
   makeRoomAdmin: vi.fn(),
+  removeFilesOf: vi.fn(),
   listOrgUnits: vi.fn(),
   getResource: vi.fn(),
   writeAuditEntry: vi.fn(),
@@ -42,7 +43,7 @@ vi.mock('$lib/server/messages/matrix-client', () => ({
   }),
 }))
 vi.mock('$lib/server/messages/synapse-admin', () => ({
-  getSynapseAdmin: () => ({ makeRoomAdmin: h.makeRoomAdmin }),
+  getSynapseAdmin: () => ({ makeRoomAdmin: h.makeRoomAdmin, removeFilesOf: h.removeFilesOf }),
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(), listOrgUnits: h.listOrgUnits, setSubsystemWanted: vi.fn(),
@@ -150,6 +151,7 @@ beforeEach(() => {
   h.redactEventAsAdmin.mockResolvedValue(undefined)
   h.getRoomStateEvent.mockResolvedValue(null)
   h.makeRoomAdmin.mockResolvedValue(undefined)
+  h.removeFilesOf.mockResolvedValue(0)
   h.listOrgUnits.mockResolvedValue([{ id: 'u1', name: 'Board' }])
   h.getResource.mockImplementation(async (unitId: string) =>
     unitId === 'u1' ? { status: 'ok', external_id: ROOM } : null)
@@ -562,5 +564,136 @@ describe('DELETE message: the reason', () => {
     expect(result.status).toBeGreaterThanOrEqual(400)
     expect(result.status).toBeLessThan(500)
     expectNothingRedacted()
+  })
+})
+
+describe('DELETE message: the files of the message', () => {
+  const file = (id: string) => ({ mxc: `mxc://matrix.test/${id}`, name: `${id}.png`, type: 'image/png', view: 'image' })
+  const withFiles = (sender: string, ...ids: string[]) => ({ ...eventBy(sender), files: ids.map(file) })
+  const mxc = (id: string) => `mxc://matrix.test/${id}`
+
+  /** The chat server's files by id and uploader; the fake removes a file only for the one who uploaded it, as the
+   *  admin client does. */
+  function stored(uploaders: Record<string, string>): Map<string, string> {
+    const files = new Map(Object.entries(uploaders).map(([id, user]) => [mxc(id), user]))
+    h.removeFilesOf.mockImplementation(async (sender: string, mxcs: string[]) => {
+      for (const address of mxcs) if (files.get(address) === sender) files.delete(address)
+      return 0
+    })
+    return files
+  }
+
+  const after = (later: ReturnType<typeof vi.fn>, earlier: ReturnType<typeof vi.fn>) =>
+    expect(later.mock.invocationCallOrder[0]!).toBeGreaterThan(earlier.mock.invocationCallOrder[0]!)
+
+  it('of an own photo go after it is redacted', async () => {
+    h.getEvent.mockResolvedValue(withFiles(ME, 'photo'))
+    const files = stored({ photo: ME })
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('photo')]]])
+    after(h.removeFilesOf, h.redactEvent)
+    expect(files.size).toBe(0)
+  })
+
+  it('of a group deleted by an admin go for the sender of the message, not for the admin', async () => {
+    h.getEvent.mockResolvedValue(withFiles(OTHER, 'a', 'b', 'c'))
+    const files = stored({ a: OTHER, b: OTHER, c: OTHER })
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a'), mxc('b'), mxc('c')]]])
+    after(h.removeFilesOf, h.redactEventAsAdmin)
+    expect(files.size).toBe(0)
+    expectAudit('ca-1', 'ok')
+  })
+
+  it('are read as the service account when the admin is not in the room', async () => {
+    h.getEvent.mockResolvedValue(null)
+    h.getEventAsAdmin.mockResolvedValue(withFiles(OTHER, 'a'))
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')]]])
+    after(h.removeFilesOf, h.redactEventAsAdmin)
+  })
+
+  it('go with an own message in an archived room, deleted by an admin', async () => {
+    h.getEvent.mockResolvedValue(withFiles(ME, 'a'))
+    h.getResource.mockResolvedValue(null)
+    archived(ROOM)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('a')]]])
+  })
+
+  it('stays when another person uploaded it; the message goes', async () => {
+    h.getEvent.mockResolvedValue(withFiles(ME, 'theirs'))
+    const files = stored({ theirs: OTHER })
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(h.redactEvent).toHaveBeenCalledTimes(1)
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('theirs')]]])
+    expect(files.size).toBe(1)
+  })
+
+  it.each([
+    ['their own message', MEMBER, ME],
+    ['moderation', COUNCIL_ADMIN, OTHER],
+  ])('that cannot be removed leave the message deleted, with one log line (%s)', async (_name, user, sender) => {
+    for (const fail of [() => h.removeFilesOf.mockResolvedValue(1), () => h.removeFilesOf.mockRejectedValue(new Error('down'))]) {
+      fail()
+      vi.mocked(console.error).mockClear()
+      h.getEvent.mockResolvedValue(withFiles(sender, 'a'))
+
+      expectDeleted(await remove({ user }))
+
+      const lines = vi.mocked(console.error).mock.calls.map((args) => args.map(String).join(' '))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain(ROOM)
+      expect(lines[0]).not.toMatch(/mxc|example\.org|a\.png/)
+    }
+  })
+
+  it.each([
+    ['their own message', MEMBER, ME],
+    ['moderation', COUNCIL_ADMIN, OTHER],
+  ])('are not touched when the redaction fails (%s)', async (_name, user, sender) => {
+    h.getEvent.mockResolvedValue(withFiles(sender, 'a'))
+    h.redactEvent.mockRejectedValue(inProcess(500))
+    h.redactEventAsAdmin.mockRejectedValue(inProcess(500))
+
+    expect((await remove({ user })).status).toBe(503)
+    expect(h.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('go also when the audit entry cannot be written', async () => {
+    h.getEvent.mockResolvedValue(withFiles(OTHER, 'a'))
+    h.writeAuditEntry.mockRejectedValue(new Error('no database'))
+
+    await remove({ user: COUNCIL_ADMIN })
+
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')]]])
+  })
+
+  it.each([
+    ['their own message', MEMBER, ME],
+    ['moderation', COUNCIL_ADMIN, OTHER],
+  ])('cause no request for a message without files (%s)', async (_name, user, sender) => {
+    h.getEvent.mockResolvedValue(eventBy(sender))
+
+    expectDeleted(await remove({ user }))
+
+    expect(h.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('are not touched for a caller who may not delete the message', async () => {
+    h.getEvent.mockResolvedValue(withFiles(OTHER, 'a'))
+
+    expect((await remove({ user: MEMBER })).status).toBe(403)
+    expect(h.removeFilesOf).not.toHaveBeenCalled()
   })
 })

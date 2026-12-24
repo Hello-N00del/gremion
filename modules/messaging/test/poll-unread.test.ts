@@ -1,0 +1,70 @@
+// Leaf side of the unread count of a room: a message and a new poll count, a vote and the end of a poll do not.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMatrixClient } from '../src/matrix/matrix-client.ts'
+
+const FIRST = '!first:matrix.test'
+const SECOND = '!second:matrix.test'
+const START = 'org.matrix.msc3381.poll.start'
+const RESPONSE = 'org.matrix.msc3381.poll.response'
+const END = 'org.matrix.msc3381.poll.end'
+
+const entry = (roomId: string, type: string, read = false) => ({ room_id: roomId, read, event: { type } })
+// What the chat server lists: the first room holds one unread message and one unread poll among entries
+// that do not count, the second one unread poll.
+const NOTIFICATIONS = [
+  entry(FIRST, 'm.room.message'),
+  entry(FIRST, START),
+  entry(FIRST, START, true),
+  entry(FIRST, RESPONSE),
+  entry(FIRST, END),
+  entry(FIRST, 'm.room.member'),
+  entry(SECOND, START),
+]
+const voteOnly = {
+  event_id: '$vote',
+  sender: '@a:matrix.test',
+  type: RESPONSE,
+  origin_server_ts: 11,
+  content: { 'm.relates_to': { rel_type: 'm.reference', event_id: '$poll' }, [RESPONSE]: { answers: ['1'] } },
+}
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+
+const serve = (notifications: unknown[]) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.includes('/notifications')
+        ? json({ notifications })
+        : json({
+            next_batch: 's2',
+            rooms: { join: { [FIRST]: { timeline: { events: [voteOnly] } }, [SECOND]: { timeline: { events: [voteOnly] } } } },
+          }),
+    ),
+  )
+
+const client = () => createMatrixClient({ baseUrl: 'http://matrix.test:8008' })
+
+describe('unread counts with polls', () => {
+  beforeEach(() => serve(NOTIFICATIONS))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('counts an unread message and an unread poll, not a read poll, a vote, a poll end or a membership', async () => {
+    const counts = await client().unreadMessageCountsByRoom('user-token')
+    expect(Object.fromEntries(counts)).toEqual({ [FIRST]: 2, [SECOND]: 1 })
+  })
+
+  it('gives the same counts through sync for a batch that holds only a vote', async () => {
+    const res = await client().sync('user-token', 's1')
+    expect(res.rooms.map((r) => [r.roomId, r.unreadCount])).toEqual([[FIRST, 2], [SECOND, 1]])
+  })
+
+  it('leaves the count of a room as it was when only a vote arrives', async () => {
+    serve([entry(FIRST, 'm.room.message'), entry(FIRST, RESPONSE)])
+    const res = await client().sync('user-token', 's1')
+    expect(res.rooms.map((r) => [r.roomId, r.unreadCount])).toEqual([[FIRST, 1], [SECOND, 0]])
+  })
+})

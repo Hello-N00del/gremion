@@ -1,6 +1,7 @@
 import { getTenant } from '$lib/server/tenant/context'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { resolveSecret } from '$lib/server/tenant/secrets'
+import { parseFiles } from './files/file-events'
 
 interface SynapseErrorBody {
   errcode?: string
@@ -17,6 +18,12 @@ class SynapseError extends Error {
     this.name = 'SynapseError'
   }
 }
+
+// The address of a file in the chat server: mxc://<server>/<media id>.
+const FILE_ADDRESS = /^mxc:\/\/([^/]+)\/([A-Za-z0-9_-]+)$/
+// The chat server makes ids of 24 characters. A longer one than this is no file of it.
+const MAX_MEDIA_ID = 128
+const REMOVALS_AT_ONCE = 5
 
 class SynapseAdminClient {
   private readonly baseUrl: string
@@ -260,9 +267,115 @@ class SynapseAdminClient {
     })
   }
 
-  // Deletes a room: blocks re-joins and purges its history.
+  /** The media id of an address of a file of this server; null for every other address. */
+  private ownMediaId(mxc: string | null): string | null {
+    const [, server, id] = (mxc === null ? null : FILE_ADDRESS.exec(mxc)) ?? []
+    return server === this.serverName && id !== undefined && id.length <= MAX_MEDIA_ID ? id : null
+  }
+
+  private mediaPath(mxc: string): string {
+    const id = this.ownMediaId(mxc)
+    if (id === null) throw new Error('not the address of a file of this server')
+    return `/_synapse/admin/v1/media/${encodeURIComponent(this.serverName)}/${encodeURIComponent(id)}`
+  }
+
+  /** The chat account that uploaded a file of this server; null when it has none or the file is unknown.
+   *  GET /_synapse/admin/v1/media/{server}/{id} */
+  async getFileUploader(mxc: string): Promise<string | null> {
+    try {
+      const res = (await this.apiRequest('GET', this.mediaPath(mxc))) as { media_info?: { user_id?: unknown } }
+      const uploader = res.media_info?.user_id
+      return typeof uploader === 'string' ? uploader : null
+    } catch (err) {
+      if (err instanceof SynapseError && err.status === 404) return null
+      throw err
+    }
+  }
+
+  /** Removes a file of this server; one that is gone counts as removed.
+   *  DELETE /_synapse/admin/v1/media/{server}/{id} */
+  async deleteFile(mxc: string): Promise<void> {
+    try {
+      await this.apiRequest('DELETE', this.mediaPath(mxc))
+    } catch (err) {
+      if (!(err instanceof SynapseError && err.status === 404)) throw err
+    }
+  }
+
+  /** Removes those of the named files that `sender` uploaded and answers how many could not be removed.
+   *
+   *  A message can name any address, so the uploader is looked at: without that, somebody could name the file of
+   *  another person in a message of their own and remove it by deleting that message.
+   *
+   *  The content of a message is free, so only a failed request for a file of this server counts. An address that
+   *  is unreadable, names another server, is unknown here or is the file of somebody else is skipped and not
+   *  counted: it can never be removed, and a repeat could never succeed. */
+  async removeFilesOf(sender: string, mxcs: ReadonlyArray<string | null>): Promise<number> {
+    const own = [...new Set(mxcs)].filter((mxc): mxc is string => this.ownMediaId(mxc) !== null)
+    let next = 0
+    let failed = 0
+    const work = async () => {
+      while (next < own.length) {
+        const mxc = own[next++]!
+        try {
+          if ((await this.getFileUploader(mxc)) === sender) await this.deleteFile(mxc)
+        } catch {
+          failed++
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(REMOVALS_AT_ONCE, own.length) }, work))
+    return failed
+  }
+
+  /** The addresses the messages of a room name, by sender; none for a room the chat server does not know. The
+   *  messages are read, because the list of media the chat server offers for a room sees only the first file of a
+   *  message with several.
+   *  GET /_synapse/admin/v1/rooms/{roomId}/messages */
+  private async roomFiles(roomId: string): Promise<Map<string, Array<string | null>>> {
+    const files = new Map<string, Array<string | null>>()
+    const params = new URLSearchParams({
+      dir: 'b',
+      limit: '100',
+      // A message with several files has its first one at the top, so the filter finds it too.
+      filter: JSON.stringify({ types: ['m.room.message'], contains_url: true })
+    })
+    const path = `/_synapse/admin/v1/rooms/${encodeURIComponent(roomId)}/messages`
+    const seen = new Set<string>()
+    for (;;) {
+      let page: { chunk?: Array<{ type?: unknown; sender?: unknown; content?: unknown }>; end?: string }
+      try {
+        page = (await this.apiRequest('GET', `${path}?${params}`)) as typeof page
+      } catch (err) {
+        if (err instanceof SynapseError && err.status === 404) return files
+        throw err
+      }
+      for (const { type, sender, content } of page.chunk ?? []) {
+        if (type !== 'm.room.message' || typeof sender !== 'string') continue
+        const parsed = parseFiles(content)
+        if (!parsed) continue
+        const named = files.get(sender) ?? []
+        files.set(sender, named)
+        for (const file of parsed.files) named.push(file.mxc)
+      }
+      // Only a missing end is the last page: a page can be empty with more to come.
+      if (!page.end) return files
+      if (seen.has(page.end)) throw new Error('Synapse: the list of messages of the room does not move on')
+      seen.add(page.end)
+      params.set('from', page.end)
+    }
+  }
+
+  // Deletes a room: removes its files, blocks re-joins and purges its history. The chat server keeps the files of
+  // a purged room, so they go first; while one cannot be removed the room stays, its messages still name the
+  // files, and the same deletion can be repeated.
   // DELETE /_synapse/admin/v1/rooms/{roomId}
   async deleteRoom(roomId: string): Promise<void> {
+    let failed = 0
+    // One sender after the other, so that the limit of removeFilesOf holds for the room.
+    for (const [sender, mxcs] of await this.roomFiles(roomId)) failed += await this.removeFilesOf(sender, mxcs)
+    // No number in the text: the caller reads a status out of the message of an error.
+    if (failed > 0) throw new Error('Synapse: a file of the room could not be removed, so the room is kept')
     await this.apiRequest('DELETE', `/_synapse/admin/v1/rooms/${encodeURIComponent(roomId)}`, {
       block: true,
       purge: true
