@@ -35,6 +35,9 @@ const OWN_TEXT: ReadonlySet<string> = new Set([
   'too_many_ids',
   'admin_role_inherited',
   'person_not_enableable',
+  'org_unit_cycle',
+  'parent_other_body',
+  'parent_root_not_supported',
 ])
 
 /** Codes that say the same thing to a person share one sentence. */
@@ -81,7 +84,7 @@ export function answerText(status: number, body: AnswerBody, t: Translate, fallb
   return fallback
 }
 
-const WARNINGS: ReadonlySet<string> = new Set(['term_end_kept', 'projection_failed', 'audit_failed', 'bundle_not_set', 'list_truncated'])
+const WARNINGS: ReadonlySet<string> = new Set(['term_end_kept', 'projection_failed', 'audit_failed', 'bundle_not_set', 'list_truncated', 'group_move_failed'])
 
 /**
  * The sentences for what a write that WAS done left to say: this layer's own where it has one, else the sentence the server sent with the code, else a

@@ -26,6 +26,7 @@ import { createMatrixSubsystem } from './provisioning/matrix-subsystem'
 import { matrixIdentityMode } from './matrix-namespace'
 import { messagingErasureHook } from './erasure'
 import { messagingKarenz } from './karenz'
+import { isRoomArchived } from './admin/room-admin'
 import { beginUnreadRead, getCachedUnread, setCachedUnread } from './unread-cache'
 
 // Per-tenant runtime handles the messages module caches. The tenant registry's
@@ -44,7 +45,7 @@ registerTenantEvictHook(evictSenderNameResolver)
 // orchestrator passes the per-tenant KC-admin client at build time.
 registerProvisioningSubsystem('matrix', (kc) =>
   createMatrixSubsystem(
-    { matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc },
+    { matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc, isRoomArchived },
     serviceEnv('SYNAPSE_SERVER_NAME') ?? 'localhost',
     // MATRIX_IDENTITY=namespaced: this customer's slug and id; legacy passes nothing (and reads no tenant).
     matrixIdentityMode() === 'namespaced' ? { slug: getTenant().slug, tenantId: getTenant().id } : undefined,

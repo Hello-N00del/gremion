@@ -203,6 +203,10 @@ export function createNextcloudSubsystem(
       return { externalId: encodeRef(folderId, groupId), ...(unfinished === undefined ? {} : { unfinished }) }
     },
 
+    resourceKey(externalId: string) {
+      return String(decodeRef(externalId).folderId)
+    },
+
     async removeResource(externalId: string) {
       const { folderId, groupId } = decodeRef(externalId)
       await nc.deleteGroupFolder(folderId)

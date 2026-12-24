@@ -17,6 +17,7 @@
 import { getDb } from '$lib/server/db'
 import { KernelWriteError } from '../../roster/kernel-writes'
 import { RosterPortError } from '../../roster/write-fence'
+import type { PgTransaction } from '$lib/server/db/tx'
 import type { Subsystem } from './types'
 
 /**
@@ -48,6 +49,16 @@ export async function enqueueDormantRemoveOps(orgUnitId: string, userKeycloakId:
     }
     return ids
   })
+}
+
+/** The people whose removal from the unit's resources is still open, each once. Read on the caller's transaction, and
+ *  before a delete of the unit row: the rows go with it. */
+export async function openRemovalSubjects(orgUnitId: string, tx: PgTransaction): Promise<string[]> {
+  const rows = await tx<{ user_keycloak_id: string }[]>`
+    SELECT DISTINCT user_keycloak_id FROM provisioning_member_ops
+    WHERE org_unit_id = ${orgUnitId} AND op = 'remove' AND status <> 'ok'
+    ORDER BY user_keycloak_id`
+  return rows.map((r) => r.user_keycloak_id)
 }
 
 /** Makes the rows due now: the roster change is done. */

@@ -43,6 +43,13 @@ export interface RowAccess {
 /** The invitations whose model reads run at the same time. */
 const ROWS_AT_ONCE = 3
 
+/** One answer per invitation, in their order, asked a few invitations at a time. */
+export async function fewAtATime<T, R>(rows: readonly T[], one: (row: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = []
+  for (let i = 0; i < rows.length; i += ROWS_AT_ONCE) out.push(...(await Promise.all(rows.slice(i, i + ROWS_AT_ONCE).map(one))))
+  return out
+}
+
 const standingOf = (held: { kind: string; voting: boolean }): Standing => (!held.voting ? 'non_voting' : held.kind === 'elected_member' ? 'elected' : 'voting')
 
 /** The roles an invitation chose, apart from the committee admin, which has its own field. */
@@ -100,11 +107,6 @@ export async function readAccess(rows: readonly InviteRow[]): Promise<Map<string
     }
   }
 
-  const out = new Map<string, RowAccess>()
-  for (let i = 0; i < rows.length; i += ROWS_AT_ONCE) {
-    const batch = rows.slice(i, i + ROWS_AT_ONCE)
-    const read = await Promise.all(batch.map(one))
-    batch.forEach((row, n) => out.set(row.id, read[n]!))
-  }
-  return out
+  const read = await fewAtATime(rows, one)
+  return new Map(rows.map((row, n) => [row.id, read[n]!]))
 }

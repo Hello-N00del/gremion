@@ -1,6 +1,6 @@
 # Upgrade: one release onto a running installation
 
-- Version: 9.5.1
+- Version: 9.6.0
 - Status: provisional (see Known gaps)
 - Wall-clock budget: one working day, from step 1 to the asserted post-condition (PRD-PLAT-005)
 - Implements: TRD-200 (upgrade), TRD-206 (the pre-migration dump, R18-4), TRD-189 (blue/green as the deploy path)
@@ -487,104 +487,94 @@ gremion-tenant reconcile "$slug" --apply --reason "upgrade to ${TAG}: re-ensure 
 # [tenant-create] reconcile realm "<realm>" ... ok  purger-connect ... ok  kernel-api-nats-seed ... applied repairs: purger-connect, kernel-api-nats-seed (a rerun: no repairs)
 ```
 
-8a. **Bring the ops realm up to the release's template (installations whose ops
-   realm `platform` was made by an earlier template, once).** `gremion-tenant
-   init` (step 9, and any later run) compares the realm's stored fingerprint
-   with the release's `docker/keycloak/realm-export.ops.json` and the panel
-   origin, and refuses a realm that differs ("realm platform differs from
-   realm-export.ops.json for panel origin <origin>", then the cause: the origin, the
-   template, both, or a client it could not read), opted in or not. This release changed the template
-   in four places, so a realm made before it is refused until it is brought up by
-   hand and re-stamped: no self-service password reset (`resetPasswordAllowed`
-   false), the required actions the realm has no use for switched off
-   (`webauthn-register`, `webauthn-register-passwordless`,
-   `CONFIGURE_RECOVERY_AUTHN_CODES`; the other three the template turns off,
-   `TERMS_AND_CONDITIONS`, `delete_account` and `UPDATE_EMAIL`, are already off in
-   a realm Keycloak made from the old one), the `control-panel` client's
-   `minimum.acr.value` and `default.acr.values` set to `loa2`, and that client's
-   description, which the template words differently now. There is no
-   program for it: a clean install needs none of this, and the steps below are
-   exactly those changes, run against a scratch Keycloak that had imported
-   the previous template (the settings read back as the new template has them).
-
-   **Precondition, run it first and act on its answer.** The re-stamp at the end
-   declares the realm equal to the new template, so it is only true for a realm that
-   the release **before** this change created, unchanged since. A realm that differs
-   for any other reason (made for another origin, edited by hand, made by some
-   other template) would be declared equal too, and `init` would then skip it
-   instead of refusing it. The realm carries the fingerprint it was made with, and
-   `init` computes it from the template text, a newline and the panel origin, so the
-   check is: the stored fingerprint must equal the fingerprint of the **previous**
-   release's template for **this** install's origin. The previous template is the
-   `docker/keycloak/realm-export.ops.json` of the last release before this change; the
-   release tree on the host carries no git history, so it is read from a clone of the
-   repository (any workstation) with `git show`:
+8a. **Bring the ops realm up to the release's template (after an upgrade whose
+   release changes `docker/keycloak/realm-export.ops.json`).** `gremion-tenant
+   init` on the pooled stack does this by itself. It compares the realm's stored
+   fingerprint with the release's template and the panel origin; when the
+   fingerprint is that of an earlier template the release knows, for the same
+   origin, it sets what the present template says and stamps the realm with the
+   new fingerprint. It only goes forward, so run it from the release that is
+   deployed or a later one. A deploy does not run `init` for a change of the
+   template alone, so run it here. A realm that is already current is reported as
+   present and equal.
 
 ```bash
-# on a workstation with a clone of the repository: the previous release's template, same recipe as init
-prev="<the tag or commit of the last release before this change>"
-origin="<the install's CONTROL_PANEL_ORIGIN from state.env, or http://127.0.0.1:3043 when it has none>"
-prev_fp="$( { git show "${prev}:docker/keycloak/realm-export.ops.json"; printf '\n%s' "$origin"; } | sha256sum | cut -d' ' -f1)"
-echo "previous template: ${prev_fp}"
+gremion-tenant init --realm-only
+# [tenant-create] ops realm platform: differs from the template, will be set: realm setting resetPasswordAllowed
+# [tenant-create] ops realm platform: brought to the template: realm setting resetPasswordAllowed
+# [tenant-create] init --realm-only: ops realm brought up to date      (a current realm: present and equal)
 ```
 
-   The block below, run on the host as a script (`bash -e`, so that its guard stops
-   it), reads what the realm carries and compares it with that value, which you
-   paste in. Only when they are **equal** does it apply the changes and re-stamp. On
-   **any other value it stops**: if `stored` equals the fingerprint of this release's own template
-   (`{ cat /opt/gremion/current/docker/keycloak/realm-export.ops.json; printf '\n%s' "$origin"; } | sha256sum`)
-   the realm is already current and `init` will not refuse it; otherwise the realm
-   was not made by the previous template for this origin (for another origin it
-   cannot be changed in place, see the control panel runbook; for anything else find
-   out what changed it before touching it), and this step does not apply. Skip the
-   step when `gremion-tenant init` does not refuse the realm, and on an install whose
-   ops realm does not exist yet.
+   `--realm-only` reads only what the ops realm needs, so it does not stop on the
+   governance keys of a host that still needs step 9. The plain `init` of a later
+   step brings the realm up to date the same way.
 
-```bash
-# run as a script: bash -e step-8a.sh
-set -euo pipefail
-prev_fp="<the value the workstation printed above>"
-kc="$(cd /opt/gremion/current && docker compose --env-file /opt/gremion/etc/env/state.env ps -q keycloak)"
-kcadm() { docker exec "$kc" /opt/keycloak/bin/kcadm.sh "$@"; }
-trap 'docker exec "$kc" rm -f /opt/keycloak/.keycloak/kcadm.config' EXIT   # the login is not left behind, on a stop either
-KC_CLI_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" docker exec -e KC_CLI_PASSWORD "$kc" /opt/keycloak/bin/kcadm.sh config credentials \
-  --server http://127.0.0.1:8080/auth --realm master --user "$KEYCLOAK_ADMIN"
-# the precondition: the realm's stored fingerprint must be the previous template's for this origin
-stored="$(kcadm get realms/platform --fields 'attributes(*)' | jq -r '.attributes["gremion.ops-realm.sha256"] // ""' | tr -d '\r')"
-if [ "$stored" != "$prev_fp" ]; then
-  echo "STOP: the realm carries ${stored:-no fingerprint}, not the previous template's ${prev_fp}: this step does not apply" >&2
-  exit 1
-fi
-kcadm update realms/platform -s resetPasswordAllowed=false
-for a in TERMS_AND_CONDITIONS delete_account UPDATE_EMAIL webauthn-register webauthn-register-passwordless CONFIGURE_RECOVERY_AUTHN_CODES; do
-  kcadm update "authentication/required-actions/${a}" -r platform -s enabled=false
-done
-cid="$(kcadm get clients -r platform -q clientId=control-panel --fields id --format csv --noquotes | tr -d '\r')"
-desc="$(jq -r '.clients[] | select(.clientId == "control-panel") | .description' /opt/gremion/current/docker/keycloak/realm-export.ops.json)"
-kcadm update "clients/${cid}" -r platform -s 'attributes."minimum.acr.value"=loa2' -s 'attributes."default.acr.values"=loa2' -s "description=${desc}"
-# the re-stamp: the fingerprint is what init computes, the template's text, a newline, the panel origin
-origin="${CONTROL_PANEL_ORIGIN:-http://127.0.0.1:3043}"
-fp="$( { cat /opt/gremion/current/docker/keycloak/realm-export.ops.json; printf '\n%s' "$origin"; } | sha256sum | cut -d' ' -f1)"
-kcadm update realms/platform -s "attributes.\"gremion.ops-realm.sha256\"=${fp}"
-gremion-tenant init --realm-only             # the ops realm is now "present and equal"
-```
+   **What it sets:** the realm settings and required actions the template names,
+   the `operator` role, and the two clients of the template, `control-panel` and
+   `grafana` (their settings, redirect URIs, protocol mappers, client scopes and
+   scope mappings). A `grafana` client the realm lacks is created; read its secret
+   afterwards with block **A** of the Access section of
+   `compose/observability/README.md`. Of the sign-in flow `browser-stepup` it sets
+   three things: the whole flow when it is missing, the level and age of its two
+   level conditions, and its second factor step.
+   A second factor step that is gone entirely is refused, unless the OTP form of the
+   earlier shape is still there to build it from.
 
-   The last line is `init --realm-only`, not the plain `init`: the plain one also
-   renders the customer-create credentials and stops on the governance keys
-   (`GOVERNANCE_PG_PASSWORD`) of a host that still needs step 9, so step 8a would
-   end on a refusal that has nothing to do with the realm. `--realm-only` reads
-   only what the ops realm needs; step 9's own `gremion-tenant init` then does the rest.
-   On a host that does not need step 9 nothing else is owed after it.
+   **What stays:** the users with their passwords and authenticators, the client
+   secrets, the realm's mail sender, and settings the template does not name (a
+   realm from one earlier template keeps its refresh token rotation). That goes
+   for the two clients too: what the template does not name there is neither
+   compared nor printed, for example the client authentication method, the base,
+   root and admin URLs, further client attributes, and which of the realm's own
+   optional client scopes a client holds. The step does switch off or remove,
+   where set, a grant, a lifetime, a level map or a flow override of a client's
+   own that the template leaves unset. The realm's shared client scopes (such as
+   `profile`, `email` and `roles`) and Keycloak's own clients are left as they are
+   and not compared.
 
-   `kcadm update` merges into what the realm and the client already carry, so
-   nothing else is touched (the redirect URIs, the secret, the realm's other
-   attributes stay). The three required actions the old template already had off
-   are set again on purpose: the command is idempotent and the realm then equals
-   the template without an assumption about what Keycloak made it with. The panel
-   origin in the fingerprint is `CONTROL_PANEL_ORIGIN` from `state.env` (the preamble
-   loads it), the loopback origin on an install that has not opted in. A realm made
-   for another origin stays refused, as before, and `init` says so: an origin
-   mismatch is not this step's business.
+   **What it overwrites:** a change made by hand to anything it sets (above), and
+   the realm's public address, which is set with the stamp, at the end. Each
+   difference is printed by name before the first write, so a run that stops half
+   way has already said what it was going to overwrite; a successful run prints
+   each name a second time. The old values are not printed. A continuous deployment keeps the output of its `init` only
+   when the `init` fails.
+
+   **What it refuses,** naming it and changing nothing: a client or realm role the
+   template does not have; an `operator`, `offline_access` or `uma_authorization`
+   role made composite; more in the default role, directly or through a role in
+   it, than Keycloak puts there; an identity provider, a default group or a user
+   federation; another authenticator or subflow in the sign-in flow; a missing
+   client scope or required action; a missing `control-panel` client. Remove the
+   named thing in Keycloak (or restore the missing one), then run the command
+   again.
+
+   It refuses in the same way every other difference of the sign-in flow, for
+   example a changed requirement or order, a missing step other than one of the
+   three above, or a configuration on a step the template gives none (named
+   `flow ...`). Correct it by hand in Keycloak (Authentication, flow
+   `browser-stepup`, against `authenticationFlows` in the release's template),
+   then run the command again. Running it again without that does not help.
+
+   A realm whose fingerprint is not that of an earlier template the release knows
+   is refused too ("... a later release may have made the realm"). Run `init` from
+   the release that made the realm or a later one. If no release made that
+   fingerprint, the Keycloak admin changes the realm by hand, as under "What it
+   does not repair".
+
+   If something still differs after the repair has written, the realm is not
+   stamped and `init` names what differs. A later run starts over, and it helps
+   only once the cause is gone.
+
+   **What it does not repair.** A realm made for another panel origin ("realm
+   platform differs from realm-export.ops.json ... it was made for the panel
+   origin"): an origin cannot change in place, see the control panel runbook. A
+   realm that carries no fingerprint: `init` cannot tell that it made it. A realm
+   made with `--keycloak-container`: that path has no automatic repair, and
+   `init` without the flag fails on such a realm, which belongs to the Keycloak
+   admin and not to the provisioner. There is no supported program or procedure
+   for bringing these last two up to date: the Keycloak admin changes the realm by
+   hand, comparing it with the release's template, and `init` keeps refusing it
+   while its fingerprint is not the release's.
 
 9. **Bring the governance server up (installations first brought up before
    TASK-084-a, once).** Creating a customer makes it a governance database on
@@ -636,6 +626,9 @@ docker compose --env-file "$f" up -d --no-deps governance-postgres
 docker compose --env-file "$f" ps governance-postgres                    # running, then healthy within about a minute
 gremion-tenant init                           # renders etc/secrets/tenant-create/governance_pg_admin and etc/secrets/governance
 ```
+
+   Customers made before this step have no governance database yet: once the
+   release that ships `governance-ensure` is live, run it once (Known gap (g)).
 
 10. **Make gremion-ui's enablement reader (installations first brought up before TASK-044-b, once).**
     Run it right after the deploy has recorded the release (`runtime/current-tag` names the new tag), not
@@ -790,6 +783,8 @@ live, a deploy of any other tag stops at its step 5 and prints both commands.
 
 ## Changelog
 
+- 9.6.0 (2026-12-24): step 8a is no longer a by-hand upgrade. `gremion-tenant init` brings an ops realm it made from an earlier template up to the release's template by itself, so the step is one command, `gremion-tenant init --realm-only`, run after an upgrade whose release changes the template; it goes forward only, from an earlier template the release knows; the step says what that sets, keeps, overwrites and refuses. Minor: a step replaced, nothing new for an install whose ops realm is current.
+- 9.5.2 (2026-12-24): the command `tenant-create governance-ensure` (Known gap (g)) makes the governance database of a customer created before the governance server existed, and with `--check` reads it; step 9 now ends with a pointer to it. Patch: one command and its check added to an existing procedure.
 - 9.5.1 (2026-12-13): step 11 adds `handover-postgres` to `BACKUP_POSTGRES_SERVICES` in `state.env` once the server runs, and says to run one backup afterwards. Without it every nightly backup is refused from the first night on (the registry check of `gremion-backup`). Patch: one command and its check added to an existing step. Since 2026-12-23 the post-condition also asks every customer's reconcile report for the check `kernel-app-reader`, which step 8 already names.
 - 9.5.0 (2026-12-09): the handover leaf. Step 2 gains a conditional, once-per-host block after the handover server keys: an `app-<colour>.env` rendered before the `handover-service` leaf lacks the two required keys `INTERNAL_HANDOVER_SECRET` and `HANDOVER_APP_PASSWORD` (required by the compose render whether or not the profile is on: the continuous deployment stops at its render stage and `gremion-deploy` at its image-set resolution, before any container is started, and `gremion-validate-env` fails closed); they are added by hand (no `--force` re-render), the password from the module password file `gremion-tenant init` writes, with the leaf URL the template declares, and `handover` is appended to `COMPOSE_PROFILES` of both colour files (not optional: gremion-ui is told to call the leaf, so a colour without it fails `gremion-verify`). `state.env` does not name the profile before the container exists: a state project with a profile service and no container is unhealthy: the release precheck refuses every release (`state_unhealthy`) and the watch of a running release marks `shared.state_ok` false and pauses. The order that does not break a release: the `state.env` keys and `gremion-tenant init`, this block, the validation, the deploy, then the new step 11, which creates the `handover-postgres` container after the deploy (the deploy never recreates the state project; the create waits for healthy with `--wait`) and only then appends `handover` to the `COMPOSE_PROFILES` of `state.env`. Minor: a conditional step part and a once-per-host step added that an install already carrying them skips.
 - 9.4.0 (2026-12-08): gremion-ui's enablement reader (TASK-044-b). Step 2 gains a conditional, once-per-host block: a `state.env` and an `app-<colour>.env` rendered before the role lack the two keys `UI_ENABLEMENT_DB_USER` and `UI_ENABLEMENT_DB_PASSWORD`; both are appended by hand (no `--force` re-render), ONE generated value in all three files. New step 10, after the deploy: `gremion-tenant init` (it reads the live colour's env file) makes the role (before the deploy it runs the old image and makes none), with its post-condition line and a check of the enabled rows. Nothing fails to start without the keys (the compose treats them as optional); until step 2 ran, `gremion-validate-env` fails closed on them and `gremion-tenant init` exits 2 naming the key. An empty URL means level 1 is not enforced; filled keys turn it on for a gremion-ui that reads level 1, and then every toggleable module of every customer answers 503 until the role exists and a module without an enabled row goes off: the role (step 10) and the row check come before the gremion-ui that reads level 1 is released, so hold that release. Minor: a step added that an install already carrying the role skips.

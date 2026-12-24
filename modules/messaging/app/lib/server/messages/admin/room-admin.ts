@@ -15,6 +15,7 @@
 // provisioning worker uses — a double create is impossible by construction,
 // and a released subsystem is never recreated by the worker's own tick
 // (rooms-plan.md S2.1).
+import { createHash } from 'node:crypto'
 import { getMatrixClient } from '../matrix-client'
 import { getSynapseAdmin } from '../synapse-admin'
 import { currentArchiveAliasLocalpart, currentArchiveAliasPrefix, currentUnitAliasLocalpart } from '../matrix-namespace'
@@ -25,9 +26,11 @@ import {
 import { serviceEnv } from '$lib/server/env/service-env'
 import { currentTenantId } from '$lib/server/tenant/context'
 import { getOrgUnit, listOrgUnits, setSubsystemWanted, type OrgUnit } from '$lib/server/governance/org-units-db'
-import { enqueueResources, getResource, markResourceOk } from '$lib/server/governance/provisioning/ledger'
+import {
+  claimResourceExternalId, enqueueResources, getResource, markResourceOk, resourceHeldByAnotherUnit,
+} from '$lib/server/governance/provisioning/ledger'
 import { withUnitLock } from '$lib/server/governance/provisioning/mutex'
-import { attachSubsystem, releaseSubsystem } from '$lib/server/governance/provisioning/orchestrator'
+import { attachSubsystem, keepSharedResource, releaseSubsystem } from '$lib/server/governance/provisioning/orchestrator'
 import { getDb } from '$lib/server/db'
 import type { ProvisioningReport } from '$lib/server/governance/provisioning/types'
 import { writeAuditEntry, auditEntryExists } from '$lib/server/audit-db'
@@ -42,10 +45,11 @@ export class MatrixUnavailableError extends Error {
   }
 }
 
-/** A room already exists for this org unit (ledger row 'ok' with an external_id). */
+/** A room already exists for this org unit (ledger row 'ok' with an external_id), or, with `heldByAnotherUnit`,
+ *  another unit's row holds the room that was asked for. */
 export class RoomConflictError extends Error {
-  constructor(public readonly roomId: string) {
-    super(`room already exists: ${roomId}`)
+  constructor(public readonly roomId: string, public readonly heldByAnotherUnit = false) {
+    super(heldByAnotherUnit ? `room belongs to another unit: ${roomId}` : `room already exists: ${roomId}`)
     this.name = 'RoomConflictError'
   }
 }
@@ -90,10 +94,10 @@ function canonicalAlias(unitName: string): string {
 
 /** #stura-archiv-<slug>-<yyyymmddhhmm> (MATRIX_IDENTITY=namespaced: #stura-archiv.<customer>.<slug>-<ts>) — a
  *  fresh alias per archive so re-archiving (after a completed-then-somehow-reopened cycle) never collides
- *  with a prior one. */
-function freshArchiveAlias(unitName: string): string {
+ *  with a prior one. `suffix` follows the timestamp. */
+function freshArchiveAlias(unitName: string, suffix = ''): string {
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
-  return `#${currentArchiveAliasLocalpart(unitName, ts)}:${serverName()}`
+  return `#${currentArchiveAliasLocalpart(unitName, ts + suffix)}:${serverName()}`
 }
 
 export interface CreateRoomResult {
@@ -216,11 +220,13 @@ async function archiveMatrixSide(unitId: string, unitName: string, roomId: strin
   }
   const keptAlias = existing?.org_unit_id === unitId && typeof existing.archive_alias === 'string' && existing.archive_alias.startsWith(currentArchiveAliasPrefix())
     ? existing.archive_alias : null
-  const archiveAlias = keptAlias ?? freshArchiveAlias(unitName)
-  await mc.setRoomState(roomId, ROOM_ARCHIVE_MARKER_TYPE, '', {
-    org_unit_id: unitId, tenant_id: currentTenantId(), archived_at: (keptPrior && typeof existing?.archived_at === 'string' && existing.archived_at) || new Date().toISOString(), prior,
+  let archiveAlias = keptAlias ?? freshArchiveAlias(unitName)
+  const archivedAt = (keptPrior && typeof existing?.archived_at === 'string' && existing.archived_at) || new Date().toISOString()
+  const writeMarker = () => mc.setRoomState(roomId, ROOM_ARCHIVE_MARKER_TYPE, '', {
+    org_unit_id: unitId, tenant_id: currentTenantId(), archived_at: archivedAt, prior,
     archive_alias: archiveAlias,
   })
+  await writeMarker()
   await applyReadOnlyPowerLevels(roomId, current)
 
   // MEDIUM (round-1 deferred, r1-kernel-nav-roomsB2): canonicalAlias is
@@ -240,6 +246,20 @@ async function archiveMatrixSide(unitId: string, unitName: string, roomId: strin
     console.error('[room-admin] archiveMatrixSide: canonical alias does not resolve to the room being archived, skipping delete', {
       unitId, roomId, alias, resolvedRoomId,
     })
+  }
+  // A renamed unit's room keeps the unit alias it was made with, and the room's own state names it. That one is
+  // released too, so the name is free for a unit that takes it. Only a unit alias that points at THIS room.
+  // A lookup that fails is not passed over: the canonical alias below is the room's only record of this one, so the
+  // error stops the archive while the state still names it, and the next attempt finds it. The same lookup decides
+  // where the recorded alias is the one just asked for and was not released.
+  const released = resolvedRoomId === roomId ? alias : null
+  const recorded = ((await mc.getRoomState(roomId, 'm.room.canonical_alias')) as { alias?: unknown } | null)?.alias
+  if (
+    typeof recorded === 'string' && recorded !== released
+    && recorded.startsWith(`#${currentUnitAliasLocalpart('')}`) && !recorded.startsWith(currentArchiveAliasPrefix())
+    && (await mc.getRoomIdByAlias(recorded)) === roomId
+  ) {
+    await mc.deleteRoomAlias(recorded)
   }
 
   // DEFECT 1 (live e2e): the fresh archive alias used to be set ONLY in the
@@ -265,7 +285,23 @@ async function archiveMatrixSide(unitId: string, unitName: string, roomId: strin
   // (a directory PUT of an existing alias is a 409 at the homeserver). The lookup answers null for a
   // missing alias; any other failure propagates, it is not a reason to PUT.
   if (!keptAlias || (await mc.getRoomIdByAlias(archiveAlias)) !== roomId) {
-    await mc.putRoomAlias(archiveAlias, roomId)
+    try {
+      await mc.putRoomAlias(archiveAlias, roomId)
+    } catch (err) {
+      // An alias names one room, and two units of one name that are archived in the same minute ask for the same
+      // one: the second takes it with a fragment of its unit's id, which its marker is given first.
+      // where the holder cannot be read, the error of the write is the one reported
+      const holder = await mc.getRoomIdByAlias(archiveAlias).catch((lookupErr: unknown) => {
+        console.error('[room-admin] archiveMatrixSide: who holds the archive alias could not be read', {
+          unitId, roomId, alias: archiveAlias, error: lookupErr instanceof Error ? lookupErr.message : 'unknown error',
+        })
+        return null
+      })
+      if (!holder || holder === roomId) throw err
+      archiveAlias = freshArchiveAlias(unitName, `-${createHash('sha256').update(unitId).digest('hex').slice(0, 8)}`)
+      await writeMarker()
+      await mc.putRoomAlias(archiveAlias, roomId)
+    }
   }
   await mc.setRoomState(roomId, 'm.room.canonical_alias', '', { alias: archiveAlias })
 }
@@ -348,8 +384,11 @@ async function unarchiveMatrixSide(
  *  overwritten with { unarchived_at } (a state event cannot be deleted; getRoomArchiveMarker reads
  *  a marker without org_unit_id as "not archived"). A room that is already the unit's active room
  *  is a no-op: the ledger row naming it decides, whatever its status (switchOff archives a room whose
- *  row is failed too, and an archive that died before the marker write leaves nothing to undo). A RoomConflictError means the unit already has another active room; the Matrix side is
- *  not touched then. */
+ *  row is failed too, and an archive that died before the marker write leaves nothing to undo). A RoomConflictError means the unit already has another active room, or another unit's row holds
+ *  this one. The check that runs first refuses before the Matrix side is touched. The claim inside the re-attaching
+ *  transaction can still refuse, when another unit's row took the room in between: the Matrix side is restored by
+ *  then (writable, the unit alias back where it was free) and the marker still says archived. It is not put back to
+ *  read-only, because that row now holds the room as its live one. */
 export async function unarchiveRoom(
   unitId: string, roomId: string, opts: { userId: string; recordedByCaller?: boolean },
 ): Promise<{ aliasRestored: boolean; priorGuessed: boolean }> {
@@ -368,6 +407,10 @@ export async function unarchiveRoom(
     if (resource?.external_id && resource.external_id !== roomId) {
       throw new RoomConflictError(resource.external_id)
     }
+    // one room, one unit: not re-attached while another unit's row holds it
+    if (resource?.external_id !== roomId && (await resourceHeldByAnotherUnit(unitId, 'matrix', roomId))) {
+      throw new RoomConflictError(roomId, true)
+    }
 
     const prior = sanitizePrior(marker.prior)
     const priorGuessed = !prior
@@ -384,6 +427,9 @@ export async function unarchiveRoom(
       await getDb().begin(async (tx) => {
         await enqueueResources(tx, unitId, ['matrix'])
         await setSubsystemWanted(tx, unitId, 'matrix', true)
+        if (resource?.external_id !== roomId && !(await claimResourceExternalId(unitId, 'matrix', roomId, tx))) {
+          throw new RoomConflictError(roomId, true)
+        }
         await markResourceOk(unitId, 'matrix', roomId, tx)
       })
       await getMatrixClient().setRoomState(roomId, ROOM_ARCHIVE_MARKER_TYPE, '', { unarchived_at: new Date().toISOString() })
@@ -414,17 +460,22 @@ export async function unarchiveRoom(
 
 /** DELETE /api/messages/rooms/[roomId]?orgUnitId= (route layer, next unit).
  *  ITAdmin only. Reuses synapseAdmin.deleteRoom (block+purge), then detaches.
+ *  An active room that another unit's row holds too is not deleted: this unit's people are taken out of it, this
+ *  unit's row is detached and the answer is `roomKept`. An archived one in that state is refused.
  *  An archived room is authorized only when its marker's org_unit_id matches
  *  unitId AND that unit still exists in this tenant's DB — otherwise 404, so
  *  only Gremion-managed rooms can ever be deleted through this path. */
 export async function deleteRoom(
   unitId: string, roomId: string, opts: { userId: string }
-): Promise<void> {
+): Promise<{ roomKept: boolean }> {
   const resource = await getResource(unitId, 'matrix')
   if (resource?.external_id === roomId) {
+    let roomKept = false
     try {
       await releaseSubsystem(unitId, 'matrix', async (externalId) => {
-        if (externalId) await getSynapseAdmin().deleteRoom(externalId)
+        if (!externalId) return
+        roomKept = await keepSharedResource(unitId, 'matrix', externalId)
+        if (!roomKept) await getSynapseAdmin().deleteRoom(externalId)
       })
     } catch (err) {
       // Parity with createRoom/archiveRoom: a failed delete attempt still
@@ -442,9 +493,9 @@ export async function deleteRoom(
     }
     await writeAuditEntry({
       userId: opts.userId, field: 'messages.room.delete',
-      oldValue: null, newValue: `${unitId}:${roomId}:ok`,
+      oldValue: null, newValue: `${unitId}:${roomId}:ok${roomKept ? '-kept-shared' : ''}`,
     })
-    return
+    return { roomKept }
   }
 
   const unit = await getOrgUnit(unitId)
@@ -456,6 +507,8 @@ export async function deleteRoom(
   if (!marker || marker.org_unit_id !== unitId) {
     throw new RoomNotFoundError(`room ${roomId} is not a Gremion-managed room for unit ${unitId}`)
   }
+  // one room, one unit: not purged while another unit's row holds it
+  if (await resourceHeldByAnotherUnit(unitId, 'matrix', roomId)) throw new RoomConflictError(roomId, true)
 
   try {
     await getSynapseAdmin().deleteRoom(roomId)
@@ -473,6 +526,7 @@ export async function deleteRoom(
     userId: opts.userId, field: 'messages.room.delete',
     oldValue: null, newValue: `${unitId}:${roomId}:ok`,
   })
+  return { roomKept: false }
 }
 
 export type RoomOverviewState = 'leer' | 'wird_angelegt' | 'fehler' | 'aktiv' | 'archiviert' | 'fehler_lesen'
@@ -496,13 +550,14 @@ export interface ArchivedRoomEntry {
   unitName: string
   roomName?: string
   archivedAt?: string
-  /** False when the unit has another room: unarchiveRoom refuses that restore (RoomConflictError). */
+  /** False when the unit has another room or another unit holds this one: unarchiveRoom refuses that restore
+   *  (RoomConflictError). */
   restorable: boolean
-  /** Why it is not restorable, so the page can say the true reason: the unit has `other_room`, a new room
-   *  of the unit is still `being_created` (a pending row without a room: a restore here would race the
-   *  provisioning), or the unit's ledger could not be read (`unreadable`, which says nothing about
-   *  another room). */
-  restoreBlockedBy?: 'other_room' | 'unreadable' | 'being_created'
+  /** Why it is not restorable, so the page can say the true reason: another unit's row holds the room
+   *  (`held_elsewhere`, deleteRoom refuses it too), the unit has `other_room`, a new room of the unit is still
+   *  `being_created` (a pending row without a room: a restore here would race the provisioning), or the ledger
+   *  could not be read (`unreadable`, which says nothing about another room). */
+  restoreBlockedBy?: 'held_elsewhere' | 'other_room' | 'unreadable' | 'being_created'
 }
 
 export interface RoomOverview {
@@ -743,19 +798,36 @@ export async function listOverview(
   const activeRoomIds = entries.flatMap((entry) => (entry.state === 'aktiv' && entry.roomId ? [entry.roomId] : []))
   const names = await readRoomNames([...new Set([...activeRoomIds, ...ownArchived.map((room) => room.roomId)])])
 
+  // What unarchiveRoom and deleteRoom ask too: does another unit's row hold the room? null: it could not be read.
+  const held = new Map(await mapWithConcurrency(ownArchived, ARCHIVE_MARKER_CONCURRENCY, async ({ roomId, unitId }) => {
+    if (ledgerRoomByUnit.get(unitId) === roomId) return [roomId, false] as const // the unit's own row holds it
+    try {
+      return [roomId, await resourceHeldByAnotherUnit(unitId, 'matrix', roomId)] as const
+    } catch (err) {
+      console.error('[room-admin] listOverview: the ledger could not be asked who holds a room', {
+        unitId, roomId, error: err instanceof Error ? err.message : 'unknown error',
+      })
+      return [roomId, null] as const
+    }
+  }))
+
+  const blockedBy = ({ roomId, unitId }: FoundArchivedRoom): ArchivedRoomEntry['restoreBlockedBy'] => {
+    const ledgerRoom = ledgerRoomByUnit.get(unitId)
+    if (held.get(roomId)) return 'held_elsewhere'
+    if (ledgerRoom === undefined || held.get(roomId) === null) return 'unreadable'
+    if (unitsBeingCreated.has(unitId)) return 'being_created'
+    return ledgerRoom === null || ledgerRoom === roomId ? undefined : 'other_room'
+  }
   const archivedRooms: ArchivedRoomEntry[] = ownArchived.map((room) => {
-    const ledgerRoom = ledgerRoomByUnit.get(room.unitId)
-    const beingCreated = unitsBeingCreated.has(room.unitId)
-    const restorable = ledgerRoom !== undefined && !beingCreated && (ledgerRoom === null || ledgerRoom === room.roomId)
-    const blockedBy = ledgerRoom === undefined ? 'unreadable' as const : beingCreated ? 'being_created' as const : 'other_room' as const
+    const reason = blockedBy(room)
     return {
       roomId: room.roomId,
       unitId: room.unitId,
       unitName: unitNames.get(room.unitId) ?? '',
       roomName: names.get(room.roomId),
       archivedAt: room.archivedAt,
-      restorable,
-      ...(restorable ? {} : { restoreBlockedBy: blockedBy }),
+      restorable: reason === undefined,
+      ...(reason ? { restoreBlockedBy: reason } : {}),
     }
   })
   const withNames = entries.map((entry) => (entry.roomId ? { ...entry, roomName: names.get(entry.roomId) } : entry))
@@ -855,6 +927,24 @@ export async function getRoomArchiveMarker(
     return { foreign: true }
   }
   return content as RoomArchiveMarker
+}
+
+/** Whether `roomId` is an archived room, whoever made it and whichever customer archived it: the admin bot's own
+ *  archive marker names a unit (a restore overwrites it with one that names none). Only "leave this room alone"
+ *  hangs on it, so it asks less than getRoomArchiveMarker, which decides what may be restored or deleted.
+ *  The admin bot reads the state of a room it is in, and it stays in every room it archived: a room it cannot
+ *  read is none of those. Any other failure propagates. */
+export async function isRoomArchived(roomId: string): Promise<boolean> {
+  const mc = getMatrixClient()
+  try {
+    const marker = await mc.getRoomStateEvent(roomId, ROOM_ARCHIVE_MARKER_TYPE)
+    if (!marker || marker.sender !== mc.getAdminBotUserId()) return false
+    const unitId = (marker.content as RoomArchiveMarker | null)?.org_unit_id
+    return typeof unitId === 'string' && unitId !== ''
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('→ 403')) return false
+    throw err
+  }
 }
 
 /** Whether this customer's own records show that `roomId` is archived for `unitId`: the caller's own

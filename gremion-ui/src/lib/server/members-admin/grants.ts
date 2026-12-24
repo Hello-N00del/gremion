@@ -46,7 +46,7 @@ const live = (g: GrantFact, now: number): boolean => (g.state === 'active' || g.
  * this committee (a committee admin), in the order council admin, IT admin, committee admin. Null: they hold none (they pass the right check through
  * an office or a custom role, which the kernel does not take as a granter role): the call is refused here with `no_granter_role`.
  */
-export function granterRoleOf(facts: Facts, unit: UnitRef | null): string | null {
+export function granterRoleOf(facts: Facts, unit: Pick<UnitRef, 'appUnitId' | 'bodyId'> | null): string | null {
   const now = facts.now.getTime()
   const held = new Set<string>()
   for (const g of facts.grants) {

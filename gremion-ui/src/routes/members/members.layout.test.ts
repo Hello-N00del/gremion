@@ -16,6 +16,9 @@ const h = vi.hoisted(() => ({
   roles: [] as unknown[],
   assignments: {} as Record<string, unknown>,
   directory: {} as Record<string, { firstName: string; lastName: string; username: string }>,
+  units: [] as Array<{ id: string; parent_id: string | null; kind: string; name: string }>,
+  unitsRead: 0,
+  catalogue: 'readable' as 'readable' | 'broken',
 }))
 const holds = (right: string, scope: unknown) => {
   const unit = typeof scope === 'object' && scope !== null ? (scope as { unit: string }).unit : null
@@ -46,6 +49,10 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (id: string) => ({ id, name: 'Vorstand', kind: 'committee', visibility: h.visibility })),
   isMemberOf: vi.fn(async () => h.unitMember),
   listOrgUnitMembers: vi.fn(async () => [...h.members]),
+  listOrgUnits: vi.fn(async () => {
+    h.unitsRead++
+    return [...h.units]
+  }),
 }))
 vi.mock('$lib/server/governance/governance-db', () => ({
   listRoles: vi.fn(async () => [...h.roles]),
@@ -53,7 +60,12 @@ vi.mock('$lib/server/governance/governance-db', () => ({
   getActiveAssignment: vi.fn(async (roleId: string) => h.assignments[roleId] ?? null),
 }))
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResources: vi.fn(async () => []) }))
-vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
+vi.mock('$lib/server/governance/org-schema', () => ({
+  loadOrgSchema: async () => {
+    if (h.catalogue === 'broken') throw new TypeError('a value the log must not carry')
+    return { kinds: { committee: { label: 'Referat', allowedParentKinds: ['council', 'committee'] } } }
+  },
+}))
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClient: () => ({
     getUser: async (id: string) => {
@@ -89,6 +101,9 @@ beforeEach(() => {
   h.roles = []
   h.assignments = {}
   h.directory = {}
+  h.units = []
+  h.unitsRead = 0
+  h.catalogue = 'readable'
 })
 
 const OLD_MEMBERS: Role[] = [Role.Member, Role.Finance, Role.CouncilAdmin, Role.ITAdmin]
@@ -182,7 +197,7 @@ describe('the committee page loader', () => {
     h.rights = new Set([`idt.membership.manage@${UNIT}`])
     const data = await openPage([])
     expect(data.roster).toBe('kernel')
-    expect(data.rights).toEqual({ editRoster: true, editRoles: false })
+    expect(data.rights).toEqual({ editRoster: true, editRoles: false, editStructure: false, editUnit: false })
   })
 
   it('hands the group setting to a person who manages the roles of this committee, and to nobody else', async () => {
@@ -206,5 +221,71 @@ describe('the committee page loader', () => {
     const data = await openPage([Role.CouncilAdmin])
     expect(data.members[0].displayName).toBe('Name nicht verfügbar')
     expect(data.roles[0].currentAssignment.displayName).toBe('[gelöschtes Mitglied]')
+  })
+})
+
+// Where the committee can be moved. The server asks for the right over the new parent as well as over the committee, so the page is only sent units
+// the person can really choose, and no other unit's name.
+describe('the committee page loader: move choices', () => {
+  const TOP = '00000000-0000-7000-8000-00000000000a'
+  const SIBLING = '00000000-0000-7000-8000-00000000000b'
+  const FOREIGN = '00000000-0000-7000-8000-00000000000c'
+  const manages = (...units: string[]) => new Set(units.map((u) => `idt.structure.manage@${u}`))
+  const open = (parentId: string | null = TOP) =>
+    committeePage({ params: { id: UNIT }, locals: locals([]), parent: async () => ({ committee: { id: UNIT, parent_id: parentId, name: 'Vorstand', kind: 'committee' } }) } as never) as Promise<any>
+
+  beforeEach(() => {
+    h.source = 'kernel'
+    h.units = [
+      { id: TOP, parent_id: null, kind: 'council', name: 'Council' },
+      { id: UNIT, parent_id: TOP, kind: 'committee', name: 'Vorstand' },
+      { id: SIBLING, parent_id: TOP, kind: 'committee', name: 'Finance' },
+      { id: FOREIGN, parent_id: TOP, kind: 'committee', name: 'Closed' },
+    ]
+  })
+
+  it('says whether the person manages the structure here', async () => {
+    h.rights = manages(UNIT)
+    expect((await open()).rights.editStructure).toBe(true)
+    h.rights = manages(SIBLING)
+    expect((await open()).rights.editStructure).toBe(false)
+  })
+
+  it('offers the parent it has and the units the person manages, and names no other unit', async () => {
+    h.rights = manages(UNIT, SIBLING)
+    expect((await open()).moveParents).toEqual([{ id: TOP, name: 'Council' }, { id: SIBLING, name: 'Finance' }])
+  })
+
+  it('offers every unit to a person who manages them all', async () => {
+    h.rights = manages(UNIT, TOP, SIBLING, FOREIGN)
+    expect((await open()).moveParents.map((u: { name: string }) => u.name)).toEqual(['Council', 'Finance', 'Closed'])
+  })
+
+  it('offers no move when the parent it has is the only choice', async () => {
+    h.rights = manages(UNIT, TOP)
+    expect('moveParents' in (await open())).toBe(false)
+  })
+
+  it('reads no unit for a top unit, without the right, or while the roster is kept in the app', async () => {
+    h.rights = manages(UNIT, SIBLING)
+    expect('moveParents' in (await open(null))).toBe(false)
+    h.rights = manages(SIBLING)
+    expect('moveParents' in (await open())).toBe(false)
+    h.source = 'app'
+    h.rights = manages(UNIT, SIBLING)
+    expect('moveParents' in (await open())).toBe(false)
+    expect(h.unitsRead).toBe(0)
+  })
+
+  it('offers no move when the kind catalogue cannot be read, and logs the error by its name only', async () => {
+    h.rights = manages(UNIT, SIBLING)
+    h.catalogue = 'broken'
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const data = await open()
+    expect('moveParents' in data).toBe(false)
+    expect(data.rights.editStructure).toBe(true)
+    expect(JSON.stringify(log.mock.calls)).toContain('TypeError')
+    expect(JSON.stringify(log.mock.calls)).not.toContain('a value the log must not carry')
+    log.mockRestore()
   })
 })

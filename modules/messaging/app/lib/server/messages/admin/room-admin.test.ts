@@ -34,7 +34,12 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit, listOrgUnits
 const getResource = vi.fn()
 const enqueueResources = vi.fn()
 const markResourceOk = vi.fn()
-vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResource, enqueueResources, markResourceOk }))
+// The ledger's answer to whether another unit's row names a room: no, unless a test says so.
+const resourceHeldByAnotherUnit = vi.fn(async () => false)
+const claimResourceExternalId = vi.fn(async () => true)
+vi.mock('$lib/server/governance/provisioning/ledger', () => ({
+  getResource, enqueueResources, markResourceOk, resourceHeldByAnotherUnit, claimResourceExternalId,
+}))
 
 // Karenz (Task 15): unarchiveRoom re-attaches the ledger in one transaction.
 const TX = { tag: 'tx' }
@@ -44,8 +49,10 @@ vi.mock('$lib/server/db', () => ({
 
 const attachSubsystem = vi.fn()
 const releaseSubsystem = vi.fn()
+// Whether another unit's row holds the room too, in which case the orchestrator takes this unit's people out: no.
+const keepSharedResource = vi.fn(async () => false)
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({
-  attachSubsystem, releaseSubsystem,
+  attachSubsystem, releaseSubsystem, keepSharedResource,
 }))
 
 const writeAuditEntry = vi.fn()
@@ -260,15 +267,16 @@ describe('room-admin', () => {
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 4. power_levels PUT
         .mockResolvedValueOnce(new Response(JSON.stringify({ room_id: '!r:matrix.test' }), { status: 200 })) // 5. alias resolve GET (matches this room)
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 6. alias DELETE
-        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 7. archive alias PUT
-        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 8. canonical_alias state PUT
+        .mockResolvedValueOnce(new Response(JSON.stringify({ alias: '#stura-vorstand:matrix.test' }), { status: 200 })) // 7. recorded alias GET (the same one)
+        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 8. archive alias PUT
+        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 9. canonical_alias state PUT
       mockReleaseInvokesTeardown('ok')
 
       const { archiveRoom } = await import('./room-admin')
       const roomId = await archiveRoom('u1', { userId: 'admin-1' })
 
       expect(roomId).toBe('!r:matrix.test')
-      expect(fetchMock).toHaveBeenCalledTimes(8)
+      expect(fetchMock).toHaveBeenCalledTimes(9)
       const urls = fetchMock.mock.calls.map((c) => c[0] as string)
       const methods = fetchMock.mock.calls.map((c) => (c[1] as RequestInit).method)
       expect(urls[0]).toContain('/state/org.gremion.room.archived/')
@@ -283,10 +291,12 @@ describe('room-admin', () => {
       expect(methods[4]).toBeUndefined() // getRoomIdByAlias omits `method` - fetch defaults to GET
       expect(urls[5]).toContain('/directory/room/')
       expect(methods[5]).toBe('DELETE')
-      expect(urls[6]).toContain('/directory/room/')
-      expect(methods[6]).toBe('PUT')
-      expect(urls[7]).toContain('/state/m.room.canonical_alias/')
+      expect(urls[6]).toContain('/state/m.room.canonical_alias/')
+      expect(methods[6]).toBe('GET')
+      expect(urls[7]).toContain('/directory/room/')
       expect(methods[7]).toBe('PUT')
+      expect(urls[8]).toContain('/state/m.room.canonical_alias/')
+      expect(methods[8]).toBe('PUT')
 
       const powerLevelsBody = JSON.parse((fetchMock.mock.calls[3][1] as RequestInit).body as string)
       expect(powerLevelsBody.events_default).toBe(100)
@@ -301,8 +311,8 @@ describe('room-admin', () => {
       // (freshArchiveAlias() embeds a timestamp; calling it twice would mint
       // two different aliases and point canonical_alias at one the
       // directory PUT never created).
-      const archiveAliasUrl = decodeURIComponent(urls[6]!.split('/directory/room/')[1]!)
-      const canonicalBody = JSON.parse((fetchMock.mock.calls[7][1] as RequestInit).body as string)
+      const archiveAliasUrl = decodeURIComponent(urls[7]!.split('/directory/room/')[1]!)
+      const canonicalBody = JSON.parse((fetchMock.mock.calls[8][1] as RequestInit).body as string)
       expect(canonicalBody).toEqual({ alias: archiveAliasUrl })
 
       expect(writeAuditEntry).toHaveBeenCalledWith(
@@ -401,6 +411,7 @@ describe('room-admin', () => {
         // The alias now resolves to SOME OTHER room (rename collision) —
         // deleting it would take down that other unit's live canonical alias.
         .mockResolvedValueOnce(new Response(JSON.stringify({ room_id: '!someone-elses-room:matrix.test' }), { status: 200 }))
+        .mockResolvedValueOnce(new Response('{}', { status: 404 })) // recorded alias GET (none)
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // archive alias PUT still happens
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // canonical_alias state PUT still happens
       mockReleaseInvokesTeardown('ok')
@@ -408,8 +419,8 @@ describe('room-admin', () => {
       const { archiveRoom } = await import('./room-admin')
       await archiveRoom('u1', { userId: 'admin-1' })
 
-      // Exactly 7 calls: no DELETE call was ever issued for the mismatched alias.
-      expect(fetchMock).toHaveBeenCalledTimes(7)
+      // Exactly 8 calls: no DELETE call was ever issued for the mismatched alias.
+      expect(fetchMock).toHaveBeenCalledTimes(8)
       const methods = fetchMock.mock.calls.map((c) => (c[1] as RequestInit).method)
       expect(methods).not.toContain('DELETE')
       expect(errSpy).toHaveBeenCalledWith(
@@ -427,14 +438,14 @@ describe('room-admin', () => {
       const { archiveRoom } = await import('./room-admin')
       await expect(archiveRoom('u1', { userId: 'admin-1' })).rejects.toThrow('db detach failed')
       const callsAfterFailure = fetchMock.mock.calls.length
-      expect(callsAfterFailure).toBe(7) // teardown ran fully before the DB step failed
+      expect(callsAfterFailure).toBe(8) // teardown ran fully before the DB step failed
 
       // Retry: ledger row is still 'ok' (DB detach never committed), so a second
       // archiveRoom call re-finds the same active room and redoes the same idempotent ops.
       mockReleaseInvokesTeardown('ok')
       const roomId = await archiveRoom('u1', { userId: 'admin-1' })
       expect(roomId).toBe('!r:matrix.test')
-      expect(fetchMock).toHaveBeenCalledTimes(callsAfterFailure + 7)
+      expect(fetchMock).toHaveBeenCalledTimes(callsAfterFailure + 8)
     })
 
     it('T11: an M_FORBIDDEN power-levels read calls makeRoomAdmin once, then retries — and canonical_alias inherits that same admin grant', async () => {
@@ -448,20 +459,21 @@ describe('room-admin', () => {
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 5. marker PUT
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 6. power_levels PUT
         .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 7. alias resolve GET (default {} body -> mismatch, delete skipped)
-        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 8. archive alias PUT
-        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 9. canonical_alias state PUT - no SECOND make_room_admin call
+        .mockResolvedValueOnce(new Response('{}', { status: 404 })) // 8. recorded alias GET (none)
+        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 9. archive alias PUT
+        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // 10. canonical_alias state PUT - no SECOND make_room_admin call
       mockReleaseInvokesTeardown('ok')
 
       const { archiveRoom } = await import('./room-admin')
       await archiveRoom('u1', { userId: 'admin-1' })
 
-      expect(fetchMock).toHaveBeenCalledTimes(9)
+      expect(fetchMock).toHaveBeenCalledTimes(10)
       const [makeAdminUrl, makeAdminInit] = fetchMock.mock.calls[2] as [string, RequestInit]
       expect(makeAdminUrl).toContain('/make_room_admin')
       expect(JSON.parse(makeAdminInit.body as string)).toEqual({ user_id: '@bot:matrix.test' })
       const makeAdminCalls = fetchMock.mock.calls.filter((c) => (c[0] as string).includes('/make_room_admin'))
       expect(makeAdminCalls).toHaveLength(1) // canonical_alias PUT never needed its own forbidden-retry
-      expect((fetchMock.mock.calls[8]![0] as string)).toContain('/state/m.room.canonical_alias/')
+      expect((fetchMock.mock.calls[9]![0] as string)).toContain('/state/m.room.canonical_alias/')
     })
 
     it('T11b: a FORBIDDEN power-levels WRITE (read succeeded, bot below 100) re-reads after make_room_admin, so the retried PUT keeps the bot at 100 and the later alias steps are allowed', async () => {
@@ -501,6 +513,85 @@ describe('room-admin', () => {
       expect(plPuts).toHaveLength(1)
       expect((plPuts[0]!.users as Record<string, number>)[BOT]).toBe(100) // not the stale 50
       expect(plPuts[0]!.state_default).toBe(100)
+    })
+
+    // A renamed unit's room: the room's own state still names the unit alias it was made with.
+    function renamedRoom(opts: { canonical?: string; lookupFails?: (alias: string) => boolean; putFails?: boolean } = {}) {
+      const made = opts.canonical ?? '#stura-alt:matrix.test'
+      const aliases = new Map<string, string>([[made, '!r:matrix.test']])
+      const state = new Map<string, unknown>([['m.room.canonical_alias', { alias: made }]])
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        const st = /\/state\/([^/]+)\//.exec(url)
+        if (st) {
+          const type = decodeURIComponent(st[1]!)
+          if (method === 'PUT') { state.set(type, JSON.parse(init!.body as string)); return json({}) }
+          return state.has(type) ? json(state.get(type)) : json({ errcode: 'M_NOT_FOUND' }, 404)
+        }
+        const dir = /\/directory\/room\/([^?]+)/.exec(url)
+        if (dir) {
+          const alias = decodeURIComponent(dir[1]!)
+          if (method === 'PUT') {
+            if (opts.putFails) return json({ error: 'the write was refused' }, 500)
+            aliases.set(alias, JSON.parse(init!.body as string).room_id)
+            return json({})
+          }
+          if (method === 'DELETE') { aliases.delete(alias); return json({}) }
+          if (opts.lookupFails?.(alias)) return json({ error: 'the lookup was refused' }, 500)
+          return aliases.has(alias) ? json({ room_id: aliases.get(alias) }) : json({ errcode: 'M_NOT_FOUND' }, 404)
+        }
+        return json({})
+      })
+      return { aliases, state, made }
+    }
+
+    it('a lookup of the recorded unit alias that fails stops the archive, and the next attempt releases it', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      getOrgUnit.mockResolvedValue(UNIT)
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      let failing = true
+      const room = renamedRoom({ lookupFails: (alias) => failing && alias === '#stura-alt:matrix.test' })
+      mockReleaseInvokesTeardown('ok')
+
+      const { archiveRoom } = await import('./room-admin')
+      await expect(archiveRoom('u1', { userId: 'admin-1' })).rejects.toThrow('the lookup was refused')
+      // the room's state still names the alias, so the next attempt finds it
+      expect(room.state.get('m.room.canonical_alias')).toEqual({ alias: room.made })
+
+      failing = false
+      await archiveRoom('u1', { userId: 'admin-1' })
+      expect(room.aliases.has(room.made)).toBe(false)
+      errSpy.mockRestore()
+    })
+
+    it('the same holds for a unit that was not renamed: a failed lookup of its alias is not passed over', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      getOrgUnit.mockResolvedValue(UNIT)
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      const room = renamedRoom({ canonical: '#stura-vorstand:matrix.test', lookupFails: (alias) => alias === '#stura-vorstand:matrix.test' })
+      mockReleaseInvokesTeardown('ok')
+
+      const { archiveRoom } = await import('./room-admin')
+      await expect(archiveRoom('u1', { userId: 'admin-1' })).rejects.toThrow('the lookup was refused')
+      expect(room.state.get('m.room.canonical_alias')).toEqual({ alias: room.made })
+      errSpy.mockRestore()
+    })
+
+    it('a failed look at who holds the archive alias does not take the place of the error of the write', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      getOrgUnit.mockResolvedValue(UNIT)
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      renamedRoom({ putFails: true, lookupFails: (alias) => alias.startsWith('#stura-archiv-') })
+      mockReleaseInvokesTeardown('ok')
+
+      const { archiveRoom } = await import('./room-admin')
+      await expect(archiveRoom('u1', { userId: 'admin-1' })).rejects.toThrow('the write was refused')
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('could not be read'),
+        expect.objectContaining({ unitId: 'u1', roomId: '!r:matrix.test', error: expect.stringContaining('the lookup was refused') }),
+      )
+      errSpy.mockRestore()
     })
   })
 
@@ -722,6 +813,33 @@ describe('room-admin', () => {
       expect(room.aliases.has(CANON)).toBe(false) // the Matrix side was not touched
     })
 
+    it('a room that another unit holds is not re-attached, and its Matrix side is not touched', async () => {
+      getOrgUnit.mockResolvedValue(UNIT)
+      getResource.mockResolvedValue(null)
+      resourceHeldByAnotherUnit.mockResolvedValueOnce(true)
+      const room = archivedRoom()
+
+      const { unarchiveRoom, RoomConflictError } = await import('./room-admin')
+      await expect(unarchiveRoom('u1', ROOM, { userId: 'karenz-service' })).rejects.toThrow(RoomConflictError)
+      expect(markResourceOk).not.toHaveBeenCalled()
+      expect(room.aliases.has(CANON)).toBe(false)
+    })
+
+    it('a room that another unit takes while it is restored is not re-attached; it stays restored for that unit, and marked', async () => {
+      getOrgUnit.mockResolvedValue(UNIT)
+      getResource.mockResolvedValue(null)
+      claimResourceExternalId.mockResolvedValueOnce(false)
+      const room = archivedRoom()
+
+      const { unarchiveRoom, RoomConflictError } = await import('./room-admin')
+      await expect(unarchiveRoom('u1', ROOM, { userId: 'karenz-service' })).rejects.toThrow(RoomConflictError)
+      expect(claimResourceExternalId).toHaveBeenCalledWith('u1', 'matrix', ROOM, TX)
+      expect(markResourceOk).not.toHaveBeenCalled()
+      expect((room.state.get('m.room.power_levels') as { events_default: number }).events_default).toBe(0)
+      expect(room.aliases.get(CANON)).toBe(ROOM)
+      expect(room.state.get('org.gremion.room.archived')).toMatchObject({ org_unit_id: 'u1' })
+    })
+
     it('a pending row without an external id is no conflict: the restore re-attaches the room', async () => {
       getOrgUnit.mockResolvedValue(UNIT)
       getResource.mockResolvedValue({ status: 'pending', external_id: null })
@@ -889,6 +1007,27 @@ describe('room-admin', () => {
       )
     })
 
+    it('an active room that another unit holds too is not deleted: only this unit is detached, and the answer says so', async () => {
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      keepSharedResource.mockResolvedValueOnce(true)
+      let detached = false
+      releaseSubsystem.mockImplementation(async (_unitId, _sub, teardown) => {
+        await teardown('!r:matrix.test')
+        detached = true
+        return '!r:matrix.test'
+      })
+
+      const { deleteRoom } = await import('./room-admin')
+      await expect(deleteRoom('u1', '!r:matrix.test', { userId: 'it-admin-1' })).resolves.toEqual({ roomKept: true })
+
+      expect(keepSharedResource).toHaveBeenCalledWith('u1', 'matrix', '!r:matrix.test')
+      expect(detached).toBe(true)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(writeAuditEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ field: 'messages.room.delete', newValue: 'u1:!r:matrix.test:ok-kept-shared' })
+      )
+    })
+
     it('T12b: delete of an archived room requires a marker whose org_unit exists — otherwise 404 (RoomNotFoundError)', async () => {
       // The active-room ledger check misses (this roomId is not the unit's CURRENT room).
       getResource.mockResolvedValue(null)
@@ -902,6 +1041,18 @@ describe('room-admin', () => {
       expect(deleteCall?.[0]).toBe(
         'http://matrix.test:8008/_synapse/admin/v1/rooms/' + encodeURIComponent('!archived:matrix.test')
       )
+    })
+
+    it('an archived room that another unit holds is not deleted', async () => {
+      getResource.mockResolvedValue(null)
+      getOrgUnit.mockResolvedValue(UNIT)
+      resourceHeldByAnotherUnit.mockResolvedValueOnce(true)
+      routeMatrix({ '!archived:matrix.test': { marker: { org_unit_id: 'u1', tenant_id: 'default', archived_at: '2026-09-01T00:00:00Z' } } })
+
+      const { deleteRoom, RoomConflictError } = await import('./room-admin')
+      await expect(deleteRoom('u1', '!archived:matrix.test', { userId: 'it-admin-1' })).rejects.toThrow(RoomConflictError)
+      expect(resourceHeldByAnotherUnit).toHaveBeenCalledWith('u1', 'matrix', '!archived:matrix.test')
+      expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit)?.method === 'DELETE')).toEqual([])
     })
 
     it('T12c: a marker naming a DIFFERENT (or absent) org unit is refused with RoomNotFoundError', async () => {

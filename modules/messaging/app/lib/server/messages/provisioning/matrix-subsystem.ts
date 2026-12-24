@@ -25,6 +25,8 @@ interface MatrixDeps {
     deleteRoom(roomId: string): Promise<void>
   }
   kc: Pick<KeycloakAdminClient, 'getUser'>
+  /** Is this room archived? An archived room stays with the unit that archived it. */
+  isRoomArchived(roomId: string): Promise<boolean>
 }
 
 /** Present only in MATRIX_IDENTITY=namespaced mode: the customer whose rooms and accounts this adapter manages. */
@@ -67,6 +69,10 @@ export function aliasLocalpart(name: string): string {
  * room carries the org.gremion.tenant marker, and a room found behind the alias is adopted only when
  * that marker names this customer: a room that does not carry it is somebody else's, and the unit
  * gets no room until the conflict is resolved (provisioning retries and reports the error).
+ *
+ * A room belongs to one unit. The alias comes from the unit's name, so where another unit holds the room
+ * behind it, or that room is archived (it comes back by the restore only), this unit gets a room of its own
+ * WITHOUT an alias, found again by the id its ledger row keeps.
  */
 export function createMatrixSubsystem(deps: MatrixDeps, serverName: string, identity?: MatrixIdentity): ProvisioningSubsystem {
   async function resolveUser(userKeycloakId: string): Promise<MatrixUserInfo> {
@@ -102,12 +108,20 @@ export function createMatrixSubsystem(deps: MatrixDeps, serverName: string, iden
   return {
     name: 'matrix',
 
-    async ensureResource(unit: OrgUnit, _ctx, existing: string | null) {
+    async ensureResource(unit: OrgUnit, ctx, existing: string | null) {
       if (existing) return { externalId: existing } // ledger hit — reuse
       // The alias is derived once and used for BOTH the lookup and the create so
       // the adopted/created room are guaranteed to share the same canonical alias.
       const localpart = identity ? unitAliasLocalpart(identity.slug, unit.name) : aliasLocalpart(unit.name)
       const alias = `#${localpart}:${serverName}`
+      const claim = async (roomId: string): Promise<boolean> => !ctx.claimExternalId || ctx.claimExternalId(roomId)
+      // A room behind the alias is the unit's only when it is not archived and the ledger gives it. The archive
+      // check comes first: the claim writes the id to the unit's row.
+      const take = async (roomId: string): Promise<boolean> => !(await deps.isRoomArchived(roomId)) && claim(roomId)
+      const topic = `Gruppenraum für ${unit.name}`
+      const create = (aliasLocal?: string) => identity
+        ? deps.matrix.createRoom(unit.name, topic, aliasLocal, { tenantId: identity.tenantId })
+        : deps.matrix.createRoom(unit.name, topic, aliasLocal)
       // Adopt a room a prior seed created before minting. A Postgres-only wipe
       // empties the ledger but leaves the Synapse room reachable by its alias;
       // adopting it instead of creating a new one is the cross-reseed dedupe.
@@ -116,13 +130,23 @@ export function createMatrixSubsystem(deps: MatrixDeps, serverName: string, iden
         if (identity && !(await deps.matrix.roomBelongsToTenant?.(adopted, identity.tenantId))) {
           throw new Error(`Matrix room alias ${alias} is held by a room that does not belong to this tenant (${identity.tenantId}); not adopted`)
         }
-        return { externalId: adopted }
+        if (await take(adopted)) return { externalId: adopted }
+      } else {
+        // createRoom answers an alias that was taken meanwhile with the room behind it: taken like any other
+        const roomId = await create(localpart)
+        if (await take(roomId)) return { externalId: roomId }
       }
-      const topic = `Gruppenraum für ${unit.name}`
-      const roomId = identity
-        ? await deps.matrix.createRoom(unit.name, topic, localpart, { tenantId: identity.tenantId })
-        : await deps.matrix.createRoom(unit.name, topic, localpart)
-      return { externalId: roomId }
+      const ownRoomId = await create()
+      // No alias leads back to this room: when the ledger cannot be asked, it is removed again. The claim's
+      // error is the one reported.
+      const mine = await claim(ownRoomId).catch(async (err: unknown) => {
+        await deps.synapse.deleteRoom(ownRoomId).catch((removal: unknown) => {
+          console.error('[matrix-provisioning] a room that was just made could not be removed again', { roomId: ownRoomId, removal })
+        })
+        throw err
+      })
+      if (mine) return { externalId: ownRoomId }
+      throw new Error('the chat room found belongs to another unit')
     },
 
     async removeResource(externalId: string) {

@@ -32,6 +32,13 @@ export interface ProvisionContext {
    * outside the orchestrator may omit it.
    */
   readonly recordExternalId?: (externalId: string) => Promise<void>
+  /**
+   * Asks for an existing or just made resource for this unit. True: no other unit's row of this subsystem holds it,
+   * and the id is now recorded on this unit's row. False: another unit has it; the adapter takes a different one.
+   * An adapter that finds resources by a name asks before it returns one. The orchestrator asks again for every id
+   * the row did not hold, so none is taken without it. Optional: callers outside the orchestrator may omit it.
+   */
+  readonly claimExternalId?: (externalId: string) => Promise<boolean>
 }
 
 /**
@@ -48,8 +55,14 @@ export interface ProvisioningSubsystem {
    *  unit's folder that the system refuses to rename). The pass goes on, members included, and the resource
    *  stays due (failed, with backoff) so the step is tried again. The text is logged: no person ids, no content. */
   ensureResource(unit: OrgUnit, ctx: ProvisionContext, existing: string | null): Promise<{ externalId: string; unfinished?: string }>
-  /** Tear the resource down. */
-  removeResource(externalId: string): Promise<void>
+  /** Tear the resource down. `kept`: nothing was deleted, because the resource is not the unit's to delete. */
+  removeResource(externalId: string): Promise<void | { readonly kept: true }>
+  /** The part of an external id that names what `removeResource` deletes and others can use, where that is not the
+   *  whole id (a folder id also carries the unit's own group): two rows of the same key share a resource. */
+  resourceKey?(externalId: string): string
+  /** Put the resource under the resource of the unit's new parent. Only for a system that nests its resources by the unit tree (Keycloak).
+   *  `kept`: it stays where it is, because the resource is not the unit's to move, or because the target lies inside it. */
+  moveResource?(externalId: string, parentExternalId: string): Promise<void | { readonly kept: 'platform_group' | 'parent_below_group' }>
   /** Add one member. A no-op if already present. */
   addMember(externalId: string, userKeycloakId: string): Promise<void>
   /** Remove one member. A no-op if already absent. */
@@ -63,6 +76,9 @@ export interface SubsystemResult {
   status: 'ok' | 'failed' | 'skipped'
   error?: string
   willRetry: boolean
+  /** A removal that deleted nothing: another unit's row holds the resource too (see keepSharedResource), or the
+   *  adapter kept it (a group of the platform). */
+  kept?: boolean
 }
 
 export interface ProvisioningReport {
