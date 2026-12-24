@@ -201,7 +201,7 @@
             {$t('members.accountActive')}
           </label>
           {#if m.locked}
-            <span id={`${uid}-lock-${m.id}`} class="max-w-[11rem] text-xs text-ink-muted" lang={$lang}>{m.locked === 'own' ? $t('api.ownAccountCannotBe') : $t('api.noPermissionAccount')}</span>
+            <span id={`${uid}-lock-${m.id}`} class="w-full text-right text-xs text-ink-muted" lang={$lang}>{m.locked === 'own' ? $t('api.ownAccountCannotBe') : $t('api.noPermissionAccount')}</span>
           {/if}
         {/if}
       </li>
@@ -425,8 +425,10 @@
   }
   .member-row {
     display: flex;
+    /* the reason of a locked switch takes a line of its own: beside the switch it pushes the person out of a narrow row */
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 0 14px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border);
   }
