@@ -212,7 +212,8 @@
         if (!res.ok) {
           // Surface the failure and stop — a silent PUT failure would just leave the
           // file missing from the list with no feedback.
-          loadError = $t('files.uploadFailed')
+          // 507 is the storage limit of the customer
+          loadError = res.status === 507 ? $t('files.storageFull') : $t('files.uploadFailed')
           break
         }
         await loadEntries()

@@ -107,3 +107,15 @@ describe('FileBrowser upload', () => {
     expect(input.disabled).toBe(false)
   })
 })
+
+describe('FileBrowser upload refused by the storage limit', () => {
+  it('says that the storage is full on a 507, and that the upload failed otherwise', async () => {
+    for (const [status, key] of [[507, 'files.storageFull'], [502, 'files.uploadFailed']] as const) {
+      stubFetch(() => ({ ok: false, status }))
+      const { container, findByText } = render(FileBrowser, { props: { rootPath: '', readonly: false } })
+      await pick(container, [fileOfSize('a.pdf', 1 * MIB)])
+      expect(await findByText(de[key])).toBeTruthy()
+      cleanup()
+    }
+  })
+})
