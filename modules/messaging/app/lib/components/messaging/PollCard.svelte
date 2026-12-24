@@ -211,6 +211,13 @@
 </script>
 
 <div class="poll" bind:this={card} tabindex="-1">
+  <!-- At the top: when it goes, only the question and the answers move to where "Try again" was. -->
+  {#if failed || stillHidden}
+    <div class="poll-actions" role="status">
+      <p class="poll-note">{$t('messaging.poll.loadFailed')}</p>
+      <Button variant="outline" size="sm" onclick={() => void load()}>{$t('error.action.retry')}</Button>
+    </div>
+  {/if}
   <fieldset aria-describedby={poll.showVoters ? `${uid}-with-names` : undefined}>
     <legend>{poll.question}</legend>
     {#if poll.showVoters}
@@ -261,12 +268,6 @@
   {/if}
   {#if result && !result.ended && !result.hidden && readonly}
     <p class="poll-note">{$t('messaging.poll.archivedNotEnded')}</p>
-  {/if}
-  {#if failed || stillHidden}
-    <div class="poll-actions" role="status">
-      <p class="poll-note">{$t('messaging.poll.loadFailed')}</p>
-      <Button variant="outline" size="sm" onclick={() => void load()}>{$t('error.action.retry')}</Button>
-    </div>
   {/if}
 
   {#if open && (result || !failed)}

@@ -287,14 +287,18 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
           : [...card.querySelectorAll<HTMLButtonElement>('button:not([data-poll])')].find(
               (b) => b.textContent?.trim() === LABELS[lang][what],
             )!
-    // the corners, the edges and the middle
-    const box = button.getBoundingClientRect()
-    const points = [0.08, 0.5, 0.92].flatMap((down) =>
-      [0.05, 0.5, 0.95].map((along) => [box.left + box.width * along, box.top + box.height * down] as const),
-    )
+    const points = pointsOf(button)
     button.click()
     await settle()
     return { written, points }
+  }
+
+  /** The corners, the edges and the middle of a button. */
+  function pointsOf(button: HTMLElement) {
+    const box = button.getBoundingClientRect()
+    return [0.08, 0.5, 0.92].flatMap((down) =>
+      [0.05, 0.5, 0.95].map((along) => [box.left + box.width * along, box.top + box.height * down] as const),
+    )
   }
 
   const at = ([x, y]: readonly [number, number]) => document.elementFromPoint(x, y)?.closest('button') ?? null
@@ -329,6 +333,33 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
       for (const b of points.map(at).filter(sends)) {
         found.push(`${one.what} end=${one.canEnd} mine=${one.mine.join()} chosen=${!!one.choose}: ${b!.textContent?.trim()}`)
       }
+      cleanup()
+      document.body.innerHTML = ''
+      FakeEventSource.instances = []
+      roomStore.set({})
+      selectedRoomId.set(null)
+    }
+    expect([...new Set(found)]).toEqual([])
+  })
+
+  test.each(['de', 'en'] as const)('finds none where "try again" was, after the poll has loaded (%s)', async (lang) => {
+    document.documentElement.lang = lang
+    const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const found: string[] = []
+    for (const [canEnd, mine] of [[false, []], [true, []], [false, ['1']], [true, ['1']]] as const) {
+      let loads = 0
+      const { body } = await mount(width, [...range(1, 20), msg(21, poll)], async () => {
+        if (++loads === 1) throw new Error('offline')
+        return resultOf(poll, { mine: [...mine], canEnd })
+      })
+      body.scrollTop = body.scrollHeight
+      await settle()
+      const retry = body.querySelector<HTMLButtonElement>('.poll [role="status"] button')!
+      const points = pointsOf(retry)
+      retry.click()
+      await settle()
+      for (const b of points.map(at).filter(sends)) found.push(`end=${canEnd} mine=${mine.join()}: ${b!.textContent?.trim()}`)
       cleanup()
       document.body.innerHTML = ''
       FakeEventSource.instances = []
