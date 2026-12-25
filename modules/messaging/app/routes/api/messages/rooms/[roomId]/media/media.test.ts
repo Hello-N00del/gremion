@@ -20,7 +20,8 @@ vi.mock('$lib/server/messages/backend', () => ({
     synapse: () => ({ isRoomMember: chat.isRoomMember }),
   }),
 }))
-vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'default' }))
+const tenant = vi.hoisted(() => ({ id: 'default' }))
+vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => tenant.id }))
 
 import { MAX_FILE_BYTES } from '$lib/components/messaging/attachment-rules'
 import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
@@ -107,6 +108,7 @@ async function hold(count: number, sent: (at: number) => Sent) {
 
 /** The chat id follows the signed-in person, so that two people have two budgets. */
 beforeEach(() => {
+  tenant.id = 'default'
   vi.stubEnv('AUTH_SECRET', 'test-secret')
   chat.uploadMedia.mockReset().mockResolvedValue('mxc://matrix.test/abc123')
   chat.resolveMatrixCreds
@@ -398,14 +400,28 @@ describe('the upload budget', () => {
     ['of the announced length', String(REQUEST_CAP)],
     ['with no announced length, which counts as the largest', null],
   ])('holds 120 MB in all, in requests %s', async (_what, length) => {
-    const finish = await hold(5, (at) => ({ file: png(), length, user: `user${at}` }))
+    const first = await hold(3, (at) => ({ file: png(), length, user: `user${at}` }))
+    tenant.id = 'second'
+    const second = await hold(2, (at) => ({ file: png(), length, user: `user${at + 3}` }))
     const sixth = await upload({ file: png(), length, user: 'user5' })
     // A request that still fits gets its place while the five run, and reaches the chat server.
     const small = upload({ file: png(), length: '100', user: 'user6' })
     await vi.waitFor(() => expect(chat.uploadMedia).toHaveBeenCalledTimes(6))
-    await finish()
+    await first()
+    await second()
 
     expect([sixth.status, sixth.body, (await small).status]).toEqual([503, failed('busy'), 200])
+  })
+
+  it('keeps a part of the 120 MB from each customer for the others', async () => {
+    const finish = await hold(3, (at) => ({ file: png(), length: String(REQUEST_CAP), user: `user${at}` }))
+    const own = await upload({ file: png(), length: String(REQUEST_CAP), user: 'user3' })
+    tenant.id = 'second'
+    const other = upload({ file: png(), length: String(REQUEST_CAP), user: 'user3' })
+    await vi.waitFor(() => expect(chat.uploadMedia).toHaveBeenCalledTimes(4))
+    await finish()
+
+    expect([own.status, own.body, (await other).status]).toEqual([503, failed('busy'), 200])
   })
 
   it('gives the place back after every outcome', async () => {

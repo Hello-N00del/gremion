@@ -3,16 +3,22 @@
 
 const PER_PERSON = 3
 const ALL_BYTES = 120_000_000
+// The share of one customer, so that its uploads alone never take every place; three of the largest fit.
+const CUSTOMER_BYTES = 80_000_000
 
 const running = new Map<string, number>()
 let announced = 0
+const announcedBy = new Map<string, number>()
 
 /** A place for one upload of `bytes` announced bytes, or null when there is none. The answer gives the place
  *  back; calling it again does nothing. */
-export function takeUploadPlace(person: string, bytes: number): (() => void) | null {
-  const own = running.get(person) ?? 0
-  if (own >= PER_PERSON || announced + bytes > ALL_BYTES) return null
-  running.set(person, own + 1)
+export function takeUploadPlace(customer: string, person: string, bytes: number): (() => void) | null {
+  const key = `${customer}|${person}`
+  const own = running.get(key) ?? 0
+  const shared = announcedBy.get(customer) ?? 0
+  if (own >= PER_PERSON || shared + bytes > CUSTOMER_BYTES || announced + bytes > ALL_BYTES) return null
+  running.set(key, own + 1)
+  announcedBy.set(customer, shared + bytes)
   announced += bytes
 
   let held = true
@@ -20,8 +26,10 @@ export function takeUploadPlace(person: string, bytes: number): (() => void) | n
     if (!held) return
     held = false
     announced -= bytes
-    const left = running.get(person)! - 1
-    if (left > 0) running.set(person, left)
-    else running.delete(person)
+    // A customer is one of a few, so its entry stays.
+    announcedBy.set(customer, announcedBy.get(customer)! - bytes)
+    const left = running.get(key)! - 1
+    if (left > 0) running.set(key, left)
+    else running.delete(key)
   }
 }

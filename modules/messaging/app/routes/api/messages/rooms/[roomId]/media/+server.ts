@@ -46,7 +46,7 @@ export const POST: RequestHandler = async (event) => {
   if (!boundary || !event.request.body) return refuse(400, 'invalid_request')
 
   // Before the body is read: the place stands for the memory the file takes.
-  const release = takeUploadPlace(`${currentTenantId()}|${userId}`, length)
+  const release = takeUploadPlace(currentTenantId(), userId, length)
   if (!release) {
     const busy = refuse(503, 'busy')
     busy.headers.set('Retry-After', '2')
