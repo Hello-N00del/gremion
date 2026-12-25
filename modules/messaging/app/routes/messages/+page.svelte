@@ -14,7 +14,7 @@
   import { resolveBrand } from '$lib/brand'
   import { deriveHue, deriveAbbr } from '$lib/governance/committee-color'
   import { toast } from 'svelte-sonner'
-  import { senderInitials, senderLabel } from '$lib/components/messaging/sender-label'
+  import { REMOVED_SENDER, senderInitials, senderLabel, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
   import { groupByDay } from '$lib/components/messaging/day-groups'
   import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
@@ -126,6 +126,10 @@
     const time = new Date(ts).toLocaleString(currentIntlTag(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     return $t('messages.deleteMessageOf', { sender: who, time })
   }
+
+  // A sender whose name is unknown or removed has an id that names nobody, and may be any number of people:
+  // the avatar shows a question mark, not initials that would read as one person's.
+  const nameless = (sender: string) => sender === UNKNOWN_SENDER || sender === REMOVED_SENDER
 
   function roomHue(roomId: string): number {
     return deriveHue(roomId)
@@ -993,7 +997,7 @@
             <div class="divider-label">{label}</div>
           {/if}
           <div class="msg" data-event={msg.eventId} tabindex={msg.deleted ? -1 : undefined}>
-            <div class="mav">{senderInitials(who)}</div>
+            <div class="mav">{nameless(msg.sender) ? '?' : senderInitials(who)}</div>
             <div class="mbody">
               <div class="mhead">
                 <span class="mname">{who}</span>

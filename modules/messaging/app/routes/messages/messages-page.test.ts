@@ -20,6 +20,7 @@ import { readable } from 'svelte/store'
 import { tick } from 'svelte'
 import { toast } from 'svelte-sonner'
 import { Role } from '$lib/auth/types'
+import { REMOVED_SENDER, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 
 let sessionUser: { id: string; roles: Role[] } | undefined
@@ -141,6 +142,40 @@ describe('/messages — create-room dialog (row 15)', () => {
     expect(createCall).toBeTruthy()
     const body = JSON.parse((createCall![1] as RequestInit).body as string)
     expect(body.orgUnitId).toBe('ou-9')
+  })
+})
+
+// A sender whose name is unknown or removed comes with an id that names nobody: it is not one person, and
+// its avatar must not read as the initials of one.
+describe('/messages — senders without a name', () => {
+  it('shows no initials for them, and initials for everybody else', async () => {
+    let source: { onmessage: ((e: MessageEvent) => void) | null } | undefined
+    class Stream extends FakeEventSource {
+      constructor() {
+        super()
+        source = this
+      }
+    }
+    const { fetchMock } = renderAs(Role.Member, [ACTIVE_ROOM])
+    vi.stubGlobal('EventSource', Stream)
+    await vi.waitFor(() => expect(source?.onmessage).toBeTruthy())
+    const event = (n: number, sender: string, senderDisplayName: string) => ({
+      eventId: `$m${n}:matrix.test`, sender, senderDisplayName, type: 'm.text', body: `Beitrag ${n}`, ts: 1_750_000_000_000 + n,
+    })
+    const events = [
+      event(1, UNKNOWN_SENDER, 'Unbekannt'),
+      event(2, UNKNOWN_SENDER, 'Unbekannt'),
+      event(3, REMOVED_SENDER, 'Gelöschtes Mitglied'),
+      event(4, '@zwei:matrix.test', 'Testperson Zwei'),
+    ]
+
+    source!.onmessage!({ data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ACTIVE_ROOM.roomId, events, unreadCount: 0 }] }) } as MessageEvent)
+    await tick()
+
+    await vi.waitFor(() =>
+      expect([...document.querySelectorAll('.msg .mav')].map((el) => el.textContent)).toEqual(['?', '?', '?', 'TZ'])
+    )
+    expect(fetchMock).toHaveBeenCalled()
   })
 })
 
