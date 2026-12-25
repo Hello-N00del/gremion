@@ -27,8 +27,8 @@ export function statusOf(err: unknown): number | string {
   const named = /(?:→ |failed: )(\d{3})/.exec(err.message)?.[1]
   if (named) return named
   const name = /^\w{1,40}$/.test(err.name) ? err.name : 'no status'
-  const code = String((err.cause as { code?: unknown } | undefined)?.code ?? '')
-  return /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? `${name} ${code}` : name
+  const code = (err.cause as { code?: unknown } | undefined)?.code
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? `${name} ${code}` : name
 }
 
 /** The 304 for a browser that holds the file already; null when it does not. */
