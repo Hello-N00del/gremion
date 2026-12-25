@@ -20,7 +20,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const { mockDownload } = vi.hoisted(() => ({ mockDownload: vi.fn() }))
 
 vi.mock('$lib/server/files/backend/resolve', () => ({
-  resolveFilesBackendOr503: () => ({ download: mockDownload, propfind: vi.fn() }),
+  resolveFilesBackendOr503: () => ({ download: mockDownload, propfind: async () => [{ isCollection: false }] }),
 }))
 
 import { GET } from './+server'

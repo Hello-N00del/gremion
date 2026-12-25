@@ -6,16 +6,18 @@
 //     ignore file of its build context lets the folder through;
 //   * every entry names one exact version and has its file, every file has its entry;
 //   * the lock file records every installed copy of a patched package as patched;
-//   * the postgres patch changes each of the three builds the package ships, all three alike.
+//   * the postgres patch changes each of the three builds the package ships, all three alike;
+//   * `pnpm deploy` stops on a patch the deployed package does not use, so a Dockerfile lets that through
+//     on its deploy line when no patched package is in that package's production closure, and nowhere else.
 //
 // Run:  node --test scripts/check-dependency-patches.test.mjs
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 
-import { findDockerfiles, firstInstall, KERNEL_ROOT } from './check-dockerfile-workspace-closure.mjs'
+import { findDockerfiles, firstInstall, KERNEL_ROOT, loadWorkspace } from './check-dockerfile-workspace-closure.mjs'
 
 const byName = (a, b) => a.localeCompare(b)
 const read = (rel) => readFileSync(join(KERNEL_ROOT, rel), 'utf8')
@@ -48,6 +50,31 @@ function inContext(ignoreText, file) {
     if (paths.some((p) => re.test(p))) included = negated
   }
   return included
+}
+
+const ALLOW_UNUSED = '--config.allowUnusedPatches=true'
+// any spelling of the setting, so that none gets past the lines that must stay strict
+const NAMES_ALLOW_UNUSED = /allow[-_]?unused[-_]?patches/i
+
+/** True when the production dependencies of the workspace package in `dir` reach one of `names`, links followed. */
+function productionReaches(tree, dir, names) {
+  const seen = new Set()
+  const visit = (node, from) =>
+    Object.entries({ ...node.dependencies, ...node.optionalDependencies }).some(([name, value]) => {
+      const version = typeof value === 'string' ? value : value.version
+      const linked = version.startsWith('link:')
+      // a snapshot is keyed name@version; under an npm: alias the version already is the whole key
+      const key = linked
+        ? posix.join(from, version.slice('link:'.length))
+        : tree.snapshots[`${name}@${version}`]
+          ? `${name}@${version}`
+          : version
+      if (!linked && names.some((n) => key.startsWith(`${n}@`))) return true
+      if (seen.has(key)) return false
+      seen.add(key)
+      return linked ? visit(tree.importers[key], key) : visit(tree.snapshots[key], '.')
+    })
+  return visit(tree.importers[dir], dir)
 }
 
 const installing = findDockerfiles(KERNEL_ROOT).filter((f) => firstInstall(read(f)))
@@ -126,4 +153,48 @@ test('the three builds of the postgres patch get the same added and removed line
     assert.deepEqual(builds['cjs/src'], builds.src, `cjs/src/${name} differs from src/${name}`)
     assert.deepEqual(builds['cf/src'], builds.src, `cf/src/${name} differs from src/${name}`)
   }
+})
+
+test('the production closure follows workspace links and leaves development dependencies out', () => {
+  const link = { version: 'link:../../packages/db' }
+  const tree = {
+    importers: {
+      'modules/linked': { dependencies: { '@x/db': link } },
+      'modules/dev-only': { dependencies: { plain: { version: '1.0.0' } }, devDependencies: { '@x/db': link } },
+      'modules/aliased': { dependencies: { other: { version: 'driver@2.0.0' } } },
+      'packages/db': { dependencies: { wrapper: { version: '1.0.0' } } },
+    },
+    snapshots: { 'plain@1.0.0': {}, 'wrapper@1.0.0': { optionalDependencies: { driver: '2.0.0' } }, 'driver@2.0.0': {} },
+  }
+  assert.equal(productionReaches(tree, 'modules/linked', ['driver']), true)
+  assert.equal(productionReaches(tree, 'modules/aliased', ['driver']), true)
+  assert.equal(productionReaches(tree, 'modules/dev-only', ['driver']), false)
+})
+
+test('unused patches are let through on the deploy line of an image without a patched package, and nowhere else', () => {
+  assert.equal(workspace.allowUnusedPatches, undefined, 'pnpm-workspace.yaml must not let unused patches through')
+  const packages = loadWorkspace(KERNEL_ROOT)
+  const names = patches.map(([key]) => key.slice(0, key.lastIndexOf('@')))
+  const wrong = []
+  let deploys = 0
+  for (const f of findDockerfiles(KERNEL_ROOT)) {
+    const lines = read(f).replace(/\\\r?\n/g, ' ').split('\n')
+    for (const line of lines.map((l) => l.trim()).filter((l) => !l.startsWith('#'))) {
+      if (!/^RUN\s.*\bpnpm\s.*\sdeploy\s/.test(line)) {
+        if (NAMES_ALLOW_UNUSED.test(line)) wrong.push(`${f}: not a deploy line: ${line}`)
+        continue
+      }
+      deploys++
+      const [, filter] = /\s--filter[\s=]+(\S+)/.exec(line) ?? []
+      const deployed = packages.get(filter)
+      assert.ok(deployed, `${f}: the deploy line names no workspace package: ${line}`)
+      if (productionReaches(lock, deployed.dir, names)) {
+        if (NAMES_ALLOW_UNUSED.test(line)) wrong.push(`${f}: ${filter} has a patched package, drop ${ALLOW_UNUSED}`)
+      } else if (!line.includes(ALLOW_UNUSED)) {
+        wrong.push(`${f}: ${filter} has no patched package, add ${ALLOW_UNUSED}`)
+      }
+    }
+  }
+  assert.ok(deploys >= 10, `only ${deploys} deploy line(s) found`)
+  assert.deepEqual(wrong, [])
 })

@@ -30,7 +30,9 @@ RUN pnpm build
 
 # pnpm deploy resolves the prod dependency tree into a self-contained dir.
 WORKDIR /repo
-RUN pnpm --filter files-service deploy --prod --legacy /deploy
+# This service has no patched package (patches/), and pnpm otherwise stops a deploy on a patch
+# it did not use. scripts/check-dependency-patches.test.mjs holds which images carry the setting.
+RUN pnpm --filter files-service --config.allowUnusedPatches=true deploy --prod --legacy /deploy
 
 # ---- runtime ----
 FROM node:26-alpine AS runner
