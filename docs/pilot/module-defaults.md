@@ -81,11 +81,13 @@ switch board in its own settings: it stays held back there. The isolation eviden
 on a running host is recorded after deployment; until a host has recorded it for the release in
 use, the gate refuses board like any module without evidence.
 
-A customer created with board left unticked has no platform row for it, so the board is still on
-for that customer, served from the kernel tables. Switching board on later for such an active
+A customer created with board left unticked has no platform row for it. On a host that enforces the
+platform's module list, as every newly installed host does (`UI_ENABLEMENT_DB_USER` is set), that
+customer has no board. On an older host that does not enforce it, the board is still on for that
+customer, served from the kernel tables. Switching board on later for such an active
 customer is refused (nothing is written), because the enable would create an empty board database
 beside the kernel rows; the step that moves the board into its own database is not part of this
-release. So "Modul aktivieren" is not a way to hide that board either. To hide it, set
+release. So "Modul aktivieren" is not a way to hide the board of such an older host either. To hide it, set
 `config.modules.board` to false by hand (see the board README).
 
 The runbook section "Board: where a customer's board lives"
