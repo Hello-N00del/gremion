@@ -1,18 +1,17 @@
 import { describe, it, expect } from 'vitest'
-import { MAX_UPLOAD_BYTES, isUploadTooLarge } from './upload-limit'
+import { MAX_PARTS, MAX_UPLOAD_BYTES, PART_BYTES, partBytesFor } from './upload-limit'
 
-describe('upload limit', () => {
-  it('is 100 MiB: the same number as BODY_SIZE_LIMIT=100M of the app container', () => {
+describe('upload limits', () => {
+  it('one request is at most 100 MiB: the same number as BODY_SIZE_LIMIT=100M of the app container', () => {
     expect(MAX_UPLOAD_BYTES).toBe(100 * 1024 * 1024)
   })
-
-  it('accepts a file of exactly the limit and refuses one byte more', () => {
-    expect(isUploadTooLarge(MAX_UPLOAD_BYTES)).toBe(false)
-    expect(isUploadTooLarge(MAX_UPLOAD_BYTES + 1)).toBe(true)
+  it('a part is well below one request', () => {
+    expect(PART_BYTES).toBeLessThanOrEqual(MAX_UPLOAD_BYTES / 10)
   })
-
-  it('accepts the sizes the chunk path used to take (a 12 MB scan)', () => {
-    expect(isUploadTooLarge(12 * 1024 * 1024)).toBe(false)
-    expect(isUploadTooLarge(0)).toBe(false)
+  it('a very large file gets larger parts, never more than Nextcloud numbers', () => {
+    expect(partBytesFor(1)).toBe(PART_BYTES)
+    const huge = 200 * 1024 ** 3
+    expect(Math.ceil(huge / partBytesFor(huge))).toBeLessThanOrEqual(MAX_PARTS)
+    expect(partBytesFor(huge)).toBeLessThan(MAX_UPLOAD_BYTES)
   })
 })

@@ -12,9 +12,8 @@
 //
 // Post-conditions: every path is validated (prefix /remote.php/dav/files/<user>/,
 // no '..', canonical user segment) and sent with each segment encoded exactly
-// once; a browser op without the user's bearer is a 401 and never reaches
-// Nextcloud; the admin credentials are used ONLY by the system-scoped
-// upload-chunk op.
+// once; an op without the user's bearer is a 401 and never reaches Nextcloud,
+// the chunked upload included: the service holds no login of its own.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -23,7 +22,6 @@ import { createServer } from '../src/http/server.ts'
 import { buildWebdavPath, toUpstreamDavPath } from '../src/nextcloud/webdav-path.ts'
 
 const BASE = 'http://nc.test'
-const ADMIN_BASIC = 'Basic ' + Buffer.from('admin:admin-pw').toString('base64')
 
 interface Call {
   url: string
@@ -48,7 +46,7 @@ const stubFetch = (async (input: string | URL | Request, init?: RequestInit) => 
 }) as typeof fetch
 
 function client(): WebdavClient {
-  return new WebdavClient({ baseUrl: BASE, adminUser: 'admin', adminPassword: 'admin-pw' })
+  return new WebdavClient({ baseUrl: BASE })
 }
 
 // The client calls the global fetch; the HTTP-surface tests below talk to the
@@ -70,6 +68,7 @@ const WEIRD_ENC = 'a%20%231%20%3Fx%20%E2%80%93%20y.pdf'
 describe('MOVE destination encoding (K5#2, S4#24)', () => {
   it('the chunked-upload assemble MOVE lands under the EXACT name (# ? space en-dash)', async () => {
     const r = await client().uploadChunk({
+      bearer: 'user-tok',
       userId: 'alice',
       uploadId: 'up-1',
       chunkIndex: 0,
@@ -87,8 +86,14 @@ describe('MOVE destination encoding (K5#2, S4#24)', () => {
     )
     // A legal header value: nothing outside printable ASCII.
     expect(move!.headers.Destination).toMatch(/^[\x21-\x7e]+$/)
-    // upload-chunk is the one system-scoped op: admin Basic, by design.
-    expect(move!.headers.Authorization).toBe(ADMIN_BASIC)
+    // as the person, like every other op, and the upload folder is made before the first chunk
+    expect(calls.map((c) => [c.method, c.url.replace(BASE, '')])).toEqual([
+      ['MKCOL', '/remote.php/dav/uploads/alice/up-1'],
+      ['PUT', '/remote.php/dav/uploads/alice/up-1/00001'],
+      ['MOVE', '/remote.php/dav/uploads/alice/up-1/.file'],
+    ])
+    for (const c of calls) expect(c.headers.Authorization).toBe('Bearer user-tok')
+    expect(move!.headers.Overwrite).toBe('F')
   })
 
   it('move() and copy() send an encoded source URL and an encoded Destination', async () => {
@@ -161,6 +166,7 @@ describe('browser ops require the user bearer: no admin fallback (K5#3, K5#32)',
     ['/api/v1/move', JSON_H, JSON.stringify({ from: OK_PATH, to: '/remote.php/dav/files/alice/B.pdf', user: 'alice' })],
     ['/api/v1/copy', JSON_H, JSON.stringify({ from: OK_PATH, to: '/remote.php/dav/files/alice/B.pdf', user: 'alice' })],
     ['/api/v1/upload', { 'content-type': 'text/plain', 'x-webdav-path': OK_PATH }, 'hello'],
+    ['/api/v1/upload-chunk', { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': 'a.bin' }, 'abc'],
   ]
   for (const [op, headers, body] of ops) {
     it(`${op} without x-webdav-bearer is a 401 and never reaches Nextcloud`, async () => {
@@ -301,7 +307,16 @@ describe('names with %, # and ? reach Nextcloud as they are written', () => {
   })
 
   const chunk = (finalPath: string) =>
-    post('/api/v1/upload-chunk', { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': finalPath }, 'abc')
+    post('/api/v1/upload-chunk', { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': finalPath, 'x-webdav-bearer': 'tok' }, 'abc')
+
+  it('upload-chunk replaces a file only with x-overwrite, and x-only-new keeps a single upload from replacing one', async () => {
+    const headers = { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': 'a.bin', 'x-webdav-bearer': 'tok' }
+    await post('/api/v1/upload-chunk', { ...headers, 'x-overwrite': 'true' }, 'abc')
+    expect(calls.find((c) => c.method === 'MOVE')!.headers.Overwrite).toBe('T')
+    calls = []
+    await post('/api/v1/upload', { 'content-type': 'text/plain', 'x-webdav-path': OK_PATH, 'x-webdav-bearer': 'tok', 'x-only-new': 'true' }, 'x')
+    expect(calls.map((c) => c.headers['If-None-Match'])).toEqual(['*'])
+  })
 
   it('upload-chunk reads x-final-path as percent-encoded and decodes it once', async () => {
     const r = await chunk('Antr%C3%A4ge/100%25%20a%2520b%20%E2%82%AC.pdf')
