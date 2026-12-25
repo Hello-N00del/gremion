@@ -157,6 +157,8 @@
     try {
       const res = await fetch('/api/messages/rooms')
       const json = await res.json()
+      // The page was left meanwhile: its link and its open room are not acted on any more.
+      if (left) return
       if (json.success) {
         roomsLoadError = false
         roomsLoaded = true
@@ -196,6 +198,7 @@
         console.error('[messages] loadRooms: server reported failure', { body: json })
       }
     } catch (err) {
+      if (left) return
       roomsLoadError = true
       console.error('[messages] loadRooms failed', { error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomsCouldNotBe2'))
@@ -294,7 +297,7 @@
       }
     } catch (err) {
       console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
-      toast.error($t('messages.earlierLoadFailed'))
+      if (!left) toast.error($t('messages.earlierLoadFailed'))
     } finally {
       loadingHistory[roomId] = false
     }
@@ -328,6 +331,8 @@
     }
     syncStatus.set('connecting')
     await loadRooms()
+    // Left while the rooms were loading: a stream opened now would never be closed.
+    if (left) return
 
     eventSource = new EventSource('/api/messages/sync')
     eventSource.onopen = () => {
