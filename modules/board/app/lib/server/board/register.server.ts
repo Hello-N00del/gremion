@@ -35,7 +35,8 @@ registerDataProvider('board:handover-section', boardHandoverSection)
 // leaves it off when the council requester pool is not configured (the platform modules connection string
 // is empty; the deploy wiring leaves it empty when the modules role password is unset, see
 // modules/board/README.md); there a platform disable does NOT hide the board. A customer created
-// with board unticked has no platform row, so nothing follows and the board stays on by default.
+// with board unticked has no platform row: where the platform's module list is enforced (module-level1.ts)
+// that reads as not enabled; where it is not, nothing follows and the board stays on by default.
 // A switch-off HIDES the board and deletes nothing: the rows stay where they are (kernel tables or the
 // blocked module database). A later enable shows the same boards again for a board in its module
 // database (it restores the blocked database); for an active customer whose board is still in the kernel
