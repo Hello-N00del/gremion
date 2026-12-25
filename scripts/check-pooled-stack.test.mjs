@@ -163,8 +163,10 @@ test('real renders: nextcloud-cron is nextcloud with /cron.sh for an entrypoint 
   const web = services.nextcloud
   const cron = services['nextcloud-cron']
   assert.ok(cron, 'the state project renders no nextcloud-cron')
-  // 'deploy' too: cron.php may use PHP's 512 MB and the healthcheck starts a second PHP beside it.
-  for (const key of ['image', 'build', 'profiles', 'volumes', 'networks', 'deploy']) assert.deepEqual(cron[key], web[key], key)
+  // 'deploy' too: cron.php may use PHP's 512 MB and the healthcheck starts a second PHP beside it. 'restart' so that
+  // the jobs run again after a host restart; 'user' because crond starts as root and changes to www-data for a run.
+  for (const key of ['image', 'build', 'profiles', 'volumes', 'networks', 'deploy', 'restart', 'user']) assert.deepEqual(cron[key], web[key], key)
+  assert.equal(cron.restart, 'unless-stopped')
   assert.deepEqual(cron.entrypoint, ['/cron.sh'])
   assert.deepEqual(cron.environment, { ...web.environment, NEXTCLOUD_ADMIN_USER: '', NEXTCLOUD_ADMIN_PASSWORD: '' })
   assert.deepEqual(cron.healthcheck.test, ['CMD', 'gremion-cron-health'])
