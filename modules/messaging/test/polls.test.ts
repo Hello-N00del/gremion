@@ -6,6 +6,7 @@ import { createMatrixClient } from '../src/matrix/matrix-client.ts'
 import { OPERATIONS } from '../src/operations.ts'
 import { dispatchOp } from '../src/http/dispatch.ts'
 import { buildEnvDeps } from '../src/http/deps.ts'
+import { isPollEndDate, pollEndedAt } from '../src/matrix/poll-events.ts'
 
 const ROOM = '!room42:matrix.test'
 const START = 'org.matrix.msc3381.poll.start'
@@ -337,5 +338,24 @@ describe('leaf: a poll with an end date', () => {
     vi.mocked(Date.now).mockRestore()
 
     expect(r.body).toMatchObject({ poll: { endedAt } })
+  })
+})
+
+describe('leaf: what an end date is, and when it ends a poll', () => {
+  const MADE = Date.UTC(2027, 0, 10)
+
+  it.each([
+    ['a day later', MADE + 86_400_000, true],
+    ['when the poll was made', MADE, false],
+    ['more than a year later', MADE + 367 * 86_400_000, false],
+    ['text', String(MADE + 1), false],
+  ])('judges %s', (_name, value, is) => {
+    expect(isPollEndDate(value, MADE)).toBe(is)
+  })
+
+  it('takes the date or an earlier end event once the date is reached', () => {
+    expect(pollEndedAt(MADE, null, MADE - 1)).toBeNull()
+    expect(pollEndedAt(MADE, null, MADE)).toBe(MADE)
+    expect(pollEndedAt(MADE, MADE - 5, MADE)).toBe(MADE - 5)
   })
 })

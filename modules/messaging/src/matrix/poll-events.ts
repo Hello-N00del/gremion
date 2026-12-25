@@ -19,7 +19,7 @@ const ENDS_AT = 'org.gremion.poll.ends_at'
 const MAX_AHEAD_MS = 366 * 86_400_000
 /** How much the clock of the app, which checks a new date, and the clock of the chat server, which stamps
  *  the start, may differ. */
-export const POLL_CLOCK_SLACK_MS = 60_000
+const CLOCK_SLACK_MS = 60_000
 const MAX_ANSWERS = 20
 // The relations of a poll are read 500 at a time. More than 10 pages is an error: a count over a part of
 // the votes would be wrong.
@@ -88,7 +88,7 @@ export function parsePollStart(content: unknown, sentAt: number): PollInfo | nul
     hidden: start.kind !== DISCLOSED,
     ...(fields(content)[SHOW_VOTERS] === true ? { showVoters: true as const } : {}),
     // A date that is no end date is left out; the poll is shown all the same.
-    ...(isPollEndDate(endsAt, sentAt, POLL_CLOCK_SLACK_MS) ? { endsAt } : {}),
+    ...(isPollEndDate(endsAt, sentAt, CLOCK_SLACK_MS) ? { endsAt } : {}),
   }
 }
 
