@@ -612,6 +612,17 @@ describe('the 25 minutes when no timer ran', () => {
     expect([server.posts.length, queue.expired]).toEqual([1, true])
   })
 
+  it('counts them from the first attempt, not from a repeat', async () => {
+    const queue = await lost(new TypeError('offline'))
+
+    sleepUntil(20 * 60_000)
+    await queue.repeat()
+    sleepUntil(26 * 60_000)
+    await queue.repeat()
+
+    expect([server.posts.length, queue.expired]).toEqual([2, true])
+  })
+
   it('does not repeat by itself after a wait that lasted beyond them', async () => {
     const queue = await lost(refused(429, 'rate_limited', { 'Retry-After': '5' }))
     void queue.repeat()
