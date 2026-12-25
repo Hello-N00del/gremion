@@ -26,7 +26,7 @@
 //                             actor does not).
 //   RC-IDT-HELPER / operative data -- DELETED:
 //     org_unit_members (unelected, employee), notification_read_marker,
-//     scheduled_notifications, provisioning_member_ops already DONE (status 'ok').
+//     scheduled_notifications, term_reminder_sent, provisioning_member_ops already DONE (status 'ok').
 //   RC-BRD (board cards: operative, not a register record) -- PSEUDONYMISED:
 //     card.assignee_keycloak_id -> NULL, card.created_by -> 'erased' (the board
 //     module hook's markers; the card stays for the body, the person does not).
@@ -212,6 +212,7 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
         c.caucus_membership = (await tx`DELETE FROM caucus_membership WHERE user_keycloak_id = ${subjectId}`).count
         c.notification_read_marker = (await tx`DELETE FROM notification_read_marker WHERE user_keycloak_id = ${subjectId}`).count
         c.scheduled_notifications = (await tx`DELETE FROM scheduled_notifications WHERE recipient_keycloak_id = ${subjectId}`).count
+        c.term_reminder_sent = (await tx`DELETE FROM term_reminder_sent WHERE recipient_keycloak_id = ${subjectId}`).count
         c.role_assignments = (await tx`DELETE FROM role_assignments WHERE user_keycloak_id = ${subjectId}`).count
         c.role_assignments_assigned_by = (
           await tx`UPDATE role_assignments SET assigned_by_keycloak_id = ${ERASED_MARKER} WHERE assigned_by_keycloak_id = ${subjectId}`

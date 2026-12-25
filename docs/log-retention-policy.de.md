@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=log-retention-policy.md sha256=b9b2aa4a0025cf3522a978131dda3be6c7570c0c7462cf568f03c35a6a5340aa -->
+<!-- i18n-sync: source=log-retention-policy.md sha256=0352ea1ea2b402bba4b0cc72517e621c80c30d43dce5ef5b000623cc020c2f3e -->
 [English](./log-retention-policy.md) | **Deutsch**
 
 # Richtlinie zur Aufbewahrung von Logs
@@ -235,7 +235,8 @@ Felder, und keines davon wird von etwas gelesen, das löscht**: Der prozessinter
 `audit_log`-Tick ist entfernt (`audit_log` ist ein Governance-Nachweis, siehe „PostgreSQL“
 oben). Die tägliche Host-Bereinigung (`gremion-purge.timer`, `purge-run`) wendet die
 Datenbankfenster aus `PURGE_RULES` an: die Hilfstabellen `event_consumption` und
-`scheduled_notifications` (7 d) und `plt.job_run` (29 d), und sie schreibt eine
+`scheduled_notifications` (7 d), `term_reminder_sent` (der Vermerk der Erinnerungsmails, 7 d
+nach dem Enddatum, um das es geht) und `plt.job_run` (29 d), und sie schreibt eine
 Ergebniszeile in `plt.job_run`. Die Werte sind Konfiguration und Text des Löschkonzepts; der
 Settings-Tab und das erzeugte Löschkonzept weisen darauf hin. Die Edge-Dateien sind unabhängig von
 diesen Werten begrenzt (siehe „Obergrenze“); stdout der Container bleibt ausschließlich nach

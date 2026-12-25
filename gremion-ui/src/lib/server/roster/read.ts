@@ -285,6 +285,44 @@ export function kernelGetActiveAssignment(roleId: string, opts: Opts = {}): Prom
   })
 }
 
+export interface EndingOffice {
+  tenureId: string
+  /** the holder's Keycloak subject */
+  holderId: string
+  office: string
+  /** the unit of the office, or its body for an office outside a unit */
+  body: string
+  /** YYYY-MM-DD */
+  endsOn: string
+}
+
+/**
+ * The offices whose term runs out from `from` to `to` (YYYY-MM-DD, both included), begun by `today`. A term runs out on its planned
+ * end, or on an earlier end recorded as `term_end`; grace days do not move it. That includes a handover to a successor who takes over
+ * after the planned end. An office ended by an act (resignation, removal, correction, or a successor who starts on the planned end
+ * or earlier), at once or on a date, is not one, and neither is a holder's own renewal. An erased holder has no account to mail and
+ * is left out.
+ */
+export function kernelListOfficesEnding(range: { from: string; today: string; to: string }, opts: Opts = {}): Promise<readonly EndingOffice[]> {
+  return rosterRead(opts, async (tx) => {
+    return tx<EndingOffice[]>`
+      SELECT t.tenure_id AS "tenureId", p.idp_subject AS "holderId", s.title AS office, coalesce(u.name, b.name) AS body,
+             least(t.ended_on, t.planned_end_on)::text AS "endsOn"
+        FROM idt.tenure t
+        JOIN idt.seat s ON s.seat_id = t.seat_id AND s.seat_kind = 'office' AND s.state = 'active'
+        JOIN idt.body b ON b.body_id = s.body_id
+        LEFT JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id
+        JOIN idt.person p ON p.person_id = t.person_id AND p.idp_subject IS NOT NULL
+       WHERE t.ended_at IS NULL AND t.starts_on <= ${range.today}::date
+         AND least(t.ended_on, t.planned_end_on) BETWEEN ${range.from}::date AND ${range.to}::date
+         AND (t.end_reason IS NULL OR t.end_reason = 'term_end'
+              OR (t.end_reason = 'succeeded' AND t.ended_on >= t.planned_end_on
+                  AND NOT EXISTS (SELECT 1 FROM idt.tenure n
+                                   WHERE n.seat_id = t.seat_id AND n.person_id = t.person_id AND n.starts_on = t.ended_on + 1 AND n.ended_at IS NULL)))
+       ORDER BY 5, 1`
+  })
+}
+
 interface HistoryRow {
   id: string
   role_id: string

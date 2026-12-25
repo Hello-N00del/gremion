@@ -118,6 +118,12 @@ describe('KERNEL_EXPORT_TABLES matches the kernel migration chain', () => {
     expect(KERNEL_EXPORT_TABLES).toContain('org_unit_members')
   })
 
+  it('decides about the reminder record: term_reminder_sent is left out on purpose, with a reason', async () => {
+    const { KERNEL_EXPORT_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
+    expect([...KERNEL_EXPORT_TABLES]).not.toContain('term_reminder_sent')
+    expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'term_reminder_sent')?.reason).toContain('kernel/idt.')
+  })
+
   it('decides about the invitations: member_invite is left out on purpose, with a reason for the database that has it', async () => {
     const { KERNEL_EXPORT_TABLES, KERNEL_EXCLUDED_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
     expect([...KERNEL_EXPORT_TABLES]).not.toContain('member_invite')

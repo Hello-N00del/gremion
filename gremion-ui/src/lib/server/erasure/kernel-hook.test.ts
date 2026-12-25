@@ -101,6 +101,16 @@ describe('the invitations made from inside the app', () => {
   })
 })
 
+describe('the record of reminder mails', () => {
+  it.each(['app', 'kernel'] as const)("loses the person's rows, roster in %s", async (source) => {
+    h.source = source
+    const { db, statements } = database({ closed: false })
+    const result = await erase(db)
+    expect(statements.filter((s) => s === 'DELETE FROM term_reminder_sent WHERE recipient_keycloak_id = ?')).toHaveLength(1)
+    expect(result).toMatchObject({ status: 'erased', counts: { term_reminder_sent: 0 } })
+  })
+})
+
 describe('the question asked before an erasure does anything, roster in the kernel model', () => {
   it('fails on a model the app role has no access to: nothing is started', async () => {
     h.source = 'kernel'
