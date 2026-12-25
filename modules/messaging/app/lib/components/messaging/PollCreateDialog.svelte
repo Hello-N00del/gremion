@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Creating a chat poll: the question, one answer per line and the three choices, sent to the create route of
-  // the room the dialog was opened for. The poll itself arrives through the stream of the page.
+  // Creating a chat poll: the question, one answer per line, the three choices and an optional end, sent to the
+  // create route of the room the dialog was opened for. The poll itself arrives through the stream of the page.
   import { tick, untrack } from 'svelte'
   import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
@@ -29,6 +29,10 @@
   let several = $state(false)
   let hidden = $state(false)
   let showVoters = $state(false)
+  // Day and time as the field holds them, in the viewer's own zone; empty for a poll without an end.
+  let endText = $state('')
+  // Why the end will not do: half filled, or refused by the server.
+  let endProblem = $state<'incomplete' | 'refused' | null>(null)
   // The rules are said once the person has tried to create the poll, and follow what is typed from then on.
   let attempted = $state(false)
   let sending = $state(false)
@@ -37,6 +41,9 @@
   let answers = $derived(answerText.split('\n').map((line) => line.trim()).filter(Boolean))
   let questionError = $derived(attempted && !question.trim() ? $t('messaging.poll.questionMissing') : null)
   let answersError = $derived(attempted ? answersRule(answers) : null)
+  let endError = $derived(
+    endProblem === 'incomplete' ? $t('messaging.poll.endIncomplete') : endProblem === 'refused' ? $t('messaging.poll.endInvalid') : null
+  )
 
   function answersRule(list: string[]): string | null {
     if (list.length < MIN_ANSWERS) return $t('messaging.poll.answersTooFew')
@@ -53,6 +60,7 @@
     several = false
     hidden = false
     showVoters = false
+    endText = ''
   }
 
   // What was typed and not sent stays for the room it was typed for; another room starts empty.
@@ -65,6 +73,7 @@
       typedFor = room
       attempted = false
       failure = null
+      endProblem = null
     })
   })
 
@@ -87,6 +96,8 @@
   // The line of a failure can stand below what a low screen shows of the dialog.
   const reveal = (line: Element) => line.scrollIntoView?.({ block: 'nearest' })
 
+  const endField = () => document.getElementById(`${uid}-end`) as HTMLInputElement | null
+
   async function create(event: SubmitEvent) {
     event.preventDefault()
     const room = roomId
@@ -94,8 +105,10 @@
     if (sending || room === null) return
     attempted = true
     failure = null
-    if (questionError || answersError) {
-      const field = questionError ? 'question' : 'answers'
+    // A half filled field has an empty value, so without this the poll would go out without an end.
+    endProblem = endField()?.validity.badInput ? 'incomplete' : null
+    if (questionError || answersError || endProblem) {
+      const field = questionError ? 'question' : answersError ? 'answers' : 'end'
       await tick()
       document.getElementById(`${uid}-${field}`)?.focus()
       return
@@ -107,12 +120,19 @@
       const res = await fetch(`/api/messages/rooms/${encodeURIComponent(room)}/polls`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: question.trim(), answers, several, hidden, showVoters }),
+        // The field's time is read as the viewer's own; the server decides whether it will do.
+        body: JSON.stringify({ question: question.trim(), answers, several, hidden, showVoters, endsAt: endText ? new Date(endText).getTime() : undefined }),
         signal: limit.signal
       })
       const body = await res.json().catch(() => null)
       if (!res.ok || !body?.success) {
         console.error('[messages] creating a poll failed', { roomId: room, status: res.status, error: body?.error })
+        if (body?.error === 'invalid_end') {
+          endProblem = 'refused'
+          await tick()
+          endField()?.focus()
+          return
+        }
         // Only a clear refusal says that there is no poll. The chat may have taken it before a server error.
         failure = res.status >= 400 && res.status < 500 ? failureText(body?.error) : $t('messaging.poll.errorUnclear')
         return
@@ -160,6 +180,20 @@
       ></textarea>
       <p class="poll-hint" id="{uid}-answers-hint">{$t('messaging.poll.answersHint')}</p>
       {#if answersError}<p class="poll-error" id="{uid}-answers-error">{answersError}</p>{/if}
+    </div>
+
+    <div class="poll-field">
+      <Label for="{uid}-end">{$t('messaging.poll.endDate')}</Label>
+      <Input
+        id="{uid}-end"
+        type="datetime-local"
+        bind:value={endText}
+        oninput={() => (endProblem = null)}
+        aria-invalid={endError ? 'true' : undefined}
+        aria-describedby={endError ? `${uid}-end-hint ${uid}-end-error` : `${uid}-end-hint`}
+      />
+      <p class="poll-hint" id="{uid}-end-hint">{$t('messaging.poll.endDateHint')}</p>
+      {#if endError}<p class="poll-error" id="{uid}-end-error" {@attach reveal}>{endError}</p>{/if}
     </div>
 
     <div>
@@ -243,8 +277,12 @@
     outline-offset: 2px;
   }
   /* Native controls are light unless told otherwise. */
-  :global(.dark) .poll-check input {
+  :global(.dark) .poll-check input,
+  :global(.dark) .poll-form :global(input[type='datetime-local']) {
     color-scheme: dark;
+  }
+  .poll-form :global(input[type='datetime-local']) {
+    min-height: var(--touch-target-min);
   }
   .poll-hint {
     margin: 0;

@@ -798,3 +798,113 @@ describe('poll card: loading', () => {
     expect(counts(container)).toEqual(['9 Stimmen', '1 Stimme', '0 Stimmen'])
   })
 })
+
+describe('poll card: a poll with an end date', () => {
+  const DUE = new Date(2027, 0, 10, 14, 5).getTime()
+  const DAY = 86_400_000
+  const DATED: PollInfo = { ...POLL, endsAt: DUE }
+  // As a person reads it, in their own zone.
+  const DUE_TEXT = '10.01.2027, 14:05'
+  const open = (endsIn: number): PollResult => ({ ...result(), endsIn })
+  const over = (endedAt = DUE): PollResult => ({ ...result({ ended: true }), endedAt })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    // The wait before a request has a random part.
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+  })
+
+  const after = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms)
+    await settle()
+  }
+
+  it('says when it ends while it runs', async () => {
+    serve(open(60_000))
+    const { container } = await mount({ poll: DATED })
+
+    expect(text(container)).toContain(`Endet am ${DUE_TEXT}`)
+    expect(text(container)).not.toContain('Beendet')
+  })
+
+  it('says when it ended, by the result and not by the date of the poll', async () => {
+    serve(over(new Date(2027, 0, 9, 8, 30).getTime()))
+    const { container } = await mount({ poll: DATED })
+
+    expect(text(container)).toContain('Beendet am 09.01.2027, 08:30')
+    expect(text(container)).not.toContain('Endet am')
+    expect(inputs(container)).toHaveLength(0)
+  })
+
+  it.each([['open', result()], ['ended', result({ ended: true })]])('shows no date on an %s poll without one', async (_name, shown) => {
+    serve(shown)
+    const { container } = await mount()
+
+    expect(text(container)).not.toMatch(/Endet am|Beendet am/)
+  })
+
+  it('asks again once the time the server named has passed, and then shows the end', async () => {
+    let answer = open(10_000)
+    const fetchMock = serve(async () => ok(answer))
+    const { container } = await mount({ poll: DATED })
+    answer = over()
+
+    await after(10_000)
+    expect(loads(fetchMock)).toHaveLength(1)
+    await after(1_500)
+
+    expect(loads(fetchMock)).toHaveLength(2)
+    expect(text(container)).toContain(`Beendet am ${DUE_TEXT}`)
+    await after(DAY)
+    expect(loads(fetchMock)).toHaveLength(2)
+  })
+
+  it('waits longer than one timer of a browser can', async () => {
+    const fetchMock = serve(open(30 * DAY))
+    await mount({ poll: DATED })
+
+    await after(25 * DAY)
+    expect(loads(fetchMock)).toHaveLength(1)
+    await after(5 * DAY + 1_500)
+    expect(loads(fetchMock)).toHaveLength(2)
+  })
+
+  it.each([['far behind', -900 * DAY], ['far ahead', 900 * DAY]])(
+    'goes by the time span of the server when the clock of the browser is %s',
+    async (_name, off) => {
+      vi.setSystemTime(DUE + off)
+      const fetchMock = serve(open(10_000))
+      const { container } = await mount({ poll: DATED })
+
+      await after(11_000)
+      expect(loads(fetchMock)).toHaveLength(1)
+      expect(text(container)).toContain('Endet am')
+      await after(500)
+      expect(loads(fetchMock)).toHaveLength(2)
+    },
+  )
+
+  it('asks again after the next time span while the server still says open', async () => {
+    let answer = open(10_000)
+    const fetchMock = serve(async () => ok(answer))
+    await mount({ poll: DATED })
+    answer = open(0)
+
+    await after(11_500)
+    expect(loads(fetchMock)).toHaveLength(2)
+    await after(1_499)
+    expect(loads(fetchMock)).toHaveLength(2)
+    await after(1)
+    expect(loads(fetchMock)).toHaveLength(3)
+  })
+
+  it('asks no more once the card is gone', async () => {
+    const fetchMock = serve(open(10_000))
+    const { unmount } = await mount({ poll: DATED })
+
+    unmount()
+    await after(DAY)
+
+    expect(loads(fetchMock)).toHaveLength(1)
+  })
+})

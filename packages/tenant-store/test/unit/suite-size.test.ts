@@ -38,6 +38,8 @@ export const NAMED: Record<'unit' | 'integration', Record<string, number>> = {
     'test/unit/check-tenant-db-access.test.ts': 18,
     // board's own module database: enable, disable and the day-30 job touch board-postgres (the shipped module.json); a switch-off and day 30 with no module_database row touch none
     'test/unit/board-lifecycle.test.ts': 7,
+    // the governance-migrate one-shot without a database (its database half is in test/t084)
+    'test/unit/governance-migrate.test.ts': 33,
     'test/unit/suite-size.test.ts': 4,
   },
   integration: {
