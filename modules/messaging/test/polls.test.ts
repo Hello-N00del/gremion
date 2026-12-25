@@ -285,3 +285,29 @@ describe('the poll file of the leaf', () => {
     expect(source('../src/matrix/poll-events.ts')).toBe(source('../app/lib/server/messages/polls/poll-events.ts'))
   })
 })
+
+describe('leaf: the ends of a poll', () => {
+  const gone = { ...start('$poll'), content: {}, unsigned: { redacted_because: {} } }
+  const mine = { ...end('$poll'), sender: '@a:matrix.test' }
+  const listOp = OPERATIONS.find((o) => o.op === 'messages.list')!
+  const ask = () => dispatchOp(listOp, { userToken: 'tok', roomId: ROOM, pollId: '$poll', ends: true }, buildEnvDeps())
+
+  beforeEach(() => {
+    process.env.MATRIX_URL = 'http://matrix.test:8008'
+  })
+
+  it('messages.list with a pollId and ends answers their ids, also for a redacted start', async () => {
+    fetchMock.mockImplementation(async (url: string) => json(url.includes('/event/') ? gone : { chunk: [mine] }))
+
+    expect((await ask()).body).toEqual({ ends: ['$end-$poll'] })
+    expect(new URL(fetchMock.mock.calls[1]![0]).pathname).toBe(
+      `/_matrix/client/v1/rooms/${encodeURIComponent(ROOM)}/relations/%24poll/m.reference/${END}`,
+    )
+  })
+
+  it.each([403, 429])('keeps the status %i of the chat server', async (status) => {
+    fetchMock.mockImplementation(async () => json({ error: 'no' }, status))
+
+    expect((await ask()).status).toBe(status)
+  })
+})
