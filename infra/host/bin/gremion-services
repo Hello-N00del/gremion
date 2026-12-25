@@ -15,7 +15,8 @@ set -euo pipefail
 # store is off and is never used), then occ upgrade, then reads occ app:list back. An app
 # newer than its pin is moved back only with --allow-downgrade. It takes the host lock,
 # logs each move (stdout and the system log), and changes nothing when every app is at its
-# pin. Exit codes as for wire.
+# pin. While the apps move and occ upgrade runs, the job service nextcloud-cron is stopped;
+# it is started again on every way out. Exit codes as for wire.
 #
 # Order of the install it belongs to (docs/ops/pilot-services.md):
 #   bootstrap.sh, gremion-init-secrets, the operator's keys, gremion-render,
@@ -971,6 +972,20 @@ align_log() {
     if command -v logger >/dev/null 2>&1; then logger -t gremion-services -- "$*" 2>/dev/null || true; fi
 }
 
+# Nextcloud's job service while align-apps holds it stopped: the container id, empty otherwise.
+NC_CRON_STOPPED=""
+
+# The EXIT handler of align-apps: an exit between the stop and the start (a die, a signal) starts
+# the job service again, best effort. The exit status of the script stays the one it had.
+restart_nc_cron() {
+    local rc=$?
+    [[ -n "$NC_CRON_STOPPED" ]] || return "$rc"
+    docker start "$NC_CRON_STOPPED" >/dev/null 2>&1 \
+        || printf 'WARNING: nextcloud-cron is still stopped, no background job runs: docker start %s\n' "$NC_CRON_STOPPED" >&2
+    NC_CRON_STOPPED=""
+    return "$rc"
+}
+
 # cmd_align_apps -- put every pinned Nextcloud app back at exactly the pin of the running image.
 #   1. reads occ app:list and the image's apps.lock; an app that is enabled at its pin is done;
 #   2. before anything is written, refuses an app NEWER than its pin unless --allow-downgrade (the newer release
@@ -978,6 +993,8 @@ align_log() {
 #   3. per drifted app runs the image's gremion-align-app (as the web server's user): the baked copy replaces the
 #      directory on the data volume, the app is enabled from it, never from the app store;
 #   4. occ upgrade, then reads occ app:list back: every pinned app must be enabled at its pin.
+# From before step 3 until after step 4 the job service nextcloud-cron, where it runs, is stopped; it is started
+# again on every way out (restart_nc_cron).
 # It is explicit and logged (stdout and the system log); wire never calls it. Idempotent.
 cmd_align_apps() {
     local allow=0
@@ -1026,6 +1043,20 @@ cmd_align_apps() {
         die "$(printf '%s; ' "${newer_apps[@]}")newer than the pin means its release already changed the database, and moving the code back keeps those changes. Run gremion-services align-apps --allow-downgrade to do it anyway. Nothing was changed" "$GREMION_EXIT_ASSERT"
     fi
 
+    # cron.php runs on the code and database that change below: the job service, where this install
+    # has it running, is stopped from before the first app moves until after occ upgrade
+    local cron
+    cron="$(docker ps -q --filter "label=com.docker.compose.project=${STACK}-state" \
+                         --filter "label=com.docker.compose.service=nextcloud-cron")" \
+        || die "docker ps failed while looking for nextcloud-cron. Nothing was changed" "$GREMION_EXIT_ASSERT"
+    if [[ -n "$cron" ]]; then
+        NC_CRON_STOPPED="$cron"
+        trap restart_nc_cron EXIT
+        align_log "ALIGN: stopping nextcloud-cron while the apps change (a running background job ends here)"
+        docker stop "$cron" >/dev/null \
+            || die "cannot stop nextcloud-cron (${cron}). No app was changed" "$GREMION_EXIT_ASSERT"
+    fi
+
     local row flag=()
     (( allow == 0 )) || flag=(--allow-downgrade)
     for row in "${drifted[@]}"; do
@@ -1049,6 +1080,13 @@ cmd_align_apps() {
         [[ "$have" == "$want" ]] \
             || die "after the alignment Nextcloud app ${app} is $([[ -n "$have" ]] && printf 'at version %s' "$have" || printf 'not enabled'), the image pins ${want} (docker logs ${nc_c})" "$GREMION_EXIT_ASSERT"
     done
+    if [[ -n "$NC_CRON_STOPPED" ]]; then
+        docker start "$NC_CRON_STOPPED" >/dev/null \
+            && [[ "$(docker inspect --format '{{.State.Running}}' "$NC_CRON_STOPPED")" == true ]] \
+            || die "the apps are at their pins, but nextcloud-cron does not run again: docker start ${NC_CRON_STOPPED}, then docker logs ${NC_CRON_STOPPED}" "$GREMION_EXIT_ASSERT"
+        NC_CRON_STOPPED=""
+        align_log "ALIGN: nextcloud-cron runs again"
+    fi
     note="$(printf '%s ' "${NC_PINNED_APPS[@]}")"
     align_log "ALIGN: ok ${note}are enabled at their pins; gremion-services wire passes the app check again"
 }

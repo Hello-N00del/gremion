@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=9f990129c40c3ebbf555b4c84de67a1b88705330d18d86c0e3bb08c5b62fe749 -->
+<!-- i18n-sync: source=compliance.md sha256=55b5b44e28ba2c9fe7e4e4675ce2c16a9311abc5e7b4a70163333c858d8d9ec2 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -188,6 +188,31 @@ Zeilen von [`compliance/retention-catalogue.md`](compliance/retention-catalogue.
 das seine Daten in einer eigenen Datenbank `t_<hex32>__handover` hält: RC-HND-TRACK und
 RC-HND-SNAP). Der Kernel garantiert nur die Fenster der obigen Tabelle und den
 Crypto-Shredding-Vertrag bei Mandantenlöschung.
+
+### 2.3 Dateien in Nextcloud: Papierkorb, Versionen und unvollendete Uploads
+
+Wo das Dateimodul läuft, liegen die Dateiinhalte in Nextcloud, und die
+Hintergrundaufgaben von Nextcloud (alle 5 Minuten, der Dienst `nextcloud-cron`)
+lassen sie verfallen. Der Kernel setzt dort keine Aufbewahrung: Es gelten die
+ausgelieferten Voreinstellungen von Nextcloud, keine Fenster dieses Dokuments.
+
+- **Papierkorb** (`trashbin_retention_obligation`, Voreinstellung `auto`): Eine
+  gelöschte Datei wird nicht allein wegen ihres Alters entfernt. Sie bleibt im
+  Papierkorb, bis im Konto oder im Gruppenordner der Platz knapp wird.
+- **Versionen** (`versions_retention_obligation`, Voreinstellung `auto`): Ältere
+  Versionen einer Datei werden ausgedünnt, am Ende auf eine je Tag für 30 Tage und
+  danach eine je Woche. Im Gruppenordner erledigt das eine Aufgabe regelmäßig,
+  während die Versionen altern. In einem persönlichen Konto geschieht es, wenn die
+  Datei das nächste Mal gespeichert (oder verschoben, oder eine alte Version
+  wiederhergestellt) wird; eine Datei, die niemand mehr anfasst, behält also die
+  vorhandenen Versionen. Ein Höchstalter ist nicht gesetzt.
+- **Unvollendete Uploads** werden entfernt, sobald sie mindestens 24 Stunden alt sind,
+  spätestens etwa zwei Tage nach dem letzten Teil, **gelöschte
+  Kalendereinträge** nach 30 Tagen endgültig.
+
+Braucht ein Verantwortlicher eine feste Frist für Papierkorb oder Versionen, setzt
+der Betreiber sie in Nextcloud (`occ config:system:set`);
+[`ops/pilot-services.md`](ops/pilot-services.md) führt auf, was die Aufgaben tun.
 
 ---
 
