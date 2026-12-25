@@ -459,8 +459,28 @@
   }
 
   function closeDelete() {
-    if (!deletingMessage) pendingDelete = null
+    if (deletingMessage || !pendingDelete) return
+    const { eventId } = pendingDelete
+    pendingDelete = null
+    void keepFocusAtRow(() => messageRow(eventId))
   }
+
+  const messageRow = (eventId: string) =>
+    Array.from(chatBody?.querySelectorAll<HTMLElement>('.msg') ?? []).find((row) => row.dataset.event === eventId)
+
+  // A deletion takes the buttons of its row, and a view that belongs to them. The focus then stays at the row
+  // instead of falling to the page. Only a deleted row takes it.
+  async function keepFocusAtRow(row: () => HTMLElement | undefined) {
+    await tick()
+    if (document.activeElement === document.body) row()?.focus()
+  }
+
+  // Before the rows change: a deletion from the stream can take what has the focus.
+  $effect.pre(() => {
+    void rows
+    const focused = untrack(() => document.activeElement?.closest<HTMLElement>('.msg'))
+    if (focused) void keepFocusAtRow(() => (focused.isConnected ? focused : undefined))
+  })
 
   function deleteFailure(code: unknown): string {
     switch (code) {
@@ -504,6 +524,7 @@
     } finally {
       deletingMessage = false
       pendingDelete = null
+      void keepFocusAtRow(() => messageRow(eventId))
     }
   }
 
@@ -943,7 +964,7 @@
           {#if label}
             <div class="divider-label">{label}</div>
           {/if}
-          <div class="msg">
+          <div class="msg" data-event={msg.eventId} tabindex={msg.deleted ? -1 : undefined}>
             <div class="mav">{senderInitials(who)}</div>
             <div class="mbody">
               <div class="mhead">
@@ -1425,6 +1446,10 @@
     display: flex;
     gap: 10px;
     align-items: flex-start;
+  }
+  .msg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .mav {
     width: 30px;

@@ -348,6 +348,39 @@ describe('/messages — deleted messages', () => {
   })
 })
 
+// The delete button goes with the message; the focus must not fall to the page with it.
+describe('/messages — the focus after a deletion', () => {
+  it('stays at the row of a message that was deleted in the step', async () => {
+    await open(Role.Member)
+    actionIn(rowOf('Testperson Eins'))!.focus()
+
+    await confirm(await startDelete('Testperson Eins'))
+
+    await waitFor(() => expectDeletedRow('Testperson Eins', MINE.body))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Eins')))
+  })
+
+  it('stays at the row when the message is deleted elsewhere while its button has the focus', async () => {
+    await open(Role.ITAdmin)
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+
+    await deliver(sync([], [THEIRS.eventId]))
+
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+  })
+
+  it('stays at the row when the message went while the step was open, and the step is cancelled', async () => {
+    await open(Role.ITAdmin)
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+    const step = await startDelete('Testperson Zwei')
+    await deliver(sync([], [THEIRS.eventId]))
+
+    await fireEvent.click(within(step).getByRole('button', { name: 'Abbrechen' }))
+
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+  })
+})
+
 describe('/messages — deleting in English', () => {
   it('uses "Delete message" and "Message deleted"', async () => {
     document.documentElement.lang = 'en'

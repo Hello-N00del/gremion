@@ -154,6 +154,8 @@ describe('/messages with files', () => {
     expect(pictures(container)).toEqual([])
     expect(container.querySelector('.msg')!.textContent).toContain('Nachricht gelöscht')
     expect(document.body.style.overflow).toBe('')
+    // The view and the tile it came from are gone: the focus is at the row of the message.
+    expect(document.activeElement).toBe(container.querySelector('.msg'))
   })
 
   it('shows a poll and a photo beside each other', async () => {
