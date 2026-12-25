@@ -2032,21 +2032,6 @@
     },
     {
       "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/hook.ts",
-      "name": "RETRY_AFTER_SUSPENDED"
-    },
-    {
-      "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/hook.ts",
-      "name": "constantTimeEqual"
-    },
-    {
-      "kind": "exports",
-      "file": "services/kernel-api/src/tenancy/hook.ts",
-      "name": "isTokenRefusal"
-    },
-    {
-      "kind": "exports",
       "file": "services/kernel-api/src/tenancy/secrets.ts",
       "name": "ALLOW_ENV_SECRET_REFS_VAR"
     },
