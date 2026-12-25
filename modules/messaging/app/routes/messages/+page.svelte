@@ -571,19 +571,6 @@
     showCreateDialog = false
   }
 
-  // LOW (house review, TASK-009 fix round 2): the dialog backdrops were
-  // click-to-dismiss divs whose a11y warnings were suppressed rather than
-  // addressed. Genuinely keyboard-operable now: Enter/Space on a focused
-  // backdrop (tabindex="0", role="button") dismisses it the same as a
-  // click, and each dialog itself closes on Escape (attached at the
-  // markup sites below).
-  function handleBackdropKeydown(e: KeyboardEvent, close: () => void) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      close()
-    }
-  }
-
   async function submitCreateRoom() {
     if (!createUnitId) {
       toast.error($t('messages.pleaseSelectCommitteeInitiative'))
@@ -1059,120 +1046,85 @@
   </DialogFooter>
 </Dialog>
 
-{#if showCreateDialog}
-  <div
-    class="dialog-backdrop"
-    role="button"
-    tabindex="0"
-    aria-label={$t('board.closeDialog')}
-    onclick={closeCreateDialog}
-    onkeydown={(e) => handleBackdropKeydown(e, closeCreateDialog)}
-  >
-    <div
-      class="dialog"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      aria-label={$t('messages.createRoom')}
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => { if (e.key === 'Escape') closeCreateDialog() }}
-    >
-      <div class="dialog-head">
-        <h3>{$t('messages.createRoom')}</h3>
-        <button class="dlg-close" onclick={closeCreateDialog} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
-      </div>
-      <div class="dialog-body">
-        <label class="field">
-          <span>{$t('messages.committeeInitiative')}</span>
-          <select bind:value={createUnitId}>
-            <option value="" disabled>{$t('messages.pleaseSelect')}</option>
-            {#each creatableUnits as unit (unit.id)}
-              <option value={unit.id}>{unit.name}</option>
-            {/each}
-          </select>
-          {#if creatableUnits.length === 0}
-            <span class="field-hint mono">{$t('messages.allCommitteesInitiativesAlready')}</span>
-          {/if}
-        </label>
-        <label class="field">
-          <span>{$t('messages.roomNameOptional')}</span>
-          <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
-        </label>
-      </div>
-      <div class="dialog-foot">
-        <button type="button" class="btn btn-ghost btn-sm" onclick={closeCreateDialog}>{$t('members.new.cancel')}</button>
-        <button type="button" class="btn btn-sm btn-primary" disabled={creating || !createUnitId} onclick={submitCreateRoom}>
-          {$t('members.new.submit')}
+<!-- The shared dialog: a space or Enter typed in a field stays with the field, and the focus returns on close. -->
+<Dialog open={showCreateDialog} onClose={closeCreateDialog}>
+  <DialogHeader>
+    <div class="dialog-head">
+      <DialogTitle>{$t('messages.createRoom')}</DialogTitle>
+      <button type="button" class="dlg-close" onclick={closeCreateDialog} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
+    </div>
+  </DialogHeader>
+  <div class="dialog-body">
+    <label class="field">
+      <span>{$t('messages.committeeInitiative')}</span>
+      <select bind:value={createUnitId}>
+        <option value="" disabled>{$t('messages.pleaseSelect')}</option>
+        {#each creatableUnits as unit (unit.id)}
+          <option value={unit.id}>{unit.name}</option>
+        {/each}
+      </select>
+      {#if creatableUnits.length === 0}
+        <span class="field-hint mono">{$t('messages.allCommitteesInitiativesAlready')}</span>
+      {/if}
+    </label>
+    <label class="field">
+      <span>{$t('messages.roomNameOptional')}</span>
+      <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
+    </label>
+  </div>
+  <DialogFooter class="gap-2">
+    <Button variant="outline" class="min-h-11" onclick={closeCreateDialog}>{$t('members.new.cancel')}</Button>
+    <Button class="min-h-11" disabled={creating || !createUnitId} onclick={() => void submitCreateRoom()}>{$t('members.new.submit')}</Button>
+  </DialogFooter>
+</Dialog>
+
+<Dialog open={settingsRoomId !== null} onClose={closeSettings}>
+  <DialogHeader>
+    <div class="dialog-head">
+      <DialogTitle>{$t('nav.settings')}</DialogTitle>
+      <button type="button" class="dlg-close" onclick={closeSettings} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
+    </div>
+  </DialogHeader>
+  <div class="dialog-body">
+    <label class="field">
+      <span>{$t('messages.roomName')}</span>
+      <input bind:value={settingsName} maxlength="200" />
+    </label>
+    {#if settingsLoading}
+      <div class="field-hint mono">{$t('messages.loadingRoomAssignment')}</div>
+    {:else if settingsLoadError}
+      <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
+    {/if}
+
+    <div class="settings-actions">
+      <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} onclick={saveSettingsName}>
+        {$t('settings.general.save')}
+      </button>
+
+      {#if settingsConfirm === 'archive'}
+        <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
+        <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>{$t('elections.confirm')}</button>
+        <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
+      {:else}
+        <button type="button" class="btn btn-sm" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'archive')}>
+          {$t('messages.archive2')}
         </button>
-      </div>
-    </div>
-  </div>
-{/if}
+      {/if}
 
-{#if settingsRoomId}
-  <div
-    class="dialog-backdrop"
-    role="button"
-    tabindex="0"
-    aria-label={$t('board.closeDialog')}
-    onclick={closeSettings}
-    onkeydown={(e) => handleBackdropKeydown(e, closeSettings)}
-  >
-    <div
-      class="dialog"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      aria-label={$t('nav.settings')}
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => { if (e.key === 'Escape') closeSettings() }}
-    >
-      <div class="dialog-head">
-        <h3>{$t('nav.settings')}</h3>
-        <button class="dlg-close" onclick={closeSettings} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
-      </div>
-      <div class="dialog-body">
-        <label class="field">
-          <span>{$t('messages.roomName')}</span>
-          <input bind:value={settingsName} maxlength="200" />
-        </label>
-        {#if settingsLoading}
-          <div class="field-hint mono">{$t('messages.loadingRoomAssignment')}</div>
-        {:else if settingsLoadError}
-          <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
-        {/if}
-
-        <div class="settings-actions">
-          <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} onclick={saveSettingsName}>
-            {$t('settings.general.save')}
+      {#if isITAdmin}
+        {#if settingsConfirm === 'delete'}
+          <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
+          <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>{$t('elections.confirm')}</button>
+          <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
+        {:else}
+          <button type="button" class="btn btn-sm btn-ghost" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'delete')}>
+            {$t('members.action.delete')}
           </button>
-
-          {#if settingsConfirm === 'archive'}
-            <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
-            <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>{$t('elections.confirm')}</button>
-            <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
-          {:else}
-            <button type="button" class="btn btn-sm" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'archive')}>
-              {$t('messages.archive2')}
-            </button>
-          {/if}
-
-          {#if isITAdmin}
-            {#if settingsConfirm === 'delete'}
-              <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
-              <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>{$t('elections.confirm')}</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
-            {:else}
-              <button type="button" class="btn btn-sm btn-ghost" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'delete')}>
-                {$t('members.action.delete')}
-              </button>
-            {/if}
-          {/if}
-        </div>
-      </div>
+        {/if}
+      {/if}
     </div>
   </div>
-{/if}
+</Dialog>
 
 <style>
   /* Chat-shell (Task 3.2) — ported from the v5 prototype (screens-v4.jsx:19-126).
@@ -1582,58 +1534,17 @@
     border-color: var(--accent);
   }
 
-  /* Row 15 dialogs (create room / settings) — same shape as PromoteDialog.svelte. */
-  .dialog-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--scrim);
-    backdrop-filter: blur(2px);
-    z-index: 200;
-    display: grid;
-    place-items: center;
-    /* A definite track, so the dialog's max-height: 100% means the height the padding leaves. */
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
-      calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
-  }
-  .dialog {
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: var(--r-md);
-    border: 1px solid var(--border);
-    box-shadow: var(--sh-3);
-    width: 100%;
-    max-width: 480px;
-    max-height: 100%;
-    /* The body scrolls; on a window too short even for head and foot, the whole dialog does. */
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-  }
+  /* The rows of the create-room and settings dialogs. */
   .dialog-head {
-    padding: 16px 20px 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 1px solid var(--border);
-  }
-  .dialog-head h3 {
-    font-size: 16px;
-    font-weight: 600;
-    margin: 0;
+    gap: 8px;
   }
   .dialog-body {
-    padding: 16px 20px;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    overflow: auto;
-  }
-  .dialog-foot {
-    padding: 12px 20px 16px;
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
   }
   .field {
     display: flex;

@@ -15,6 +15,7 @@
 // exercises the admin surface, not the live-sync stream.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, fireEvent, within } from '@testing-library/svelte'
+import userEvent from '@testing-library/user-event'
 import { readable } from 'svelte/store'
 import { tick } from 'svelte'
 import { Role } from '$lib/auth/types'
@@ -138,6 +139,31 @@ describe('/messages — create-room dialog (row 15)', () => {
     expect(createCall).toBeTruthy()
     const body = JSON.parse((createCall![1] as RequestInit).body as string)
     expect(body.orgUnitId).toBe('ou-9')
+  })
+})
+
+// A space and Enter belong to the field they are typed in: neither closes a dialog.
+describe('/messages — typing in the room dialogs', () => {
+  it('keeps the create-room dialog open for a name with a space and for Enter in a field', async () => {
+    renderAs(Role.CouncilAdmin, [])
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const name = (await within(document.body).findByLabelText('Raumname (optional)')) as HTMLInputElement
+
+    await userEvent.type(name, 'AK Finanzen{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'AK Finanzen'])
+  })
+
+  it('keeps the settings dialog open for a name with a space and for Enter in the field', async () => {
+    const { getByText, findByTitle, fetchMock } = renderAs(Role.CouncilAdmin, [ACTIVE_ROOM])
+    await findByTitle('Einstellungen')
+    await fireEvent.click(getByText('Einstellungen'))
+    const name = (await within(document.body).findByDisplayValue('Vorstand')) as HTMLInputElement
+
+    await userEvent.type(name, ' neu{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'Vorstand neu'])
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toEqual([])
   })
 })
 
