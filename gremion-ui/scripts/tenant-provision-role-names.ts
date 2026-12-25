@@ -79,7 +79,7 @@ export function roleNameRefusal(names: readonly RoleName[]): string | null {
     }
   })
   if (problems.length === 0) return null
-  return `${problems.join('; ')}. Each role init makes or changes needs a name of its own. Nothing was changed (docs/ops/pooled-stack-layout.md)`
+  return `${problems.join('; ')}. Each role init makes or changes needs a name of its own. No database role was changed (docs/ops/pooled-stack-layout.md)`
 }
 
 export function assertRoleNames(env: Record<string, string | undefined>, adminUrl: string): void {
