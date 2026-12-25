@@ -25,15 +25,15 @@ if [[ "$mode" == cron ]]; then ok "the job mode is cron after the first install"
 before="$(setting lastcron)"
 seen "last completed run before the service started: '$before'"
 
-# Two unfinished uploads through Nextcloud itself, which registers their clean-up; the part of one is made two days old.
+# Two unfinished uploads through Nextcloud itself, which registers their clean-up. The limit of 24 hours is lowered to
+# 100 seconds for this run; one upload is left alone, the other gets its part again and again until the jobs ran.
+occ config:system:set cache_chunk_gc_ttl --type=integer --value=100 >/dev/null || bad 'the limit could not be lowered'
 dav="${NEXTCLOUD_URL:?}/remote.php/dav/uploads/$NEXTCLOUD_ADMIN_USER"
 for upload in proof-old proof-new; do
   made="$(curl -sS -o /dev/null -w '%{http_code}' -u "$NEXTCLOUD_ADMIN_USER:$NEXTCLOUD_ADMIN_PASSWORD" -X MKCOL "$dav/$upload")"
   sent="$(curl -sS -o /dev/null -w '%{http_code}' -u "$NEXTCLOUD_ADMIN_USER:$NEXTCLOUD_ADMIN_PASSWORD" -X PUT --data-binary 'part' "$dav/$upload/00001")"
   if [[ "$made $sent" == '201 201' ]]; then ok "$upload: folder and part made"; else bad "$upload: folder $made, part $sent"; fi
 done
-docker exec -u www-data "$NC" touch -d '2 days ago' /var/www/html/data/admin/uploads/proof-old/00001 /var/www/html/data/admin/uploads/proof-old
-occ files:scan --path=admin/uploads >/dev/null 2>&1 || seen "the scan of the upload folders answered an error"
 
 sed -e 's/^NEXTCLOUD_ADMIN_USER=.*/NEXTCLOUD_ADMIN_USER=/' -e 's/^NEXTCLOUD_ADMIN_PASSWORD=.*/NEXTCLOUD_ADMIN_PASSWORD=/' \
   "$WORK/nextcloud.env" >"$WORK/cron.env"
@@ -45,6 +45,7 @@ if docker exec "$JOBS" gremion-cron-health; then ok "healthy right after the sta
 
 last=""
 while ((SECONDS - started < 660)); do
+  curl -sS -o /dev/null -u "$NEXTCLOUD_ADMIN_USER:$NEXTCLOUD_ADMIN_PASSWORD" -X PUT --data-binary "part $SECONDS" "$dav/proof-new/00001"
   last="$(setting lastcron)"
   [[ "$last" =~ ^[0-9]+$ && "$last" != "$before" ]] && break
   sleep 10
@@ -69,7 +70,7 @@ seen "jobs that did not run yet:"
 grep '1970-01-01' <<<"$list" | sed 's/^/      /' | head -40
 folders="$(docker exec "$NC" ls /var/www/html/data/admin/uploads 2>&1 | tr '\n' ' ')"
 seen "upload folders after the runs: $folders"
-if [[ "$folders" != *proof-old* && "$folders" == *proof-new* ]]; then ok "the old unfinished upload is gone, the new one stays"; else bad "expected proof-new only"; fi
+if [[ "$folders" != *proof-old* && "$folders" == *proof-new* ]]; then ok "the upload left alone is gone, the one still being written stays"; else bad "expected proof-new only"; fi
 seen "health as docker reports it: $(docker inspect -f '{{.State.Health.Status}}' "$JOBS")"
 seen "log of the job container:"
 docker logs "$JOBS" 2>&1 | tail -20 | sed 's/^/      /'
