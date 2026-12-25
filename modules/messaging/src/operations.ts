@@ -24,7 +24,9 @@
 // with files, a list of file addresses, answers { held: boolean }, whether a message of the user holds one of them.
 //
 // Sending files (POST /api/messages/rooms/[roomId]/files) has none either: it is messages.send with the content
-// of the message and its key, made of the send id, as txnId, and a 403 or 429 of it keeps its status.
+// of the message and its key, made of the send id, as txnId. A text or a new poll that may be sent again carries
+// its key the same way, a poll beside its type. A 403 or 429 of a send with a txnId keeps its status. Before such a
+// send the leaf reads whether the key already stands in the room, unless firstTry is true.
 //
 // messages.media.download answers { data, contentType } with the file in base64, and { data: null } for a
 // file the chat server no longer has.

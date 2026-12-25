@@ -37,6 +37,10 @@
   let attempted = $state(false)
   let sending = $state(false)
   let failure = $state<string | null>(null)
+  // The poll that is being sent, with the key it keeps while it is sent again unchanged: the server then makes it
+  // once. Creating it and emptying the dialog end it.
+  // `unanswered`: a try under this key got no clear answer, so the poll may stand in the room.
+  let unsent: { content: string; sendId: string; unanswered?: boolean } | null = null
 
   let answers = $derived(answerText.split('\n').map((line) => line.trim()).filter(Boolean))
   let questionError = $derived(attempted && !question.trim() ? $t('messaging.poll.questionMissing') : null)
@@ -61,6 +65,7 @@
     hidden = false
     showVoters = false
     endText = ''
+    unsent = null
   }
 
   // What was typed and not sent stays for the room it was typed for; another room starts empty.
@@ -113,6 +118,12 @@
       document.getElementById(`${uid}-${field}`)?.focus()
       return
     }
+    // The field's time is read as the viewer's own; the server decides whether it will do.
+    const poll = { question: question.trim(), answers, several, hidden, showVoters, endsAt: endText ? new Date(endText).getTime() : undefined }
+    const content = JSON.stringify(poll)
+    const firstTry = unsent?.content !== content
+    if (firstTry) unsent = { content, sendId: crypto.randomUUID() }
+    const attempt = unsent!
     sending = true
     const limit = new AbortController()
     const timer = setTimeout(() => limit.abort(), SEND_LIMIT_MS)
@@ -120,21 +131,25 @@
       const res = await fetch(`/api/messages/rooms/${encodeURIComponent(room)}/polls`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // The field's time is read as the viewer's own; the server decides whether it will do.
-        body: JSON.stringify({ question: question.trim(), answers, several, hidden, showVoters, endsAt: endText ? new Date(endText).getTime() : undefined }),
+        body: JSON.stringify({ ...poll, sendId: attempt.sendId, firstTry }),
         signal: limit.signal
       })
       const body = await res.json().catch(() => null)
       if (!res.ok || !body?.success) {
         console.error('[messages] creating a poll failed', { roomId: room, status: res.status, error: body?.error })
+        // Only a clear refusal says that there is no poll, and only of the try it answers. The chat may have taken it
+        // before a server error.
+        const clear = res.status >= 400 && res.status < 500
+        if (!clear) attempt.unanswered = true
+        const earlier = attempt.unanswered ? $t('messaging.poll.errorEarlierUnclear') : null
         if (body?.error === 'invalid_end') {
           endProblem = 'refused'
+          failure = earlier
           await tick()
           endField()?.focus()
           return
         }
-        // Only a clear refusal says that there is no poll. The chat may have taken it before a server error.
-        failure = res.status >= 400 && res.status < 500 ? failureText(body?.error) : $t('messaging.poll.errorUnclear')
+        failure = clear ? [failureText(body?.error), earlier].filter(Boolean).join(' ') : $t('messaging.poll.errorUnclear')
         return
       }
       empty()
@@ -142,6 +157,7 @@
     } catch (err) {
       console.error('[messages] creating a poll threw', { roomId: room, error: reason(err) })
       // No answer says nothing about the poll: it may exist.
+      attempt.unanswered = true
       failure = $t('messaging.poll.errorUnclear')
     } finally {
       clearTimeout(timer)
