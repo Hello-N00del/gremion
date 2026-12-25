@@ -119,7 +119,8 @@ describe('/messages — the paperclip', () => {
     paperclip()!.focus()
 
     await user.keyboard(key)
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeNull())
+    // the menu moves the focus to its first entry a moment after it is there, and takes no key before that
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]))
     // the entry for a poll is the last one
     await user.keyboard('{End}')
     await waitFor(() => expect(document.activeElement).toBe(entry()))
