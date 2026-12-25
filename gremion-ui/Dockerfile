@@ -15,6 +15,7 @@ RUN apk add --no-cache postgresql18-client
 
 # Install workspace deps (cache-friendly: package manifests first)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 COPY packages/db/package.json ./packages/db/
 COPY packages/nats-auth/package.json ./packages/nats-auth/
 # The bin file must exist when pnpm installs, or pnpm cannot link

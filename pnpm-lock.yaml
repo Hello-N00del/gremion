@@ -25,6 +25,11 @@ overrides:
   fflate@<0.7.5: '>=0.7.5 <0.8'
   parse5@>=7.0.0 <8.1.1: '>=8.1.1 <9'
 
+patchedDependencies:
+  postgres@3.4.9:
+    hash: 4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef
+    path: patches/postgres@3.4.9.patch
+
 importers:
 
   .:
@@ -56,7 +61,7 @@ importers:
         version: 2.19.3(@internationalized/date@3.12.4)(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.0(svelte@5.56.8)(vite@8.3.7(@types/node@26.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1)))(svelte@5.56.8)(typescript@5.9.3)(vite@8.3.7(@types/node@26.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1)))(svelte@5.56.8)
       postgres:
         specifier: ^3.4.9
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
     devDependencies:
       '@sveltejs/adapter-node':
         specifier: ^5.5.8
@@ -75,7 +80,7 @@ importers:
         version: 5.56.8
       svelte-check:
         specifier: ^4.7.6
-        version: 4.7.6(picomatch@4.0.5)(svelte@5.56.8)(typescript@5.9.3)
+        version: 4.7.6(picomatch@4.0.7)(svelte@5.56.8)(typescript@5.9.3)
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
@@ -111,7 +116,7 @@ importers:
         version: 3.19.0(@noble/hashes@2.4.0)
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       svelte:
         specifier: ^5.57.1
         version: 5.57.1
@@ -232,7 +237,7 @@ importers:
         version: 1.17.1
       postgres:
         specifier: ^3.4.9
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       satori:
         specifier: ^0.33.5
         version: 0.33.5
@@ -341,7 +346,7 @@ importers:
         version: link:../../packages/tenant-store
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -381,7 +386,7 @@ importers:
         version: 3.4.0
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -418,7 +423,7 @@ importers:
         version: 3.4.0
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -495,7 +500,7 @@ importers:
         version: 5.7.1
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       sepa:
         specifier: ^3.0.0
         version: 3.1.0
@@ -529,7 +534,7 @@ importers:
         version: link:../../packages/tenant-store
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -584,7 +589,7 @@ importers:
         version: 3.4.0
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -621,7 +626,7 @@ importers:
         version: link:../../packages/tenant-store
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
       zod:
         specifier: '>=4.6.6 <5'
         version: 4.6.7
@@ -676,7 +681,7 @@ importers:
     dependencies:
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
     devDependencies:
       typescript:
         specifier: ^5.4.5
@@ -897,7 +902,7 @@ importers:
         version: link:../tenant-store
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
     devDependencies:
       '@types/node':
         specifier: ^26.6.0
@@ -1005,7 +1010,7 @@ importers:
         version: link:../storage
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
     devDependencies:
       '@gremion/retention':
         specifier: workspace:*
@@ -1097,7 +1102,7 @@ importers:
         version: 6.2.12
       postgres:
         specifier: ^3.4.4
-        version: 3.4.9
+        version: 3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef)
     devDependencies:
       '@gremion/module-catalogue':
         specifier: workspace:*
@@ -7569,7 +7574,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres@3.4.9: {}
+  postgres@3.4.9(patch_hash=4ed0e0af19ccd352b7bac43d08b5b1cadfce6c2469c5070a04a440a25e7feaef): {}
 
   preact-render-to-string@6.5.11(preact@10.24.3):
     dependencies:
@@ -7868,12 +7873,12 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  svelte-check@4.7.6(picomatch@4.0.5)(svelte@5.56.8)(typescript@5.9.3):
+  svelte-check@4.7.6(picomatch@4.0.7)(svelte@5.56.8)(typescript@5.9.3):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@sveltejs/load-config': 0.2.3
       chokidar: 4.0.3
-      fdir: 6.5.0(picomatch@4.0.5)
+      fdir: 6.5.0(picomatch@4.0.7)
       picocolors: 1.1.1
       sade: 1.8.1
       svelte: 5.56.8

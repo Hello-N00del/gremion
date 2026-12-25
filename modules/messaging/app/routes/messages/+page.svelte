@@ -247,10 +247,16 @@
   }
 
   // ── Missed messages ──
-  // A batch of the stream that the chat server cut off and that holds nothing known does not connect to the list:
-  // the place is marked, and nothing of it is asked for by itself. What closes such a place is a stretch of the
-  // room without a hole that reaches back to the entry before it: a batch, or a page asked for after the place
-  // was marked, from the newest message or from the place's own start (or that of a later one).
+  // A stretch of the room that ends at its newest message, has more before it and holds nothing known does not
+  // connect to the list: the place is marked, and nothing of it is asked for by itself. Such a stretch is a batch of
+  // the stream that the chat server cut off, or a history page asked for from the newest message. What closes the
+  // place is a stretch without a hole that reaches back to the entry before it: a batch, or a page asked for after
+  // the place was marked, from the newest message or from the place's own start (or that of a later one).
+  // An answer asked for before a place was marked is not taken in: nothing says how far it reaches towards what
+  // came after the mark.
+
+  // How often a place was marked, per room.
+  const marks = new Map<string, number>()
 
   // The places that stay open. asked are those the entries start above; toStart: they go back to the room's start.
   function stillOpen(gaps: Gap[], asked: Gap[], entries: MatrixMessage[], toStart = false): Gap[] {
@@ -258,12 +264,13 @@
     return gaps.filter((gap) => !(asked.includes(gap) && (toStart || ids.has(gap.after))))
   }
 
-  // What a batch of the stream says about the list it is about to be merged into.
+  // What a batch of the stream, or a page from the newest message, says about the list it is about to be merged into.
   function placesAfter(room: RoomState, batch: { events: MatrixMessage[]; cutOffAt?: string }): Partial<RoomState> {
     const gaps = stillOpen(room.gaps ?? [], room.gaps ?? [], batch.events)
     const ids = new Set(batch.events.map((entry) => entry.eventId))
     if (!batch.cutOffAt || room.messages.some((entry) => ids.has(entry.eventId))) return { gaps }
     const after = room.messages.at(-1)?.eventId
+    marks.set(room.roomId, (marks.get(room.roomId) ?? 0) + 1)
     // Nothing held: the history before this batch starts where it was cut off, so the start is not known.
     if (!after) return { gaps, historyEnd: batch.cutOffAt }
     return { gaps: [...gaps.filter((gap) => gap.after !== after), { after, from: batch.cutOffAt }] }
@@ -272,17 +279,19 @@
   // Puts a page into its own room, open or not, and keeps the message at the top of the view where it
   // is: the browser's scroll anchoring does that in most places, and what it has left is measured and
   // scrolled here (at the very top it does nothing). A first page loaded again leaves a position that is
-  // already set. At the start of the room the line takes the place of the button, and its focus if it
-  // had it; a filled place hands the focus of its button to the entry before it. asked are the places that
-  // were open when the page was asked for and that it starts above; with gap, the page is one of that place,
-  // and the position at the top of the list stays as it is. Returns how many entries were new.
+  // already set, unless nothing was held when it was asked for: the list then begins with that page.
+  // At the start of the room the line takes the place of the button, and its focus if it had it; a filled place
+  // hands the focus of its button to the entry before it. asked are the places that were open when the page was
+  // asked for and that it starts above; mustMeet: it was asked for from the newest message while entries were held;
+  // with gap, the page is one of that place, and the position at the top of the list stays as it is. Returns whether the page changed what the person sees: entries that were new, or a place it marked.
   async function addHistory(
     roomId: string,
     history: { messages: MatrixMessage[]; end: string | null },
     byHand: boolean,
     asked: Gap[],
+    mustMeet: boolean,
     gap?: Gap
-  ): Promise<number> {
+  ): Promise<boolean> {
     const body = $selectedRoomId === roomId ? chatBody : null
     const viewTop = body?.getBoundingClientRect().top ?? 0
     const row = Array.from(body?.querySelectorAll<HTMLElement>('.msg') ?? []).find(
@@ -292,17 +301,24 @@
     const onButton = body !== null && document.activeElement === loadButton
     historyFailed[roomId] = false
     const onPlace = body?.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.chat-gap') : null
-    let added = 0
+    let changed = false
     roomStore.update((store) => {
       const room = store[roomId]
       if (!room) return store
       const messages = mergeMessages(room.messages, [...history.messages].reverse(), deletedIds)
-      added = messages.length - room.messages.length
+      changed = messages.length > room.messages.length
+      // Such a page that holds nothing known does not connect to the list. Its end says nothing about what lies
+      // before the first entry.
+      const ids = new Set(history.messages.map((entry) => entry.eventId))
+      if (mustMeet && history.end !== null && !room.messages.some((entry) => ids.has(entry.eventId))) {
+        changed = true
+        return { ...store, [roomId]: { ...room, messages, ...placesAfter(room, { events: history.messages, cutOffAt: history.end }) } }
+      }
       const toStart = history.end === null
       const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) =>
         open === gap && history.end !== null ? { ...open, from: history.end } : open
       )
-      const takesEnd = toStart || (!gap && (byHand || room.historyEnd === undefined))
+      const takesEnd = toStart || (!gap && (byHand || !mustMeet || room.historyEnd === undefined))
       const historyEnd = takesEnd ? history.end : room.historyEnd
       return { ...store, [roomId]: { ...room, messages, historyEnd, gaps } }
     })
@@ -314,15 +330,20 @@
       await tick()
       messageRow(focusRowId!)?.focus({ preventScroll: true })
     }
-    return added
+    return changed
   }
 
   async function loadFirstPage(roomId: string) {
     loadingHistory[roomId] = true
     const asked = $roomStore[roomId]?.gaps ?? []
+    const mustMeet = !!$roomStore[roomId]?.messages.length
+    const marked = marks.get(roomId)
     try {
       const history = await fetchHistory(roomId)
-      if (!left) await addHistory(roomId, history, false, asked)
+      if (left) return
+      if (marks.get(roomId) === marked) await addHistory(roomId, history, false, asked, mustMeet)
+      // Not taken in, and still nothing to show: the effect below asks once more.
+      else if (!$roomStore[roomId]?.messages.length) askedForSnapshot.delete(roomId)
     } catch (err) {
       historyFailed[roomId] = true
       console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
@@ -342,11 +363,16 @@
         const at = gaps.findIndex((open) => open.after === after)
         if (!room || (after === undefined ? room.historyEnd === null : at < 0)) break
         const gap = after === undefined ? undefined : gaps[at]
-        const history = await fetchHistory(roomId, gap ? gap.from : (room.historyEnd ?? undefined))
+        const from = gap ? gap.from : (room.historyEnd ?? undefined)
+        const marked = marks.get(roomId)
+        const history = await fetchHistory(roomId, from)
         if (left) break
+        // A place was marked while this ran: asked again, from what is known now.
+        if (marks.get(roomId) !== marked) continue
         // The places the page starts above: its own and those before it, or, from the newest message, every one.
-        const asked = gap ? gaps.slice(0, at + 1) : room.historyEnd === undefined ? gaps : []
-        if ((await addHistory(roomId, history, true, asked, gap)) > 0) break
+        const asked = gap ? gaps.slice(0, at + 1) : from === undefined ? gaps : []
+        const mustMeet = from === undefined && room.messages.length > 0
+        if (await addHistory(roomId, history, true, asked, mustMeet, gap)) break
       }
     } catch (err) {
       historyFailed[roomId] = true
@@ -358,7 +384,8 @@
   }
 
   // By itself, at most once per first snapshot: the first history page of the open room, when the
-  // snapshot brought it fewer entries than the limit. A request already under way is waited for.
+  // snapshot brought it fewer entries than the limit, and again after an answer that was not taken in
+  // while the list is empty. A request already under way is waited for.
   let openRoomId = $derived(activeRoom?.roomId ?? null)
   $effect(() => {
     const roomId = openRoomId

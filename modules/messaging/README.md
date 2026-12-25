@@ -71,9 +71,12 @@ for that room where the history before the batch begins (`cutOffAt`, the `prev_b
 server), in `/api/messages/sync` and in the leaf's `messages/sync` alike.
 
 When such a batch holds nothing the page already shows, the page marks the place in the list:
-messages may be missing there. It loads them only on request, a history page per click (at most
-three requests when pages bring nothing new), until a page meets what was there. The reading
-position stays. The line for the start of a room appears only once the history reached it.
+messages may be missing there. It does the same when a history page from the newest message reaches
+nothing that was held as the page asked for it. A history answer that was asked for before a place
+was marked is not used; a click then asks again, and while the list is empty the page asks again by
+itself. The missing messages are loaded only on request, a history page per click (at most three
+requests when pages bring nothing new), until a page meets what was there. The reading position
+stays. The line for the start of a room appears only once the history reached it.
 
 ## Polls
 
