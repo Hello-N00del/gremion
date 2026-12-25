@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=7d94d28890c715b77a73ca7f957fdcdc8089f119f184b724bf4777f12236ad78 -->
+<!-- i18n-sync: source=compliance.md sha256=55b5b44e28ba2c9fe7e4e4675ce2c16a9311abc5e7b4a70163333c858d8d9ec2 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -206,7 +206,8 @@ ausgelieferten Voreinstellungen von Nextcloud, keine Fenster dieses Dokuments.
   Datei das nächste Mal gespeichert (oder verschoben, oder eine alte Version
   wiederhergestellt) wird; eine Datei, die niemand mehr anfasst, behält also die
   vorhandenen Versionen. Ein Höchstalter ist nicht gesetzt.
-- **Unvollendete Uploads** werden nach 24 Stunden entfernt, **gelöschte
+- **Unvollendete Uploads** werden entfernt, sobald sie mindestens 24 Stunden alt sind,
+  spätestens etwa zwei Tage nach dem letzten Teil, **gelöschte
   Kalendereinträge** nach 30 Tagen endgültig.
 
 Braucht ein Verantwortlicher eine feste Frist für Papierkorb oder Versionen, setzt

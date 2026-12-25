@@ -390,7 +390,7 @@ repository sets none of these values):
 
 | What | When it goes | Setting |
 |---|---|---|
-| parts of an upload that was not finished | after 24 hours | `cache_chunk_gc_ttl` |
+| parts of an upload that was not finished | once at least 24 hours old, at the latest about two days after the last part | `cache_chunk_gc_ttl` |
 | deleted calendar entries | for good after 30 days | `calendarRetentionObligation` (app `dav`) |
 | trashed files | not because of their age alone; when the account or the group folder is short of space | `trashbin_retention_obligation` = `auto` |
 | older file versions | thinned out, in the end to one a day for 30 days and then one a week, more when space is short: in a group folder by an hourly job as they age, in a user's own account only when the file is next saved, moved or restored | `versions_retention_obligation` = `auto` |

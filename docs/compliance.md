@@ -197,7 +197,8 @@ windows of this document.
   personal account it happens when the file is next saved (or moved, or an old
   version restored), so a file nobody touches again keeps the versions it has. No
   maximum age is set.
-- **Unfinished uploads** are removed after 24 hours, and **deleted calendar
+- **Unfinished uploads** are removed once they are at least 24 hours old, at the
+  latest about two days after the last part, and **deleted calendar
   entries** for good after 30 days.
 
 A controller who needs a fixed period for trash or versions has the operator set it
