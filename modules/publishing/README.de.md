@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=882ab5ef4808bf3e4c8359d2c79a3a016128a75cd926a7c677cab1bc9f3af147 -->
+<!-- i18n-sync: source=README.md sha256=3cd87d16673fc33ff868fb716519099adb49090d5b4ddf263512ea10ffc1690c -->
 [English](./README.md) | **Deutsch**
 
 # publishing
@@ -48,6 +48,12 @@ Leaf (`src/http/routes.ts`), Shared-Secret-Guard außer für `/healthz`: `/api/v
 `/:id`, `/:id/members`, `/:id/members/:memberId`), `/api/v1/newsletters` (`GET`, `POST`,
 `/:id` GET und PATCH, `/:id/recipients` GET und PUT, `/:id/schedule`, `/:id/send`,
 `/:id/audit`), `POST /api/v1/unsubscribe`, `GET /api/v1/stats`, `GET /healthz/tenants`.
+
+Ein Newsletter ist erst `sent`, wenn er allen Empfängern zugestellt wurde. Schlägt der Versand an
+einen Empfänger fehl, bleibt dieser 15 Minuten lang reserviert. Ein Versand in dieser Zeit erreicht
+die übrigen, endet mit `failed` und lässt sich wiederholen; danach erreicht er auch den Rest. Eine
+Adresse, die der Mailserver dauerhaft ablehnt, hält den Newsletter deshalb auf `failed`.
+`/:id/schedule` antwortet mit 409, wenn ein Newsletter gerade verschickt wird oder verschickt wurde.
 
 ## Migrationen
 

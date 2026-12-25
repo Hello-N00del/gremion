@@ -2566,6 +2566,7 @@
   "messages.roomArchived": "Raum archiviert",
   "messages.roomRestored": "Raum wiederhergestellt",
   "news.scheduled": "Newsletter geplant.",
+  "news.sendRecipientsPending": "Noch haben nicht alle den Newsletter bekommen, sende ihn in 15 Minuten noch einmal.",
   "members.typeElection": "Wahl",
   "files.saveFailedRetry": "Speichern fehlgeschlagen — bitte erneut versuchen.",
   "votes.optionRepeatedOne": "Die Option {names} steht mehrfach in der Liste. Jede Option darf nur einmal vorkommen.",
