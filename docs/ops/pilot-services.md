@@ -405,12 +405,13 @@ the time of the last run:
 docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron
 ```
 
-**An existing install** gets the service with the next release that applies the
-state tier: `gremion-cd` holds that release, and
-`gremion-cd release-now <sha12> --with-state` recreates `nextcloud` and starts
-`nextcloud-cron`. The first runs also work off what has collected until then, so
-expect them to delete the unfinished uploads, the calendar entries and the file
-versions that are past the times above.
+**An existing install.** `gremion-cd` holds the release that brings the service,
+for two reasons: it changes a CI workflow (the hold its notice names first) and
+the state tier. `gremion-cd release-now <sha12> --with-state` covers both; it
+recreates `nextcloud` and starts `nextcloud-cron`. The first runs apply the rules
+above to everything already stored, so they can take longer than later ones, and
+unfinished uploads, deleted calendar entries and file versions past those times
+are deleted then.
 
 ## Video: relay over TLS on 443
 
