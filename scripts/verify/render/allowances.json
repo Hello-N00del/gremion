@@ -38,6 +38,13 @@
     },
     {
       "project": "state",
+      "service": "nextcloud-cron",
+      "date": "2026-12-25",
+      "retiresWith": "TASK-048b",
+      "reason": "Nextcloud's background jobs run in a second first-party build: service of the state project (profiles: [nextcloud]) on the same build and image as nextcloud; the render-guards state render carries no pins layer, so it keeps build like nextcloud; the release state-pins fixture pins it (test/host/fixtures/release/valid)"
+    },
+    {
+      "project": "state",
       "service": "collabora",
       "date": "2026-11-09",
       "retiresWith": "TASK-048b",

@@ -16,6 +16,7 @@ the env templates, `gremion-init-secrets`, `gremion-render` and
 | `nextcloud-postgres` | state | `nextcloud` | `state` | `nextcloud` only | `NEXTCLOUD_DB_PASSWORD` |
 | `nextcloud-redis` | state | `nextcloud` | `state` | `nextcloud` only | `REDIS_PASSWORD` |
 | `nextcloud` | state | `nextcloud` | `state` | gremion-ui and the calendar leaf as `http://nextcloud`; no router | `NEXTCLOUD_ADMIN_PASSWORD` |
+| `nextcloud-cron` | state | `nextcloud` | `state` | nobody: it serves nothing (see [Nextcloud's background jobs](#nextclouds-background-jobs)) | `NEXTCLOUD_DB_PASSWORD`, `REDIS_PASSWORD` |
 | `collabora` | state | `collabora` | `edge`, `state` | Nextcloud over `state`; browsers through a `/office` router on the tenant host | none |
 | `livekit` | state | `video` | `edge` | signalling at `/livekit-sfu` on the platform host; RTC ports below | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
 | `element-call` | state | `video` | `state` | gremion-ui proxies `/element-call`; no router | none |
@@ -233,7 +234,11 @@ that is not enabled at its pin (older, newer, disabled or absent), runs the
 image's `gremion-align-app` as the web server's user: the baked copy replaces
 the app's directory on the data volume wholesale, and the app is enabled from it.
 Then it runs `occ upgrade` and reads `occ app:list` back; every pinned app must
-be enabled at its pin or the verb fails naming the app. It takes the host lock,
+be enabled at its pin or the verb fails naming the app. From before the first
+app moves until after that read-back it keeps the job service `nextcloud-cron`
+stopped, where that runs, and starts it again on every way out, failures
+included (only an `align-apps` that is killed outright leaves it stopped:
+`docker start` it). It takes the host lock,
 prints and logs (system log, tag `gremion-services`) each move
 (`ALIGN: polls 7.9.0 -> 8.0.1`), and changes nothing when every app already sits
 at its pin. An app NEWER than its pin is refused before anything is changed:
@@ -372,6 +377,54 @@ beside the env files, the `config.json` files and the realms.
 
 Not done by `wire`: one test mail to the operator's address (named residual
 below), and the first Settings save, which is not needed any more.
+
+## Nextcloud's background jobs
+
+`nextcloud-cron` runs the image's `/cron.sh`: `cron.php` every 5 minutes as
+`www-data`, on the same image, data volume and settings as `nextcloud`, one run at
+a time. The before-starting hook `background-cron.sh` sets Nextcloud's background
+job mode to `cron`. There is no hand step: the `nextcloud` profile starts both.
+
+**What the jobs delete**, with the shipped defaults of Nextcloud 33 (this
+repository sets none of these values):
+
+| What | When it goes | Setting |
+|---|---|---|
+| parts of an upload that was not finished | once at least 24 hours old, at the latest about two days after the last part | `cache_chunk_gc_ttl` |
+| deleted calendar entries | for good after 30 days | `calendarRetentionObligation` (app `dav`) |
+| trashed files | not because of their age alone; when the account or the group folder is short of space | `trashbin_retention_obligation` = `auto` |
+| older file versions | thinned out, in the end to one a day for 30 days and then one a week, more when space is short: in a group folder by an hourly job as they age, in a user's own account only when the file is next saved, moved or restored | `versions_retention_obligation` = `auto` |
+| entries of the activity list | after 365 days | `activity_expire_days` |
+
+The jobs of the enabled apps (polls, group folders, sign-in, office) run too.
+Reminder and notification mail leaves only if Nextcloud's mail settings are filled
+in; they are empty by default.
+
+**Stopping the service** (`docker stop`, a release that recreates the container,
+`align-apps`) does not wait for a running job: `crond` does not act on the image's
+stop signal, so Docker kills the container, job included, when the stop period
+runs out. Nextcloud takes the interrupted job up again after 12 hours; the other
+jobs run as before.
+
+**Health.** The container is unhealthy when the last completed run (Nextcloud's
+`core lastcron`) is more than 2 hours old, or when Nextcloud does not answer; for
+the first 30 minutes after a start it is healthy without a run. Monitoring raises
+`container_unhealthy` for it, and `gremion-cd` refuses every release while a state
+service is unhealthy (`state_unhealthy`), this one included. The health gate of the
+release that starts the service cannot show that the jobs run: look once after the
+first ten minutes. To read the time of the last run:
+
+```sh
+docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron
+```
+
+**An existing install.** `gremion-cd` holds the release that brings the service,
+for two reasons: it changes a CI workflow (the hold its notice names first) and
+the state tier. `gremion-cd release-now <sha12> --with-state` covers both; it
+recreates `nextcloud` and starts `nextcloud-cron`. The first runs apply the rules
+above to everything already stored, so they can take longer than later ones, and
+unfinished uploads and deleted calendar entries past those times are deleted then,
+and versions in group folders are thinned as the hourly job reaches each folder.
 
 ## Video: relay over TLS on 443
 

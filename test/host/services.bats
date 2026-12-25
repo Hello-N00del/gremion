@@ -73,6 +73,18 @@ teardown() {
 shim_stack() {
     shim docker '
 case " $* " in
+  *" ps "*"service=nextcloud-cron"*)
+    if [ -f "$GREMION_ROOT/no-cron-service" ]; then exit 0; fi
+    echo c-cron; exit 0 ;;
+  *" stop c-cron "*)
+    printf "cron stop\n" >> "$ORDER"
+    if [ -f "$GREMION_ROOT/cron-stop-fails" ]; then exit 1; fi
+    exit 0 ;;
+  *" start c-cron "*)
+    printf "cron start\n" >> "$ORDER"; exit 0 ;;
+  *" inspect "*"State.Running"*"c-cron "*)
+    if [ -f "$GREMION_ROOT/cron-not-running" ]; then echo false; else echo true; fi
+    exit 0 ;;
   *" ps "*"service=matrix"*)        echo c-matrix; exit 0 ;;
   *" ps "*"service=nextcloud"*)     echo c-nextcloud; exit 0 ;;
   *" ps "*"service=gremion-ui"*)    echo c-ui; exit 0 ;;
@@ -1745,4 +1757,72 @@ align() { run "$SVC" align-apps "$@"; }
     [[ "$output" == *"align-apps"* ]]
     ! grep -q '^align ' "$ORDER" || { echo "unexpected: '^align '"; return 1; }
     ! grep -q '^occ upgrade$' "$ORDER" || { echo "unexpected: '^occ upgrade$'"; return 1; }
+}
+
+# the job service (nextcloud-cron) runs on the same app code and database, so it is stopped while align-apps changes them
+aligned_order() { grep -E '^(occ app:list|cron |align |occ upgrade)' "$ORDER" | tr '\n' '|'; }
+
+@test "align-apps jobs: the job service is stopped before the first app moves and started after occ upgrade" {
+    : > "${GREMION_ROOT}/polls-older"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$(aligned_order)" == "occ app:list|cron stop|align polls|occ upgrade|occ app:list|cron start|" ]] || { aligned_order; return 1; }
+    grep -q 'label=com.docker.compose.project=guardstack-state --filter label=com.docker.compose.service=nextcloud-cron' "$SHIM_LOG"
+}
+
+@test "align-apps jobs: when the helper fails the job service is started again" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/align-fails"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$(aligned_order)" == "occ app:list|cron stop|align polls|cron start|" ]] || { aligned_order; return 1; }
+}
+
+@test "align-apps jobs: when occ upgrade fails the job service is started again" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/upgrade-fails"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$(aligned_order)" == "occ app:list|cron stop|align polls|occ upgrade|cron start|" ]] || { aligned_order; return 1; }
+}
+
+@test "align-apps jobs: with nothing to align the job service is left alone" {
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    ! grep -q '^cron ' "$ORDER" || { cat "$ORDER"; return 1; }
+}
+
+@test "align-apps jobs: a refused newer app leaves the job service alone" {
+    : > "${GREMION_ROOT}/polls-drift"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    ! grep -q '^cron ' "$ORDER" || { cat "$ORDER"; return 1; }
+}
+
+@test "align-apps jobs: an install without the job service aligns and starts nothing" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/no-cron-service"
+    align
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"ALIGN: ok"* ]]
+    ! grep -q '^cron ' "$ORDER" || { cat "$ORDER"; return 1; }
+}
+
+@test "align-apps jobs: a job service that does not run after the start fails the verb and names the command" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/cron-not-running"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"docker start c-cron"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"ALIGN: ok"* ]]
+}
+
+@test "align-apps jobs: a job service that cannot be stopped ends the verb before any app moves" {
+    : > "${GREMION_ROOT}/polls-older"
+    : > "${GREMION_ROOT}/cron-stop-fails"
+    align
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
+    [[ "$output" == *"nextcloud-cron"* ]] || { echo "$output"; return 1; }
+    ! grep -q '^align ' "$ORDER" || { cat "$ORDER"; return 1; }
+    grep -qxF 'cron start' "$ORDER"
 }

@@ -13,6 +13,9 @@ services:
   nextcloud:
     build: !reset null
     image: ghcr.io/hello-n00del/gremion-nextcloud@sha256:5555555555555555555555555555555555555555555555555555555555555555
+  nextcloud-cron:
+    build: !reset null
+    image: ghcr.io/hello-n00del/gremion-nextcloud@sha256:5555555555555555555555555555555555555555555555555555555555555555
   collabora:
     build: !reset null
     image: ghcr.io/hello-n00del/gremion-collabora@sha256:6666666666666666666666666666666666666666666666666666666666666666
