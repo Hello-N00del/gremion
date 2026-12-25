@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=57f709447a1a77497962407b2fac63f8f5cbfffb133f3e4b4fdad3b0e238a6b8 -->
+<!-- i18n-sync: source=README.md sha256=12e264761c5e8bd0e700a6335a1c6c1f80192907a3242e244eac353db07d4d4f -->
 [English](./README.md) | **Deutsch**
 
 # files
@@ -33,7 +33,7 @@ Kernel-App (`app/routes/`):
 |---|---|
 | `/files`, `/files/[...path]`, `/files/groups/[group]`, `/files/edit/[...path]` | Seiten |
 | `/api/files/[...path]` | GET (eine Datei wird heruntergeladen, ein Ordner aufgelistet, egal wie er heißt; `list=1` listet ohne diese Rückfrage auf; eine Liste meldet `can_create: false`, wo nichts angelegt werden kann), PUT (`overwrite=false` behält eine Datei, die den Namen trägt), DELETE, PATCH |
-| `/api/files/upload-chunk` | POST: ein Teil einer großen Datei; `overwrite=true` ersetzt eine Datei, die den Namen trägt |
+| `/api/files/upload-chunk` | POST: ein Teil einer großen Datei; `overwrite=true` ersetzt eine Datei, die den Namen trägt. GET, PUT, DELETE und PATCH gelten für eine Datei oder einen Ordner dieses Namens auf oberster Ebene |
 | `/api/files/edit-token/[...path]` | GET: liefert ein kurzlebiges WOPI-Token und die URL des Collabora-Editors (über die Nextcloud-API `richdocuments`); der Browser spricht danach direkt mit Collabora |
 
 Leaf (`src/http/server.ts`): `/healthz` (ohne Prüfung) und die Operationen `/api/v1/propfind`,

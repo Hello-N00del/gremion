@@ -65,7 +65,9 @@ vi.mock('$lib/server/files/storage-limit', () => ({
 }))
 
 import { GET as listOrDownload, PUT, DELETE, PATCH } from '../../../routes/api/files/[...path]/+server'
-import { POST as uploadChunk } from '../../../routes/api/files/upload-chunk/+server'
+import {
+  POST as uploadChunk, GET as entryGet, PUT as entryPut, DELETE as entryDelete, PATCH as entryPatch,
+} from '../../../routes/api/files/upload-chunk/+server'
 import { GET as editToken } from '../../../routes/api/files/edit-token/[...path]/+server'
 import { load as editPage } from '../../../routes/files/edit/[...path]/+page.server'
 import { load as filesPage } from '../../../routes/files/+page.server'
@@ -299,6 +301,10 @@ const R = {
   del: 'DELETE /api/files/[...path]',
   patch: 'PATCH /api/files/[...path]',
   chunk: 'POST /api/files/upload-chunk',
+  entryList: 'GET /api/files/upload-chunk',
+  entryPut: 'PUT /api/files/upload-chunk',
+  entryDel: 'DELETE /api/files/upload-chunk',
+  entryPatch: 'PATCH /api/files/upload-chunk',
   edit: 'GET /api/files/edit-token/[...path]',
   editPage: 'LOAD /files/edit/[...path]',
   filesPathPage: 'LOAD /files/[...path]',
@@ -464,6 +470,64 @@ describe('positive controls: A and B each reach their own data, with their own b
     expect(body.token).toBe('wopi-tok')
     expectConfinedToA(nc.since(m))
   })
+})
+
+// A file or folder called "upload-chunk" at the top level: its address is the chunk route's, which hands every other
+// method to the files route. The address names no path, so whatever an event carries there is not looked at.
+describe('the entry called upload-chunk: A reaches its own and never B\'s', () => {
+  const entry = (as: SessionUser, token: string, p: Parameters<typeof event>[2]) => event(as, token, { route: '/api/files/upload-chunk', ...p })
+  const bEntry = () => expect(nc.read(B_ID, 'upload-chunk')).toBe('canary-b-entry')
+  const seed = () => {
+    nc.files.set(`${A_ROOT}/upload-chunk`, 'canary-a-entry')
+    nc.files.set(`${B_ROOT}/upload-chunk`, 'canary-b-entry')
+  }
+
+  it('GET, PUT, PATCH and DELETE reach A\'s own entry', async () => {
+    for (const route of [R.entryList, R.entryPut, R.entryPatch, R.entryDel]) controlled.add(route)
+    seed()
+    const m = nc.mark()
+    expect(await ((await call(entryGet, entry(A, 'tok-A', {}))) as Response).text()).toBe('canary-a-entry')
+    await call(entryPut, entry(A, 'tok-A', { method: 'PUT', body: 'new', headers: { 'Content-Type': 'text/plain' } }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBe('new')
+    await call(entryPatch, entry(A, 'tok-A', { method: 'PATCH', body: JSON.stringify({ action: 'copy', destination: 'Docs/copy.txt' }) }))
+    expect(nc.read(A_ID, 'Docs/copy.txt')).toBe('new')
+    await call(entryDelete, entry(A, 'tok-A', { method: 'DELETE' }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBeUndefined()
+    expectConfinedToA(nc.since(m))
+    bEntry()
+  })
+
+  it('GET with another path in the event still reads A\'s own entry', attack(R.entryList, async () => {
+    seed()
+    const res = (await call(entryGet, entry(A, 'tok-A', { path: `../${B_ID}/upload-chunk` }))) as Response
+    expect(await res.text()).toBe('canary-a-entry')
+  }))
+
+  it('PUT by a guest is refused without an upstream request', attack(R.entryPut, async () => {
+    seed()
+    const m = nc.mark()
+    await expect(call(entryPut, entry(user(A_ID, [Role.Guest]), 'tok-A', { method: 'PUT', body: 'x' }))).rejects.toMatchObject({ status: 403 })
+    expect(nc.since(m)).toEqual([])
+    bEntry()
+  }))
+
+  it('DELETE with another path in the event deletes A\'s own entry only', attack(R.entryDel, async () => {
+    seed()
+    await call(entryDelete, entry(A, 'tok-A', { path: `../${B_ID}/upload-chunk`, method: 'DELETE' }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBeUndefined()
+    bEntry()
+  }))
+
+  it('PATCH with a destination that climbs into B is refused', attack(R.entryPatch, async () => {
+    seed()
+    const m = nc.mark()
+    for (const action of ['move', 'copy']) {
+      const body = JSON.stringify({ action, destination: `../${B_ID}/upload-chunk` })
+      await expect(call(entryPatch, entry(A, 'tok-A', { method: 'PATCH', body }))).rejects.toMatchObject({ status: 400 })
+    }
+    expect(nc.since(m)).toEqual([])
+    bEntry()
+  }))
 })
 
 describe('positive control: the editor page', () => {

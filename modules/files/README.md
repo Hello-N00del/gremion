@@ -31,7 +31,7 @@ Kernel app (`app/routes/`):
 |---|---|
 | `/files`, `/files/[...path]`, `/files/groups/[group]`, `/files/edit/[...path]` | pages |
 | `/api/files/[...path]` | GET (a file downloads and a folder is listed, whatever its name; `list=1` lists without asking which it is; a listing says `can_create: false` where nothing can be created), PUT (`overwrite=false` keeps a file that has the name), DELETE, PATCH |
-| `/api/files/upload-chunk` | POST: one part of a large file; `overwrite=true` replaces a file that has the name |
+| `/api/files/upload-chunk` | POST: one part of a large file; `overwrite=true` replaces a file that has the name. GET, PUT, DELETE and PATCH are those of a top-level file or folder of this name |
 | `/api/files/edit-token/[...path]` | GET: returns a short-lived WOPI token and the Collabora editor URL (via the Nextcloud `richdocuments` API); the browser then talks to Collabora directly |
 
 Leaf (`src/http/server.ts`): `/healthz` (no guard) and the operations `/api/v1/propfind`,

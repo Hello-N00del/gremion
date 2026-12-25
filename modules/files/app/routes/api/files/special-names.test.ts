@@ -34,7 +34,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 import { GET as listOrDownload, PUT, DELETE, PATCH } from './[...path]/+server'
-import { POST as uploadChunk } from './upload-chunk/+server'
+import * as chunkRoute from './upload-chunk/+server'
 import { GET as editToken } from './edit-token/[...path]/+server'
 import { load as editPage } from '../../files/edit/[...path]/+page.server'
 import { load as filesPathPage } from '../../files/[...path]/+page.server'
@@ -170,7 +170,7 @@ const remove = (path: string) => call(DELETE, event(path, { method: 'DELETE' }))
 const patch = (path: string, destination: unknown, action = 'rename') =>
   call(PATCH, event(path, { method: 'PATCH', body: JSON.stringify({ action, destination }) }))
 const chunk = (finalPath: string, content: string) =>
-  call(uploadChunk, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&totalSize=${content.length}&finalPath=${encodeURIComponent(finalPath)}` }))
+  call(chunkRoute.POST, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&totalSize=${content.length}&finalPath=${encodeURIComponent(finalPath)}` }))
 
 const FOLDER = '50% Anträge'
 // The folder and the name, and the name a second decode would turn it into, where there is one.
@@ -335,5 +335,32 @@ describe('a file and a folder are told apart by what Nextcloud says, not by the 
   it('a path that is not there is a 404, with a dot in its name or without', async () => {
     await expect(call(listOrDownload, event('fehlt'))).rejects.toMatchObject({ status: 404 })
     await expect(call(listOrDownload, event('fehlt.pdf'))).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+// SvelteKit gives this one address to the static chunk route, not to [...path].
+describe('a top-level file or folder called "upload-chunk"', () => {
+  const at = (method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', opts: { body?: string; query?: string } = {}) =>
+    call(chunkRoute[method], event('', { route: '/api/files/upload-chunk', method, ...opts }))
+
+  it('as a file: uploaded, downloaded, renamed and deleted', async () => {
+    await at('PUT', { body: 'content' })
+    expect(nc.files.get('upload-chunk')).toBe('content')
+    expect(await (await at('GET')).text()).toBe('content')
+
+    await at('PATCH', { body: JSON.stringify({ action: 'rename', destination: 'neu' }) })
+    expect(nc.names()).toEqual(['neu'])
+
+    nc.files.set('upload-chunk', 'content')
+    await at('DELETE')
+    expect(nc.names()).toEqual(['neu'])
+  })
+
+  it('as a folder: created and opened', async () => {
+    await at('PUT', { query: '?mkdir=true' })
+    nc.files.set('upload-chunk/a.txt', 'a')
+
+    const body = (await (await at('GET', { query: '?list=1' })).json()) as { files: Array<{ name: string }> }
+    expect(body.files.map((f) => f.name)).toEqual(['a.txt'])
   })
 })
