@@ -37,10 +37,10 @@ const room = (roomId: string, name: string, extra: { archived?: boolean; encrypt
 })
 const BOARD = room('!vorstand:matrix.test', 'Vorstand')
 const FINANCE = room('!finanzen:matrix.test', 'Finanzen', { encrypted: false })
-const SECRET = room('!intern:matrix.test', 'Intern', { encrypted: true })
+const ENCRYPTED = room('!intern:matrix.test', 'Intern', { encrypted: true })
 const OLD = room('!altbau:matrix.test', 'Altbau-Initiative', { archived: true })
 
-async function open(rooms = [BOARD, FINANCE, SECRET, OLD]) {
+async function open(rooms = [BOARD, FINANCE, ENCRYPTED, OLD]) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/messages/rooms') return { ok: true, json: async () => ({ success: true, data: rooms }) }
     if (init?.method === 'POST' && url.endsWith('/polls')) {

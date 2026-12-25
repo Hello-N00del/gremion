@@ -41,7 +41,7 @@ const room = (roomId: string, name: string, extra: { archived?: boolean; encrypt
 })
 const BOARD = room('!vorstand:matrix.test', 'Vorstand')
 const FINANCE = room('!finanzen:matrix.test', 'Finanzen', { encrypted: false })
-const SECRET = room('!intern:matrix.test', 'Intern', { encrypted: true })
+const ENCRYPTED = room('!intern:matrix.test', 'Intern', { encrypted: true })
 const OLD = room('!altbau:matrix.test', 'Altbau-Initiative', { archived: true })
 const BOARD_BASE = `/api/messages/rooms/${encodeURIComponent(BOARD.roomId)}`
 
@@ -53,7 +53,7 @@ async function open() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/messages/rooms') return { ok: true, json: async () => ({ success: true, data: [BOARD, FINANCE, SECRET, OLD] }) }
+      if (url === '/api/messages/rooms') return { ok: true, json: async () => ({ success: true, data: [BOARD, FINANCE, ENCRYPTED, OLD] }) }
       if (init && (url.endsWith('/files') || url.endsWith('/media'))) return server.fetch(url, init)
       if (url.endsWith('/polls')) return { ok: true, status: 200, json: async () => ({ success: true, data: { eventId: '$p' } }) }
       return { ok: true, json: async () => ({ success: true, data: { messages: [] } }) }
