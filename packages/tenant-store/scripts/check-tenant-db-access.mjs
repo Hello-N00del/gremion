@@ -17,8 +17,9 @@
 // row whose counts no longer match the file exactly (stale, or a new site in an
 // allow-listed file), on a malformed row, and on a scan that saw zero files.
 //
-// Allowed by rule, not by row: packages/tenant-store/** (the package itself) and
-// the @gremion/db factory (packages/db/src/client.ts and its spec).
+// Allowed by rule, not by row: packages/tenant-store/** (the package itself), the
+// @gremion/db factory (packages/db/src/client.ts and its spec) and the spec of
+// the driver patch (packages/db/src/closed-connection.test.ts).
 //
 // Not scanned: node_modules anywhere; dist, build and coverage only at a
 // package root (next to a package.json); dot-directories (.git, .svelte-kit,
@@ -45,6 +46,7 @@ export const RULE_ALLOWED = [
   { prefix: 'packages/tenant-store/', reason: 'the package itself (TRD-426)' },
   { path: 'packages/db/src/client.ts', reason: 'the @gremion/db factory every pool is built with' },
   { path: 'packages/db/src/client.test.ts', reason: 'the factory spec' },
+  { path: 'packages/db/src/closed-connection.test.ts', reason: 'the spec of the driver patch: runs the driver against its own loopback stand-in, no database' },
 ]
 
 const CALL_PATTERNS = [

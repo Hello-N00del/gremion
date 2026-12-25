@@ -2779,7 +2779,7 @@
   "messaging.poll.answerTooLong": "Antwort {n} ist länger als 200 Zeichen.",
   "messaging.poll.answersRepeated": "Mehrfach genannt: {answers}",
   "messaging.poll.errorCreateInvalid": "Diese Umfrage wurde nicht angenommen. Prüfe Frage und Antworten.",
-  "messaging.poll.errorNoAnswer": "Keine Antwort erhalten. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.",
+  "messaging.poll.errorUnclear": "Der Chat hat nicht klar geantwortet. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.",
   "messaging.files.gone": "Diese Datei ist nicht mehr verfügbar.",
   "messaging.files.failed": "Die Datei konnte nicht geladen werden.",
   "messaging.files.notPlayable": "Dieses Video kann hier nicht abgespielt werden.",

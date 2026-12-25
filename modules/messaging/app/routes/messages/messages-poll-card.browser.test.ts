@@ -417,7 +417,12 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
       body.scrollTop = body.scrollHeight
       await settle()
       const retry = body.querySelector<HTMLButtonElement>('.poll [role="status"] button')!
+      // it stands at the top of the card, which with wider text is above the view at the end of the conversation
+      retry.scrollIntoView({ block: 'nearest' })
+      await settle(1)
       const points = pointsOf(retry)
+      // a person can press only what is in view: each of the points is on the button before the click
+      expect(points.map((point) => at(point) === retry)).toEqual(points.map(() => true))
       retry.click()
       await settle()
       for (const b of points.map(at).filter(sends)) found.push(`end=${canEnd} mine=${mine.join()}: ${b!.textContent?.trim()}`)

@@ -77,7 +77,6 @@
     switch (code) {
       case 'rate_limited': return $t('messaging.poll.errorRateLimited')
       case 'forbidden': return $t('messaging.poll.errorForbidden')
-      case 'chat_unavailable': return $t('messaging.poll.errorChatUnavailable')
       case 'invalid_request': return $t('messaging.poll.errorCreateInvalid')
       default: return $t('messaging.poll.errorFailed')
     }
@@ -114,7 +113,8 @@
       const body = await res.json().catch(() => null)
       if (!res.ok || !body?.success) {
         console.error('[messages] creating a poll failed', { roomId: room, status: res.status, error: body?.error })
-        failure = failureText(body?.error)
+        // Only a clear refusal says that there is no poll. The chat may have taken it before a server error.
+        failure = res.status >= 400 && res.status < 500 ? failureText(body?.error) : $t('messaging.poll.errorUnclear')
         return
       }
       empty()
@@ -122,7 +122,7 @@
     } catch (err) {
       console.error('[messages] creating a poll threw', { roomId: room, error: reason(err) })
       // No answer says nothing about the poll: it may exist.
-      failure = $t('messaging.poll.errorNoAnswer')
+      failure = $t('messaging.poll.errorUnclear')
     } finally {
       clearTimeout(timer)
       sending = false
@@ -164,16 +164,16 @@
 
     <div>
       <label class="poll-check">
-        <input type="checkbox" bind:checked={several} />
+        <input type="checkbox" bind:checked={several} aria-label={$t('messaging.poll.several')} />
         <span>{$t('messaging.poll.several')}</span>
       </label>
       <label class="poll-check">
-        <input type="checkbox" bind:checked={hidden} aria-describedby="{uid}-hidden-hint" />
+        <input type="checkbox" bind:checked={hidden} aria-label={$t('messaging.poll.hiddenResult')} aria-describedby="{uid}-hidden-hint" />
         <span>{$t('messaging.poll.hiddenResult')}</span>
       </label>
       <p class="poll-hint poll-under" id="{uid}-hidden-hint">{$t('messaging.poll.hiddenResultHint')}</p>
       <label class="poll-check">
-        <input type="checkbox" bind:checked={showVoters} aria-describedby="{uid}-voters-hint" />
+        <input type="checkbox" bind:checked={showVoters} aria-label={$t('messaging.poll.showVoters')} aria-describedby="{uid}-voters-hint" />
         <span>{$t('messaging.poll.showVoters')}</span>
       </label>
       <p class="poll-hint poll-under" id="{uid}-voters-hint">{$t('messaging.poll.showVotersHint')}</p>

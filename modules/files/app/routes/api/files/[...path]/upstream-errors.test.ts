@@ -95,7 +95,8 @@ describe('GET /api/files/[...path] does not echo the internal path', () => {
     expect(text.toLowerCase()).toContain('nicht gefunden')
   })
 
-  it('a missing file answers 404 without the path', async () => {
+  it('a file that is gone when it is downloaded answers 404 without the path', async () => {
+    mockPropfind.mockResolvedValue([{ isCollection: false }])
     mockDownload.mockRejectedValue(upstream(404))
     const { status, text } = await outcome(() => GET(event('Missing/x.pdf')) as Promise<Response>)
     expect(status).toBe(404)

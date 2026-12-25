@@ -8,6 +8,7 @@ import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { describeUpstreamFailure, nameTaken, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
+import { DELETE as deleteEntry, GET as readEntry, PATCH as changeEntry, PUT as storeEntry } from '../[...path]/+server'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -35,6 +36,15 @@ const UPLOAD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 // Nextcloud numbers the parts of one upload from 1 to 10000
 const MAX_CHUNKS = 10_000
+
+// This address is also that of a top-level file or folder called "upload-chunk", and SvelteKit gives it to this
+// route. The chunk upload is the POST; every other method is that entry's and goes to the files route.
+const asEntry = (handler: RequestHandler): RequestHandler => (event) => handler({ ...event, params: { path: 'upload-chunk' } })
+
+export const GET: RequestHandler = asEntry(readEntry)
+export const PUT: RequestHandler = asEntry(storeEntry)
+export const PATCH: RequestHandler = asEntry(changeEntry)
+export const DELETE: RequestHandler = asEntry(deleteEntry)
 
 export const POST: RequestHandler = async (event) => {
   const user = requireAuth(event)

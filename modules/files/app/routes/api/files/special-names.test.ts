@@ -34,7 +34,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 import { GET as listOrDownload, PUT, DELETE, PATCH } from './[...path]/+server'
-import { POST as uploadChunk } from './upload-chunk/+server'
+import { POST as uploadChunk, GET as entryGet, PUT as entryPut, PATCH as entryPatch, DELETE as entryDelete } from './upload-chunk/+server'
 import { GET as editToken } from './edit-token/[...path]/+server'
 import { load as editPage } from '../../files/edit/[...path]/+page.server'
 import { load as filesPathPage } from '../../files/[...path]/+page.server'
@@ -310,5 +310,58 @@ describe("a unit's folder whose mount point holds a %", () => {
     await expect(asA(() => patch(path, 'Anderes'))).rejects.toMatchObject({ status: 403 })
     await expect(asA(() => remove(path))).rejects.toMatchObject({ status: 403 })
     expect(nc.requests.filter((r) => r.method === 'MOVE' || r.method === 'DELETE')).toEqual([])
+  })
+})
+
+describe('a file and a folder are told apart by what Nextcloud says, not by the name', () => {
+  it.each(['README', 'Protokoll 2019', 'pdf', 'Unterlagen/LICENSE'])('the file %j downloads', async (path) => {
+    nc.files.set('Unterlagen/', '')
+    nc.files.set(path, 'content')
+
+    const res = await call(listOrDownload, event(path))
+
+    expect(await res.text()).toBe('content')
+    expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
+    expect(res.headers.get('Content-Disposition')).toBe(`attachment; filename*=UTF-8''${encodeURIComponent(path.split('/').pop()!)}`)
+  })
+
+  it.each(['Sitzung 12.03.2024', 'Archiv', 'Vorlage.pdf'])('the folder %j opens, asked without ?list=1', async (folder) => {
+    nc.files.set(`${folder}/`, '')
+    nc.files.set(`${folder}/a.txt`, 'a')
+
+    expect((await list(folder)).files.map((f) => f.name)).toEqual(['a.txt'])
+  })
+
+  it('a path that is not there is a 404, with a dot in its name or without', async () => {
+    await expect(call(listOrDownload, event('fehlt'))).rejects.toMatchObject({ status: 404 })
+    await expect(call(listOrDownload, event('fehlt.pdf'))).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+// SvelteKit gives this one address to the static chunk route, not to [...path].
+describe('a top-level file or folder called "upload-chunk"', () => {
+  const ENTRY = { GET: entryGet, PUT: entryPut, PATCH: entryPatch, DELETE: entryDelete }
+  const at = (method: keyof typeof ENTRY, opts: { body?: string; query?: string } = {}) =>
+    call(ENTRY[method], event('', { route: '/api/files/upload-chunk', method, ...opts }))
+
+  it('as a file: uploaded, downloaded, renamed and deleted', async () => {
+    await at('PUT', { body: 'content' })
+    expect(nc.files.get('upload-chunk')).toBe('content')
+    expect(await (await at('GET')).text()).toBe('content')
+
+    await at('PATCH', { body: JSON.stringify({ action: 'rename', destination: 'neu' }) })
+    expect(nc.names()).toEqual(['neu'])
+
+    nc.files.set('upload-chunk', 'content')
+    await at('DELETE')
+    expect(nc.names()).toEqual(['neu'])
+  })
+
+  it('as a folder: created and opened', async () => {
+    await at('PUT', { query: '?mkdir=true' })
+    nc.files.set('upload-chunk/a.txt', 'a')
+
+    const body = (await (await at('GET', { query: '?list=1' })).json()) as { files: Array<{ name: string }> }
+    expect(body.files.map((f) => f.name)).toEqual(['a.txt'])
   })
 })

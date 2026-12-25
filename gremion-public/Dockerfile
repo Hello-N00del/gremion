@@ -8,6 +8,7 @@ RUN npm install -g corepack && corepack enable pnpm
 
 # Install workspace deps (cache-friendly: package manifests first)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 COPY packages/db/package.json ./packages/db/
 COPY gremion-public/package.json ./gremion-public/
 RUN pnpm install --frozen-lockfile

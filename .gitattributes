@@ -129,3 +129,6 @@ test/host/fixtures/cd/driver/*.bash text eol=lf
 
 # nextcloud-apps: apps.lock is read by sh inside the image build (a CR would end up in the URL field).
 docker/nextcloud/apps.lock text eol=lf
+
+# pnpm applies these byte for byte: no line-ending change on checkout.
+patches/*.patch text eol=lf

@@ -60,9 +60,9 @@ export interface FilesBackendPort {
   readonly kind: 'inprocess' | 'service'
 
   // ── Browser WebDAV ops (webdav-path-level, mirror NextcloudClient) ──────────
-  /** PROPFIND a directory (Depth:1 unless `depth` says otherwise) → the DAV entry rows. Depth '0' asks about the
-   *  path itself and lists nothing: it answers (an empty list) or fails with the upstream status (404 = not there or
-   *  not visible to this user), which is how a caller finds out whether a folder exists without reading it. */
+  /** PROPFIND a directory (Depth:1 unless `depth` says otherwise) → the DAV entry rows below it. Depth '0' asks
+   *  about the path itself and lists nothing below it: it answers with that one entry (file or folder) or fails with
+   *  the upstream status (404 = not there or not visible to this user). */
   propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]>
   /** False only where it is known that the person may create no file in the folder; a listing then offers no upload. */
   mayCreate(webdavPath: string, uname: string): Promise<boolean>

@@ -336,7 +336,7 @@ export class ImportRun {
 
   /** What is in a folder by name, and whether anything can be created there; null when there is no such folder. */
   private async list(address: string): Promise<{ entries: Map<string, Entry>; writable: boolean } | null> {
-    // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
+    // ?list=1: the listing straight away, without the API first asking whether the path is a file
     const res = await this.request(`/api/files/${address}?list=1`)
     if (res.status === 404) return null
     if (!res.ok) throw new Refused(await reasonOf(res))

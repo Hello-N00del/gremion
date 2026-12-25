@@ -326,14 +326,17 @@ describe('create a poll: the rules', () => {
 })
 
 describe('create a poll: when it fails', () => {
+  // Only a clear refusal (4xx) says that there is no poll. After anything else it may exist.
+  const UNCLEAR = 'Der Chat hat nicht klar geantwortet. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.'
   const CASES: [string, () => Promise<Answer>, string][] = [
     ['rate_limited', async () => refused(429, 'rate_limited'), 'Bitte warte einen Moment und versuche es dann erneut.'],
     ['forbidden', async () => refused(403, 'forbidden'), 'Das darfst du in diesem Raum nicht.'],
-    ['chat_unavailable', async () => refused(503, 'chat_unavailable'), 'Der Chat ist gerade nicht erreichbar. Bitte versuche es später erneut.'],
+    ['chat_unavailable', async () => refused(503, 'chat_unavailable'), UNCLEAR],
     ['invalid_request', async () => refused(400, 'invalid_request'), 'Diese Umfrage wurde nicht angenommen. Prüfe Frage und Antworten.'],
     ['another code', async () => refused(401, 'Unauthenticated'), 'Das hat nicht geklappt. Bitte versuche es erneut.'],
-    ['an answer that is no JSON', async () => ({ ok: false, status: 502, json: async () => { throw new Error('no json') } }), 'Das hat nicht geklappt. Bitte versuche es erneut.'],
-    ['no answer at all', async () => { throw new Error('offline') }, 'Keine Antwort erhalten. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.'],
+    ['an answer that is no JSON', async () => ({ ok: false, status: 502, json: async () => { throw new Error('no json') } }), UNCLEAR],
+    ['a success without a body', async () => ({ ok: true, status: 200, json: async () => { throw new Error('cut off') } }), UNCLEAR],
+    ['no answer at all', async () => { throw new Error('offline') }, UNCLEAR],
   ]
 
   it.each(CASES)('stays open with all input and says what happened: %s', async (_, answer, message) => {
