@@ -11,6 +11,7 @@ import {
   finalizeDueKarenz,
   lookupModuleVersion,
   migratePlatform,
+  scramSha256Verifier,
   type EnableGate,
   type LifecycleDeps,
   type LifecycleModule,
@@ -205,6 +206,19 @@ export const EXECUTOR_ROLE = 'gremion_executor'
 
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/
 
+/**
+ * The role statements carry a SCRAM-SHA-256 verifier computed here, so no
+ * statement or bind parameter holds the password itself (statement logs,
+ * pg_stat_statements).
+ */
+function verifierOf(password: string, setting: string): string {
+  try {
+    return scramSha256Verifier(password)
+  } catch (e) {
+    throw new ProvisioningError('INVALID_INPUT', `${setting} must be 16-256 printable ASCII characters without spaces`, { cause: e })
+  }
+}
+
 async function execFmt(sql: Sql, template: string, args: readonly string[]): Promise<void> {
   const ph = args.map((_, i) => `, $${i + 2}::text`).join('')
   const [row] = await sql.unsafe<{ q: string }[]>(`SELECT format($1::text${ph}) AS q`, [template, ...args])
@@ -287,6 +301,7 @@ export async function ensurePanelRequester(d: PanelReaderDeps): Promise<{ create
   if (d.role === EXECUTOR_ROLE || d.role === PANEL_REQUESTER_MARKER || d.role === EXECUTOR_MARKER) {
     throw new ProvisioningError('INVALID_INPUT', `the panel role may not be named ${d.role}`)
   }
+  const verifier = verifierOf(d.password, 'PANEL_DB_PASSWORD')
   // Every relation the role reads must exist BEFORE anything is created (review
   // r4 LOW): `init` runs after the migrate one-shot has migrated the control
   // registry; on an unmigrated stack it says so instead of a bare 42P01.
@@ -308,7 +323,7 @@ export async function ensurePanelRequester(d: PanelReaderDeps): Promise<{ create
   }
   const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${d.role}`).length > 0
   const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
-  await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [d.role, d.password])
+  await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [d.role, verifier])
   await ensureMarker(d.kernelAdmin, PANEL_REQUESTER_MARKER, d.role)
   for (const db of [d.controlDatabase, 'gremion_platform']) await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', [db, d.role])
   for (const [db, schema, tables] of [
@@ -451,11 +466,12 @@ export async function ensureAccessReader(d: AccessReaderDeps): Promise<{ created
   if (!IDENT.test(role)) throw new ProvisioningError('INVALID_INPUT', `access reader role ${JSON.stringify(role)} is not a plain identifier`)
   if (role === EXECUTOR_ROLE || role === PANEL_REQUESTER_MARKER || role === EXECUTOR_MARKER) throw new ProvisioningError('INVALID_INPUT', `the access reader role may not be named ${role}`)
   if (d.password.length < 16) throw new ProvisioningError('INVALID_INPUT', 'the access reader password is shorter than 16 characters')
+  const verifier = verifierOf(d.password, 'UI_OAC_DB_PASSWORD')
   const sql = d.openAdminOn('gremion_platform')
   try {
     const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${role}`).length > 0
     const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
-    await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, d.password])
+    await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, verifier])
     await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', ['gremion_platform', role])
     await grantOac(sql, role, READER_OAC_EXECUTES)
     await assertNoOtherRelation(sql, role, 'plt', [])
@@ -510,6 +526,7 @@ export async function ensureCouncilRequester(d: CouncilRequesterDeps): Promise<{
     throw new ProvisioningError('INVALID_INPUT', `the council requester role may not be named ${role}`)
   }
   if (d.password.length < 16) throw new ProvisioningError('INVALID_INPUT', 'the council requester password is shorter than 16 characters')
+  const verifier = verifierOf(d.password, 'UI_MODULES_DB_PASSWORD')
   const sql = d.openAdminOn('gremion_platform')
   try {
     // Every function must exist BEFORE anything is created, so an unmigrated stack
@@ -520,7 +537,7 @@ export async function ensureCouncilRequester(d: CouncilRequesterDeps): Promise<{
     }
     const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${role}`).length > 0
     const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
-    await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, d.password])
+    await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, verifier])
     await ensureMarker(d.kernelAdmin, COUNCIL_REQUESTER_MARKER, role)
     await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', ['gremion_platform', role])
     await execFmt(sql, 'GRANT USAGE ON SCHEMA %I TO %I', ['plt', role])
