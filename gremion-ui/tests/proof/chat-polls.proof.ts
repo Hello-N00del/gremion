@@ -540,6 +540,33 @@ describe('chat polls on a real chat server, limits raised', () => {
       const answer = await call(route.result, 'GET', bob, { roomId, eventId })
       expect([answer.status, answer.body.error]).toEqual([404, 'not_found'])
     })
+
+    it('delete: an ended poll leaves no question, no answer and no count in the chat server', async () => {
+      const { bob } = cast()
+      const roomId = await room('delete ended', alice(), bob)
+      const words = ['Quokka question', 'Answer Aardvark', 'Answer Beluga']
+      const eventId = await create(alice(), roomId, { question: words[0], answers: words.slice(1) })
+      for (const [voter, choice] of [[alice(), '1'], [bob, '2']] as const) {
+        const shown = await result(voter, roomId, eventId)
+        const voted = await vote(voter, roomId, eventId, [shown.answers[Number(choice) - 1]!.id])
+        expect(voted.status, voted.text).toBe(200)
+      }
+      const ended = await end(alice(), roomId, eventId)
+      expect(ended.status, ended.text).toBe(200)
+
+      const stored = async () => (await ok(adminToken(), 'GET', `${room_(roomId)}/messages?dir=b&limit=100`)).chunk as RawEvent[]
+      const holding = (events: RawEvent[]) => events.filter((e) => words.some((word) => JSON.stringify(e).includes(word))).map((e) => e.type)
+      const before = holding(await stored())
+      expect(before, 'before the deletion the words stand in the start and in the end').toEqual(expect.arrayContaining([POLL_START, POLL_END]))
+
+      const own = await call(route.message, 'DELETE', alice(), { roomId, eventId })
+      expect(own.status, own.text).toBe(200)
+      const after = await stored()
+      expect(holding(after), `events that still hold a word of the poll: ${JSON.stringify(after.map((e) => [e.type, Object.keys(e.content)]))}`).toEqual([])
+      const ends = after.filter((e) => e.type === POLL_END)
+      expect(ends.map((e) => Object.keys(e.content)), 'the end is emptied').toEqual([[]])
+      note(`deleted ended poll: ${after.filter((e) => e.type === POLL_RESPONSE).length} votes stay, with answer numbers only`)
+    })
   })
 
   describe('unread (unit poll-unread)', () => {
