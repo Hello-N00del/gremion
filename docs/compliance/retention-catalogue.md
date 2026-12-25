@@ -72,6 +72,12 @@
 > `purge.test.ts` through `@gremion/retention`). Every other row stays unexecuted and is listed
 > with its reason in `PURGE_RESIDUAL`; `purge.test.ts` fails when a window there differs from this file.
 
+> **Change note 2026-12-25 (migration 0073):** the record of the reminder mails for ending
+> offices (`term_reminder_sent`: account id, which reminder, the end date it was about, send
+> time, tries, class of the last fault) is scheduled-task data of RC-K1-PLUMB. Its job is done
+> when the end date has passed, so the purge removes a row 7 days after that date; an erasure
+> removes the person's rows at once. No window of another row changes.
+
 > **Change note 2026-10-28 (TASK-033-a, operator decision):** the kernel's hash-chained
 > `audit_log` table (with `audit_log_chain_anchor`) is a **governance record, RC-GOV-CHAIN
 > (K3)**, not a log class: **no timer deletes from it.** The earlier reading (K5, RC-LOG-AUD,

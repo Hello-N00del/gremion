@@ -3,7 +3,7 @@
 //
 // Two colours of the app tier can run side by side during a release (blue and green), and
 // the background workers are safe in ONE process only (the provisioning mutex is in-process,
-// the weekly mail would go out twice). The release tooling on the host therefore keeps the
+// the daily mail would go out twice). The release tooling on the host therefore keeps the
 // workers of exactly one colour on: it writes `off` into `runtime/workers/<colour>` for every
 // other one. The directory is bind-mounted read-only, so this colour sees its own file at
 // /run/gremion/workers/<COLOUR>.

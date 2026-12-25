@@ -134,6 +134,18 @@ export const PURGE_RULES: readonly PurgeRule[] = [
     kernelTriggers: [],
   },
   {
+    id: 'RC-K1-PLUMB/term_reminder_sent',
+    catalogueRow: 'RC-K1-PLUMB',
+    profile: 'rp-<ctx>-plumbing',
+    scope: 'kernel',
+    table: 'term_reminder_sent',
+    columns: ['ends_on'],
+    startEvent: 'ends_on',
+    windowDays: 7,
+    note: 'record of the reminder mails of ending offices: 7 days after the end date it is about. Not by sent_at: the job reads the record to send each reminder once, and catches a missed end day up for 6 days (notification-scheduler.ts)',
+    kernelTriggers: [],
+  },
+  {
     id: 'RC-K1-SHADOW/rights_shadow_log',
     catalogueRow: 'RC-K1-SHADOW',
     profile: 'rp-idt-shadow',

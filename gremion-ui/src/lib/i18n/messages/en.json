@@ -3125,5 +3125,6 @@
   "mail.reminder.graceStart.body": "A term of office that concerns you or one of your bodies has ended. The grace period has started.",
   "mail.reminder.graceEnd.subject": "Term of office or grace period ending",
   "mail.reminder.graceEnd.body": "A term of office that concerns you or one of your bodies, or the grace period after it, is ending.",
+  "mail.reminder.term.body": "Your term of office:\nOffice: {office}\nBody: {body}\nEnd date: {date}",
   "mail.reminder.membersPage": "Members page: {url}"
 }
