@@ -628,7 +628,7 @@ describe('files import', () => {
     ).toEqual([`00001 (${partBytes})`, `00002 (${partBytes})`])
     expect(
       Array.isArray(onDisk) && onDisk.filter((line) => line.startsWith(`${partBytes} `)).length >= 2,
-      `two files of a part's size (${partBytes} bytes) below the account's data, and seen were: ${onDisk}`
+      `two files of a part's size (${partBytes} bytes) below the account's data, and seen were: ${Array.isArray(onDisk) ? onDisk.join(' | ') || 'none' : onDisk}`
     ).toBe(true)
     for (const [what, value] of Object.entries({ accountBefore: before.account, accountAfter: after.account, limitBefore: before.limit, limitAfter: after.limit })) {
       expect(Number.isFinite(value), `${what} was not read: ${value}`).toBe(true)
