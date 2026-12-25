@@ -16,7 +16,7 @@ import {
 } from './member-import-adapters'
 
 const FILES: Record<string, unknown> = {
-  'vertical.json': { schema_version: 1, id: 'demo', name: 'Demo', blueprint: 'blueprint.json', wording: 'wording.de.json', roles: 'roles.json' },
+  'vertical.json': { schema_version: 1, id: 'demo', name: 'Demo', blueprint: 'blueprint.json', start: 'start.json', wording: 'wording.de.json', roles: 'roles.json' },
   'blueprint.json': {
     schema_version: 1,
     orgUnits: [
@@ -28,6 +28,12 @@ const FILES: Record<string, unknown> = {
       { key: 'council', label: 'Rat', allowedParentKinds: [], canBeRoot: true, rootMin: 1, rootMax: 1 },
       { key: 'committee', label: 'Ausschuss', allowedParentKinds: ['council'], canBeRoot: false },
     ],
+  },
+  // a starting point unlike the blueprint, so the counts below say which of the two files was seeded
+  'start.json': {
+    schema_version: 1,
+    orgUnits: [{ key: 'only', name: 'Only', description: null, kind: 'council', parentKey: null, visibility: 'all_members', wantsMatrixRoom: true, wantsNextcloudFolder: true }],
+    seats: [],
   },
   'wording.de.json': { 'unit.plural': 'Gremien' },
   'roles.json': {

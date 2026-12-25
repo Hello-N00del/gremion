@@ -59,3 +59,51 @@ describe('Module list: modules that cannot run on this install', () => {
     expect(li).not.toMatch(/<button[^>]*\bdisabled\b/)
   })
 })
+
+describe('the vertical pickers', () => {
+  // seeding cannot be taken back, and the list is sorted: no vertical may be chosen before the operator does
+  const markup = render(Page, {
+    props: {
+      data: {
+        slug: 'proof-z',
+        status: { id: 'c1', status: 'active', host: 'rat.proof.example', steps: [] },
+        requests: [],
+        latest: null,
+        refresh: false,
+        offer: { suspend: false, resume: false },
+        moduleSection: null,
+        memberSection: {
+          canAct: true,
+          unreadable: false,
+          noPlatformDb: false,
+          verticals: [{ id: 'aaa', label: 'A (aaa)' }, { id: 'bbb', label: 'B (bbb)' }],
+          validated: null,
+          importEvents: [],
+          wiringWarning: null,
+        },
+        reconcileEvents: [],
+        failureEvents: [],
+      },
+      form: undefined,
+    } as never,
+  }).body.replace(/<!--[\s\S]*?-->/g, '')
+  const selects = markup.match(/<select name="vertical"[\s\S]*?<\/select>/g) ?? []
+
+  it('seed and import validate each have one, required, offering every vertical', () => {
+    expect(selects).toHaveLength(2)
+    for (const s of selects) {
+      expect(s).toMatch(/^<select name="vertical" required/)
+      expect(s).toContain('A (aaa)')
+      expect(s).toContain('B (bbb)')
+    }
+  })
+  it('each starts on an empty choice that cannot be sent', () => {
+    for (const s of selects) {
+      const first = s.match(/<option[^>]*>[^<]*<\/option>/)![0]
+      expect(first).toMatch(/value=""/)
+      expect(first).toMatch(/\bdisabled\b/)
+      expect(first).toMatch(/\bselected\b/)
+      expect(first).toContain('Bitte wählen')
+    }
+  })
+})

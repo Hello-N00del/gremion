@@ -77,7 +77,7 @@ COPY packages/generated-clients ./packages/generated-clients/
 COPY packages/edge-routers ./packages/edge-routers/
 COPY packages/tenancy-core ./packages/tenancy-core/
 COPY packages/member-import ./packages/member-import/
-# TASK-031: vertical data directories (verticals/<id>/{vertical,blueprint,wording.de,roles}.json) the seed-vertical and
+# TASK-031: vertical data directories (verticals/<id>/{vertical,blueprint,start,wording.de,roles}.json) the seed-vertical and
 # import verbs read; the cwd of tenant-create is /repo/gremion-ui, so GREMION_VERTICALS_DIR defaults to ../verticals.
 COPY verticals ./verticals/
 # TASK-043 G4: the module catalogue tenant-create enables from -- every

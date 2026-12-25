@@ -33,7 +33,7 @@ Each deployment is a **vertical** that layers config, i18n, seed data, and theme
 - **Musterstadt** — a municipal *Gemeinderat* vertical (finance off, municipal vocabulary, three *Fraktionen*), the proof that Gremion is a reusable framework rather than StuRaOS-with-tenancy.
 - A generic **demo** tenant.
 
-This tree carries two verticals as data under [`verticals/`](../verticals): `stura` and `municipal` (see [`verticals/README.md`](../verticals/README.md)).
+This tree carries three verticals as data under [`verticals/`](../verticals): `stura`, `municipal` and `university` (see [`verticals/README.md`](../verticals/README.md)).
 
 **In scope:** person-membered bodies modelled as a strict tree. **Out of scope** (a separate sibling altitude): the token-weighted / self-executing / owned / sovereign quadrant — DAOs, corporations, sovereign bodies.
 
@@ -126,7 +126,7 @@ For the full text and rationale, see [`../README.md`](../README.md) and [`../CON
 
 ## Repo topology / product family
 
-Gremion is the open core of a product family. The target is modules and verticals in **separate repositories**; today this tree carries the module sources under `modules/` and two verticals under `verticals/`.
+Gremion is the open core of a product family. The target is modules and verticals in **separate repositories**; today this tree carries the module sources under `modules/` and three verticals under `verticals/`.
 
 | Repo | Visibility | Role |
 |------|-----------|------|
