@@ -130,7 +130,8 @@ export class WebdavClient {
     const self = toUpstreamDavPath(path)
     for (const resp of responses) {
       const href = resp.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent ?? ''
-      if (isOwnHref(href, self)) continue
+      // Depth 0 asks about the path itself: there that entry is the answer.
+      if (depth !== '0' && isOwnHref(href, self)) continue
       const propstat = resp.getElementsByTagNameNS('DAV:', 'propstat')[0]
       const prop = propstat?.getElementsByTagNameNS('DAV:', 'prop')[0]
       const resourcetype = prop?.getElementsByTagNameNS('DAV:', 'resourcetype')[0]

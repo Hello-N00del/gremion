@@ -40,7 +40,7 @@
 <section class="mt-6" lang={$lang} aria-labelledby="profil-name-h">
   <h3 id="profil-name-h" class="text-sm font-semibold mb-1" style="font-family: var(--font-display);">{$t('settings.profile.name.h')}</h3>
   {#if profile}
-    <p class="text-xs text-ink-muted mb-3">{$t('settings.profile.name.help')}</p>
+    <p id="profil-name-use" class="text-xs text-ink-muted mb-3">{$t('settings.profile.name.help')}</p>
     <form method="POST" action="/settings?/profileName" class="grid gap-3 sm:grid-cols-2 max-w-xl">
       <div>
         <label for="profil-firstName" class="block text-xs font-medium mb-1">{$t('settings.profile.firstName')}</label>
@@ -53,6 +53,7 @@
           maxlength="80"
           value={nameForm?.values?.firstName ?? profile.firstName}
           aria-invalid={nameForm?.errors?.firstName ? 'true' : undefined}
+          aria-describedby="profil-name-use"
           class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
         />
       </div>
@@ -67,6 +68,7 @@
           maxlength="80"
           value={nameForm?.values?.lastName ?? profile.lastName}
           aria-invalid={nameForm?.errors?.lastName ? 'true' : undefined}
+          aria-describedby="profil-name-use"
           class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
         />
       </div>

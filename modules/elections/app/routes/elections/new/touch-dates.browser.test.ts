@@ -1,9 +1,11 @@
 /**
  * Step 4 of the election wizard with a coarse pointer (real Chromium): the start and end fields have the larger
  * touch text (#219). They stand side by side only where both fit; otherwise the second goes below the first.
+ * The page stands in the app shell's content column, and no step of the wizard widens it on a phone.
  */
 import '../../../app.css'
 import '@fontsource/inter/400.css'
+import '@fontsource/inter/500.css'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
@@ -11,7 +13,13 @@ import { cdp, page as vpage } from 'vitest/browser'
 
 vi.mock('$app/navigation', () => ({ goto: () => Promise.resolve() }))
 
+/** Long words as a title, a committee or a person can have them. */
+const LONG = 'Kassenverantwortungsgesamtzuständigkeitsstelle'
+const LONG_EMAIL = 'maximiliane-friederike.beispielmann@studierende.example.org'
+
 import Page from './+page.svelte'
+import ElectionsNotice from '$lib/components/elections-notice/ElectionsNotice.svelte'
+import { contentRight, shellMain } from '$lib/test/shell-main'
 
 let asserted = 0
 
@@ -24,7 +32,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
-      new Response(JSON.stringify({ data: [{ user_keycloak_id: 'u1', email: 'a@example.org', name: 'A' }] }), {
+      new Response(JSON.stringify({ data: [{ user_keycloak_id: 'u1', email: LONG_EMAIL, name: LONG }] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -33,7 +41,9 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
+  shell?.remove()
   vi.unstubAllGlobals()
+  document.documentElement.removeAttribute('lang')
   document.documentElement.style.removeProperty('--base-font-size')
   await emulateTouch(false)
 })
@@ -43,23 +53,47 @@ afterAll(() => {
 })
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+const NEXT = /^(Next|Weiter)/
+const next = () => fireEvent.click(screen.getByRole('button', { name: NEXT }))
 
-async function openScheduleStep() {
-  render(Page, { props: { data: { committees: [{ id: 'c1', name: 'Committee' }] } as never } })
-  await fireEvent.input(byId('title'), { target: { value: 'Election' } })
+// Spelled out: the lint of a module's own files does not resolve $lib, and the helper's return type is `any` there.
+let shell: { main: HTMLElement; remove: () => void } | undefined
+
+/** Fills in the wizard up to the last asked step; `onStep` sees each step on the way. */
+async function walkWizard(last: number, onStep: (step: number) => void = () => {}) {
+  shell = shellMain()
+  // As the elections layout does: the scope notice, then the page.
+  render(ElectionsNotice, { target: shell.main })
+  render(Page, { target: shell.main, props: { data: { committees: [{ id: 'c1', name: LONG }] } as never } })
+  const at = async (step: number) => {
+    await document.fonts.ready
+    await tick()
+    onStep(step)
+    return step === last
+  }
+  await fireEvent.input(byId('title'), { target: { value: LONG } })
   await fireEvent.input(byId('shortName'), { target: { value: 'election' } })
   await fireEvent.change(byId('committee'), { target: { value: 'c1' } })
+  if (await at(1)) return
   await next()
   await fireEvent.input(byId('q-0'), { target: { value: 'Who?' } })
   for (const [i, answer] of Array.from(document.querySelectorAll('.wiz-ans-row input')).entries()) {
     await fireEvent.input(answer, { target: { value: `Option ${i + 1}` } })
   }
+  if (await at(2)) return
   await next()
-  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled())
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: NEXT })).toBeEnabled())
+  if (await at(3)) return
   await next()
-  await document.fonts.ready
-  await tick()
+  await fireEvent.input(byId('startsAt'), { target: { value: '2044-12-24T20:30' } })
+  await fireEvent.input(byId('endsAt'), { target: { value: '2044-12-31T20:30' } })
+  if (await at(4)) return
+  await next()
+  await at(5)
+}
+
+async function openScheduleStep() {
+  await walkWizard(4)
   const start = byId<HTMLInputElement>('startsAt')
   const end = byId<HTMLInputElement>('endsAt')
   return { start, end, row: start.closest('.wiz-row2') as HTMLElement }
@@ -67,9 +101,12 @@ async function openScheduleStep() {
 
 /** The width the field needs to show all of its parts at its current text size. */
 function neededWidth(field: HTMLInputElement): number {
+  // Without the max-width of the touch rules, which would cap the measure at the room the field already has.
   field.style.width = 'max-content'
+  field.style.maxWidth = 'none'
   const width = field.getBoundingClientRect().width
   field.style.removeProperty('width')
+  field.style.removeProperty('max-width')
   return width
 }
 
@@ -98,17 +135,44 @@ describe('election wizard: the schedule fields with a coarse pointer', () => {
           expect(field.getBoundingClientRect().right, 'field right edge').toBeLessThanOrEqual(content + 0.5)
           expect(field.getBoundingClientRect().width, 'field width').toBeGreaterThanOrEqual(neededWidth(field) - 0.5)
         }
-        expect(width >= 1024 && stacked, 'side by side on a wide screen').toBe(false)
+        const gap = parseFloat(getComputedStyle(row).columnGap)
+        const bothFit = neededWidth(start) + gap + neededWidth(end) <= row.getBoundingClientRect().width + 0.05
+        expect(stacked, 'side by side exactly where the row holds both').toBe(!bothFit)
         asserted++
       })
     }
   }
 
-  test('with a mouse the two fields keep their two columns', async () => {
-    await vpage.viewport(375, 800)
+  // 830 px: the side rail stands beside the card, and the steps are held in one line again.
+  const SCREENS = [[320, true], [375, true], [412, true], [320, false], [375, false], [830, false]] as const
+  // German words are the longer ones, on the buttons, the step names and the headings.
+  for (const [lang, [width, touch]] of ['de', 'en'].flatMap((l) => SCREENS.map((screen) => [l, screen] as const))) {
+    test(`${lang}, ${width} px, ${touch ? 'coarse' : 'fine'} pointer: no step of the wizard is wider than the shell's content`, async () => {
+      document.documentElement.lang = lang
+      await vpage.viewport(width, 800)
+      await emulateTouch(touch)
+      const seen: number[] = []
+      await walkWizard(5, (step) => {
+        const main = shell!.main
+        const right = contentRight(main)
+        expect(main.scrollWidth, `step ${step}: the content column does not scroll sideways`).toBeLessThanOrEqual(main.clientWidth)
+        const card = main.querySelector('.wiz-card')!
+        expect(card.getBoundingClientRect().right, `step ${step}: card right edge`).toBeLessThanOrEqual(right + 0.5)
+        for (const field of card.querySelectorAll('input, select, textarea')) {
+          expect(field.getBoundingClientRect().right, `step ${step}: ${field.id || field.tagName} right edge`).toBeLessThanOrEqual(right + 0.5)
+        }
+        seen.push(step)
+      })
+      expect(seen, 'control: every step was measured').toEqual([1, 2, 3, 4, 5])
+      expect(screen.getByRole('button', { name: lang === 'de' ? 'Zurück' : 'Back' }), 'control: the wizard speaks the language').toBeInTheDocument()
+      asserted++
+    })
+  }
+
+  test('with a mouse on a wide screen the two fields stand side by side', async () => {
+    await vpage.viewport(1024, 800)
     expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer is fine').toBe(false)
-    const { start, end, row } = await openScheduleStep()
-    expect(getComputedStyle(row).gridTemplateColumns.split(' ')).toHaveLength(2)
+    const { start, end } = await openScheduleStep()
     expect(end.getBoundingClientRect().top).toBe(start.getBoundingClientRect().top)
     asserted++
   })

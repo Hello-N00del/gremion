@@ -104,10 +104,10 @@ describe('settings chrome follows the interface locale', () => {
       () => new Response(render(SettingsBody, { props: { data: withProfile as never, activeSection: 'profil' } }).body)
     )
     const html = (await response.text()).replace(/\s+/g, ' ')
-    for (const text of ['>First name<', '>Last name<', 'Save name', 'Sign-in', 'Change password', 'Set up two-factor code again', 'Change email address', 'This is how you appear in committees, messages and files.']) {
+    for (const text of ['>First name<', '>Last name<', 'Save name', 'Sign-in', 'Change password', 'Set up two-factor code again', 'Change email address', 'Other members see your first and last name, for example in minutes, attendance lists and member lists.']) {
       expect(html, text).toContain(text)
     }
-    for (const german of ['Vorname', 'Nachname', 'Namen speichern', 'Anmeldung', 'Passwort ändern', 'neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinst du']) {
+    for (const german of ['Vorname', 'Nachname', 'Namen speichern', 'Anmeldung', 'Passwort ändern', 'neu einrichten', 'E-Mail-Adresse ändern', 'Andere Mitglieder']) {
       expect(html, german).not.toContain(german)
     }
   })
@@ -121,7 +121,7 @@ describe('settings chrome follows the interface locale', () => {
       () => new Response(render(SettingsBody, { props: { data: withProfile as never, activeSection: 'profil' } }).body)
     )
     const html = (await response.text()).replace(/\s+/g, ' ')
-    for (const text of ['>Vorname<', '>Nachname<', 'Namen speichern', '>Anmeldung<', 'Passwort ändern', 'Zwei-Faktor-Code neu einrichten', 'E-Mail-Adresse ändern', 'So erscheinst du in Gremium, Nachrichten und Dateien.']) {
+    for (const text of ['>Vorname<', '>Nachname<', 'Namen speichern', '>Anmeldung<', 'Passwort ändern', 'Zwei-Faktor-Code neu einrichten', 'E-Mail-Adresse ändern', 'Andere Mitglieder sehen deinen Vor- und Nachnamen, zum Beispiel in Protokollen, Anwesenheitslisten und Mitgliederlisten.']) {
       expect(html, text).toContain(text)
     }
     expect(html).not.toContain('Save name')

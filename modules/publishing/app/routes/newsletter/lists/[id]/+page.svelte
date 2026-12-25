@@ -54,7 +54,7 @@
 
 <PageTitle title={data.list.name} />
 
-<div class="p-6 max-w-3xl mx-auto">
+<div class="list-page p-6 max-w-3xl mx-auto">
   <div class="flex items-center gap-3 mb-1">
     <a href="/newsletter/lists" class="text-sm text-ink-muted hover:underline">{$t('content.distributionLists2')}</a>
   </div>
@@ -74,7 +74,7 @@
       <p class="text-xs text-ink-muted mb-3">{$t('content.formatFirstLineAs')} <code>{$t('content.email')}</code> {$t('content.optionally')} <code>{$t('content.name')}</code>.</p>
       <input type="file" accept=".csv,text/csv"
         onchange={(e) => { csvFile = (e.target as HTMLInputElement).files?.[0] ?? null }}
-        class="text-sm mb-2" />
+        class="text-sm mb-2 max-w-full" />
       <button onclick={importCsv} disabled={!csvFile} class="rounded-md bg-accent text-paper px-4 py-2 text-sm font-medium hover:bg-accent/90 disabled:opacity-50">
         {$t('content.import')}
       </button>
@@ -101,7 +101,7 @@
         <div class="rounded-md border divide-y">
           {#each data.members as member}
             <div class="flex items-center justify-between p-3 text-sm">
-              <div>
+              <div class="min-w-0">
                 <span class="font-medium">{member.email}</span>
                 {#if member.name}<span class="text-ink-muted ml-2">{member.name}</span>{/if}
                 <span class="ml-2 text-xs text-ink-muted">({sourceLabel(member.source)})</span>
@@ -116,10 +116,16 @@
 </div>
 
 <style>
-  /* The larger touch text (app.css, #219) must not push the button off a phone: the row wraps, so both fields keep
-     a usable width. A style rule, not a utility class, as in the create row one level up. */
-  @media (pointer: coarse) {
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .list-page { max-width: min(48rem, 100%); }
+  /* A field's natural width depends on the fonts of the machine that draws it: the two fields give way, so that in one
+     line the button stays inside the row. */
+  form input { min-width: 0; }
+  /* The larger touch text (app.css, #219), or a window too narrow for two fields and a button in one line, must not
+     push the button off the screen: the row wraps, so both fields keep a usable width. A style rule, not a utility
+     class, as in the create row one level up. */
+  @media (pointer: coarse), (max-width: 639.98px) {
     form { flex-wrap: wrap; }
-    form input { flex-basis: 12em; min-width: 0; }
+    form input { flex-basis: 12em; }
   }
 </style>

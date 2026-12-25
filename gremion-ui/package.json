@@ -15,7 +15,7 @@
     "pretest:unit": "node scripts/interim-module-overlay.mjs && pnpm --dir ../apps/control-panel exec svelte-kit sync",
     "test:unit": "vitest run --project unit",
     "pretest:browser": "node scripts/interim-module-overlay.mjs",
-    "test:browser": "vitest run --project browser && vitest run --project browser-dsf2",
+    "test:browser": "vitest run --project browser && vitest run --project browser-en && vitest run --project browser-dsf2",
     "test:unit:watch": "vitest --project unit",
     "pretest:integration": "node scripts/interim-module-overlay.mjs",
     "test:integration": "vitest run --config vitest.integration.config.ts",

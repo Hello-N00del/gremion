@@ -471,6 +471,38 @@ describe('files import', () => {
     expect(await walk(s.writer, dav), 'nothing changed').toEqual(expected)
   })
 
+  it('5b: every file of the tree downloads through the app and every folder opens, whatever the name looks like', async () => {
+    const s = await setup()
+    const { app } = await unitFolder(s, 'case5b')
+    const made = [...DIRS, ['Sitzung 12.03.2024']].flatMap((dirs, d) =>
+      FILE_NAMES.map((name, n) => {
+        const bytes = randomBytes(100 + d * 1000 + n)
+        return { dirs, bytes, file: new File([bytes], name(n)) }
+      })
+    )
+    made.push({ dirs: [], bytes: Buffer.from('no ending'), file: new File(['no ending'], 'README') })
+    const run = await runImport(s.writer, app, made.map(({ file, dirs }) => picked(file, dirs)), { folders: [...DIRS, ['Sitzung 12.03.2024']] })
+    expect(outcome(run), 'the import').toMatchObject({ uploaded: made.length, failed: [], stopped: null })
+    const wrong: string[] = []
+    for (const m of made) {
+      const path = [app, ...m.dirs, m.file.name].join('/')
+      const answer = await appFetch(s.reader)(`/api/files/${address(path)}`)
+      const bytes = Buffer.from(await answer.arrayBuffer())
+      if (answer.status !== 200 || !bytes.equals(m.bytes)) wrong.push(`${path}: ${answer.status}, ${bytes.length} bytes, ${bytes.subarray(0, 60).toString()}`)
+    }
+    expect(wrong, 'files that did not come back byte for byte').toEqual([])
+    for (const dirs of [...DIRS, ['Sitzung 12.03.2024']]) {
+      const path = [app, ...dirs].join('/')
+      const answer = await appFetch(s.reader)(`/api/files/${address(path)}`)
+      const body = (await answer.json()) as { files?: { name: string }[] }
+      const inside = new Set((body.files ?? []).map((entry) => entry.name))
+      expect(made.filter((m) => m.dirs.join('/') === dirs.join('/')).every((m) => inside.has(m.file.name)), `the folder ${path} answered ${answer.status} with ${[...inside].join(', ')}`).toBe(true)
+    }
+    const missing = await appFetch(s.reader)(`/api/files/${address(`${app}/nothing here`)}`)
+    expect(missing.status, 'a path that does not exist').toBe(404)
+    note(`any name: ${made.length} files came back and ${DIRS.length + 1} folders opened through the app`)
+  })
+
   // ── case 6 ────────────────────────────────────────────────────────────────
 
   async function readOnly(name: string) {

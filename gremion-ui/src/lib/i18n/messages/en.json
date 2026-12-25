@@ -427,7 +427,7 @@
   "settings.nav.note.tail": "are managed directly through the navigation — they no longer have a tile of their own here.",
   "settings.profileNote.head": "You find the interface language under",
   "settings.profile.name.h": "Name",
-  "settings.profile.name.help": "This is how you appear in committees, messages and files.",
+  "settings.profile.name.help": "Other members see your first and last name, for example in minutes, attendance lists and member lists.",
   "settings.profile.firstName": "First name",
   "settings.profile.lastName": "Last name",
   "settings.profile.saveName": "Save name",
