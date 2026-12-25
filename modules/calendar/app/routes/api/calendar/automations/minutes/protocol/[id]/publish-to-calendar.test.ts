@@ -50,6 +50,10 @@ vi.mock('$lib/server/db', () => ({
   getDb: () => ({ begin: async (cb: (tx: unknown) => unknown) => cb({ __tx: true }) }),
 }))
 vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: vi.fn() }))
+// The preview before publishing says whether the portal shows the minutes of this body.
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnit: async () => ({ name: 'Finanzausschuss', visibility: 'all_members' }),
+}))
 vi.mock('$lib/server/documents/collabora-convert', () => ({ convertOdtToHtml: vi.fn(), convertOdtToPdf: vi.fn() }))
 
 vi.mock('$lib/server/calendar/backend', () => {
@@ -95,6 +99,7 @@ vi.mock('$lib/server/calendar/backend', () => {
 
 import { GET, POST } from './+server'
 import { POST as publish } from '../../../../../protocols/[id]/publish/+server'
+import { GET as preview } from '../../../../../protocols/[id]/public-preview/+server'
 import { _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 
 const admin = { id: 'u-admin', roles: ['council-admin'] }
@@ -159,8 +164,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// As the protocol page does it: the preview first, then the publish with its hash.
 const published = async () => {
-  expect((await publish(event(admin))).status).toBe(200)
+  const { hash } = await (await preview(event(admin))).json()
+  expect((await publish(event(admin, { previewHash: hash }))).status).toBe(200)
 }
 
 describe('publish to calendar, the whole path', () => {

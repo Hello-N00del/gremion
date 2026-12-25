@@ -31,6 +31,8 @@
   import ProtocolBodyEditor from '$lib/components/protocols/ProtocolBodyEditor.svelte'
   import ProtokollgenehmigungPanel from '$lib/components/protocols/ProtokollgenehmigungPanel.svelte'
   import MinutesDatesPanel from '$lib/components/protocols/MinutesDatesPanel.svelte'
+  import PublicPreviewPanel from '$lib/components/protocols/PublicPreviewPanel.svelte'
+  import { PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE } from '$lib/governance/public-preview'
 
   let { data }: { data: PageData } = $props()
 
@@ -381,19 +383,36 @@
   const ROLE_WORDS: Record<string, string> = { admin: 'Admin', voting: 'stimmberechtigt' }
   const rolesOf = (roles: readonly string[]) => roles.map((r) => ROLE_WORDS[r] ?? r).join(', ')
 
-  async function publish() {
+  const PREVIEW_CODES = [PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE]
+  // Recording attendance helps neither a resolution without a vote nor a preview that is out of date.
+  const attendanceHelps = $derived(![UNTALLIED_RESOLUTION_CODE, ...PREVIEW_CODES].includes(publishErrorCode ?? ''))
+
+  // A new preview answers a refusal about the preview, and no other one.
+  function clearPreviewRefusal() {
+    if (!PREVIEW_CODES.includes(publishErrorCode ?? '')) return
     publishError = null
     publishErrorCode = null
-    const res = await fetch(`/api/protocols/${data.protocol.id}/publish`, { method: 'POST' })
+  }
+
+  // Called by the preview panel with the hash of what it showed. False: that preview is no longer valid.
+  async function publish(previewHash: string): Promise<boolean> {
+    publishError = null
+    publishErrorCode = null
+    const res = await fetch(`/api/protocols/${data.protocol.id}/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previewHash }),
+    })
     if (res.ok) {
       location.reload()
-      return
+      return true
     }
     // (4) surface the REAL server body inline (e.g. the 422 "Nicht beschlussfähig:
     // X/Y …" quorum message) as an actionable banner, not a modal alert().
     const refusal = await refusalOf(res)
     publishError = refusal.message || $t('members.publishingFailed')
     publishErrorCode = refusal.code
+    return !PREVIEW_CODES.includes(refusal.code ?? '')
   }
 
   function scrollToAttendance() {
@@ -599,6 +618,18 @@
     </section>
   {/if}
 
+  {#if data.protocol.status === 'submitted' && (approval.canApprove || isAdmin)}
+    <!-- keyed: client navigation between two records must not keep the preview of the other one -->
+    {#key data.protocol.id}
+      <PublicPreviewPanel
+        protocolId={data.protocol.id}
+        canApprove={approval.canApprove}
+        onApprove={publish}
+        onPreview={clearPreviewRefusal}
+      />
+    {/key}
+  {/if}
+
   {#if isAdmin || approval.canApprove || approval.canWithdraw || approval.canDelete}
     {#if publishError}
       <!-- (4) inline, actionable 422 banner — the real server quorum body, with a
@@ -606,8 +637,7 @@
       <div class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
         <div class="font-medium">{$t('members.publicationBlocked')}</div>
         <p class="mt-1">{publishError}</p>
-        {#if publishErrorCode !== UNTALLIED_RESOLUTION_CODE}
-          <!-- Recording attendance does not help a resolution without a vote. -->
+        {#if attendanceHelps}
           <div class="mt-2">
             <Button size="sm" variant="outline" onclick={scrollToAttendance}>{$t('members.recordAttendance')}</Button>
           </div>
@@ -635,9 +665,6 @@
     <div class="flex flex-wrap items-start gap-2 pt-2 border-t">
       {#if isAdmin && data.protocol.status === 'draft'}
         <Button onclick={submitForVote}>{$t('members.submitVote')}</Button>
-      {/if}
-      {#if approval.canApprove}
-        <Button onclick={publish}>{$t('members.approvePublish')}</Button>
       {/if}
       {#if approval.canWithdraw}
         <Button variant="outline" onclick={withdrawSubmission}>{$t('protocols.withdraw')}</Button>

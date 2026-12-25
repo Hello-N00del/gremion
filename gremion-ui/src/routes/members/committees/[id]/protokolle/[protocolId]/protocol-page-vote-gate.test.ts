@@ -55,6 +55,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       requested.push(`${init?.method ?? 'GET'} ${String(url)}`)
+      // the approval is offered below the preview, which every publish therefore opens first
+      if (String(url).endsWith('/public-preview')) return new Response(JSON.stringify(preview), { status: 200 })
       return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
     }),
   )
@@ -62,6 +64,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const message = untalliedResolutionsMessage([untallied, consent])!
+
+const preview = {
+  hash: 'h1', title: 'Sitzung', meetingDate: '2026-06-21', bodyIsPublic: true, html: '<p>Text</p>', hasPdf: false,
+  resolutions: [],
+}
+
+async function approve() {
+  await fireEvent.click(screen.getByRole('button', { name: 'Vorschau ansehen' }))
+  await fireEvent.click(await screen.findByRole('button', { name: 'Freigeben und veröffentlichen' }))
+}
 
 describe('protocol page: a resolution nobody voted on', () => {
   it('lists it as "noch keine Abstimmung" and a consent resolution with an empty tally as adopted', () => {
@@ -89,10 +101,10 @@ describe('protocol page: a resolution nobody voted on', () => {
   it('shows the refusal of a publish without the attendance shortcut', async () => {
     answer = { status: 422, body: { message, code: UNTALLIED_RESOLUTION_CODE } }
     render(Page, { props: { data: pageData('submitted') as never } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Freigeben und veröffentlichen' }))
+    await approve()
 
     const alert = await screen.findByRole('alert')
-    expect(requested).toEqual(['POST /api/protocols/p1/publish'])
+    expect(requested).toEqual(['GET /api/protocols/p1/public-preview', 'POST /api/protocols/p1/publish'])
     expect(alert.textContent).toContain('Veröffentlichung blockiert')
     expect(alert.textContent).toContain('Beschluss 1 hat noch keine Abstimmung')
     expect(screen.queryByRole('button', { name: 'Anwesenheit erfassen' })).toBeNull()
@@ -101,7 +113,7 @@ describe('protocol page: a resolution nobody voted on', () => {
   it('keeps the attendance shortcut for a missing quorum', async () => {
     answer = { status: 422, body: { message: 'Nicht beschlussfähig: 1/3 stimmberechtigte Mitglieder anwesend' } }
     render(Page, { props: { data: pageData('submitted') as never } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Freigeben und veröffentlichen' }))
+    await approve()
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Nicht beschlussfähig'))
     expect(screen.getByRole('button', { name: 'Anwesenheit erfassen' })).toBeTruthy()

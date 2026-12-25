@@ -28,6 +28,14 @@ vi.mock('$lib/server/db', () => ({
 vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: h.quorum }))
 vi.mock('$lib/auth', () => ({ hasRole: h.isAdmin, Role: { CouncilAdmin: 'council-admin' } }))
 
+// Publish takes the hash of the preview the approver saw (held by publish.preview.test.ts): here every
+// request carries the matching one.
+vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/protocols/public-rendition')>()),
+  previewHash: () => 'seen',
+  readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
+}))
+
 import { POST } from './+server'
 import { ProtocolStatusChangedError } from '$lib/server/protocols/protocol-status-changed'
 import { _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
@@ -40,6 +48,7 @@ const protocol = {
 const ev = (userId: string) => ({
   locals: { user: { id: userId, roles: [] } },
   params: { id: '123e4567-e89b-12d3-a456-426614174001' },
+  request: { json: async () => ({ previewHash: 'seen' }) },
 }) as unknown as Parameters<typeof POST>[0]
 
 async function statusOf(userId: string): Promise<number> {
