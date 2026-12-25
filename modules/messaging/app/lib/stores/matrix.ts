@@ -10,6 +10,9 @@ export interface Gap {
   after: string
   // Where the next request for the missing messages starts.
   from: string
+  // The room's historyEnd was taken from a page that started above this place, after it was marked: everything
+  // from there up is held, so the earlier pages can close the place too.
+  belowHistoryEnd?: boolean
 }
 
 export interface RoomState {
