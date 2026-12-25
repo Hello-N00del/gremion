@@ -151,6 +151,8 @@ describe('create a poll: what it sends', () => {
       several: false,
       hidden: false,
       showVoters: false,
+      sendId: expect.any(String),
+      firstTry: true,
     })
   })
 
@@ -166,7 +168,7 @@ describe('create a poll: what it sends', () => {
     await fireEvent.click(box())
     await submit()
 
-    expect(sent(fetchMock)).toEqual({ question: 'Wann?', answers: ['Montag', 'Dienstag'], ...chosen })
+    expect(sent(fetchMock)).toEqual({ question: 'Wann?', answers: ['Montag', 'Dienstag'], ...chosen, sendId: expect.any(String), firstTry: true })
   })
 
   it('sends a hidden result together with names when both are chosen', async () => {
@@ -197,7 +199,7 @@ describe('create a poll: what it sends', () => {
     expect(boxes().map((box) => box.checked)).toEqual([false, false, false])
     await fill('Wo?', 'Hier\nDort')
     await submit()
-    expect(sent(fetchMock, 1)).toEqual({ question: 'Wo?', answers: ['Hier', 'Dort'], several: false, hidden: false, showVoters: false })
+    expect(sent(fetchMock, 1)).toEqual({ question: 'Wo?', answers: ['Hier', 'Dort'], several: false, hidden: false, showVoters: false, sendId: expect.any(String), firstTry: true })
   })
 
   it('makes one poll from two quick clicks', async () => {
@@ -327,7 +329,7 @@ describe('create a poll: the rules', () => {
 
 describe('create a poll: when it fails', () => {
   // Only a clear refusal (4xx) says that there is no poll. After anything else it may exist.
-  const UNCLEAR = 'Der Chat hat nicht klar geantwortet. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.'
+  const UNCLEAR = 'Der Chat hat nicht klar geantwortet. Die Umfrage wurde vielleicht trotzdem angelegt. Du kannst sie unverändert noch einmal erstellen, doppelt erscheint sie dann nicht.'
   const CASES: [string, () => Promise<Answer>, string][] = [
     ['rate_limited', async () => refused(429, 'rate_limited'), 'Bitte warte einen Moment und versuche es dann erneut.'],
     ['forbidden', async () => refused(403, 'forbidden'), 'Das darfst du in diesem Raum nicht.'],
@@ -375,6 +377,123 @@ describe('create a poll: when it fails', () => {
     failing = false
     await submit()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('create a poll: sending it again', () => {
+  const unclear = async () => refused(503, 'chat_unavailable')
+  const id = (fetchMock: ReturnType<typeof serve>, call: number) => sent(fetchMock, call).sendId as string
+
+  async function failed() {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let answer: () => Promise<Answer> = unclear
+    const fetchMock = serve(() => answer())
+    const view = await open()
+    await fill('Wann?', 'Montag\nDienstag')
+    await submit()
+    return { ...view, fetchMock, succeed: () => (answer = async () => created) }
+  }
+
+  it('keeps the key while nothing is changed, also over closing', async () => {
+    const { fetchMock, reopen } = await failed()
+
+    await reopen(null)
+    await reopen(ROOM)
+    await submit()
+
+    expect(id(fetchMock, 0)).toMatch(/^[0-9a-f-]{36}$/)
+    // Only the first try says that it is one: the server then has nothing to look for.
+    expect(sent(fetchMock, 0).firstTry).toBe(true)
+    expect(sent(fetchMock, 1)).toEqual({ ...sent(fetchMock, 0), firstTry: false })
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the question', () => fireEvent.input(question(), { target: { value: 'Wo?' } })],
+    ['the answers', () => fireEvent.input(answers(), { target: { value: 'Montag\nFreitag' } })],
+    ['a choice', () => fireEvent.click(several())],
+  ])('gets a new key after a change of %s', async (_what, change) => {
+    const { fetchMock } = await failed()
+
+    await change()
+    await submit()
+
+    expect(id(fetchMock, 1)).not.toBe(id(fetchMock, 0))
+    expect(sent(fetchMock, 1).firstTry).toBe(true)
+  })
+
+  it('gets a new key after it was created, so that the same poll can be made twice', async () => {
+    const { fetchMock, succeed } = await failed()
+    succeed()
+    await submit()
+
+    await fill('Wann?', 'Montag\nDienstag')
+    await submit()
+
+    expect(id(fetchMock, 2)).not.toBe(id(fetchMock, 1))
+  })
+
+  it('gets a new key in another room', async () => {
+    const { fetchMock, reopen } = await failed()
+
+    await reopen(OTHER_ROOM)
+    await reopen(ROOM)
+    await fill('Wann?', 'Montag\nDienstag')
+    await submit()
+
+    expect(id(fetchMock, 1)).not.toBe(id(fetchMock, 0))
+  })
+})
+
+// After a try without a clear answer the poll may stand in the room, whatever a later try is told.
+const EARLIER =
+  'Ein früherer Versuch blieb ohne klare Antwort: Die Umfrage steht vielleicht schon im Raum. Sieh dort nach, bevor du sie noch einmal erstellst.'
+
+describe('create a poll: a refusal after an answer that was not clear', () => {
+  const FORBIDDEN = 'Das darfst du in diesem Raum nicht.'
+  const WAIT = 'Bitte warte einen Moment und versuche es dann erneut.'
+
+  async function answering(...answers: (() => Promise<Answer>)[]) {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = serve(() => answers.shift()!())
+    const view = await open()
+    await fill('Wann?', 'Montag\nDienstag')
+    await submit()
+    return { ...view, fetchMock }
+  }
+  const alert = () => screen.getByRole('alert').textContent?.trim()
+
+  it.each<[string, () => Promise<Answer>]>([
+    ['a server error', async () => refused(503, 'chat_unavailable')],
+    ['a success without a body', async () => ({ ok: true, status: 200, json: async () => { throw new Error('cut off') } })],
+    ['no answer at all', async () => { throw new Error('offline') }],
+  ])('says that the poll may exist when the next try is refused, after %s', async (_what, first) => {
+    await answering(first, async () => refused(403, 'forbidden'))
+
+    await submit()
+
+    expect(alert()).toBe(`${FORBIDDEN} ${EARLIER}`)
+  })
+
+  it('goes on saying it for the same poll, also over closing', async () => {
+    const limited = async () => refused(429, 'rate_limited')
+    const { reopen } = await answering(async () => refused(503, 'chat_unavailable'), limited, limited)
+    await submit()
+    expect(alert()).toBe(`${WAIT} ${EARLIER}`)
+
+    await reopen(null)
+    await reopen(ROOM)
+    await submit()
+
+    expect(alert()).toBe(`${WAIT} ${EARLIER}`)
+  })
+
+  it('does not say it for a changed poll', async () => {
+    await answering(async () => refused(503, 'chat_unavailable'), async () => refused(403, 'forbidden'))
+
+    await fireEvent.input(question(), { target: { value: 'Wo?' } })
+    await submit()
+
+    expect(alert()).toBe(FORBIDDEN)
   })
 })
 
@@ -520,6 +639,22 @@ describe('create a poll: the end date', () => {
 
     await choose('2027-01-10T14:05')
     expect(description(field())).toEqual([HINT])
+  })
+
+  it('says besides the refused end that the poll may exist, after an answer that was not clear', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const answers = [refused(503, 'chat_unavailable'), refused(400, 'invalid_end')]
+    serve(async () => answers.shift()!)
+    await open()
+    await ready()
+    await choose('2027-01-10T14:05')
+    await submit()
+
+    await submit()
+
+    expect(description(field())).toEqual([HINT, INVALID])
+    expect(screen.getByRole('alert').textContent?.trim()).toBe(EARLIER)
+    expect(document.activeElement).toBe(field())
   })
 
   it('sends nothing while only a day or only a time is filled in', async () => {

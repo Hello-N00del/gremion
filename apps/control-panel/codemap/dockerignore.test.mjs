@@ -47,7 +47,7 @@ const real = rules(path.join(HERE, '..', 'Dockerfile.dockerignore'))
 
 describe('Dockerfile.dockerignore', () => {
   it('lets the source folders in', () => {
-    for (const f of ['apps/control-panel/src/a.ts', 'packages/x/index.ts', 'gremion-ui/src/b.ts', 'pnpm-lock.yaml', 'LICENSE', '.git/HEAD', '.git/refs/heads/main', '.git/packed-refs', 'k8s/base/a.yaml'])
+    for (const f of ['apps/control-panel/src/a.ts', 'packages/x/index.ts', 'gremion-ui/src/b.ts', 'pnpm-lock.yaml', 'LICENSE', '.git/HEAD', '.git/refs/heads/main', '.git/packed-refs', 'k8s/base/a.yaml', 'verticals/stura/vertical.json'])
       expect(included(real, f), f).toBe(true)
   })
 

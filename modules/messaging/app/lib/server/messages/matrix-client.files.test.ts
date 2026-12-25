@@ -315,6 +315,30 @@ describe('service twin: files go through the messages leaf', () => {
     })
   })
 
+  it('sendPollEvent passes the send id on', async () => {
+    fetchMock.mockResolvedValueOnce(json({ eventId: '$sent' }))
+
+    await (await twin()).sendPollEvent('user-token', ROOM, POLL_START, { a: 1 }, 'key-1')
+
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
+      userToken: 'user-token',
+      roomId: ROOM,
+      type: POLL_START,
+      content: { a: 1 },
+      txnId: 'key-1',
+    })
+  })
+
+  it('sendMessage and sendPollEvent say that it is a first try', async () => {
+    fetchMock.mockImplementation(async () => json({ eventId: '$sent' }))
+    const mc = await twin()
+
+    await mc.sendMessage('user-token', ROOM, { a: 1 }, 'key-1', true)
+    await mc.sendPollEvent('user-token', ROOM, POLL_START, { a: 1 }, 'key-2', true)
+
+    expect(fetchMock.mock.calls.map((call) => JSON.parse(call[1]!.body as string).firstTry)).toEqual([true, true])
+  })
+
   it('an upload refused for the daily amount names the errcode in the error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     fetchMock.mockResolvedValueOnce(json({ success: false, error: 'Media upload failed: 403 M_USER_LIMIT_EXCEEDED' }, 502))
@@ -435,23 +459,27 @@ describe('sending a file', () => {
   })
 })
 
-/** A chat server that keeps what is sent. Like the real one for a token without a device, it remembers a
- *  transaction id for that token only. */
+/** A chat server that keeps what is sent and reads it back by type. Like the real one for a token without a
+ *  device, it remembers a transaction id for that token only. */
 function fakeChat() {
-  const events: { event_id: string; sender: string; origin_server_ts: number; content: Record<string, unknown> }[] = []
+  const events: { event_id: string; type: string; sender: string; origin_server_ts: number; content: Record<string, unknown> }[] = []
   const transactions = new Map<string, string>()
   let puts = 0
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    const { pathname } = new URL(url)
+    const { pathname, searchParams } = new URL(url)
     const token = new Headers(init!.headers).get('Authorization')!
     if (pathname.endsWith('/account/whoami')) return json({ user_id: ANNA })
-    if (pathname.endsWith('/messages')) return json({ chunk: events.toReversed() })
+    if (pathname.endsWith('/messages')) {
+      const { types } = JSON.parse(searchParams.get('filter')!) as { types: string[] }
+      return json({ chunk: events.filter((event) => types.includes(event.type)).reverse() })
+    }
     puts += 1
     const transaction = `${token} ${pathname}`
     let eventId = transactions.get(transaction)
     if (!eventId) {
       eventId = `$event${events.length + 1}`
-      events.push({ event_id: eventId, sender: ANNA, origin_server_ts: Date.now(), content: JSON.parse(init!.body as string) })
+      const type = decodeURIComponent(pathname.split('/').at(-2)!)
+      events.push({ event_id: eventId, type, sender: ANNA, origin_server_ts: Date.now(), content: JSON.parse(init!.body as string) })
       transactions.set(transaction, eventId)
     }
     return json({ event_id: eventId })
@@ -473,6 +501,55 @@ describe('a send that is repeated', () => {
     const second = await (await client()).sendMessage('token-b', ROOM, content, 'key-1')
 
     expect([second, chat.puts(), chat.events.length]).toEqual([first, 1, 1])
+  })
+
+  it('gives the first poll for a poll that is sent again with another token, and sends nothing', async () => {
+    const chat = fakeChat()
+    const poll = { [POLL_START]: { question: 'Which day?' } }
+
+    const first = await (await client()).sendPollEvent('token-a', ROOM, POLL_START, poll, 'key-1')
+    const second = await (await client()).sendPollEvent('token-b', ROOM, POLL_START, poll, 'key-1')
+
+    expect([second, chat.puts(), chat.events.length]).toEqual([first, 1, 1])
+    expect(chat.events[0]!.content).toEqual({ ...poll, [SEND_ID]: 'key-1' })
+  })
+
+  it.each([
+    ['text', 'm.room.message', (mc: Awaited<ReturnType<typeof client>>) => mc.sendMessage('token-a', ROOM, { a: 1 }, 'key-1', true)],
+    ['poll', POLL_START, (mc: Awaited<ReturnType<typeof client>>) => mc.sendPollEvent('token-a', ROOM, POLL_START, { a: 1 }, 'key-1', true)],
+  ])('makes one call for the first try of a %s, also when the chat server cannot be read', async (_name, type, send) => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init!.method === 'PUT' ? json({ event_id: '$sent' }) : json({ errcode: 'M_UNKNOWN' }, 500)
+    )
+
+    await expect(send(await client())).resolves.toBe('$sent')
+
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(new URL(url).pathname).toBe(`/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/${type}/key-1`)
+    expect(JSON.parse(init.body as string)).toEqual({ a: 1, [SEND_ID]: 'key-1' })
+  })
+
+  it('finds the first try when the same send is then made again', async () => {
+    const chat = fakeChat()
+
+    const first = await (await client()).sendMessage('token-a', ROOM, content, 'key-1', true)
+    const second = await (await client()).sendMessage('token-b', ROOM, content, 'key-1')
+
+    expect([second, chat.puts(), chat.events.length]).toEqual([first, 1, 1])
+  })
+
+  it.each([
+    ['a text', (mc: Awaited<ReturnType<typeof client>>) => mc.sendMessage('token-a', ROOM, { msgtype: 'm.text', body: 'yes' })],
+    ['a poll', (mc: Awaited<ReturnType<typeof client>>) => mc.sendPollEvent('token-a', ROOM, POLL_START, { [POLL_START]: {} })],
+  ])('sends %s without a send id twice when it is asked twice', async (_name, send) => {
+    const chat = fakeChat()
+
+    await send(await client())
+    await send(await client())
+
+    expect(chat.events).toHaveLength(2)
+    expect(chat.events.map((event) => SEND_ID in event.content)).toEqual([false, false])
   })
 })
 

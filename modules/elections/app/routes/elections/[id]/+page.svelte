@@ -48,7 +48,7 @@
 <PageTitle title={e.name} />
 
 <div class="election-page mx-auto max-w-4xl space-y-6 p-6">
-  <div class="flex items-center gap-3">
+  <div class="no-print flex items-center gap-3">
     <a href="/elections" class="text-sm text-ink-muted hover:underline">{$t('elections.elections')}</a>
   </div>
 

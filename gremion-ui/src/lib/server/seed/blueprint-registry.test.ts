@@ -3,7 +3,7 @@
 // non-default tenant ITS OWN blueprint. A vertical's blueprint is DATA
 // (verticals/<id>/blueprint.json, read through @gremion/member-import's
 // loadVertical); the kernel default is a neutral one with no vertical in it.
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -86,6 +86,20 @@ describe('resolveBlueprint', () => {
     process.env.GREMION_VERTICALS_DIR = root
     try {
       expect(() => resolveBlueprint('ODD_BLUEPRINT@1')).toThrow(/demo/i)
+    } finally {
+      if (prev === undefined) delete process.env.GREMION_VERTICALS_DIR
+      else process.env.GREMION_VERTICALS_DIR = prev
+    }
+  })
+
+  it('names the file that a vertical lacks, instead of calling the vertical unknown', () => {
+    const root = mkdtempSync(join(tmpdir(), 'verticals-'))
+    cpSync(STURA_DIR, join(root, 'stura'), { recursive: true })
+    unlinkSync(join(root, 'stura', 'start.json'))
+    const prev = process.env.GREMION_VERTICALS_DIR
+    process.env.GREMION_VERTICALS_DIR = root
+    try {
+      expect(() => resolveBlueprint('STURA_BLUEPRINT@1')).toThrow(/"stura" is unusable: .*start\.json/)
     } finally {
       if (prev === undefined) delete process.env.GREMION_VERTICALS_DIR
       else process.env.GREMION_VERTICALS_DIR = prev

@@ -6,7 +6,7 @@ governance domain, the invariant hooks), the module SDK, and how the stack is bu
 tested, deployed and operated. The feature modules in this tree (board, calendar,
 content, elections, files, finance, handover, messaging, publishing, vault, votes)
 live under [`modules/`](../modules); each carries its own `README.md`, and
-[modules.md](./modules.md) lists them. Two verticals (`stura`, `municipal`) are
+[modules.md](./modules.md) lists them. Three verticals (`stura`, `municipal`, `university`) are
 carried as data under [`verticals/`](../verticals).
 
 ## Start here
@@ -15,6 +15,7 @@ carried as data under [`verticals/`](../verticals).
 |----------|-----|---------|
 | [about-gremion.md](./about-gremion.md) | Everyone | Vision, the open-core three-layer architecture, the governance charter & invariants, the module SDK, licensing & contribution, the repo/product family, the microservice roadmap |
 | [glossary.md](./glossary.md) | Everyone | The domain terms (customer, tenant, council, committee, member, role, module, vertical and others), the table or contract file that holds each, and how the entities relate |
+| [schema-citations.md](./schema-citations.md) | Developers | What the `SCHEMA` citations in comments and tests mean, written from the code |
 | [../README.md](../README.md) | Everyone | Kernel contents, license, quick start (Docker Compose) |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Contributors | AGPL-3.0-only (permanent), DCO inbound=outbound, no CLA, the process boundary |
 | [../KNOWN_ISSUES.md](../KNOWN_ISSUES.md) | Everyone | The honest residuals list: carve leftovers, design deltas, naming debt, open invariant limitations |

@@ -17,7 +17,7 @@
 // Unknown refs THROW loudly: a non-resolvable ref MUST NOT silently fall through
 // to another tenant's blueprint (that is exactly the cross-tenant data-leak the
 // per-tenant seed path exists to prevent).
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { loadVertical, type Vertical } from '@gremion/member-import'
 import type { GremionBlueprint } from './org-blueprint'
@@ -62,12 +62,11 @@ function verticalsDir(): string {
 
 function loadVerticalData(id: string): Vertical | null {
   const dir = join(verticalsDir(), id)
+  // No vertical.json is "unknown ref"; a vertical that is there but broken is a data bug: say so.
+  if (!existsSync(join(dir, 'vertical.json'))) return null
   try {
     return loadVertical((file) => readFileSync(join(dir, file), 'utf8'), id)
   } catch (err) {
-    // A missing directory is "unknown ref"; a present-but-broken vertical is a data bug: say so.
-    const missing = (err as { message?: string }).message?.includes('ENOENT') ?? false
-    if (missing) return null
     throw new Error(`blueprint vertical "${id}" is unusable: ${err instanceof Error ? err.message : String(err)}`)
   }
 }

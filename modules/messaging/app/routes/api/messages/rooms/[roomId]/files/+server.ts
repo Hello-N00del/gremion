@@ -3,16 +3,13 @@
 // out with the caller's own chat token, so the chat server decides who may write in the room. A double click, or a
 // repeat after a lost answer, makes one message, also after a new chat token: the message carries a key of the
 // send id, which is looked up before the send. Error answers are codes, never sentences.
-import { createHash } from 'node:crypto'
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
 import { MAX_FILES, MAX_TEXT } from '$lib/components/messaging/attachment-rules'
-import { isRefused } from '$lib/server/messages/admin/message-moderation'
 import { fileContent } from '$lib/server/messages/files/file-content'
 import { readReceipt } from '$lib/server/messages/files/file-receipt'
-import { statusOf } from '$lib/server/messages/files/file-response'
-import { isRateLimited, pollCaller, readBody, refuse } from '$lib/server/messages/polls/poll-request'
+import { pollCaller, readBody, refuse, sendFailure, sendKey } from '$lib/server/messages/polls/poll-request'
 
 // The shape of a receipt: two parts of base64url with a dot between them, which no address has.
 const RECEIPT = /^[\w-]+\.[\w-]+$/
@@ -44,20 +41,9 @@ export const POST: RequestHandler = async (event) => {
 
   try {
     const content = fileContent(files, body.text, body.asFile)
-    // The key of this message: the send id with what is sent. A repeat of the same message has the same key; another
-    // text or file under an old send id is another message and is not swallowed.
-    const key = createHash('sha256').update(`${body.sendId}\n${JSON.stringify(content)}`).digest('hex')
-    const eventId = await mc.sendMessage(accessToken, roomId, content, key)
+    const eventId = await mc.sendMessage(accessToken, roomId, content, sendKey(body.sendId, content))
     return json({ success: true, data: { eventId } })
   } catch (err) {
-    if (isRefused(err)) return refuse(403, 'forbidden')
-    if (isRateLimited(err)) {
-      const limited = refuse(429, 'rate_limited')
-      limited.headers.set('Retry-After', '5')
-      return limited
-    }
-    // The status alone: a message of the error can name the room, and the request holds names and a text.
-    console.error('[messages] sending files failed', statusOf(err))
-    return refuse(503, 'chat_unavailable')
+    return sendFailure(err, 'files')
   }
 }

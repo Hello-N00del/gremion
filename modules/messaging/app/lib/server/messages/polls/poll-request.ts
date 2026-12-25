@@ -1,10 +1,12 @@
 // What the poll routes share: who is calling, with their own chat token, the answer for each failure, and for
-// the writing routes the poll they act on. The routes that send files share the first of these with them. Error
-// answers are codes, never sentences.
+// the writing routes the poll they act on. The routes that send a message, a poll or files share the caller, the
+// key of a send and the answer to a failed send with them. Error answers are codes, never sentences.
+import { createHash } from 'node:crypto'
 import { json, type RequestEvent } from '@sveltejs/kit'
 import type { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import { isRefused } from '../admin/message-moderation'
+import { statusOf } from '../files/file-response'
 import type { PollData } from './poll-events'
 import { buildPollResult } from './poll-result'
 import type { PollResult } from './poll-tally'
@@ -15,7 +17,7 @@ export function refuse(status: number, code: string): Response {
 
 /** Whether the chat server asked to wait: a status of 429 (the messages service) or the in-process client's
  *  "→ 429:", read like isRefused. */
-export function isRateLimited(err: unknown): boolean {
+function isRateLimited(err: unknown): boolean {
   if (!(err instanceof Error)) return false
   const status = (err as { status?: unknown }).status
   return typeof status === 'number' ? status === 429 : err.message.includes('→ 429:')
@@ -27,6 +29,25 @@ export function chatFailure(err: unknown): Response {
   if (isRefused(err)) return refuse(403, 'forbidden')
   if (isRateLimited(err)) return refuse(429, 'rate_limited')
   console.error('[messages] a poll request failed', err instanceof Error ? err.message : String(err))
+  return refuse(503, 'chat_unavailable')
+}
+
+/** The key of one message or poll: the send id of the page with what is sent. A repeat of the same has the same
+ *  key; another content under an old send id is another one and is not swallowed. */
+export function sendKey(sendId: string, content: Record<string, unknown>): string {
+  return createHash('sha256').update(`${sendId}\n${JSON.stringify(content)}`).digest('hex')
+}
+
+/** The answer when a send failed. The log gets the status alone: the error of the read of the earlier messages
+ *  names the chat id, and it and the error of a send name the room. */
+export function sendFailure(err: unknown, what: string): Response {
+  if (isRefused(err)) return refuse(403, 'forbidden')
+  if (isRateLimited(err)) {
+    const limited = refuse(429, 'rate_limited')
+    limited.headers.set('Retry-After', '5')
+    return limited
+  }
+  console.error(`[messages] sending ${what} failed`, statusOf(err))
   return refuse(503, 'chat_unavailable')
 }
 

@@ -24,6 +24,8 @@ COPY apps/control-panel/package.json ./apps/control-panel/
 RUN pnpm install --frozen-lockfile --filter control-panel...
 
 COPY apps/control-panel ./apps/control-panel/
+# the vertical manifests: the build reads them (src/lib/server/verticals.ts), the runner stage does not
+COPY verticals ./verticals/
 WORKDIR /repo/apps/control-panel
 RUN pnpm build
 
