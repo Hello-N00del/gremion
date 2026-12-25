@@ -15,6 +15,7 @@ vi.mock('../../db', () => ({ getDb: () => ({ begin: async (fn: (tx: unknown) => 
 vi.mock('../../config', () => ({ readConfig: () => ({ modules: undefined }) }))
 vi.mock('../../keycloak-admin', () => ({ getKeycloakAdminClientForCurrentTenant: vi.fn(), KcAdminError: class extends Error {} }))
 vi.mock('$lib/server/modules/runtime-registry', () => ({ buildModuleProvisioningSubsystems: vi.fn(() => ({})) }))
+vi.mock('../../rollout', () => ({ getRollout: vi.fn(async () => 'app') }))
 vi.mock('../../roster/cutover-lock', () => ({ takeRosterLock: vi.fn(async () => 'app'), setRosterWriter: vi.fn(), withRosterWriteLock: vi.fn() }))
 vi.mock('../../governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async (...args: unknown[]) => h.units[args.at(-1) as string] ?? null),
@@ -79,6 +80,7 @@ function systems() {
   const synapse = { createUser: async () => {}, forceJoinRoom: async (room: string, who: string) => void joined.push([room, who]) }
   const nc = {
     createGroup: async () => {},
+    listGroupMembers: async () => [],
     listGroupFolders: async () => folders.map((f) => ({ ...f })),
     createGroupFolder: async (mountPoint: string) => {
       const folder = { id: folders.length + 1, mountPoint, groups: [], groupPermissions: {} }

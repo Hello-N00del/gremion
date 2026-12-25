@@ -164,6 +164,7 @@ const kernelPages: CheckSite[] = [
   file(`${UI}routes/members/committees/new/+page.server.ts`)('action:default:1', 'kernel', 'idt.structure.manage', 'customer', COUNCIL),
   file(`${UI}routes/members/committees/[id]/+layout.server.ts`)('layout:load:1', 'kernel', 'idt.members.view', 'unit', MEMBER),
   file(`${UI}routes/members/committees/[id]/+page.server.ts`)('load:load:1', 'kernel', 'idt.membership.manage', 'unit', COUNCIL),
+  file(`${UI}routes/members/committees/[id]/folder/+server.ts`)('POST:POST:1', 'kernel', 'idt.structure.manage', 'unit', COUNCIL),
   file(`${UI}routes/members/committees/[id]/protokolle/+page.svelte`)('script:isAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   file(`${UI}routes/members/committees/[id]/protokolle/new/+page.server.ts`)('load:load:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   file(`${UI}routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts`)('load:load:1', 'kernel', 'idt.protocol.publish', 'unit', COUNCIL,

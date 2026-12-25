@@ -27,11 +27,12 @@ function open(selectedCommitteeId: string | null) {
     target.remove();
   };
   flushSync();
-  const select = target.querySelector('select')!;
+  // Looked up each time: the page may put a new one in place of the old.
+  const select = () => target.querySelector('select')!;
   return {
     select,
     // By its text: `value` is '' both for the first choice and for no choice at all.
-    shown: () => select.selectedOptions[0]?.textContent?.trim(),
+    shown: () => select().selectedOptions[0]?.textContent?.trim(),
     load(next: string | null) {
       props.data = loaded(next);
       flushSync();
@@ -42,7 +43,7 @@ function open(selectedCommitteeId: string | null) {
 describe('/protokolle filter, mounted', () => {
   it('shows "Alle Ausschüsse" again after the filter is reset', () => {
     const { select, shown, load } = open(null);
-    select.value = committee.id; // the visitor chooses, then sends the form
+    select().value = committee.id; // the visitor chooses, then sends the form
     load(committee.id);
     expect(shown()).toBe(committee.name);
     load(null); // "Filter zurücksetzen"
@@ -51,6 +52,13 @@ describe('/protokolle filter, mounted', () => {
 
   it('shows "Alle Ausschüsse" for a committee that is not one of the choices', () => {
     const { shown } = open('00000000-0000-4000-8000-000000000009');
+    expect(shown()).toBe('Alle Ausschüsse');
+  });
+
+  it('drops a choice that was not sent when such a filter is reset', () => {
+    const { select, shown, load } = open('00000000-0000-4000-8000-000000000009');
+    select().value = committee.id; // chosen, but the form is not sent
+    load(null); // "Filter zurücksetzen"
     expect(shown()).toBe('Alle Ausschüsse');
   });
 });

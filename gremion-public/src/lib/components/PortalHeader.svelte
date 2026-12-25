@@ -51,19 +51,14 @@
     apexNote?: string | null;
   } = $props();
 
-  // A link with an anchor points into the portal root, so for those "active"
-  // simply means we are on the landing page. `currentPath` is
-  // `$page.url.pathname`, which INCLUDES the base path, so compare against the
-  // base itself rather than a bare '/' (under BASE_PATH=/portal the portal root
-  // is `/portal`, and a proxy may or may not append the trailing slash).
-  const onLanding = $derived(currentPath === base || currentPath === `${base}/`);
-
-  // A link without an anchor is a page of its own and is current on its own
-  // path. Its href is relative to the open page when rendered on the server, so
-  // it is resolved against the current path before the two are compared.
+  // A link is current when it leads to the open page. Its href is relative to
+  // that page when rendered on the server, and so is `base`, so the href is
+  // resolved against the current path before the two are compared. A link with
+  // an anchor points into the start page; "Übersicht" alone stands for it.
+  // `currentPath` is `$page.url.pathname`, which includes the base path.
   const trim = (path: string) => path.replace(/\/$/, '');
   function isCurrent(href: string): boolean {
-    if (href.includes('#')) return onLanding && href.endsWith('#übersicht');
+    if (href.includes('#') && !href.endsWith('#übersicht')) return false;
     // Appended to the origin, not resolved against it: a path that starts with
     // two slashes would otherwise be read as a host name.
     const { pathname } = new URL(href, `http://localhost${currentPath}`);
