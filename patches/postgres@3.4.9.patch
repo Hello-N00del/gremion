@@ -1,0 +1,456 @@
+diff --git a/cf/src/connection.js b/cf/src/connection.js
+index 8e79170..73d5654 100644
+--- a/cf/src/connection.js
++++ b/cf/src/connection.js
+@@ -449,10 +449,18 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
++    // Also after a socket error: a statement may have arrived between the error and this close.
++    !initial && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++
++    // Nothing of a statement is carried over to the next connection.
++    query = results = errorResponse = null
++    result = new Result()
++    rows = 0
++    chunk = nextWriteTimer = null
++
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -776,7 +784,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       where a.typcategory = 'A'
+       group by b.oid, b.typarray
+       order by b.oid
+-    `], [], execute)
++    `], [], execute).catch(e => {
++      // The server's own error is still raised. A lost connection is not: what waited for it is answered,
++      // or moves to the next connection, which asks for the types again.
++      if (e.severity)
++        throw e
++      return []
++    })
+     types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))
+   }
+ 
+@@ -839,15 +853,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    const cursor = query
+     try {
+       const x = await Promise.resolve(query.cursorFn(result))
++      // The connection may have closed while the callback ran, and then this portal is gone.
++      if (cursor !== query)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
+-      write(Sync)
+-      query.reject(err)
++      cursor === query && write(Sync)
++      cursor.reject(err)
+     }
+   }
+ 
+diff --git a/cf/src/index.js b/cf/src/index.js
+index ffbe7ae..53b48ce 100644
+--- a/cf/src/index.js
++++ b/cf/src/index.js
+@@ -206,26 +206,40 @@ function Postgres(a, b) {
+     const c = open.length
+       ? open.shift()
+       : await new Promise((resolve, reject) => {
+-        const query = { reserve: resolve, reject }
++        // A refused reservation leaves the queue with its answer.
++        const query = { reserve: resolve, reject: e => (queries.remove(query), reject(e)) }
+         queries.push(query)
+         closed.length && connect(closed.shift(), query)
+       })
+ 
+     move(c, reserved)
+-    c.reserved = () => queue.length
++    const held = () => queue.length
+       ? c.execute(queue.shift())
+       : move(c, reserved)
+-    c.reserved.release = true
++    held.release = true
++    c.reserved = held
++
++    // A reservation ends with its connection.
++    let lost
++    c.onclose = e => {
++      lost = e
++      while (queue.length)
++        queue.shift().reject(e)
++    }
+ 
+     const sql = Sql(handler)
+     sql.release = () => {
+-      c.reserved = null
++      if (c.reserved !== held)
++        return
++      c.reserved = c.onclose = null
+       onopen(c)
+     }
+ 
+     return sql
+ 
+     function handler(q) {
++      if (lost)
++        return q.reject(lost)
+       c.queue === full
+         ? queue.push(q)
+         : c.execute(q) || move(c, full)
+@@ -238,12 +252,17 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(lost = e)
++          while (queries.length)
++            queries.shift().reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -291,6 +310,8 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+@@ -424,7 +445,12 @@ function Postgres(a, b) {
+     c.reserved = null
+     c.onclose && (c.onclose(e), c.onclose = null)
+     options.onclose && options.onclose(c.id)
+-    queries.length && connect(c, queries.shift())
++    if (queries.length) {
++      const next = queries.shift()
++      // A reservation stays queued until a connection is handed to it.
++      next.reserve && queries.push(next)
++      connect(c, next)
++    }
+   }
+ }
+ 
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716..480ade6 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -447,10 +447,18 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
++    // Also after a socket error: a statement may have arrived between the error and this close.
++    !initial && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++
++    // Nothing of a statement is carried over to the next connection.
++    query = results = errorResponse = null
++    result = new Result()
++    rows = 0
++    chunk = nextWriteTimer = null
++
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -774,7 +782,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       where a.typcategory = 'A'
+       group by b.oid, b.typarray
+       order by b.oid
+-    `], [], execute)
++    `], [], execute).catch(e => {
++      // The server's own error is still raised. A lost connection is not: what waited for it is answered,
++      // or moves to the next connection, which asks for the types again.
++      if (e.severity)
++        throw e
++      return []
++    })
+     types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))
+   }
+ 
+@@ -837,15 +851,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    const cursor = query
+     try {
+       const x = await Promise.resolve(query.cursorFn(result))
++      // The connection may have closed while the callback ran, and then this portal is gone.
++      if (cursor !== query)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
+-      write(Sync)
+-      query.reject(err)
++      cursor === query && write(Sync)
++      cursor.reject(err)
+     }
+   }
+ 
+diff --git a/cjs/src/index.js b/cjs/src/index.js
+index f09c61c..372de8d 100644
+--- a/cjs/src/index.js
++++ b/cjs/src/index.js
+@@ -205,26 +205,40 @@ function Postgres(a, b) {
+     const c = open.length
+       ? open.shift()
+       : await new Promise((resolve, reject) => {
+-        const query = { reserve: resolve, reject }
++        // A refused reservation leaves the queue with its answer.
++        const query = { reserve: resolve, reject: e => (queries.remove(query), reject(e)) }
+         queries.push(query)
+         closed.length && connect(closed.shift(), query)
+       })
+ 
+     move(c, reserved)
+-    c.reserved = () => queue.length
++    const held = () => queue.length
+       ? c.execute(queue.shift())
+       : move(c, reserved)
+-    c.reserved.release = true
++    held.release = true
++    c.reserved = held
++
++    // A reservation ends with its connection.
++    let lost
++    c.onclose = e => {
++      lost = e
++      while (queue.length)
++        queue.shift().reject(e)
++    }
+ 
+     const sql = Sql(handler)
+     sql.release = () => {
+-      c.reserved = null
++      if (c.reserved !== held)
++        return
++      c.reserved = c.onclose = null
+       onopen(c)
+     }
+ 
+     return sql
+ 
+     function handler(q) {
++      if (lost)
++        return q.reject(lost)
+       c.queue === full
+         ? queue.push(q)
+         : c.execute(q) || move(c, full)
+@@ -237,12 +251,17 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(lost = e)
++          while (queries.length)
++            queries.shift().reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +309,8 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+@@ -423,7 +444,12 @@ function Postgres(a, b) {
+     c.reserved = null
+     c.onclose && (c.onclose(e), c.onclose = null)
+     options.onclose && options.onclose(c.id)
+-    queries.length && connect(c, queries.shift())
++    if (queries.length) {
++      const next = queries.shift()
++      // A reservation stays queued until a connection is handed to it.
++      next.reserve && queries.push(next)
++      connect(c, next)
++    }
+   }
+ }
+ 
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccd..5b4139b 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -447,10 +447,18 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
++    // Also after a socket error: a statement may have arrived between the error and this close.
++    !initial && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++
++    // Nothing of a statement is carried over to the next connection.
++    query = results = errorResponse = null
++    result = new Result()
++    rows = 0
++    chunk = nextWriteTimer = null
++
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -774,7 +782,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       where a.typcategory = 'A'
+       group by b.oid, b.typarray
+       order by b.oid
+-    `], [], execute)
++    `], [], execute).catch(e => {
++      // The server's own error is still raised. A lost connection is not: what waited for it is answered,
++      // or moves to the next connection, which asks for the types again.
++      if (e.severity)
++        throw e
++      return []
++    })
+     types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))
+   }
+ 
+@@ -837,15 +851,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    const cursor = query
+     try {
+       const x = await Promise.resolve(query.cursorFn(result))
++      // The connection may have closed while the callback ran, and then this portal is gone.
++      if (cursor !== query)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
+-      write(Sync)
+-      query.reject(err)
++      cursor === query && write(Sync)
++      cursor.reject(err)
+     }
+   }
+ 
+diff --git a/src/index.js b/src/index.js
+index c7fba3d..d5a9e13 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -205,26 +205,40 @@ function Postgres(a, b) {
+     const c = open.length
+       ? open.shift()
+       : await new Promise((resolve, reject) => {
+-        const query = { reserve: resolve, reject }
++        // A refused reservation leaves the queue with its answer.
++        const query = { reserve: resolve, reject: e => (queries.remove(query), reject(e)) }
+         queries.push(query)
+         closed.length && connect(closed.shift(), query)
+       })
+ 
+     move(c, reserved)
+-    c.reserved = () => queue.length
++    const held = () => queue.length
+       ? c.execute(queue.shift())
+       : move(c, reserved)
+-    c.reserved.release = true
++    held.release = true
++    c.reserved = held
++
++    // A reservation ends with its connection.
++    let lost
++    c.onclose = e => {
++      lost = e
++      while (queue.length)
++        queue.shift().reject(e)
++    }
+ 
+     const sql = Sql(handler)
+     sql.release = () => {
+-      c.reserved = null
++      if (c.reserved !== held)
++        return
++      c.reserved = c.onclose = null
+       onopen(c)
+     }
+ 
+     return sql
+ 
+     function handler(q) {
++      if (lost)
++        return q.reject(lost)
+       c.queue === full
+         ? queue.push(q)
+         : c.execute(q) || move(c, full)
+@@ -237,12 +251,17 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(lost = e)
++          while (queries.length)
++            queries.shift().reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +309,8 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+@@ -423,7 +444,12 @@ function Postgres(a, b) {
+     c.reserved = null
+     c.onclose && (c.onclose(e), c.onclose = null)
+     options.onclose && options.onclose(c.id)
+-    queries.length && connect(c, queries.shift())
++    if (queries.length) {
++      const next = queries.shift()
++      // A reservation stays queued until a connection is handed to it.
++      next.reserve && queries.push(next)
++      connect(c, next)
++    }
+   }
+ }
+ 

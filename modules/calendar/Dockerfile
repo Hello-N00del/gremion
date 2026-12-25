@@ -17,6 +17,7 @@ RUN npm install -g corepack && corepack enable pnpm
 
 # Install workspace deps (cache-friendly: package manifests first).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 # @gremion/ports is the in-tree workspace package packages/ports; the in-image
 # path must match the repo path or `--frozen-lockfile` rejects the importer set.
 # The leaf also bundles @gremion/tenant-store (it opens the customer's lifecycle database through

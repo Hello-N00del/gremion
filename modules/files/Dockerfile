@@ -17,6 +17,7 @@ RUN npm install -g corepack && corepack enable pnpm
 
 # Install workspace deps (cache-friendly: package manifests first).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 COPY modules/files/package.json ./modules/files/
 RUN pnpm install --frozen-lockfile
 

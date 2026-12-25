@@ -19,6 +19,7 @@ RUN npm install -g corepack && corepack enable pnpm
 
 # Manifests first (cache-friendly); the panel depends on no workspace package.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 COPY apps/control-panel/package.json ./apps/control-panel/
 RUN pnpm install --frozen-lockfile --filter control-panel...
 

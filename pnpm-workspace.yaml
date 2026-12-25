@@ -42,6 +42,15 @@ onlyBuiltDependencies:
   - esbuild
   - msw
 
+# Patches to dependencies (patches/). postgres: a closed connection answers what it still held and carries none
+# of it over, and a transaction or a reservation ends with its connection
+# (packages/db/src/closed-connection.test.ts).
+# The key names ONE exact version: an install that resolves another one fails on the unused patch instead of
+# leaving the change out. To move the version, make the patch again for the new one (`pnpm patch`), or drop it
+# once a release does this itself. `node --test scripts/check-dependency-patches.test.mjs` holds the rest.
+patchedDependencies:
+  postgres@3.4.9: patches/postgres@3.4.9.patch
+
 # CVE floors. `scripts/check-cve-floors.mjs` (wired into `make lint`) pins each entry
 # against a committed floor table, asserts the lockfile absorbed it, asserts the
 # resolved tree honours it, and rejects an UNBOUNDED replacement — a bare
