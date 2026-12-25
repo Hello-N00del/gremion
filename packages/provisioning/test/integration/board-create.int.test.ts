@@ -1,6 +1,6 @@
 // The create flow for a module with a database of its own, on the scratch PostgreSQL 18 (run.mjs), through
 // the REAL pgModules, the REAL enableModule and the REAL gate. The module is the board's catalogue entry
-// with the declaration added (a fixture: the real module.json is the declaration unit's file), so the
+// with its database declaration pinned here (the shipped module.json declares one too), so the
 // migration chain that runs is the board's own.
 //
 //  - the server that answers nothing refuses the create BEFORE any state exists (no plt row of any kind);
@@ -42,7 +42,7 @@ function uuidv7(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-/** The board's catalogue entry with the database declaration the declaration unit adds (a fixture, never the file). */
+/** The board's catalogue entry with the database declaration this spec asserts on, pinned here. */
 function boardWithDatabase(): LifecycleModule {
   const real = loadModuleJsons(resolve(REPO, 'modules')).find((m) => m.id === 'board')!
   return {
