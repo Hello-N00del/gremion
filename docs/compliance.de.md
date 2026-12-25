@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=30e9bf9531fc609503fbe9222f820c8f9bde15bd716efc5013fbc661bdf1bfba -->
+<!-- i18n-sync: source=compliance.md sha256=7770078adbdcee891e9904fbf0d83c55c6a48a6d8e862776f408c745b82558eb -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -179,7 +179,8 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
   eine gelöschte Nachricht und die Ende-Ereignisse der Umfrage ebenso, sodass deren Frage, Antworten
   und Anzahlen denselben Weg gehen. Das sind die Enden, die die erstellende Person gesendet hat oder
   jemand, der in diesem Raum Nachrichten anderer löschen darf. Die Stimmen bleiben, mit Absender und
-  Antwortnummern, ohne die Antworttexte.
+  Antwortnummern, ohne die Antworttexte. Ein Ende, das jemand anderes gesendet hat, zählt nicht und
+  wird nicht gelöscht; es behält, was diese App hineingeschrieben hat.
 - **Wann ein Ende nicht gelöscht wird.** Wer die eigene Umfrage löscht, tut das mit dem eigenen
   Chat-Konto. Ein Ende, das jemand anderes aus einer anderen Matrix-App gesendet hat, bleibt dann,
   außer die erstellende Person darf in diesem Raum Nachrichten anderer löschen. Lässt sich ein Ende

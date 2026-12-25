@@ -92,7 +92,9 @@ export const DELETE: RequestHandler = async (event) => {
   if (own) {
     try {
       if (!(await isArchived(roomId))) {
-        await mc.redactEvent(accessToken, roomId, eventId, reason)
+        // A start or message that is deleted already is not redacted again, so that a repeated deletion
+        // reaches what is left.
+        if (!seen?.deleted) await mc.redactEvent(accessToken, roomId, eventId, reason)
         // The files read before the redaction, which empties the content.
         if (seen?.files) await removeFiles(seen.sender, seen.files.map((file) => file.mxc), roomId)
         // With the caller's own token: an end somebody else sent stays when they may not redact it.

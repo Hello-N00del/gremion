@@ -161,7 +161,8 @@ room (entry "Poll").
   answers leave the view. The chat server treats the start event like a deleted message, and the end
   events of the poll too, so their question, answers and counts go the same way. These are the ends
   sent by the creator, or by somebody who may delete other people's messages in the room. The votes
-  stay, with their sender and the answer numbers, without the answer texts.
+  stay, with their sender and the answer numbers, without the answer texts. An end sent by anybody
+  else does not count and is not deleted; it keeps what that client wrote.
 - **When an end is not deleted.** A creator deleting their own poll does so with their own chat
   account. An end that somebody else sent from another Matrix client then stays, unless the creator
   may delete other people's messages in that room. When an end cannot be deleted, the poll counts as

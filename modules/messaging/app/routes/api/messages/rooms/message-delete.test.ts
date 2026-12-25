@@ -941,6 +941,15 @@ describe('DELETE message: the ends of a poll', () => {
     expect(h.writeAuditEntry).not.toHaveBeenCalled()
   })
 
+  it('that are left go when the creator sends the deletion again, without a second redaction of the start', async () => {
+    h.getEvent.mockResolvedValue({ ...pollBy(ME), deleted: true, redactedBy: ME })
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(own()).toEqual([FIRST_END, SECOND_END])
+    expectNoServiceAccountUse()
+  })
+
   it('go also when the audit entry cannot be written', async () => {
     h.getEvent.mockResolvedValue(pollBy(OTHER))
     h.writeAuditEntry.mockRejectedValue(new Error('no database'))
@@ -950,7 +959,7 @@ describe('DELETE message: the ends of a poll', () => {
     expect(moderated()).toEqual([EVENT, FIRST_END, SECOND_END])
   })
 
-  it('are read and redacted with the power the service account takes once', async () => {
+  it('are read and redacted after the service account takes the power a refusal asks for', async () => {
     h.getEvent.mockResolvedValue({ ...pollBy(OTHER), deleted: true, redactedBy: BOT })
     h.getPollEndIdsAsAdmin.mockRejectedValueOnce(inProcess(403))
     h.redactEventAsAdmin.mockRejectedValueOnce(inProcess(403))
