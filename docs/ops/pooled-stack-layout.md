@@ -54,6 +54,14 @@ on that role. The statements carry a SCRAM-SHA-256 verifier, not the password, s
 each of the three passwords must be 16-256 printable ASCII characters without
 spaces.
 
+A panel or council requester role whose only fault is a missing marker membership
+is refused too. When it is the role `init` made, grant the marker by hand as the
+server admin and run `init` again:
+`GRANT plt_panel_requester TO "<PANEL_DB_USER>" WITH INHERIT FALSE, SET FALSE;`
+or `GRANT plt_council_requester TO gremion_ui_modules WITH INHERIT FALSE, SET FALSE;`.
+If the server has no role of the marker's name, make it first with
+`CREATE ROLE <marker> NOLOGIN NOINHERIT;`.
+
 `gremion-tenant init` writes the `etc/secrets/tenant-create` files (0600) from
 `state.env`; the compose file mounts that directory read-only into
 `tenant-create` only.

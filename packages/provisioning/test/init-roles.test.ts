@@ -114,11 +114,24 @@ describe.each(MAKERS)('$name checks a role before it changes it', ({ run, member
     expect(s.sent.filter((x) => !x.text.startsWith('SELECT '))).toEqual([])
   })
 
+  it('points a refusal to the page that says what makes a role its own', async () => {
+    await expect(run(server({ ...own, owned: 1 }).sql)).rejects.toMatchObject({ message: expect.stringContaining('docs/ops/pooled-stack-layout.md') })
+  })
+
   it('takes its own role again on a second run', async () => {
     // pg_auth_members may hold more than one row for one pair of roles
     const s = server({ memberOf: [...memberOf, ...memberOf] })
     await expect(run(s.sql)).rejects.toBeInstanceOf(Stop)
     expect(s.sent.at(-1)!.text).toMatch(/^ALTER ROLE .* PASSWORD 'SCRAM-SHA-256\$/)
+  })
+})
+
+describe.each(MAKERS.filter((m) => m.name !== 'ensurePanelRequester'))('$name, whose role name is fixed', ({ run, memberOf }) => {
+  it('names every setting that can give the name to another role of the server', async () => {
+    const refusal = (await run(server({ memberOf, owned: 1 }).sql).catch((e: unknown) => e)) as Error
+    for (const setting of ['PLATFORM_DB_USER', 'GREMION_DB_USER', 'CONTROL_DB_USER', 'KEYCLOAK_DB_USER', 'PANEL_DB_USER', 'KERNEL_API_DB_USER', 'UI_ENABLEMENT_DB_USER']) {
+      expect(refusal.message).toContain(setting)
+    }
   })
 })
 

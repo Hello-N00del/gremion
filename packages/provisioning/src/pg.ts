@@ -302,13 +302,14 @@ async function ownRoleExists(admin: Sql, role: string, memberships: readonly str
     problems.push(`it is a member of [${groups.join(', ')}], want [${memberships.join(', ')}]`)
   }
   if (problems.length) {
-    throw new ProvisioningError('PRECONDITION', `${what} ${role} already exists and is not one init made: ${problems.join('; ')}. Nothing was changed; ${check}`)
+    throw new ProvisioningError('PRECONDITION', `${what} ${role} already exists and is not one init made: ${problems.join('; ')}. Nothing was changed; ${check} (docs/ops/pooled-stack-layout.md)`)
   }
   return true
 }
 
 /** The access-record reader and the council requester carry fixed names, so another setting holds the wrong one. */
-const FIXED_NAME = 'its name is fixed: check that no other database role setting (PANEL_DB_USER, KERNEL_API_DB_USER, UI_ENABLEMENT_DB_USER) names it'
+const FIXED_NAME =
+  'its name is fixed: check that no other database role setting (PLATFORM_DB_USER, GREMION_DB_USER, CONTROL_DB_USER, KEYCLOAK_DB_USER, PANEL_DB_USER, KERNEL_API_DB_USER, UI_ENABLEMENT_DB_USER) names it'
 
 async function assertLoginOnly(admin: Sql, role: string, what: string): Promise<void> {
   const [r] = await admin<{ bad: boolean }[]>`
