@@ -20,10 +20,10 @@ interface Held {
 const ROLE_STATEMENT = /^(CREATE|ALTER) ROLE .* PASSWORD /
 
 function server(held?: Held, stopAt: RegExp = ROLE_STATEMENT) {
-  const sent: { text: string; params: unknown[] }[] = []
-  const answer = async (text: string, params: unknown[]): Promise<unknown[]> => {
+  const sent: { text: string; params: unknown[]; inTx: boolean }[] = []
+  const answer = async (text: string, params: unknown[], inTx: boolean): Promise<unknown[]> => {
     const q = text.replace(/\s+/g, ' ').trim()
-    sent.push({ text: q, params })
+    sent.push({ text: q, params, inTx })
     if (/to_reg(class|procedure)/.test(q)) return [{ present: true }]
     if (q.startsWith('SELECT format($1')) {
       let i = 1
@@ -38,14 +38,19 @@ function server(held?: Held, stopAt: RegExp = ROLE_STATEMENT) {
     }
     return []
   }
-  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) =>
-    answer(strings.reduce((a, s, i) => `${a}$${i}${s}`), values)) as unknown as Record<string, unknown>
-  sql.unsafe = (text: string, params: unknown[] = []) => answer(text, params)
-  sql.end = async () => {}
+  // the pool and a transaction are two handles, so that each statement says which one sent it
+  const handle = (inTx: boolean) => {
+    const h = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+      answer(strings.reduce((a, s, i) => `${a}$${i}${s}`), values, inTx)) as unknown as Record<string, unknown>
+    h.unsafe = (text: string, params: unknown[] = []) => answer(text, params, inTx)
+    h.end = async () => {}
+    return h
+  }
+  const sql = handle(false)
   sql.begin = async (fn: (tx: unknown) => Promise<unknown>) => {
-    sent.push({ text: 'BEGIN', params: [] })
-    const out = await fn(sql)
-    sent.push({ text: 'COMMIT', params: [] })
+    sent.push({ text: 'BEGIN', params: [], inTx: false })
+    const out = await fn(handle(true))
+    sent.push({ text: 'COMMIT', params: [], inTx: false })
     return out
   }
   return { sql: sql as unknown as Sql, sent }
@@ -122,9 +127,9 @@ describe.each(MAKERS.filter((m) => m.memberOf.length))('$name', ({ run }) => {
     // a role left without its marker would be refused by every later run
     const s = server(undefined, /^GRANT "plt_/)
     await expect(run(s.sql)).rejects.toBeInstanceOf(Stop)
-    const at = (re: RegExp) => s.sent.findIndex((x) => re.test(x.text))
-    expect(at(/^BEGIN$/)).toBeGreaterThanOrEqual(0)
-    expect(at(/^CREATE ROLE .* PASSWORD /)).toBeGreaterThan(at(/^BEGIN$/))
-    expect(at(/^COMMIT$/)).toBe(-1)
+    const the = (re: RegExp) => s.sent.filter((x) => re.test(x.text))
+    expect(the(/^CREATE ROLE .* PASSWORD /)).toEqual([expect.objectContaining({ inTx: true })])
+    expect(the(/^GRANT "plt_/)).toEqual([expect.objectContaining({ inTx: true })])
+    expect(the(/^COMMIT$/)).toEqual([])
   })
 })
