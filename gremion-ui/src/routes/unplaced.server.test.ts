@@ -72,6 +72,14 @@ describe('councilAdminNames', () => {
     expect(h.calledInRead).toBe(false)
   })
 
+  it('leaves out a part of a name that is an address, and an account with no other name', async () => {
+    h.subjects = ['a', 'b', 'c']
+    h.users.set('a', { firstName: 'ada@example.org', lastName: 'Lovelace', enabled: true })
+    h.users.set('b', { firstName: 'grace@example.org', enabled: true })
+    h.users.set('c', { enabled: true })
+    expect(await councilAdminNames()).toEqual(['Lovelace'])
+  })
+
   it('is an empty list when there is no council admin', async () => {
     expect(await councilAdminNames()).toEqual([])
   })
