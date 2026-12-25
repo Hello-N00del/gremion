@@ -110,6 +110,33 @@ function toVote(event: RelationsPage['chunk'][number]): PollData['votes'][number
   }
 }
 
+/** Every relation that relationsPage gives, page by page. */
+async function readRelations(relationsPage: (query: string) => Promise<unknown>): Promise<RelationsPage['chunk']> {
+  const relations: RelationsPage['chunk'] = []
+  let from: string | undefined
+  for (let pages = 0; pages === 0 || from; pages++) {
+    if (pages === MAX_RELATION_PAGES) throw new Error(`Poll relations exceed ${MAX_RELATION_PAGES} pages`)
+    const query = new URLSearchParams({ limit: String(RELATIONS_PER_PAGE) })
+    if (from) query.set('from', from)
+    const page = (await relationsPage(query.toString())) as RelationsPage
+    relations.push(...page.chunk)
+    from = page.next_batch
+  }
+  return relations
+}
+
+/** The ends that count: sent by the creator of the poll, or by somebody who may moderate the room. */
+async function endsThatCount(
+  relations: RelationsPage['chunk'],
+  creator: string,
+  powerLevels: () => Promise<unknown>,
+): Promise<RelationsPage['chunk']> {
+  const ends = relations.filter((e) => e.type === POLL_END)
+  if (ends.every((e) => e.sender === creator)) return ends
+  const levels = await powerLevels()
+  return ends.filter((e) => e.sender === creator || mayModerate(levels, e.sender))
+}
+
 /** The poll that `start` opens, with all its votes. null when there is no poll to show: no event, not a poll
  *  start, redacted, malformed, or an edit of a poll. relationsPage reads one page of the m.reference
  *  relations of the event; powerLevels reads the power levels of the room and is only called when somebody
@@ -124,26 +151,26 @@ export async function readPoll(
   const poll = parsePollStart(start.content)
   if (!poll) return null
 
-  const relations: RelationsPage['chunk'] = []
-  let from: string | undefined
-  for (let pages = 0; pages === 0 || from; pages++) {
-    if (pages === MAX_RELATION_PAGES) throw new Error(`Poll relations exceed ${MAX_RELATION_PAGES} pages`)
-    const query = new URLSearchParams({ limit: String(RELATIONS_PER_PAGE) })
-    if (from) query.set('from', from)
-    const page = (await relationsPage(query.toString())) as RelationsPage
-    relations.push(...page.chunk)
-    from = page.next_batch
-  }
-
-  let ends = relations.filter((e) => e.type === POLL_END)
-  if (ends.some((e) => e.sender !== start.sender)) {
-    const levels = await powerLevels()
-    ends = ends.filter((e) => e.sender === start.sender || mayModerate(levels, e.sender))
-  }
+  const relations = await readRelations(relationsPage)
+  const ends = await endsThatCount(relations, start.sender, powerLevels)
   return {
     poll,
     sender: start.sender,
     endedAt: ends.length > 0 ? Math.min(...ends.map((e) => e.origin_server_ts)) : null,
     votes: relations.filter((e) => e.type === POLL_RESPONSE).map(toVote),
   }
+}
+
+/** The ids of the ends that count on the poll that `start` opens. The start may be redacted: the text of an
+ *  end holds the question, the answers and the counts, so a deleted poll takes its ends along. relationsPage
+ *  and powerLevels are as for readPoll. */
+export async function readPollEndIds(
+  start: ServedEvent | null,
+  relationsPage: (query: string) => Promise<unknown>,
+  powerLevels: () => Promise<unknown>,
+): Promise<string[]> {
+  if (start?.type !== POLL_START) return []
+  const relations = await readRelations(relationsPage)
+  const ends = await endsThatCount(relations, start.sender, powerLevels)
+  return ends.filter((e) => !e.unsigned?.redacted_because).map((e) => e.event_id)
 }

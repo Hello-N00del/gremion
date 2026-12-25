@@ -108,3 +108,49 @@ describe('MatrixClient unread counts with polls', () => {
     expect(res.rooms.map((r) => [r.roomId, r.unreadCount])).toEqual([[FIRST, 1], [SECOND, 0]])
   })
 })
+
+describe('unread and sync after a poll was deleted', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // A redacted event keeps its type and loses its content. The redaction of an end names an id that is no
+  // entry of the conversation.
+  const gone = (id: string, type: string) => ({
+    event_id: id,
+    sender: '@a:matrix.test',
+    type,
+    origin_server_ts: 12,
+    content: {},
+    unsigned: { redacted_because: {} },
+  })
+  const redaction = (id: string) => ({
+    event_id: `$redaction-of-${id}`,
+    sender: '@a:matrix.test',
+    type: 'm.room.redaction',
+    origin_server_ts: 13,
+    redacts: id,
+    content: {},
+  })
+
+  it('shows the poll as one deleted entry, asks for no result and counts neither the end nor a redaction', async () => {
+    const events = [gone('$poll', START), gone('$end', END), redaction('$poll'), redaction('$end')]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.includes('/notifications')
+          ? json({ notifications: [entry(FIRST, END, false, {}), entry(FIRST, 'm.room.redaction')] })
+          : json({ next_batch: 's3', rooms: { join: { [FIRST]: { timeline: { events } } } } }),
+      ),
+    )
+
+    const [room] = (await (await client()).sync('user-token', 's2')).rooms
+
+    expect(room!.events).toEqual([
+      { eventId: '$poll', sender: '@a:matrix.test', senderDisplayName: '@a:matrix.test', type: START, body: '', url: undefined, ts: 12, deleted: true },
+    ])
+    expect(room!.redactions).toEqual(['$poll', '$end'])
+    expect(room!.pollUpdates).toEqual([])
+    expect(room!.unreadCount).toBe(0)
+  })
+})

@@ -36,6 +36,9 @@
     const input = field()
     const { selectionStart, selectionEnd, selectionDirection } = input
     flushSync(() => (revealed = !revealed))
+    // Lay the field out in its new type first: an older Chromium drops a selection set before that at the next
+    // frame, and the cursor lands at the start.
+    void input.offsetWidth
     input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
   }
 </script>

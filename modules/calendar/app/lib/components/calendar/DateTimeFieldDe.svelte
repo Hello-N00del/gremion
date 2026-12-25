@@ -141,8 +141,9 @@
     font-size: 0.875rem;
   }
   /* The field never gets narrower than its value ("TT.MM.JJJJ HH:MM" plus padding, with room for a scrollbar and
-     wider digit forms): where the button does not fit beside it, the button wraps below. */
-  .text { flex: 1 1 9.5rem; min-width: 9.5rem; max-width: 100%; padding: 0 0.75rem; }
+     wider digit forms, also where each character takes whole pixels): where the button does not fit beside it, the
+     button wraps below. */
+  .text { flex: 1 1 10rem; min-width: 10rem; max-width: 100%; padding: 0 0.75rem; }
   /* With a coarse pointer the text is 16px or the larger text size setting (app.css, #219), so the room for date
      and time (under 9em with the widest digits) is counted in em of the field, plus its padding and border; never
      wider than the box it stands in. */

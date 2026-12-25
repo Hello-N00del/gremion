@@ -28,6 +28,8 @@ const { matrixClient, synapseClient, mintToken, roomNameFromMatrixId, dmRoomName
       getEvent: vi.fn(),
       redactEvent: vi.fn(),
       getPoll: vi.fn(),
+      getPollEndIds: vi.fn(),
+      holdsFile: vi.fn(),
       sendPollEvent: vi.fn(),
       uploadMedia: vi.fn(),
       downloadMedia: vi.fn(),
@@ -151,7 +153,7 @@ describe('messages backend seam — MESSAGES_BACKEND unset → inprocess delegat
   // accessors — messages.rooms → getJoinedRooms + unreadMessageCountsByRoom,
   // video.meeting-room → createRoom + inviteUser + joinRoom (+ synapse.forceJoinRoom),
   // auth.matrix-device → synapse.deleteDevice, and polls use messages.list and
-  // messages.send — so the accessor count (21) exceeds the op count (15). The remaining route-level ops (video.openid-token /
+  // messages.send — so the accessor count (23) exceeds the op count (15). The remaining route-level ops (video.openid-token /
   // video.widget-action) are covered by their own route tests, not here.
   const OP_DELEGATION: ReadonlyArray<{ op: string; run: (b: import('./index').MessagesBackendPort) => unknown; spy: () => ReturnType<typeof vi.fn> }> = [
     { op: 'messages.sync', run: (b) => b.matrix().sync('t', 's'), spy: () => matrixClient.sync },
@@ -165,6 +167,8 @@ describe('messages backend seam — MESSAGES_BACKEND unset → inprocess delegat
     { op: 'messages.list(eventId)', run: (b) => b.matrix().getEvent('t', '!r', '$e'), spy: () => matrixClient.getEvent },
     { op: 'messages.redact', run: (b) => b.matrix().redactEvent('t', '!r', '$e'), spy: () => matrixClient.redactEvent },
     { op: 'messages.list(pollId)', run: (b) => b.matrix().getPoll('t', '!r', '$p'), spy: () => matrixClient.getPoll },
+    { op: 'messages.list(pollId, ends)', run: (b) => b.matrix().getPollEndIds('t', '!r', '$p'), spy: () => matrixClient.getPollEndIds },
+    { op: 'messages.list(files)', run: (b) => b.matrix().holdsFile('t', '!r', ['mxc://s/x']), spy: () => matrixClient.holdsFile },
     { op: 'messages.send(type)', run: (b) => b.matrix().sendPollEvent('t', '!r', 'org.matrix.msc3381.poll.end', {}), spy: () => matrixClient.sendPollEvent },
     { op: 'messages.media.upload', run: (b) => b.matrix().uploadMedia('t', new ArrayBuffer(1), 'image/png', 'f'), spy: () => matrixClient.uploadMedia },
     { op: 'messages.media.download', run: (b) => b.matrix().downloadMedia('mxc://s/x'), spy: () => matrixClient.downloadMedia },

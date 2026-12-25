@@ -48,6 +48,14 @@
 .gp-field-button {
   cursor: pointer;
 }
+/* A long chosen name wraps inside the button instead of widening it past the screen. */
+.gp-field-button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gp-field-button > svg {
+  flex: none;
+}
 .gp-icon-button {
   display: inline-grid;
   place-items: center;
@@ -76,6 +84,9 @@
 .gp-popover {
   z-index: 60;
   min-width: var(--bits-select-anchor-width, var(--bits-combobox-anchor-width, var(--bits-dropdown-menu-anchor-width, auto)));
+  /* Never wider than the screen: a long name wraps inside the list. */
+  max-width: calc(100vw - 16px);
+  overflow-wrap: anywhere;
   padding: var(--popover-padding);
   color: var(--popover-text);
   background: var(--popover-background);
@@ -117,6 +128,7 @@
   color: var(--popover-text-muted);
 }
 .gp-check {
+  flex: none;
   color: var(--popover-item-selected-indicator);
 }
 .gp-popover-empty:empty {

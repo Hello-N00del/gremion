@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=1082e253e9a4abeefbdfffaa87b031474f4f50c7cd6c4f5267099b1f13cec1a0 -->
+<!-- i18n-sync: source=compliance.md sha256=8b44ae64aba9340a6003a9ee607dc0080a3599dfeb5818099f5d1b427d691cb4 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -103,9 +103,16 @@ alles wird entfernt.
   Vorschaubild, das die App neben der Datei hochgeladen hat.
 - **Wann eine Datei nicht entfernt wird.** Eine Löschung in einer anderen Chat-App entfernt keine
   Datei. In einer verschlüsselten Nachricht ist auch die Adresse der Datei verschlüsselt, ihre Datei
-  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, bleibt die Nachricht gelöscht,
-  der Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum und der Zahl der
-  Dateien. Das Entfernen wird nicht wiederholt, auch nicht durch erneutes Löschen der Nachricht.
+  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, versucht Gremion es innerhalb
+  derselben Anfrage noch zweimal, und gar nicht mehr, sobald fünf Sekunden vergangen sind. Bleibt
+  eine Datei auch dann, macht das die Löschung nicht rückgängig: Die Nachricht bleibt gelöscht, der
+  Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum, der Zahl der Dateien,
+  dem Status oder der Art des Fehlers und den Medien-IDs. Später wird es nicht erneut versucht, auch
+  nicht durch erneutes Löschen der Nachricht. Eine solche Datei entfernt der Betreiber über die
+  Admin-API des Chat-Servers (`DELETE /_synapse/admin/v1/media/<Servername>/<Medien-ID>`). Die Zeile
+  kann auch eine Datei eines anderen Kontos nennen, wenn eine mit einer anderen Chat-App geschriebene
+  Nachricht sie genannt und der Chat-Server nicht beantwortet hat, wer sie hochgeladen hat; ein
+  `GET` auf dieselbe Adresse nennt das Konto.
 - **Wie lange eine nicht entfernte Datei bleibt.** Sie bleibt im Medienspeicher und unterliegt
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem
   letzten Abruf der Datei vom Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine
@@ -163,8 +170,8 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Wer genannt wird.** Abstimmende werden mit dem gespeicherten Namen der Person genannt, nie mit
   einem aus der Chat-ID gebildeten Namen, und nur solange das Chat-Konto eingeschaltet ist. Alle
   anderen werden als Personen ohne Namen gezählt. Die App hält einen Namen und den Zustand eines
-  Chat-Kontos bis zu 5 Minuten im Speicher; ein Löschlauf leert ihn. Was eine Löschung bewirkt, steht
-  in §1.2: Die Stimme zählt weiter, der Name wird nicht gezeigt.
+  Chat-Kontos bis zu 5 Minuten im Speicher; ein Löschlauf, der das Chat-Konto erreicht, leert ihn.
+  Was eine Löschung bewirkt, steht in §1.2: Die Stimme zählt weiter, der Name wird nicht gezeigt.
 - **Wer eine Umfrage beendet.** In Gremion nur die erstellende Person. Ein Ende, das aus einer
   anderen Matrix-App gesendet wird, zählt ebenfalls, wenn die absendende Person in diesem Raum
   Nachrichten anderer löschen darf.
@@ -175,10 +182,21 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
   Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
 - **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).
-  Frage und Antworten verschwinden aus der Ansicht, und der Chat-Server behandelt das Start-Ereignis
-  wie eine gelöschte Nachricht. Die Stimmen bleiben, mit Absender und Antwortnummern, ohne die
-  Antworttexte. Das Ende-Ereignis einer beendeten Umfrage wird nicht mitgelöscht: Es behält Frage,
-  Antworten und Anzahlen auf dem Chat-Server.
+  Frage und Antworten verschwinden aus der Ansicht. Der Chat-Server behandelt das Start-Ereignis wie
+  eine gelöschte Nachricht und die Ende-Ereignisse der Umfrage ebenso, sodass deren Frage, Antworten
+  und Anzahlen denselben Weg gehen. Das sind die Enden, die die erstellende Person gesendet hat oder
+  jemand, der in diesem Raum Nachrichten anderer löschen darf. Die Stimmen bleiben, mit Absender und
+  Antwortnummern, ohne die Antworttexte. Ein Ende, das jemand anderes gesendet hat, zählt nicht und
+  wird nicht gelöscht; es behält, was diese App hineingeschrieben hat.
+- **Wann ein Ende nicht gelöscht wird.** Wer die eigene Umfrage löscht, tut das mit dem eigenen
+  Chat-Konto. Ein Ende, das jemand anderes aus einer anderen Matrix-App gesendet hat, bleibt dann,
+  außer die erstellende Person darf in diesem Raum Nachrichten anderer löschen. Lässt sich ein Ende
+  nicht löschen, gilt die Umfrage trotzdem als gelöscht, und das Serverprotokoll erhält eine Zeile mit
+  dem Raum. Ein erneut gesendetes Löschen versucht es wieder; die Seite bietet dafür keinen Knopf.
+  Sendet es eine Administratorin oder ein Administrator, die die Umfrage nicht erstellt haben, in
+  einem Raum, in dem sie Nachrichten löschen können (§1.1), entfernt es auch ein Ende, das die
+  erstellende Person nicht entfernen konnte. Ein Löschen in einer anderen Matrix-App entfernt kein
+  Ende, und eine Bearbeitung einer Umfrage aus einer anderen Matrix-App wird nicht mitgelöscht.
 - **Wie lange.** Umfragen und Stimmen sind Ereignisse des Chatraums. Sie fallen unter die Zeile
   RC-MSG-ROOM des [Aufbewahrungskatalogs](./compliance/retention-catalogue.md) und bestehen so lange
   wie ihr Raum.
@@ -199,8 +217,8 @@ Büroklammer-Menü („Foto oder Video“ oder „Datei“).
   wurde) entfernt zuerst die Dateien, die die Nachrichten des Raums nennen und die ihre Absender
   hochgeladen haben. Solange eine davon nicht entfernt werden kann, bleibt der Raum bestehen, und das
   Löschen lässt sich wiederholen. Dateien verschlüsselter Nachrichten, Dateien von Nachrichten, die in
-  einer anderen Matrix-App gelöscht wurden, und Uploads, die keine Nachricht nennt, sind über den Raum
-  nicht zu finden.
+  einer anderen Matrix-App gelöscht wurden oder deren Dateien sich damals nicht entfernen ließen, und
+  Uploads, die keine Nachricht nennt, sind über den Raum nicht zu finden.
 - **Das Archivieren eines Raums** behält seine Dateien.
 - **Beim Löschen einer Person** bleiben ihre Dateien wie ihre Nachrichten (§1.2). Ein Name in einer
   Datei oder in einem Dateinamen bleibt.
@@ -212,8 +230,12 @@ Büroklammer-Menü („Foto oder Video“ oder „Datei“).
 - **Wie lange sonst.** So lange wie der Raum: Zeile RC-MSG-ROOM des
   [Aufbewahrungskatalogs](./compliance/retention-catalogue.md).
 - **Nicht gesendete Uploads.** Dateien werden beim Senden der Nachricht hochgeladen. Wird das Senden
-  aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Eine
-  übrig gebliebene Datei verschwindet nach der 365-Tage-Regel.
+  aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Der
+  Server tut das nur, solange die Upload-Quittung gültig ist (60 Minuten), für ein Mitglied des Raums
+  und solange der Raum nicht archiviert ist. Vor dem Entfernen sucht er nach einer Nachricht dieser
+  Person im Raum, die die Datei enthält, und lehnt ab, wenn es eine gibt: Eine gesendete Datei geht
+  mit dem Löschen ihrer Nachricht. Er versucht das Entfernen einmal. Eine übrig gebliebene Datei
+  verschwindet nach der 365-Tage-Regel.
 - **Was eine Datei enthält.** Ein Foto, das als „Foto oder Video“ gewählt wird, wird vor dem Hochladen
   im Browser neu gezeichnet; dabei werden der Ort und die übrigen Kameradaten entfernt. Videos, GIFs
   und alles, was als „Datei“ gesendet wird, werden unverändert gespeichert und können den Aufnahmeort

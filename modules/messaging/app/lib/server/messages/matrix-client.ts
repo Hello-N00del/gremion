@@ -11,7 +11,7 @@ import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpar
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
-import { findSent, SEND_ID } from './send-once'
+import { findOwn, findSent, SEND_ID } from './send-once'
 import {
   isPollType,
   parsePollStart,
@@ -19,6 +19,7 @@ import {
   POLL_RESPONSE,
   POLL_START,
   readPoll,
+  readPollEndIds,
   type PollData,
   type PollInfo
 } from './polls/poll-events'
@@ -699,6 +700,22 @@ class MatrixClient {
     )
   }
 
+  // The ids of a poll's ends, also when its start is redacted. Only the end events are asked for.
+  async getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]> {
+    const room = encodeURIComponent(roomId)
+    const ends = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference/${POLL_END}`
+    return readPollEndIds(
+      await this.fetchEvent(userToken, roomId, eventId),
+      (query) => this.cs('GET', `${ends}?${query}`, userToken),
+      () => this.cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken)
+    )
+  }
+
+  // And the same as the admin bot, for moderation. Not part of the backend port.
+  async getPollEndIdsAsAdmin(roomId: string, eventId: string): Promise<string[]> {
+    return this.getPollEndIds(this.adminToken, roomId, eventId)
+  }
+
   private async redact(token: string, roomId: string, eventId: string, reason?: string): Promise<void> {
     const txnId = crypto.randomUUID()
     await this.cs(
@@ -721,6 +738,17 @@ class MatrixClient {
     const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
     const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId)
     return sent ?? this.send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+  }
+
+  // Whether one of the newest messages of the person holds one of the files, read with their own token.
+  async holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const found = await findOwn(
+      (query) => this.cs('GET', `${path}?${query}`, userToken),
+      await this.getUserId(userToken),
+      (content) => parseFiles(content)?.files.some((file) => file.mxc !== null && mxcs.includes(file.mxc))
+    )
+    return found !== null
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.

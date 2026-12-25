@@ -335,11 +335,11 @@ class SynapseAdminClient {
    *  The content of a message is free, so only a file of this server counts, when a request for it fails or its
    *  removal is answered with nothing removed. An address that is unreadable, names another server, is unknown here
    *  or is the file of somebody else is skipped and not counted: it can never be removed, and a repeat could never
-   *  succeed. `onFailure` is told the error of each counted one. */
+   *  succeed. `onFailure` is told the error and the address of each counted one. */
   async removeFilesOf(
     sender: string,
     mxcs: ReadonlyArray<string | null>,
-    onFailure?: (error: unknown) => void
+    onFailure?: (error: unknown, mxc: string) => void
   ): Promise<number> {
     const own = [...new Set(mxcs)].filter((mxc): mxc is string => this.ownMediaId(mxc) !== null)
     let next = 0
@@ -351,7 +351,7 @@ class SynapseAdminClient {
           if ((await this.getFileUploader(mxc)) === sender) await this.deleteFile(mxc)
         } catch (err) {
           failed++
-          onFailure?.(err)
+          onFailure?.(err, mxc)
         }
       }
     }

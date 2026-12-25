@@ -91,9 +91,15 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
     }
 
     case 'messages.list': {
+      // With files: only whether a message of the user holds one of them.
+      if (Array.isArray(body.files)) {
+        return { held: await matrix.holdsFile(str(body.userToken), str(body.roomId), body.files.map(str)) }
+      }
       // With a pollId: that poll with its votes instead of the history.
       const pollId = optStr(body.pollId)
       if (pollId !== undefined) {
+        // With ends: only the ids of the poll's ends, also for a redacted start.
+        if (body.ends === true) return { ends: await matrix.getPollEndIds(str(body.userToken), str(body.roomId), pollId) }
         return { poll: await matrix.getPoll(str(body.userToken), str(body.roomId), pollId) }
       }
       // With an eventId: that one event instead of the history.

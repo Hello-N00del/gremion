@@ -59,9 +59,9 @@ Kernel app (`app/routes/`):
 Leaf (`src/operations.ts`), shared-secret guard except `/healthz`, all `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` and
-`/api/v1/auth/{matrix-token,matrix-device}`. Polls and files have no leaf operation of their own:
-`messages/list` also reads one poll or one event, and `messages/send` also sends a poll event or a
-message of files.
+`/api/v1/auth/{matrix-token,matrix-device}`. Polls and the message of files have no leaf operation
+of their own: `messages/list` also reads one poll, the ids of a poll's ends or one event, and
+`messages/send` also sends a poll event or a message of files.
 
 ## Polls
 
@@ -74,6 +74,9 @@ A chat poll is an opinion poll, not a resolution
   result is hidden until the end. Our own key `org.gremion.poll.show_voters` asks for a result with
   names; without it the result has counts only. Edits of a poll are not applied. Other Matrix clients
   find a plain text of the question and the answers in the event.
+- **Deleting.** A poll is deleted by the route that deletes a message. It redacts the start and then
+  the end events, whose text holds the question, the answers and the counts
+  ([`docs/compliance.md`](../../docs/compliance.md) §1.3 says which ends and when one stays).
 - **Votes** are read through the relations list of the start event. Per person the newest vote before
   the end counts.
 - **Timeline.** Votes and ends are left out of the first sync and of the history. The first sync
@@ -90,8 +93,10 @@ A chat poll is an opinion poll, not a resolution
 | Download only | HEIC, PDF, plain text (`.txt`), Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); pictures and videos sent as "File" |
 | Refused | everything else, among it SVG, HTML and office documents with macros |
 
-The type is read from the bytes of the file. The name counts only for plain text and office
-documents.
+The type is read from the bytes of the file. The name counts only for plain text, office documents
+and MP4. For WebM the page says whether it is sound or video. An MP4 file of a general brand, such as
+`mp42` or `isom`, is sound when its name ends in `.m4a` or `.m4b` or the page says so, unless it has
+a video track.
 
 **Limits.**
 
@@ -99,18 +104,23 @@ documents.
 - One message holds up to 20 photos and videos, or one other file, with up to 2000 characters of
   text.
 - Per app process, three uploads of one person run at the same time, and 120 MB of announced uploads
-  in all. Otherwise the answer is `busy` with `Retry-After`.
+  in all. While another customer has asked for an upload within the last 10 minutes, one customer
+  gets no new upload that would take it past 78 MB of them; uploads already running go on. An upload
+  that gets no place is answered `busy` with `Retry-After`.
 - An upload ends with `upload_timeout` after 60 seconds without a byte, or after a time that follows
   from its announced length: 120 seconds, up to about 524 seconds for the largest.
 - No daily amount per person is configured. To set one, add `media_upload_limits` (a list of
   `time_period` and `max_size`) to [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) and rebuild
-  the Synapse image. The upload route then answers `upload_limit`.
+  the Synapse image. The upload route then answers `upload_limit`. The render tests of
+  `synapse/test` and their golden files then have to be changed too.
 
 **From upload to message.** `POST .../media` stores one file in the chat server and answers with a
 receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one
 message from receipts only, so the server takes no file address from the page. Sync and history
 list the files of a message without their addresses. `DELETE .../media` removes uploads that were
-not sent.
+not sent. It refuses, and removes nothing, when a receipt has expired (`upload_expired`), the person
+is no member of the room any more (`forbidden`), the room is archived (`room_archived`) or a message
+of the person in the room holds one of the files (`file_sent`).
 
 **In Matrix.** A message with one file has the standard form. A message with several files carries
 the standard fields of the first one and all of them under `org.gremion.message.files`

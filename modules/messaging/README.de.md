@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=84691b4a92690aa502b7ded35b5987dd05e8dffb4fd4e04f0318396e5c3de480 -->
+<!-- i18n-sync: source=README.md sha256=6d8a1a13bcd98fcf9a7bc8263de7003d0aea3cd48f8003266f1a301ef92f4c4e -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -60,9 +60,10 @@ Kernel-App (`app/routes/`):
 Leaf (`src/operations.ts`), Guard mit gemeinsamem Geheimnis außer bei `/healthz`, alle `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` und
-`/api/v1/auth/{matrix-token,matrix-device}`. Umfragen und Dateien haben keine eigene Leaf-Operation:
-`messages/list` liest auch eine einzelne Umfrage oder ein einzelnes Ereignis, und `messages/send`
-sendet auch ein Umfrage-Ereignis oder eine Nachricht mit Dateien.
+`/api/v1/auth/{matrix-token,matrix-device}`. Umfragen und die Nachricht mit Dateien haben keine
+eigene Leaf-Operation: `messages/list` liest auch eine einzelne Umfrage, die IDs der Enden einer
+Umfrage oder ein einzelnes Ereignis, und `messages/send` sendet auch ein Umfrage-Ereignis oder eine
+Nachricht mit Dateien.
 
 ## Umfragen
 
@@ -77,6 +78,10 @@ sieht).
   bis zum Ende verborgen bleibt. Unser eigener Schlüssel `org.gremion.poll.show_voters` verlangt ein
   Ergebnis mit Namen; ohne ihn enthält das Ergebnis nur Anzahlen. Bearbeitungen einer Umfrage werden
   nicht übernommen. Andere Matrix-Apps finden im Ereignis einen Klartext aus Frage und Antworten.
+- **Löschen.** Eine Umfrage wird über dieselbe Route gelöscht wie eine Nachricht. Sie löscht den
+  Start und danach die Ende-Ereignisse, deren Text Frage, Antworten und Anzahlen enthält
+  ([`docs/compliance.de.md`](../../docs/compliance.de.md) §1.3 sagt, welche Enden und wann eines
+  bleibt).
 - **Stimmen** werden über die Relationsliste des Start-Ereignisses gelesen. Je Person zählt die neueste
   Stimme vor dem Ende.
 - **Verlauf.** Stimmen und Enden fehlen im ersten Sync und im Verlauf. Der erste Sync betrachtet
@@ -94,8 +99,10 @@ sieht).
 | Nur zum Herunterladen | HEIC, PDF, reiner Text (`.txt`), Word, Excel und PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); Bilder und Videos, die als „Datei“ gesendet werden |
 | Abgelehnt | alles andere, darunter SVG, HTML und Office-Dokumente mit Makros |
 
-Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text und bei
-Office-Dokumenten.
+Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text, bei
+Office-Dokumenten und bei MP4. Bei WebM sagt die Seite, ob es Ton oder Video ist. Eine MP4-Datei mit
+einer allgemeinen Kennung wie `mp42` oder `isom` gilt als Ton, wenn ihr Name auf `.m4a` oder `.m4b`
+endet oder die Seite es sagt, außer sie hat eine Videospur.
 
 **Grenzen.**
 
@@ -103,19 +110,25 @@ Office-Dokumenten.
 - Eine Nachricht enthält bis zu 20 Fotos und Videos oder eine andere Datei, mit bis zu 2000 Zeichen
   Text.
 - Je App-Prozess laufen drei Uploads einer Person gleichzeitig und insgesamt 120 MB angekündigte
-  Uploads. Darüber hinaus lautet die Antwort `busy` mit `Retry-After`.
+  Uploads. Hat in den letzten 10 Minuten ein anderer Kunde einen Upload angefragt, bekommt ein Kunde
+  keinen neuen Upload, der ihn davon über 78 MB brächte; laufende Uploads laufen weiter. Ein Upload,
+  der keinen Platz bekommt, wird mit `busy` und `Retry-After` beantwortet.
 - Ein Upload endet mit `upload_timeout` nach 60 Sekunden ohne ein Byte oder nach einer Zeit, die sich
   aus seiner angekündigten Länge ergibt: 120 Sekunden, beim größten bis zu etwa 524 Sekunden.
 - Eine Tagesmenge je Person ist nicht eingestellt. Wer eine setzen will, trägt `media_upload_limits`
   (eine Liste aus `time_period` und `max_size`) in
   [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) ein und baut das Synapse-Image neu. Die
-  Upload-Route antwortet dann mit `upload_limit`.
+  Upload-Route antwortet dann mit `upload_limit`. Die Render-Tests in `synapse/test` und ihre
+  Golden-Dateien sind dann ebenfalls anzupassen.
 
 **Vom Upload zur Nachricht.** `POST .../media` speichert eine Datei auf dem Chat-Server und antwortet
 mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut
 eine Nachricht nur aus Quittungen, der Server übernimmt also keine Dateiadresse von der Seite. Sync
 und Verlauf führen die Dateien einer Nachricht ohne ihre Adressen auf. `DELETE .../media` entfernt
-Uploads, die nicht gesendet wurden.
+Uploads, die nicht gesendet wurden. Es lehnt ab und entfernt nichts, wenn eine Quittung abgelaufen
+ist (`upload_expired`), die Person kein Mitglied des Raums mehr ist (`forbidden`), der Raum
+archiviert ist (`room_archived`) oder eine Nachricht der Person im Raum eine der Dateien enthält
+(`file_sent`).
 
 **In Matrix.** Eine Nachricht mit einer Datei hat die Standardform. Eine Nachricht mit mehreren Dateien
 trägt die Standardfelder der ersten und alle unter `org.gremion.message.files`

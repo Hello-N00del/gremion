@@ -278,6 +278,30 @@ class ServiceMatrixClient implements MatrixClientPort {
     return res.poll
   }
 
+  // With ends the same call answers only the ids of the poll's ends.
+  async getPollEndIds(userToken: string, roomId: string, pollId: string): Promise<string[]> {
+    const res = await this.leaf.leafJson<{ ends?: string[] }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, pollId, ends: true },
+      true,
+    )
+    if (!Array.isArray(res.ends)) throw new MessagesServiceError(502, 'messages.list answered without the ends of a poll')
+    return res.ends
+  }
+
+  // With files the same call answers only whether a message of the user holds one of them.
+  async holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const res = await this.leaf.leafJson<{ held?: boolean }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, files: mxcs },
+      true,
+    )
+    if (typeof res.held !== 'boolean') throw new MessagesServiceError(502, 'messages.list answered without whether a file is held')
+    return res.held
+  }
+
   // And messages.send with a type sends a poll event.
   async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')

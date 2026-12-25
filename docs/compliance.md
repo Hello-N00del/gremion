@@ -94,9 +94,14 @@ stored text goes later, the attached files at once, and not all of it goes.
   uploaded beside the file.
 - **When a file is not removed.** A deletion made in another chat app removes no file. In an
   encrypted message the address of a file is encrypted too, so its file stays. When the chat server
-  cannot remove a file, the message stays deleted, the chat shows no error and the server log gets
-  a line with the room and the number of files. The removal is not tried again, also not by
-  deleting the message again.
+  cannot remove a file, Gremion tries twice more within the same request, and not at all once five
+  seconds have passed. A file that still stays does not undo the deletion: the message stays
+  deleted, the chat shows no error and the server log gets one line with the room, the number of
+  files, the status or kind of the error and the media ids. Nothing tries again later, also not
+  deleting the message again. An operator removes such a file with the admin API of the chat server
+  (`DELETE /_synapse/admin/v1/media/<server name>/<media id>`). The line can also name a file of
+  another account, when a message written with another chat app named one and the chat server did
+  not answer who uploaded it; a `GET` of the same address says who did.
 - **How long a file that is not removed stays.** It stays in the media store under
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). The 365 days count from the
   last time the file was fetched from the chat server, or from the upload if it never was, so a
@@ -148,8 +153,8 @@ room (entry "Poll").
 - **Who is named.** A voter is named by the stored name of the person, never by a name made from the
   chat id, and only while the chat account is switched on. Every other voter is counted as a person
   without a name. The app keeps a name and the state of a chat account in memory for up to 5
-  minutes; an erasure run clears them. §1.2 says what an erasure does: the vote stays counted, the
-  name is not shown.
+  minutes; an erasure run that reaches the chat account clears them. §1.2 says what an erasure does:
+  the vote stays counted, the name is not shown.
 - **Who ends a poll.** In Gremion only its creator. An end sent from another Matrix client also
   counts when its sender may delete other people's messages in that room.
 - **Hidden result.** The creator can choose to show the result only after the end. When the room is
@@ -158,10 +163,19 @@ room (entry "Poll").
 - **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
   earlier votes stay in the chat server.
 - **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and
-  answers leave the view, and the chat server treats the start event like a deleted message. The
-  votes stay, with their sender and the answer numbers, without the answer texts. The end event of an
-  ended poll is not deleted with it: it keeps the question, the answers and the counts in the chat
-  server.
+  answers leave the view. The chat server treats the start event like a deleted message, and the end
+  events of the poll too, so their question, answers and counts go the same way. These are the ends
+  sent by the creator, or by somebody who may delete other people's messages in the room. The votes
+  stay, with their sender and the answer numbers, without the answer texts. An end sent by anybody
+  else does not count and is not deleted; it keeps what that client wrote.
+- **When an end is not deleted.** A creator deleting their own poll does so with their own chat
+  account. An end that somebody else sent from another Matrix client then stays, unless the creator
+  may delete other people's messages in that room. When an end cannot be deleted, the poll counts as
+  deleted all the same and the server log gets a line with the room. A deletion that is sent again
+  tries it again; the page offers no button for that. Sent by an administrator who did not create
+  the poll, in a room where they can delete messages (§1.1), it also removes an end that the creator
+  could not. A deletion made in another Matrix client removes no end, and an edit of a poll made in
+  another Matrix client is not deleted with the poll.
 - **How long.** Polls and votes are events of the chat room. They fall under the row RC-MSG-ROOM of
   the [retention catalogue](./compliance/retention-catalogue.md) and live as long as their room.
 
@@ -179,8 +193,8 @@ A member sends photos, videos, sound and documents in a chat message, from the p
 - **Deleting a room** (by an ITAdmin, or at the end of the 30 days after the module was switched
   off) first removes the files that the messages of the room name and that their sender uploaded.
   While one of them cannot be removed, the room stays and the deletion can be repeated. Files of
-  encrypted messages, files of messages that were deleted in another Matrix client and uploads that
-  no message names cannot be found through the room.
+  encrypted messages, files of messages that were deleted in another Matrix client or whose files
+  could not be removed then, and uploads that no message names cannot be found through the room.
 - **Archiving a room** keeps its files.
 - **Erasing a person** keeps their files like their messages (§1.2). A name inside a file or in a
   file name stays.
@@ -191,8 +205,11 @@ A member sends photos, videos, sound and documents in a chat message, from the p
 - **How long otherwise.** As long as the room: row RC-MSG-ROOM of the
   [retention catalogue](./compliance/retention-catalogue.md).
 - **Uploads that are not sent.** Files are uploaded when the message is sent. When a send is given
-  up and no message can hold them, the page removes what it had uploaded. A file that is left over
-  goes by the 365 days.
+  up and no message can hold them, the page removes what it had uploaded. The server does this only
+  while the upload receipt is valid (60 minutes), for a member of the room and while the room is not
+  archived. Before it removes, it looks for a message of that person in the room that holds the file,
+  and refuses when there is one: a sent file goes with the deletion of its message. It tries the
+  removal once. A file that is left over goes by the 365 days.
 - **What a file carries.** A photo chosen as "Photo or video" is drawn again in the browser before
   the upload, which removes the place and the other camera data. Videos, GIFs and everything sent as
   "File" are stored unchanged and can contain the place where they were taken. The drawing is done by

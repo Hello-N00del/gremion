@@ -1,7 +1,7 @@
 // The answer that hands a file of a message to the browser: its headers, the parts of it, and the stream it
 // is cut from.
 import { describe, expect, it, vi } from 'vitest'
-import { fileResponse, notModified } from './file-response'
+import { fileResponse, notModified, statusOf } from './file-response'
 
 const BYTES = new TextEncoder().encode('0123456789')
 
@@ -230,5 +230,26 @@ describe('notModified', () => {
     ['a part of our tag', { 'If-None-Match': 'file' }],
   ])('is null for %s', (_name, headers: Record<string, string>) => {
     expect(notModified(request(headers))).toBeNull()
+  })
+})
+
+describe('what of a failed chat-server call goes into the log', () => {
+  const WORDS = 'Anna in !room1:matrix.test sent budget.pdf'
+
+  /** A failed fetch as Node throws it: the network code stands on the cause. */
+  const fetchFailed = (code: unknown) => new TypeError('fetch failed', { cause: Object.assign(new Error(WORDS), { code }) })
+
+  it.each<[what: string, error: unknown, logged: number | string]>([
+    ['the status of the error', Object.assign(new Error(WORDS), { status: 502 }), 502],
+    ['the status named in the message', new Error('Synapse GET /x → 500'), '500'],
+    ['the class of an error without a status', new Error(WORDS), 'Error'],
+    ['the class of a mistake in the code', new TypeError(WORDS), 'TypeError'],
+    ['the network code of a failed fetch', fetchFailed('ECONNREFUSED'), 'TypeError ECONNREFUSED'],
+    ['the class alone when the code is no network code', fetchFailed(WORDS), 'TypeError'],
+    ['the class alone when the code is no text', fetchFailed(7), 'TypeError'],
+    ['nothing of a name that is no class name', Object.assign(new Error(WORDS), { name: WORDS }), 'no status'],
+    ['nothing of what is no error', WORDS, 'no status'],
+  ])('is %s', (_what, error, logged) => {
+    expect(statusOf(error)).toBe(logged)
   })
 })

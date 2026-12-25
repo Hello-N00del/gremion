@@ -321,6 +321,20 @@ describe('service twin: polls go through messages.list and messages.send', () =>
     await expect((await twin()).getPoll('user-token', ROOM, POLL)).rejects.toThrow('without a poll')
   })
 
+  it('getPollEndIds asks messages.list for the ends of one pollId', async () => {
+    fetchMock.mockResolvedValueOnce(json({ ends: ['$end'] }))
+
+    await expect((await twin()).getPollEndIds('user-token', ROOM, POLL)).resolves.toEqual(['$end'])
+    expect(call().url).toBe('http://leaf.test:8080/api/v1/messages/list')
+    expect(JSON.parse(call().body as string)).toEqual({ userToken: 'user-token', roomId: ROOM, pollId: POLL, ends: true })
+  })
+
+  it('getPollEndIds treats the answer of a service that does not know the field as an error', async () => {
+    fetchMock.mockResolvedValueOnce(json({ poll: null }))
+
+    await expect((await twin()).getPollEndIds('user-token', ROOM, POLL)).rejects.toThrow('without the ends')
+  })
+
   it('sendPollEvent asks messages.send with the type', async () => {
     fetchMock.mockResolvedValueOnce(json({ eventId: '$sent' }))
 

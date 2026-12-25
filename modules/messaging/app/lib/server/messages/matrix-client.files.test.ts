@@ -324,6 +324,25 @@ describe('service twin: files go through the messages leaf', () => {
     )
   })
 
+  it('holdsFile asks the leaf with the addresses and gives its answer', async () => {
+    fetchMock.mockResolvedValueOnce(json({ held: true }))
+
+    await expect((await twin()).holdsFile('user-token', ROOM, ['mxc://matrix.test/a'])).resolves.toBe(true)
+
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\/api\/v1\/messages\/list$/)
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
+      userToken: 'user-token',
+      roomId: ROOM,
+      files: ['mxc://matrix.test/a'],
+    })
+  })
+
+  it('holdsFile takes an answer that does not say for an error', async () => {
+    fetchMock.mockResolvedValueOnce(json({ messages: [], end: 'END' }))
+
+    await expect((await twin()).holdsFile('user-token', ROOM, ['mxc://matrix.test/a'])).rejects.toThrow('without whether')
+  })
+
   it('getEvent gives the files of the leaf as they are', async () => {
     const event = {
       sender: ANNA,
@@ -454,5 +473,42 @@ describe('a send that is repeated', () => {
     const second = await (await client()).sendMessage('token-b', ROOM, content, 'key-1')
 
     expect([second, chat.puts(), chat.events.length]).toEqual([first, 1, 1])
+  })
+})
+
+describe('MatrixClient: whether a message of the person holds a file', () => {
+  const theirs = message('$ben', { ...photoContent, url: 'mxc://matrix.test/theirs' }, { sender: '@ben:matrix.test' })
+
+  /** The chat server: who the token is, and one page of the messages of the room. */
+  function room(page: () => Response) {
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/account/whoami') ? json({ user_id: ANNA }) : page()))
+  }
+
+  it.each<[what: string, mxcs: string[], held: boolean]>([
+    ['the one file of a message', ['mxc://matrix.test/photo1'], true],
+    ['a later file of a group', ['mxc://matrix.test/new', 'mxc://matrix.test/b'], true],
+    ['no file of any message', ['mxc://matrix.test/new'], false],
+    ['a file in the message of another person', ['mxc://matrix.test/theirs'], false],
+  ])('answers for %s', async (_what, mxcs, held) => {
+    room(() => json({ chunk: [theirs, plain, redacted, photo, several] }))
+
+    await expect((await client()).holdsFile('user-token', ROOM, mxcs)).resolves.toBe(held)
+  })
+
+  it('reads the newest messages of the person, as the person', async () => {
+    room(() => json({ chunk: [] }))
+
+    await (await client()).holdsFile('user-token', ROOM, ['mxc://matrix.test/a'])
+
+    const [url, init] = fetchMock.mock.calls[1]!
+    expect(new URL(url).pathname).toBe(`/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/messages`)
+    expect(JSON.parse(new URL(url).searchParams.get('filter')!)).toEqual({ types: ['m.room.message'], senders: [ANNA] })
+    expect(init!.headers).toMatchObject({ Authorization: 'Bearer user-token' })
+  })
+
+  it('gives no answer when the messages cannot be read', async () => {
+    room(() => json({ errcode: 'M_UNKNOWN' }, 500))
+
+    await expect((await client()).holdsFile('user-token', ROOM, ['mxc://matrix.test/a'])).rejects.toThrow('500')
   })
 })

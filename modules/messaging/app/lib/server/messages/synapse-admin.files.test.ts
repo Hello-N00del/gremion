@@ -229,8 +229,10 @@ describe('removeFilesOf', () => {
 
     const mxcs = [own('a'), own('b'), own('c'), own('d'), own('other'), null, 'mxc://elsewhere.test/e']
 
-    expect(await admin((a) => a.removeFilesOf(ANNA, mxcs))).toBe(2)
+    const told: string[] = []
+    expect(await admin((a) => a.removeFilesOf(ANNA, mxcs, (_error, mxc) => told.push(mxc)))).toBe(2)
     expect([...server.uploaders.keys()]).toEqual(['a', 'b', 'other'])
+    expect(told.sort()).toEqual([own('a'), own('b')])
   })
 
   it('counts a file the chat server answers it did not remove', async () => {

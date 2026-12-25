@@ -21,10 +21,11 @@ import {
   POLL_RESPONSE,
   POLL_START,
   readPoll,
+  readPollEndIds,
   type PollData,
   type PollInfo,
 } from './poll-events.js'
-import { findSent, SEND_ID } from './send-once.js'
+import { findOwn, findSent, SEND_ID } from './send-once.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
 
@@ -193,6 +194,10 @@ export interface MatrixLeafClient {
   redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
   /** A poll with all its votes; null when the event is no poll to show. */
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
+  /** The ids of a poll's ends, also when its start is redacted. */
+  getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
+  /** Whether one of the newest messages of the person in the room holds one of the files. */
+  holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
   /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
   sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
   /** Send a poll start, vote or end → the new event id. Any other type is refused. */
@@ -377,6 +382,16 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     )
   }
 
+  async function getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]> {
+    const room = encodeURIComponent(roomId)
+    const ends = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference/${POLL_END}`
+    return readPollEndIds(
+      await fetchEvent(userToken, roomId, eventId),
+      (query) => cs('GET', `${ends}?${query}`, userToken),
+      () => cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken),
+    )
+  }
+
   async function redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
     const txnId = randomUUID()
     await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, userToken, reason ? { reason } : {})
@@ -394,6 +409,17 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
     const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId)
     return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+  }
+
+  // Whether one of the newest messages of the person holds one of the files, read with their own token.
+  async function holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const found = await findOwn(
+      (query) => cs('GET', `${path}?${query}`, userToken),
+      (await whoami(userToken)).userId,
+      (content) => parseFiles(content)?.files.some((file) => file.mxc !== null && mxcs.includes(file.mxc))
+    )
+    return found !== null
   }
 
   async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
@@ -520,6 +546,8 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     getEvent,
     redactEvent,
     getPoll,
+    getPollEndIds,
+    holdsFile,
     sendMessage,
     sendPollEvent,
     setReadMarker,

@@ -257,3 +257,26 @@ describe('MatrixClient: timeline filters', () => {
     expect([url.searchParams.get('dir'), url.searchParams.get('limit')]).toEqual(['b', '50'])
   })
 })
+
+describe('MatrixClient: the ends of a poll', () => {
+  // A redacted start: the chat server still lists what relates to it.
+  const gone = { ...start('$poll'), content: {}, unsigned: { redacted_because: {} } }
+  const mine = { ...end('$poll'), sender: '@a:matrix.test' }
+  const serve = () =>
+    fetchMock.mockImplementation(async (url: string) => json(url.includes('/event/') ? gone : { chunk: [mine] }))
+  const requests = () => fetchMock.mock.calls.map(([url, init]) => [new URL(url).pathname, new Headers(init?.headers).get('authorization')])
+  const room = encodeURIComponent(ROOM)
+
+  it.each([
+    ['the caller', 'Bearer user-token', async () => (await client()).getPollEndIds('user-token', ROOM, '$poll')],
+    ['the service account', 'Bearer admin-token', async () => (await client()).getPollEndIdsAsAdmin(ROOM, '$poll')],
+  ])('reads only the end events of the poll, with the token of %s', async (_name, token, read) => {
+    serve()
+
+    expect(await read()).toEqual(['$end-$poll'])
+    expect(requests()).toEqual([
+      [`/_matrix/client/v3/rooms/${room}/event/%24poll`, token],
+      [`/_matrix/client/v1/rooms/${room}/relations/%24poll/m.reference/${END}`, token],
+    ])
+  })
+})

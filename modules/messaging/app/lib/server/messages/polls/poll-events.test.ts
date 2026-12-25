@@ -1,6 +1,6 @@
-// The choice "show who voted" of a poll start, read by the parser.
-import { describe, expect, it } from 'vitest'
-import { parsePollStart } from './poll-events'
+// The choice "show who voted" of a poll start, read by the parser, and the ids of a poll's ends.
+import { describe, expect, it, vi } from 'vitest'
+import { parsePollStart, readPollEndIds } from './poll-events'
 
 const START = 'org.matrix.msc3381.poll.start'
 const TEXT = 'org.matrix.msc1767.text'
@@ -35,5 +35,66 @@ describe('parsePollStart: show who voted', () => {
 
   it('does not take the key from inside the poll object', () => {
     expect(parsePollStart({ [START]: { ...poll, [CHOICE]: true } })).toStrictEqual(PARSED)
+  })
+})
+
+describe('readPollEndIds: the ends that go with a deleted poll', () => {
+  const END = 'org.matrix.msc3381.poll.end'
+  const creator = '@a:matrix.test'
+  const moderator = '@mod:matrix.test'
+  const start = (more: Record<string, unknown> = {}) => ({
+    sender: creator,
+    type: START,
+    origin_server_ts: 10,
+    content: { [START]: poll },
+    ...more,
+  })
+  const redacted = () => start({ content: {}, unsigned: { redacted_because: { type: 'm.room.redaction' } } })
+  const end = (id: string, sender: string, more: Record<string, unknown> = {}) => ({
+    event_id: id,
+    sender,
+    type: END,
+    origin_server_ts: 12,
+    content: {},
+    ...more,
+  })
+  const levels = vi.fn(async () => ({ users: { [moderator]: 50 } }))
+  const one = (chunk: unknown[]) => vi.fn(async (_query: string) => ({ chunk }))
+
+  it.each([
+    ['open', start()],
+    ['redacted', redacted()],
+  ])('names the ends of the creator and of a moderator when the start is %s', async (_name, event) => {
+    const page = one([end('$mine', creator), end('$moderator', moderator), end('$member', '@b:matrix.test')])
+
+    expect(await readPollEndIds(event, page, levels)).toEqual(['$mine', '$moderator'])
+  })
+
+  it('names no vote and no end that is redacted already', async () => {
+    const page = one([
+      { ...end('$vote', creator), type: 'org.matrix.msc3381.poll.response' },
+      end('$gone', creator, { unsigned: { redacted_because: {} } }),
+      end('$left', creator),
+    ])
+
+    expect(await readPollEndIds(start(), page, levels)).toEqual(['$left'])
+  })
+
+  it('reads every page', async () => {
+    const page = vi.fn(async (query: string) =>
+      query.includes('from=next') ? { chunk: [end('$second', creator)] } : { chunk: [end('$first', creator)], next_batch: 'next' },
+    )
+
+    expect(await readPollEndIds(start(), page, levels)).toEqual(['$first', '$second'])
+  })
+
+  it.each([
+    ['there is no event', null],
+    ['it is a message', start({ type: 'm.room.message' })],
+  ])('asks for nothing when %s', async (_name, event) => {
+    const page = one([end('$mine', creator)])
+
+    expect(await readPollEndIds(event, page, levels)).toEqual([])
+    expect(page).not.toHaveBeenCalled()
   })
 })

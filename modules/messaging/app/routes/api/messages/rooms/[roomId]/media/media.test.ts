@@ -9,18 +9,23 @@ const chat = vi.hoisted(() => ({
   resolveMatrixCreds: vi.fn(),
   isRoomMember: vi.fn(),
   removeFilesOf: vi.fn(),
+  isRoomArchived: vi.fn(),
+  holdsFile: vi.fn(),
+  getJoinedRooms: vi.fn(),
 }))
+vi.mock('$lib/server/messages/admin/room-admin', () => ({ isRoomArchived: chat.isRoomArchived }))
 vi.mock('$lib/server/messages/synapse-admin', () => ({
   getSynapseAdmin: () => ({ removeFilesOf: chat.removeFilesOf }),
 }))
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
-    matrix: () => ({ uploadMedia: chat.uploadMedia }),
+    matrix: () => ({ uploadMedia: chat.uploadMedia, holdsFile: chat.holdsFile, getJoinedRooms: chat.getJoinedRooms }),
     resolveMatrixCreds: chat.resolveMatrixCreds,
     synapse: () => ({ isRoomMember: chat.isRoomMember }),
   }),
 }))
-vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'default' }))
+const tenant = vi.hoisted(() => ({ id: 'default' }))
+vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => tenant.id }))
 
 import { MAX_FILE_BYTES } from '$lib/components/messaging/attachment-rules'
 import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
@@ -107,6 +112,7 @@ async function hold(count: number, sent: (at: number) => Sent) {
 
 /** The chat id follows the signed-in person, so that two people have two budgets. */
 beforeEach(() => {
+  tenant.id = 'default'
   vi.stubEnv('AUTH_SECRET', 'test-secret')
   chat.uploadMedia.mockReset().mockResolvedValue('mxc://matrix.test/abc123')
   chat.resolveMatrixCreds
@@ -117,6 +123,9 @@ beforeEach(() => {
     }))
   chat.isRoomMember.mockReset().mockResolvedValue(true)
   chat.removeFilesOf.mockReset().mockResolvedValue(0)
+  chat.isRoomArchived.mockReset().mockResolvedValue(false)
+  chat.holdsFile.mockReset().mockResolvedValue(false)
+  chat.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -398,14 +407,32 @@ describe('the upload budget', () => {
     ['of the announced length', String(REQUEST_CAP)],
     ['with no announced length, which counts as the largest', null],
   ])('holds 120 MB in all, in requests %s', async (_what, length) => {
-    const finish = await hold(5, (at) => ({ file: png(), length, user: `user${at}` }))
+    const first = await hold(3, (at) => ({ file: png(), length, user: `user${at}` }))
+    tenant.id = 'second'
+    const second = await hold(2, (at) => ({ file: png(), length, user: `user${at + 3}` }))
     const sixth = await upload({ file: png(), length, user: 'user5' })
     // A request that still fits gets its place while the five run, and reaches the chat server.
     const small = upload({ file: png(), length: '100', user: 'user6' })
     await vi.waitFor(() => expect(chat.uploadMedia).toHaveBeenCalledTimes(6))
-    await finish()
+    await first()
+    await second()
 
     expect([sixth.status, sixth.body, (await small).status]).toEqual([503, failed('busy'), 200])
+  })
+
+  it('keeps a part of the 120 MB from each customer while another uploads too', async () => {
+    tenant.id = 'second'
+    await upload({ file: png(), length: '100', user: 'user0' })
+    chat.uploadMedia.mockClear()
+    tenant.id = 'default'
+    const finish = await hold(3, (at) => ({ file: png(), length: String(REQUEST_CAP), user: `user${at}` }))
+    const own = await upload({ file: png(), length: String(REQUEST_CAP), user: 'user3' })
+    tenant.id = 'second'
+    const other = upload({ file: png(), length: String(REQUEST_CAP), user: 'user3' })
+    await vi.waitFor(() => expect(chat.uploadMedia).toHaveBeenCalledTimes(4))
+    await finish()
+
+    expect([own.status, own.body, (await other).status]).toEqual([503, failed('busy'), 200])
   })
 
   it('gives the place back after every outcome', async () => {
@@ -598,19 +625,82 @@ describe('discarding what was uploaded and not sent', () => {
     const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
 
     expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 0 } } })
-    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/one', 'mxc://matrix.test/two']]])
+    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/one', 'mxc://matrix.test/two'], expect.any(Function)]])
   })
 
-  it('takes an expired receipt', async () => {
+  it('410 and nothing removed for an expired receipt, also beside a fresh one', async () => {
     const old = expired('old')
     expect(readReceipt(old, ROOM, ANNA)?.expired).toBe(true)
 
-    expect((await discard({ receipts: [old] })).status).toBe(200)
-    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/old']]])
+    expect(await discard({ receipts: [old] })).toEqual({ status: 410, body: failed('upload_expired') })
+    expect(await discard({ receipts: [receipt('one'), old] })).toEqual({ status: 410, body: failed('upload_expired') })
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('403 and nothing removed for who is no member of the room any more', async () => {
+    chat.getJoinedRooms.mockResolvedValue(['!other:matrix.test'])
+
+    expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 403, body: failed('forbidden') })
+    expect(chat.getJoinedRooms).toHaveBeenCalledWith('mx-token')
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('403 room_archived and nothing removed in an archived room', async () => {
+    chat.isRoomArchived.mockResolvedValue(true)
+
+    expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 403, body: failed('room_archived') })
+    expect(chat.isRoomArchived).toHaveBeenCalledWith(ROOM)
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it('409 file_sent and nothing removed when a message of the caller holds one of the files', async () => {
+    chat.holdsFile.mockResolvedValue(true)
+
+    expect(await discard({ receipts: [receipt('one'), receipt('two')] })).toEqual({ status: 409, body: failed('file_sent') })
+    expect(chat.holdsFile).toHaveBeenCalledWith('mx-token', ROOM, ['mxc://matrix.test/one', 'mxc://matrix.test/two'])
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the messages of the caller', 'Error', () => chat.holdsFile.mockRejectedValue(new Error('secret-anna in !room1'))],
+    [
+      'the membership',
+      '500',
+      () => {
+        // The admin lookup answers "no member" for any failure; a discard must not read it that way.
+        chat.isRoomMember.mockResolvedValue(false)
+        chat.getJoinedRooms.mockRejectedValue(new Error('Matrix GET /joined_rooms → 500: secret-anna in !room1'))
+      },
+    ],
+    ['the archive', 'Error', () => chat.isRoomArchived.mockRejectedValue(new Error('secret-anna in !room1'))],
+  ])('503 and nothing removed when %s cannot be read, with no name in the log', async (_what, logged, arrange) => {
+    arrange()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 503, body: failed('chat_unavailable') })
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+    expect(log.mock.calls).toEqual([['[messages] removing uploads failed', logged]])
+  })
+
+  it('tries the removal once: a message can take the file while a later try would wait', async () => {
+    chat.removeFilesOf.mockImplementation(async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
+      for (const mxc of mxcs) onFailure(new Error('down'), mxc)
+      return mxcs.length
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const answered = await discard({ receipts: [receipt('one')] })
+
+    expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 1 } } })
+    expect(chat.removeFilesOf).toHaveBeenCalledTimes(1)
   })
 
   it('answers how many files stayed', async () => {
-    chat.removeFilesOf.mockResolvedValue(1)
+    chat.removeFilesOf.mockImplementation(async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
+      const stayed = mxcs.filter((mxc) => mxc.endsWith('/two'))
+      for (const mxc of stayed) onFailure(new Error('down'), mxc)
+      return stayed.length
+    })
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
