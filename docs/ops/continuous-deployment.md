@@ -126,11 +126,34 @@ a rollback. After the commit point it is a hold and nothing else.
 A commit is releasable only when a successful push run of the CI workflow exists for it on the
 main branch, with a successful "Verify gate" job, and a merged pull request accounts for every
 first-parent commit between the live release and it. The program walks back at most
-`CD_WALKBACK` commits from the tip for a green one. Anything it cannot read, a rate limit, a
-truncated page, an exhausted budget of `CD_API_BUDGET_PER_HOUR` calls, is "no verdict", never
-green. It also checks, on every pick-up, that the branch rules are in force and that the
+`CD_WALKBACK` commits from the tip for a green one. A commit whose CI run has not finished does
+not hold up a green one behind it: the walk passes it and takes the newest green commit, with
+the same checks and holds as for any other candidate (after a rollback there is one exception,
+see [Holds](#holds)). Anything it cannot read, a rate limit, a truncated page, an exhausted
+budget of `CD_API_BUDGET_PER_HOUR` calls, is "no verdict", never green. It also checks, on every
+pick-up, that the branch rules are in force and that the
 repository allows squash merges only with a linear history (unless `CD_ALLOW_ANY_MERGE_METHOD` is
 1).
+
+While a newer commit is still being checked, `gremion-cd poll` names it in `checking`, `status`
+shows `verdict pending` for the tip of `main`, and the tip is asked again. It is released once it
+is green; the older commit that went live in between is not released a second time. With nothing
+green behind the unfinished commits the verdict is `pending`, as it is when only the tip is
+unfinished. `release-now main` picks the same way; `release-now` with a commit id judges that
+commit alone.
+
+Passing unfinished commits costs API calls: one for each of them on every walk, at most one walk
+in five minutes. With a green commit behind them that cannot start yet (a hold, a closed start
+gate), n unfinished commits would cost about 12 (n + 2) calls an hour. The hold
+`range_unverified` costs more, because a commit that no pull request accounts for is asked for
+again every time: each walk is n + 1 calls, one to three pages of pull requests and one call for
+each such commit, so it can use up the rest of the hour's budget, and `release-now
+--accept-range` then has to wait for calls to come free. So after a `pending` or unknown
+verdict a walk only starts when the hour's budget holds a whole one (`CD_WALKBACK` + 1 calls).
+With the defaults that is while at most 19 of the 30 calls are used; until then the last verdict
+stands, and as a rule (the hold above apart) calls are left for `release-now`. This wait, like the
+five minutes between two looks at an unfinished tip, holds back the program's own tick only, not
+`release-now` or `poll`.
 
 A red verdict is not final. CI can fail once on a flaky test and go green when the failed jobs
 are re-run, and the commit is the same. So a tip whose verdict is red is asked again, at most once
@@ -248,7 +271,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_API_BUDGET_PER_HOUR` | `30` | GitHub API calls the program may spend per hour |
 | `CD_MAX_BATCH` | `50` | the most commits one release may carry; a bigger batch is held |
 | `CD_WALKBACK` | `10` | how far back the walk over the main branch goes for a green commit |
-| `CD_PENDING_MAX_MIN` | `90` | how long a pending CI run is waited for |
+| `CD_PENDING_MAX_MIN` | `90` | how long an unfinished CI run counts as pending; after that it counts as red |
 | `CD_RED_RECHECK_MIN` | `15` | minutes after which a red verdict of the same tip is asked again (a re-run that went green is then picked up) |
 | `CD_QUIET_WINDOWS` | `01:45-03:15` | windows (`HH:MM-HH:MM`, comma separated, host time) in which no release starts |
 | `CD_LOCK_SPAN_MIN` | `60` | minutes of host-lock time after which the `released` mail notes that the lock was held long |
@@ -328,6 +351,10 @@ is open. The operator either releases a fix with `release-now <sha12>` (the bloc
 closed as superseded when it commits), or closes every open block with `resume
 --accept-descendants --reason TEXT` (logged and mailed), after which pick-up continues with the
 next commit. The blocked commit itself is refused unless `release-now` is given `--force-blocked`.
+While a newer commit is still being checked, neither the tick nor `release-now main` takes a green
+commit that is, or contains, a blocked one that the live release does not already contain, whether
+the block is open or cleared, so the newer commit is waited for. A fix that is already green can be
+released by its commit id.
 
 ### What release-now waives
 
