@@ -997,7 +997,8 @@ services:
       NEXTCLOUD_ADMIN_PASSWORD: ""
     volumes:
       - nextcloud-data:/var/www/html
-    deploy: *limits-m
+    # As nextcloud: cron.php may use PHP's 512 MB, and the healthcheck starts a second PHP.
+    deploy: *limits-l
     networks:
       - state
     healthcheck:

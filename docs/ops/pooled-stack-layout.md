@@ -120,8 +120,7 @@ limit.
 | state | 7 × `<id>-postgres` (profile-gated, only enabled modules start) | 7 × 256M | 7 × 0.25 | 0 |
 | state | matrix (profile-gated with messaging-postgres, TASK-198) | 1G | 1.0 | 0 |
 | state | nextcloud-postgres, nextcloud-redis (pilot, `nextcloud` profile) | 2 × 256M | 2 × 0.25 | 0 |
-| state | nextcloud, collabora (pilot) | 2 × 1G | 2 × 1.0 | 0 |
-| state | nextcloud-cron (pilot, `nextcloud` profile) | 512M | 0.5 | 0 |
+| state | nextcloud, nextcloud-cron, collabora (pilot) | 3 × 1G | 3 × 1.0 | 0 |
 | state | livekit (pilot, `video` profile) | 512M | 0.5 | 0 |
 | state | element-call (pilot, `video` profile) | 256M | 0.25 | 0 |
 | app-`<colour>` | calendar-service, content-service, newsletter-service (pilot leaves) | 3 × 512M | 3 × 0.5 | 0 |
@@ -155,7 +154,7 @@ limit.
 | mail | 0.5G | 0.5 |
 | **steady state** (state with all modules + one colour + ops + mail) | **14.0G** | **13.0** |
 | **deploy window** (+ the second colour + migrate) | **17.0G** | **16.0** |
-| the pilot services on top of the above (Nextcloud, its job service and its two stores, Collabora, LiveKit, Element Call: 3.75G / 3.75 CPUs; the three leaves: 1.5G / 1.5 CPUs per colour) | **+ 5.25G** (+ 1.5G in a deploy window) | **+ 5.25** (+ 1.5) |
+| the pilot services on top of the above (Nextcloud, its job service and its two stores, Collabora, LiveKit, Element Call: 4.25G / 4.25 CPUs; the three leaves: 1.5G / 1.5 CPUs per colour) | **+ 5.75G** (+ 1.5G in a deploy window) | **+ 5.75** (+ 1.5) |
 
 These are ceilings, not usage. A CPU limit caps each container and reserves
 nothing, so a CPU sum above the host's core count means contention under load,
