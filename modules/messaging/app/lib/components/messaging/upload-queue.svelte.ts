@@ -1,12 +1,15 @@
 // The files chosen for one message, without any markup: what is uploaded and when, how the message is sent and
 // how that can end, and when uploads may be removed again. Nothing is uploaded before the send.
 import { MAX_FILE_BYTES, MAX_FILES } from './attachment-rules'
+import { isGif } from './is-gif'
 import { prepareMedia, type PreparedMedia } from './shrink-photo'
 
 export interface QueueItem {
   id: number
   /** The chosen file. */
   source: File
+  /** Set once its bytes say it is a GIF. */
+  gif?: boolean
   name: string
   size: number
   state: 'waiting' | 'shrinking' | 'uploading' | 'done' | 'failed'
@@ -130,8 +133,18 @@ export class UploadQueue {
       const asItIs = this.kind === 'file' || source.type.startsWith('video/')
       const code = source.size === 0 ? 'file_empty' : asItIs && source.size > MAX_FILE_BYTES ? 'file_too_large' : null
       const state = code ? 'failed' : 'waiting'
-      this.items.push({ id: this.#nextId++, source, name: source.name, size: source.size, state, percent: 0, code })
+      const id = this.#nextId++
+      this.items.push({ id, source, name: source.name, size: source.size, state, percent: 0, code })
+      if (this.kind === 'media') void this.#markGif(id, source)
     }
+  }
+
+  /** A GIF is sent as it is, and known by its bytes, as the upload knows it. */
+  async #markGif(id: number, source: File) {
+    // A file that cannot be read any more says so when it is uploaded.
+    const gif = await isGif(source).catch(() => false)
+    const item = this.items.find((entry) => entry.id === id)
+    if (gif && item) item.gif = true
   }
 
   remove(id: number) {

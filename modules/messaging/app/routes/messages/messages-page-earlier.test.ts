@@ -95,7 +95,7 @@ async function settle() {
   }
 }
 
-async function deliver(rooms: Array<{ roomId?: string; events?: MatrixMessage[]; redactions?: string[] }>) {
+async function deliver(rooms: Array<{ roomId?: string; events?: MatrixMessage[]; redactions?: string[]; cutOffAt?: string }>) {
   source().onmessage!({
     data: JSON.stringify({
       nextBatch: 's1',
@@ -104,6 +104,7 @@ async function deliver(rooms: Array<{ roomId?: string; events?: MatrixMessage[];
         events: r.events ?? [],
         unreadCount: 0,
         redactions: r.redactions ?? [],
+        cutOffAt: r.cutOffAt,
       })),
     }),
   } as MessageEvent)
@@ -626,5 +627,243 @@ describe('/messages — earlier messages in English', () => {
     await settle()
 
     expect(within(document.body).getByText('This is the start of the room.')).toBeTruthy()
+  })
+})
+
+const MISSING = 'Hier können Nachrichten fehlen.'
+const LOAD_MISSING = 'Fehlende Nachrichten laden'
+
+/** The list as it reads: the bodies, with the mark of a hole where it stands. */
+const timeline = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('.chat-body .msg, .chat-body .chat-gap')).map((el) =>
+    el.classList.contains('chat-gap') ? '(gap)' : el.querySelector('.mtext')?.textContent?.trim()
+  )
+const missingButton = () => within(document.body).queryByRole('button', { name: LOAD_MISSING })
+async function clickMissing() {
+  const button = missingButton()
+  expect(button, `the button "${LOAD_MISSING}"`).toBeTruthy()
+  button!.focus()
+  await fireEvent.click(button!)
+  await settle()
+}
+
+/** A room read from its start with messages 1 to 5, whose stream then broke and came back with 41 to 70 only. */
+async function missedWhileAway(after: History) {
+  const first: History = async () => pageOf(range(1, 5))
+  let history = first
+  const opened = await open({ history: (roomId, from) => history(roomId, from) })
+  await deliver([{ events: range(1, 5) }])
+  history = after
+  await reconnect()
+  await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+  return opened
+}
+
+describe('/messages — messages missed while the stream was away', () => {
+  it('marks the place where messages may be missing, and asks for none by itself', async () => {
+    const { fetchMock } = await missedWhileAway(async () => pageOf([]))
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+    expect(within(document.body).getByText(MISSING)).toBeTruthy()
+    expect(missingButton()).toBeTruthy()
+    // the one request from before the break
+    expect(historyCalls(fetchMock)).toEqual([{ roomId: ROOM.roomId, from: null }])
+  })
+
+  it('loads them from where the snapshot was cut off, a page per click, until it meets what was there', async () => {
+    const pages: Record<string, Answer> = { t41: pageOf(range(11, 40), 't11'), t11: pageOf(range(3, 10), 't3') }
+    const { fetchMock } = await missedWhileAway(async (_, from) => pages[from ?? '']!)
+
+    await clickMissing()
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(11, 70)])
+
+    await clickMissing()
+    expect(timeline()).toEqual(bodies(1, 70))
+    expect(missingButton()).toBeNull()
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, 't41', 't11'])
+    // the start of the room was read before the break and is still known
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    // the button is gone with the mark: the focus stays at the place
+    expect(document.activeElement?.textContent).toContain('Beitrag 5')
+  })
+
+  it('takes the mark away when a page reaches the start of the room', async () => {
+    await missedWhileAway(async () => pageOf(range(20, 40)))
+
+    await clickMissing()
+
+    expect(timeline()).toEqual([...bodies(1, 5), ...bodies(20, 70)])
+  })
+
+  it('asks at most three times for a click whose pages bring nothing new', async () => {
+    const pages: Record<string, Answer> = { t41: pageOf([], 'a'), a: pageOf([], 'b'), b: pageOf([], 'c'), c: pageOf(range(4, 40), 'd') }
+    const { fetchMock } = await missedWhileAway(async (_, from) => pages[from ?? '']!)
+
+    await clickMissing()
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, 't41', 'a', 'b'])
+
+    await clickMissing()
+    expect(timeline()).toEqual(bodies(1, 70))
+  })
+
+  it('keeps the mark and says so when the request fails', async () => {
+    const { fetchMock } = await missedWhileAway(async () => failed)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await clickMissing()
+    await clickMissing()
+
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, 't41', 't41'])
+    expect(toast.error).toHaveBeenCalledTimes(2)
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+  })
+
+  it.each([
+    ['holds a message that was there', { events: range(5, 34), cutOffAt: 't5' }],
+    ['was not cut off', { events: range(41, 70) }],
+  ])('marks nothing when the new snapshot %s', async (_, snapshot) => {
+    await open({ history: async () => pageOf(range(1, 5)) })
+    await deliver([{ events: range(1, 5) }])
+
+    await reconnect()
+    await deliver([snapshot])
+
+    expect(missingButton()).toBeNull()
+    expect(timeline()).not.toContain('(gap)')
+  })
+
+  it('marks the end of the list when the new snapshot is cut off and holds nothing, until the newest page meets it', async () => {
+    let history: History = async () => pageOf(range(1, 5))
+    const running = deferred()
+    await open({ history: (roomId, from) => history(roomId, from) })
+    await deliver([{ events: range(1, 5) }])
+
+    history = async () => running.promise
+    await reconnect()
+    await deliver([{ events: [], cutOffAt: 'now' }])
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)'])
+
+    // the page asked for by itself after the snapshot holds the newest messages, down to one that was there
+    running.resolve(pageOf(range(4, 9), 't4'))
+    await settle()
+    expect(timeline()).toEqual(bodies(1, 9))
+  })
+
+  it('does not take the mark away for a page that was asked for before the break', async () => {
+    const running = deferred()
+    await open({ history: async () => running.promise })
+    await deliver([{ events: range(4, 5) }])
+    await reconnect()
+    await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+
+    running.resolve(pageOf(range(1, 5)))
+    await settle()
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+  })
+
+  it('marks a second place for a second break, and fills each from its own start', async () => {
+    const pages: Record<string, Answer> = { t41: pageOf(range(5, 40), 't5'), t101: pageOf(range(70, 100), 't70') }
+    await missedWhileAway(async (_, from) => pages[from ?? ''] ?? pageOf([]))
+    await reconnect()
+    await deliver([{ events: range(101, 130), cutOffAt: 't101' }])
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70), '(gap)', ...bodies(101, 130)])
+
+    await fireEvent.click(within(document.body).getAllByRole('button', { name: LOAD_MISSING })[1]!)
+    await settle()
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 130)])
+  })
+
+  it('keeps the mark when the page is left and opened again', async () => {
+    const first = await missedWhileAway(async () => pageOf([]))
+    first.unmount()
+
+    await open()
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+  })
+
+  it('marks the hole when the messages were missed while the person was elsewhere in the app', async () => {
+    const first = await open({ history: async () => pageOf(range(1, 5)) })
+    await deliver([{ events: range(1, 5) }])
+    first.unmount()
+
+    await open()
+    await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+  })
+
+  it('no longer says where the room starts when it was empty and then got more than a snapshot holds', async () => {
+    let history: History = async () => pageOf([])
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+    await deliver([{ events: [] }])
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+
+    history = async () => pageOf(range(11, 40))
+    await reconnect()
+    await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+
+    expect(within(document.body).queryByText(ROOM_START)).toBeNull()
+    await clickLoad()
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, 't41'])
+    expect(timeline()).toEqual(bodies(11, 70))
+    // that page reached the start
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+  })
+})
+
+describe('/messages — an empty list', () => {
+  const EMPTY = 'Noch keine Nachrichten in diesem Raum.'
+  const NOT_LOADED = 'Ältere Nachrichten konnten nicht geladen werden'
+  const says = (text: string) => document.querySelector('.chat-body')!.textContent!.includes(text)
+
+  it('says that the messages could not be loaded, not that there are none, until a request succeeds', async () => {
+    let history: History = async () => failed
+    await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await deliver([{ events: [] }])
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([true, false])
+    expect(loadButton()).toBeTruthy()
+    expect(toast.error).not.toHaveBeenCalled()
+
+    history = async () => pageOf([])
+    await clickLoad()
+
+    expect([says(NOT_LOADED), says(EMPTY), says(ROOM_START)]).toEqual([false, true, true])
+  })
+
+  it('says nothing about messages while the start of the room is not known', async () => {
+    await open({ history: async () => pageOf([], 'further') })
+
+    expect(says(EMPTY)).toBe(false)
+    await deliver([{ events: [] }])
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([false, false])
+    await clickLoad()
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([false, false])
+    expect(loadButton()).toBeTruthy()
+  })
+})
+
+describe('/messages — a batch of the stream that cannot be taken in', () => {
+  it.each([
+    ['is no JSON', 'Beitrag geheim {', 'SyntaxError'],
+    ['has no list of rooms', JSON.stringify({ nextBatch: 's2', note: 'Beitrag geheim' }), 'TypeError'],
+  ])('logs the kind of error and nothing of the content when it %s', async (_, data, name) => {
+    await open()
+    await deliver([{ events: range(1, 30) }])
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    source().onmessage!({ data } as MessageEvent)
+    await settle()
+
+    expect(log).toHaveBeenCalledWith('[messages] a batch of the stream was not taken in', { error: name })
+    expect(JSON.stringify(log.mock.calls)).not.toContain('geheim')
+    expect(rows()).toHaveLength(30)
   })
 })

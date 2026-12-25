@@ -8,7 +8,7 @@
   import { page as pageState } from '$app/state'
   import { invalidate, replaceState } from '$app/navigation'
   import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
-  import type { MatrixMessage, RoomState } from '$lib/stores/matrix'
+  import type { MatrixMessage, RoomState, Gap } from '$lib/stores/matrix'
   import { callStore, startRoomCall } from '$lib/stores/call-store.svelte'
   import { hasRole, Role, type SessionUser } from '$lib/auth'
   import { resolveBrand } from '$lib/brand'
@@ -167,7 +167,7 @@
           roomId: string; name: string; unreadCount: number; lastMessageTs: number; archived?: boolean; encrypted?: boolean
         }>) {
           const kept = $roomStore[r.roomId]
-          loaded[r.roomId] = { ...r, messages: kept?.messages ?? [], historyEnd: kept?.historyEnd }
+          loaded[r.roomId] = { ...r, messages: kept?.messages ?? [], historyEnd: kept?.historyEnd, gaps: kept?.gaps }
         }
         roomStore.set(loaded)
         const linkedRoomId = linkedRoomPending ? pageState.url.searchParams.get('room') : null
@@ -222,6 +222,8 @@
   let left = false
   // Rooms with a history request under way: one at a time per room.
   let loadingHistory = $state<Record<string, boolean>>({})
+  // Rooms whose last history request failed: an empty list says so, and not that the room has nothing.
+  let historyFailed = $state<Record<string, boolean>>({})
   // Entries per room in the first snapshot of the current stream; null before the first one.
   let snapshotEntries = $state.raw<Map<string, number> | null>(null)
   const askedForSnapshot = new Set<string>()
@@ -229,6 +231,10 @@
   let chatBody = $state<HTMLElement | null>(null)
   let loadButton = $state<HTMLButtonElement | null>(null)
   let startLine = $state<HTMLElement | null>(null)
+  // The row that took over the focus of a button that is gone.
+  let focusRowId = $state<string | null>(null)
+  // The entries that have a place with missing messages after them, in the open room.
+  let placeAfter = $derived(new Set(activeRoom?.gaps?.map((gap) => gap.after)))
 
   // One history page, newest first; end is null at the start of the room.
   async function fetchHistory(roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string | null }> {
@@ -240,15 +246,42 @@
     return { messages: data.messages, end: data.end || null }
   }
 
+  // ── Missed messages ──
+  // A batch of the stream that the chat server cut off and that holds nothing known does not connect to the list:
+  // the place is marked, and nothing of it is asked for by itself. What closes such a place is a stretch of the
+  // room without a hole that reaches back to the entry before it: a batch, or a page asked for after the place
+  // was marked, from the newest message or from the place's own start (or that of a later one).
+
+  // The places that stay open. asked are those the entries start above; toStart: they go back to the room's start.
+  function stillOpen(gaps: Gap[], asked: Gap[], entries: MatrixMessage[], toStart = false): Gap[] {
+    const ids = new Set(entries.map((entry) => entry.eventId))
+    return gaps.filter((gap) => !(asked.includes(gap) && (toStart || ids.has(gap.after))))
+  }
+
+  // What a batch of the stream says about the list it is about to be merged into.
+  function placesAfter(room: RoomState, batch: { events: MatrixMessage[]; cutOffAt?: string }): Partial<RoomState> {
+    const gaps = stillOpen(room.gaps ?? [], room.gaps ?? [], batch.events)
+    const ids = new Set(batch.events.map((entry) => entry.eventId))
+    if (!batch.cutOffAt || room.messages.some((entry) => ids.has(entry.eventId))) return { gaps }
+    const after = room.messages.at(-1)?.eventId
+    // Nothing held: the history before this batch starts where it was cut off, so the start is not known.
+    if (!after) return { gaps, historyEnd: batch.cutOffAt }
+    return { gaps: [...gaps.filter((gap) => gap.after !== after), { after, from: batch.cutOffAt }] }
+  }
+
   // Puts a page into its own room, open or not, and keeps the message at the top of the view where it
   // is: the browser's scroll anchoring does that in most places, and what it has left is measured and
   // scrolled here (at the very top it does nothing). A first page loaded again leaves a position that is
   // already set. At the start of the room the line takes the place of the button, and its focus if it
-  // had it. Returns how many entries were new.
+  // had it; a filled place hands the focus of its button to the entry before it. asked are the places that
+  // were open when the page was asked for and that it starts above; with gap, the page is one of that place,
+  // and the position at the top of the list stays as it is. Returns how many entries were new.
   async function addHistory(
     roomId: string,
     history: { messages: MatrixMessage[]; end: string | null },
-    byHand: boolean
+    byHand: boolean,
+    asked: Gap[],
+    gap?: Gap
   ): Promise<number> {
     const body = $selectedRoomId === roomId ? chatBody : null
     const viewTop = body?.getBoundingClientRect().top ?? 0
@@ -257,45 +290,66 @@
     )
     const rowTop = row?.getBoundingClientRect().top ?? 0
     const onButton = body !== null && document.activeElement === loadButton
+    historyFailed[roomId] = false
+    const onPlace = body?.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.chat-gap') : null
     let added = 0
     roomStore.update((store) => {
       const room = store[roomId]
       if (!room) return store
       const messages = mergeMessages(room.messages, [...history.messages].reverse(), deletedIds)
       added = messages.length - room.messages.length
-      const historyEnd = byHand || room.historyEnd === undefined ? history.end : room.historyEnd
-      return { ...store, [roomId]: { ...room, messages, historyEnd } }
+      const toStart = history.end === null
+      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) =>
+        open === gap && history.end !== null ? { ...open, from: history.end } : open
+      )
+      const takesEnd = toStart || (!gap && (byHand || room.historyEnd === undefined))
+      const historyEnd = takesEnd ? history.end : room.historyEnd
+      return { ...store, [roomId]: { ...room, messages, historyEnd, gaps } }
     })
     await tick()
     if (body && row?.isConnected) body.scrollTop += row.getBoundingClientRect().top - rowTop
     if (onButton) startLine?.focus({ preventScroll: true })
+    if (onPlace && !onPlace.isConnected) {
+      focusRowId = onPlace.dataset.after ?? null
+      await tick()
+      messageRow(focusRowId!)?.focus({ preventScroll: true })
+    }
     return added
   }
 
   async function loadFirstPage(roomId: string) {
     loadingHistory[roomId] = true
+    const asked = $roomStore[roomId]?.gaps ?? []
     try {
       const history = await fetchHistory(roomId)
-      if (!left) await addHistory(roomId, history, false)
+      if (!left) await addHistory(roomId, history, false, asked)
     } catch (err) {
+      historyFailed[roomId] = true
       console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
     } finally {
       loadingHistory[roomId] = false
     }
   }
 
-  async function loadEarlier(roomId: string) {
+  // One click on a load button: the one at the top of the list, or, with after, the one of the place after that entry.
+  async function loadEarlier(roomId: string, after?: string) {
     if (loadingHistory[roomId]) return
     loadingHistory[roomId] = true
     try {
       for (let request = 0; request < CLICK_REQUEST_LIMIT; request++) {
         const room = $roomStore[roomId]
-        if (!room || room.historyEnd === null) break
-        const history = await fetchHistory(roomId, room.historyEnd)
+        const gaps = room?.gaps ?? []
+        const at = gaps.findIndex((open) => open.after === after)
+        if (!room || (after === undefined ? room.historyEnd === null : at < 0)) break
+        const gap = after === undefined ? undefined : gaps[at]
+        const history = await fetchHistory(roomId, gap ? gap.from : (room.historyEnd ?? undefined))
         if (left) break
-        if ((await addHistory(roomId, history, true)) > 0) break
+        // The places the page starts above: its own and those before it, or, from the newest message, every one.
+        const asked = gap ? gaps.slice(0, at + 1) : room.historyEnd === undefined ? gaps : []
+        if ((await addHistory(roomId, history, true, asked, gap)) > 0) break
       }
     } catch (err) {
+      historyFailed[roomId] = true
       console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
       if (!left) toast.error($t('messages.earlierLoadFailed'))
     } finally {
@@ -364,7 +418,9 @@
       try {
         const sync = JSON.parse(e.data as string) as {
           nextBatch: string
-          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[] }>
+          rooms: Array<{
+            roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[]; cutOffAt?: string
+          }>
         }
         // Real data flowed again — re-arm the outage toast. Deliberately NOT on
         // onopen: a permanently failing sync reconnects every 15 s, and re-arming
@@ -378,6 +434,7 @@
             if (updated[r.roomId]) {
               updated[r.roomId] = {
                 ...updated[r.roomId],
+                ...placesAfter(updated[r.roomId]!, r),
                 messages: mergeMessages(updated[r.roomId].messages, r.events, deletedIds),
                 unreadCount: r.unreadCount
               }
@@ -393,8 +450,9 @@
             sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
           )
         }
-      } catch {
-        // ignore parse errors
+      } catch (err) {
+        // The kind of error only: its message can quote what the batch held.
+        console.error('[messages] a batch of the stream was not taken in', { error: err instanceof Error ? err.name : 'unknown error' })
       }
     }
   })
@@ -747,6 +805,10 @@
     settingsRoomId = null
     settingsConfirm = null
   }
+  // After an action: the dialog of its room closes, also one opened again meanwhile, not that of another room.
+  function closeSettingsOf(roomId: string) {
+    if (settingsRoomId === roomId) closeSettings()
+  }
   // Without the unit of the room no action can be sent. While one runs, the buttons only wait: they stay
   // focusable (aria-disabled), so that the focus does not fall out of the dialog.
   let settingsActionsDisabled = $derived(settingsLoading || settingsLoadError)
@@ -768,32 +830,33 @@
 
   async function saveSettingsName() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) {
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    const newName = settingsName
+    if (!roomId || !orgUnitId) {
       toast.error($t('messages.roomAssignmentNotFound'))
       return
     }
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId, name: settingsName })
+        body: JSON.stringify({ orgUnitId, name: newName })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] saveSettingsName failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] saveSettingsName failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe3'))
         return
       }
-      const roomId = settingsRoomId
-      const newName = settingsName
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], name: newName } } : store
       )
       toast.success($t('messages.roomRenamed', { name: newName }))
-      closeSettings()
+      closeSettingsOf(roomId)
     } catch (err) {
-      console.error('[messages] saveSettingsName threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] saveSettingsName threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe3'))
     } finally {
       settingsBusy = false
@@ -802,29 +865,30 @@
 
   async function confirmArchive() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}/archive`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/archive`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId })
+        body: JSON.stringify({ orgUnitId })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmArchive failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmArchive failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe2'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], archived: true } } : store
       )
       toast.success($t('messages.roomArchived'))
-      closeSettings()
+      closeSettingsOf(roomId)
       void keepFocusAt(() => roomName)
     } catch (err) {
-      console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmArchive threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe2'))
     } finally {
       settingsBusy = false
@@ -833,29 +897,30 @@
 
   async function confirmDelete() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
       const res = await fetch(
-        `/api/messages/rooms/${encodeURIComponent(settingsRoomId)}?orgUnitId=${encodeURIComponent(settingsOrgUnitId)}`,
+        `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(orgUnitId)}`,
         { method: 'DELETE' }
       )
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmDelete failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmDelete failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) => {
         const { [roomId]: _removed, ...rest } = store
         return rest
       })
       if ($selectedRoomId === roomId) selectedRoomId.set(null)
-      closeSettings()
+      closeSettingsOf(roomId)
       void keepFocusAt(() => newRoomButton)
     } catch (err) {
-      console.error('[messages] confirmDelete threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmDelete threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe'))
     } finally {
       settingsBusy = false
@@ -1032,8 +1097,8 @@
           {#if label}
             <div class="divider-label">{label}</div>
           {/if}
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 on a deleted row, for the focus handed to it; never in the tab order) -->
-          <div class="msg" data-event={msg.eventId} tabindex={msg.deleted ? -1 : undefined}>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 on a row that gets the focus handed to it; never in the tab order) -->
+          <div class="msg" data-event={msg.eventId} tabindex={msg.deleted || focusRowId === msg.eventId ? -1 : undefined}>
             <div class="mav">{nameless(msg.sender) ? '?' : senderInitials(who)}</div>
             <div class="mbody">
               <div class="mhead">
@@ -1068,9 +1133,27 @@
               </button>
             {/if}
           </div>
+          {#if placeAfter.has(msg.eventId)}
+            <div class="chat-gap" data-after={msg.eventId}>
+              <p class="mono">{$t('messages.missingHere')}</p>
+              <button
+                type="button"
+                class="btn btn-sm chat-load"
+                aria-disabled={loadingHistory[activeRoom.roomId]}
+                onclick={() => void loadEarlier(activeRoom.roomId, msg.eventId)}
+              >
+                {$t('messages.loadMissing')}
+              </button>
+            </div>
+          {/if}
         {:else}
+          <!-- That there is nothing is only said once the start of the room is reached. -->
           {#if !loadingHistory[activeRoom.roomId]}
-            <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+            {#if activeRoom.historyEnd === null}
+              <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+            {:else if historyFailed[activeRoom.roomId]}
+              <div class="chat-empty mono">{$t('messages.earlierLoadFailed')}</div>
+            {/if}
           {/if}
         {/each}
       </div>
@@ -1506,6 +1589,17 @@
   .chat-load[aria-disabled='true'] {
     opacity: 0.5;
     cursor: progress;
+  }
+  .chat-gap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .chat-gap p {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
   }
   .chat-start {
     margin: 0;

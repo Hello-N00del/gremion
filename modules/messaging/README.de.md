@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=6d8a1a13bcd98fcf9a7bc8263de7003d0aea3cd48f8003266f1a301ef92f4c4e -->
+<!-- i18n-sync: source=README.md sha256=ac5513965a371441d9ffd5fb11ce082ea56db5a17e08fa1753711720da459c8a -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -64,6 +64,20 @@ Leaf (`src/operations.ts`), Guard mit gemeinsamem Geheimnis außer bei `/healthz
 eigene Leaf-Operation: `messages/list` liest auch eine einzelne Umfrage, die IDs der Enden einer
 Umfrage oder ein einzelnes Ereignis, und `messages/send` sendet auch ein Umfrage-Ereignis oder eine
 Nachricht mit Dateien.
+
+## Verpasste Nachrichten
+
+Ein Sync enthält nur einen Teil eines Raums: beim Öffnen des Streams 30 Nachrichten, Umfragen und
+Löschungen, im laufenden Betrieb 50 Ereignisse. Schneidet der Chat-Server einen Verlauf ab
+(`timeline.limited`), nennt der Sync für diesen Raum, wo der Verlauf vor dem Stapel beginnt
+(`cutOffAt`, das `prev_batch` des Chat-Servers), sowohl in `/api/messages/sync` als auch in
+`messages/sync` des Leaf.
+
+Enthält ein solcher Stapel nichts, was die Seite schon zeigt, markiert die Seite die Stelle in der
+Liste: Dort können Nachrichten fehlen. Sie lädt sie nur auf Wunsch, eine Seite des Verlaufs je Klick
+(höchstens drei Anfragen, wenn Seiten nichts Neues bringen), bis eine Seite an das Vorhandene
+anschließt. Die Lesestelle bleibt. Die Zeile für den Beginn eines Raums erscheint erst, wenn der
+Verlauf ihn erreicht hat.
 
 ## Umfragen
 

@@ -267,6 +267,24 @@ describe('leaf op forwarding (dispatchOp) — contract-identical envelopes', () 
     })
   })
 
+  it('messages.sync says where a cut-off timeline starts, and only then', async () => {
+    const room = (timeline: Record<string, unknown>) => ({ timeline: { events: [], ...timeline } })
+    route([
+      {
+        match: (u) => u.includes('/_matrix/client/v3/sync'),
+        res: () =>
+          jr({
+            next_batch: 'nb1',
+            rooms: { join: { '!cut:s': room({ limited: true, prev_batch: 't7' }), '!whole:s': room({ limited: false, prev_batch: 't8' }) } },
+          }),
+      },
+      { match: (u) => u.includes('/_matrix/client/v3/notifications'), res: () => jr({ notifications: [] }) },
+    ])
+    const r = await run('messages.sync', { userToken: 'tok' })
+    const rooms = (r.body as { rooms: Array<{ roomId: string; cutOffAt?: string }> }).rooms
+    expect(rooms.map((x) => [x.roomId, x.cutOffAt])).toEqual([['!cut:s', 't7'], ['!whole:s', undefined]])
+  })
+
   it('messages.rooms → { rooms } (joined room ids)', async () => {
     route([{ match: (u) => u.includes('/_matrix/client/v3/joined_rooms'), res: () => jr({ joined_rooms: ['!a:s', '!b:s'] }) }])
     const r = await run('messages.rooms', { userToken: 'tok' })

@@ -12,7 +12,7 @@ vi.mock('$app/environment', () => ({ browser: true, building: false, dev: true, 
 vi.mock('./shrink-photo', () => ({ prepareMedia: vi.fn() }))
 
 const ROOM = '!vorstand:matrix.test'
-const UNCHANGED = 'Videos und Dateien werden unverändert gesendet. Sie können den Aufnahmeort enthalten.'
+const UNCHANGED = 'Videos, GIFs und Dateien werden unverändert gesendet. Sie können den Aufnahmeort enthalten.'
 const UNKNOWN = 'Es ist nicht sicher, ob die Nachricht gesendet wurde.'
 
 const prepare = vi.mocked(prepareMedia)
@@ -120,7 +120,7 @@ describe('the chosen files', () => {
     await open([file('clip.mp4', 'video/mp4')])
 
     expect(screen.getByRole('dialog', { name: 'Send photos and videos' })).toBeInTheDocument()
-    expect(dialog().textContent).toContain('Videos and files are sent unchanged. They can contain the place where they were taken.')
+    expect(dialog().textContent).toContain('Videos, GIFs and files are sent unchanged. They can contain the place where they were taken.')
     expect(rows()[0]!.textContent).toContain('1.4 MB')
     expect(send().textContent?.trim()).toBe('Send')
   })
@@ -227,14 +227,16 @@ describe('the line about the place', () => {
     ['a video', 'media' as const, [file('clip.mp4', 'video/mp4')]],
     ['a video among photos', 'media' as const, [file('a.jpg'), file('clip.mov', 'video/quicktime')]],
     ['a file', 'file' as const, [file('a.pdf', 'application/pdf')]],
+    ['a GIF among photos', 'media' as const, [file('a.jpg'), new File(['GIF89a...'], 'wave.gif', { type: 'image/gif' })]],
+    ['a GIF under another name', 'media' as const, [new File(['GIF87a...'], 'wave.jpg', { type: 'image/jpeg' })]],
   ])('stands there for %s', async (_, kind, files) => {
     await open(files, { kind })
 
     expect(dialog().textContent).toContain(UNCHANGED)
   })
 
-  it('does not stand there for photos alone', async () => {
-    await open(photos(3))
+  it('does not stand there for photos alone, also not for one that is only named like a GIF', async () => {
+    await open([...photos(3), file('wave.gif', 'image/gif')])
 
     expect(dialog().textContent).not.toContain('unverändert')
     expect(dialog().textContent).not.toContain('Aufnahmeort')
