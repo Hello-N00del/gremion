@@ -184,7 +184,8 @@ and before the router. It is no ledger step: running it again completes what a s
 holds does not match, nothing is written, the creation goes on and the request ends `succeeded, open: ...`; the
 structure is then set up in the app. If the step fails, the request fails in `structure` and the customer is not live; a
 new request (the panel's "Erneut versuchen" sends the same structure) resumes. For a customer that has been live the
-step writes nothing, and the request's events say so.
+step writes nothing, and the outcome says that the units and offices were not checked or written. An outcome holds one
+line: where the user management has something to say too, both are in it, and the command to repeat comes last.
 
 The order and the ledger live in `@gremion/provisioning` (`steps.ts`,
 `plt.provisioning_step`). Each of the nine steps is ledger-marked, so a retry
