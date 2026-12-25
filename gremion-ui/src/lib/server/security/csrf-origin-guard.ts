@@ -35,16 +35,21 @@ function refuse(reason: string): Response {
   })
 }
 
-export const csrfOriginGuard: Handle = ({ event, resolve }) => {
-  const { request } = event
-  if (!MUTATING.has(request.method.toUpperCase())) return resolve(event)
-  if (!requestPath(event).startsWith('/api/')) return resolve(event)
-  if (/^Bearer /i.test(request.headers.get('authorization') ?? '')) return resolve(event)
-  if (!request.headers.get('cookie')) return resolve(event)
+/**
+ * The refusal of a request that carries a session cookie and does not show that it came from this origin (the three rules above); null: it may go on.
+ * The guard below asks it for /api/. A state-changing endpoint outside /api/ asks it itself.
+ */
+export function originRefusal({ request, url }: { request: Request; url: URL }): Response | null {
+  if (/^Bearer /i.test(request.headers.get('authorization') ?? '')) return null
+  if (!request.headers.get('cookie')) return null
 
   const origin = request.headers.get('origin')
-  if (origin !== null) {
-    return origin === event.url.origin ? resolve(event) : refuse('csrf_origin_mismatch')
-  }
-  return request.headers.get('sec-fetch-site') === 'same-origin' ? resolve(event) : refuse('csrf_origin_missing')
+  if (origin !== null) return origin === url.origin ? null : refuse('csrf_origin_mismatch')
+  return request.headers.get('sec-fetch-site') === 'same-origin' ? null : refuse('csrf_origin_missing')
+}
+
+export const csrfOriginGuard: Handle = ({ event, resolve }) => {
+  if (!MUTATING.has(event.request.method.toUpperCase())) return resolve(event)
+  if (!requestPath(event).startsWith('/api/')) return resolve(event)
+  return originRefusal(event) ?? resolve(event)
 }

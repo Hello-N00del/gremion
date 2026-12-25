@@ -30,14 +30,11 @@ import type { PgTransaction } from '../../db/tx'
 import { withUnitLock } from './mutex'
 import { createKeycloakSubsystem } from './subsystems/keycloak'
 import { isNotFound } from './not-found'
+import { isUsable, UNFINISHED_MARK } from './resource-state'
 import { placementOf } from './placed'
 import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, Subsystem } from './types'
 
 const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
-
-/** Starts the failure text of a row whose resource is usable but whose adapter left one step unfinished (types.ts
- *  `unfinished`). Such a row is retried like a failed one, but a single-member add still reaches its resource. */
-const UNFINISHED_MARK = 'unfinished: '
 
 /** Leads the `last_error` of a resource whose `ensureResource` failed: it may be there in part only. Every other failure is written on a resource
  *  that was usable. */
@@ -511,7 +508,7 @@ async function fanOut(
   let asked: readonly Subsystem[] | null | undefined
   for (const r of resources) {
     // an ok resource, or one that is only unfinished (a refused folder rename): the resource is there and usable
-    const usable = r.status === 'ok' || (r.status === 'failed' && (r.last_error ?? '').startsWith(UNFINISHED_MARK))
+    const usable = isUsable(r)
     const behind = placed && r.status === 'failed' && !usable
     if (behind) {
       if (asked === undefined) asked = await askedSubsystems(unitId)

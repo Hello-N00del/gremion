@@ -22,6 +22,10 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
     groups: new Set<string>(),
     folders: [] as string[],
     membership: [] as Array<[string, string]>,
+    /** who is in each group now */
+    inGroup: new Map<string, Set<string>>(),
+    /** accounts whose removal Nextcloud answers as done and does not carry out */
+    stuck: new Set<string>(),
     provisioned: [] as Array<{ providerId: number; userId: string; displayName?: string | null; email?: string | null }>,
     callOrder: [] as string[],
     deleted: [] as number[],
@@ -95,8 +99,12 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
     async provisionOidcUser(data: { providerId: number; userId: string; displayName?: string | null; email?: string | null }) {
       this.provisioned.push(data); this.callOrder.push('provision')
     },
-    async addUserToGroup(u: string, g: string) { this.membership.push([u, g]); this.callOrder.push('addToGroup') },
-    async removeUserFromGroup() {}
+    async addUserToGroup(u: string, g: string) {
+      this.membership.push([u, g]); this.callOrder.push('addToGroup')
+      this.inGroup.set(g, (this.inGroup.get(g) ?? new Set<string>()).add(u))
+    },
+    async listGroupMembers(g: string) { return [...(this.inGroup.get(g) ?? [])] },
+    async removeUserFromGroup(u: string, g: string) { if (!this.stuck.has(u)) this.inGroup.get(g)?.delete(u) }
   }
 }
 
@@ -157,6 +165,38 @@ describe('nextcloud subsystem', () => {
       expect(nc.folders).toHaveLength(0) // createGroupFolder NOT called
       expect(r.externalId).toContain('3') // lowest id adopted
       expect(warnSpy).toHaveBeenCalled()
+    })
+  })
+
+  describe("an adopted folder's group holds the current members only", () => {
+    const adoptable = () => {
+      const nc = fakeNc([{ id: 42, mountPoint: MP, groups: ['ou-k1-abc'] }])
+      nc.inGroup.set('ou-k1-abc', new Set(['m1', 'gone']))
+      return nc
+    }
+
+    it('whoever is in the group and is no member of the unit is out after the pass', async () => {
+      const nc = adoptable()
+      const sub = subsystem(nc)
+      const { externalId } = await sub.ensureResource(unit, { parentKeycloakGroupId: null }, null)
+      await sub.reconcileMembers(externalId, ['m1', 'm2'])
+      expect(await nc.listGroupMembers('ou-k1-abc')).toEqual(['m1', 'm2'])
+    })
+
+    it('a removal Nextcloud does not carry out fails the pass, and the repeat finishes it', async () => {
+      const nc = adoptable()
+      nc.stuck.add('gone')
+      const sub = subsystem(nc)
+      await expect(sub.ensureResource(unit, { parentKeycloakGroupId: null }, null)).rejects.toThrow('still in the group')
+      nc.stuck.clear()
+      await expect(sub.ensureResource(unit, { parentKeycloakGroupId: null }, null)).resolves.toMatchObject({ externalId: '42:ou-k1-abc' })
+      expect(await nc.listGroupMembers('ou-k1-abc')).toEqual([])
+    })
+
+    it('a folder the ledger records keeps its group as it is: the member sync and the removals look after it', async () => {
+      const nc = adoptable()
+      await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, '42:ou-k1-abc')
+      expect(await nc.listGroupMembers('ou-k1-abc')).toEqual(['m1', 'gone'])
     })
   })
 
