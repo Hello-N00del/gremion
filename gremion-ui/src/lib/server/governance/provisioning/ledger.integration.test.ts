@@ -107,6 +107,20 @@ describe('provisioning ledger', () => {
     expect(await listDueOrgUnitIds()).not.toContain(u.id)
   })
 
+  it('listDueOrgUnitIds gives each unit once, a parent before the units made under it', async () => {
+    // a chain of eight, so that no order of the random ids passes by chance
+    const chain: string[] = []
+    for (let i = 0; i < 8; i++) {
+      const u = await createOrgUnit({ name: `L${i}`, description: null, parentId: chain.at(-1) ?? null, kind: 'group', visibility: 'all_members', wantsMatrixRoom: true, wantsNextcloudFolder: false })
+      chain.push(u.id)
+    }
+    for (const id of [...chain].reverse()) {
+      await ensureResourceRow(id, 'matrix')
+      await ensureResourceRow(id, 'keycloak')
+    }
+    expect(await listDueOrgUnitIds()).toEqual(chain)
+  })
+
   it('postponeResource takes a due row out of the queue for an hour and keeps its id and status; a resync makes it due at once', async () => {
     const u = await freshUnit()
     await ensureResourceRow(u.id, 'nextcloud')

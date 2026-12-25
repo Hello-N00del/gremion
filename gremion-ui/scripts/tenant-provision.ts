@@ -126,6 +126,7 @@ import { GATE_USAGE, GATE_VERBS, refusalLine, runGateVerb } from './tenant-provi
 import { EXPORT_USAGE, EXPORT_VERBS, exportVerb } from './tenant-provision-export'
 import { KARENZ_USAGE, KARENZ_VERBS, karenzVerb, liveModuleDatabases, liveModuleDatabasesRefusal } from './tenant-provision-karenz'
 import { IMPORT_USAGE, IMPORT_VERBS, importVerb } from './tenant-provision-import'
+import { STRUCTURE_USAGE, STRUCTURE_VERBS, structureVerb } from './tenant-provision-structure'
 import { PURGE_USAGE, PURGE_VERBS, purgeVerb } from './tenant-provision-purge'
 import { MODULE_USAGE, MODULE_VERBS, moduleVerb } from './tenant-provision-modules'
 import { GOVERNANCE_ENSURE_USAGE, GOVERNANCE_ENSURE_VERBS, governanceEnsureVerb } from '../src/lib/server/tenant/provisioner/governance-ensure'
@@ -1264,6 +1265,7 @@ ${GOVERNANCE_ENSURE_USAGE}
   request-verify <request-id>   (TASK-043d: the executor's trusted-layer verdict, one JSON line)
 ${GATE_USAGE}
 ${IMPORT_USAGE}
+${STRUCTURE_USAGE}
 ${PURGE_USAGE}
 ${EXPORT_USAGE}
 ${KARENZ_USAGE}
@@ -1360,6 +1362,10 @@ async function main(): Promise<void> {
         usage: (m) => new UsageError(m),
         log,
       })
+    // the units and offices of a creation request (tenant-provision-structure.ts), for a customer not live yet
+    case 'apply-structure':
+      if (!STRUCTURE_VERBS.has(verb)) throw new UsageError(`unknown verb ${verb}`)
+      return structureVerb(verb, { withLive, writeConfigFile, reqFlag, positional, usage: (m) => new UsageError(m), log })
     // TRD-144/145: the scheduled purge (tenant-provision-purge.ts), run by the host's gremion-purge.timer
     case 'purge-run':
       if (!PURGE_VERBS.has(verb)) throw new UsageError(`unknown verb ${verb}`)

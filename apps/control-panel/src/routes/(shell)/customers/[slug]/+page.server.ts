@@ -6,7 +6,7 @@
 import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit'
 import { env } from '$env/dynamic/private'
 import { lifecycleOffer, type LifecycleKind } from '$lib/lifecycle'
-import { isKnownVertical, redactAddresses, VERTICALS } from '$lib/members'
+import { redactAddresses } from '$lib/members'
 import { moduleUnavailability } from '$lib/module-availability'
 import { DISABLE_LOCKED, moduleActionsOffered, type ModuleKind } from '$lib/modules'
 import { describeRequest } from '$lib/request-state'
@@ -19,6 +19,7 @@ import { LIST_TOO_BIG, loadImportState, memberArgs, readCsvList, submitMemberReq
 import { loadCustomerModules, moduleArgs, parseDpiaForm, requestEvents, submitModuleRequest, type CustomerModules, type EventLine } from '$lib/server/modules'
 import { SubmitRefused } from '$lib/server/requests'
 import { retryRequest } from '$lib/server/retry'
+import { isKnownVertical, VERTICALS } from '$lib/server/verticals'
 import type { Actions, PageServerLoad } from './$types'
 import { servicesWired, WIRING_ORDER_WARNING } from './wiring'
 

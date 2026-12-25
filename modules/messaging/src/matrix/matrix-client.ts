@@ -201,10 +201,11 @@ export interface MatrixLeafClient {
   getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
   /** Whether one of the newest messages of the person in the room holds one of the files. */
   holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
-  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
-  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. firstTry says
+   *  that the id is new, so that there is nothing to look for; leave it out whenever that is not known. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string>
   /** Send a poll start, vote or end → the new event id. Any other type is refused. */
-  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Set/clear the typing indicator for a user in a room. */
@@ -406,13 +407,21 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return (res as { event_id: string }).event_id
   }
 
-  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
-  // transaction id as well, so that two sends at the same time under one token make one message.
-  async function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
-    if (!txnId) return send(userToken, roomId, 'm.room.message', content)
-    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
-    const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId)
-    return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+  function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
+    return sendOnce(userToken, roomId, 'm.room.message', content, txnId, firstTry)
+  }
+
+  // With a send id the event carries it as its key (send-once.ts). The key is looked up first, unless the caller says
+  // that this is the first try: nothing in the room can carry a new id, and the read would only cost time and could
+  // fail. It is the transaction id as well, so that two sends at the same time under one token make one event.
+  async function sendOnce(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
+    if (!txnId) return send(userToken, roomId, type, content)
+    if (!firstTry) {
+      const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+      const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId, type)
+      if (sent) return sent
+    }
+    return send(userToken, roomId, type, { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   // Whether one of the newest messages of the person holds one of the files, read with their own token.
@@ -426,9 +435,9 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return found !== null
   }
 
-  async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+  async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')
-    return send(userToken, roomId, type, content)
+    return sendOnce(userToken, roomId, type, content, txnId, firstTry)
   }
 
   async function setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void> {

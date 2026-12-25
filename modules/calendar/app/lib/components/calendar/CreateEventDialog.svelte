@@ -349,6 +349,15 @@
     return $t('calendar.eventWasNotSaved2')
   }
 
+  async function reloadList() {
+    try {
+      const { from, to } = get(visibleRange)
+      await loadEvents(from, to)
+    } catch {
+      // the list catches up with the next load
+    }
+  }
+
   async function saveEdit() {
     if (!initial) return
     const changes = changedFields(initial)
@@ -365,15 +374,12 @@
       })
       if (!res.ok) {
         formError = await refusalText(res)
+        // The event is gone, and the list behind the form still shows it.
+        if (res.status === 404) await reloadList()
         return
       }
       toast.success($t('calendar.eventSaved'))
-      try {
-        const { from, to } = get(visibleRange)
-        await loadEvents(from, to)
-      } catch {
-        // the change is stored; the list catches up with the next load
-      }
+      await reloadList()
       onSaved?.()
       onClose?.()
     } catch {

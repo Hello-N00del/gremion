@@ -528,27 +528,67 @@
     }
   }
 
+  // The text that is being sent, with the key it keeps while it is sent again unchanged: the server then puts it in
+  // the room once (send-once.ts). A sent text, another text or room, and an emptied field end it. A field emptied
+  // or changed while the text is on its way does not at once: its answer can still be lost, and the same words are
+  // then that message. That holds for two minutes (`until`); the same words later are a message of their own. Once
+  // they stand in the field again within that time, the limit is gone, however much later they are sent.
+  // `unanswered`: a try under this key got no clear answer, so the message may stand in the room.
+  let unsent: { roomId: string; body: string; sendId: string; unanswered?: boolean; until?: number } | null = null
+  $effect(() => {
+    const text = messageInput.trim()
+    if (!text && !untrack(() => sending)) unsent = null
+    else if (text === unsent?.body && unsent.until !== undefined && Date.now() <= unsent.until) unsent.until = undefined
+  })
+  const CHANGED_KEY_MS = 2 * 60_000
+  // After this the answer counts as lost.
+  const SEND_LIMIT_MS = 30_000
+  // Set when the field holds something else than the text on its way: what stands in it later was typed anew, also
+  // when it reads the same.
+  let typedAnew = false
+  function typed(value: string) {
+    if (value.trim() !== unsent?.body) typedAnew = true
+  }
+
   async function sendMessage() {
     const roomId = $selectedRoomId
-    if (!roomId || !messageInput.trim()) return
+    const body = messageInput.trim()
+    // Enter is not held back by the disabled button.
+    if (sending || !roomId || !body) return
+    const firstTry = unsent?.roomId !== roomId || unsent.body !== body || (unsent.until !== undefined && Date.now() > unsent.until)
+    if (firstTry) unsent = { roomId, body, sendId: crypto.randomUUID() }
+    const attempt = unsent!
     sending = true
+    typedAnew = false
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), SEND_LIMIT_MS)
     try {
       // #208: a non-2xx response does not throw — check res.ok before clearing
       // the input so a rejected send isn't silently treated as delivered.
       const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: messageInput.trim() })
+        body: JSON.stringify({ body, sendId: attempt.sendId, firstTry }),
+        signal: limit.signal
       })
       if (!res.ok) {
-        toast.error($t('messages.messageCouldNotBe'))
+        // Only a refusal says that the message is not there, and only of the try it answers. It may be there after a
+        // server error.
+        if (res.status >= 500) attempt.unanswered = true
+        toast.error($t(attempt.unanswered ? 'messages.sendNoAnswer' : 'messages.messageCouldNotBe'))
         return
       }
-      messageInput = ''
+      unsent = null
+      // Only what was sent is taken out; what was typed meanwhile stays, and so does a text that the page put there
+      // itself (a closed file dialog gives its text back without a key press).
+      if (!typedAnew && messageInput.trim() === body) messageInput = ''
     } catch {
-      toast.error($t('messages.messageCouldNotBe'))
+      attempt.unanswered = true
+      toast.error($t('messages.sendNoAnswer'))
     } finally {
+      clearTimeout(timer)
       sending = false
+      if (unsent === attempt && messageInput.trim() !== body) attempt.until = Date.now() + CHANGED_KEY_MS
     }
   }
 
@@ -1206,6 +1246,7 @@
           {/if}
           <input
             bind:value={messageInput}
+            oninput={(e) => typed(e.currentTarget.value)}
             placeholder={$t('messages.message', { name: activeRoom.name })}
             onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage() } }}
           />

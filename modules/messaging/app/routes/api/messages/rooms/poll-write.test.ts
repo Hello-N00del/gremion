@@ -144,7 +144,7 @@ describe('POST a new poll', () => {
         ],
       },
       'org.matrix.msc1767.text': 'Which day?\n1. Monday\n2. Tuesday',
-    }]])
+    }, undefined, undefined]])
     expect(h.serviceAccount).not.toHaveBeenCalled()
   })
 
@@ -513,6 +513,69 @@ describe('PUT a vote', () => {
 
     expect([signedOut.status, noToken.status, noToken.body.error]).toEqual([401, 503, 'chat_unavailable'])
     expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST a new poll with a send id', () => {
+  const SEND_ID = '11111111-2222-4333-8444-555555555555'
+  const NEW = { question: 'Which day?', answers: ['Monday', 'Tuesday'], sendId: SEND_ID }
+  const create = (more: Record<string, unknown> = {}) => call(CREATE, 'POST', { body: { ...NEW, ...more } })
+  const key = (nth: number) => h.sendPollEvent.mock.calls[nth]![4] as string | undefined
+
+  it('gives the chat client a key that stays the same for the same poll, and no send id in the content', async () => {
+    await create()
+    await create()
+
+    expect(key(0)).toMatch(/^[0-9a-f]{64}$/)
+    expect(key(1)).toBe(key(0))
+    expect(JSON.stringify(h.sendPollEvent.mock.calls[0]![3])).not.toContain(SEND_ID)
+  })
+
+  it.each([
+    ['another question', { question: 'Which month?' }],
+    ['another answer', { answers: ['Monday', 'Friday'] }],
+    ['another choice', { several: true }],
+    ['another send id', { sendId: '99999999-2222-4333-8444-555555555555' }],
+  ])('gives another key for %s', async (_what, more) => {
+    await create()
+    await create(more)
+
+    expect(key(1)).not.toBe(key(0))
+  })
+
+  it('tells the chat client about a first try, and keeps that out of the key and the content', async () => {
+    await create({ firstTry: true })
+    await create()
+
+    expect(h.sendPollEvent.mock.calls.map((args) => args[5])).toEqual([true, undefined])
+    expect(key(1)).toBe(key(0))
+    expect(h.sendPollEvent.mock.calls[0]![3]).toStrictEqual(h.sendPollEvent.mock.calls[1]![3])
+  })
+
+  it('gives no key without a send id', async () => {
+    await create({ sendId: undefined })
+
+    expect(h.sendPollEvent).toHaveBeenCalledTimes(1)
+    expect(key(0)).toBeUndefined()
+  })
+
+  it('refuses a send id that is none', async () => {
+    const res = await create({ sendId: 'again' })
+
+    expect([res.status, res.body]).toStrictEqual([400, { success: false, error: 'invalid_request' }])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  // The read of the earlier messages names the chat id in its query, and its error holds that path.
+  it('logs the status alone when the chat server fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.sendPollEvent.mockRejectedValue(new Error(`Matrix GET /_matrix/client/v3/rooms/x/messages?filter=${ME} → 500: no`))
+
+    const res = await create()
+
+    expect([res.status, res.body]).toStrictEqual([503, { success: false, error: 'chat_unavailable' }])
+    expect(log).toHaveBeenCalled()
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/me_40example|filter|_matrix/)
   })
 })
 

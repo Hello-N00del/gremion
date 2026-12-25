@@ -133,8 +133,12 @@ export interface CalendarBackendPort {
   listEvents(filter?: ListEventsFilter): Promise<DbEvent[]>
   getEvent(id: string): Promise<DbEvent | null>
   createEvent(input: CreateEventInput): Promise<DbEvent>
-  updateEvent(id: string, input: UpdateEventInput): Promise<DbEvent>
-  /** Deletes event + enqueues CalDAV delete. Returns caldav_uid if it had one. */
+  /** null when the service backend finds the event gone; the in-process backend throws instead. */
+  updateEvent(id: string, input: UpdateEventInput): Promise<DbEvent | null>
+  /**
+   * Deletes event + enqueues CalDAV delete. Returns caldav_uid if it had one;
+   * null when it had none or the event is not there.
+   */
   deleteEvent(id: string): Promise<string | null>
   /** Bulk-deletes events matching (source, externalId). Used by automation re-sync. */
   deleteEventsByExternalId(source: EventSource, externalId: string): Promise<void>

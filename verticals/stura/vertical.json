@@ -1,1 +1,1 @@
-{ "schema_version": 1, "id": "stura", "name": "Studierendenrat", "blueprint": "blueprint.json", "wording": "wording.de.json", "roles": "roles.json" }
+{ "schema_version": 1, "id": "stura", "name": "Studierendenrat", "blueprint": "blueprint.json", "start": "start.json", "wording": "wording.de.json", "roles": "roles.json" }

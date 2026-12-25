@@ -166,7 +166,7 @@ beforeEach(() => {
 describe('the member section is shown only when an action can be queued', () => {
   it('an active customer with no open request: the verticals, actions on, nothing validated yet', async () => {
     const d = await loadFor()
-    expect(d.memberSection).toMatchObject({ canAct: true, verticals: [{ id: 'stura' }], validated: null, importEvents: [] })
+    expect(d.memberSection).toMatchObject({ canAct: true, verticals: [{ id: 'municipal' }, { id: 'stura' }, { id: 'university' }], validated: null, importEvents: [] })
   })
   it.each(['queued', 'running'])('a %s request switches every action off', async (state) => {
     rows = [row({ state, kind: 'seed_vertical' })]
@@ -233,6 +233,12 @@ describe('seedVertical', () => {
     expect([kind, slug, operator, acr]).toEqual(['seed_vertical', 'proof-z', OPERATOR, 'loa2'])
     expect(args).toEqual({ slug: 'proof-z', vertical: 'stura' })
     expect(String(key)).toMatch(UUID)
+    expect(verdict('seed_vertical', args)).toMatchObject({ verdict: 'ok' })
+  })
+  it.each(['municipal', 'university'])('the %s vertical can be seeded too, with args the host verifier accepts', async (vertical) => {
+    await expect(act('seedVertical', { vertical })).rejects.toMatchObject({ status: 303 })
+    const args = submits[0]![2]
+    expect(args).toEqual({ slug: 'proof-z', vertical })
     expect(verdict('seed_vertical', args)).toMatchObject({ verdict: 'ok' })
   })
   it.each([['no vertical', ''], ['an unknown vertical', 'nosuch'], ['an injected value', 'stura --apply'], ['a different case', 'Stura']])('%s is refused with 400 and writes no row', async (_n, vertical) => {

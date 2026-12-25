@@ -186,6 +186,11 @@ pl_on() {
     printf '%s\n' "$2" >"$DK/run.$1.re"
     printf '%s\n' "$3" >"$DK/run.$1.sh"
 }
+# pl_on_clock NAME REGEX SECONDS -- at that call the clock moves. The call comes from a tick whose
+# heartbeat subshell reads the clock beside it, so the file is replaced, never emptied first.
+pl_on_clock() {
+    pl_on "$1" "$2" "pl_clock=\"\$GREMION_ROOT/.fake-now\"; echo \$((\$(cat \"\$pl_clock\") + $3)) >\"\$pl_clock.hook\" && mv -f \"\$pl_clock.hook\" \"\$pl_clock\""
+}
 # pl_kill_at REGEX [NTH] -- arm the kill
 pl_kill_at() {
     printf '%s\n' "$1" >"$DK/kill.at"

@@ -1078,7 +1078,7 @@ pl_assert_state_applied() {
 @test "the released mail carries the span of the host lock, and status shows what the last release held it for" {
     pl_scn_green
     # twenty minutes of the clock go by in the reconcile stage, after the host lock is let go at commit step 10
-    pl_on slowrec '^tenant reconcile' 'echo $(( $(cat "$GREMION_ROOT/.fake-now") + 1200 )) >"$GREMION_ROOT/.fake-now"'
+    pl_on_clock slowrec '^tenant reconcile' 1200
     run pl_tick
     [ "$status" -eq 0 ]
     pl_no_stubs
@@ -1113,7 +1113,7 @@ pl_assert_state_applied() {
     pl_lib 'cd_hist hostlock_released minutes=7 sha12=cccccccccccc' >/dev/null
     # this release fails in its window, and half an hour of the clock goes by while it does
     : >"$DK/public.fail.green"
-    pl_on slow '--max-time 12 http://127.0.0.1:18080/api/version' 'echo $(( $(cat "$GREMION_ROOT/.fake-now") + 1800 )) >"$GREMION_ROOT/.fake-now"'
+    pl_on_clock slow '--max-time 12 http://127.0.0.1:18080/api/version' 1800
     run pl_tick
     echo "$output"
     pl_no_stubs
@@ -1198,7 +1198,7 @@ pl_assert_state_applied() {
 @test "the released mail: a clock that went back is a span of no minutes there too, never a negative one" {
     pl_scn_green
     # the clock goes back half an hour at the switch call, longer than the whole release has taken
-    pl_on back '^switch green' 'echo $(( $(cat "$GREMION_ROOT/.fake-now") - 1800 )) >"$GREMION_ROOT/.fake-now"'
+    pl_on_clock back '^switch green' -1800
     run pl_tick
     echo "$output"
     [ "$status" -eq 0 ]

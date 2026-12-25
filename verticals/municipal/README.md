@@ -11,4 +11,6 @@ The municipal-council (Gemeinderat) vertical as data (the format is documented i
   people the seed tests need, including the `dev.admin` superuser, live in
   `gremion-ui/src/lib/server/seed/municipal-fixture.ts`, which is test-only; `POST
   /api/setup/seed` seeds the data tree and no fixture people, as it does for `stura`.
+- `start.json` is the starting point of a new customer: the Gemeinderat alone, with the kinds of the
+  blueprint (the administration may be absent there). The seed does not read it.
 - `wording.de.json` is empty on purpose; `roles.json` is the member and helper roles, as in `stura`.

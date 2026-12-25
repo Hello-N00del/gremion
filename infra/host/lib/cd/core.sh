@@ -300,10 +300,14 @@ cd_iso() {
 # cd_sleep SECONDS -- sleeps; under the file fake clock it advances the clock instead,
 # so a test walks a 20 minute window in milliseconds.
 cd_sleep() {
-    local n="${1:-0}" cur
+    local n="${1:-0}" cur tmp
     if [[ "${GREMION_CD_TESTING:-}" == 1 && -n "${GREMION_CD_NOW_FILE:-}" && -r "${GREMION_CD_NOW_FILE}" ]]; then
         cur="$(cd_now)" || return 2
-        printf '%s\n' "$((cur + ${n%.*}))" > "$GREMION_CD_NOW_FILE"
+        # Replaced in one step: a test and a subshell read this file beside the writer, and a
+        # file that is emptied first gives them nothing to read.
+        tmp="${GREMION_CD_NOW_FILE}.${BASHPID}.tmp"
+        printf '%s\n' "$((cur + ${n%.*}))" > "$tmp" || return 2
+        mv -f "$tmp" "$GREMION_CD_NOW_FILE" || return 2
         sleep 0.01
         return 0
     fi

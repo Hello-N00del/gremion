@@ -507,11 +507,6 @@
     },
     {
       "kind": "exports",
-      "file": "gremion-ui/src/lib/server/tenant/provisioner/customer-adapters.ts",
-      "name": "inProvisioningContext"
-    },
-    {
-      "kind": "exports",
       "file": "gremion-ui/src/lib/server/tenant/provisioner/kc-admin-api.ts",
       "name": "INVITE_MARK"
     },

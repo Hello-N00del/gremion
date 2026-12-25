@@ -46,8 +46,9 @@ export interface MatrixClientPort {
   unreadMessageCountsByRoom(userToken: string): Promise<Map<string, number>>
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
-  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
-  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. firstTry says
+   *  that the id is new, so that there is nothing to look for; leave it out whenever that is not known. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string>
   /** A poll with all its votes, read as the user; null when the event is no poll to show. */
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
   /** The ids of a poll's ends, read as the user, also when its start is redacted. */
@@ -56,7 +57,7 @@ export interface MatrixClientPort {
    *  of the files. */
   holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
   /** Send a poll start, vote or end as the user → the new event id. Any other type is refused. */
-  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Read one event of a room as the user; null when there is none. */

@@ -40,6 +40,11 @@ gh_expect() {
     fi
 }
 
+# gh_pending SHA -- the run of SHA is in progress since one minute.
+gh_pending() {
+    gh_route_ci "$1" ".workflow_runs[0].status = \"in_progress\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -60)\""
+}
+
 # gh_refused_run RUN_FILTER -- the tip B has a run the filter spoils; its parent has no run:
 # the walk ends with nothing to release.
 gh_refused_run() {
@@ -346,13 +351,14 @@ gh_refused_run() {
     gh_expect none no_green_commit
 }
 
-@test "refusal: an in-progress run is pending, and the walk does not go back before CD_PENDING_MAX_MIN" {
+@test "refusal: an in-progress run with no green commit behind it is pending, with its own SHA" {
     gh_scn_green
     gh_route_ci "$C_B" ".workflow_runs[0].status = \"in_progress\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -600)\""
+    gh_route_ci "$C_A" '.workflow_runs[0].conclusion = "failure"'
     gh_verdict
-    gh_expect pending
+    gh_expect pending run_in_progress
     [ "$S" = "$C_B" ]
-    [ "$(gh_calls)" -eq 1 ]
+    [ "$(gh_calls)" -eq 2 ]
 }
 
 @test "refusal: a queued run older than CD_PENDING_MAX_MIN is walked back from (the parent is green)" {
@@ -367,8 +373,10 @@ gh_refused_run() {
     gh_scn_green
     gh_route_ci "$C_B" ".workflow_runs[0].status = \"queued\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -$((300 * 60)))\" | .workflow_runs[0].run_started_at = \"$(gh_iso -120)\""
     gh_verdict
-    gh_expect pending
-    [ "$S" = "$C_B" ]
+    # still being checked, not given up: it is passed, and the answer names it
+    gh_expect green
+    [ "$S" = "$C_A" ]
+    [ "$(jq -r .checking <<< "$output")" = "$C_B" ]
 }
 
 # "final" tells the driver whether it may remember the answer for this tip
@@ -393,7 +401,8 @@ gh_refused_run() {
 
 @test "final: pending and unknown are never final; up_to_date and range_unverified are; ruleset_missing is not" {
     gh_scn_green
-    gh_route_ci "$C_B" ".workflow_runs[0].status = \"in_progress\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -60)\""
+    gh_pending "$C_B"
+    gh_route_ci "$C_A" '.workflow_runs[0].conclusion = "failure"'
     gh_verdict
     gh_expect pending
     [ "$(jq -r .final <<< "$output")" = false ]
@@ -1034,7 +1043,9 @@ gh_transport_unknown() {
 
 @test "cache: pending, unknown and a 304 are never cached" {
     gh_scn_green
-    gh_route_ci "$C_B" ".workflow_runs[0].status = \"in_progress\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -60)\""
+    gh_pending "$C_B"
+    # a failed parent leaves no fact to cache either
+    gh_route_ci "$C_A" '.workflow_runs[0].conclusion = "failure"'
     gh_verdict
     gh_expect pending
     gh_route "*/workflows/ci.yml/runs?*head_sha=${C_B}*" 304
@@ -1265,6 +1276,289 @@ gh_block() {
     gh_verdict
     gh_expect none
     [ "$(gh_calls)" -eq 3 ]
+}
+
+# -- commits that are still being checked -----------------------------------------------
+# several merges in a row must not hold up the release of a green commit behind them
+
+@test "still checking: a pending tip is passed for its green parent, and the answer is not final for the tip" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_A" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+    [ "$(jq -r .tip <<< "$output")" = "$C_B" ]
+    [ "$(jq -r .walked <<< "$output")" = 1 ]
+    [ "$(jq -r .checking <<< "$output")" = "$C_B" ]
+    # two run lists, one job list, one pull request list, the rules
+    [ "$(gh_calls)" -eq 5 ]
+}
+
+# gh_scn_queue -- L0 (live) - A (green) - B (failed) - C - D (both still being checked)
+gh_scn_queue() {
+    gh_hist_init
+    gh_commit A
+    gh_commit B
+    gh_commit C
+    gh_commit D
+    gh_publish
+    gh_seed_live "$C_L0"
+    gh_route_ci "$C_A"
+    gh_route_ci "$C_B" '.workflow_runs[0].conclusion = "failure"'
+    gh_pending "$C_C"
+    gh_pending "$C_D"
+    gh_route_pulls "$C_A" "$C_B" "$C_C" "$C_D"
+    gh_route_rules
+}
+
+@test "still checking: two pending, then a failed one, then a green one: the green one, one run list a commit" {
+    gh_scn_queue
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_A" ]
+    [ "$(jq -r .walked <<< "$output")" = 3 ]
+    # the newest of the pending ones is named
+    [ "$(jq -r .checking <<< "$output")" = "$C_D" ]
+    [ "$(gh_calls)" -eq 7 ]
+    # asked again: the job list and the pull requests are cached, four run lists and the rules are not
+    gh_verdict
+    gh_expect green
+    [ "$(gh_calls)" -eq 12 ]
+}
+
+@test "still checking: with nothing green behind them the answer is pending for the newest pending commit, never no_green_commit" {
+    gh_scn_queue
+    gh_route_ci "$C_A" '.workflow_runs[0].conclusion = "failure"'
+    gh_verdict
+    gh_expect pending run_in_progress
+    [ "$S" = "$C_D" ]
+    [ "$(jq -r .tip <<< "$output")" = "$C_D" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+}
+
+@test "still checking: the walk limit reached after a pending commit is pending, never no_green_commit" {
+    gh_scn_queue
+    cd_write_cfg CD_REPO_URL=https://github.com/org/repo CD_WALKBACK=3
+    gh_verdict
+    gh_expect pending
+    [ "$S" = "$C_D" ]
+    [ "$(gh_calls)" -eq 3 ]
+}
+
+@test "still checking: an answer that cannot be read behind a pending commit is unknown, never passed over" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_route "*/workflows/ci.yml/runs?*head_sha=${C_A}*" 500
+    gh_verdict
+    gh_expect unknown runs_unavailable
+    [ "$S" = "$C_A" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+}
+
+@test "still checking: a pending tip whose parent is already live is pending" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_seed_live "$C_A"
+    gh_verdict
+    gh_expect pending
+    [ "$S" = "$C_B" ]
+}
+
+@test "still checking: an unproven range behind a pending tip is the hold range_unverified, and not final" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_route_pulls "$C_B"
+    gh_route "*/commits/${C_A}/pulls" 200 "$(gh_prs .)"
+    gh_verdict
+    gh_expect hold range_unverified
+    [ "$S" = "$C_A" ]
+    # final would end the polling of this tip, which is still being checked
+    [ "$(jq -r .final <<< "$output")" = false ]
+}
+
+@test "still checking: a missing branch rule behind a pending tip is still the hold ruleset_missing" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_route_rules 'map(select(.type != "pull_request"))'
+    gh_verdict
+    gh_expect hold ruleset_missing
+    [ "$S" = "$C_A" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+}
+
+@test "still checking: a blocked commit behind a pending tip is still the hold blocked" {
+    cd_need_flock
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_block "$C_A"
+    gh_verdict --allow-blocked
+    gh_expect hold blocked
+    [ "$S" = "$C_A" ]
+}
+
+@test "still checking: a pending commit named on the command line is pending, its green parent is never taken" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_verdict "${C_B:0:12}"
+    gh_expect pending
+    [ "$S" = "$C_B" ]
+    [ "$(gh_calls)" -eq 1 ]
+}
+
+# gh_seed_block SHA [cleared] -- one entry of the block list, written as a file so that no
+# lock is needed; with a second argument the block is already cleared.
+gh_seed_block() {
+    local c=null
+    [[ -z "${2:-}" ]] || c='{"at":"2026-01-01T00:00:00Z","reason":"cleared by resume"}'
+    jq -cn --arg s "$1" --argjson c "$c" \
+        '[{sha: $s, sha12: $s[0:12], tag: ("pilot-" + $s[0:12]), at: "2026-01-01T00:00:00Z", rule: "build_failed", detail: "test", cleared: $c}]' \
+        > "${GREMION_ROOT}/data/cd/blocked.json"
+}
+
+@test "still checking: after a block is cleared the blocked commit is not taken while the newer one is still being checked" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_seed_block "$C_A" cleared
+    gh_verdict
+    gh_expect pending run_in_progress
+    [ "$S" = "$C_B" ]
+    [ "$(jq -r .tip <<< "$output")" = "$C_B" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+    # two run lists and one job list: nothing is spent on a candidate that is not taken
+    [ "$(gh_calls)" -eq 3 ]
+    # once the newer one is green it is the candidate
+    gh_route_ci "$C_B"
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_B" ]
+}
+
+@test "still checking: a green commit that contains a blocked one is not taken past a pending one, open or cleared" {
+    gh_hist_init
+    gh_commit A
+    gh_commit B
+    gh_commit C
+    gh_publish
+    gh_seed_live "$C_L0"
+    gh_route_ci "$C_A"
+    gh_route_ci "$C_B"
+    gh_pending "$C_C"
+    gh_route_pulls "$C_A" "$C_B" "$C_C"
+    gh_route_rules
+    local how flags
+    for how in "" cleared; do
+        gh_seed_block "$C_A" "$how"
+        # what release-now main passes, without and with --force-blocked
+        for flags in --allow-blocked --force-blocked; do
+            gh_verdict "$flags" --allow-batch
+            gh_expect pending run_in_progress
+            [ "$S" = "$C_C" ]
+        done
+    done
+    # named by its commit id it is judged as before
+    gh_verdict --allow-blocked "$C_B"
+    gh_expect green
+    [ "$S" = "$C_B" ]
+}
+
+@test "still checking: a block entry outside the range changes nothing, its green parent is still taken" {
+    gh_scn_green
+    gh_pending "$C_B"
+    local sha
+    # the live commit, and a commit this repository does not have
+    for sha in "$C_L0" ffffffffffffffffffffffffffffffffffffffff; do
+        gh_seed_block "$sha" cleared
+        gh_verdict
+        gh_expect green
+        [ "$S" = "$C_A" ]
+    done
+}
+
+@test "still checking: the unproven commits of a range_unverified hold are asked for again on every walk" {
+    gh_hist_init
+    gh_commit A
+    gh_commit B
+    gh_commit C
+    gh_publish
+    gh_seed_live "$C_L0"
+    gh_route_ci "$C_A"
+    gh_route_ci "$C_B"
+    gh_pending "$C_C"
+    gh_route_pulls "$C_C"
+    gh_route "*/commits/${C_A}/pulls" 200 "$(gh_prs .)"
+    gh_route "*/commits/${C_B}/pulls" 200 "$(gh_prs .)"
+    gh_route_rules
+    gh_verdict
+    gh_expect hold range_unverified
+    # two run lists, one job list, one pull request page, one call for each of the two
+    [ "$(gh_calls)" -eq 6 ]
+    # again: only the job list is cached
+    gh_verdict
+    gh_expect hold range_unverified
+    [ "$(gh_calls)" -eq 11 ]
+}
+
+@test "still checking: with the older commit live the pending tip is asked again, and taken once it is green" {
+    gh_scn_green
+    gh_pending "$C_B"
+    # what the driver stored when it took A: the tip, pending
+    gh_seed_live "$C_A" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"pending\" | .poll.last_at = \"$(gh_iso -400)\""
+    gh_verdict
+    gh_expect pending run_in_progress
+    [ "$(gh_calls)" -eq 1 ]
+    gh_route_ci "$C_B"
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_B" ]
+    [ "$(jq -r .final <<< "$output")" = true ]
+    [ "$(jq -r 'has("checking")' <<< "$output")" = false ]
+}
+
+# gh_used N -- N calls of this hour are used.
+gh_used() {
+    local now i
+    now="$(cd_clock)"
+    for ((i = 0; i < $1; i++)); do echo $((now - 60)); done > "${GREMION_ROOT}/data/cd/gh-calls"
+}
+
+@test "still checking: after a pending or unknown answer no walk starts unless the hour holds a whole one, so release-now keeps its calls" {
+    gh_scn_green
+    local v tip
+    for v in pending unknown; do
+        # the same tip, and a newer one than the stored one
+        for tip in "${C_B:0:12}" "${C_A:0:12}"; do
+            gh_used 20
+            gh_seed_live "$C_L0" ".poll.tip12 = \"${tip}\" | .poll.verdict = \"${v}\" | .poll.last_at = \"$(gh_iso -400)\""
+            gh_verdict
+            gh_expect "$v" recheck_wait
+            [ "$(gh_calls)" -eq 0 ]
+        done
+    done
+    # a commit the operator names is judged with the calls that are left
+    gh_verdict "$C_B"
+    gh_expect green
+    # with room for a whole walk again the tip is asked
+    gh_used 19
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"pending\" | .poll.last_at = \"$(gh_iso -400)\""
+    gh_verdict
+    gh_expect green
+}
+
+@test "still checking: the waits after a pending answer hold back the program's own poll only, not release-now main or the poll verb" {
+    gh_scn_green
+    gh_pending "$C_B"
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"pending\" | .poll.last_at = \"$(gh_iso -60)\""
+    gh_used 20
+    gh_verdict
+    gh_expect pending recheck_wait
+    # the flags release-now main passes, then the flag of the poll verb
+    gh_verdict --allow-blocked --allow-batch
+    gh_expect green
+    [ "$S" = "$C_A" ]
+    gh_verdict --dry-run
+    gh_expect green
+    [ "$(jq -r .checking <<< "$output")" = "$C_B" ]
 }
 
 # -- proof mode -----------------------------------------------------------------------
