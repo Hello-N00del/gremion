@@ -208,6 +208,13 @@ describe('an MP4 file of a general brand is sound or video', () => {
     expect([detectFileType(bytes, 'a.m4a'), detectFileType(bytes, 'a.mp4')]).toEqual(['audio/mp4', 'video/mp4'])
   })
 
+  it('looks through 10000 boxes and no further, and then follows the ending', () => {
+    const empty = (count: number) => Array.from({ length: count }, () => box('free')).flat()
+    const read = (count: number) => detectFileType(mp4(start('mp42'), empty(count), pictures), 'a.m4a')
+
+    expect([read(9000), read(10_000)]).toEqual(['video/mp4', 'audio/mp4'])
+  })
+
   it('keeps the brand of sound for sound, also with a track of pictures', () => {
     expect(detectFileType(mp4(start('M4A '), pictures), 'a.m4a')).toBe('audio/mp4')
   })

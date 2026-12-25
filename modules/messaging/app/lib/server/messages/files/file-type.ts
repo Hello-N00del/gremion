@@ -58,14 +58,16 @@ const startsWith = (bytes: Uint8Array, start: string, at = 0): boolean => ascii(
 
 // The boxes on the way to the kind of a track of an MP4 file.
 const TRACK_KIND = ['moov', 'trak', 'mdia', 'hdlr']
+// A recording has some thousand boxes at most; a file of nothing but small boxes is not read to its end.
+const MAX_BOXES = 10_000
 
 /** Whether an MP4 file has a track of pictures: a box "hdlr" of a track with the kind "vide". Only the boxes on
  *  the way are opened, every other one is stepped over by its length; a length that cannot be right ends the
- *  search of the box it is in. */
-function hasVideoTrack(bytes: Uint8Array, start = 0, end = bytes.length, way = TRACK_KIND): boolean {
+ *  search of the box it is in, and after MAX_BOXES boxes the whole search ends. */
+function hasVideoTrack(bytes: Uint8Array, start = 0, end = bytes.length, way = TRACK_KIND, seen = { boxes: 0 }): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const [wanted, ...rest] = way
-  for (let at = start; at + 8 <= end; ) {
+  for (let at = start; at + 8 <= end && seen.boxes++ < MAX_BOXES; ) {
     let size = view.getUint32(at)
     let head = 8
     if (size === 1 && at + 16 <= end) {
@@ -77,7 +79,7 @@ function hasVideoTrack(bytes: Uint8Array, start = 0, end = bytes.length, way = T
     const last = Math.min(at + size, end)
     if (startsWith(bytes, wanted!, at + 4)) {
       // The kind stands after the version and a field without meaning, four bytes each.
-      const found = rest.length > 0 ? hasVideoTrack(bytes, at + head, last, rest) : at + head + 12 <= last && startsWith(bytes, 'vide', at + head + 8)
+      const found = rest.length > 0 ? hasVideoTrack(bytes, at + head, last, rest, seen) : at + head + 12 <= last && startsWith(bytes, 'vide', at + head + 8)
       if (found) return true
     }
     at += size
