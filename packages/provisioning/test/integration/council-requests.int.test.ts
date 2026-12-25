@@ -480,11 +480,11 @@ describe('ensureCouncilRequester (gremion_ui_modules)', () => {
     expect((await run()).created).toBe(false)
   })
 
-  it('a membership in the executor marker is a POSTCONDITION failure', async () => {
+  it('a role that is also a member of the executor marker is refused before any change (PRECONDITION)', async () => {
     await run()
     await r.admin.unsafe(`GRANT plt_executor TO ${role} WITH INHERIT FALSE, SET FALSE`)
     try {
-      await expect(run()).rejects.toMatchObject({ code: 'POSTCONDITION' })
+      await expect(run()).rejects.toMatchObject({ code: 'PRECONDITION' })
     } finally {
       await r.admin.unsafe(`REVOKE plt_executor FROM ${role}`)
     }
