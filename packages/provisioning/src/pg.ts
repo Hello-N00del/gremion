@@ -293,13 +293,13 @@ async function ownRoleExists(admin: Sql, role: string, memberships: readonly str
            (SELECT count(*)::int FROM pg_catalog.pg_auth_members m WHERE m.roleid = r.oid) AS members
       FROM pg_catalog.pg_roles r WHERE r.rolname = ${role}`
   if (!held) return false
-  const of = [...new Set(await memberOf(admin, role))]
+  const groups = [...new Set(await memberOf(admin, role))]
   const problems: string[] = []
   if (held.su) problems.push('it is a superuser')
   if (held.owned > 0) problems.push(`it owns ${held.owned} object(s)`)
   if (held.members > 0) problems.push(`it has ${held.members} member(s)`)
-  if (of.length !== memberships.length || !memberships.every((m) => of.includes(m))) {
-    problems.push(`it is a member of [${of.join(', ')}], want [${memberships.join(', ')}]`)
+  if (groups.length !== memberships.length || !memberships.every((m) => groups.includes(m))) {
+    problems.push(`it is a member of [${groups.join(', ')}], want [${memberships.join(', ')}]`)
   }
   if (problems.length) {
     throw new ProvisioningError('PRECONDITION', `${what} ${role} already exists and is not one init made: ${problems.join('; ')}. Nothing was changed; ${check}`)

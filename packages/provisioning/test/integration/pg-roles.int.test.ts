@@ -13,10 +13,9 @@
 //    a role's password.
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ensureAccessReader, ensureCouncilRequester, ensureExecutorRole, ensurePanelRequester, EXECUTOR_EXECUTES, PANEL_READS } from '../../src/index.ts'
-import { adminUrl, code, open, scratchContainer, setupRoles, submit, submitArgs, type Roles } from './scratch.ts'
+import { code, open, scratchContainer, setupRoles, submit, submitArgs, type Roles } from './scratch.ts'
 
 const FUNCTIONS_0005 = [
   'plt.provisioning_request_guard()',
@@ -290,8 +289,7 @@ describe('init checks a role before it changes it', () => {
     const role = `t043d_guard_${maker.toLowerCase()}`
     const own = secret()
     const sent: string[] = []
-    const recorded = (db: string, max = 1) =>
-      postgres(adminUrl(db), { max, onnotice: () => {}, connect_timeout: 10, debug: (_connection, query, params) => void sent.push(JSON.stringify([query, params])) })
+    const recorded = (db: string, max = 1) => open(db, max, undefined, undefined, (statement, params) => void sent.push(JSON.stringify([statement, params])))
     const admin = recorded('postgres', 2)
     try {
       expect(await make(maker, role, own, recorded, admin)).toEqual({ created: true })
