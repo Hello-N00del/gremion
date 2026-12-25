@@ -312,3 +312,28 @@ describe("a unit's folder whose mount point holds a %", () => {
     expect(nc.requests.filter((r) => r.method === 'MOVE' || r.method === 'DELETE')).toEqual([])
   })
 })
+
+describe('a file and a folder are told apart by what Nextcloud says, not by the name', () => {
+  it.each(['README', 'Protokoll 2019', 'pdf', 'Unterlagen/LICENSE'])('the file %j downloads', async (path) => {
+    nc.files.set('Unterlagen/', '')
+    nc.files.set(path, 'content')
+
+    const res = await call(listOrDownload, event(path))
+
+    expect(await res.text()).toBe('content')
+    expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
+    expect(res.headers.get('Content-Disposition')).toBe(`attachment; filename*=UTF-8''${encodeURIComponent(path.split('/').pop()!)}`)
+  })
+
+  it.each(['Sitzung 12.03.2024', 'Archiv', 'Vorlage.pdf'])('the folder %j opens, asked without ?list=1', async (folder) => {
+    nc.files.set(`${folder}/`, '')
+    nc.files.set(`${folder}/a.txt`, 'a')
+
+    expect((await list(folder)).files.map((f) => f.name)).toEqual(['a.txt'])
+  })
+
+  it('a path that is not there is a 404, with a dot in its name or without', async () => {
+    await expect(call(listOrDownload, event('fehlt'))).rejects.toMatchObject({ status: 404 })
+    await expect(call(listOrDownload, event('fehlt.pdf'))).rejects.toMatchObject({ status: 404 })
+  })
+})

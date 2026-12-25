@@ -58,9 +58,15 @@ describe('GET ?list=1', () => {
     expect(h.download).not.toHaveBeenCalled()
   })
 
-  it('without it such an address is a download, as before', async () => {
+  it('without it Nextcloud is asked about the path itself, and a file is downloaded', async () => {
+    h.propfind.mockResolvedValue([{ isCollection: false }])
+    await GET(event('Docs/a.txt'))
+    expect(h.propfind.mock.calls.map((c) => c[2])).toEqual(['0'])
+    expect(h.download).toHaveBeenCalled()
+  })
+
+  it('a path the backend does not call a folder is downloaded, never answered as an empty listing', async () => {
     await GET(event('Docs/a.txt'))
     expect(h.download).toHaveBeenCalled()
-    expect(h.propfind).not.toHaveBeenCalled()
   })
 })

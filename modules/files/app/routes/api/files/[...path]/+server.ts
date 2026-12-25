@@ -149,9 +149,12 @@ export const GET: RequestHandler = async (event) => {
   const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
-    // ?list=1 asks for a listing: a folder's name may end like a file name ("Sitzung 12.03.2024")
-    const hasExtension = !event.url.searchParams.has('list') && /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
-    if (hasExtension) {
+    // A file or a folder is what Nextcloud says: a name says nothing ("README" is a file, "Sitzung 12.03.2024" a
+    // folder). ?list=1 asks for the listing without that question, and the top level is a folder. An answer that
+    // does not say "folder" is downloaded.
+    const isFile = paramPath !== '' && !event.url.searchParams.has('list') &&
+      (await backend.propfind(webdavPath, ncUsername(user), '0'))[0]?.isCollection !== true
+    if (isFile) {
       const upstream = await backend.download(webdavPath, ncUsername(user))
       const filename = paramPath.split('/').pop() ?? 'download'
       // F1-FIX-03 / H17: the Content-Type is fixed per extension (never the

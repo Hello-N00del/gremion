@@ -515,7 +515,8 @@ describe('GET /api/files/[...path]: A cannot read B', () => {
       ...Array.from({ length: 8 }, () => call(listOrDownload, event(B, 'tok-B', { path: 'Docs/b-secret.txt' }))),
     ])
     const reqs = nc.since(m)
-    expect(reqs).toHaveLength(16)
+    // each download first asks what the path is
+    expect(reqs.map((r) => r.method).sort()).toEqual([...Array(16).fill('GET'), ...Array(16).fill('PROPFIND')])
     for (const r of reqs) {
       expect(r.auth === 'Bearer tok-A' ? r.path.startsWith(`${A_ROOT}/`) : r.auth === 'Bearer tok-B' && r.path.startsWith(`${B_ROOT}/`)).toBe(true)
     }
