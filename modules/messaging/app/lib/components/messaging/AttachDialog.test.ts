@@ -367,6 +367,7 @@ describe('when a file fails', () => {
     ['the daily amount', 429, 'upload_limit', 'Die Tagesmenge für Dateien ist erreicht.', true],
     ['a chat that is away', 503, 'chat_unavailable', 'Der Chat ist gerade nicht erreichbar.', true],
     ['a room that does not take it', 403, 'forbidden', 'Das ist in diesem Raum nicht erlaubt. Vielleicht wurde er inzwischen archiviert.', true],
+    ['an upload that took too long', 408, 'upload_timeout', 'Das Hochladen hat zu lange gedauert. Versuche es mit einer besseren Verbindung erneut.', true],
     ['anything else', 400, 'invalid_request', 'Das Hochladen hat nicht geklappt.', true],
   ])('says so for %s, on that file', async (_, status, code, sentence, again) => {
     await secondFails((xhr) => xhr.refuse(status, code))

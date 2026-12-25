@@ -145,6 +145,7 @@
       case 'unreadable': return $t('messaging.files.unreadable')
       case 'upload_limit': return $t('messaging.files.dailyLimit')
       case 'connection': return $t('messaging.files.noConnection')
+      case 'upload_timeout': return $t('messaging.files.timedOut')
       case 'chat_unavailable':
       case 'busy': return $t('messaging.files.unavailable')
       case 'forbidden': return $t('messaging.files.notAllowed')

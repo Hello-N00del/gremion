@@ -2775,6 +2775,7 @@
   "messaging.files.unreadable": "Dieses Foto kann hier nicht gelesen werden. Als Datei wird es unverändert gesendet.",
   "messaging.files.dailyLimit": "Die Tagesmenge für Dateien ist erreicht.",
   "messaging.files.noConnection": "Keine Verbindung.",
+  "messaging.files.timedOut": "Das Hochladen hat zu lange gedauert. Versuche es mit einer besseren Verbindung erneut.",
   "messaging.files.unavailable": "Der Chat ist gerade nicht erreichbar.",
   "messaging.files.notAllowed": "Das ist in diesem Raum nicht erlaubt. Vielleicht wurde er inzwischen archiviert.",
   "messaging.files.rateLimited": "Zu viele Nachrichten in kurzer Zeit. Bitte gleich noch einmal versuchen.",
