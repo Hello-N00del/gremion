@@ -36,10 +36,16 @@ Kernel app (`app/routes/`):
 | `/api/messages/sync` | GET |
 | `/api/messages/rooms` | GET, POST |
 | `/api/messages/rooms/[roomId]` | PATCH, DELETE |
-| `/api/messages/rooms/[roomId]/{archive,read}` | POST |
+| `/api/messages/rooms/[roomId]/{archive,unarchive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
-| `/api/messages/rooms/[roomId]/media` | GET, POST |
+| `/api/messages/rooms/[roomId]/polls` | POST |
+| `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
+| `/api/messages/rooms/[roomId]/media` | POST, DELETE |
+| `/api/messages/rooms/[roomId]/files` | POST |
+| `/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]` | GET |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |
 | `/api/auth/matrix-token` | GET |
@@ -53,7 +59,103 @@ Kernel app (`app/routes/`):
 Leaf (`src/operations.ts`), shared-secret guard except `/healthz`, all `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` and
-`/api/v1/auth/{matrix-token,matrix-device}`.
+`/api/v1/auth/{matrix-token,matrix-device}`. Polls and the message of files have no leaf operation
+of their own: `messages/list` also reads one poll, the ids of a poll's ends or one event, and
+`messages/send` also sends a poll event or a message of files.
+
+## Missed messages
+
+A sync holds only so much of a room: 30 messages, polls and deletions when the stream opens, 50
+events while it runs. When the chat server cuts a timeline off (`timeline.limited`), the sync says
+for that room where the history before the batch begins (`cutOffAt`, the `prev_batch` of the chat
+server), in `/api/messages/sync` and in the leaf's `messages/sync` alike.
+
+When such a batch holds nothing the page already shows, the page marks the place in the list:
+messages may be missing there. It does the same when a history page from the newest message reaches
+nothing that was held as the page asked for it. A history answer that was asked for before a place
+was marked is not used; a click then asks again, and while the list is empty the page asks again by
+itself. The missing messages are loaded only on request, a history page per click (at most three
+requests when pages bring nothing new), until a page meets what was there. The reading position
+stays. The line for the start of a room appears only once the history reached it.
+
+## Polls
+
+A chat poll is an opinion poll, not a resolution
+([`docs/compliance.md`](../../docs/compliance.md) §1.3 says what is stored and who sees names).
+
+- **Events** of MSC3381 under their unstable names: `org.matrix.msc3381.poll.start`, `.response` and
+  `.end`. The stable names (`m.poll.*`) belong to a later room version and are not read.
+- **Start event.** Question, 2 to 20 answers, whether several answers are allowed and whether the
+  result is hidden until the end. Our own key `org.gremion.poll.show_voters` asks for a result with
+  names; without it the result has counts only. Edits of a poll are not applied. Other Matrix clients
+  find a plain text of the question and the answers in the event.
+- **Deleting.** A poll is deleted by the route that deletes a message. It redacts the start and then
+  the end events, whose text holds the question, the answers and the counts
+  ([`docs/compliance.md`](../../docs/compliance.md) §1.3 says which ends and when one stays).
+- **Votes** are read through the relations list of the start event. Per person the newest vote before
+  the end counts.
+- **Timeline.** Votes and ends are left out of the first sync and of the history. The first sync
+  looks at the newest 300 events of a room at most, and the page fills up from the history. A running
+  sync names the polls that got a vote or an end, and the page asks for their results again.
+- **Unread.** With the chat server setting `msc3381_polls_enabled` a new poll counts as unread.
+  Votes and ended polls do not.
+
+## Files
+
+| | Types |
+|---|---|
+| Shown in the chat | JPEG, PNG, GIF, WebP and AVIF pictures; MP4, WebM and QuickTime videos; MP3, M4A, Ogg, WebM and WAV sound |
+| Download only | HEIC, PDF, plain text (`.txt`), Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); pictures and videos sent as "File" |
+| Refused | everything else, among it SVG, HTML and office documents with macros |
+
+The type is read from the bytes of the file. The name counts only for plain text, office documents
+and MP4. For WebM the page says whether it is sound or video. An MP4 file of a general brand, such as
+`mp42` or `isom`, is sound when its name ends in `.m4a` or `.m4b` or the page says so, unless it has
+a video track.
+
+**Limits.**
+
+- 20 MB per file.
+- One message holds up to 20 photos and videos, or one other file, with up to 2000 characters of
+  text.
+- Per app process, three uploads of one person run at the same time, and 120 MB of announced uploads
+  in all. While another customer has asked for an upload within the last 10 minutes, one customer
+  gets no new upload that would take it past 78 MB of them; uploads already running go on. An upload
+  that gets no place is answered `busy` with `Retry-After`.
+- An upload ends with `upload_timeout` after 60 seconds without a byte, or after a time that follows
+  from its announced length: 120 seconds, up to about 524 seconds for the largest.
+- No daily amount per person is configured. To set one, add `media_upload_limits` (a list of
+  `time_period` and `max_size`) to [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) and rebuild
+  the Synapse image. The upload route then answers `upload_limit`. The render tests of
+  `synapse/test` and their golden files then have to be changed too.
+
+**From upload to message.** `POST .../media` stores one file in the chat server and answers with a
+receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one
+message from receipts only, so the server takes no file address from the page. Sync and history
+list the files of a message without their addresses. `DELETE .../media` removes uploads that were
+not sent. It refuses, and removes nothing, when a receipt has expired (`upload_expired`), the person
+is no member of the room any more (`forbidden`), the room is archived (`room_archived`) or a message
+of the person in the room holds one of the files (`file_sent`).
+
+**In Matrix.** A message with one file has the standard form. A message with several files carries
+the standard fields of the first one and all of them under `org.gremion.message.files`
+(`{ text, items }`). Another Matrix client shows the first file, with the text and every file name.
+
+**Download.** The address `.../messages/[eventId]/files/[index]` names a message and the place of the
+file in it. Each request checks sign-in, membership and the message. The answer is always an
+attachment, with `nosniff` and a sandboxing Content-Security-Policy, and a type outside a fixed list
+goes out as `application/octet-stream`. One byte range is answered with 206, which video players use, a
+range outside the file with 416.
+
+**Service mode.** A call to the leaf has 5 seconds, and a file travels in it as base64. That is too
+short for large files.
+
+## Sending again
+
+A message of files carries a key made of the send id and the content (`org.gremion.send_id`). Before
+a send, the sender's newest messages of the room are read and compared with that key, so a repeat of
+the same send answers with the first message, also after a new chat token. Known limits: a plain text message
+and a new poll have no send id. Sent again after a lost answer, they can stand twice.
 
 ## Migrations
 
@@ -107,13 +209,26 @@ under the compose profile `messaging` (`MESSAGING_PG_USER`, `MESSAGING_PG_PASSWO
 - Per customer: `--enable messaging` at creation (the catalogue id is the `module.json` id;
   the instance key below is the manifest id), or the panel's `enable_module` and
   `disable_module` requests ([runbooks/tenant-lifecycle.md](../../docs/runbooks/tenant-lifecycle.md)).
-  The chat poll of the votes module needs the `messaging` profile
+  The chat poll is part of this module and needs the `messaging` profile
   ([pilot/module-defaults.md](../../docs/pilot/module-defaults.md)).
 - Instance setting: `config.modules.messages = false` answers `/messages` with the
   module-disabled page, `/api/messages` and `/api/video` with a bare 403, and drops both
   navigation entries.
 - Leaf: `docker build -f modules/messaging/Dockerfile .` from the repository root. Synapse:
   `docker build modules/messaging/synapse` (the compose service builds it).
+
+## Erasing a person
+
+The name goes, the content stays. The erasure step (`app/lib/server/messages/erasure.ts`) switches
+the chat account off without the chat server's erase flag, waits until the account has left its
+rooms and then removes its picture and display name. Every step can be repeated. The answers of the
+chat (`sender-names.ts`) show the neutral text of an erased person and a neutral sender id for a
+sender whom the erasure reports know, whose sign-in account is gone or whose chat account is
+switched off, and name no such voter. A sender whom the sign-in service gave no answer about, whom
+the erasure reports cannot be read for, or who has no usable stored name while the chat account
+cannot be read, is shown as unknown, with a second neutral id that is the same for all of them; the
+routes therefore mark the caller's own messages before naming. What is kept is described in
+[`docs/compliance.md`](../../docs/compliance.md) §1.2.
 
 ## Tests
 

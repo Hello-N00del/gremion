@@ -76,12 +76,15 @@ function timeline(container: HTMLElement): string[] {
   )
 }
 
-async function renderConversation(messages: MatrixMessage[]) {
-  roomStore.set({ [ROOM_ID]: { ...ROOM, messages } })
+async function renderConversation(messages: MatrixMessage[], historyEnd?: string | null) {
+  roomStore.set({ [ROOM_ID]: { ...ROOM, messages, historyEnd } })
   selectedRoomId.set(ROOM_ID)
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [ROOM] }) })),
+    vi.fn(async (url: string) => {
+      const data = url.endsWith('/messages') ? { messages: [] } : [ROOM]
+      return { ok: true, json: async () => ({ success: true, data }) }
+    }),
   )
   vi.stubGlobal('EventSource', FakeEventSource)
   const utils = render(Page)
@@ -206,7 +209,8 @@ describe('/messages — day separators', () => {
   })
 
   it('shows no separator in an empty room', async () => {
-    const { container, getByText } = await renderConversation([])
+    // read to its start: nothing is there
+    const { container, getByText } = await renderConversation([], null)
 
     expect(getByText('Noch keine Nachrichten in diesem Raum.')).toBeTruthy()
     expect(container.querySelector('.chat-body .divider-label')).toBeNull()

@@ -4,13 +4,15 @@
 // Chat data lives in Synapse (own Postgres, not reachable from the kernel), so the
 // hook goes through the module's existing Synapse admin client.
 //
-// Policy (retention catalogue 7.7 / section 9):
-//   erased         the subject's Matrix account: deactivated with the erase flag
-//                  (display name, avatar, third-party ids removed, no further
-//                  login, events hidden from users who join a room later)
-//   kept           message events in shared rooms: they are the other
-//                  participants' conversation too; room lifecycle (RC-MSG-ROOM) is
-//                  the room owner's, and archiving a room is not erasure (section 9)
+// Policy (retention catalogue 7.7 / section 9): the name goes, the content stays.
+//   removed        the subject's Matrix account: switched off (third-party ids
+//                  removed, no further login), its display name and picture cleared
+//   kept           messages and files in shared rooms, readable also for people who
+//                  join later: they are the other participants' conversation too;
+//                  room lifecycle (RC-MSG-ROOM) is the room owner's, and archiving
+//                  a room is not erasure (section 9)
+// What the chat answers about the person afterwards is sender-names.ts: the neutral
+// text of an erased person, also when this step was skipped or stopped halfway.
 //
 // The Matrix localpart is the Keycloak username (Synapse jwt_config
 // subject_claim; with MATRIX_IDENTITY=namespaced it is the customer's slug, a dot and the escaped
@@ -20,19 +22,22 @@
 import type { ModuleErasureHook } from '@gremion/ports/erasure'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { getSynapseAdmin } from './synapse-admin'
+import { evictSenderNameResolver } from './sender-names'
 import { currentMatrixLocalpart } from './matrix-namespace'
 
 export interface MessagingErasureDeps {
   /** The Matrix localpart of a Keycloak user id, or null when the account is gone. */
   resolveLocalpart(subjectId: string): Promise<string | null>
   synapse(): { eraseUser(localpart: string): Promise<boolean> }
+  /** Drop the cached names and account states of a customer. */
+  forgetNames(tenantId: string): void
 }
 
 export function createMessagingErasureHook(deps: MessagingErasureDeps): ModuleErasureHook {
   return {
     moduleId: 'messaging',
     requiresConnection: false,
-    async erase({ subjectId }) {
+    async erase({ subjectId, tenantId }) {
       const localpart = await deps.resolveLocalpart(subjectId)
       if (localpart === null) {
         return {
@@ -40,8 +45,12 @@ export function createMessagingErasureHook(deps: MessagingErasureDeps): ModuleEr
           reason: 'the subject\'s Keycloak account no longer exists, so the Matrix localpart (= Keycloak username) cannot be derived',
         }
       }
-      const erased = await deps.synapse().eraseUser(localpart)
-      return { status: 'erased', counts: { matrix_accounts: erased ? 1 : 0 } }
+      try {
+        const erased = await deps.synapse().eraseUser(localpart)
+        return { status: 'erased', counts: { matrix_accounts: erased ? 1 : 0 } }
+      } finally {
+        deps.forgetNames(tenantId)
+      }
     },
   }
 }
@@ -60,4 +69,5 @@ export const messagingErasureHook = createMessagingErasureHook({
     }
   },
   synapse: () => getSynapseAdmin(),
+  forgetNames: evictSenderNameResolver,
 })

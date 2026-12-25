@@ -9,12 +9,14 @@
 // kernel uses its in-process clients and never reaches here. No failure is thrown
 // out of dispatch, so the http server always sends a well-formed response: an
 // upstream failure is mapped to a 502 UpstreamError envelope (a 403 on the
-// single-event read or messages.redact stays a 403), and a refusal the leaf
-// decides itself (DispatchError) keeps its own status.
+// single-event read or messages.redact stays a 403, a 403 or 429 on reading a
+// poll, sending a poll event or sending a file message stays as it is), and a
+// refusal the leaf decides itself (DispatchError) keeps its own status.
 import { randomUUID } from 'node:crypto'
 import type { Operation } from '../operations.js'
 import type { LeafDeps } from './deps.js'
 import { MatrixHttpError } from '../matrix/matrix-client.js'
+import { isPollType } from '../matrix/poll-events.js'
 import { mintLivekitToken } from '../livekit/livekit-client.js'
 
 export interface DispatchResult {
@@ -43,8 +45,15 @@ class DispatchError extends Error {
   }
 }
 
-function isEventOp(op: Operation, body: Record<string, unknown>): boolean {
-  return op.op === 'messages.redact' || (op.op === 'messages.list' && typeof body.eventId === 'string')
+/** The chat-server statuses this call passes on as they are; any other failure of the chat server is a 502. */
+function keptStatuses(op: Operation, body: Record<string, unknown>): readonly number[] {
+  const pollCall =
+    (op.op === 'messages.list' && typeof body.pollId === 'string') || (op.op === 'messages.send' && body.type !== undefined)
+  // A message with a transaction id is one of files.
+  const fileMessage = op.op === 'messages.send' && typeof body.txnId === 'string'
+  if (pollCall || fileMessage) return [403, 429]
+  const eventCall = op.op === 'messages.redact' || (op.op === 'messages.list' && typeof body.eventId === 'string')
+  return eventCall ? [403] : []
 }
 
 export async function dispatchOp(op: Operation, body: Record<string, unknown>, deps: LeafDeps): Promise<DispatchResult> {
@@ -52,9 +61,9 @@ export async function dispatchOp(op: Operation, body: Record<string, unknown>, d
     return { status: 200, body: await route(op, body, deps) }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    // A refused single-event read or deletion keeps its 403, so the kernel can tell it from a failure.
-    const refused = err instanceof MatrixHttpError && err.status === 403 && isEventOp(op, body)
-    const status = err instanceof DispatchError ? err.status : refused ? 403 : 502
+    // A refusal or a rate limit that the kernel has to tell from a failure keeps its status.
+    const kept = err instanceof MatrixHttpError && keptStatuses(op, body).includes(err.status) ? err.status : undefined
+    const status = err instanceof DispatchError ? err.status : (kept ?? 502)
     // Synapse's token-invalidation signal travels as a structured field (status
     // stays 502) so the kernel evicts its cached token without parsing prose.
     // A 401 without errcode is treated the same: Synapse rejected the bearer.
@@ -82,6 +91,17 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
     }
 
     case 'messages.list': {
+      // With files: only whether a message of the user holds one of them.
+      if (Array.isArray(body.files)) {
+        return { held: await matrix.holdsFile(str(body.userToken), str(body.roomId), body.files.map(str)) }
+      }
+      // With a pollId: that poll with its votes instead of the history.
+      const pollId = optStr(body.pollId)
+      if (pollId !== undefined) {
+        // With ends: only the ids of the poll's ends, also for a redacted start.
+        if (body.ends === true) return { ends: await matrix.getPollEndIds(str(body.userToken), str(body.roomId), pollId) }
+        return { poll: await matrix.getPoll(str(body.userToken), str(body.roomId), pollId) }
+      }
       // With an eventId: that one event instead of the history.
       const eventId = optStr(body.eventId)
       if (eventId !== undefined) {
@@ -95,8 +115,15 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
       return OK
 
     case 'messages.send': {
-      const content = (isObj(body.content) ? body.content : {}) as { msgtype: string; body: string; url?: string }
-      return { eventId: await matrix.sendMessage(str(body.userToken), str(body.roomId), content) }
+      // With a type: a poll event of that type instead of a message.
+      if (body.type !== undefined) {
+        const type = str(body.type)
+        if (!isPollType(type)) throw new DispatchError(400, 'type is not a poll event type')
+        const pollContent = isObj(body.content) ? body.content : {}
+        return { eventId: await matrix.sendPollEvent(str(body.userToken), str(body.roomId), type, pollContent) }
+      }
+      const content = isObj(body.content) ? body.content : {}
+      return { eventId: await matrix.sendMessage(str(body.userToken), str(body.roomId), content, optStr(body.txnId)) }
     }
 
     case 'messages.read':
@@ -115,8 +142,11 @@ async function route(op: Operation, body: Record<string, unknown>, deps: LeafDep
     }
 
     case 'messages.media.download': {
-      const { data, contentType } = await matrix.downloadMedia(str(body.mxcUri))
-      return { data: Buffer.from(data).toString('base64'), contentType }
+      const file = await matrix.downloadMedia(str(body.mxcUri))
+      // null: the chat server no longer has the file.
+      if (!file) return { data: null }
+      const bytes = await new Response(file.body).arrayBuffer()
+      return { data: Buffer.from(bytes).toString('base64'), contentType: file.contentType }
     }
 
     // ── video.* ───────────────────────────────────────────────────────────────

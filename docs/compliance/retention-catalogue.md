@@ -453,6 +453,13 @@ their deletion rules are the file store operator's and are out of this catalogue
 | RC-MSG-LINK | Call links (`rp-msg-calllink`) | the owning meeting's window ends | Art. 5(1)(e) | with the meeting | settled |
 | RC-MSG-POLL | Chat poll usage (`rp-msg-pollusage`) | verdict recorded | Art. 5(1)(e) | **grace** | [A-G] |
 
+**Erasure of a person (Art. 17): the name goes, the content stays** [D 2026-12-24]. The person's
+chat account is switched off and its display name and picture are removed; the chat answers with
+the neutral text of an erased person and a neutral sender id. Messages, files and votes in shared
+rooms stay, readable also for people who join later: they are the other participants' conversation
+too. The chat server keeps the sender's chat id on the stored messages and the join entries of its
+room history; see [`docs/compliance.md`](../compliance.md) §1.2.
+
 ### 7.8 Board, password vault (brd, pwd/vlt; the vault is off by default in the pilot)
 
 | Row | Category (profile) | Start event | Basis | Window | Reading |
