@@ -638,7 +638,9 @@ customer, which recreates `gremion-ui`), and only then list `messaging`.
    running app carries, and stops before writing anything when either is missing.
 7. The probe's fixture, made by hand in both customers (header of
    `infra/host/bin/gremion-isolation-live`): an org unit named `isoprobe` with its
-   chat room and files folder, a member `isoprobe` in it, a file
+   chat room and files folder, a member `isoprobe` in it
+   (create this user in the customer realm's admin console with that user name; the
+   app's invitation draws a random one), a file
    `isoprobe-<slug>.odt` in the folder, a poll and a calendar event titled
    `isoprobe-<slug>`.
 8. `gremion-isolation-live <slugA> <slugB>`, and read every section. It is

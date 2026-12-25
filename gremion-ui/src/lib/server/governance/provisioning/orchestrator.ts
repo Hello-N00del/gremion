@@ -13,7 +13,7 @@ import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
   claimResourceExternalId,
-  postponeResource, keepResourceDue, otherUnitResources
+  postponeResource, keepResourceDue, otherUnitResources, resourceHeldByAnotherUnit
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -21,6 +21,7 @@ import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps, isProvenRefu
 import { getRollout } from '../../rollout'
 import { setRosterWriter, takeRosterLock, withRosterWriteLock } from '../../roster/cutover-lock'
 import { errorToken } from '../../roster/error-token'
+import { reportRosterWarning } from '../../roster/write-fence'
 import { personIdOf } from '../../roster/ids'
 import { ProjectionError, projectRealmRoles, type ProjectionDeps } from '../../roster/realm-projection'
 import { kernelAllOrgUnitIdsForUser } from '../../roster/read'
@@ -246,7 +247,35 @@ async function provisionOrgUnitLocked(
 const FOLLOWS_UNIT_NAME: readonly Subsystem[] = ['nextcloud']
 
 /**
- * Update a unit and, when its NAME changed, carry the new name to the external resources that bear it.
+ * After a move, the unit's sign-in group goes under the new parent's group, so the group tree stays the unit tree. Only the group moves, and no
+ * ledger row is marked: a row that is not ok keeps single members out of the group and holds back the groups of
+ * the units below. A unit without a group yet gets it under the new parent from the normal pass. A group that another unit's row holds too, or that
+ * is the platform's own, stays where it is, and so does one that cannot be read. A move that is not carried out never fails the saved change and is
+ * not tried again: it is logged and said in the answer.
+ */
+async function moveLoginGroup(unitId: string, parentId: string, adapters: Adapters | undefined): Promise<void> {
+  const notMoved = (reason: string) => {
+    console.error(`[provisioning] unit ${unitId}: its sign-in group was not moved under the group of its new parent (code group_move_failed, ${reason})`)
+    reportRosterWarning({ code: 'group_move_failed', detail: reason })
+  }
+  try {
+    await withUnitLock(unitId, async () => {
+      const own = await getResource(unitId, 'keycloak')
+      if (!own?.external_id) return
+      const parent = await getResource(parentId, 'keycloak')
+      if (!parent?.external_id) return notMoved('parent_without_group')
+      if (await resourceHeldByAnotherUnit(unitId, 'keycloak', own.external_id)) return notMoved('held_by_another_unit')
+      const moved = await (adapters ?? defaultAdapters()).keycloak.moveResource?.(own.external_id, parent.external_id)
+      if (moved?.kept) notMoved(moved.kept)
+    })
+  } catch (err) {
+    notMoved(errorToken(err))
+  }
+}
+
+/**
+ * Update a unit and, when its NAME changed, carry the new name to the external resources that bear it. When its PARENT changed, the sign-in group
+ * follows where it is the unit's alone (moveLoginGroup).
  *
  * A resource the ledger holds as 'ok' is never asked again (ensureOne returns early), so a rename that only
  * wrote org_units would never reach the Nextcloud folder. The name and the ledger mark commit in ONE
@@ -274,20 +303,23 @@ export async function updateOrgUnitProvisioned(
   // legacy roster writers of the port, U10a) a running cutover does not refuse it.
   // A patch without name and parentId (description, visibility, child term) is no roster write: no lock, no setting.
   const touchesMirror = patch.name !== undefined || patch.parentId !== undefined
-  const { unit, renamed } = await getDb().begin(async (tx) => {
+  const { unit, renamed, movedTo } = await getDb().begin(async (tx) => {
     const write = async () => {
-      const before = patch.name !== undefined ? await getOrgUnit(tx, unitId) : null
+      const before = touchesMirror ? await getOrgUnit(tx, unitId) : null
       const updated = await updateOrgUnit(tx, unitId, patch)
       const renamed = updated !== null && before !== null && before.name !== updated.name
       if (renamed) {
         await requestResync(tx, unitId, wantedSubsystems(updated, modules).filter((s) => FOLLOWS_UNIT_NAME.includes(s)))
       }
-      return { unit: updated, renamed }
+      const movedTo = updated !== null && before !== null && before.parent_id !== updated.parent_id ? updated.parent_id : null
+      return { unit: updated, renamed, movedTo }
     }
     if (!touchesMirror) return write()
     if ((await takeRosterLock(tx)) === 'kernel') await setRosterWriter(tx, 'structure')
     return write()
   })
+  // before the pass of a new name, which makes a missing group under the new parent by itself
+  if (movedTo !== null) await moveLoginGroup(unitId, movedTo, adapters)
   if (renamed) {
     try {
       await provisionOrgUnit(unitId, adapters ?? defaultAdapters())

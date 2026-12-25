@@ -24,6 +24,9 @@ const FILE_ADDRESS = /^mxc:\/\/([^/]+)\/([A-Za-z0-9_-]+)$/
 // The chat server makes ids of 24 characters. A longer one than this is no file of it.
 const MAX_MEDIA_ID = 128
 const REMOVALS_AT_ONCE = 5
+// An erasure waits for the chat server to take the account out of its rooms, which it does on its own.
+const LEAVE_CHECKS = 40
+const LEAVE_PAUSE_MS = 500
 
 class SynapseAdminClient {
   private readonly baseUrl: string
@@ -187,25 +190,45 @@ class SynapseAdminClient {
     })
   }
 
-  // TRD-196 (GDPR erasure): deactivates @localpart:server AND flags it erased —
-  // Synapse drops the display name, avatar and third-party ids, unbinds identity
-  // server bindings and hides the user's events from users who later join the
-  // rooms. Message events stay in the shared rooms (they are the other
-  // participants' conversation as well). Idempotent. true = a user was processed,
-  // false = Synapse does not know the user (404).
-  // POST /_synapse/admin/v1/deactivate/{userId}  body: { erase: true }
-  async eraseUser(localpart: string): Promise<boolean> {
+  // TRD-196 (GDPR erasure): the name and the picture of the chat account go, what was written stays and stays
+  // readable for the others, also for people who join a room later. So the account is switched off WITHOUT the
+  // erase flag of the chat server, which would hide an erased sender's events from everybody who was not in the
+  // room when they were sent. The profile is cleared once the account has left its rooms, because a profile
+  // change sends a join into every room the account is still in. Every step can be repeated, so a run that
+  // stopped halfway ends the same. true = a user was processed, false = Synapse does not know the user (404).
+  // POST /_synapse/admin/v1/deactivate/{userId}  body: { erase: false }
+  // GET /_synapse/admin/v1/users/{userId}/joined_rooms  GET, PUT /_synapse/admin/v2/users/{userId}
+  async eraseUser(localpart: string, opts: { pauseMs?: number } = {}): Promise<boolean> {
     if (localpart.trim() === '' || /[@:]/.test(localpart)) {
       throw new Error('eraseUser: expected a bare Matrix localpart')
     }
     const userId = `@${localpart}:${this.serverName}`
     try {
-      await this.apiRequest('POST', `/_synapse/admin/v1/deactivate/${encodeURIComponent(userId)}`, { erase: true })
-      return true
+      await this.apiRequest('POST', `/_synapse/admin/v1/deactivate/${encodeURIComponent(userId)}`, { erase: false })
     } catch (err) {
       if (err instanceof SynapseError && err.status === 404) return false
       throw err
     }
+    await this.waitUntilLeft(userId, opts.pauseMs ?? LEAVE_PAUSE_MS)
+    const path = `/_synapse/admin/v2/users/${encodeURIComponent(userId)}`
+    const account = (await this.apiRequest('GET', path)) as { avatar_url?: unknown }
+    // The picture first: once it is off the profile, a repeat would not find it any more.
+    const picture = typeof account.avatar_url === 'string' ? account.avatar_url : null
+    if ((await this.removeFilesOf(userId, [picture])) > 0) {
+      throw new Error('Synapse: the picture of the account could not be removed')
+    }
+    await this.apiRequest('PUT', path, { displayname: '', avatar_url: '' })
+    return true
+  }
+
+  private async waitUntilLeft(userId: string, pauseMs: number): Promise<void> {
+    const path = `/_synapse/admin/v1/users/${encodeURIComponent(userId)}/joined_rooms`
+    for (let check = 0; check < LEAVE_CHECKS; check++) {
+      const res = (await this.apiRequest('GET', path)) as { joined_rooms?: unknown[] }
+      if (res.joined_rooms?.length === 0) return
+      await new Promise((resolve) => setTimeout(resolve, pauseMs))
+    }
+    throw new Error('Synapse: the account has not left its rooms yet, so the erasure has to be repeated')
   }
 
   // Get a Matrix access token for any user via admin API.
@@ -292,11 +315,13 @@ class SynapseAdminClient {
     }
   }
 
-  /** Removes a file of this server; one that is gone counts as removed.
+  /** Removes a file of this server; one that is gone counts as removed. A file the chat server cannot delete from
+   *  its storage stays, and the answer is still 200, with a count of nothing: only a count of one is a removal.
    *  DELETE /_synapse/admin/v1/media/{server}/{id} */
   async deleteFile(mxc: string): Promise<void> {
     try {
-      await this.apiRequest('DELETE', this.mediaPath(mxc))
+      const res = (await this.apiRequest('DELETE', this.mediaPath(mxc))) as { total?: unknown } | null
+      if (res?.total !== 1) throw new Error('Synapse: the file was not removed')
     } catch (err) {
       if (!(err instanceof SynapseError && err.status === 404)) throw err
     }
@@ -307,10 +332,15 @@ class SynapseAdminClient {
    *  A message can name any address, so the uploader is looked at: without that, somebody could name the file of
    *  another person in a message of their own and remove it by deleting that message.
    *
-   *  The content of a message is free, so only a failed request for a file of this server counts. An address that
-   *  is unreadable, names another server, is unknown here or is the file of somebody else is skipped and not
-   *  counted: it can never be removed, and a repeat could never succeed. */
-  async removeFilesOf(sender: string, mxcs: ReadonlyArray<string | null>): Promise<number> {
+   *  The content of a message is free, so only a file of this server counts, when a request for it fails or its
+   *  removal is answered with nothing removed. An address that is unreadable, names another server, is unknown here
+   *  or is the file of somebody else is skipped and not counted: it can never be removed, and a repeat could never
+   *  succeed. `onFailure` is told the error of each counted one. */
+  async removeFilesOf(
+    sender: string,
+    mxcs: ReadonlyArray<string | null>,
+    onFailure?: (error: unknown) => void
+  ): Promise<number> {
     const own = [...new Set(mxcs)].filter((mxc): mxc is string => this.ownMediaId(mxc) !== null)
     let next = 0
     let failed = 0
@@ -319,8 +349,9 @@ class SynapseAdminClient {
         const mxc = own[next++]!
         try {
           if ((await this.getFileUploader(mxc)) === sender) await this.deleteFile(mxc)
-        } catch {
+        } catch (err) {
           failed++
+          onFailure?.(err)
         }
       }
     }
@@ -372,10 +403,17 @@ class SynapseAdminClient {
   // DELETE /_synapse/admin/v1/rooms/{roomId}
   async deleteRoom(roomId: string): Promise<void> {
     let failed = 0
+    // The caller reads out of the cause whether the chat server was away.
+    let first: unknown
+    const keep = (err: unknown) => {
+      first ??= err
+    }
     // One sender after the other, so that the limit of removeFilesOf holds for the room.
-    for (const [sender, mxcs] of await this.roomFiles(roomId)) failed += await this.removeFilesOf(sender, mxcs)
+    for (const [sender, mxcs] of await this.roomFiles(roomId)) failed += await this.removeFilesOf(sender, mxcs, keep)
     // No number in the text: the caller reads a status out of the message of an error.
-    if (failed > 0) throw new Error('Synapse: a file of the room could not be removed, so the room is kept')
+    if (failed > 0) {
+      throw new Error('Synapse: a file of the room could not be removed, so the room is kept', { cause: first })
+    }
     await this.apiRequest('DELETE', `/_synapse/admin/v1/rooms/${encodeURIComponent(roomId)}`, {
       block: true,
       purge: true

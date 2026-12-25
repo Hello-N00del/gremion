@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { hasRole, Role } from '$lib/auth'
+import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { getDb } from '$lib/server/db'
@@ -8,6 +8,7 @@ import type { SqlRunner } from '$lib/server/db/tx'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { changeWithoutPerson, disableInKernel, enableInKernel, type StatusOutcome } from '$lib/server/members/account-status'
 import { resolveHandle } from '$lib/server/members/resolve-handle'
+import { isOwnAccount, rankRefused } from '$lib/server/members/status-rule'
 import { parseJsonBody } from '$lib/server/parse-json-body'
 import { getRolloutFresh, type RightsMode, type RosterSource } from '$lib/server/rollout'
 import { readAdministrationBodyId, loadFacts } from '$lib/rights/load'
@@ -21,8 +22,6 @@ import { kernelRead } from '$lib/server/roster/kernel-read'
 import { projectRealmRoles } from '$lib/server/roster/realm-projection'
 import { kernelWrite, systemWriter } from '$lib/server/roster/system-writer'
 import { m } from '$lib/i18n/paraglide/messages.js'
-
-const RANKED_ROLES: ReadonlySet<Role> = new Set([Role.ITAdmin, Role.CouncilAdmin, Role.Finance, Role.Member, Role.Guest])
 
 // The site id of the gate below, for the shadow log row of the rule beside the old one.
 const TARGET_RULE_SITE = 'gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1'
@@ -82,7 +81,7 @@ export const PATCH: RequestHandler = async (event) => {
   const kc = getKeycloakAdminClient(locals.tenant)
 
   // Self-disable would lock the acting admin out.
-  if (uuid === user.id || (user.preferredUsername && user.preferredUsername === params.handle)) {
+  if (isOwnAccount(user, uuid, params.handle)) {
     return refuse(m['api.ownAccountCannotBe']())
   }
   // Service accounts back the kernel's own Keycloak admin client.
@@ -115,16 +114,8 @@ export const PATCH: RequestHandler = async (event) => {
     }
   }
 
-  // Role hierarchy: the caller must outrank-or-equal every ranked role the target holds.
-  const rankRefuses = async (): Promise<boolean> => {
-    const targetRoles = await kc.listUserRoles(uuid)
-    for (const r of targetRoles) {
-      if (RANKED_ROLES.has(r.name as Role) && !hasRole(user.roles, r.name as Role)) {
-        return true
-      }
-    }
-    return false
-  }
+  // Role hierarchy (members/status-rule.ts, which the member list shows the switch by).
+  const rankRefuses = async (): Promise<boolean> => rankRefused(user.roles, (await kc.listUserRoles(uuid)).map((r) => r.name))
 
   if (mode === 'decide' && inKernel) {
     if (newRuleUnread) return refuse('rights_unreadable', 503, { code: 'rights_unreadable' })

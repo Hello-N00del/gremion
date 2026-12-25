@@ -96,6 +96,8 @@ function resolveSecret(): string {
 // side") assumes. Keyed per tenant so a token is never served across tenants.
 interface CachedMatrixToken {
   matrixToken: string
+  // The chat id the exchange named with the token; '' when it named none.
+  userId: string
   // Expire slightly before the Keycloak JWT does (a minted Matrix token lives up
   // to ~1 hour); bounded to 1 hour when the JWT carries no exp.
   expiresAt: number
@@ -180,7 +182,7 @@ class ServiceMatrixClient implements MatrixClientPort {
     }
 
     const loginPromise = this.leaf
-      .leafJson<{ matrixToken: string }>('auth.matrix-token', '/api/v1/auth/matrix-token', {
+      .leafJson<{ matrixToken: string; matrixUserId?: string }>('auth.matrix-token', '/api/v1/auth/matrix-token', {
         keycloakJwt,
         deviceId,
       })
@@ -192,7 +194,8 @@ class ServiceMatrixClient implements MatrixClientPort {
         // Safe: requests from an ended session stop at the authGuard
         // (session.error), Bearer callers have their JWT exp verified in hooks, and
         // web callers never see the Matrix token.
-        serviceMatrixTokenCache.set(cacheKey, { matrixToken, expiresAt: Date.now() + 3_600_000 })
+        const userId = res.matrixUserId ?? ''
+        serviceMatrixTokenCache.set(cacheKey, { matrixToken, userId, expiresAt: Date.now() + 3_600_000 })
         return matrixToken
       })
       .finally(() => {
@@ -201,6 +204,11 @@ class ServiceMatrixClient implements MatrixClientPort {
 
     serviceMatrixTokenInflight.set(cacheKey, loginPromise)
     return loginPromise
+  }
+
+  // The exchange named the id together with the token, so there is nothing to ask.
+  async getUserId(userToken: string): Promise<string> {
+    return [...serviceMatrixTokenCache.values()].find((entry) => entry.matrixToken === userToken)?.userId ?? ''
   }
 
   sync(userToken: string, since?: string): Promise<SyncResponse> {

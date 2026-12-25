@@ -1098,11 +1098,6 @@
     {
       "kind": "exports",
       "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
-      "name": "evictMatrixToken"
-    },
-    {
-      "kind": "exports",
-      "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
       "name": "matrixClient"
     },
     {

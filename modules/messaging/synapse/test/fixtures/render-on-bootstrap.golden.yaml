@@ -196,11 +196,6 @@ enable_search: false
 media_retention:
   local_media_lifetime: 365d
 
-# What one account may upload in a day.
-media_upload_limits:
-  - time_period: 1d
-    max_size: 1G
-
 # Login/message rate limits are env-gated. The template defaults
 # (set in render-homeserver.sh) are Synapse's conservative upstream defaults
 # (rc_login address/account 0.003/s burst 5; rc_message 0.2/s burst 10) —

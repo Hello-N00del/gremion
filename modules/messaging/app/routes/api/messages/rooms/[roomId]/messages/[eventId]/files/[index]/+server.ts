@@ -47,6 +47,9 @@ export const GET: RequestHandler = async (event) => {
     }
     const file = message && !message.deleted && message.type === 'm.room.message' ? message.files?.[Number(index)] : undefined
     if (!file?.mxc) return refuse(404, 'not_found')
+    // The chat server holds files under its own name only; an address with another name is gone and is not asked for.
+    const ownServer = userId.slice(userId.indexOf(':') + 1)
+    if (!file.mxc.startsWith(`mxc://${ownServer}/`)) return refuse(404, 'file_gone')
 
     const unchanged = notModified(event.request)
     if (unchanged) return unchanged

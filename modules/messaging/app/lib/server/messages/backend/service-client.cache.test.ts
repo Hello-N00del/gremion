@@ -63,6 +63,26 @@ describe('ServiceMatrixClient token cache', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
+  it('gives the chat id that came with the cached token, without a further call', async () => {
+    const fetchImpl = vi.fn(async () => jsonRes({ matrixToken: 'mx-1', matrixUserId: '@u:s' }))
+    const c = new ServiceMessagesClient({ fetchImpl })
+    const token = await c.matrix().getMatrixToken(jwtWith('user-id', 600))
+
+    expect(await c.matrix().getUserId(token)).toBe('@u:s')
+    expect(await c.matrix().getUserId('another-token')).toBe('')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives each token the chat id that came with it', async () => {
+    const answers = [{ matrixToken: 'mx-1', matrixUserId: '@anna:s' }, { matrixToken: 'mx-2', matrixUserId: '@ben:s' }]
+    const c = new ServiceMessagesClient({ fetchImpl: vi.fn(async () => jsonRes(answers.shift())) })
+    const anna = await c.matrix().getMatrixToken(jwtWith('anna', 600))
+    const ben = await c.matrix().getMatrixToken(jwtWith('ben', 600))
+
+    expect(await c.matrix().getUserId(anna)).toBe('@anna:s')
+    expect(await c.matrix().getUserId(ben)).toBe('@ben:s')
+  })
+
   it('still refuses a fresh exchange with an expired Keycloak JWT', async () => {
     const fetchImpl = vi.fn(async () => jsonRes({ matrixToken: 'mx-1', matrixUserId: '@u:s' }))
     const c = new ServiceMessagesClient({ fetchImpl })

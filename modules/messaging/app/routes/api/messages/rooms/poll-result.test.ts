@@ -33,6 +33,7 @@ vi.mock('$lib/server/messages/synapse-admin', () => ({
   getSynapseAdmin: () => ({ isAccountActive: h.isAccountActive }),
 }))
 vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
+vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set() }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 
 const { GET } = await import('./[roomId]/polls/[eventId]/+server')
@@ -205,6 +206,17 @@ describe('GET a poll result', () => {
     const res = await get()
 
     expect([res.status, res.body.error]).toEqual([403, 'forbidden'])
+  })
+
+  it.each([
+    ['the in-process client', inProcess(429)],
+    ['the messages service', fromService(429)],
+  ])('answers 429 rate_limited when %s is told to wait', async (_name, failure) => {
+    h.getPoll.mockRejectedValue(failure)
+
+    const res = await get()
+
+    expect([res.status, res.body]).toEqual([429, { success: false, error: 'rate_limited' }])
   })
 
   it.each([

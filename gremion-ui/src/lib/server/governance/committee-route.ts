@@ -41,6 +41,9 @@ export async function rosterSource(): Promise<RosterSource | null> {
   }
 }
 
+/** For what a page only shows or hides: is the kernel the roster? A source that cannot be read (logged above) counts as `app`. */
+export const rosterIsKernel = async (): Promise<boolean> => (await rosterSource()) === 'kernel'
+
 /** The answer of a write route that cannot learn the roster source: nothing was written, the call may be repeated. */
 export const sourceUnreadable = (): Response => refuse('roster_source_unreadable', 503, { retryable: true })
 

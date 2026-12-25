@@ -19,7 +19,7 @@
 // that is not the start, a vote or an end of a poll).
 //
 // Sending files (POST /api/messages/rooms/[roomId]/files) has none either: it is messages.send with the content
-// of the message and the send id as txnId, and a 403 or 429 of it keeps its status.
+// of the message and its key, made of the send id, as txnId, and a 403 or 429 of it keeps its status.
 //
 // messages.media.download answers { data, contentType } with the file in base64, and { data: null } for a
 // file the chat server no longer has.

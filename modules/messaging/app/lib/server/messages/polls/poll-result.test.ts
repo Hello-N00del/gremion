@@ -23,6 +23,7 @@ vi.mock('../synapse-admin', () => ({
 vi.mock('../admin/room-admin', () => ({ getRoomArchiveMarker: h.getRoomArchiveMarker }))
 vi.mock('../matrix-client', () => ({ getMatrixClient: vi.fn() }))
 vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
+vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set() }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
 
 const { buildPollResult } = await import('./poll-result')
@@ -171,6 +172,23 @@ describe('buildPollResult: the names of voters', () => {
 
     expect(result.answers[0]).toEqual({ id: '1', votes: 2, names: ['Zoe Adler'], unnamed: 1 })
     expect(JSON.stringify(result)).not.toMatch(/Erik|Ebert/)
+  })
+
+  it('names nobody for 30 seconds after a failed account read, without reading again, and names them then', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.isAccountActive.mockRejectedValueOnce(new Error('chat server down'))
+
+    expect(await first(data(['zoe']))).toEqual({ id: '1', votes: 1, names: [], unnamed: 1 })
+
+    vi.advanceTimersByTime(29_999)
+    expect(await first(data(['zoe']))).toEqual({ id: '1', votes: 1, names: [], unnamed: 1 })
+    expect(h.isAccountActive).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(1)
+    expect(await first(data(['zoe']))).toEqual({ id: '1', votes: 1, names: ['Zoe Adler'], unnamed: 0 })
+    expect(h.isAccountActive).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
   })
 
   it.each([

@@ -71,11 +71,21 @@ vi.mock('$lib/server/jwt-verify', () => {
     },
   }
 })
-/** The Keycloak account of the erased subject, by tenant: `username` is what the hook derives the Matrix id from. */
-const KC = vi.hoisted(() => ({ username: 'alice' }))
-vi.mock('$lib/server/keycloak-admin', () => ({
-  getKeycloakAdminClientForCurrentTenant: () => ({ getUser: async () => ({ username: KC.username }), listUsers: async () => [] }),
+/** The Keycloak account of the erased subject, by tenant: `username` is what the hook derives the Matrix id from.
+ *  `members` is what the lookup by username answers, which the sender names are read from. */
+const KC = vi.hoisted(() => ({
+  username: 'alice',
+  members: [] as { id: string; firstName: string; lastName: string }[],
+  lookups: [] as string[],
 }))
+vi.mock('$lib/server/keycloak-admin', () => ({
+  getKeycloakAdminClientForCurrentTenant: () => ({
+    getUser: async () => ({ username: KC.username }),
+    listUsers: async (q: { username: string }) => (KC.lookups.push(q.username), KC.members),
+  }),
+}))
+// The erasure reports know nobody here: what is under test is what the erasure step itself does.
+vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set<string>() }))
 
 // ---- the per-tenant ledger of the room administration (the tenant's own database) ----
 
@@ -138,6 +148,7 @@ import { __resetMatrixCachesForTests, evictMatrixClient, getMatrixClient } from 
 import { __resetSynapseAdminForTests, getSynapseAdmin } from './synapse-admin'
 import { createMatrixSubsystem } from './provisioning/matrix-subsystem'
 import { messagingErasureHook } from './erasure'
+import { __resetSenderNamesForTests, getSenderNameResolver } from './sender-names'
 import { messagingKarenz } from './karenz'
 import type { KarenzContext } from '$lib/server/module-karenz/participants'
 import type { KarenzItemRow } from '$lib/server/module-karenz/store'
@@ -336,7 +347,10 @@ class FakeSynapses {
       }
       if (method === 'PUT') {
         const prior = server.users.get(id)
-        server.users.set(id, { displayname: (body.displayname as string | undefined) ?? prior?.displayname, deactivated: body.deactivated === true, erased: prior?.erased ?? false })
+        // As Synapse does: a field that is not sent stays as it was, and an empty name clears it.
+        const displayname = body.displayname === undefined ? prior?.displayname : (body.displayname as string) || undefined
+        const deactivated = body.deactivated === undefined ? (prior?.deactivated ?? false) : body.deactivated === true
+        server.users.set(id, { displayname, deactivated, erased: prior?.erased ?? false })
         return json(200, { name: id })
       }
     }
@@ -355,7 +369,13 @@ class FakeSynapses {
       if (!u) return json(404, { errcode: 'M_NOT_FOUND' })
       u.deactivated = true
       u.erased = body.erase === true
+      for (const room of server.rooms.values()) room.members.delete(m[1]!)
       return json(200, { id_server_unbind_result: 'no-support' })
+    }
+    if ((m = /^\/_synapse\/admin\/v1\/users\/(.+)\/joined_rooms$/.exec(path)) && method === 'GET') {
+      if (kind !== 'admin') return json(403)
+      const id = m[1]!
+      return json(200, { joined_rooms: [...server.rooms].filter(([, r]) => r.members.has(id)).map(([room]) => room) })
     }
     if ((m = /^\/_synapse\/admin\/v1\/join\/(.+)$/.exec(path)) && method === 'POST') {
       if (kind !== 'admin') return json(403)
@@ -413,6 +433,9 @@ beforeEach(() => {
   delete process.env.MESSAGES_BACKEND
   __resetMatrixCachesForTests()
   __resetSynapseAdminForTests()
+  __resetSenderNamesForTests()
+  KC.members = []
+  KC.lookups.length = 0
   LEDGER.rooms.clear()
   LEDGER.audit.length = 0
   LEDGER.ownAudit.clear()
@@ -633,7 +656,12 @@ describe("B's rooms are not listed, readable or writable as A", () => {
     expect(net.since(m).some((r) => r.path.includes('/send/'))).toBe(false)
     const own = await sendInto(A_SHARED, ALICE, 'alice', ROOM_A)
     expect(own.status).toBe(200)
-    expect(net.since(m).some((r) => r.path.endsWith('/send/m.room.message/11111111-2222-4333-8444-555555555555'))).toBe(true)
+    expect(net.since(m).some((r) => /\/send\/m\.room\.message\/[0-9a-f]{64}$/.test(r.path))).toBe(true)
+    // The lookup of an earlier send reads with the token of the person as well.
+    const lookups = net.since(m).filter((r) => r.method === 'GET' && r.path.endsWith(`/rooms/${ROOM_A}/messages`))
+    expect(lookups.length).toBeGreaterThan(0)
+    expect(lookups.every((r) => r.kind === 'user' && sharedSynapse.tokens.get(r.token!) === '@alice:synapse.test')).toBe(true)
+    noUnknownTokens(net.since(m))
   })
 
   it("a file of B's room is refused as A before its message is read or anything is downloaded", async () => {
@@ -931,8 +959,25 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     KC.username = 'alice'
     const res = await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
     expect(res).toEqual({ status: 'erased', counts: { matrix_accounts: 1 } })
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@acme.alice:synapse.test')).toMatchObject({ deactivated: false, erased: false })
+  })
+
+  it('a name cached before an erasure is looked up again after it', async () => {
+    await subsystem(NS_B).addMember((await subsystem(NS_B).ensureResource(unit, CTX, null)).externalId!, 'kc-alice')
+    KC.username = 'alice'
+    KC.members = [{ id: 'kc-alice', firstName: 'Alice', lastName: 'Muster' }]
+    const id = '@beta.alice:synapse.test'
+    const label = async () => (await as(NS_B, () => getSenderNameResolver().resolveMany([id]))).get(id)
+    expect(await label()).toBe('Alice Muster')
+    expect(await label()).toBe('Alice Muster')
+    expect(KC.lookups).toEqual(['alice'])
+
+    await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
+
+    // The account is switched off now, so the name is removed; the cached name and state are gone.
+    expect(await label()).toBeNull()
+    expect(KC.lookups).toEqual(['alice', 'alice'])
   })
 
   it('a membership sync does not bring an erased account back, and leaves the display name of the others alone', async () => {
@@ -942,12 +987,12 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     sharedSynapse.users.get('@beta.carol:synapse.test')!.displayname = 'Name chosen by Carol'
     KC.username = 'alice'
     await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
 
     await subsystem(NS_B).reconcileMembers(b, ['kc-alice', 'kc-carol'])
     await subsystem(NS_B).addMember(b, 'kc-alice')
 
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@beta.carol:synapse.test')).toMatchObject({ deactivated: false, displayname: 'Name chosen by Carol' })
     expect(sharedSynapse.rooms.get(b)!.members.has('@beta.carol:synapse.test')).toBe(true)
   })

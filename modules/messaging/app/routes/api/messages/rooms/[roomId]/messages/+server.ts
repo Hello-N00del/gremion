@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/backend'
 import type { SessionUser } from '$lib/auth'
 import { withSenderNames } from '$lib/server/messages/sender-names'
+import { ownUserId } from '$lib/server/messages/own-user-id'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -40,15 +41,15 @@ export const GET: RequestHandler = async (event) => {
 
   const from = event.url.searchParams.get('from') ?? undefined
   const { messages: raw, end } = await mc.getMessages(matrixToken, roomId, from)
+  // The caller's chat id, from the token already held; without one nothing is marked as their own.
+  const userId = await ownUserId(mc, matrixToken)
+  // Marked before the senders are named: naming replaces the id of a sender who is unknown or removed.
+  const marked = raw.map((message) => (userId && message.sender === userId ? { ...message, own: true } : message))
   // The client returns the Matrix id as the display name; name each sender from the tenant's
   // identity data (one lookup per sender, never throws).
-  const messages = await withSenderNames(raw)
-  // One lookup of the caller's chat id per request; without one nothing is marked as their own.
-  const { userId } = await getMessagesBackend().resolveMatrixCreds(event)
+  const messages = await withSenderNames(marked)
 
-  const marked = messages.map((message) => (userId && message.sender === userId ? { ...message, own: true } : message))
-
-  return json({ success: true, data: { messages: marked, end } })
+  return json({ success: true, data: { messages, end } })
 }
 
 const messageSchema = z.object({

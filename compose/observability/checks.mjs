@@ -448,6 +448,9 @@ export function memberSourceRoots(root = REPO_ROOT) {
   return roots
 }
 
+/** The kept earlier templates of the operators' realm: read by `gremion-tenant init` on the host, never served. They name the grafana client. */
+const FORMER_OPS_TEMPLATE = /^gremion-ui\/src\/lib\/server\/tenant\/provisioner\/ops-realm-former\/realm-export\.ops\.before-[0-9a-f]{8}\.json$/
+
 export function sourceReferenceScan(root = REPO_ROOT, roots = memberSourceRoots(root)) {
   const hits = []
   let files = 0
@@ -463,7 +466,8 @@ export function sourceReferenceScan(root = REPO_ROOT, roots = memberSourceRoots(
       else if (/\.(svelte|ts|js|mjs|html|json)$/.test(name) && !/\.(test|spec)\.[a-z]+$/.test(name)) {
         files++
         const text = readFileSync(p, 'utf8')
-        if (re.test(text)) hits.push(path.relative(root, p).replace(/\\/g, '/'))
+        const rel = path.relative(root, p).replace(/\\/g, '/')
+        if (re.test(text) && !FORMER_OPS_TEMPLATE.test(rel)) hits.push(rel)
       }
     }
   }

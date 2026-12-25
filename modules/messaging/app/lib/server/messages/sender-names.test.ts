@@ -8,6 +8,17 @@ const m = vi.hoisted(() => ({
   isAccountActive: vi.fn(),
   adminBuilds: 0,
   adminError: null as Error | null,
+  /** The sign-in ids the erasure reports know. */
+  erased: new Set<string>(),
+  erasedError: null as Error | null,
+}))
+
+vi.mock('$lib/server/db', () => ({ getDb: () => 'the tenant database' }))
+vi.mock('$lib/server/erasure/erased-people', () => ({
+  erasedSubjects: async (_db: unknown, _tenantId: string, ids: readonly string[]) => {
+    if (m.erasedError) throw m.erasedError
+    return new Set(ids.filter((id) => m.erased.has(id)))
+  },
 }))
 
 vi.mock('./synapse-admin', () => ({
@@ -42,6 +53,7 @@ import {
   nameSyncResponse,
   withSenderNames,
 } from './sender-names'
+import { m as messages } from '$lib/i18n/paraglide/messages.js'
 
 const ERIKA = '@erika_40example.org:matrix.example.org'
 const MAX = '@max.mustermann_40example.org:matrix.example.org'
@@ -56,6 +68,8 @@ beforeEach(() => {
   m.clientError = null
   m.adminBuilds = 0
   m.adminError = null
+  m.erased = new Set()
+  m.erasedError = null
   m.isAccountActive.mockReset().mockResolvedValue(true)
   m.listUsers.mockReset().mockImplementation(async ({ username }: { username: string }) => {
     if (username === 'erika_40example.org') {
@@ -94,18 +108,22 @@ describe('createSenderNameResolver', () => {
     expect(lookup).toHaveBeenCalledTimes(1)
   })
 
-  it('falls back to a readable name when the member is unknown or the lookup fails', async () => {
-    const r = createSenderNameResolver(async (u) => {
-      if (u.startsWith('max')) throw new Error('keycloak down')
-      return null
-    })
+  it('removes the name of an unknown member, and reads no name from the id when the lookup of an active account fails', async () => {
+    const r = createSenderNameResolver(
+      async (u) => {
+        if (u.startsWith('max')) throw new Error('keycloak down')
+        return null
+      },
+      { accountActive: async () => true },
+    )
     const names = await r.resolveMany([ERIKA, MAX])
-    expect(names.get(ERIKA)).toBe('Erika')
-    expect(names.get(MAX)).toBe('Max Mustermann')
+    expect(names.get(ERIKA)).toBeNull()
+    expect(names.get(MAX)).toBeUndefined()
+    expect(names.has(MAX)).toBe(true)
   })
 
   it('never uses an address, not even one stored as the name', async () => {
-    const r = createSenderNameResolver(async () => ({ firstName: 'erika@example.org', lastName: '' }))
+    const r = createSenderNameResolver(async () => ({ firstName: 'erika@example.org', lastName: '' }), { accountActive: async () => true })
     expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika')
   })
 
@@ -114,8 +132,8 @@ describe('createSenderNameResolver', () => {
     const lookup = vi.fn()
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValue({ firstName: 'Erika', lastName: 'Muster' })
-    const r = createSenderNameResolver(lookup, { now: () => now, negativeTtlMs: 1_000, ttlMs: 60_000 })
-    expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika')
+    const r = createSenderNameResolver(lookup, { now: () => now, negativeTtlMs: 1_000, ttlMs: 60_000, accountActive: async () => true })
+    expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBeUndefined()
     now = 2_000
     expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika Muster')
     expect(lookup).toHaveBeenCalledTimes(2)
@@ -175,7 +193,7 @@ describe('failures are logged, not silent', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     m.listUsers.mockRejectedValue(Object.assign(new Error('403 for erika_40example.org'), { name: 'KeycloakError' }))
     const names = await getSenderNameResolver().resolveMany([ERIKA])
-    expect(names.get(ERIKA)).toBe('Erika')
+    expect(names.get(ERIKA)).toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(1)
     const logged = JSON.stringify(warn.mock.calls[0])
     expect(logged).toContain('tenant-a')
@@ -210,12 +228,12 @@ describe('failures are logged, not silent', () => {
 })
 
 describe('time budget', () => {
-  it('answers with fallbacks when the identity service hangs, and still fills the cache', async () => {
+  it('answers that the sender is unknown when the identity service hangs, and still fills the cache', async () => {
     let release: (v: { firstName: string; lastName: string }) => void = () => {}
     const lookup = vi.fn(() => new Promise<{ firstName: string; lastName: string }>((res) => { release = res }))
-    const r = createSenderNameResolver(lookup, { budgetMs: 20 })
+    const r = createSenderNameResolver(lookup, { budgetMs: 20, accountActive: async () => true })
     const names = await r.resolveMany([ERIKA])
-    expect(names.get(ERIKA)).toBe('Erika')
+    expect(names.get(ERIKA)).toBeUndefined()
     release({ firstName: 'Erika', lastName: 'Muster' })
     await new Promise((res) => setTimeout(res, 5))
     expect((await r.resolveMany([ERIKA])).get(ERIKA)).toBe('Erika Muster')
@@ -226,17 +244,18 @@ describe('time budget', () => {
 describe('withSenderNames', () => {
   it('sets the display name of every message and keeps the rest', async () => {
     const out = await withSenderNames([msg(ERIKA, '$1'), msg(ERIKA, '$2'), msg(MAX, '$3')])
-    expect(out.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', 'Erika Muster', 'Max Mustermann'])
-    expect(out.map((x) => x.sender)).toEqual([ERIKA, ERIKA, MAX])
+    expect(out.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', 'Erika Muster', messages['api.deletedMember']()])
+    expect(out.map((x) => x.sender)).toEqual([ERIKA, ERIKA, '@deleted:invalid'])
     expect(out[0]!.body).toBe('hi')
     // once per sender
     expect(m.listUsers).toHaveBeenCalledTimes(2)
   })
 
-  it('never throws and still labels readably when there is no tenant', async () => {
+  it('never throws, and shows a sender as unknown when there is no tenant', async () => {
     m.tenantId = null
     const out = await withSenderNames([msg(MAX)])
-    expect(out[0]!.senderDisplayName).toBe('Max Mustermann')
+    expect(out[0]!.senderDisplayName).toBe(messages['status.unknown']())
+    expect(out[0]!.sender).toBe('@unknown:invalid')
   })
 
   it('leaves a message without a sender alone', async () => {
@@ -256,7 +275,7 @@ describe('nameSyncResponse', () => {
     }
     const out = await nameSyncResponse(resp)
     expect(out.rooms[0]!.events[0]!.senderDisplayName).toBe('Erika Muster')
-    expect(out.rooms[1]!.events.map((e) => e.senderDisplayName)).toEqual(['Erika Muster', 'Max Mustermann'])
+    expect(out.rooms[1]!.events.map((e) => e.senderDisplayName)).toEqual(['Erika Muster', messages['api.deletedMember']()])
     expect(out.nextBatch).toBe('b')
     expect(out.rooms[1]!.unreadCount).toBe(2)
     expect(m.listUsers).toHaveBeenCalledTimes(2)
@@ -388,15 +407,15 @@ describe('resolveVoters', () => {
     expect(most).toEqual({ name: 5, account: 5, both: 10 })
   })
 
-  it('shares the names with resolveMany, which never asks for an account', async () => {
+  it('shares the names and the accounts with resolveMany', async () => {
     const lookup = vi.fn(lookupByNumber)
     const accountActive = vi.fn(async () => true)
     const r = createSenderNameResolver(lookup, { accountActive })
 
     expect((await r.resolveMany([voter(1)])).get(voter(1))).toBe('Voter 1')
-    expect(accountActive).not.toHaveBeenCalled()
     await r.resolveVoters([voter(1)])
     expect(lookup).toHaveBeenCalledTimes(1)
+    expect(accountActive).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -406,10 +425,10 @@ describe('voterNames', () => {
     expect(m.isAccountActive).toHaveBeenCalledWith(ERIKA)
   })
 
-  it('builds no chat admin client for sender names', async () => {
+  it('reads the chat account of a sender through the chat admin client', async () => {
     await getSenderNameResolver().resolveMany([ERIKA])
 
-    expect(m.adminBuilds).toBe(0)
+    expect(m.isAccountActive).toHaveBeenCalledWith(ERIKA)
   })
 
   it('names no voter when the chat admin client cannot be built, and sender names stay', async () => {
@@ -458,5 +477,163 @@ describe('voterNames', () => {
 
     expect(await voterNames([ERIKA], broken as never)).toStrictEqual(new Map())
     warn.mockRestore()
+  })
+})
+
+describe('a removed name', () => {
+  const GONE_ID = '@deleted:invalid'
+  const UNKNOWN_ID = '@unknown:invalid'
+  const removed = () => messages['api.deletedMember']()
+  const unknown = () => messages['status.unknown']()
+
+  /** What one answer of the chat holds after naming: the sender id and the label, and the content. */
+  async function answer(sender = ERIKA) {
+    const [out] = await withSenderNames([msg(sender, '$1')])
+    return out!
+  }
+
+  it('replaces name and sender id of an erased person while the sign-in account still exists', async () => {
+    m.erased.add('u1')
+
+    const out = await answer()
+
+    expect(out).toStrictEqual({ eventId: '$1', sender: GONE_ID, senderDisplayName: removed(), type: 'm.text', body: 'hi', ts: 1 })
+    expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
+  })
+
+  it('takes effect at once, although the name was already cached', async () => {
+    expect((await answer()).senderDisplayName).toBe('Erika Muster')
+
+    m.erased.add('u1')
+
+    expect((await answer()).senderDisplayName).toBe(removed())
+  })
+
+  it('makes no name from the id once the sign-in account is gone', async () => {
+    const out = await answer(MAX)
+
+    expect(out.senderDisplayName).toBe(removed())
+    expect(out.sender).toBe(GONE_ID)
+  })
+
+  it('removes the name of a switched-off chat account, also when the sign-in service does not answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockRejectedValue(new Error('down'))
+    m.isAccountActive.mockResolvedValue(false)
+
+    expect((await answer()).senderDisplayName).toBe(removed())
+  })
+
+  it('makes no name from the id while the chat account cannot be read either', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockRejectedValue(new Error('down'))
+    m.isAccountActive.mockRejectedValue(new Error('down'))
+
+    const out = await answer()
+
+    expect(out.senderDisplayName).toBe(unknown())
+    expect(out.sender).toBe(UNKNOWN_ID)
+    expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
+  })
+
+  it('makes no name from the id of a member without a stored name while the chat account cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockResolvedValue([{ id: 'u1' }])
+    m.isAccountActive.mockRejectedValue(new Error('down'))
+
+    const out = await answer()
+
+    expect(out).toMatchObject({ sender: UNKNOWN_ID, senderDisplayName: unknown() })
+    expect(JSON.stringify(out).toLowerCase()).not.toContain('erika')
+
+    // The same member, once the account reads as on, is one whose name is made from the id.
+    __resetSenderNamesForTests()
+    m.isAccountActive.mockResolvedValue(true)
+    expect((await answer()).sender).toBe(ERIKA)
+  })
+
+  it('gives every unknown sender the same neutral id, which is not the one of an erased person', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.listUsers.mockRejectedValue(new Error('down'))
+
+    const out = await withSenderNames([msg(ERIKA, '$1'), msg(MAX, '$2')])
+
+    expect(out.map((x) => x.sender)).toEqual([UNKNOWN_ID, UNKNOWN_ID])
+    expect(UNKNOWN_ID).not.toBe(GONE_ID)
+    expect(out.map((x) => x.eventId)).toEqual(['$1', '$2'])
+    expect(JSON.stringify(out).toLowerCase()).not.toMatch(/erika|mustermann/)
+  })
+
+  it('sends no chat id when the naming fails as a whole', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const broken = { resolveMany: () => Promise.reject(new Error('broken')), resolveVoters: async () => new Map(), clear: () => {} }
+
+    const [out] = await withSenderNames([msg(ERIKA, '$1')], broken)
+
+    expect(out).toStrictEqual({ eventId: '$1', sender: UNKNOWN_ID, senderDisplayName: unknown(), type: 'm.text', body: 'hi', ts: 1 })
+  })
+
+  it('shows no name at all when the erasure reports cannot be read, and logs no id', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    m.erasedError = Object.assign(new Error('u1 of erika'), { name: 'PostgresError' })
+
+    expect(await answer()).toMatchObject({ sender: UNKNOWN_ID, senderDisplayName: unknown() })
+    expect((await voterNames([ERIKA])).size).toBe(0)
+    expect(warn.mock.calls[0]).toEqual([expect.stringContaining('erasure reports'), { tenant: 'tenant-a', error: 'PostgresError' }])
+    warn.mockRestore()
+  })
+
+  it('does not name a person whose lookup ends while the erasure reports are being read', async () => {
+    // The late lookup finds an erased person, whom the reports were not asked about.
+    let endLookup: () => void = () => {}
+    const late = new Promise<{ id: string; firstName: string; lastName: string }>((res) => {
+      endLookup = () => res({ id: 'k0', firstName: 'Voter', lastName: '0' })
+    })
+    const r = createSenderNameResolver(
+      (username) => (username === 'voter0' ? late : Promise.resolve({ id: 'k1', firstName: 'Voter', lastName: '1' })),
+      {
+        budgetMs: 20,
+        accountActive: async () => true,
+        erasedIds: async (ids) => {
+          endLookup()
+          await new Promise((res) => setTimeout(res, 5))
+          return new Set(ids.filter((id) => id === 'k0'))
+        },
+      },
+    )
+
+    const names = await r.resolveMany([voter(0), voter(1)])
+
+    expect(names.get(voter(0))).toBeUndefined()
+    expect(names.get(voter(1))).toBe('Voter 1')
+  })
+
+  it('does not name a voter whose lookup ends while the erasure reports are being read', async () => {
+    let endLookup: () => void = () => {}
+    const late = new Promise<{ id: string; firstName: string; lastName: string }>((res) => {
+      endLookup = () => res({ id: 'k0', firstName: 'Voter', lastName: '0' })
+    })
+    const r = createSenderNameResolver(
+      (username) => (username === 'voter0' ? late : Promise.resolve({ id: 'k1', firstName: 'Voter', lastName: '1' })),
+      {
+        budgetMs: 20,
+        accountActive: async () => true,
+        erasedIds: async (ids) => {
+          endLookup()
+          await new Promise((res) => setTimeout(res, 5))
+          return new Set(ids.filter((id) => id === 'k0'))
+        },
+      },
+    )
+
+    expect(await r.resolveVoters([voter(0), voter(1)])).toStrictEqual(new Map([[voter(1), 'Voter 1']]))
+  })
+
+  it('does not name an erased voter, although name and account were cached', async () => {
+    expect((await voterNames([ERIKA])).size).toBe(1)
+
+    m.erased.add('u1')
+
+    expect((await voterNames([ERIKA])).size).toBe(0)
   })
 })

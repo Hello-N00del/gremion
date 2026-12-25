@@ -1,8 +1,9 @@
 // POST /api/messages/rooms/[roomId]/files: one message with the uploaded files named by their receipts. Only
 // receipts of the caller for this room are taken, so no address of a file comes from the page. The message goes
-// out with the caller's own chat token, so the chat server decides who may write in the room. The send id is its
-// transaction id: a double click, or a repeat after a lost answer, makes one message (for the same login, as
-// long as the chat server remembers the id). Error answers are codes, never sentences.
+// out with the caller's own chat token, so the chat server decides who may write in the room. A double click, or a
+// repeat after a lost answer, makes one message, also after a new chat token: the message carries a key of the
+// send id, which is looked up before the send. Error answers are codes, never sentences.
+import { createHash } from 'node:crypto'
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
@@ -43,7 +44,10 @@ export const POST: RequestHandler = async (event) => {
 
   try {
     const content = fileContent(files, body.text, body.asFile)
-    const eventId = await mc.sendMessage(accessToken, roomId, content, body.sendId)
+    // The key of this message: the send id with what is sent. A repeat of the same message has the same key; another
+    // text or file under an old send id is another message and is not swallowed.
+    const key = createHash('sha256').update(`${body.sendId}\n${JSON.stringify(content)}`).digest('hex')
+    const eventId = await mc.sendMessage(accessToken, roomId, content, key)
     return json({ success: true, data: { eventId } })
   } catch (err) {
     if (isRefused(err)) return refuse(403, 'forbidden')

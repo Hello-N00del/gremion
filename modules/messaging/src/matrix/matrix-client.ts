@@ -24,6 +24,7 @@ import {
   type PollData,
   type PollInfo,
 } from './poll-events.js'
+import { findSent, SEND_ID } from './send-once.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
 
@@ -68,6 +69,8 @@ interface MatrixEventInfo {
   sender: string
   type: string
   deleted: boolean
+  /** Who redacted it, set beside `deleted` when the chat server says it. */
+  redactedBy?: string
   /** The files of a message that has some, with their address in the chat server; not set when redacted. */
   files?: StoredFile[]
 }
@@ -236,7 +239,8 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     })
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string; errcode?: string }
-      throw new MatrixHttpError(`Matrix ${method} ${path} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
+      // Without the query: the app logs this text, and the query of a read can name a chat id.
+      throw new MatrixHttpError(`Matrix ${method} ${path.split('?')[0]} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
     }
     if (res.status === 204) return null
     return res.json()
@@ -273,13 +277,15 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     const counts = new Map<string, number>()
     try {
       const raw = (await cs('GET', '/_matrix/client/v3/notifications?limit=1000', userToken)) as {
-        notifications?: Array<{ room_id?: string; read?: boolean; event?: { type?: string } }>
+        notifications?: Array<{ room_id?: string; read?: boolean; event?: RawTimelineEvent }>
       }
       for (const n of raw.notifications ?? []) {
         if (n.read) continue
         const type = n.event?.type
         // A new poll counts like a message. The server also marks the end of a poll as notifying; this list leaves it out.
         if (type !== 'm.room.message' && type !== 'm.room.encrypted' && type !== POLL_START) continue
+        // A poll start the conversation does not show (an edit, or one that cannot be read) is not unread.
+        if (type === POLL_START && toEntries({ ...n.event!, content: n.event!.content ?? {} }).length === 0) continue
         if (!n.room_id) continue
         counts.set(n.room_id, (counts.get(n.room_id) ?? 0) + 1)
       }
@@ -350,10 +356,12 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   async function getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
     const event = await fetchEvent(userToken, roomId, eventId)
     if (!event) return null
+    const redaction = event.unsigned?.redacted_because as { sender?: unknown } | undefined
     const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
-      deleted: Boolean(event.unsigned?.redacted_because),
+      deleted: Boolean(redaction),
+      ...(typeof redaction?.sender === 'string' ? { redactedBy: redaction.sender } : {}),
     }
     const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
     return parsed ? { ...info, files: parsed.files } : info
@@ -379,10 +387,13 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return (res as { event_id: string }).event_id
   }
 
-  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
-  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
+  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
+  // transaction id as well, so that two sends at the same time under one token make one message.
   async function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
-    return send(userToken, roomId, 'm.room.message', content, txnId)
+    if (!txnId) return send(userToken, roomId, 'm.room.message', content)
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId)
+    return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {

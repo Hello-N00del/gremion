@@ -11,6 +11,7 @@ import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpar
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
+import { findSent, SEND_ID } from './send-once'
 import {
   isPollType,
   parsePollStart,
@@ -29,6 +30,8 @@ interface CachedMatrixToken {
   matrixToken: string
   // Fixed TTL from mint time; independent of the Keycloak JWT exp
   expiresAt: number
+  // The chat id of the account behind the token, once it was asked (getUserId).
+  userId?: string
 }
 // A Matrix token is cached for this long from mint time. It is deliberately NOT
 // bound to the Keycloak access-token exp: every Keycloak rotation would otherwise
@@ -105,6 +108,8 @@ export interface MatrixEventInfo {
   sender: string
   type: string
   deleted: boolean
+  /** Who redacted it, set beside `deleted` when the chat server says it. */
+  redactedBy?: string
   /** The files of a message that has some, with their address in the chat server; not set when redacted. */
   files?: StoredFile[]
 }
@@ -294,6 +299,17 @@ class MatrixClient {
 
     matrixTokenInflight.set(cacheKey, loginPromise)
     return loginPromise
+  }
+
+  // The chat id behind a token of this cache: asked once per token and kept beside it, so that marking a
+  // caller's own messages takes no further sign-in.
+  async getUserId(userToken: string): Promise<string> {
+    const held = [...matrixTokenCache.values()].find((entry) => entry.matrixToken === userToken)
+    if (held?.userId) return held.userId
+    const res = (await this.cs('GET', '/_matrix/client/v3/account/whoami', userToken)) as { user_id?: string }
+    const userId = res.user_id ?? ''
+    if (held && userId) held.userId = userId
+    return userId
   }
 
   // MATRIX_IDENTITY=namespaced: Matrix token of a customer's member, minted by the app.
@@ -543,12 +559,14 @@ class MatrixClient {
         'GET',
         '/_matrix/client/v3/notifications?limit=1000',
         userToken
-      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: { type?: string } }> }
+      )) as { notifications?: Array<{ room_id?: string; read?: boolean; event?: RawTimelineEvent }> }
       for (const n of raw.notifications ?? []) {
         if (n.read) continue
         const type = n.event?.type
         // A new poll counts like a message. The server also marks the end of a poll as notifying; this list leaves it out.
         if (type !== 'm.room.message' && type !== 'm.room.encrypted' && type !== POLL_START) continue
+        // A poll start the conversation does not show (an edit, or one that cannot be read) is not unread.
+        if (type === POLL_START && toEntries({ ...n.event!, content: n.event!.content ?? {} }).length === 0) continue
         if (!n.room_id) continue
         counts.set(n.room_id, (counts.get(n.room_id) ?? 0) + 1)
       }
@@ -643,10 +661,12 @@ class MatrixClient {
   private async readEvent(token: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
     const event = await this.fetchEvent(token, roomId, eventId)
     if (!event) return null
+    const redaction = event.unsigned?.redacted_because as { sender?: unknown } | undefined
     const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
-      deleted: Boolean(event.unsigned?.redacted_because)
+      deleted: Boolean(redaction),
+      ...(typeof redaction?.sender === 'string' ? { redactedBy: redaction.sender } : {})
     }
     const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
     return parsed ? { ...info, files: parsed.files } : info
@@ -689,15 +709,18 @@ class MatrixClient {
     )
   }
 
-  // With a send id it is the transaction id: the chat server answers a repeat of it from the same login with the
-  // first event instead of a second one. It remembers that for 30 to 60 minutes, in memory.
+  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
+  // transaction id as well, so that two sends at the same time under one token make one message.
   async sendMessage(
     userToken: string,
     roomId: string,
     content: Record<string, unknown>,
     txnId?: string
   ): Promise<string> {
-    return this.send(userToken, roomId, 'm.room.message', content, txnId)
+    if (!txnId) return this.send(userToken, roomId, 'm.room.message', content)
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId)
+    return sent ?? this.send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.

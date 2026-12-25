@@ -60,6 +60,9 @@ export interface ProvisioningSubsystem {
   /** The part of an external id that names what `removeResource` deletes and others can use, where that is not the
    *  whole id (a folder id also carries the unit's own group): two rows of the same key share a resource. */
   resourceKey?(externalId: string): string
+  /** Put the resource under the resource of the unit's new parent. Only for a system that nests its resources by the unit tree (Keycloak).
+   *  `kept`: it stays where it is, because the resource is not the unit's to move, or because the target lies inside it. */
+  moveResource?(externalId: string, parentExternalId: string): Promise<void | { readonly kept: 'platform_group' | 'parent_below_group' }>
   /** Add one member. A no-op if already present. */
   addMember(externalId: string, userKeycloakId: string): Promise<void>
   /** Remove one member. A no-op if already absent. */

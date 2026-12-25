@@ -20,6 +20,7 @@ const ROOM = '!room1:matrix.test'
 const ANNA = '@anna:matrix.test'
 const SEND_ID = '11111111-2222-4333-8444-555555555555'
 const GROUP = 'org.gremion.message.files'
+const KEY = /^[0-9a-f]{64}$/
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 let uploads = 0
@@ -79,7 +80,7 @@ describe('a message with one file', () => {
       url: 'mxc://matrix.test/a',
       info: { mimetype: 'image/jpeg', size: 9, w: 4, h: 3 },
     })
-    expect(chat.sendMessage).toHaveBeenCalledWith('mx-token', ROOM, expect.anything(), SEND_ID)
+    expect(chat.sendMessage).toHaveBeenCalledWith('mx-token', ROOM, expect.anything(), expect.stringMatching(KEY))
     expect(parseFiles(content())).toEqual({
       text: '',
       files: [{ mxc: 'mxc://matrix.test/a', name: 'a.jpg', type: 'image/jpeg', view: 'image', size: 9, width: 4, height: 3 }],
@@ -193,13 +194,30 @@ describe('a message with several files', () => {
   })
 })
 
-describe('the send id', () => {
-  it('is the transaction id of every attempt, so that a repeat makes no second message', async () => {
+describe('the key of a message', () => {
+  /** The key of each message that was sent, in turn. */
+  const keys = () => chat.sendMessage.mock.calls.map((call) => call[3] as string)
+
+  it('is the same for a repeat, so that no second message is made', async () => {
     const receipts = [photo()]
     await send(message(receipts))
     await send(message(receipts))
 
-    expect(chat.sendMessage.mock.calls.map((call) => call[3])).toEqual([SEND_ID, SEND_ID])
+    const [first, second] = keys()
+    expect(first).toMatch(KEY)
+    expect(second).toBe(first)
+  })
+
+  it.each<[what: string, receipts: () => string[], more: Record<string, unknown>]>([
+    ['another text', () => [photo()], { text: 'in May' }],
+    ['another file of the same name', () => [photo({ mxc: 'mxc://matrix.test/other' })], {}],
+  ])('is another one with %s under the same send id', async (_what, receipts, more) => {
+    await send(message([photo()]))
+    await send(message(receipts(), more))
+
+    const [first, second] = keys()
+    expect(second).toMatch(KEY)
+    expect(second).not.toBe(first)
   })
 })
 

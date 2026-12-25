@@ -219,8 +219,10 @@ present). Three cases, as in `compose/observability/README.md`:
   `tenant-create` creates the realm and Keycloak generates the secret, so the
   operator reads it once with block **A** of that README. The pooled-path write
   belongs to TASK-043d, which replaces `gremion-tenant` as the operator surface.
-- an ops realm made before TASK-039 has no `grafana` client: add it (block **B**),
-  then read the secret (block **A**).
+- an ops realm made before TASK-039 has no `grafana` client. `gremion-tenant init`
+  on the pooled stack adds it with the rest of the template (upgrade runbook step
+  8a); a realm made with `--keycloak-container` gets it with block **B**. Then
+  read the secret (block **A**).
 
 Then re-run `render-ops.sh` and restart Grafana. The secret is never printed,
 copied into a provisioning file or put on a command line.
