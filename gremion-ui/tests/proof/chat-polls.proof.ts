@@ -509,6 +509,74 @@ describe('chat polls on a real chat server, limits raised', () => {
       expect(synced?.events).toEqual([])
     })
 
+    /** Reads history pages from where a sync was cut off until an entry the reader had before comes. */
+    async function readGap(reader: Account, roomId: string, from: string, known: string) {
+      const found: string[] = []
+      let at: string | undefined = from
+      let pages = 0
+      while (at && pages < 10) {
+        const page: { messages: MatrixMessage[]; end?: string } = await historyPage(reader, roomId, at)
+        pages++
+        const ids = page.messages.map((m) => m.eventId)
+        found.push(...ids)
+        if (ids.includes(known)) break
+        at = page.end
+      }
+      return { found: found.filter((id) => id !== known), pages }
+    }
+
+    it('away during 75 messages: a running sync says where it was cut off, and the history from there gives exactly the rest', async () => {
+      const { bob } = cast()
+      const roomId = await room('away running', alice(), bob)
+      const known = await message(alice(), roomId, 'seen before')
+      const chatToken = await freshToken(bob)
+      const since = (await getMatrixClient().sync(chatToken)).nextBatch
+      const missed: string[] = []
+      for (let i = 0; i < 75; i++) missed.push(await message(alice(), roomId, `while away ${i}`))
+
+      const synced = (await getMatrixClient().sync(chatToken, since)).rooms.find((r) => r.roomId === roomId)
+      const inBatch = synced?.events.map((e) => e.eventId) ?? []
+      expect(synced?.cutOffAt, 'the running sync names the place').toBeTruthy()
+      const { found, pages } = await readGap(bob, roomId, String(synced?.cutOffAt), known)
+      note(`away during 75 messages: ${inBatch.length} in the batch, ${found.length} from ${pages} page(s) of the history`)
+      expect(inBatch.length).toBeLessThan(75)
+      expect([...found, ...inBatch].toSorted(), 'every message once, none missing').toEqual(missed.toSorted())
+    })
+
+    it('opened again after 45 messages: the first sync says where it was cut off, and the history from there gives the rest', async () => {
+      const { bob } = cast()
+      const roomId = await room('away reload', alice(), bob)
+      const known = await message(alice(), roomId, 'seen before')
+      const missed: string[] = []
+      for (let i = 0; i < 45; i++) missed.push(await message(alice(), roomId, `while away ${i}`))
+
+      const synced = (await firstSync(bob)).sync.rooms.find((r) => r.roomId === roomId)
+      const inBatch = synced?.events.map((e) => e.eventId) ?? []
+      expect(synced?.cutOffAt, 'the first sync names the place').toBeTruthy()
+      const { found, pages } = await readGap(bob, roomId, String(synced?.cutOffAt), known)
+      note(`opened again after 45 messages: ${inBatch.length} in the batch, ${found.length} from ${pages} page(s) of the history`)
+      expect([...found, ...inBatch].toSorted(), 'every message once, none missing').toEqual(missed.toSorted())
+    })
+
+    it('a running sync that holds everything names no place; what 60 votes do to it is measured', async () => {
+      const { bob } = cast()
+      const roomId = await room('away short', alice(), bob)
+      const poll = await rawPoll(alice(), roomId)
+      const chatToken = await freshToken(bob)
+      const since = (await getMatrixClient().sync(chatToken)).nextBatch
+      const missed: string[] = []
+      for (let i = 0; i < 5; i++) missed.push(await message(alice(), roomId, `short ${i}`))
+      const first = await getMatrixClient().sync(chatToken, since)
+      const short = first.rooms.find((r) => r.roomId === roomId)
+      expect(short?.events.map((e) => e.eventId)).toEqual(missed)
+      expect(short?.cutOffAt, 'nothing was cut off').toBeUndefined()
+
+      for (let i = 0; i < 60; i++) await rawVote(alice(), roomId, poll, [String((i % 2) + 1)])
+      const votes = (await getMatrixClient().sync(chatToken, first.nextBatch)).rooms.find((r) => r.roomId === roomId)
+      note(`60 votes while away: ${votes?.events.length ?? 0} entries, cut off ${votes?.cutOffAt ? 'yes' : 'no'}, poll updates ${votes?.pollUpdates.length ?? 0}`)
+      expect(votes?.pollUpdates).toEqual([poll])
+    })
+
     it('delete: only the creator deletes an own poll, and it stays as a deleted entry', async () => {
       const { bob } = cast()
       const roomId = await room('delete', alice(), bob)
