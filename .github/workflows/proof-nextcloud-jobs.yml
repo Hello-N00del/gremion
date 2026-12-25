@@ -1,0 +1,47 @@
+# TEMPORARY, never merged: the background jobs of Nextcloud in the real image, with its database and cache. It lives
+# on the branch proof/nextcloud-jobs only. Every secret is generated on the runner for this run.
+name: Proof of the Nextcloud jobs
+
+on:
+  push:
+    branches: ['proof/nextcloud-jobs']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-nextcloud-jobs-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  nextcloud-jobs:
+    name: "Proof: the background jobs in a real Nextcloud"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+
+      - name: "Nextcloud: key pair, identity provider, image"
+        timeout-minutes: 6
+        run: |
+          echo "PROOF_WORK=${RUNNER_TEMP}/proof-files" >> "$GITHUB_ENV"
+          PROOF_WORK="${RUNNER_TEMP}/proof-files" bash gremion-ui/tests/proof/files-import-server.sh prepare
+
+      - name: "Nextcloud: start and register the provider"
+        timeout-minutes: 9
+        run: bash gremion-ui/tests/proof/files-import-server.sh up
+
+      - name: Run the job service and check it
+        timeout-minutes: 18
+        run: bash gremion-ui/tests/proof/nextcloud-jobs.sh
