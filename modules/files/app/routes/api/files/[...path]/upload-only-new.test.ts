@@ -68,9 +68,14 @@ describe('PUT ?mtime', () => {
 
   it.each([
     '', 'abc', '0', '86400', '-1262304000', '+1262304000', ' 1262304000', '1262304000.5', '1e9', '0x4B3D3B00',
-    '1262304000000', inSeconds(3600),
+    '1262304000000',
   ])('stores the file without a date for %j, and refuses nothing', async (mtime) => {
     expect((await put(mtime)).status).toBe(200)
+    expect(h.upload.mock.calls[0]).toHaveLength(4)
+  })
+
+  it('stores the file without a date for one an hour ahead of the clock', async () => {
+    expect((await put(inSeconds(3600))).status).toBe(200)
     expect(h.upload.mock.calls[0]).toHaveLength(4)
   })
 })
