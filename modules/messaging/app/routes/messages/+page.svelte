@@ -804,6 +804,10 @@
     settingsRoomId = null
     settingsConfirm = null
   }
+  // After an action: its dialog closes, not one that was opened while the request ran.
+  function closeSettingsOf(dialog: number) {
+    if (dialog === settingsReqToken) closeSettings()
+  }
   // Without the unit of the room no action can be sent. While one runs, the buttons only wait: they stay
   // focusable (aria-disabled), so that the focus does not fall out of the dialog.
   let settingsActionsDisabled = $derived(settingsLoading || settingsLoadError)
@@ -825,32 +829,34 @@
 
   async function saveSettingsName() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) {
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    const newName = settingsName
+    const dialog = settingsReqToken
+    if (!roomId || !orgUnitId) {
       toast.error($t('messages.roomAssignmentNotFound'))
       return
     }
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId, name: settingsName })
+        body: JSON.stringify({ orgUnitId, name: newName })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] saveSettingsName failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] saveSettingsName failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe3'))
         return
       }
-      const roomId = settingsRoomId
-      const newName = settingsName
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], name: newName } } : store
       )
       toast.success($t('messages.roomRenamed', { name: newName }))
-      closeSettings()
+      closeSettingsOf(dialog)
     } catch (err) {
-      console.error('[messages] saveSettingsName threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] saveSettingsName threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe3'))
     } finally {
       settingsBusy = false
@@ -859,29 +865,31 @@
 
   async function confirmArchive() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    const dialog = settingsReqToken
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}/archive`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/archive`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId })
+        body: JSON.stringify({ orgUnitId })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmArchive failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmArchive failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe2'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], archived: true } } : store
       )
       toast.success($t('messages.roomArchived'))
-      closeSettings()
+      closeSettingsOf(dialog)
       void keepFocusAt(() => roomName)
     } catch (err) {
-      console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmArchive threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe2'))
     } finally {
       settingsBusy = false
@@ -890,29 +898,31 @@
 
   async function confirmDelete() {
     if (settingsBusy) return
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    const dialog = settingsReqToken
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
       const res = await fetch(
-        `/api/messages/rooms/${encodeURIComponent(settingsRoomId)}?orgUnitId=${encodeURIComponent(settingsOrgUnitId)}`,
+        `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(orgUnitId)}`,
         { method: 'DELETE' }
       )
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmDelete failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmDelete failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) => {
         const { [roomId]: _removed, ...rest } = store
         return rest
       })
       if ($selectedRoomId === roomId) selectedRoomId.set(null)
-      closeSettings()
+      closeSettingsOf(dialog)
       void keepFocusAt(() => newRoomButton)
     } catch (err) {
-      console.error('[messages] confirmDelete threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmDelete threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe'))
     } finally {
       settingsBusy = false
