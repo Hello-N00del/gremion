@@ -70,7 +70,7 @@ const THEIRS: Msg = {
   ts: Date.UTC(2026, 0, 15, 10, 5),
 }
 
-type DeleteAnswer = () => Promise<unknown>
+type DeleteAnswer = (init: RequestInit) => Promise<unknown>
 
 const ok: DeleteAnswer = async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: null }) })
 const refused = (status: number, code: string): DeleteAnswer => async () => ({
@@ -99,7 +99,7 @@ async function open(
     if (url === '/api/messages/rooms' && !init?.method) {
       return { ok: true, json: async () => ({ success: true, data: [room] }) }
     }
-    if (init?.method === 'DELETE') return onDelete()
+    if (init?.method === 'DELETE') return onDelete(init)
     if (url.endsWith('/messages') && !init?.method) {
       return { ok: true, json: async () => ({ success: true, data: { messages: [] } }) }
     }
@@ -279,7 +279,7 @@ describe('/messages — a refused or failed deletion', () => {
       [503, 'chat_unavailable'],
     ]
     let next = 0
-    await open(Role.Member, { onDelete: () => refused(...codes[next]!)() })
+    await open(Role.Member, { onDelete: (init) => refused(...codes[next]!)(init) })
 
     const shown: string[] = []
     for (; next < codes.length; next++) {
@@ -328,6 +328,62 @@ describe('/messages — the typed reason', () => {
     await waitFor(() => expect(confirmStep()).toBeNull())
 
     expect(reason(await startDelete('Testperson Eins')).value).toBe('')
+  })
+})
+
+// What the page says when it cannot know whether the message is gone, or knows that it is.
+describe('/messages — an unclear or partly done deletion', () => {
+  const told = () => String(vi.mocked(toast.error).mock.calls[0]?.[0])
+
+  it.each([
+    ['the chat cannot be reached', refused(503, 'chat_unavailable')],
+    ['something in between answers with a server error', refused(504, 'no code of ours')],
+    ['no answer arrives', (async () => { throw new Error('offline') }) as DeleteAnswer],
+  ])('does not claim that nothing was deleted when %s', async (_name, onDelete) => {
+    await open(Role.Member, { onDelete })
+
+    await confirm(await startDelete('Testperson Eins'))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(told()).toContain('Prüfe, ob die Nachricht noch da ist')
+    expect(told()).not.toContain('nicht gelöscht')
+  })
+
+  it('takes a deletion whose record entry is owed as done, and says what is missing', async () => {
+    await open(Role.ITAdmin, { onDelete: refused(500, 'deleted_audit_owed') })
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+
+    await confirm(await startDelete('Testperson Zwei'))
+
+    await waitFor(() => expectDeletedRow('Testperson Zwei', THEIRS.body))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+    expect(confirmStep()).toBeNull()
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(told()).toContain('Die Nachricht ist gelöscht, aber der Protokolleintrag dazu fehlt')
+  })
+
+  describe('without an answer', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it('gives up after 30 s, so that the step is not stuck', async () => {
+      const never: DeleteAnswer = (init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      await open(Role.Member, { onDelete: never })
+      const step = await startDelete('Testperson Eins')
+      vi.useFakeTimers()
+
+      await confirm(step)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect([confirmStep() !== null, vi.mocked(toast.error).mock.calls.length]).toEqual([true, 0])
+      await vi.advanceTimersByTimeAsync(1)
+      await tick()
+
+      expect(confirmStep()).toBeNull()
+      expect(told()).toContain('Prüfe, ob die Nachricht noch da ist')
+      expect(within(rowOf('Testperson Eins')).getByText(MINE.body)).toBeTruthy()
+    })
   })
 })
 

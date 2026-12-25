@@ -457,6 +457,8 @@
   let pendingDelete = $state.raw<{ roomId: string; eventId: string } | null>(null)
   let deleteReason = $state('')
   let deletingMessage = $state(false)
+  // The step cannot be closed while the request runs, so the request gives up after this long.
+  const DELETE_LIMIT_MS = 30_000
   // The message the typed reason is for: it stays there, also after a refused deletion.
   let reasonFor: string | null = null
 
@@ -492,13 +494,14 @@
     if (focused) void keepFocusAtRow(() => (focused.isConnected ? focused : undefined))
   })
 
-  function deleteFailure(code: unknown): string {
+  function deleteFailure(status: number, code: unknown): string {
     switch (code) {
       case 'forbidden': return $t('messages.deleteForbidden')
       case 'room_archived': return $t('messages.deleteRoomArchived')
       case 'not_found': return $t('messages.deleteNotFound')
       case 'chat_unavailable': return $t('messages.deleteChatUnavailable')
-      default: return $t('messages.deleteFailed')
+      // A server error that is none of the above does not say whether the message is gone.
+      default: return status >= 500 ? $t('messages.deleteNoAnswer') : $t('messages.deleteFailed')
     }
   }
 
@@ -507,19 +510,26 @@
     const { roomId, eventId } = pendingDelete
     const reason = deleteReason.trim()
     deletingMessage = true
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), DELETE_LIMIT_MS)
     try {
       const res = await fetch(
         `/api/messages/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(eventId)}`,
         {
           method: 'DELETE',
+          signal: limit.signal,
           ...(reason ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) } : {})
         }
       )
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] deleting a message failed', { roomId, status: res.status, body })
-        toast.error(deleteFailure(body?.error))
-        return
+        // Deleted, and only the entry in the record is missing: taken as deleted below.
+        if (body?.error !== 'deleted_audit_owed') {
+          toast.error(deleteFailure(res.status, body?.error))
+          return
+        }
+        toast.error($t('messages.deleteRecordOwed'))
       }
       // The server has deleted it: show that now, not only when the sync brings the redaction.
       deletedIds.add(eventId)
@@ -530,8 +540,9 @@
       )
     } catch (err) {
       console.error('[messages] deleting a message threw', { roomId, error: err instanceof Error ? err.message : String(err) })
-      toast.error($t('messages.deleteFailed'))
+      toast.error($t('messages.deleteNoAnswer'))
     } finally {
+      clearTimeout(timer)
       deletingMessage = false
       pendingDelete = null
       void keepFocusAtRow(() => messageRow(eventId))
