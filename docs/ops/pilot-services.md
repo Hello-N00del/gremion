@@ -234,7 +234,11 @@ that is not enabled at its pin (older, newer, disabled or absent), runs the
 image's `gremion-align-app` as the web server's user: the baked copy replaces
 the app's directory on the data volume wholesale, and the app is enabled from it.
 Then it runs `occ upgrade` and reads `occ app:list` back; every pinned app must
-be enabled at its pin or the verb fails naming the app. It takes the host lock,
+be enabled at its pin or the verb fails naming the app. From before the first
+app moves until after that read-back it keeps the job service `nextcloud-cron`
+stopped, where that runs, and starts it again on every way out, failures
+included (only an `align-apps` that is killed outright leaves it stopped:
+`docker start` it). It takes the host lock,
 prints and logs (system log, tag `gremion-services`) each move
 (`ALIGN: polls 7.9.0 -> 8.0.1`), and changes nothing when every app already sits
 at its pin. An app NEWER than its pin is refused before anything is changed:
