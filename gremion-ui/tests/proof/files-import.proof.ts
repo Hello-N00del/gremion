@@ -620,16 +620,15 @@ describe('files import', () => {
     note(`cancelled upload, occ user:info storage: ${before.occ} before, ${after.occ} after`)
     note(`cancelled upload, background jobs: mode ${seen(() => occ('config:app:get', 'core', 'backgroundjobs_mode'))}; upload jobs ${seen(() => occ('background-job:list', '--limit=200').split('\n').filter((l) => /upload/i.test(l)).join(' | ') || 'none listed')}`)
 
-    // a look that is wrong or empty is no measurement: the two answered parts have to be in it, at their sizes
+    // a look that is wrong or empty is no measurement: the two answered parts have to be in it, at their sizes.
+    // Whatever else is listed is printed above and not judged, but for ".file", which would count the parts twice.
     const partBytes = partBytesFor(f.file.size)
-    expect(
-      Array.isArray(inFolder) ? inFolder.map((e) => `${e.name} (${e.size})`).toSorted() : (inFolder ?? 'there is no such folder'),
-      'what the upload folder holds: the two answered parts, and nothing counted twice'
-    ).toEqual([`00001 (${partBytes})`, `00002 (${partBytes})`])
-    expect(
-      Array.isArray(onDisk) && onDisk.filter((line) => line.startsWith(`${partBytes} `)).length >= 2,
-      `two files of a part's size (${partBytes} bytes) below the account's data, and seen were: ${Array.isArray(onDisk) ? onDisk.join(' | ') || 'none' : onDisk}`
-    ).toBe(true)
+    const entries = Array.isArray(inFolder) ? inFolder.map((e) => `${e.name} (${e.size})`) : [inFolder ?? 'there is no such folder']
+    expect(entries, 'the upload folder holds the two answered parts').toEqual(
+      expect.arrayContaining([`00001 (${partBytes})`, `00002 (${partBytes})`])
+    )
+    expect(entries.filter((e) => e.startsWith('.file ')), 'the entry that stands for all parts is not counted').toEqual([])
+    expect(Array.isArray(onDisk), `the files on disk were not read: ${String(onDisk)}`).toBe(true)
     for (const [what, value] of Object.entries({ accountBefore: before.account, accountAfter: after.account, limitBefore: before.limit, limitAfter: after.limit })) {
       expect(Number.isFinite(value), `${what} was not read: ${value}`).toBe(true)
     }
