@@ -279,6 +279,37 @@ async function memberOf(admin: Sql, member: string): Promise<string[]> {
   return rows.map((x) => x.r)
 }
 
+/**
+ * Init checks a role before it changes it: an existing role is taken as the
+ * caller's own only when it is no superuser, owns nothing in any database, has
+ * no members and is a member of exactly `memberships`. False: still to be made.
+ */
+async function ownRoleExists(admin: Sql, role: string, memberships: readonly string[], what: string, check: string): Promise<boolean> {
+  // pg_shdepend is a shared catalogue: one count covers every database
+  const [held] = await admin<{ su: boolean; owned: number; members: number }[]>`
+    SELECT r.rolsuper AS su,
+           (SELECT count(*)::int FROM pg_catalog.pg_shdepend s
+             WHERE s.refclassid = 'pg_catalog.pg_authid'::regclass AND s.refobjid = r.oid AND s.deptype = 'o') AS owned,
+           (SELECT count(*)::int FROM pg_catalog.pg_auth_members m WHERE m.roleid = r.oid) AS members
+      FROM pg_catalog.pg_roles r WHERE r.rolname = ${role}`
+  if (!held) return false
+  const of = [...new Set(await memberOf(admin, role))]
+  const problems: string[] = []
+  if (held.su) problems.push('it is a superuser')
+  if (held.owned > 0) problems.push(`it owns ${held.owned} object(s)`)
+  if (held.members > 0) problems.push(`it has ${held.members} member(s)`)
+  if (of.length !== memberships.length || !memberships.every((m) => of.includes(m))) {
+    problems.push(`it is a member of [${of.join(', ')}], want [${memberships.join(', ')}]`)
+  }
+  if (problems.length) {
+    throw new ProvisioningError('PRECONDITION', `${what} ${role} already exists and is not one init made: ${problems.join('; ')}. Nothing was changed; ${check}`)
+  }
+  return true
+}
+
+/** The access-record reader and the council requester carry fixed names, so another setting holds the wrong one. */
+const FIXED_NAME = 'its name is fixed: check that no other database role setting (PANEL_DB_USER, KERNEL_API_DB_USER, UI_ENABLEMENT_DB_USER) names it'
+
 async function assertLoginOnly(admin: Sql, role: string, what: string): Promise<void> {
   const [r] = await admin<{ bad: boolean }[]>`
     SELECT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolinherit OR NOT rolcanlogin) AS bad FROM pg_roles WHERE rolname = ${role}`
@@ -321,10 +352,14 @@ export async function ensurePanelRequester(d: PanelReaderDeps): Promise<{ create
       await sql.end({ timeout: 5 })
     }
   }
-  const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${d.role}`).length > 0
+  const exists = await ownRoleExists(d.kernelAdmin, d.role, [PANEL_REQUESTER_MARKER], 'panel role', 'check PANEL_DB_USER')
   const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
-  await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [d.role, verifier])
-  await ensureMarker(d.kernelAdmin, PANEL_REQUESTER_MARKER, d.role)
+  // one transaction: a role left without its marker would be refused by every later run
+  await d.kernelAdmin.begin(async (tx) => {
+    const admin = tx as unknown as Sql
+    await execFmt(admin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [d.role, verifier])
+    await ensureMarker(admin, PANEL_REQUESTER_MARKER, d.role)
+  })
   for (const db of [d.controlDatabase, 'gremion_platform']) await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', [db, d.role])
   for (const [db, schema, tables] of [
     [d.controlDatabase, 'public', PANEL_READS.control],
@@ -469,7 +504,7 @@ export async function ensureAccessReader(d: AccessReaderDeps): Promise<{ created
   const verifier = verifierOf(d.password, 'UI_OAC_DB_PASSWORD')
   const sql = d.openAdminOn('gremion_platform')
   try {
-    const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${role}`).length > 0
+    const exists = await ownRoleExists(d.kernelAdmin, role, [], 'access reader role', FIXED_NAME)
     const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
     await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, verifier])
     await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', ['gremion_platform', role])
@@ -535,10 +570,13 @@ export async function ensureCouncilRequester(d: CouncilRequesterDeps): Promise<{
       const [r] = await sql<{ present: boolean }[]>`SELECT to_regprocedure(${f}) IS NOT NULL AS present`
       if (!r?.present) throw new ProvisioningError('PRECONDITION', `council requester role: function ${f} is absent in gremion_platform; run migratePlatform (bootstrapPlatform, migration 0014) before it`)
     }
-    const exists = (await d.kernelAdmin`SELECT 1 FROM pg_roles WHERE rolname = ${role}`).length > 0
+    const exists = await ownRoleExists(d.kernelAdmin, role, [COUNCIL_REQUESTER_MARKER], 'council requester role', FIXED_NAME)
     const attrs = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L'
-    await execFmt(d.kernelAdmin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, verifier])
-    await ensureMarker(d.kernelAdmin, COUNCIL_REQUESTER_MARKER, role)
+    await d.kernelAdmin.begin(async (tx) => {
+      const admin = tx as unknown as Sql
+      await execFmt(admin, `${exists ? 'ALTER' : 'CREATE'} ROLE %I ${attrs}`, [role, verifier])
+      await ensureMarker(admin, COUNCIL_REQUESTER_MARKER, role)
+    })
     await execFmt(d.kernelAdmin, 'GRANT CONNECT ON DATABASE %I TO %I', ['gremion_platform', role])
     await execFmt(sql, 'GRANT USAGE ON SCHEMA %I TO %I', ['plt', role])
     const q = await quoteIdent(sql, role)
