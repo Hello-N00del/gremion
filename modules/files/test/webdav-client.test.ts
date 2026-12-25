@@ -332,3 +332,21 @@ describe('names with %, # and ? reach Nextcloud as they are written', () => {
     expect(calls).toEqual([])
   })
 })
+
+describe('WebdavClient propfind of depth 0', () => {
+  it.each([
+    ['a file', '/remote.php/dav/files/u-1/README', '', false],
+    ['a folder', '/remote.php/dav/files/u-1/Sitzung%2012.03', '<d:collection/>', true],
+  ])('answers with the entry that was asked about: %s', async (_what, href, type, isCollection) => {
+    const xml = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' +
+      `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype>${type}</d:resourcetype></d:prop></d:propstat></d:response>` +
+      '</d:multistatus>'
+    vi.stubGlobal('fetch', (async () => new Response(xml, { status: 207 })) as unknown as typeof fetch)
+    try {
+      const entries = await client().propfind(href, 'tok', '0')
+      expect(entries.map((e) => e.isCollection)).toEqual([isCollection])
+    } finally {
+      vi.stubGlobal('fetch', stubFetch)
+    }
+  })
+})

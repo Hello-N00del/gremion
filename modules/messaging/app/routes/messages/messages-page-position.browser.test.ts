@@ -64,15 +64,16 @@ async function settle() {
   for (let i = 0; i < 4; i++) await nextFrame()
 }
 
-async function deliver(events: MatrixMessage[], redactions: string[] = []) {
+async function deliver(events: MatrixMessage[], redactions: string[] = [], cutOffAt?: string) {
   FakeEventSource.instances.at(-1)!.onmessage!({
-    data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ROOM.roomId, events, unreadCount: 0, redactions }] }),
+    data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ROOM.roomId, events, unreadCount: 0, redactions, cutOffAt }] }),
   } as MessageEvent)
   await settle()
 }
 
-/** Renders the page at a viewport width, opens the room and fills it with messages 31 to 60. */
-async function mount(width: number) {
+/** Renders the page at a viewport width, opens the room and fills it with messages 31 to 60. pages: what the history
+ *  route answers for a `from`; without one it has messages 1 to 30. */
+async function mount(width: number, pages: Record<string, { messages: MatrixMessage[]; end: string }> = {}) {
   await vpage.viewport(width, 800)
   vi.stubGlobal('EventSource', FakeEventSource)
   vi.stubGlobal(
@@ -81,7 +82,9 @@ async function mount(width: number) {
       if (url === '/api/messages/rooms') return { ok: true, json: async () => ({ success: true, data: [ROOM] }) }
       if (url.startsWith(`/api/messages/rooms/${encodeURIComponent(ROOM.roomId)}/messages`)) {
         // The route answers newest first.
-        return { ok: true, json: async () => ({ success: true, data: { messages: range(1, 30).reverse(), end: 't1' } }) }
+        const from = new URL(url, 'http://localhost').searchParams.get('from') ?? ''
+        const data = pages[from] ?? { messages: range(1, 30), end: 't1' }
+        return { ok: true, json: async () => ({ success: true, data: { messages: [...data.messages].reverse(), end: data.end } }) }
       }
       return { ok: true, json: async () => ({ success: true }) }
     }),
@@ -178,6 +181,41 @@ describe.each([375, 1280])('/messages keeps the reading position at %i px', (wid
 
     expect(body.scrollHeight).toBeLessThan(height)
     expect(Math.abs(offsetOf(body, before.n) - before.y)).toBeLessThan(2)
+  })
+})
+
+describe.each([375, 1280])('/messages with messages missed while the stream was away, at %i px', (width) => {
+  test('keeps the place that is read when the mark comes and while the messages come in', async () => {
+    const { host, body } = await mount(width, {
+      t101: { messages: range(81, 100), end: 't81' },
+      t81: { messages: range(59, 80), end: 't59' },
+    })
+    await scrollToMiddle(body)
+    const above = atTop(body)
+    const loadMissing = async () => {
+      host.querySelector<HTMLButtonElement>('.chat-gap button')!.click()
+      await settle()
+    }
+
+    FakeEventSource.instances.at(-1)!.onerror?.()
+    FakeEventSource.instances.at(-1)!.onopen?.()
+    await deliver(range(101, 130), [], 't101')
+    expect(host.querySelector('.chat-gap')).not.toBeNull()
+    expect(Math.abs(offsetOf(body, above.n) - above.y)).toBeLessThan(2)
+
+    // read above the place: the messages come in below the view
+    await loadMissing()
+    expect(rows(body)).toHaveLength(80)
+    expect(Math.abs(offsetOf(body, above.n) - above.y)).toBeLessThan(2)
+
+    // read below the place: they come in above the view, and the mark goes
+    body.scrollTop += offsetOf(body, 110)
+    await settle()
+    const below = atTop(body)
+    await loadMissing()
+    expect(host.querySelector('.chat-gap')).toBeNull()
+    expect(rows(body)).toHaveLength(100)
+    expect(Math.abs(offsetOf(body, below.n) - below.y)).toBeLessThan(2)
   })
 })
 

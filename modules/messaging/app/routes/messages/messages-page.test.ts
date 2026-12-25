@@ -16,7 +16,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, fireEvent, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
-import { readable } from 'svelte/store'
+import { readable, get } from 'svelte/store'
 import { tick } from 'svelte'
 import { toast } from 'svelte-sonner'
 import { Role } from '$lib/auth/types'
@@ -466,5 +466,98 @@ describe('/messages — Archiv section (R23-5: read-only, no Einstellungen)', ()
     // all operate on the active room only — R23-5 says archived rooms stay
     // read-only, members kept, no further mutation surface).
     expect(document.querySelector('button[title="Einstellungen"]')).toBeNull()
+  })
+})
+
+// An action belongs to the room it was started for, however long its answer takes.
+describe('/messages — a room action whose answer comes after its dialog', () => {
+  const OTHER = { ...ACTIVE_ROOM, roomId: '!plenum:matrix.test', name: 'Plenum' }
+  const ACTIONS = [
+    {
+      action: 'rename',
+      start: async () => {
+        await fireEvent.input(await within(document.body).findByDisplayValue('Vorstand'), { target: { value: 'Vorstand (neu)' } })
+        await fireEvent.click(within(document.body).getByText('Speichern'))
+      },
+      applied: { name: 'Vorstand (neu)', archived: false },
+    },
+    {
+      action: 'archive',
+      start: async () => {
+        await fireEvent.click(within(document.body).getByText('Archivieren'))
+        await fireEvent.click(await within(document.body).findByText('Bestätigen'))
+      },
+      applied: { name: 'Vorstand', archived: true },
+    },
+    {
+      action: 'delete',
+      start: async () => {
+        await fireEvent.click(within(document.body).getByText('Löschen'))
+        await fireEvent.click(await within(document.body).findByText('Bestätigen'))
+      },
+      applied: undefined,
+    },
+  ]
+
+  /** Starts the action for the first room, closes its dialog and, with then, opens that dialog again or the one of
+   *  the other room. */
+  async function startThenLeave(start: () => Promise<void>, then?: 'reopen' | 'move on') {
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    const rest = makeFetchMock([ACTIVE_ROOM, OTHER])
+    renderWithFetch(
+      Role.ITAdmin,
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const action = init?.method === 'PATCH' || init?.method === 'DELETE' || /\/archive$/.test(url)
+        if (action) await answered
+        return rest(url, init)
+      })
+    )
+    await fireEvent.click(await within(document.body).findByTitle('Einstellungen'))
+    await within(document.body).findByDisplayValue('Vorstand')
+    await vi.waitFor(() => expect(within(document.body).getByText('Speichern')).toBeEnabled())
+    await start()
+    await fireEvent.click(document.querySelector('.dlg-close')!)
+    if (then === 'reopen') {
+      await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
+      await within(document.body).findByDisplayValue('Vorstand')
+    }
+    if (then === 'move on') {
+      await fireEvent.click(within(document.querySelector<HTMLElement>('.room-list')!).getByRole('button', { name: /Plenum/ }))
+      await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
+      await within(document.body).findByDisplayValue('Plenum')
+    }
+    answer()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await tick()
+  }
+
+  const held = (room: typeof ACTIVE_ROOM) => {
+    const kept = get(roomStore)[room.roomId]
+    return kept && { name: kept.name, archived: kept.archived }
+  }
+
+  it.each(ACTIONS)('$action: changes its own room when the dialog was closed', async ({ start, applied }) => {
+    await startThenLeave(start)
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
+  })
+
+  it.each(ACTIONS)('$action: changes its own room and leaves the dialog of another one open', async ({ start, applied }) => {
+    await startThenLeave(start, 'move on')
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
+    expect(within(document.body).getByDisplayValue('Plenum')).toBeInTheDocument()
+    expect(get(selectedRoomId)).toBe(OTHER.roomId)
+  })
+
+  // What that dialog shows is from before the action: saving from it would take a new name back.
+  it.each(ACTIONS)('$action: closes the dialog of its room that was opened again', async ({ start, applied }) => {
+    await startThenLeave(start, 'reopen')
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(document.querySelector('.dlg-close')).toBeNull()
   })
 })

@@ -63,6 +63,18 @@ Leaf (`src/operations.ts`), shared-secret guard except `/healthz`, all `POST`:
 of their own: `messages/list` also reads one poll, the ids of a poll's ends or one event, and
 `messages/send` also sends a poll event or a message of files.
 
+## Missed messages
+
+A sync holds only so much of a room: 30 messages, polls and deletions when the stream opens, 50
+events while it runs. When the chat server cuts a timeline off (`timeline.limited`), the sync says
+for that room where the history before the batch begins (`cutOffAt`, the `prev_batch` of the chat
+server), in `/api/messages/sync` and in the leaf's `messages/sync` alike.
+
+When such a batch holds nothing the page already shows, the page marks the place in the list:
+messages may be missing there. It loads them only on request, a history page per click (at most
+three requests when pages bring nothing new), until a page meets what was there. The reading
+position stays. The line for the start of a room appears only once the history reached it.
+
 ## Polls
 
 A chat poll is an opinion poll, not a resolution

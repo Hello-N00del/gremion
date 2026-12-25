@@ -48,7 +48,7 @@ beforeEach(async () => {
       nextBatch: 'b1',
       rooms: [
         { roomId: '!a:matrix.test', unreadCount: 1, events: [ev('$1', ERIKA), ev('$2', MAX)] },
-        { roomId: '!b:matrix.test', unreadCount: 0, events: [ev('$3', ERIKA)] },
+        { roomId: '!b:matrix.test', unreadCount: 0, events: [ev('$3', ERIKA)], cutOffAt: 't7' },
       ],
     })
     .mockRejectedValue(new Error('stop'))
@@ -119,6 +119,8 @@ describe('GET /api/messages/sync', () => {
     expect(snap.rooms[1]!.events[0]!.senderDisplayName).toBe('Erika Muster')
     expect(snap.rooms[0]!.events[0]!.sender).toBe(ERIKA)
     expect(snap.rooms[0]!.events[1]!.sender).toBe('@deleted:invalid')
+    // Where a cut-off timeline starts goes to the page with its room.
+    expect(snap.rooms[1]).toHaveProperty('cutOffAt', 't7')
     // one lookup per distinct sender across the whole snapshot
     expect(m.listUsers).toHaveBeenCalledTimes(2)
   })

@@ -161,6 +161,9 @@ export interface SyncResponse {
     redactions: string[]
     /** Ids of polls with a vote or an end in this batch, empty when there is none. */
     pollUpdates: string[]
+    /** Set only when the chat server cut this timeline off (more happened than the batch holds): where the
+     *  history before the batch begins, a `from` for the history. */
+    cutOffAt?: string
   }[]
 }
 
@@ -309,7 +312,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
         join?: Record<
           string,
           {
-            timeline?: { events?: RawTimelineEvent[] }
+            timeline?: { events?: RawTimelineEvent[]; limited?: boolean; prev_batch?: string }
             unread_notifications?: { notification_count?: number }
           }
         >
@@ -327,6 +330,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
         unreadCount: messageUnread.get(roomId) ?? 0,
         redactions: redactedIds(timeline),
         pollUpdates: updatedPollIds(timeline),
+        ...(room.timeline?.limited && room.timeline.prev_batch ? { cutOffAt: room.timeline.prev_batch } : {}),
       })
     }
     return { nextBatch: raw.next_batch, rooms }

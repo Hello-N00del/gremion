@@ -117,15 +117,19 @@ afterAll(async () => {
 })
 
 // ── Files and messages ──
-/** A real JPEG of this many pixels. */
-async function jpeg(width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
-  const canvas = new OffscreenCanvas(width, height)
+/** A real JPEG of this many pixels, encoded at once: `toBlob` and `convertToBlob` encode when the browser is
+ *  idle, and where it has no idle time they start only after about a second each. */
+function jpeg(width: number, height: number): Uint8Array<ArrayBuffer> {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
   const paint = canvas.getContext('2d')!
   paint.fillStyle = '#4a7a5c'
   paint.fillRect(0, 0, width, height)
   paint.fillStyle = '#e8d9a0'
   paint.fillRect(width / 8, height / 8, (width * 3) / 4, (height * 3) / 4)
-  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg' })).arrayBuffer())
+  const data = atob(canvas.toDataURL('image/jpeg').split(',')[1])
+  return Uint8Array.from(data, (c) => c.charCodeAt(0))
 }
 /** A short real WebM recording. */
 async function webm(): Promise<Uint8Array<ArrayBuffer>> {
@@ -167,7 +171,7 @@ function message(n: number, files: MessageFile[], text = ''): MatrixMessage {
 }
 /** A photo of message n, served at its place; without `said` the message does not tell its size. */
 async function photo(n: number, index: number, width: number, height: number, said = true, name = `foto${n}-${index}.jpg`): Promise<MessageFile> {
-  served.set(path(n, index), { bytes: await jpeg(width, height), type: 'image/jpeg', name })
+  served.set(path(n, index), { bytes: jpeg(width, height), type: 'image/jpeg', name })
   return { name, type: 'image/jpeg', view: 'image', size: 1_400_000, ...(said ? { width, height } : {}) }
 }
 
