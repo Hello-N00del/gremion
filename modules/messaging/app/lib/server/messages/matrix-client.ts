@@ -200,6 +200,9 @@ export interface SyncResponse {
     redactions: string[]
     /** Ids of polls with a vote or an end in this batch, empty when there is none. */
     pollUpdates: string[]
+    /** Set only when the chat server cut this timeline off (more happened than the batch holds): where the
+     *  history before the batch begins, a `from` for the history. */
+    cutOffAt?: string
   }[]
   /** Set only when the per-room unread counts could not be read: the zeros are then a fallback, not a measurement. */
   countsDegraded?: true
@@ -597,7 +600,7 @@ class MatrixClient {
       next_batch: string
       rooms?: {
         join?: Record<string, {
-          timeline?: { events?: RawTimelineEvent[] }
+          timeline?: { events?: RawTimelineEvent[]; limited?: boolean; prev_batch?: string }
           unread_notifications?: { notification_count?: number }
         }>
       }
@@ -615,7 +618,8 @@ class MatrixClient {
         events: timeline.flatMap(toEntries),
         unreadCount: messageUnread.get(roomId) ?? 0,
         redactions: redactedIds(timeline),
-        pollUpdates: updatedPollIds(timeline)
+        pollUpdates: updatedPollIds(timeline),
+        ...(room.timeline?.limited && room.timeline.prev_batch ? { cutOffAt: room.timeline.prev_batch } : {})
       })
     }
     return degraded
