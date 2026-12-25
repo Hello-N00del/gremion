@@ -1001,6 +1001,7 @@
           {#if label}
             <div class="divider-label">{label}</div>
           {/if}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 on a deleted row, for the focus handed to it; never in the tab order) -->
           <div class="msg" data-event={msg.eventId} tabindex={msg.deleted ? -1 : undefined}>
             <div class="mav">{nameless(msg.sender) ? '?' : senderInitials(who)}</div>
             <div class="mbody">
