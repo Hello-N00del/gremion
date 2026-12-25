@@ -123,7 +123,7 @@ from the `Dockerfile` in the module's directory; see [modules.md](./modules.md).
 ### Vertical
 
 A directory of data that adapts the kernel to one kind of organisation:
-[`verticals/`](../verticals/README.md) holds `stura` and `municipal`. It carries org unit kinds
+[`verticals/`](../verticals/README.md) holds `stura`, `municipal` and `university`. It carries org unit kinds
 and units, seats, wording and the roles a member list may name. The `seed-vertical` step writes
 units, kinds and seats (as committee roles) into a customer's tables and merges the wording
 into its `config.json`

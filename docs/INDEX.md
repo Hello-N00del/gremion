@@ -6,7 +6,7 @@ governance domain, the invariant hooks), the module SDK, and how the stack is bu
 tested, deployed and operated. The feature modules in this tree (board, calendar,
 content, elections, files, finance, handover, messaging, publishing, vault, votes)
 live under [`modules/`](../modules); each carries its own `README.md`, and
-[modules.md](./modules.md) lists them. Two verticals (`stura`, `municipal`) are
+[modules.md](./modules.md) lists them. Three verticals (`stura`, `municipal`, `university`) are
 carried as data under [`verticals/`](../verticals).
 
 ## Start here

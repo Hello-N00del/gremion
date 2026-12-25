@@ -219,6 +219,8 @@
         <label>
           Vertikale
           <select name="vertical" required>
+            <!-- the list is sorted and seeding cannot be taken back: nothing is chosen for the operator -->
+            <option value="" disabled selected>Bitte wählen</option>
             {#each ms.verticals as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
           </select>
         </label>
@@ -234,6 +236,8 @@
         <label>
           Vertikale
           <select name="vertical" required>
+            <!-- the list is sorted and seeding cannot be taken back: nothing is chosen for the operator -->
+            <option value="" disabled selected>Bitte wählen</option>
             {#each ms.verticals as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
           </select>
         </label>

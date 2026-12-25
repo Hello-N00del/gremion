@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "orgSchema": [
+    { "key": "council", "label": "Gremium", "childTerm": "Kommissionen", "allowedParentKinds": [], "canBeRoot": true, "rootMin": 1, "rootMax": 1, "sortOrder": 0 },
+    { "key": "committee", "label": "Kommission", "childTerm": "Arbeitsgruppen", "allowedParentKinds": ["council", "committee"], "canBeRoot": false, "rootMin": 0, "rootMax": 0, "sortOrder": 1 },
+    { "key": "group", "label": "Gruppe", "childTerm": null, "allowedParentKinds": ["council", "committee", "group"], "canBeRoot": true, "rootMin": 0, "rootMax": null, "sortOrder": 2 }
+  ],
+  "orgUnits": [
+    {
+      "key": "senat",
+      "name": "Senat",
+      "description": null,
+      "kind": "council",
+      "parentKey": null,
+      "visibility": "all_members",
+      "wantsMatrixRoom": true,
+      "wantsNextcloudFolder": true
+    }
+  ],
+  "seats": [
+    { "key": "vorsitz", "orgUnitKey": "senat", "name": "Vorsitz", "electionMethod": "helios", "isElected": true },
+    { "key": "stellvertretung", "orgUnitKey": "senat", "name": "Stellvertretung", "electionMethod": "helios", "isElected": true }
+  ]
+}

@@ -1,6 +1,6 @@
 // packages/member-import/src/vertical.ts — the vertical loader. A vertical is
-// DATA: a directory of four JSON files (vertical.json, blueprint.json,
-// wording.de.json, roles.json). This loader is id-generic: it names no
+// DATA: a directory of JSON files (vertical.json, blueprint.json,
+// wording.de.json, roles.json, and start.json where vertical.json names it). This loader is id-generic: it names no
 // vertical, takes the directory's file reader as a port, and refuses a vertical
 // that points back into code (a `blueprintRef` to a registry entry) instead of
 // carrying its own data.
@@ -23,6 +23,9 @@ export const verticalManifestSchema = z.strictObject({
   id: key,
   name: z.string().min(1).max(120),
   blueprint: z.literal('blueprint.json'),
+  /** what a new customer may begin with, in the shape of a blueprint: start.json, or blueprint.json where the
+   *  blueprint holds no example names. Required, so that no vertical offers its examples by accident. */
+  start: z.enum(['blueprint.json', 'start.json']),
   wording: z.literal('wording.de.json'),
   roles: z.literal('roles.json'),
 })
@@ -103,6 +106,8 @@ export type BlueprintSeat = z.infer<typeof blueprintSeatSchema>
 export interface Vertical {
   manifest: VerticalManifest
   blueprint: VerticalBlueprint
+  /** the starting point of a new customer; the seed and the blueprint registry read `blueprint`, not this */
+  start: VerticalBlueprint
   /** terms merged into the tenant's config (flat record, i18n/terms.ts) */
   wording: Record<string, string>
   roles: RolesDocument
@@ -187,8 +192,6 @@ export function assertBlueprintIntegrity(bp: VerticalBlueprint): void {
   }
 }
 
-export const VERTICAL_FILES = ['vertical.json', 'blueprint.json', 'wording.de.json', 'roles.json'] as const
-
 /**
  * Loads one vertical through `readText(file)` (the directory's reader: fs in
  * the container, a map in tests). Throws VerticalError / ZodError naming the
@@ -214,11 +217,25 @@ export function loadVertical(readText: (file: string) => string, expectedId?: st
   if (expectedId !== undefined && manifest.id !== expectedId) {
     throw new VerticalError(`vertical.json: id ${manifest.id} is not the requested vertical ${expectedId}`)
   }
-  const rawBlueprint = json(manifest.blueprint)
-  assertNoBlueprintRef(rawBlueprint, manifest.blueprint)
-  const blueprint = verticalBlueprintSchema.parse(rawBlueprint)
-  assertBlueprintIntegrity(blueprint)
+  const tree = (file: string): VerticalBlueprint => {
+    const raw = json(file)
+    assertNoBlueprintRef(raw, file)
+    const parsed = verticalBlueprintSchema.parse(raw)
+    assertBlueprintIntegrity(parsed)
+    return parsed
+  }
+  const blueprint = tree(manifest.blueprint)
+  let start = blueprint
+  if (manifest.start !== manifest.blueprint) {
+    try {
+      start = tree(manifest.start)
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      // the checks name "blueprint"; say which of the two files was refused
+      throw new VerticalError(why.startsWith(manifest.start) ? why : `${manifest.start}: ${why}`)
+    }
+  }
   const wording = wordingSchema.parse(json(manifest.wording))
   const roles = parseRoles(json(manifest.roles))
-  return { manifest, blueprint, wording, roles }
+  return { manifest, blueprint, start, wording, roles }
 }

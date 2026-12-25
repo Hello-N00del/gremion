@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "id": "university",
+  "name": "Hochschulgremium",
+  "blueprint": "blueprint.json",
+  "start": "blueprint.json",
+  "wording": "wording.de.json",
+  "roles": "roles.json"
+}
