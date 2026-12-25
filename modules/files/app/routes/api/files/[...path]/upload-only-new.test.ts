@@ -51,6 +51,30 @@ describe('PUT ?overwrite=false', () => {
   })
 })
 
+describe('PUT ?mtime', () => {
+  const inSeconds = (ahead: number) => String(Math.floor(Date.now() / 1000) + ahead)
+  const put = (mtime: string) => PUT(event('Docs/a.txt', `?mtime=${encodeURIComponent(mtime)}`, 'PUT')) as Promise<Response>
+
+  it.each(['86401', '1262304000'])('hands the date %s to the storage', async (mtime) => {
+    await put(mtime)
+    expect(h.upload.mock.calls[0][4]).toEqual({ mtime: Number(mtime) })
+  })
+
+  it('takes the date of a device whose clock is a little ahead', async () => {
+    const mtime = inSeconds(240)
+    await put(mtime)
+    expect(h.upload.mock.calls[0][4]).toEqual({ mtime: Number(mtime) })
+  })
+
+  it.each([
+    '', 'abc', '0', '86400', '-1262304000', '+1262304000', ' 1262304000', '1262304000.5', '1e9', '0x4B3D3B00',
+    '1262304000000', inSeconds(3600),
+  ])('stores the file without a date for %j, and refuses nothing', async (mtime) => {
+    expect((await put(mtime)).status).toBe(200)
+    expect(h.upload.mock.calls[0]).toHaveLength(4)
+  })
+})
+
 describe('GET ?list=1', () => {
   it('lists a folder whose name ends like a file name', async () => {
     const res = (await GET(event('Sitzung 12.03.2024', '?list=1'))) as Response

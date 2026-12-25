@@ -256,6 +256,17 @@ describe('NextcloudClient upload', () => {
     await expect(c.upload('/remote.php/dav/files/u-1/a.pdf', 'u-1', body, 'application/pdf')).resolves.toBeUndefined()
   })
 
+  it('names the date of the file, only when given one', async () => {
+    const sent: Array<string | undefined> = []
+    const c = clientWithFetch((async (_url: string, init: RequestInit) => {
+      sent.push((init.headers as Record<string, string>)['X-OC-Mtime'])
+      return new Response(null, { status: 201 })
+    }) as unknown as typeof fetch)
+    await c.upload('/remote.php/dav/files/u-1/a.txt', 'u-1', 'hello', 'text/plain', { mtime: 1262304000 })
+    await c.upload('/remote.php/dav/files/u-1/a.txt', 'u-1', 'hello', 'text/plain')
+    expect(sent).toEqual(['1262304000', undefined])
+  })
+
   it('a plain string body does not get a duplex option', async () => {
     const inits: RequestInit[] = []
     const c = clientWithFetch((async (_url: string, init: RequestInit) => {
