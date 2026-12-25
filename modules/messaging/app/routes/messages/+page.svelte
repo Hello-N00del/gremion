@@ -120,6 +120,13 @@
   // derive both deterministically from the roomId (hue) and name (abbr) — the
   // same mechanism the calendar/committee surfaces use (committee-color.ts), so
   // a given room keeps a consistent OU-style colour across reloads.
+  function roomHue(roomId: string): number {
+    return deriveHue(roomId)
+  }
+  function roomAbbr(name: string): string {
+    return deriveAbbr(name)
+  }
+
   // The name of a delete button says which message it deletes: by whom, and when it was sent.
   function deleteLabel(who: string, ts: number): string {
     if (!ts) return $t('messages.deleteMessageFrom', { sender: who })
@@ -130,13 +137,6 @@
   // A sender whose name is unknown or removed has an id that names nobody, and may be any number of people:
   // the avatar shows a question mark, not initials that would read as one person's.
   const nameless = (sender: string) => sender === UNKNOWN_SENDER || sender === REMOVED_SENDER
-
-  function roomHue(roomId: string): number {
-    return deriveHue(roomId)
-  }
-  function roomAbbr(name: string): string {
-    return deriveAbbr(name)
-  }
 
   // Room-list timestamp: HH:MM for today, else DD.MM. (lastMessageTs is in the
   // DTO but was previously unrendered.) 0 / falsy → no time shown.
