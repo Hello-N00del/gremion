@@ -165,6 +165,19 @@ test.describe('Protokolle (/protokolle)', () => {
     const response = await page.goto('/protokolle');
     expect(response?.status()).toBeLessThan(500);
   });
+
+  test('a long committee name does not widen the page on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/protokolle');
+    const choice = page.locator('#ausschuss-filter');
+    test.skip((await choice.count()) === 0, 'no committees: no filter rendered');
+    await choice.evaluate((select: HTMLSelectElement) => {
+      select.add(new Option('Ausschuss ' + 'für sehr lange Namen '.repeat(4)));
+    });
+    const box = (await choice.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
 });
 
 // ── Kontakt ───────────────────────────────────────────────────────────────────

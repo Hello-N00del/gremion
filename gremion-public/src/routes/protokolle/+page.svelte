@@ -3,6 +3,12 @@
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
+
+  // The choice the filter shows: the committee the list is filtered by, or "all" if that is
+  // none of the choices. Set on the select, so it follows while the page stays mounted.
+  const chosen = $derived(
+    data.committees.some((c) => c.id === data.selectedCommitteeId) ? data.selectedCommitteeId : '',
+  );
 </script>
 
 <svelte:head>
@@ -29,20 +35,26 @@
       <select
         id="ausschuss-filter"
         name="ausschuss"
-        class="rounded-sm border border-ink-subtle bg-surface px-3 py-1.5 font-mono text-[12px] text-ink-2
+        value={chosen}
+        class="max-w-full min-w-0 rounded-sm border border-ink-subtle bg-surface px-3 py-1.5 font-mono text-[12px] text-ink-2
                focus:border-ink focus:outline-hidden"
-        onchange={(e) => (e.currentTarget as HTMLSelectElement).form?.submit()}
       >
         <option value="">Alle Ausschüsse</option>
         {#each data.committees as committee}
-          <option
-            value={String(committee.id)}
-            selected={data.selectedCommitteeId === committee.id}
-          >
+          <option value={String(committee.id)}>
             {committee.name}
           </option>
         {/each}
       </select>
+      <!-- The button sends the form, with or without script. Choosing alone does
+           not reload the page (WCAG 3.2.2 On Input). -->
+      <button
+        type="submit"
+        class="rounded-sm border border-ink-subtle bg-surface px-3 py-1.5 font-mono text-[11px] tracking-wide
+               text-ink-2 uppercase hover:border-ink hover:text-ink transition-colors"
+      >
+        Filtern
+      </button>
       {#if data.selectedCommitteeId}
         <a href="{base}/protokolle" class="font-mono text-[11px] text-[var(--ember)] uppercase hover:opacity-75 transition-opacity">
           Filter zurücksetzen ×
