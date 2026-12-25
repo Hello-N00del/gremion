@@ -513,6 +513,76 @@ describe.each([320, 375, 1280])('poll card at %i px, a second click on the same 
   })
 })
 
+describe.each([375, 1280])('/messages leaves a person where they scrolled to at %i px', (width) => {
+  const answered = (poll: PollInfo, mine: string[], names: number): PollResult =>
+    resultOf(poll, {
+      mine,
+      answers: poll.answers.map(({ id }, i) => ({
+        id,
+        votes: i === 0 ? names : 0,
+        names: i === 0 ? Array.from({ length: names }, (_, n) => longName(n)) : [],
+        unnamed: 0,
+      })),
+    })
+  const offset = (body: HTMLElement, el: Element) => el.getBoundingClientRect().top - body.getBoundingClientRect().top
+
+  test('when the answer to their vote arrives after they scrolled away', async () => {
+    const poll = pollOf(3, { showVoters: true }, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const { body, written } = await mount(width, [...range(1, 20), msg(21, poll)], async (_, sent) => {
+      if (sent.length === 0) return answered(poll, [], 0)
+      await gate
+      return answered(poll, ['2'], 8)
+    })
+    body.scrollTop = body.scrollHeight
+    await settle()
+    const card = body.querySelector<HTMLElement>('.poll')!
+    card.querySelectorAll<HTMLInputElement>('input')[1]!.click()
+    await settle(1)
+    ;[...card.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Abstimmen')!.click()
+    await settle(1)
+    // on to earlier messages, so far that the buttons are no longer on the screen
+    body.scrollTop -= body.clientHeight + card.getBoundingClientRect().height
+    await settle()
+    const read = [...body.querySelectorAll<HTMLElement>('.msg')].find((row) => offset(body, row) >= 0)!
+    const before = offset(body, read)
+    const height = card.getBoundingClientRect().height
+
+    release()
+    await settle()
+
+    expect(written).toHaveLength(1)
+    expect(card.getBoundingClientRect().height).toBeGreaterThan(height + 100)
+    expect(Math.abs(offset(body, read) - before)).toBeLessThan(2)
+  })
+
+  test('with no empty room after "try again" on a card without buttons', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const poll = pollOf(3, {}, (i) => ['Montag', 'Dienstag', 'Mittwoch'][i]!)
+    let offline = false
+    const { body } = await mount(width, [...range(1, 20), msg(21, poll)], async () => {
+      if (offline) throw new Error('offline')
+      return resultOf(poll)
+    })
+    roomStore.update((store) => ({ ...store, [ROOM.roomId]: { ...store[ROOM.roomId]!, archived: true } }))
+    await settle()
+    body.scrollTop = body.scrollHeight
+    await settle()
+    const card = body.querySelector<HTMLElement>('.poll')!
+    const height = card.getBoundingClientRect().height
+    offline = true
+    await pollUpdate(msg(21, poll).eventId)
+    offline = false
+
+    card.querySelector<HTMLButtonElement>('[role="status"] button')!.click()
+    await settle()
+
+    expect([card.querySelector('[role="status"]'), card.querySelector('.poll-room')]).toEqual([null, null])
+    expect(card.getBoundingClientRect().height).toBe(height)
+  })
+})
+
 describe.each([375, 1280])('/messages keeps the reading position at %i px', (width) => {
   test('when a poll card above the view grows as its result arrives', async () => {
     const poll = pollOf(4, { showVoters: true }, (i) => `Termin ${i + 1}`)

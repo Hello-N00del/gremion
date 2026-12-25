@@ -75,17 +75,27 @@
     return el ?? document.documentElement
   }
 
+  /** Whether the buttons and all of the card below them are off the screen. */
+  function scrolledAway(row: Element): boolean {
+    const { top, bottom } = scroller().getBoundingClientRect()
+    return (
+      row.getBoundingClientRect().top > Math.min(bottom, window.innerHeight) ||
+      (card?.getBoundingClientRect().bottom ?? 0) < Math.max(top, 0)
+    )
+  }
+
   // Shows a result. When the control that had the focus is gone with it, the card takes the focus. After a
   // press the buttons stay where they are on the screen, so that a second click does not meet another one:
   // the line about a failed load leaves its room, and lines that come or go above are scrolled away, or
   // leave their room where nothing scrolls. The next result that comes by itself takes the room back.
+  // Nothing is held for a card without buttons, or for a person who has scrolled on meanwhile.
   async function show(next: PollResult, askedReadonly: boolean, pressed: boolean) {
     const hadFocus = card?.contains(document.activeElement) ?? false
-    const row = pressed ? actions : null
+    const row = pressed && actions && !scrolledAway(actions) ? actions : null
     const rowTop = row?.getBoundingClientRect().top ?? 0
     if (!pressed) lift = 0
     if (!pressed || !result) room = 0
-    else if (notice) room += notice.offsetHeight
+    else if (notice && row) room += notice.offsetHeight
     result = next
     resultReadonly = askedReadonly
     failed = false
