@@ -401,9 +401,10 @@ Reminder and notification mail leaves only if Nextcloud's mail settings are fill
 in; they are empty by default.
 
 **Stopping the service** (`docker stop`, a release that recreates the container,
-`align-apps`) ends a running job at once: `crond` does not act on the image's stop
-signal, so Docker kills the container after its stop period. Nextcloud takes the
-interrupted job up again after 12 hours; the other jobs run as before.
+`align-apps`) does not wait for a running job: `crond` does not act on the image's
+stop signal, so Docker kills the container, job included, when the stop period
+runs out. Nextcloud takes the interrupted job up again after 12 hours; the other
+jobs run as before.
 
 **Health.** The container is unhealthy when the last completed run (Nextcloud's
 `core lastcron`) is more than 30 minutes old; for the first 30 minutes after a
