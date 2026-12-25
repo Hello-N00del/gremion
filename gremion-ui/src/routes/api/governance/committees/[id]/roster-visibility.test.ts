@@ -7,8 +7,9 @@
 //   - GET .../[id]/history  the unit's membership history
 // Now a committee_only unit's roster goes only to its members and CouncilAdmins;
 // a hidden unit answers 404 exactly like a missing one, before any roster read.
-// Email addresses go only to members of the same unit or a CouncilAdmin (data
-// minimisation, DSGVO Art. 5(1)(c)).
+// An email address goes only to the person themself and to whoever administers the
+// unit's people (data minimisation, DSGVO Art. 5(1)(c)); the cases by kind of
+// reader are in members/member-addresses.test.ts.
 //
 // The role helper ($lib/auth) is REAL here on purpose.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -145,7 +146,7 @@ describe('committee roster endpoints follow D-3', () => {
   })
 })
 
-describe('GET .../members: email addresses only for the unit and CouncilAdmins', () => {
+describe('GET .../members: an email address only for the person and their administrators', () => {
   it('a Member outside an all_members unit sees the members but NO email address', async () => {
     const { status, body } = await call(membersGET as Handler, STRANGER, '00000000-0000-4000-8000-0000000000c2')
     expect(status).toBe(200)
@@ -155,14 +156,13 @@ describe('GET .../members: email addresses only for the unit and CouncilAdmins',
     expect(data.map((m) => m.name)).toEqual(['F kc-1', 'F unit-member'])
   })
 
-  it('a member of the unit and a CouncilAdmin see the email addresses', async () => {
-    for (const user of [UNIT_MEMBER, ADMIN]) {
+  it('a member of the unit sees only their own address, a CouncilAdmin every one', async () => {
+    const emails = async (user: unknown): Promise<unknown[]> => {
       const { status, body } = await call(membersGET as Handler, user, '00000000-0000-4000-8000-0000000000c1')
       expect(status).toBe(200)
-      expect((body.data as Array<{ email: string }>).map((m) => m.email)).toEqual([
-        'kc-1@example.org',
-        'unit-member@example.org',
-      ])
+      return (body.data as Array<{ email: string | null }>).map((m) => m.email)
     }
+    expect(await emails(UNIT_MEMBER)).toEqual([null, 'unit-member@example.org'])
+    expect(await emails(ADMIN)).toEqual(['kc-1@example.org', 'unit-member@example.org'])
   })
 })

@@ -7,7 +7,12 @@ const h = vi.hoisted(() => ({
   listOrgUnitMembers: vi.fn(),
   getUser: vi.fn(),
   listRealmRoleMembers: vi.fn(),
+  committeeAdmin: false,
 }))
+vi.mock('$lib/server/members/address', async (original) => {
+  const real = await original<typeof import('$lib/server/members/address')>()
+  return { ...real, administersMembersOf: async (...a: Parameters<typeof real.administersMembersOf>) => h.committeeAdmin || real.administersMembersOf(...a) }
+})
 vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnitMembers: h.listOrgUnitMembers }))
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClient: () => ({ getUser: h.getUser, listRealmRoleMembers: h.listRealmRoleMembers }),
@@ -57,7 +62,8 @@ function run(userId: string, roles: string[]) {
 }
 
 beforeEach(() => {
-  Object.values(h).forEach((m) => m.mockReset())
+  for (const mock of [h.listOrgUnitMembers, h.getUser, h.listRealmRoleMembers]) mock.mockReset()
+  h.committeeAdmin = false
   protocol = {
     id: '22222222-2222-4222-8222-222222222222', committee_id: '11111111-1111-4111-8111-111111111111', status: 'submitted', created_by: 'author',
     submitted_by: 'submitter', submitted_at: '2026-06-22T08:30:00.000Z', approved_by: null, approved_at: null,
@@ -111,6 +117,18 @@ describe('protocol page load: approval', () => {
     expect(approval.canApprove).toBe(false)
     expect(approval.submitted?.name).toBe('Anna Beispiel')
     expect(approval.approved).toEqual({ name: 'Ben Beispiel', at: '2026-06-23T10:15:00.000Z' })
+  })
+
+  it('gives a committee administrator the user name of a person of the committee, and no address of an approver outside it', async () => {
+    protocol = { ...protocol, status: 'published', submitted_by: 'v2', approved_by: 'admin2', approved_at: '2026-06-23T10:15:00.000Z' }
+    h.getUser.mockImplementation(async (id: string) => ({ id, username: `${id}@example.org`, enabled: true }))
+    h.committeeAdmin = true
+    const { approval } = await run('ca', ['member'])
+    expect(approval.submitted?.name).toBe('v2@example.org')
+    expect(approval.approved?.name).toBeTruthy()
+    expect(approval.approved?.name).not.toContain('@')
+    h.committeeAdmin = false
+    expect((await run('admin3', ['council-admin'])).approval.approved?.name).toBe('admin2@example.org')
   })
 
   it('has no record for a protocol from before the two people were recorded', async () => {
@@ -269,5 +287,20 @@ describe('protocol page load: names that cannot be resolved', () => {
   it('logs nothing when every name resolves', async () => {
     await run('admin2', ['council-admin'])
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('protocol page load: an account without a name whose user name is an address', () => {
+  beforeEach(() => {
+    h.getUser.mockImplementation(async (id: string) => (id === 'v2' ? { id, username: 'x.person@example.org', enabled: true } : person(id, 'Ben')))
+  })
+  const nameOfV2 = async (roles: string[]) => (await run('guest', roles)).attendance.find((a) => a.user_id === 'v2')!.displayName
+
+  it('is shown to an ordinary member by a mark', async () => {
+    expect(await nameOfV2(['member'])).toMatch(/^#[2-9A-Z]{4}$/)
+  })
+
+  it('keeps the user name for a council admin', async () => {
+    expect(await nameOfV2(['council-admin'])).toBe('x.person@example.org')
   })
 })
