@@ -39,20 +39,21 @@ async function reportedSize(file: File): Promise<{ width?: number; height?: numb
 /** The photo drawn again, or null when this browser cannot read or write it. */
 async function draw(file: File): Promise<PreparedMedia | null> {
   let bitmap: ImageBitmap | undefined
+  let canvas: HTMLCanvasElement | undefined
   try {
     // Turned the way the camera data says, which the drawn file no longer holds.
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
     const width = Math.max(1, Math.round(bitmap.width * scale))
     const height = Math.max(1, Math.round(bitmap.height * scale))
-    const canvas = document.createElement('canvas')
+    canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const paint = canvas.getContext('2d')!
     paint.imageSmoothingQuality = 'high'
     paint.drawImage(bitmap, 0, 0, width, height)
     const wanted = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp'
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, wanted, QUALITY))
+    const blob = await new Promise<Blob | null>((done) => canvas!.toBlob(done, wanted, QUALITY))
     if (!blob) return null
     // By the type of the result: a browser that cannot write what was asked for writes PNG.
     return { file: new File([blob], renamed(file.name, blob.type), { type: blob.type }), width, height }
@@ -60,6 +61,8 @@ async function draw(file: File): Promise<PreparedMedia | null> {
     return null
   } finally {
     bitmap?.close()
+    // Its memory at once: a browser may keep that of a dropped canvas, and limits the sum of all.
+    if (canvas) canvas.width = canvas.height = 0
   }
 }
 

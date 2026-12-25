@@ -12,6 +12,8 @@ interface Drawn {
 let drawings: Drawn[] = []
 let decoded: unknown[][] = []
 let closed = 0
+/** The canvases that were written from. */
+let canvases: HTMLCanvasElement[] = []
 let picture = { width: 4000, height: 3000 }
 /** What the browser can write; a type outside it comes back as PNG, as a canvas does. */
 let writable = ['image/jpeg', 'image/webp', 'image/png']
@@ -20,6 +22,7 @@ beforeEach(() => {
   drawings = []
   decoded = []
   closed = 0
+  canvases = []
   picture = { width: 4000, height: 3000 }
   writable = ['image/jpeg', 'image/webp', 'image/png']
   vi.stubGlobal(
@@ -33,6 +36,7 @@ beforeEach(() => {
     () => ({ drawImage: () => {} }) as unknown as CanvasRenderingContext2D as never,
   )
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done, type, quality) {
+    canvases.push(this)
     drawings.push({ width: this.width, height: this.height, asked: type!, quality: quality as number | undefined })
     done(new Blob(['drawn'], { type: writable.includes(type!) ? type! : 'image/png' }))
   })
@@ -73,6 +77,25 @@ describe('a chosen photo is drawn again', () => {
 
     expect(decoded).toEqual([[chosen, { imageOrientation: 'from-image' }]])
     expect(closed).toBe(1)
+  })
+
+  // A browser may keep the memory of a canvas long after its last use and limits the sum of all.
+  it('gives the memory of its canvas back', async () => {
+    await prepareMedia(photo('a.jpg', 'image/jpeg'))
+
+    expect(drawings.map((d) => [d.width, d.height])).toEqual([[2560, 1920]])
+    expect(canvases.map((c) => [c.width, c.height])).toEqual([[0, 0]])
+  })
+
+  it('gives it back also when the picture cannot be written', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done) {
+      canvases.push(this)
+      done(null)
+    })
+
+    expect(await prepareMedia(photo('a.jpg', 'image/jpeg'))).toBeNull()
+
+    expect(canvases.map((c) => [c.width, c.height])).toEqual([[0, 0]])
   })
 
   it('stays JPEG, with quality 0.85, and keeps its name', async () => {
