@@ -52,6 +52,9 @@ export interface MatrixClientPort {
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
   /** The ids of a poll's ends, read as the user, also when its start is redacted. */
   getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
+  /** Whether one of the user's newest messages of the room, as far back as an upload receipt is valid, holds one
+   *  of the files. */
+  holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
   /** Send a poll start, vote or end as the user → the new event id. Any other type is refused. */
   sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */

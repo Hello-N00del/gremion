@@ -11,7 +11,7 @@ import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpar
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
-import { findSent, SEND_ID } from './send-once'
+import { findOwn, findSent, SEND_ID } from './send-once'
 import {
   isPollType,
   parsePollStart,
@@ -738,6 +738,17 @@ class MatrixClient {
     const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
     const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId)
     return sent ?? this.send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+  }
+
+  // Whether one of the newest messages of the person holds one of the files, read with their own token.
+  async holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const found = await findOwn(
+      (query) => this.cs('GET', `${path}?${query}`, userToken),
+      await this.getUserId(userToken),
+      (content) => parseFiles(content)?.files.some((file) => file.mxc !== null && mxcs.includes(file.mxc))
+    )
+    return found !== null
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.

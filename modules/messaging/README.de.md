@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=6fd41b93109119b3ed419069d1bcbea999475918a655c3ed78eeda6c9418e6b9 -->
+<!-- i18n-sync: source=README.md sha256=755972e17a5d9ff487cba2f488526fc3c4be93829edc38de18ee37ec5f4cb114 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -124,7 +124,10 @@ endet oder die Seite es sagt, außer sie hat eine Videospur.
 mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut
 eine Nachricht nur aus Quittungen, der Server übernimmt also keine Dateiadresse von der Seite. Sync
 und Verlauf führen die Dateien einer Nachricht ohne ihre Adressen auf. `DELETE .../media` entfernt
-Uploads, die nicht gesendet wurden.
+Uploads, die nicht gesendet wurden. Es lehnt ab und entfernt nichts, wenn eine Quittung abgelaufen
+ist (`upload_expired`), die Person kein Mitglied des Raums mehr ist (`forbidden`), der Raum
+archiviert ist (`room_archived`) oder eine Nachricht der Person im Raum eine der Dateien enthält
+(`file_sent`).
 
 **In Matrix.** Eine Nachricht mit einer Datei hat die Standardform. Eine Nachricht mit mehreren Dateien
 trägt die Standardfelder der ersten und alle unter `org.gremion.message.files`

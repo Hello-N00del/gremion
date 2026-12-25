@@ -20,6 +20,9 @@
 // and ends: true answers { ends: string[] } instead, the ids of the poll's ends,
 // also for a redacted start: a deletion redacts them too.
 //
+// Removing uploads that were not sent (DELETE /api/messages/rooms/[roomId]/media) has none either: messages.list
+// with files, a list of file addresses, answers { held: boolean }, whether a message of the user holds one of them.
+//
 // Sending files (POST /api/messages/rooms/[roomId]/files) has none either: it is messages.send with the content
 // of the message and its key, made of the send id, as txnId, and a 403 or 429 of it keeps its status.
 //

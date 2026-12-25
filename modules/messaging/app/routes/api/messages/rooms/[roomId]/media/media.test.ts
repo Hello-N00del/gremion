@@ -10,6 +10,7 @@ const chat = vi.hoisted(() => ({
   isRoomMember: vi.fn(),
   removeFilesOf: vi.fn(),
   isRoomArchived: vi.fn(),
+  holdsFile: vi.fn(),
 }))
 vi.mock('$lib/server/messages/admin/room-admin', () => ({ isRoomArchived: chat.isRoomArchived }))
 vi.mock('$lib/server/messages/synapse-admin', () => ({
@@ -17,7 +18,7 @@ vi.mock('$lib/server/messages/synapse-admin', () => ({
 }))
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
-    matrix: () => ({ uploadMedia: chat.uploadMedia }),
+    matrix: () => ({ uploadMedia: chat.uploadMedia, holdsFile: chat.holdsFile }),
     resolveMatrixCreds: chat.resolveMatrixCreds,
     synapse: () => ({ isRoomMember: chat.isRoomMember }),
   }),
@@ -122,6 +123,7 @@ beforeEach(() => {
   chat.isRoomMember.mockReset().mockResolvedValue(true)
   chat.removeFilesOf.mockReset().mockResolvedValue(0)
   chat.isRoomArchived.mockReset().mockResolvedValue(false)
+  chat.holdsFile.mockReset().mockResolvedValue(false)
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -645,7 +647,16 @@ describe('discarding what was uploaded and not sent', () => {
     expect(chat.removeFilesOf).not.toHaveBeenCalled()
   })
 
+  it('409 file_sent and nothing removed when a message of the caller holds one of the files', async () => {
+    chat.holdsFile.mockResolvedValue(true)
+
+    expect(await discard({ receipts: [receipt('one'), receipt('two')] })).toEqual({ status: 409, body: failed('file_sent') })
+    expect(chat.holdsFile).toHaveBeenCalledWith('mx-token', ROOM, ['mxc://matrix.test/one', 'mxc://matrix.test/two'])
+    expect(chat.removeFilesOf).not.toHaveBeenCalled()
+  })
+
   it.each([
+    ['the messages of the caller', () => chat.holdsFile.mockRejectedValue(new Error('secret-anna in !room1'))],
     ['the membership', () => chat.isRoomMember.mockRejectedValue(new Error('secret-anna in !room1'))],
     ['the archive', () => chat.isRoomArchived.mockRejectedValue(new Error('secret-anna in !room1'))],
   ])('503 and nothing removed when %s cannot be read, with no name in the log', async (_what, arrange) => {

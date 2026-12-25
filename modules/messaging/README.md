@@ -117,7 +117,9 @@ a video track.
 receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one
 message from receipts only, so the server takes no file address from the page. Sync and history
 list the files of a message without their addresses. `DELETE .../media` removes uploads that were
-not sent.
+not sent. It refuses, and removes nothing, when a receipt has expired (`upload_expired`), the person
+is no member of the room any more (`forbidden`), the room is archived (`room_archived`) or a message
+of the person in the room holds one of the files (`file_sent`).
 
 **In Matrix.** A message with one file has the standard form. A message with several files carries
 the standard fields of the first one and all of them under `org.gremion.message.files`

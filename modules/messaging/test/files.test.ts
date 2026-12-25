@@ -293,6 +293,27 @@ describe('the leaf: sending a file', () => {
   })
 })
 
+describe('the leaf: whether a message of the person holds a file', () => {
+  const ask = (files: unknown) => run('messages.list', { userToken: 'tok', roomId: ROOM, files })
+  const room = (page: () => Response) =>
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith('/account/whoami') ? json({ user_id: ANNA }) : page()))
+
+  it.each<[mxcs: string[], held: boolean]>([
+    [['mxc://matrix.test/b'], true],
+    [['mxc://matrix.test/new'], false],
+  ])('messages.list with the files %j answers held %s', async (mxcs, held) => {
+    room(() => json({ chunk: [photo, several] }))
+
+    expect(await ask(mxcs)).toEqual({ status: 200, body: { held } })
+  })
+
+  it('answers 502 when the messages cannot be read', async () => {
+    room(() => json({ errcode: 'M_UNKNOWN' }, 500))
+
+    expect((await ask(['mxc://matrix.test/b'])).status).toBe(502)
+  })
+})
+
 describe.each([
   ['the file parser', 'file-events.ts', 'files/file-events.ts'],
   ['the lookup of an earlier send', 'send-once.ts', 'send-once.ts'],

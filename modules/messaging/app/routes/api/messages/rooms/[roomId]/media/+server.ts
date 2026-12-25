@@ -103,7 +103,7 @@ export const POST: RequestHandler = async (event) => {
 export const DELETE: RequestHandler = async (event) => {
   const caller = await pollCaller(event)
   if (caller instanceof Response) return caller
-  const { userId } = caller
+  const { userId, accessToken, mc } = caller
   const { roomId } = event.params
   if (!roomId) return refuse(404, 'not_found')
   const body = await readBody(event.request, discardSchema)
@@ -113,19 +113,22 @@ export const DELETE: RequestHandler = async (event) => {
   const read = body.receipts.map((receipt) => readReceipt(receipt, roomId, userId))
   const valid = read.filter((receipt) => receipt !== null)
   if (valid.length < read.length) return refuse(403, 'forbidden')
-  // It removes the file for its 60 minutes only, as long as it can build a message.
+  // It removes the file for its 60 minutes only, as long as it can build a message. A message that holds the file
+  // is then among the newest of the caller.
   if (valid.some((receipt) => receipt.expired)) return refuse(410, 'upload_expired')
+  const mxcs = valid.map((receipt) => receipt.file.mxc)
 
   try {
     // Only an upload that was not sent is removed here: who has left the room, or an archived room, removes
-    // nothing.
+    // nothing, and a file that a message holds goes only with the deletion of the message.
     if (!(await getMessagesBackend().synapse().isRoomMember(roomId, userId))) return refuse(403, 'forbidden')
     if (await isRoomArchived(roomId)) return refuse(403, 'room_archived')
+    if (await mc.holdsFile(accessToken, roomId, mxcs)) return refuse(409, 'file_sent')
   } catch (err) {
     console.error('[messages] removing uploads failed', statusOf(err))
     return refuse(503, 'chat_unavailable')
   }
 
-  const failed = await removeFiles(userId, valid.map((receipt) => receipt.file.mxc), roomId)
+  const failed = await removeFiles(userId, mxcs, roomId)
   return json({ success: true, data: { failed } })
 }
