@@ -490,6 +490,22 @@ describe('after an uncertain send', () => {
     expect([tryAgain(), close() !== null]).toEqual([null, true])
     expect(dialog().textContent).toContain(UNKNOWN)
   })
+
+  // A sleeping device holds the timers back: only the clock has moved when it wakes.
+  it.each([
+    ['the page is shown again', () => fireEvent(document, new Event('visibilitychange'))],
+    ['the page comes back from the history', () => fireEvent(window, new Event('pageshow'))],
+  ])('takes Try again away when %s after more than 25 minutes', async (_, wake) => {
+    await uncertain()
+    expect(tryAgain()).not.toBeNull()
+
+    vi.setSystemTime(Date.now() + 40 * 60_000)
+    await wake()
+    await flush()
+
+    expect([tryAgain(), close() !== null, server.posts.length]).toEqual([null, true, 1])
+    expect(document.activeElement).toBe(close())
+  })
 })
 
 describe('closing before the message went out', () => {
@@ -520,6 +536,28 @@ describe('closing before the message went out', () => {
     expect([question(), names().length, textField().value]).toEqual([null, 2, 'Fest'])
     expect(dialog().contains(document.activeElement)).toBe(true)
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // The answer stands where a button was: the second click of a double click does not count as an answer.
+  it('does not discard with the second click of a row', async () => {
+    const { onClose } = await open(photos(2))
+    await press(cancel())
+
+    await fireEvent.click(button('Verwerfen')!, { detail: 2 })
+    await flush()
+
+    expect([onClose.mock.calls.length, question() !== null, rows().length]).toEqual([0, true, 2])
+  })
+
+  // detail 0 is a click that a key made.
+  it.each([0, 1])('discards with a click of count %i', async (detail) => {
+    const { onClose } = await open(photos(2))
+    await press(cancel())
+
+    await fireEvent.click(button('Verwerfen')!, { detail })
+    await flush()
+
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('discards: aborts what runs, removes what is up and leaves the row as it is', async () => {

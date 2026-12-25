@@ -395,6 +395,28 @@ async function mouseClick(x: number, y: number, count: number) {
   }
 }
 
+// The question takes the place of the buttons, so a second click in the same place comes before it was read. A
+// browser counts it as the second of a row, or, when it comes later, as a click of its own.
+describe.each([
+  [375, 667],
+  [1280, 800],
+])('twice on Abbrechen at %i x %i px', (width, height) => {
+  test.each([2, 1])('discards nothing when the second click has the count %i', async (count) => {
+    const { paperclip } = await mount(width, height)
+    await choose(paperclip, [new File([await jpeg(64, 48)], 'foto.jpg', { type: 'image/jpeg' })])
+    const at = rect(button('Abbrechen'))
+    const [x, y] = [at.left + at.width / 2, at.top + at.height / 2]
+
+    await mouseClick(x, y, 1)
+    await settle()
+    expect(dialog()!.textContent).toContain('verwerfen?')
+    await mouseClick(x, y, count)
+    await settle(20)
+
+    expect(dialog()?.querySelectorAll('li')).toHaveLength(1)
+  })
+})
+
 // The second click of a double click comes when the menu has gone and the dialog is there.
 test('a double click on the menu entry leaves the dialog of a poll open', async () => {
   const { paperclip } = await mount(1280, 800)

@@ -87,6 +87,12 @@
     void focus('[data-attach="stay"]')
   }
 
+  // The answers take the place of the two buttons, so the second click of a double click comes before the
+  // question was read: it discards nothing.
+  function discard(event: MouseEvent) {
+    if (event.detail <= 1) finish()
+  }
+
   function stay() {
     asking = false
     queue.release()
@@ -157,8 +163,10 @@
   }
 </script>
 
-<!-- While uploads or the send run, leaving or reloading the page asks first. -->
-<svelte:window onbeforeunload={(event) => { if (queue.running) event.preventDefault() }} />
+<!-- While uploads or the send run, leaving or reloading the page asks first. A device that wakes looks at the
+     clock again, so that Try again goes when it is too late for it. -->
+<svelte:window onbeforeunload={(event) => { if (queue.running) event.preventDefault() }} onpageshow={() => queue.checkAge()} />
+<svelte:document onvisibilitychange={() => queue.checkAge()} />
 
 <Dialog open onClose={requestClose}>
   <DialogHeader>
@@ -249,8 +257,10 @@
       <!-- Shown as a whole, the question with both answers: it takes the place of buttons at the lower edge. -->
       <div class="attach-ask" {@attach reveal}>
         <p class="attach-question" id="{uid}-discard">{$t('messaging.files.discardQuestion')}</p>
-        <DialogFooter class="gap-2">
-          <Button type="button" variant="destructive" aria-describedby="{uid}-discard" onclick={() => finish()}>{$t('messaging.files.discard')}</Button>
+        <!-- Stacked from the top on a narrow screen, so that the button that keeps everything lies where Cancel was:
+             a second tap that comes later counts as a click of its own. -->
+        <DialogFooter class="flex-col gap-2">
+          <Button type="button" variant="destructive" aria-describedby="{uid}-discard" onclick={discard}>{$t('messaging.files.discard')}</Button>
           <Button type="button" variant="outline" data-attach="stay" aria-describedby="{uid}-discard" onclick={stay}>{$t('messaging.files.keepEditing')}</Button>
         </DialogFooter>
       </div>
