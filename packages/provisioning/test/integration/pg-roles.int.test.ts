@@ -221,7 +221,7 @@ async function loginWorks(role: string, password: string): Promise<string> {
 }
 
 describe('init checks a role before it changes it', () => {
-  const password = secret()
+  const guardPw = secret()
   const APP = 't043d_guard_app' // a customer's login role, a member of its owner
   const GROUP = 't043d_guard_group' // that owner role: NOLOGIN, with a member
   const DB_OWNER = 't043d_guard_dbowner' // owns a database
@@ -230,7 +230,7 @@ describe('init checks a role before it changes it', () => {
   const DATABASE = 't043d_guard_db'
 
   beforeAll(async () => {
-    for (const role of [APP, DB_OWNER, SCHEMA_OWNER]) await r.admin.unsafe(`CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${password}'`)
+    for (const role of [APP, DB_OWNER, SCHEMA_OWNER]) await r.admin.unsafe(`CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${guardPw}'`)
     await r.admin.unsafe(`CREATE ROLE ${GROUP} NOLOGIN`)
     await r.admin.unsafe(`GRANT ${GROUP} TO ${APP}`)
     await r.admin.unsafe(`CREATE DATABASE ${DATABASE} OWNER ${DB_OWNER}`)
@@ -240,7 +240,7 @@ describe('init checks a role before it changes it', () => {
     } finally {
       await sql.end({ timeout: 5 })
     }
-    await make('accessReader', READER, password)
+    await make('accessReader', READER, guardPw)
   })
   afterAll(async () => {
     await r.admin.unsafe(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`)
@@ -260,19 +260,19 @@ describe('init checks a role before it changes it', () => {
   }
 
   const refused: [Maker, string, () => string, () => string][] = [
-    ['panel', "a customer's role", () => APP, () => password],
+    ['panel', "a customer's role", () => APP, () => guardPw],
     ['panel', "a customer's owner role", () => GROUP, () => ''],
-    ['panel', 'the owner of a database', () => DB_OWNER, () => password],
-    ['panel', 'another reader', () => READER, () => password],
-    ['accessReader', "a customer's role", () => APP, () => password],
+    ['panel', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['panel', 'another reader', () => READER, () => guardPw],
+    ['accessReader', "a customer's role", () => APP, () => guardPw],
     ['accessReader', "a customer's owner role", () => GROUP, () => ''],
-    ['accessReader', 'the owner of a database', () => DB_OWNER, () => password],
-    ['accessReader', 'the owner of a schema elsewhere', () => SCHEMA_OWNER, () => password],
+    ['accessReader', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['accessReader', 'the owner of a schema elsewhere', () => SCHEMA_OWNER, () => guardPw],
     ['accessReader', 'the panel role', () => r.panelRole, () => r.panelPassword],
-    ['council', "a customer's role", () => APP, () => password],
+    ['council', "a customer's role", () => APP, () => guardPw],
     ['council', "a customer's owner role", () => GROUP, () => ''],
-    ['council', 'the owner of a database', () => DB_OWNER, () => password],
-    ['council', 'another reader', () => READER, () => password],
+    ['council', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['council', 'another reader', () => READER, () => guardPw],
   ]
 
   it.each(refused)('%s: the name of %s is refused and the role stays as it was', async (maker, _what, role, own) => {

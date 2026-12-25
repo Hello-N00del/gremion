@@ -56,7 +56,7 @@ function server(held?: Held, stopAt: RegExp = ROLE_STATEMENT) {
   return { sql: sql as unknown as Sql, sent }
 }
 
-const PASSWORD = 'generated-password-0123456789'
+const PASSWORD = 'example-password-0123456789'
 
 const MAKERS = [
   {
