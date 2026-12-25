@@ -575,7 +575,7 @@ export class ImportRun {
   private putWhole(job: Job): Promise<Response> {
     const { item, address, overwrite } = job
     // ?overwrite=false: the listing was taken earlier, so the server is told to keep whatever has the name now
-    const query = String(new URLSearchParams({ ...(overwrite ? {} : { overwrite: 'false' }), ...dated(item.file) }))
+    const query = String(new URLSearchParams(overwrite ? {} : { overwrite: 'false', ...dated(item.file) }))
     return this.request(
       `/api/files/${address}${query ? `?${query}` : ''}`,
       { method: 'PUT', headers: { 'Content-Type': item.file.type || 'application/octet-stream' }, body: item.file },
@@ -603,8 +603,7 @@ export class ImportRun {
         chunkIndex: String(index),
         totalChunks: String(parts),
         totalSize: String(size),
-        ...(overwrite ? { overwrite: 'true' } : {}),
-        ...dated(file),
+        ...(overwrite ? { overwrite: 'true' } : dated(file)),
       })
       const end = Math.min(size, (index + 1) * bytes)
       const res = await this.request(`/api/files/upload-chunk?${query}`, {
@@ -621,7 +620,10 @@ export class ImportRun {
   }
 }
 
-/** The date the file has on the device, as an upload names it: whole seconds. A browser that has none gives 0. */
+/**
+ * The date the file has on the device, as an upload names it: whole seconds. A browser that has none gives 0.
+ * Only for a new file: the server tells the versions of a file apart by their dates, so a replacing file is dated by its arrival.
+ */
 function dated(file: File): { mtime?: string } {
   const seconds = Math.floor(file.lastModified / 1000)
   return seconds > 0 ? { mtime: String(seconds) } : {}

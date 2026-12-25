@@ -714,7 +714,7 @@ describe('files import', () => {
   const dated = (file: File, lastModified: number) => new File([file], file.name, { lastModified })
 
   it.each([['10a', 'one request', 200 * 1024], ['10b', 'parts', 25 * MiB]])(
-    '%s: a file sent in %s has the date it had on the device, new and overwritten',
+    '%s: a file sent in %s has the date it had on the device when it is new, and the date of its arrival when it replaces another',
     async (_case, how, size) => {
       const s = await setup()
       const { app, dav } = await unitFolder(s, how === 'parts' ? 'case10-parts' : 'case10-one')
@@ -730,6 +730,7 @@ describe('files import', () => {
       const asNew = await modified(s.writer, path)
 
       const two = await randomFile(s.dir, 'datiert.bin', size + 1024)
+      const from = Math.floor(Date.now() / 1000) - 120
       const second = await runImport(s.writer, app, [picked(dated(two.file, SECOND))], { choice: 'replace' })
       expect(outcome(second), 'the import that replaces it').toMatchObject({ uploaded: 1, failed: [], stopped: null })
       const overwritten = await modified(s.writer, path)
@@ -738,9 +739,10 @@ describe('files import', () => {
       note(`date, ${how}: listed as ${day(asNew)} when new and ${day(overwritten)} when overwritten; versions ${on ? `on, ${kept.length} listed` : 'off'}`)
 
       expect(namedIn(first), 'what the page named for the new file').toEqual(Array(requests(one.file)).fill(String(whole(FIRST))))
-      expect(namedIn(second), 'what the page named for the other file').toEqual(Array(requests(two.file)).fill(String(whole(SECOND))))
+      expect(namedIn(second), 'what the page named for the other file').toEqual(Array(requests(two.file)).fill(null))
       expect(asNew, 'the date of the new file').toBe(whole(FIRST))
-      expect(overwritten, 'the date of the overwritten file').toBe(whole(SECOND))
+      expect(overwritten, 'the date of the overwritten file').toBeGreaterThanOrEqual(from)
+      expect(overwritten, 'the date of the overwritten file').toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 120)
       expect(await stored(s.writer, path), 'the bytes after the overwrite').toEqual({ sha: two.sha, size: two.file.size })
       expect(!on || kept.includes(one.sha), 'with versions on, the versions hold the file that was replaced').toBe(true)
     }
@@ -770,7 +772,7 @@ describe('files import', () => {
     }
   })
 
-  it('10d: a file replaced by another of the same date: the new bytes and the date; what the versions hold', async () => {
+  it('10d: a file replaced by another of the same date: the new bytes, and the versions hold the replaced ones', async () => {
     const s = await setup()
     const { app, dav } = await unitFolder(s, 'case10-same')
     const path = `${dav}/gleich.bin`
@@ -789,7 +791,8 @@ describe('files import', () => {
 
     expect(outcome(first), 'the import').toMatchObject({ uploaded: 1, failed: [], stopped: null })
     expect(outcome(second), 'the import that replaces it').toMatchObject({ uploaded: 1, failed: [], stopped: null })
-    expect(await modified(s.writer, path), 'the date of the file').toBe(whole(FIRST))
+    expect(await modified(s.writer, path), 'the date of the file').toBeGreaterThan(whole(FIRST))
+    expect(!on || (Array.isArray(kept) && kept.includes(one.sha)), 'with versions on, the versions hold the file that was replaced').toBe(true)
     expect(await stored(s.writer, path), 'the bytes').toEqual({ sha: two.sha, size: two.file.size })
   })
 })

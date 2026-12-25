@@ -572,10 +572,19 @@ describe('the date a file has on the device', () => {
     expect(partsOf(api.calls).map((p) => p.get('mtime'))).toEqual(Array(3).fill('1262304000'))
   })
 
-  it('goes with a file that replaces another', async () => {
+  it('does not go with a file that replaces another, in one request or in parts: its earlier versions are told apart by their dates', async () => {
+    const api = server({ 'a.txt': 9, 'video.mp4': 9 })
+    const big = file('video.mp4', PART_BYTES + 1, undefined, SAVED)
+    big.slice = () => new Blob(['p'])
+    await run(api, [file('a.txt', 3, undefined, SAVED), big], { choice: 'replace' })
+    expect(api.writes().filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/files/a.txt'])
+    expect(partsOf(api.calls).map((p) => [p.get('overwrite'), p.has('mtime')])).toEqual([['true', false], ['true', false]])
+  })
+
+  it('goes with a file that is kept beside another of its name', async () => {
     const api = server({ 'a.txt': 9 })
-    await run(api, [file('a.txt', 3, undefined, SAVED)], { choice: 'replace' })
-    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/a.txt?mtime=1262304000'])
+    await run(api, [file('a.txt', 3, undefined, SAVED)], { choice: 'keep' })
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/a%20(2).txt?overwrite=false&mtime=1262304000'])
   })
 
   it.each([0, 999, -86_400_000, Number.NaN, undefined])('is not sent where the browser gives %s', async (lastModified) => {
