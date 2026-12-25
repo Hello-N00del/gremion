@@ -23,7 +23,10 @@ succeeded. It is a short-lived safety copy, not a backup regime, and it lives in
 **Off-site.** The off-site mirror is in code and off: `gremion-backup` mirrors
 its restic repository to the remote named by `RCLONE_REMOTE`, `RCLONE_BUCKET` and
 `RCLONE_REMOTE_PATH` and reads it back, but in the pilot that happens only in the
-verification run. A current off-site copy at a second provider is the north
+verification run. A remote of type `local` (`RCLONE_CONFIG_BACKUP_TYPE=local`) is a
+folder on the same host, so it is not an off-site copy: the run still succeeds, its
+report says `offsite` false and `copyOnSameHost` true, and the `BACKUP:` line says
+`copy=same-host`. A current off-site copy at a second provider is the north
 star for the 12-month form, once paying councils exist (R13-4, TRD-171).
 
 ## Preconditions
@@ -58,7 +61,21 @@ systemctl is-enabled gremion-backup.timer          # disabled
 ```bash
 systemctl start gremion-backup.service
 tail -n 20 /opt/gremion/logs/backup.log
-jq '{ts, ok, label, class, artefacts, offsite, bytes}' /opt/gremion/runtime/last-backup.json
+jq '{ts, ok, label, class, artefacts, offsite, copyOnSameHost, bytes}' /opt/gremion/runtime/last-backup.json
+```
+
+While the volume that Nextcloud's job service mounts is archived, the service
+`nextcloud-cron` is stopped, and the run starts it again. A volume archive that
+fails is made again from the start, at most twice more (`BACKUP-WARN` names the
+volume and the try). A `nextcloud-cron` that is there but does not run when the
+backup reaches the volumes (stopped, only created, or paused) is left as it is.
+The backup is made in full, and then the run fails unless the service runs by
+then: the report says `ok` false, and the log names `docker start` with the
+container, or `docker unpause` for a paused one. A stack without such a container
+is not affected. Check after the run that the service runs:
+
+```bash
+docker ps --filter label=com.docker.compose.service=nextcloud-cron --format '{{.Names}} {{.Status}}'
 ```
 
 3. **Check the snapshot holds every database.** One dump per database of the
@@ -119,6 +136,8 @@ systemctl show gremion-backup.timer -p NextElapseUSecRealtime --value      # a d
 - Every listed server is enumerated and dumped as its own superuser. Only the kernel's `postgres` runs as `POSTGRES_USER`; each module and service server (`governance-postgres`, `nextcloud-postgres`, `messaging-postgres`, the `<id>-postgres` of each module) is created with its own `POSTGRES_USER` and has no `postgres` role. `gremion-backup` therefore reads the user from the server's own container environment, connects to the maintenance database `postgres` with it, and falls back to the kernel's `POSTGRES_USER` only when the container reports none.
 - Fresh installs: the rendered `state.env` carries no `BACKUP_POSTGRES_SERVICES` line, so the list defaults to `postgres` alone and the first backup on a fresh install is refused until the list is set by hand (the assembler is to write it from the module catalogue, spec D G-D17, PENDING). Hosts that predate this check: `gremion-backup` runs from the nightly `gremion-backup.timer`, from the `backup` and `snapshot` verbs of `gremion-hostd` (`gremion-snapshot` is `gremion-backup` with a release label) and in the TASK-089 verification run, and each of them refuses while the host's `BACKUP_POSTGRES_SERVICES` leaves out a running server; `gremion-deploy` itself does not run it, but it requires the `runtime/last-backup.json` that a successful run writes. So before the first run on such a host, list every running server in `state.env` (`docker ps --filter label=org.gremion.postgres --filter label=com.docker.compose.project=<stack>-state --format '{{.Label "com.docker.compose.service"}}'`) and set `BACKUP_POSTGRES_SERVICES` to that full set. This is a blocking prerequisite of TASK-084-b: no governance data is written on a host whose list leaves out `governance-postgres`.
 - The stored snapshot is verified by `gremion-backup-verify` (one dump per database of every running server, D14; [backup-drill.md](backup-drill.md)). Still owed under TASK-089: the timed restore drill on the host. The per-module restore path above is covered by unit tests with shimmed Docker, and the helper was run once by hand on a throwaway PostgreSQL 17 server for a customer's kernel database and `gremion_platform` ([restore.md](restore.md), arm B, says what that did and did not cover); it has not yet been run against the host's real backup. TASK-089 also runs this procedure first.
+- A run that is killed outright (SIGKILL, for example when a service stop runs past its timeout, or a power loss) cannot start `nextcloud-cron` again, and a stopped container stays stopped. The next run leaves it so, makes the backup and fails with the `docker start` command; until someone runs it, no background job runs.
+- A `nextcloud-cron` that is stopped on purpose makes every backup run fail, although the copy is made, and there is no setting that says it is meant. The same holds for a container left behind by a service the install no longer uses, until it is removed (`docker rm`). A service whose container was removed is not noticed: such a stack counts as one without the service.
 
 ## Changelog
 
@@ -126,3 +145,4 @@ systemctl show gremion-backup.timer -p NextElapseUSecRealtime --value      # a d
 - 1.0.0 (2026-09-27): first version (TASK-037).
 - 1.1.0 (2026-11-10): `gremion-backup` refuses a run that leaves a running PostgreSQL server of the state project out of `BACKUP_POSTGRES_SERVICES` (K-21, TASK-232); Known gaps updated, with the upgrade order; every listed server is enumerated and dumped as its own superuser on the maintenance database.
 - 1.1.0 (2026-12-06, amended in place; the version is unchanged because the README table is edited separately): Known gaps no longer say the per-module restore is pending. `gremion-restore-into` restores a `<service>__<database>` dump of a module or service server through `scripts/backup/restore-module-db.sh`, with an all-or-nothing pre-flight (helper and running servers present, every dump valid gzip, every helper dump passes the helper's `--check`); empty dumps (maintenance database, image-created empty database) are skipped and announced; the helper carries each database's owner, encoding, collation, locale, ACL and settings across the drop and recreate and refuses a database that does not exist; the timed drill on the host is still owed.
+- 1.1.0 (2026-12-25, amended in place; the version is unchanged because the README table is edited separately): a remote of type `local` is reported as a copy on the same host; `nextcloud-cron` is stopped while the volume it mounts is archived; a failed volume archive is made again, at most twice more; a run fails when `nextcloud-cron` is there but does not run.

@@ -6,8 +6,9 @@
 # mail-project volumes, /opt/gremion/etc minus the per-tenant backup keys, the
 # host data directories of BACKUP_HOST_DATA_DIRS (the kept module exports);
 # no object storage, TRD-066/354), stages it under $(gremion_root)/backups/current,
-# writes one restic snapshot, mirrors the repository off-site, verifies the
-# off-site copy by reading it back, writes runtime/last-backup.json and
+# writes one restic snapshot, mirrors the repository to the remote, verifies the
+# copy by reading it back (a remote of type `local` is a copy on the same host
+# and is reported as such, not as off-site), writes runtime/last-backup.json and
 # reports to the alert channel on BOTH outcomes.
 #
 # Exit codes: 0 ok · 1 assertion/post-condition failed · 2 usage or missing
@@ -74,6 +75,9 @@ KERNEL_PG_SERVICE_CONTRACT="postgres"
 # in any phase still produces a complete report.
 OK=false
 OFFSITE=false
+# true when the mirror was written to a remote of type `local`: a second copy on
+# this host, which is not an off-site copy.
+COPY_SAME_HOST=false
 DB_COUNT=0
 VOLUME_COUNT=0
 REPO_BYTES=0
@@ -177,11 +181,16 @@ require_keys() {
     export RESTIC_REPOSITORY RESTIC_PASSWORD
 }
 
+# A remote of type `local` is a folder on this host.
+remote_is_local() { [ "${RCLONE_CONFIG_BACKUP_TYPE,,}" = local ]; }
+
 # §J: "the remote is validated at start and its absence fails the run".
 assert_offsite_reachable() {
+    local what="offsite remote"
+    if remote_is_local; then what="local remote"; fi
     rclone lsd "${RCLONE_REMOTE}:${RCLONE_BUCKET}" >/dev/null 2>&1 \
-        || die "offsite remote unreachable: ${RCLONE_REMOTE}:${RCLONE_BUCKET}" 2
-    ok "offsite remote reachable: ${RCLONE_REMOTE}:${RCLONE_BUCKET}"
+        || die "${what} unreachable: ${RCLONE_REMOTE}:${RCLONE_BUCKET}" 2
+    ok "${what} reachable: ${RCLONE_REMOTE}:${RCLONE_BUCKET}"
 }
 
 free_bytes() { df -P -B1 "$1" | awk 'NR==2 {print $4}'; }
@@ -645,6 +654,106 @@ archive_image() {
     printf '%s' "${BACKUP_ARCHIVE_IMAGE:-alpine:3.22@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8}"
 }
 
+# Nextcloud's job service (compose service nextcloud-cron of the state project)
+# writes to the volume it mounts every few minutes, so it is stopped while that
+# volume is archived. NC_CRON_STOPPED holds its container id from before the
+# stop until it is seen running again; on_exit starts it on every other way out.
+# NC_CRON_STOPPING is true from the stop until a stop is seen to have ended.
+# A container of the service that is there but does not run is left as it is (it
+# may be stopped on purpose): NC_CRON_IDLE holds the command that would bring it
+# back, and the run fails after the backup unless one runs by then.
+NC_CRON_ID=""
+NC_CRON_IDLE=""
+NC_CRON_VOLUMES=""
+NC_CRON_STOPPED=""
+NC_CRON_STOPPING=false
+
+ps_nc_cron() {   # $@ = what `docker ps` lists of the job service, newest first
+    docker ps "$@" --filter "label=com.docker.compose.project=${STACK}-state" \
+                   --filter "label=com.docker.compose.service=nextcloud-cron"
+}
+
+# A restarting container counts as running. A paused one does not: a stop and a
+# start would end the pause.
+running_nc_cron() { ps_nc_cron -q --filter status=running --filter status=restarting; }
+
+find_idle_nc_cron() {   # sets NC_CRON_IDLE; stays empty without the service
+    local found id state
+    found="$(ps_nc_cron -a --format '{{.ID}} {{.State}}')" \
+        || die "docker ps failed while looking for nextcloud-cron" 1
+    [ -n "$found" ] || return 0
+    read -r id state <<<"$found"   # the first line: the newest
+    NC_CRON_IDLE="docker start ${id}"
+    if [ "$state" = paused ]; then NC_CRON_IDLE="docker unpause ${id}"; fi
+    bad "BACKUP-WARN: nextcloud-cron is not running (${state}) and is left as it is, no background job runs: ${NC_CRON_IDLE}"
+}
+
+find_nc_cron() {   # sets NC_CRON_ID and NC_CRON_VOLUMES; both empty without a running one
+    NC_CRON_VOLUMES=""
+    NC_CRON_ID="$(running_nc_cron)" \
+        || die "docker ps failed while looking for nextcloud-cron" 1
+    if [ -z "$NC_CRON_ID" ]; then
+        find_idle_nc_cron
+        return 0
+    fi
+    # Asked from the container, so no volume name is written down here.
+    NC_CRON_VOLUMES="$(docker inspect --format '{{range .Mounts}}{{println .Name}}{{end}}' "$NC_CRON_ID")" \
+        || die "cannot read the volumes of nextcloud-cron (${NC_CRON_ID})" 1
+}
+
+stop_nc_cron() {   # $1 = the volume about to be archived
+    info "stopping nextcloud-cron while ${1} is archived (a running background job ends here)"
+    NC_CRON_STOPPED="$NC_CRON_ID"
+    NC_CRON_STOPPING=true
+    docker stop "$NC_CRON_ID" >/dev/null \
+        || die "cannot stop nextcloud-cron (${NC_CRON_ID})" 1
+    NC_CRON_STOPPING=false
+}
+
+# Never fatal, because on_exit calls it: 0 when the service is not held stopped
+# or is seen running again, 1 when it is not.
+start_nc_cron() {
+    [ -n "$NC_CRON_STOPPED" ] || return 0
+    local running
+    # A stop that was not seen to end may still be under way in the engine,
+    # which takes a start of such a container as done already. A further stop
+    # returns once the container is down, so the start after it counts.
+    if [ "$NC_CRON_STOPPING" = true ] && docker stop "$NC_CRON_STOPPED" >/dev/null; then
+        NC_CRON_STOPPING=false
+    fi
+    if docker start "$NC_CRON_STOPPED" >/dev/null \
+        && running="$(docker inspect --format '{{.State.Running}}' "$NC_CRON_STOPPED")" \
+        && [ "$running" = true ]; then
+        if [ "$NC_CRON_STOPPING" = false ]; then
+            NC_CRON_STOPPED=""
+            ok "nextcloud-cron runs again"
+            return 0
+        fi
+        bad "BACKUP-WARN: a stop of nextcloud-cron did not end cleanly, check that it runs: docker ps, docker start ${NC_CRON_STOPPED}"
+        return 1
+    fi
+    bad "BACKUP-WARN: nextcloud-cron is still stopped, no background job runs: docker start ${NC_CRON_STOPPED}"
+    return 1
+}
+
+# A tar of a volume that a running server writes to can fail on a file that
+# disappears while it is read. The archive is then made again from the start,
+# at most twice more. Exit 1 is not taken as success: it does not say which
+# file failed or why. --init, because tar as PID 1 of the container would ignore
+# the SIGTERM that a stop of this program passes on, and the program waits for it.
+ARCHIVE_TRIES=3
+archive_volume() {   # $1 = volume, $2 = archive image
+    local try
+    for (( try = 1; try <= ARCHIVE_TRIES; try++ )); do
+        if docker run --rm --init -v "${1}:/v:ro" -v "${DUMP_DIR}/volumes:/out" "$2" \
+                tar -cf "/out/${1}.tar" -C /v .; then
+            return 0
+        fi
+        bad "BACKUP-WARN: archive of volume ${1} failed (try ${try} of ${ARCHIVE_TRIES})"
+    done
+    die "archive failed for volume ${1}" 1
+}
+
 archive_volumes() {
     local v img
     img="$(archive_image)"
@@ -657,12 +766,19 @@ archive_volumes() {
         --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$img")"
     [ -n "$ARCHIVE_IMAGE_DIGEST" ] \
         || die "archive image ${img} resolves to no repo digest" 1
+    find_nc_cron
     VOLUME_COUNT=0
     while read -r v <&3; do
         [ -n "$v" ] || continue
-        docker run --rm -v "${v}:/v:ro" -v "${DUMP_DIR}/volumes:/out" "$img" \
-            tar -cf "/out/${v}.tar" -C /v . \
-            || die "archive failed for volume ${v}" 1
+        # a here-string, not a pipe: grep -q closing a pipe early could fail the
+        # writer under pipefail, and the service would not be stopped
+        if grep -qxF -- "$v" <<<"$NC_CRON_VOLUMES"; then
+            stop_nc_cron "$v"
+        fi
+        archive_volume "$v" "$img"
+        # A failed start is said by name and asserted again before the run ends;
+        # the rest of the backup is made either way.
+        start_nc_cron || true
         [ -s "${DUMP_DIR}/volumes/${v}.tar" ] \
             || die "empty archive for volume ${v}" 1
         VOLUME_COUNT=$(( VOLUME_COUNT + 1 ))
@@ -881,8 +997,14 @@ mirror_offsite() {
     rclone lsjson "${RCLONE_REMOTE}:${RCLONE_BUCKET}/${RCLONE_REMOTE_PATH}" \
         | jq -e '[.[] | select(.Name == "config")] | length == 1' >/dev/null \
         || die "offsite copy has no restic config object after sync" 1
-    OFFSITE=true
-    ok "offsite copy verified at ${RCLONE_REMOTE}:${RCLONE_BUCKET}/${RCLONE_REMOTE_PATH}"
+    if remote_is_local; then
+        COPY_SAME_HOST=true
+        ok "mirror verified at ${RCLONE_REMOTE}:${RCLONE_BUCKET}/${RCLONE_REMOTE_PATH}"
+        bad "BACKUP-WARN: the remote is of type local, so the copy is on the same host: it is not an off-site copy"
+    else
+        OFFSITE=true
+        ok "offsite copy verified at ${RCLONE_REMOTE}:${RCLONE_BUCKET}/${RCLONE_REMOTE_PATH}"
+    fi
 }
 
 # Retention is class=daily-scoped and gremion-rollback (Task 12) runs no
@@ -930,10 +1052,11 @@ write_report() {
        --argjson volumes   "$VOLUME_COUNT" \
        --argjson buckets   0 \
        --argjson offsite   "$OFFSITE" \
+       --argjson samehost  "$COPY_SAME_HOST" \
        --argjson bytes     "$REPO_BYTES" \
        '{ts:$ts, ok:$ok, label:$lbl, class:$class,
          artefacts:{databases:$databases, volumes:$volumes, buckets:$buckets},
-         offsite:$offsite, bytes:$bytes}' \
+         offsite:$offsite, copyOnSameHost:$samehost, bytes:$bytes}' \
       | atomic_write "$f" 600; then
         bad "BACKUP-REPORT: cannot write ${f} — report not written"
         return 1
@@ -1110,6 +1233,10 @@ send_alert_mail() {
 
 on_exit() {
     local rc=$?
+    # First, so that nothing below delays or skips it. A further signal is
+    # ignored from here on: the job service and the report come first.
+    trap '' HUP INT PIPE TERM
+    start_nc_cron || true
     if [ "$rc" -eq 0 ]; then OK=true; else OK=false; fi
     trap - EXIT
     # The report write is guarded and the alert is unconditional: §J requires a
@@ -1128,7 +1255,8 @@ on_exit() {
         # said WHY the run stopped.
         if [ "$rc" -eq 0 ]; then rc=1; fi
     fi
-    emit_backup_result "$rc"
+    # The reader of the output may be gone; that does not change the status.
+    emit_backup_result "$rc" || true
     exit "$rc"
 }
 
@@ -1177,6 +1305,15 @@ acquire_host_lock() {
 main() {
     BACKUP_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     trap result_on_exit EXIT
+    # A signal ends the run through `exit` with a status of its own. Without
+    # these, the EXIT trap of a signalled shell sees the status of the last
+    # command, which can be 0, and reports the run as ok. PIPE is the reader of
+    # the output going away; where the caller ignores SIGPIPE it cannot be
+    # trapped here, and a write that fails ends the run instead.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 141' PIPE
+    trap 'exit 143' TERM
     parse_args "$@"
     BACKUP_RESULT_ARMED=true
     require_tools
@@ -1218,11 +1355,23 @@ main() {
     restic_check
     warn_snapshot_class_accumulation
     mirror_offsite
+    start_nc_cron \
+        || die "nextcloud-cron does not run after the backup: docker start ${NC_CRON_STOPPED}, then docker logs ${NC_CRON_STOPPED}" 1
+    # Asked again, because a container that was being recreated may run by now.
+    if [ -n "$NC_CRON_IDLE" ]; then
+        local cron
+        cron="$(running_nc_cron)" \
+            || die "docker ps failed while looking for nextcloud-cron" 1
+        [ -n "$cron" ] \
+            || die "nextcloud-cron did not run during this backup and was left as it is; the copy was made. Unless it is stopped on purpose: ${NC_CRON_IDLE}" 1
+    fi
     # buckets=0 is a literal (Q7), in this line and in last-backup.json: the
     # field stays because gremion-snapshot compares artefact classes against
     # it; TASK-089 owns the report shape.
-    printf 'BACKUP: label=%s class=%s databases=%s volumes=%s buckets=0 offsite=%s ok=true\n' \
-        "$LABEL" "$CLASS" "$DB_COUNT" "$VOLUME_COUNT" "$OFFSITE"
+    local copy=""
+    if [ "$COPY_SAME_HOST" = true ]; then copy=" copy=same-host"; fi
+    printf 'BACKUP: label=%s class=%s databases=%s volumes=%s buckets=0 offsite=%s%s ok=true\n' \
+        "$LABEL" "$CLASS" "$DB_COUNT" "$VOLUME_COUNT" "$OFFSITE" "$copy"
 }
 
 main "$@"
