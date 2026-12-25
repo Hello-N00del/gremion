@@ -149,16 +149,16 @@ describe('/messages — create-room dialog (row 15)', () => {
 // its avatar must not read as the initials of one.
 describe('/messages — senders without a name', () => {
   it('shows no initials for them, and initials for everybody else', async () => {
-    let source: { onmessage: ((e: MessageEvent) => void) | null } | undefined
+    const sources: FakeEventSource[] = []
     class Stream extends FakeEventSource {
       constructor() {
         super()
-        source = this
+        sources.push(this)
       }
     }
     const { fetchMock } = renderAs(Role.Member, [ACTIVE_ROOM])
     vi.stubGlobal('EventSource', Stream)
-    await vi.waitFor(() => expect(source?.onmessage).toBeTruthy())
+    await vi.waitFor(() => expect(sources[0]?.onmessage).toBeTruthy())
     const event = (n: number, sender: string, senderDisplayName: string) => ({
       eventId: `$m${n}:matrix.test`, sender, senderDisplayName, type: 'm.text', body: `Beitrag ${n}`, ts: 1_750_000_000_000 + n,
     })
@@ -169,7 +169,7 @@ describe('/messages — senders without a name', () => {
       event(4, '@zwei:matrix.test', 'Testperson Zwei'),
     ]
 
-    source!.onmessage!({ data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ACTIVE_ROOM.roomId, events, unreadCount: 0 }] }) } as MessageEvent)
+    sources[0]!.onmessage!({ data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ACTIVE_ROOM.roomId, events, unreadCount: 0 }] }) } as MessageEvent)
     await tick()
 
     await vi.waitFor(() =>
