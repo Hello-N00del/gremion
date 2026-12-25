@@ -18,12 +18,17 @@ const CACHE_CONTROL = 'private, no-cache'
 // The same for every file: the file behind one address does not change.
 const ETAG = '"chat-file-1"'
 
-/** The status of a failed chat-server call, for the log. Not its message: it can name a room, an event, a
- *  person or a file. */
+/** The status of a failed chat-server call, for the log; without one the class of the error and, for a failed
+ *  fetch, the network code. Never its message: it can name a room, an event, a person or a file. */
 export function statusOf(err: unknown): number | string {
   const status = (err as { status?: unknown } | null)?.status
   if (typeof status === 'number') return status
-  return /(?:→ |failed: )(\d{3})/.exec(err instanceof Error ? err.message : '')?.[1] ?? 'no status'
+  if (!(err instanceof Error)) return 'no status'
+  const named = /(?:→ |failed: )(\d{3})/.exec(err.message)?.[1]
+  if (named) return named
+  const name = /^\w{1,40}$/.test(err.name) ? err.name : 'no status'
+  const code = String((err.cause as { code?: unknown } | undefined)?.code ?? '')
+  return /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? `${name} ${code}` : name
 }
 
 /** The 304 for a browser that holds the file already; null when it does not. */
