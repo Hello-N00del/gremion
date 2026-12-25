@@ -20,3 +20,15 @@ describe('a poll start reads back as it was written', () => {
     })
   })
 })
+
+describe('the end date of a written poll', () => {
+  const now = Date.now()
+
+  it('reads back', () => {
+    expect(parsePollStart(pollStartContent({ ...poll, endsAt: now + 3_600_000 }), now)?.endsAt).toBe(now + 3_600_000)
+  })
+
+  it('leaves the content without its key when there is none', () => {
+    expect(Object.keys(pollStartContent(poll))).not.toContain('org.gremion.poll.ends_at')
+  })
+})

@@ -4,7 +4,7 @@ import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
 import { pollStartContent } from '$lib/server/messages/polls/poll-content'
-import { POLL_START } from '$lib/server/messages/polls/poll-events'
+import { isPollEndDate, POLL_START } from '$lib/server/messages/polls/poll-events'
 import { chatFailure, pollCaller, readBody, refuse } from '$lib/server/messages/polls/poll-request'
 
 // A question and an answer are one line of text each: composed (NFC), with every run of line breaks as one
@@ -21,6 +21,9 @@ const bodySchema = z.object({
   hidden: z.boolean().default(false),
   // Chosen here once; no route changes it later.
   showVoters: z.boolean().default(false),
+  // When the poll ends by itself, in milliseconds since 1970; no route changes it later either. Checked in the
+  // handler, which answers a bad one with a code of its own.
+  endsAt: z.unknown().optional(),
 })
 
 export const POST: RequestHandler = async (event) => {
@@ -31,9 +34,12 @@ export const POST: RequestHandler = async (event) => {
   if (!roomId) return refuse(404, 'not_found')
   const body = await readBody(event.request, bodySchema)
   if (!body) return refuse(400, 'invalid_request')
+  // In the future and at most a year ahead, by the clock of the server.
+  const { endsAt, ...poll } = body
+  if (endsAt !== undefined && !isPollEndDate(endsAt, Date.now())) return refuse(400, 'invalid_end')
 
   try {
-    const eventId = await mc.sendPollEvent(accessToken, roomId, POLL_START, pollStartContent(body))
+    const eventId = await mc.sendPollEvent(accessToken, roomId, POLL_START, pollStartContent({ ...poll, endsAt }))
     return json({ success: true, data: { eventId } })
   } catch (err) {
     return chatFailure(err)

@@ -9,6 +9,8 @@ const UNDISCLOSED = 'org.matrix.msc3381.poll.undisclosed'
 const TEXT = 'org.matrix.msc1767.text'
 // Our own key beside the poll: the result also shows who voted. Absent means counts only.
 const SHOW_VOTERS = 'org.gremion.poll.show_voters'
+// Our own key too: when the poll ends by itself, in milliseconds since 1970.
+const ENDS_AT = 'org.gremion.poll.ends_at'
 
 export function pollStartContent(input: {
   question: string
@@ -16,6 +18,7 @@ export function pollStartContent(input: {
   several: boolean
   hidden: boolean
   showVoters: boolean
+  endsAt?: number
 }): Record<string, unknown> {
   return {
     [POLL_START]: {
@@ -26,6 +29,7 @@ export function pollStartContent(input: {
     },
     [TEXT]: [input.question, ...input.answers.map((text, i) => `${i + 1}. ${text}`)].join('\n'),
     ...(input.showVoters ? { [SHOW_VOTERS]: true } : {}),
+    ...(input.endsAt !== undefined ? { [ENDS_AT]: input.endsAt } : {}),
   }
 }
 
