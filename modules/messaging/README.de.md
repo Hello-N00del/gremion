@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=33832a9b95d2a6da919c400bd40089320a6a7789e55b617fc533f3bb75fdab8f -->
+<!-- i18n-sync: source=README.md sha256=dcd7bed582923fda2dd5f4728e1d8753f72e28136655c2730341294242783447 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -110,8 +110,8 @@ endet oder die Seite es sagt, außer sie hat eine Videospur.
 - Eine Nachricht enthält bis zu 20 Fotos und Videos oder eine andere Datei, mit bis zu 2000 Zeichen
   Text.
 - Je App-Prozess laufen drei Uploads einer Person gleichzeitig und insgesamt 120 MB angekündigte
-  Uploads, davon höchstens 78 MB für einen Kunden. Darüber hinaus lautet die Antwort `busy` mit
-  `Retry-After`.
+  Uploads. Solange ein anderer Kunde in den letzten 10 Minuten einen Upload angefragt hat, bekommt
+  ein Kunde davon höchstens 78 MB. Darüber hinaus lautet die Antwort `busy` mit `Retry-After`.
 - Ein Upload endet mit `upload_timeout` nach 60 Sekunden ohne ein Byte oder nach einer Zeit, die sich
   aus seiner angekündigten Länge ergibt: 120 Sekunden, beim größten bis zu etwa 524 Sekunden.
 - Eine Tagesmenge je Person ist nicht eingestellt. Wer eine setzen will, trägt `media_upload_limits`

@@ -418,7 +418,11 @@ describe('the upload budget', () => {
     expect([sixth.status, sixth.body, (await small).status]).toEqual([503, failed('busy'), 200])
   })
 
-  it('keeps a part of the 120 MB from each customer for the others', async () => {
+  it('keeps a part of the 120 MB from each customer while another uploads too', async () => {
+    tenant.id = 'second'
+    await upload({ file: png(), length: '100', user: 'user0' })
+    chat.uploadMedia.mockClear()
+    tenant.id = 'default'
     const finish = await hold(3, (at) => ({ file: png(), length: String(REQUEST_CAP), user: `user${at}` }))
     const own = await upload({ file: png(), length: String(REQUEST_CAP), user: 'user3' })
     tenant.id = 'second'
