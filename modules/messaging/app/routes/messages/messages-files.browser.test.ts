@@ -585,3 +585,36 @@ describe.each([[375, 667], [568, 256]] as const)('the large view at %i x %i', (w
     expect([next.getBoundingClientRect().x, next.getBoundingClientRect().y]).toEqual([place.x, place.y])
   })
 })
+
+describe('a large group of pictures at 320 px', () => {
+  // The fourth tile also carries the number of the further ones, which opens the view.
+  test('keeps its size when the fourth tile cannot be shown', async () => {
+    const files: MessageFile[] = []
+    for (let i = 0; i < 6; i++) files.push(await photo(1, i, 400, 300))
+    served.set(path(1, 3), { bytes: new Uint8Array([1, 2, 3, 4]), type: 'image/jpeg', name: 'foto1-3.jpg' })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let release!: () => void
+    gate = new Promise<void>((r) => (release = r))
+    const body = await mount(320, [message(1, files)])
+    const tiles = () => [...body.querySelectorAll<HTMLElement>('.tile')].map((el) => el.getBoundingClientRect())
+    const before = tiles().map((box) => Math.round(box.height))
+
+    release()
+    await until(() => body.textContent!.includes('Die Datei konnte nicht geladen werden.'), 'the sentence of the fourth tile')
+    await settle()
+
+    expect(tiles().map((box) => Math.round(box.height))).toEqual(before)
+    const fourth = body.querySelectorAll<HTMLElement>('.tile')[3]!
+    const edge = fourth.getBoundingClientRect()
+    const outside = [...fourth.querySelectorAll<HTMLElement>('*')].filter((el) => {
+      const box = el.getBoundingClientRect()
+      return box.height > 0 && (box.bottom > edge.bottom + 0.5 || box.top < edge.top - 0.5)
+    })
+    expect(outside.map((el) => el.className || el.tagName)).toEqual([])
+    // the picture is tried again in the large view, which the number opens
+    fourth.querySelector<HTMLButtonElement>('button')!.click()
+    await until(() => dialog()?.textContent?.includes('Erneut versuchen') === true, '"try again" in the large view')
+    expect(shownPosition()).toBe('4 von 6')
+  })
+})
+

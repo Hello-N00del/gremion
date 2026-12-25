@@ -136,8 +136,9 @@
   </a>
 {/snippet}
 
-<!-- What stands where a file cannot be shown; empty while the reason is asked for. -->
-{#snippet notice(entry: ShownFile, inView = false)}
+<!-- What stands where a file cannot be shown; empty while the reason is asked for. Without `again` it offers no
+     "Try again": a tile that also carries the number of further pictures has no room for both. -->
+{#snippet notice(entry: ShownFile, inView = false, again = true)}
   {@const state = states[entry.index]}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 for the focus handed to it, never in the tab order) -->
   <div class="notice" role="status" tabindex={inView ? undefined : -1} data-file={entry.index}>
@@ -145,7 +146,9 @@
       <p>{$t('messaging.files.gone')}</p>
     {:else if state === 'failed'}
       <p>{$t('messaging.files.failed')}</p>
-      <button type="button" class="btn btn-sm retry" onclick={(e) => void retry(e, entry.index)}>{$t('error.action.retry')}</button>
+      {#if again}
+        <button type="button" class="btn btn-sm retry" onclick={(e) => void retry(e, entry.index)}>{$t('error.action.retry')}</button>
+      {/if}
     {:else if state === 'unplayable'}
       <p>{$t(entry.file.view === 'video' ? 'messaging.files.notPlayable' : 'messaging.files.soundNotPlayable')}</p>
       {@render line(entry)}
@@ -162,7 +165,8 @@
         <div class="tile" data-box={index}>
           <!-- A video tile loads nothing, so only that the file is gone is said on it. -->
           {#if states[index] && (file.view === 'image' || states[index] === 'gone')}
-            {@render notice(entry)}
+            <!-- The large view, which the number opens, offers "Try again" for this file. -->
+            {@render notice(entry, false, more === 0)}
             {#if more > 0}
               <button type="button" class="btn btn-sm retry" aria-label={moreLabel(file.name)} onclick={(e) => view(e, position)}>+{more}</button>
             {/if}
