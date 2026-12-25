@@ -11,6 +11,15 @@ const m = vi.hoisted(() => ({
   /** The sign-in ids the erasure reports know. */
   erased: new Set<string>(),
   erasedError: null as Error | null,
+  botId: '',
+  chatError: null as Error | null,
+}))
+
+vi.mock('./matrix-client', () => ({
+  getMatrixClient: () => {
+    if (m.chatError) throw m.chatError
+    return { getAdminBotUserId: () => m.botId }
+  },
 }))
 
 vi.mock('$lib/server/db', () => ({ getDb: () => 'the tenant database' }))
@@ -70,6 +79,8 @@ beforeEach(() => {
   m.adminError = null
   m.erased = new Set()
   m.erasedError = null
+  m.botId = ''
+  m.chatError = null
   m.isAccountActive.mockReset().mockResolvedValue(true)
   m.listUsers.mockReset().mockImplementation(async ({ username }: { username: string }) => {
     if (username === 'erika_40example.org') {
@@ -261,6 +272,38 @@ describe('withSenderNames', () => {
   it('leaves a message without a sender alone', async () => {
     const odd = { eventId: '$e', body: 'x' }
     expect(await withSenderNames([odd])).toEqual([odd])
+  })
+})
+
+describe('the service account of the app', () => {
+  const BOT = '@gremion-admin-bot:matrix.example.org'
+
+  it('reads as Gremion, keeps its id and is looked up nowhere', async () => {
+    m.botId = BOT
+
+    const out = await withSenderNames([msg(BOT), msg(ERIKA)])
+
+    expect(out.map((x) => [x.sender, x.senderDisplayName])).toEqual([
+      [BOT, 'Gremion'],
+      [ERIKA, 'Erika Muster'],
+    ])
+    expect(m.listUsers.mock.calls).toEqual([[{ username: 'erika_40example.org', exact: true, max: 1 }]])
+    expect(m.isAccountActive.mock.calls).toEqual([[ERIKA]])
+  })
+
+  it('takes no name away when the chat client cannot be built', async () => {
+    m.botId = BOT
+    m.chatError = new Error('no secret')
+
+    const names = await getSenderNameResolver().resolveMany([ERIKA])
+
+    expect(names.get(ERIKA)).toBe('Erika Muster')
+  })
+
+  it('is nobody while no id is configured for it', async () => {
+    const [out] = await withSenderNames([msg(BOT)])
+
+    expect(out!.senderDisplayName).toBe(messages['api.deletedMember']())
   })
 })
 

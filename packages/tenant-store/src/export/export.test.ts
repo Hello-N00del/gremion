@@ -124,6 +124,12 @@ describe('KERNEL_EXPORT_TABLES matches the kernel migration chain', () => {
     expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'term_reminder_sent')?.reason).toContain('kernel/idt.')
   })
 
+  it('decides about the waiting chat polls: poll_action is left out on purpose, with a reason', async () => {
+    const { KERNEL_EXPORT_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
+    expect([...KERNEL_EXPORT_TABLES]).not.toContain('poll_action')
+    expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'poll_action')?.reason).toContain('chat polls')
+  })
+
   it('decides about the invitations: member_invite is left out on purpose, with a reason for the database that has it', async () => {
     const { KERNEL_EXPORT_TABLES, KERNEL_EXCLUDED_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
     expect([...KERNEL_EXPORT_TABLES]).not.toContain('member_invite')

@@ -48,6 +48,11 @@
 //                             drains them (Keycloak/Matrix/Nextcloud groups). A
 //                             pending or failed op is NEVER deleted.
 //
+//   Chat polls with an action (poll_action, RC-MSG-ACTION):
+//     poll_action.created_by -> NULL, and the title and place the person typed (in `plan`) -> empty. Here and not in
+//     the messaging hook, which returns early once the account is gone. The row stays with its dates: the job that
+//     would act for it finds no creator, enters nothing and tells the room the date.
+//
 //   Module Karenz (phase 2, Task 12) -- tables of the 30-day switch-off:
 //     module_karenz_notice    the subject's rows of the mail ledger are operative data -- DELETED.
 //     retained_record         sealed copies that name the subject are NEVER altered (the stored bytes stay
@@ -227,6 +232,12 @@ export function createKernelErasureHook(deps: KernelHookDeps = {}): ModuleErasur
 
         // Module Karenz: the mail ledger of a switch-off holds the holder's user id. Operative data.
         c.module_karenz_notice = (await tx`DELETE FROM module_karenz_notice WHERE user_id = ${subjectId}`).count
+
+        // Chat polls that still wait to act: without a creator nothing is entered for them. The typed text goes too.
+        c.poll_action = 0
+        if (await tableExists(tx as unknown as PgTransaction, 'public', 'poll_action')) {
+          c.poll_action = (await tx`UPDATE poll_action SET created_by = NULL, plan = plan || '{"title":"","place":""}'::jsonb WHERE created_by = ${subjectId}`).count
+        }
 
         // User management: the other places that hold the account id, then the person in the kernel model.
         c.rights_shadow_log = (await tx`UPDATE rights_shadow_log SET user_id = NULL WHERE user_id::text = ${subjectId}`).count

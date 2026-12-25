@@ -44,5 +44,6 @@
   "0070_member_invite.sql": "12b65dfe7ecc839702114e485d69b04ff2100bbbdaea4ee9cb622e3dfec8263b",
   "0071_public_reader_rows.sql": "0f22397bef0e43108695d6cef9d9739451002cf15e8cf63841d6fde4df4907cc",
   "0072_public_reader_columns.sql": "c45db378c98f104037303a90b1b80366108d35172fa04d3fe645985a3f4b78c7",
-  "0073_term_reminder_sent.sql": "589e919f2e4c856d305d34a71d1e4536f46cdb052c68e17370a6acb2e672d6c9"
+  "0073_term_reminder_sent.sql": "589e919f2e4c856d305d34a71d1e4536f46cdb052c68e17370a6acb2e672d6c9",
+  "0074_poll_action.sql": "024b07c0e931406e8d4d7ca8bfd726887b9e8eb1834831cdd4183646b28857d7"
 }

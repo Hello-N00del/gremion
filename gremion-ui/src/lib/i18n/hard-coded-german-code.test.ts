@@ -244,6 +244,8 @@ describe('no product source formats with a literal German Intl tag', () => {
     'gremion-ui/src/lib/server/module-karenz/mail.ts',
     // the reminder mail: German first, English below
     'modules/calendar/app/lib/server/calendar/notification-scheduler.ts',
+    // the room message of a chat poll with an action: one German text for the whole room
+    'modules/messaging/app/lib/server/messages/poll-actions/message.ts',
   ])
   it('every use of the German tag is on the list of German documents', () => {
     const offenders = sources()

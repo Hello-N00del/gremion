@@ -6,6 +6,12 @@
 > legal advice, and no window with a period here may be configured until its row is marked
 > derived in `ops.retention_window` (on-event, cache-TTL and never-deleted rows: see §1.4).
 >
+> **Change note 2026-12-25 (migration 0074):** the new table `poll_action` (chat polls whose result
+> does something) has its own row, RC-MSG-ACTION in 7.7. The creator's account id and the choice
+> made are emptied when a row closes, and an erasure request empties the id, the typed title and the
+> typed place at once. No window is
+> stated yet for the closed row, so the purge does not touch the table. No other window changes.
+
 > **Change note 2026-09-30 (R29-RETENTION-30):** operator decision [D R29-I6] caps every log
 > class at 30 days, pseudonymised logs included. RC-LOG-APP/SEC/FIN/AUD caps are now 30 d and
 > regular windows at most 30 d; the security window is 27 d / 30 d; G5 is closed (bound
@@ -458,6 +464,7 @@ their deletion rules are the file store operator's and are out of this catalogue
 | RC-MSG-ROOM | Chat rooms (`rp-msg-room`) | hard delete by an ITAdmin; module switched off for the customer; body archived (+ grace, [A], see §9) | Art. 5(1)(e), 17 | **on event**; for a module switch-off: archived at once, deleted after the 30-day Karenz unless meeting-linked (RC-MSG-LINK) [D 2026-10-30 operator round 2; the DSB text of question 14 said "sofort", to be put to the DSB with part 2]. Archiving a room by an admin starts **no** period (§9) | [D R23-4, D R23-5]; the body-archived trigger [A] (§9) |
 | RC-MSG-LINK | Call links (`rp-msg-calllink`) | the owning meeting's window ends | Art. 5(1)(e) | with the meeting | settled |
 | RC-MSG-POLL | Chat poll usage (`rp-msg-pollusage`) | verdict recorded | Art. 5(1)(e) | **grace** | [A-G] |
+| RC-MSG-ACTION | Chat polls whose result does something (app table `poll_action`: room and poll event, committee, the creator's account id, the chosen title, place and dates, then what happened). No question, answer text, vote or name | the row closes; an erasure request of the creator; the creator of the poll deletes it | Art. 5(1)(e), 17 | **on event**: the account id and what was chosen at creation (title, place, dates) are emptied when the row closes; an erasure request empties the account id, the title and the place at once and keeps the dates; deleting the poll removes the row. The closed row (no account id, no free text) has **no window yet** | open: the window of the closed row |
 
 **Erasure of a person (Art. 17): the name goes, the content stays** [D 2026-12-24]. The person's
 chat account is switched off and its display name and picture are removed; the chat answers with
