@@ -1133,11 +1133,15 @@
 </div>
 
 <style>
+  /* The natural width of the search field depends on the fonts of the machine that draws it: the field gives way, so
+     that in one line the select and the button stay inside the row. */
+  .member-add-row input { min-width: 0; }
+
   /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219), and a phone
      or a window zoomed as narrow has little room: the row wraps instead of pushing the button out of the panel, and
      the search field keeps a usable width. */
   @media (pointer: coarse), (max-width: 439.98px) {
     .member-add-row { flex-wrap: wrap; }
-    .member-add-row input { flex-basis: 12em; min-width: 0; }
+    .member-add-row input { flex-basis: 12em; }
   }
 </style>

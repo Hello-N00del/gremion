@@ -505,6 +505,34 @@ describe('with a coarse pointer no field of a form leaves its card', () => {
     }
   }
 
+  // Another machine draws the same text and native selects wider. A row of fields has to fit its window there too,
+  // so the two rows that stay in one line with a mouse are measured with wider text than this machine draws.
+  const WIDER_TEXT = 'input, select, button { font-family: monospace !important; letter-spacing: 0.15em !important; }'
+  const ONE_LINE_ROWS = [
+    { name: 'distribution list member row', width: 640, row: 'form' },
+    { name: 'committee add-member row', width: 440, row: '.member-add-row' },
+  ]
+  for (const { name, width, row } of ONE_LINE_ROWS) {
+    test(`with a mouse and wider text, ${name}, ${width} px: the row fits its window`, async () => {
+      const style = document.head.appendChild(document.createElement('style'))
+      style.textContent = WIDER_TEXT
+      added.push(style)
+      const { host } = await renderForm(name, width, 14)
+      expect(coarse(), 'control: the pointer is not coarse').toBe(false)
+      const line = host.querySelector<HTMLElement>(row)!
+      const parts = Array.from(line.children) as HTMLElement[]
+      const gaps = (parts.length - 1) * parseFloat(getComputedStyle(line).columnGap)
+      const natural = parts.reduce((sum, part) => sum + neededWidth(part), gaps)
+      expect(natural, 'control: at their natural widths the parts do not fit the row').toBeGreaterThan(line.clientWidth)
+      for (const part of parts) {
+        const right = part.getBoundingClientRect().right
+        expect(right, `${part.tagName} right edge`).toBeLessThanOrEqual(line.getBoundingClientRect().right + 0.5)
+      }
+      expectNoSidewaysScroll(host)
+      measured++
+    })
+  }
+
   for (const name of Object.keys(OWN_FORMS)) {
     test(`with a mouse the fields of ${name} get no width limit`, async () => {
       const { fields } = await renderForm(name, 390, 14)

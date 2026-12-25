@@ -118,11 +118,14 @@
 <style>
   /* The page takes its width from its content in the app shell: never more than the column gives. */
   .list-page { max-width: min(48rem, 100%); }
+  /* A field's natural width depends on the fonts of the machine that draws it: the two fields give way, so that in one
+     line the button stays inside the row. */
+  form input { min-width: 0; }
   /* The larger touch text (app.css, #219), or a window too narrow for two fields and a button in one line, must not
      push the button off the screen: the row wraps, so both fields keep a usable width. A style rule, not a utility
      class, as in the create row one level up. */
   @media (pointer: coarse), (max-width: 639.98px) {
     form { flex-wrap: wrap; }
-    form input { flex-basis: 12em; min-width: 0; }
+    form input { flex-basis: 12em; }
   }
 </style>
