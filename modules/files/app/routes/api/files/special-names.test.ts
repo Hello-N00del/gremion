@@ -34,7 +34,7 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
 vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0 }))
 
 import { GET as listOrDownload, PUT, DELETE, PATCH } from './[...path]/+server'
-import * as chunkRoute from './upload-chunk/+server'
+import { POST as uploadChunk, GET as entryGet, PUT as entryPut, PATCH as entryPatch, DELETE as entryDelete } from './upload-chunk/+server'
 import { GET as editToken } from './edit-token/[...path]/+server'
 import { load as editPage } from '../../files/edit/[...path]/+page.server'
 import { load as filesPathPage } from '../../files/[...path]/+page.server'
@@ -170,7 +170,7 @@ const remove = (path: string) => call(DELETE, event(path, { method: 'DELETE' }))
 const patch = (path: string, destination: unknown, action = 'rename') =>
   call(PATCH, event(path, { method: 'PATCH', body: JSON.stringify({ action, destination }) }))
 const chunk = (finalPath: string, content: string) =>
-  call(chunkRoute.POST, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&totalSize=${content.length}&finalPath=${encodeURIComponent(finalPath)}` }))
+  call(uploadChunk, event('', { route: '/api/files/upload-chunk', method: 'POST', body: content, query: `?uploadId=up-1&chunkIndex=0&totalChunks=1&totalSize=${content.length}&finalPath=${encodeURIComponent(finalPath)}` }))
 
 const FOLDER = '50% Anträge'
 // The folder and the name, and the name a second decode would turn it into, where there is one.
@@ -340,8 +340,9 @@ describe('a file and a folder are told apart by what Nextcloud says, not by the 
 
 // SvelteKit gives this one address to the static chunk route, not to [...path].
 describe('a top-level file or folder called "upload-chunk"', () => {
-  const at = (method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', opts: { body?: string; query?: string } = {}) =>
-    call(chunkRoute[method], event('', { route: '/api/files/upload-chunk', method, ...opts }))
+  const ENTRY = { GET: entryGet, PUT: entryPut, PATCH: entryPatch, DELETE: entryDelete }
+  const at = (method: keyof typeof ENTRY, opts: { body?: string; query?: string } = {}) =>
+    call(ENTRY[method], event('', { route: '/api/files/upload-chunk', method, ...opts }))
 
   it('as a file: uploaded, downloaded, renamed and deleted', async () => {
     await at('PUT', { body: 'content' })
