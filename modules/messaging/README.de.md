@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=ae98e8d95640e3a590cb47c951b402dc9173241b753f8723b8029529dcb74205 -->
+<!-- i18n-sync: source=README.md sha256=6d8a1a13bcd98fcf9a7bc8263de7003d0aea3cd48f8003266f1a301ef92f4c4e -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -99,8 +99,10 @@ sieht).
 | Nur zum Herunterladen | HEIC, PDF, reiner Text (`.txt`), Word, Excel und PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); Bilder und Videos, die als „Datei“ gesendet werden |
 | Abgelehnt | alles andere, darunter SVG, HTML und Office-Dokumente mit Makros |
 
-Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text und bei
-Office-Dokumenten, und bei WebM sagt die Seite, ob es Ton oder Video ist.
+Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text, bei
+Office-Dokumenten und bei MP4. Bei WebM sagt die Seite, ob es Ton oder Video ist. Eine MP4-Datei mit
+einer allgemeinen Kennung wie `mp42` oder `isom` gilt als Ton, wenn ihr Name auf `.m4a` oder `.m4b`
+endet oder die Seite es sagt, außer sie hat eine Videospur.
 
 **Grenzen.**
 
@@ -108,7 +110,9 @@ Office-Dokumenten, und bei WebM sagt die Seite, ob es Ton oder Video ist.
 - Eine Nachricht enthält bis zu 20 Fotos und Videos oder eine andere Datei, mit bis zu 2000 Zeichen
   Text.
 - Je App-Prozess laufen drei Uploads einer Person gleichzeitig und insgesamt 120 MB angekündigte
-  Uploads. Darüber hinaus lautet die Antwort `busy` mit `Retry-After`.
+  Uploads. Hat in den letzten 10 Minuten ein anderer Kunde einen Upload angefragt, bekommt ein Kunde
+  keinen neuen Upload, der ihn davon über 78 MB brächte; laufende Uploads laufen weiter. Ein Upload,
+  der keinen Platz bekommt, wird mit `busy` und `Retry-After` beantwortet.
 - Ein Upload endet mit `upload_timeout` nach 60 Sekunden ohne ein Byte oder nach einer Zeit, die sich
   aus seiner angekündigten Länge ergibt: 120 Sekunden, beim größten bis zu etwa 524 Sekunden.
 - Eine Tagesmenge je Person ist nicht eingestellt. Wer eine setzen will, trägt `media_upload_limits`
@@ -121,7 +125,10 @@ Office-Dokumenten, und bei WebM sagt die Seite, ob es Ton oder Video ist.
 mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut
 eine Nachricht nur aus Quittungen, der Server übernimmt also keine Dateiadresse von der Seite. Sync
 und Verlauf führen die Dateien einer Nachricht ohne ihre Adressen auf. `DELETE .../media` entfernt
-Uploads, die nicht gesendet wurden.
+Uploads, die nicht gesendet wurden. Es lehnt ab und entfernt nichts, wenn eine Quittung abgelaufen
+ist (`upload_expired`), die Person kein Mitglied des Raums mehr ist (`forbidden`), der Raum
+archiviert ist (`room_archived`) oder eine Nachricht der Person im Raum eine der Dateien enthält
+(`file_sent`).
 
 **In Matrix.** Eine Nachricht mit einer Datei hat die Standardform. Eine Nachricht mit mehreren Dateien
 trägt die Standardfelder der ersten und alle unter `org.gremion.message.files`

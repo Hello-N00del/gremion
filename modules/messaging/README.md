@@ -93,8 +93,10 @@ A chat poll is an opinion poll, not a resolution
 | Download only | HEIC, PDF, plain text (`.txt`), Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); pictures and videos sent as "File" |
 | Refused | everything else, among it SVG, HTML and office documents with macros |
 
-The type is read from the bytes of the file. The name counts only for plain text and office
-documents, and for WebM the page says whether it is sound or video.
+The type is read from the bytes of the file. The name counts only for plain text, office documents
+and MP4. For WebM the page says whether it is sound or video. An MP4 file of a general brand, such as
+`mp42` or `isom`, is sound when its name ends in `.m4a` or `.m4b` or the page says so, unless it has
+a video track.
 
 **Limits.**
 
@@ -102,7 +104,9 @@ documents, and for WebM the page says whether it is sound or video.
 - One message holds up to 20 photos and videos, or one other file, with up to 2000 characters of
   text.
 - Per app process, three uploads of one person run at the same time, and 120 MB of announced uploads
-  in all. Otherwise the answer is `busy` with `Retry-After`.
+  in all. While another customer has asked for an upload within the last 10 minutes, one customer
+  gets no new upload that would take it past 78 MB of them; uploads already running go on. An upload
+  that gets no place is answered `busy` with `Retry-After`.
 - An upload ends with `upload_timeout` after 60 seconds without a byte, or after a time that follows
   from its announced length: 120 seconds, up to about 524 seconds for the largest.
 - No daily amount per person is configured. To set one, add `media_upload_limits` (a list of
@@ -114,7 +118,9 @@ documents, and for WebM the page says whether it is sound or video.
 receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one
 message from receipts only, so the server takes no file address from the page. Sync and history
 list the files of a message without their addresses. `DELETE .../media` removes uploads that were
-not sent.
+not sent. It refuses, and removes nothing, when a receipt has expired (`upload_expired`), the person
+is no member of the room any more (`forbidden`), the room is archived (`room_archived`) or a message
+of the person in the room holds one of the files (`file_sent`).
 
 **In Matrix.** A message with one file has the standard form. A message with several files carries
 the standard fields of the first one and all of them under `org.gremion.message.files`

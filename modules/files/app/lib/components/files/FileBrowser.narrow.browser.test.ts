@@ -16,9 +16,11 @@ vi.mock('$lib/i18n', async () => {
   const de = (await import('$lib/i18n/messages/de.json')).default as Record<string, string>
   return { t: readable((key: string) => de[key] ?? key), lang: readable('de') }
 })
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }))
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }))
 
 import FileBrowser from './FileBrowser.svelte'
+import { __resetImport } from '$lib/files/import-run'
+import de from '$lib/i18n/messages/de.json'
 
 const FILES = [
   { path: 'Protokolle/Sitzung der Fachschaftenkonferenz vom 14. Oktober mit allen Anlagen und Beschluessen.odt', name: 'Sitzung der Fachschaftenkonferenz vom 14. Oktober mit allen Anlagen und Beschluessen.odt', is_dir: false, etag: 'a', size: 2048, last_modified: '2026-11-01T10:00:00Z' },
@@ -29,16 +31,14 @@ const FILES = [
 let asserted = 0
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
 
-async function mount(width: number) {
+const listing = () =>
+  new Response(JSON.stringify({ success: true, files: FILES }), { headers: { 'content-type': 'application/json' } })
+
+async function mount(width: number, onWrite: (url: string) => Promise<Response> = async () => listing()) {
   await vpage.viewport(width, 800)
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'content-type': 'application/json' }),
-      text: async () => JSON.stringify({ success: true, files: FILES })
-    }))
+    vi.fn(async (url: string, init?: RequestInit) => (init?.method ? onWrite(url) : listing()))
   )
   document.body.style.margin = '0'
   // A phone page keeps a gutter around the content; the shell does that in the app.
@@ -60,6 +60,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  __resetImport()
   vi.unstubAllGlobals()
   document.body.style.removeProperty('margin')
   document.body.replaceChildren()
@@ -168,11 +169,50 @@ describe('creating a folder on a phone', () => {
   for (const width of [320, 360, 640, 1280]) {
     test(`${width} px: the new-folder dialog's field is a touch target inside the viewport and the page does not scroll sideways`, async () => {
       const { host } = await mount(width)
-      const open = [...host.querySelectorAll('.fb-toolbar .btn')].find((b) => /Ordner/.test(b.textContent ?? '')) as HTMLElement
+      const open = [...host.querySelectorAll('.fb-toolbar .btn')].find((b) => b.textContent?.trim() === de['files.newFolder']) as HTMLElement
       expect(open, 'new folder button').toBeTruthy()
       open.click()
       await nextFrame()
       expectDialogField(document.querySelector('[role="dialog"] input') as HTMLInputElement, width)
+      asserted++
+    })
+  }
+})
+
+// An import on a phone: the question about a file of another size, a file that is going and one that failed, with
+// long names that have no place to break.
+describe('an import on a phone', () => {
+  const LONG = 'Anlage_zum_Protokoll_der_Fachschaftenkonferenz_ohne_eine_einzige_Stelle_zum_Umbrechen_2026.pdf'
+  const inside = (root: ParentNode, selector: string, width: number) => {
+    const all = [...root.querySelectorAll(selector)].filter(visible)
+    expect(all.length, selector).toBeGreaterThan(0)
+    for (const el of all) expect(rect(el).right, `${selector} pokes out of the ${width} px viewport`).toBeLessThanOrEqual(width + 0.5)
+  }
+
+  for (const width of [320, 375]) {
+    test(`${width} px: the question, the progress and the failures fit, the buttons are touch targets`, async () => {
+      const { host } = await mount(width, (url) =>
+        url.includes('refused') ? Promise.resolve(new Response('{}', { status: 403 })) : new Promise<Response>(() => {}),
+      )
+      const data = new DataTransfer()
+      for (const name of ['Foto.png', `refused_${LONG}`, LONG]) data.items.add(new File(['xx'], name))
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      input.files = data.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+
+      await expect.poll(() => document.querySelector('[role="dialog"]')).toBeTruthy()
+      const dialog = document.querySelector('[role="dialog"]')!
+      inside(dialog, 'button, li, p', width)
+      const skip = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === de['files.importSkip'])!
+      skip.click()
+
+      await expect.poll(() => host.querySelector('.imp-failed li')).toBeTruthy()
+      await nextFrame()
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
+      inside(host, '.imp li span, .imp progress, .imp-actions .btn, .fb-toolbar .btn, .fb-hint', width)
+      for (const b of host.querySelectorAll('.imp-actions .btn, .fb-toolbar .btn')) {
+        expect(rect(b).height, `${b.textContent?.trim()} height`).toBeGreaterThanOrEqual(44)
+      }
       asserted++
     })
   }

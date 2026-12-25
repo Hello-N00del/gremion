@@ -7,6 +7,7 @@ import type { SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import { listOrgUnitMembers, getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit, seesAllGovernance } from '$lib/server/governance/visibility'
+import { administersMembersOf, nameFor } from '$lib/server/members/address'
 import { addMember } from '$lib/server/governance/provisioning/orchestrator'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
@@ -42,8 +43,9 @@ export const GET: RequestHandler = async (event) => {
   }
   // R29-F104-KTWIN (kernel twin of F1-FIX-04 / S3#33, operator decision D-3):
   // the unit must be visible to the caller (a committee_only unit only to its
-  // members and CouncilAdmins), and email addresses go only to members of the
-  // same unit or a CouncilAdmin (data minimisation, DSGVO Art. 5(1)(c)). The 404
+  // members and CouncilAdmins), and an email address goes only to the person
+  // themself and to whoever administers this committee's people (data
+  // minimisation, DSGVO Art. 5(1)(c); lib/server/members/address.ts). The 404
   // for a hidden unit matches the one for a missing unit, so its existence does
   // not leak.
   const unit = await getOrgUnit(params.id)
@@ -52,15 +54,17 @@ export const GET: RequestHandler = async (event) => {
   if (!canSeeOrgUnit(user, unit, isUnitMember)) {
     return json({ success: false, error: 'Not found' }, { status: 404 })
   }
-  const mayReadEmail = seesAllGovernance(user) || isUnitMember
+  const administers = await administersMembersOf(user, params.id)
   const members = await listOrgUnitMembers(params.id)
   const kc = getKeycloakAdminClient(locals.tenant)
   const enriched = await Promise.all(
     members.map(async (m) => {
       try {
         const u = await kc.getUser(m.user_keycloak_id)
-        const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username
-        return { ...m, email: mayReadEmail ? u.email : null, name }
+        // a reader who is not told the address is not told a user name that is one either
+        const mayRead = administers || m.user_keycloak_id === user.id
+        const name = nameFor(u, m.user_keycloak_id, mayRead)
+        return { ...m, email: mayRead ? u.email : null, name }
       } catch {
         return { ...m, email: null, name: null }
       }

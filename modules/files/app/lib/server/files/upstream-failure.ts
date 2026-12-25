@@ -70,3 +70,13 @@ export function throwBadGateway(err: unknown, tag: string, context: Record<strin
   describeUpstreamFailure(err, tag, context)
   throw error(502, m['files.storageUnavailable']())
 }
+
+/** A failed upload or new folder. What the caller can act on keeps its status: 403 (may not write here) and 507 (no
+ *  room). Every other failure is a 502, Nextcloud's 401 included: a 401 would read as the end of the caller's own
+ *  sign-in. */
+export function throwUploadFailure(err: unknown, tag: string, context: Record<string, unknown> = {}): never {
+  const status = upstreamStatus(err)
+  if (status !== 403 && status !== 507) throwBadGateway(err, tag, context)
+  describeUpstreamFailure(err, tag, context)
+  throw error(status, status === 403 ? m['files.upstreamForbidden']() : m['files.storageFull']())
+}

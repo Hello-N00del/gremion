@@ -25,7 +25,7 @@ import {
   type PollData,
   type PollInfo,
 } from './poll-events.js'
-import { findSent, SEND_ID } from './send-once.js'
+import { findOwn, findSent, SEND_ID } from './send-once.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
 
@@ -196,6 +196,8 @@ export interface MatrixLeafClient {
   getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
   /** The ids of a poll's ends, also when its start is redacted. */
   getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
+  /** Whether one of the newest messages of the person in the room holds one of the files. */
+  holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
   /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
   sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
   /** Send a poll start, vote or end → the new event id. Any other type is refused. */
@@ -409,6 +411,17 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
   }
 
+  // Whether one of the newest messages of the person holds one of the files, read with their own token.
+  async function holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const found = await findOwn(
+      (query) => cs('GET', `${path}?${query}`, userToken),
+      (await whoami(userToken)).userId,
+      (content) => parseFiles(content)?.files.some((file) => file.mxc !== null && mxcs.includes(file.mxc))
+    )
+    return found !== null
+  }
+
   async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')
     return send(userToken, roomId, type, content)
@@ -534,6 +547,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     redactEvent,
     getPoll,
     getPollEndIds,
+    holdsFile,
     sendMessage,
     sendPollEvent,
     setReadMarker,

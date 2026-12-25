@@ -12,8 +12,8 @@ const step = (title, nodeId) => text.walkthroughs.find((w) => w.title === title)
 
 describe('claims about the workflows that must stay true', () => {
   it('verify-gate: it waits for lint, the verify jobs and the image builds, so the glossary does not say it is the last job or waits for the other jobs', () => {
-    // ci.yml: the needs of verify-gate are lint, the verify jobs, docker-build and the filter changes. integration-test,
-    // e2e-smoke and codemap-stale are not among them and can finish after it.
+    // ci.yml: the needs of verify-gate are lint, the verify jobs, docker-build, the filter changes, browser-test and
+    // e2e-smoke. integration-test and codemap-stale are not among them and can finish after it.
     const g = text.glossary['verify-gate']
     expect(g).not.toMatch(/last job/i)
     expect(g).not.toMatch(/waits for the other jobs/i)

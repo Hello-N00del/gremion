@@ -94,9 +94,14 @@ stored text goes later, the attached files at once, and not all of it goes.
   uploaded beside the file.
 - **When a file is not removed.** A deletion made in another chat app removes no file. In an
   encrypted message the address of a file is encrypted too, so its file stays. When the chat server
-  cannot remove a file, the message stays deleted, the chat shows no error and the server log gets
-  a line with the room and the number of files. The removal is not tried again, also not by
-  deleting the message again.
+  cannot remove a file, Gremion tries twice more within the same request, and not at all once five
+  seconds have passed. A file that still stays does not undo the deletion: the message stays
+  deleted, the chat shows no error and the server log gets one line with the room, the number of
+  files, the status or kind of the error and the media ids. Nothing tries again later, also not
+  deleting the message again. An operator removes such a file with the admin API of the chat server
+  (`DELETE /_synapse/admin/v1/media/<server name>/<media id>`). The line can also name a file of
+  another account, when a message written with another chat app named one and the chat server did
+  not answer who uploaded it; a `GET` of the same address says who did.
 - **How long a file that is not removed stays.** It stays in the media store under
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). The 365 days count from the
   last time the file was fetched from the chat server, or from the upload if it never was, so a
@@ -200,8 +205,11 @@ A member sends photos, videos, sound and documents in a chat message, from the p
 - **How long otherwise.** As long as the room: row RC-MSG-ROOM of the
   [retention catalogue](./compliance/retention-catalogue.md).
 - **Uploads that are not sent.** Files are uploaded when the message is sent. When a send is given
-  up and no message can hold them, the page removes what it had uploaded. A file that is left over
-  goes by the 365 days.
+  up and no message can hold them, the page removes what it had uploaded. The server does this only
+  while the upload receipt is valid (60 minutes), for a member of the room and while the room is not
+  archived. Before it removes, it looks for a message of that person in the room that holds the file,
+  and refuses when there is one: a sent file goes with the deletion of its message. It tries the
+  removal once. A file that is left over goes by the 365 days.
 - **What a file carries.** A photo chosen as "Photo or video" is drawn again in the browser before
   the upload, which removes the place and the other camera data. Videos, GIFs and everything sent as
   "File" are stored unchanged and can contain the place where they were taken. The drawing is done by
@@ -295,6 +303,30 @@ are rows of [`compliance/retention-catalogue.md`](compliance/retention-catalogue
 RC-HND-TRACK and RC-HND-SNAP).
 The kernel only guarantees the windows in the table above and the
 tenant-delete crypto-shred contract.
+
+### 2.3 Files in Nextcloud: trash, versions and unfinished uploads
+
+Where the files module runs, the file contents are in Nextcloud, and Nextcloud's
+own background jobs (every 5 minutes, the `nextcloud-cron` service) expire them.
+The kernel sets no retention there: these are Nextcloud's shipped defaults, not
+windows of this document.
+
+- **Trash** (`trashbin_retention_obligation`, default `auto`): a deleted file is
+  not removed because of its age alone. It stays in the trash until the account or
+  the group folder is short of space.
+- **Versions** (`versions_retention_obligation`, default `auto`): older versions of
+  a file are thinned out, in the end to one a day for 30 days and one a week after
+  that. In a group folder a job does this regularly as the versions age. In a
+  personal account it happens when the file is next saved (or moved, or an old
+  version restored), so a file nobody touches again keeps the versions it has. No
+  maximum age is set.
+- **Unfinished uploads** are removed once they are at least 24 hours old, at the
+  latest about two days after the last part, and **deleted calendar
+  entries** for good after 30 days.
+
+A controller who needs a fixed period for trash or versions has the operator set it
+in Nextcloud (`occ config:system:set`); [`ops/pilot-services.md`](ops/pilot-services.md)
+lists what the jobs do.
 
 ---
 

@@ -941,6 +941,15 @@ importers:
       '@gremion/db':
         specifier: workspace:*
         version: link:../db
+      '@gremion/fastify-service-template':
+        specifier: workspace:*
+        version: link:../fastify-service-template
+      '@gremion/tenancy-core':
+        specifier: workspace:*
+        version: link:../tenancy-core
+      fastify:
+        specifier: 5.12.6
+        version: 5.12.6
       jose:
         specifier: ^6.2.12
         version: 6.2.12

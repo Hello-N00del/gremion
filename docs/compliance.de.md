@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=7770078adbdcee891e9904fbf0d83c55c6a48a6d8e862776f408c745b82558eb -->
+<!-- i18n-sync: source=compliance.md sha256=025553965bef84fe5608014b23b467cff769da792d0916be57987c004d87d1be -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -103,9 +103,16 @@ alles wird entfernt.
   Vorschaubild, das die App neben der Datei hochgeladen hat.
 - **Wann eine Datei nicht entfernt wird.** Eine Löschung in einer anderen Chat-App entfernt keine
   Datei. In einer verschlüsselten Nachricht ist auch die Adresse der Datei verschlüsselt, ihre Datei
-  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, bleibt die Nachricht gelöscht,
-  der Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum und der Zahl der
-  Dateien. Das Entfernen wird nicht wiederholt, auch nicht durch erneutes Löschen der Nachricht.
+  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, versucht Gremion es innerhalb
+  derselben Anfrage noch zweimal, und gar nicht mehr, sobald fünf Sekunden vergangen sind. Bleibt
+  eine Datei auch dann, macht das die Löschung nicht rückgängig: Die Nachricht bleibt gelöscht, der
+  Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum, der Zahl der Dateien,
+  dem Status oder der Art des Fehlers und den Medien-IDs. Später wird es nicht erneut versucht, auch
+  nicht durch erneutes Löschen der Nachricht. Eine solche Datei entfernt der Betreiber über die
+  Admin-API des Chat-Servers (`DELETE /_synapse/admin/v1/media/<Servername>/<Medien-ID>`). Die Zeile
+  kann auch eine Datei eines anderen Kontos nennen, wenn eine mit einer anderen Chat-App geschriebene
+  Nachricht sie genannt und der Chat-Server nicht beantwortet hat, wer sie hochgeladen hat; ein
+  `GET` auf dieselbe Adresse nennt das Konto.
 - **Wie lange eine nicht entfernte Datei bleibt.** Sie bleibt im Medienspeicher und unterliegt
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem
   letzten Abruf der Datei vom Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine
@@ -223,8 +230,12 @@ Büroklammer-Menü („Foto oder Video“ oder „Datei“).
 - **Wie lange sonst.** So lange wie der Raum: Zeile RC-MSG-ROOM des
   [Aufbewahrungskatalogs](./compliance/retention-catalogue.md).
 - **Nicht gesendete Uploads.** Dateien werden beim Senden der Nachricht hochgeladen. Wird das Senden
-  aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Eine
-  übrig gebliebene Datei verschwindet nach der 365-Tage-Regel.
+  aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Der
+  Server tut das nur, solange die Upload-Quittung gültig ist (60 Minuten), für ein Mitglied des Raums
+  und solange der Raum nicht archiviert ist. Vor dem Entfernen sucht er nach einer Nachricht dieser
+  Person im Raum, die die Datei enthält, und lehnt ab, wenn es eine gibt: Eine gesendete Datei geht
+  mit dem Löschen ihrer Nachricht. Er versucht das Entfernen einmal. Eine übrig gebliebene Datei
+  verschwindet nach der 365-Tage-Regel.
 - **Was eine Datei enthält.** Ein Foto, das als „Foto oder Video“ gewählt wird, wird vor dem Hochladen
   im Browser neu gezeichnet; dabei werden der Ort und die übrigen Kameradaten entfernt. Videos, GIFs
   und alles, was als „Datei“ gesendet wird, werden unverändert gespeichert und können den Aufnahmeort
@@ -319,6 +330,31 @@ Zeilen von [`compliance/retention-catalogue.md`](compliance/retention-catalogue.
 das seine Daten in einer eigenen Datenbank `t_<hex32>__handover` hält: RC-HND-TRACK und
 RC-HND-SNAP). Der Kernel garantiert nur die Fenster der obigen Tabelle und den
 Crypto-Shredding-Vertrag bei Mandantenlöschung.
+
+### 2.3 Dateien in Nextcloud: Papierkorb, Versionen und unvollendete Uploads
+
+Wo das Dateimodul läuft, liegen die Dateiinhalte in Nextcloud, und die
+Hintergrundaufgaben von Nextcloud (alle 5 Minuten, der Dienst `nextcloud-cron`)
+lassen sie verfallen. Der Kernel setzt dort keine Aufbewahrung: Es gelten die
+ausgelieferten Voreinstellungen von Nextcloud, keine Fenster dieses Dokuments.
+
+- **Papierkorb** (`trashbin_retention_obligation`, Voreinstellung `auto`): Eine
+  gelöschte Datei wird nicht allein wegen ihres Alters entfernt. Sie bleibt im
+  Papierkorb, bis im Konto oder im Gruppenordner der Platz knapp wird.
+- **Versionen** (`versions_retention_obligation`, Voreinstellung `auto`): Ältere
+  Versionen einer Datei werden ausgedünnt, am Ende auf eine je Tag für 30 Tage und
+  danach eine je Woche. Im Gruppenordner erledigt das eine Aufgabe regelmäßig,
+  während die Versionen altern. In einem persönlichen Konto geschieht es, wenn die
+  Datei das nächste Mal gespeichert (oder verschoben, oder eine alte Version
+  wiederhergestellt) wird; eine Datei, die niemand mehr anfasst, behält also die
+  vorhandenen Versionen. Ein Höchstalter ist nicht gesetzt.
+- **Unvollendete Uploads** werden entfernt, sobald sie mindestens 24 Stunden alt sind,
+  spätestens etwa zwei Tage nach dem letzten Teil, **gelöschte
+  Kalendereinträge** nach 30 Tagen endgültig.
+
+Braucht ein Verantwortlicher eine feste Frist für Papierkorb oder Versionen, setzt
+der Betreiber sie in Nextcloud (`occ config:system:set`);
+[`ops/pilot-services.md`](ops/pilot-services.md) führt auf, was die Aufgaben tun.
 
 ---
 

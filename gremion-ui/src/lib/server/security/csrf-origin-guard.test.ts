@@ -34,6 +34,20 @@ describe('csrfOriginGuard', () => {
     expect(resolve).not.toHaveBeenCalled()
   })
 
+  // the guard goes by where a request comes from: one with neither a body nor a content type is refused too
+  it.each<[string, Record<string, string>]>([
+    ['a sibling-tenant Origin', { origin: 'https://tenant-b.example.org' }],
+    ['no Origin and Sec-Fetch-Site same-site', { 'sec-fetch-site': 'same-site' }],
+  ])('refuses a part upload without a body or a content type: %s', async (_, from) => {
+    const resolve = vi.fn(async () => new Response('ok'))
+    const url = new URL(`${ORIGIN}/api/files/upload-chunk?uploadId=a&finalPath=a.txt`)
+    const request = new Request(url, { method: 'POST', headers: { ...cookie, ...from } })
+    const res = (await csrfOriginGuard({ event: { url, request, locals: {} }, resolve } as never)) as Response
+    expect(request.headers.get('content-type')).toBeNull()
+    expect(res.status).toBe(403)
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
   it('refuses Origin: null', async () => {
     const { res } = run({ headers: { ...cookie, origin: 'null' } })
     expect((await res).status).toBe(403)

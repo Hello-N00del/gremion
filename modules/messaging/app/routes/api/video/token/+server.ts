@@ -4,6 +4,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { shownName } from '$lib/server/members/address'
 
 interface TokenRequestBody {
   roomType?: 'room' | 'dm'
@@ -40,6 +41,9 @@ export const POST: RequestHandler = async (event) => {
   const matrixCreds = await backend.resolveMatrixCreds(event)
   const matrixUserId = matrixCreds.userId
 
+  // the other participants see this name: a session name that is an address is not given to them
+  const ownName = user.name ? shownName({ username: user.name }, user.id) : undefined
+
   let roomName: string
   if (roomType === 'room') {
     const matrixRoomId = body.matrixRoomId
@@ -64,7 +68,7 @@ export const POST: RequestHandler = async (event) => {
     roomName = lk.roomNameFromMatrixId(matrixRoomId)
   } else {
     // 'dm' branch: intentionally NOT membership-gated. dmRoomName always embeds the
-    // caller's own id (matrixUserId || user.name || 'self'), so a caller can only
+    // caller's own id (matrixUserId || ownName || 'self'), so a caller can only
     // ever derive the LiveKit room for a DM they are themselves a party to — a
     // documented design decision (#257-1 scope is room calls only).
     const peerMatrixId = body.peerMatrixId
@@ -74,16 +78,16 @@ export const POST: RequestHandler = async (event) => {
         { status: 400 },
       )
     }
-    roomName = lk.dmRoomName(matrixUserId || user.name || 'self', peerMatrixId)
+    roomName = lk.dmRoomName(matrixUserId || ownName || 'self', peerMatrixId)
   }
 
-  const identity = matrixUserId || user.name || 'unknown'
+  const identity = matrixUserId || ownName || 'unknown'
   let token: string
   try {
     token = await lk.mintToken({
       roomName,
       identity,
-      displayName: user.name ?? m['status.unknown'](),
+      displayName: ownName ?? m['status.unknown'](),
       canPublish,
     })
   } catch (err) {

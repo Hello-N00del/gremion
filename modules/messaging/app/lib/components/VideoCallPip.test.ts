@@ -50,8 +50,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mountCall() {
-  const r = render(VideoCallPip, { props: { user: { name: 'Test Person' } as never } })
+async function mountCall(name = 'Test Person') {
+  const r = render(VideoCallPip, { props: { user: { name } as never } })
   startRoomCall(ROOM, 'Testraum')
   const iframe = await waitFor(() => {
     const el = r.container.ownerDocument.querySelector('iframe')
@@ -121,6 +121,15 @@ describe('VideoCallPip on a secondary customer host', () => {
   it('hands the widget this host as its parent URL', async () => {
     const { iframe } = await mountCall()
     expect(new URL(iframe.getAttribute('src') ?? '').searchParams.get('parentUrl')).toBe('https://b.example.org')
+  })
+
+  it.each([
+    ['Test Person', 'Test Person'],
+    ['eli@example.org', 'Unbekannt'],
+    ['eli@example.org Frost', 'Unbekannt'],
+  ])('hands the widget a name, never an address: %s is %s', async (name, shown) => {
+    const { iframe } = await mountCall(name)
+    expect(new URL(iframe.getAttribute('src') ?? '').searchParams.get('displayName')).toBe(shown)
   })
 
   it('answers a message from this host with targetOrigin this host', async () => {

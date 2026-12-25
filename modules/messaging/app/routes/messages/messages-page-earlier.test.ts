@@ -548,6 +548,41 @@ describe('/messages — deletions and the history', () => {
     expect(get(roomStore)[ROOM.roomId]!.historyEnd).toBeUndefined()
   })
 
+  it('says nothing about a request that fails after the page was left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const running = deferred()
+    const first = await open({ history: async () => running.promise })
+    await deliver([{ events: range(5, 34) }])
+    await clickLoad()
+    first.unmount()
+
+    running.resolve(failed)
+    await settle()
+
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['answers', async () => ({ ok: true, json: async () => ({ success: true, data: [ROOM] }) })],
+    ['fails', async () => { throw new Error('offline') }],
+  ])('opens no stream, keeps the rooms and says nothing when the room list %s after the page was left', async (_name, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let arrive!: () => void
+    const late = new Promise<void>((r) => { arrive = r })
+    vi.stubGlobal('fetch', vi.fn(async () => { await late; return answer() }))
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const page = render(Page)
+    await settle()
+    page.unmount()
+
+    arrive()
+    await settle()
+
+    expect([FakeEventSource.instances.length, vi.mocked(toast.error).mock.calls.length]).toEqual([0, 0])
+    // The page opened next asks for itself: a late answer of this one fills and opens nothing.
+    expect([get(roomStore), get(selectedRoomId)]).toEqual([{}, null])
+  })
+
   it('takes a deleted copy of the history over the loaded message', async () => {
     await open({ history: async () => pageOf([msg(1), msg(2, { body: '', deleted: true })]) })
 
@@ -572,7 +607,9 @@ describe('/messages — deletions and the history', () => {
 
     await deliver([{ events: [msg(2)] }])
 
-    expect(texts()).toEqual([poll.question, 'Beitrag 2'])
+    // the poll stands as its card, the question as the legend; the message after it keeps its text line
+    expect(document.body.querySelector('.msg legend')?.textContent).toBe(poll.question)
+    expect(texts()).toEqual([undefined, 'Beitrag 2'])
     expect(get(roomStore)[ROOM.roomId]!.messages[0]!.poll).toEqual(poll)
   })
 })
