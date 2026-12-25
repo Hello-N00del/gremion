@@ -205,6 +205,13 @@ describe('a create with a structure', () => {
     expect(asked).toEqual([{ structure: tree(), enable: ['calendar', 'votes'] }])
   })
 
+  it('a bodyName written with other spaces than the top unit is carried as the name of the top unit', () => {
+    const units = [{ name: 'Rat der  Stadt', kind: 'council', parent: null }]
+    const r = verifyTree({ structure: tree({ units, offices: [] }), bodyName: 'Rat  der Stadt' })
+    // phase A creates the first body from bodyName, so it gets the spelling the structure step looks for
+    expect(r).toMatchObject({ verdict: 'ok', args: { bodyName: 'Rat der Stadt', structure: { units: [{ name: 'Rat der Stadt' }] } } })
+  })
+
   it('a room needs chat and a folder needs files among the modules of this request', () => {
     const units = [{ name: 'Stadtrat', kind: 'council', parent: null, room: true, folder: true }]
     const structure = tree({ units, offices: [] })

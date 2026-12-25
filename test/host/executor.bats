@@ -493,6 +493,14 @@ stopped_in_structure() {
     grep -q '"code":"kind_place"' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
 }
 
+@test "structure: a verb that exits non-zero is not success, whatever it prints" {
+    echo 1 > "${GREMION_ROOT}/structure-exit"
+    queue_with_structure
+    run "$EXEC" --once
+    stopped_in_structure
+    grep -q '"status":"applied"' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
 @test "structure: a verb that fails stops the creation before the router" {
     touch "${GREMION_ROOT}/fail-apply-structure"
     queue_with_structure
