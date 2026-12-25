@@ -912,13 +912,13 @@ describe('DELETE message: the ends of a poll', () => {
     ['an admin\'s', COUNCIL_ADMIN, OTHER, h.redactEventAsAdmin, h.getPollEndIdsAsAdmin],
   ])('that cannot be redacted leave the poll deleted, with one log line (%s deletion)', async (_name, user, sender, redact, read) => {
     h.getEvent.mockResolvedValue(pollBy(sender))
-    const failing = [
-      () => redact.mockImplementation(async (...args: unknown[]) => {
+    const failing: [() => void, string][] = [
+      [() => redact.mockImplementation(async (...args: unknown[]) => {
         if (args.includes(FIRST_END) || args.includes(SECOND_END)) throw inProcess(403)
-      }),
-      () => read.mockRejectedValue(new Error(`no ${EVENT} of ${sender}`)),
+      }), '2 end(s) could not be redacted (403)'],
+      [() => read.mockRejectedValue(new Error(`no ${EVENT} of ${sender}`)), 'the ends could not be read (Error)'],
     ]
-    for (const fail of failing) {
+    for (const [fail, said] of failing) {
       fail()
       vi.mocked(console.error).mockClear()
       redact.mockClear()
@@ -927,6 +927,7 @@ describe('DELETE message: the ends of a poll', () => {
 
       expect(lines()).toHaveLength(1)
       expect(lines()[0]).toContain(ROOM)
+      expect(lines()[0]).toContain(said)
       expect(lines()[0]).not.toMatch(/\$|example\.org|ca-1|m-1/)
     }
   })
