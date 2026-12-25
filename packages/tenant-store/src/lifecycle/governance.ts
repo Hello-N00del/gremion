@@ -13,7 +13,7 @@
 // CONNECT on a governance database goes only to that customer's three roles.
 import type { Sql } from '@gremion/db'
 import { assertTenantId, tenantModuleDbName } from '../names.js'
-import { hasControlChar, runMigrations } from '../runner.js'
+import { hasControlChar, runMigrations, type RunMigrationsHooks } from '../runner.js'
 import { execFormatted, sqlState } from './ddl.js'
 import { lockDownDatabase, openAsOwner } from './enable.js'
 import { LifecycleError, NEVER_OPENED } from './guards.js'
@@ -267,6 +267,8 @@ export interface MigrateGovernanceOptions {
   /** The release this run ships (ledger release_ref, 1-64 printable characters). */
   releaseRef: string
   log?: (line: string) => void
+  /** The runner's preApply: called under the migration lock before each pending file; a throw leaves that file unapplied. */
+  preApply?: RunMigrationsHooks['preApply']
 }
 
 /**
@@ -290,7 +292,14 @@ export async function migrateGovernanceDatabase(
   }
   const sql = await openAsOwner(server, dbName, roles.owner)
   try {
-    const r = await runMigrations({ sql, dir: opts.dir, ledger: GOVERNANCE_LEDGER, releaseRef: ref, ...(opts.log ? { log: opts.log } : {}) })
+    const r = await runMigrations({
+      sql,
+      dir: opts.dir,
+      ledger: GOVERNANCE_LEDGER,
+      releaseRef: ref,
+      ...(opts.log ? { log: opts.log } : {}),
+      ...(opts.preApply ? { hooks: { preApply: opts.preApply } } : {}),
+    })
     return { applied: r.applied, alreadyApplied: r.alreadyApplied }
   } finally {
     await sql.end({ timeout: 5 })
