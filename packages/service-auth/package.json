@@ -2,7 +2,7 @@
   "name": "@gremion/service-auth",
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
-  "description": "What a service needs to check a request: the secret-ref resolver, the access token check and the customer registry reader",
+  "description": "What a service needs to check a request: the secret-ref resolver, the access token check, the customer registry reader and the customer check of a signed-in request",
   "type": "module",
   "private": true,
   "exports": {
@@ -16,6 +16,9 @@
   },
   "dependencies": {
     "@gremion/db": "workspace:*",
+    "@gremion/fastify-service-template": "workspace:*",
+    "@gremion/tenancy-core": "workspace:*",
+    "fastify": "5.12.6",
     "jose": "^6.2.12"
   },
   "devDependencies": {

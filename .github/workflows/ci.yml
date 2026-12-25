@@ -553,9 +553,11 @@ jobs:
   #
   # The legs do not wait for Lint (it took ~95 s that every leg sat out): they start
   # with the run, and verify-gate needs `lint` itself, so a red Lint is still a red
-  # gate; on a pull request a red Lint also cancels the legs (fail-fast-lint). The
-  # one exception is verify-census: it builds every image and is far from the long
-  # pole, so it still waits for Lint (check-ci-docker-filter pins that).
+  # gate; on a pull request a red Lint also cancels the legs (fail-fast-lint). Two
+  # are exceptions, both far from the long pole: verify-census builds every image and
+  # still waits for Lint (check-ci-docker-filter pins that), and
+  # verify-integration-modules waits for it so that it does not take a runner from a
+  # longer leg at the start.
   #
   # FAIL FAST. On a pull request from this repository, a leg that failed cancels
   # the rest of its run, so a red result arrives when the first leg fails instead
@@ -1422,6 +1424,55 @@ jobs:
             ls -l --time-style=+%H:%M:%S -tr .scratch/t079-logs
           fi
 
+  # integration:kernel-api is services/kernel-api's own database suite (pnpm run
+  # test:integration: a scratch PostgreSQL 18 with PgBouncer, and two proofs against a real
+  # Keycloak). integration:module-db runs the database specs of each module
+  # (modules/<id>/test) on a scratch PostgreSQL 18 of its own, with one JetStream server
+  # for the broker specs. Every container is removed by name.
+  verify-integration-modules:
+    name: "Verify: service and module database integration"
+    runs-on: ubuntu-latest
+    needs: lint
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The two Keycloak proofs create their containers inside a test with a time
+      # limit, so the image is pulled before verify starts.
+      - name: Pull the Keycloak image
+        run: docker pull quay.io/keycloak/keycloak:26.6.1
+
+      - name: Run verify (integration:kernel-api, integration:module-db)
+        id: verify
+        run: node scripts/verify/verify.mjs --only integration:kernel-api,integration:module-db
+
+      # The record is the leg's whole product, so it is uploaded even when a suite
+      # failed (verify writes it either way) and a missing record is itself an
+      # error. `steps.verify.outcome` keeps that from firing when the leg never
+      # got as far as running verify (a failed install): that failure is reported
+      # by the step that failed, not buried under a second one.
+      - name: Upload verify record
+        if: ${{ always() && steps.verify.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: record-verify-integration-modules
+          path: scripts/verify/out/*.json
+          if-no-files-found: error
+          retention-days: 7
+
   # census renders the four production compose projects exactly as a host
   # composes them and BUILDS every first-party image to read its HEALTHCHECK, so it
   # is the slowest leg. On a pull request it runs only when something it reads
@@ -1902,6 +1953,8 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────
   # Job 5: End-to-end smoke. Not part of the verify record: it boots things.
+  # verify-gate waits for the job itself. A failed Playwright run leaves its trace
+  # and screenshot in the run's artifacts.
   #
   # Folds the two checks gremion-ui.yml and gremion-public.yml ran that no
   # verify suite covers. Their type checks and unit tests are verify's
@@ -2039,6 +2092,7 @@ jobs:
           KEYCLOAK_ADMIN_CLIENT_SECRET: test-kc-admin-secret
 
       - name: Run Playwright smoke suite
+        id: smoke
         run: pnpm exec playwright test --grep '@smoke'
         working-directory: gremion-ui
         env:
@@ -2057,14 +2111,18 @@ jobs:
           echo "=== preview.log (last 100 lines) ==="
           tail -100 /tmp/preview.log || true
 
-      - name: Upload Playwright report
-        if: failure()
+      # test-results/ is where Playwright keeps the trace and the screenshot of a
+      # failed test. playwright.config.ts names no reporter, so there is no report
+      # folder to upload.
+      - name: Upload Playwright failure traces
+        if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         # Pin matches mobile.yml's existing actions/upload-artifact pin so
         # both workflows stay on the same audited release.
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: playwright-report
-          path: gremion-ui/playwright-report/
+          name: e2e-smoke-failures
+          path: gremion-ui/test-results/
+          if-no-files-found: warn
           retention-days: 7
 
       # gremion-public. Its type check and unit tests are verify's (typecheck's
@@ -2126,6 +2184,66 @@ jobs:
       - name: Remove the gremion-public container
         if: always()
         run: docker rm -f gremion-public-smoke || true
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Job: browser tests. gremion-ui's Vitest projects `browser`, `browser-en` and `browser-dsf2`
+  # (*.browser.test.ts) in Chromium. Not part of the verify record; verify-gate
+  # waits for the job itself. A failed test leaves a screenshot in the run's
+  # artifacts.
+  # ──────────────────────────────────────────────────────────────────────────
+  browser-test:
+    name: Browser tests (gremion-ui)
+    runs-on: ubuntu-latest
+    needs: lint
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: gremion-ui
+
+      # Lays the module pages over gremion-ui/src.
+      - name: Lay down the module pages
+        run: pnpm run pretest:browser
+        working-directory: gremion-ui
+
+      # One step per browser project: a red one does not leave the next without a result.
+      - name: Run browser tests (German browser)
+        run: pnpm exec vitest run --project browser
+        working-directory: gremion-ui
+
+      - name: Run browser tests (native fields in an English browser)
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --project browser-en
+        working-directory: gremion-ui
+
+      - name: Run browser tests (200 percent zoom)
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run --project browser-dsf2
+        working-directory: gremion-ui
+
+      - name: Upload failure screenshots
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: browser-test-failures
+          path: gremion-ui/test-results/
+          if-no-files-found: warn
+          retention-days: 7
 
   # FAIL FAST (see the verify-legs header): one per leg, started only when that leg
   # failed on a pull request from this repository. No checkout, no setup, nothing
@@ -2324,6 +2442,22 @@ jobs:
           REPO: ${{ github.repository }}
         run: /usr/bin/gh run cancel "$RUN_ID" --repo "$REPO"
 
+  fail-fast-verify-integration-modules:
+    name: "Fail fast: verify-integration-modules failed"
+    runs-on: ubuntu-latest
+    needs: verify-integration-modules
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this pull-request run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: /usr/bin/gh run cancel "$RUN_ID" --repo "$REPO"
+
   fail-fast-verify-census:
     name: "Fail fast: verify-census failed"
     runs-on: ubuntu-latest
@@ -2343,8 +2477,9 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────────
   # Job 6: Verify gate. The one place the legs above become a verdict.
   #
-  # Waits for every verify-* leg and for the image builds (which carry no record,
-  # so only their job result counts), merges the legs' records into the record a single
+  # Waits for every verify-* leg and for the image builds, the browser tests and the
+  # end-to-end smoke (those three carry no record, so only their job result
+  # counts), merges the legs' records into the record a single
   # `make verify` would have written (combine-records.mjs: one `--only` record
   # per leg, all for THIS commit, no suite twice) and hands it to the SAME
   # check-record.mjs that scripts/release/sign-release.sh trusts. The merge
@@ -2367,8 +2502,12 @@ jobs:
       - verify-integration-db
       - verify-integration-brokers
       - verify-integration-events-alert
+      - verify-integration-modules
       - verify-census
       - docker-build
+      # Not legs either: no record, the job result is the verdict.
+      - browser-test
+      - e2e-smoke
       # Not a leg: the filter whose result and outputs tell a pull request's legitimate
       # skip of docker-build or the census (nothing changed) from a fail-open one (the
       # filter was cancelled or timed out, has no outputs, and both skip with it).
@@ -2400,8 +2539,8 @@ jobs:
           set -euo pipefail
           # Vacuity floor: a gate that iterates an empty `needs` passes anything.
           total=$(jq 'length' <<<"$NEEDS_JSON")
-          if [ "$total" -lt 14 ]; then
-            echo "::error::verify-gate waits for only $total job(s); expected lint, the eleven verify legs, the image builds and the changes filter"
+          if [ "$total" -lt 18 ]; then
+            echo "::error::verify-gate waits for only $total job(s); expected lint, the thirteen verify legs, the image builds, the changes filter, the browser tests and the end-to-end smoke"
             exit 1
           fi
           # A skip is legitimate only when the filter RAN and found no matching input. A

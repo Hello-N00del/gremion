@@ -208,6 +208,11 @@ export class ServiceFilesClient implements FilesBackendPort {
     return res.entries ?? []
   }
 
+  /** The files service has no call for this, so nothing is known: Nextcloud still refuses what may not be written. */
+  async mayCreate(): Promise<boolean> {
+    return true
+  }
+
   async download(webdavPath: string, uname: string): Promise<Response> {
     const headers = this.buildHeaders({ 'content-type': 'application/json' })
     // Returns the raw streaming Response (binary body preserved for the route).
@@ -221,11 +226,16 @@ export class ServiceFilesClient implements FilesBackendPort {
     )
   }
 
-  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string): Promise<void> {
+  async upload(
+    webdavPath: string, uname: string, body: BodyInit, contentType: string, opts: { onlyNew?: boolean; length?: number } = {},
+  ): Promise<void> {
     const headers = this.buildHeaders({
       'content-type': contentType,
       'x-webdav-path': webdavPath,
       'x-webdav-user': uname,
+      ...(opts.onlyNew ? { 'x-only-new': 'true' } : {}),
+      // the leaf must not take a stream that breaks off for a whole file either
+      ...(opts.length !== undefined && body instanceof ReadableStream ? { 'content-length': String(opts.length) } : {}),
     })
     await this.leafFetchRaw('upload', 'POST', '/api/v1/upload', headers, body, false)
   }
@@ -256,6 +266,8 @@ export class ServiceFilesClient implements FilesBackendPort {
       // encoded segment by segment: a header holds printable ASCII only. The leaf decodes it once.
       'x-final-path': encodeRelPath(input.sanitizedPath),
       ...(input.totalSize ? { 'x-total-size': input.totalSize } : {}),
+      ...(input.overwrite ? { 'x-overwrite': 'true' } : {}),
+      ...(input.length !== undefined && input.body instanceof ReadableStream ? { 'content-length': String(input.length) } : {}),
     })
     const res = await this.leafFetchRaw(
       'upload-chunk',

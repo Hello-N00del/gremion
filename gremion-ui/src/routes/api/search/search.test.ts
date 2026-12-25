@@ -360,6 +360,21 @@ describe('people', () => {
     }
   })
 
+  it('a part of a name that is an address is no part of the name a non-admin finds and is shown', async () => {
+    const address = 'eli@council-sample.example.org'
+    REALMS['realm-a']!.push({ id: 'a-eli', username: 'eli', email: address, firstName: address, lastName: 'Frost', enabled: true })
+    MEMBERSHIPS['a-eli'] = ['u-fin']
+    try {
+      expect((await search('frost')).people).toEqual([{ id: 'eli', label: 'Frost', hint: 'Finanzen', href: '/members?member=eli' }])
+      expect((await search(address)).people).toEqual([])
+      // An admin sees the directory as it is.
+      expect((await search(address, ADMIN)).people.map((p) => p.label)).toEqual([`${address} Frost`])
+    } finally {
+      REALMS['realm-a']!.pop()
+      delete MEMBERSHIPS['a-eli']
+    }
+  })
+
   it('a Guest finds no people: the member directory is a Member page', async () => {
     expect((await search('kowal', GUEST)).people).toEqual([])
     expect(adminUrls).toEqual([])

@@ -99,7 +99,7 @@ services:
       # (bearer) answer so a release gate can tell the new colour from the old.
       GREMION_RELEASE_REF: ${IMAGE_TAG:?IMAGE_TAG required}
       # adapter-node refuses any request body above 512K by default, which cuts every file and
-      # image upload; the Files client refuses files above the same 100 MiB.
+      # image upload. One request holds at most 100 MiB; the Files page sends a large file in parts.
       BODY_SIZE_LIMIT:          100M
       AUTH_SECRET:              ${AUTH_SECRET}
       AUTH_KEYCLOAK_ID:         ${AUTH_KEYCLOAK_ID:-gremion-ui}

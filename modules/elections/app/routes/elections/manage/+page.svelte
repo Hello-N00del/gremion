@@ -154,7 +154,7 @@
 
 <PageTitle title={$t('elections.manageElections')} />
 
-<div class="mx-auto max-w-3xl space-y-8 p-6">
+<div class="election-page mx-auto max-w-3xl space-y-8 p-6">
   <div class="flex items-center gap-3">
     <a href="/elections" class="text-sm text-ink-muted hover:underline">{$t('votes.votes')}</a>
   </div>
@@ -295,3 +295,8 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .election-page { max-width: min(48rem, 100%); }
+</style>

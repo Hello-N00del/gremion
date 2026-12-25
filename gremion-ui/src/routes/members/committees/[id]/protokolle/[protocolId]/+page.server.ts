@@ -7,6 +7,8 @@ import { hasRole, Role } from '$lib/auth'
 import { evaluateApprover, listOtherEligible } from '$lib/governance/protocol-approval'
 import { canDeleteDraft, canWithdrawSubmission } from '$lib/governance/protocol-lifecycle'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { seesAllGovernance } from '$lib/server/governance/visibility'
+import { administersMembersOf, nameFor } from '$lib/server/members/address'
 
 type AttendanceStatus = 'present' | 'absent' | 'excused'
 
@@ -60,6 +62,11 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
   // the catalogue's unknown-name when it cannot be read (never the raw id). A failed lookup is logged
   // once per person with its kind and status, never a message body or a token.
   const kc = getKeycloakAdminClient(locals.tenant)
+  // A user name that is an address is a name only for who may read the address (lib/server/members/address.ts).
+  // A committee's administrator administers its people only: who submitted or approved can be somebody else.
+  const administers = await administersMembersOf(user, params.id)
+  const administersAll = seesAllGovernance(user)
+  const roster = new Set(members.map((m) => m.user_keycloak_id))
   const nameMap: Record<string, string> = {}
   const unresolved = new Set<string>()
   const resolveName = async (id: string, lookup: NameLookup): Promise<string> => {
@@ -67,7 +74,7 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
     if (unresolved.has(id)) return unknownName()
     try {
       const u = await kc.getUser(id)
-      const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username
+      const name = nameFor(u, id, administersAll || id === user.id || (administers && roster.has(id)))
       if (!name) throw new Error('empty name')
       nameMap[id] = name
       return name

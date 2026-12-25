@@ -46,6 +46,13 @@ describe('Settings > Profil (server-rendered)', () => {
     expect(body).toContain('Namen speichern')
   })
 
+  test('both name fields are described by the sentence that says who sees the names', () => {
+    const body = html()
+    expect(body).toMatch(/<p id="profil-name-use"[^>]*>Andere Mitglieder sehen deinen Vor- und Nachnamen, zum Beispiel in Protokollen, Anwesenheitslisten und Mitgliederlisten\.<\/p>/)
+    expect(body).toMatch(/<input[^>]*name="firstName"[^>]*aria-describedby="profil-name-use"/)
+    expect(body).toMatch(/<input[^>]*name="lastName"[^>]*aria-describedby="profil-name-use"/)
+  })
+
   test('the name form carries no user id field: the target is the session user', () => {
     const body = html()
     expect(body).not.toMatch(/name="(id|userId|sub|email|username|enabled|attributes)"/)
