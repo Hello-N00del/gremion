@@ -310,13 +310,26 @@ export async function createEvent(sql: Sql, input: CreateEventInput): Promise<Db
   return reloaded
 }
 
+/** The row an update was meant for is not there. */
+export class EventGoneError extends Error {
+  constructor(id: string) {
+    super(`updateEvent: event ${id} vanished`)
+    this.name = 'EventGoneError'
+  }
+}
+
+/**
+ * Changes an event and enqueues the CalDAV update. Throws EventGoneError, before it writes anything else, if
+ * the row is not there. Run it inside a transaction: the update then locks the row until the end, so a
+ * removal cannot take it in between.
+ */
 export async function updateEvent(sql: Sql, id: string, input: UpdateEventInput): Promise<DbEvent> {
   // K4#5: description / location / event type are NULLABLE columns, so "key
   // absent" (leave alone) and "key = null" (clear) must be told apart. COALESCE
   // cannot: COALESCE(null, col) is a silent no-op, so a field could never be
   // cleared. Those three use CASE on key presence; the NOT NULL columns keep
   // COALESCE (null there is never a meaningful value).
-  await sql`
+  const updated = await sql<{ id: string }[]>`
     UPDATE calendar_events SET
       title              = COALESCE(${input.title ?? null}, title),
       description        = CASE WHEN ${input.description !== undefined} THEN ${input.description ?? null} ELSE description END,
@@ -329,7 +342,9 @@ export async function updateEvent(sql: Sql, id: string, input: UpdateEventInput)
       is_multi_committee = COALESCE(${input.isMultiCommittee ?? null}, is_multi_committee),
       updated_at         = now()
     WHERE id = ${id}
+    RETURNING id
   `
+  if (updated.length === 0) throw new EventGoneError(id)
 
   if (input.committeeIds !== undefined) {
     await sql`DELETE FROM event_committees WHERE event_id = ${id}`
@@ -362,16 +377,23 @@ export async function updateEvent(sql: Sql, id: string, input: UpdateEventInput)
   }
 
   const reloaded = await getEvent(sql, id)
-  if (!reloaded) throw new Error(`updateEvent: event ${id} vanished`)
+  if (!reloaded) throw new EventGoneError(id)
   return reloaded
 }
 
-/** Deletes event + enqueues CalDAV delete. Returns caldav_uid if it had one. */
-export async function deleteEvent(sql: Sql, id: string): Promise<string | null> {
+/**
+ * Deletes event + enqueues CalDAV delete. Returns caldav_uid if it had one, null if it had none, and
+ * undefined, with nothing written, if the row was not there. Run it inside a transaction: the row lock
+ * lasts only as long as one.
+ */
+export async function deleteEvent(sql: Sql, id: string): Promise<string | null | undefined> {
+  // Lock the row before the queue entry: that entry takes a key lock on it, and two removals holding
+  // one each would wait for each other's DELETE.
   const uidRows = await sql<{ caldav_uid: string | null }[]>`
-    SELECT caldav_uid FROM calendar_events WHERE id = ${id}
+    SELECT caldav_uid FROM calendar_events WHERE id = ${id} FOR UPDATE
   `
-  const caldavUid = uidRows[0]?.caldav_uid ?? null
+  if (uidRows.length === 0) return undefined
+  const caldavUid = uidRows[0]!.caldav_uid
 
   // Enqueue delete FIRST so caldav_uid survives event row removal.
   if (caldavUid) {
@@ -386,7 +408,8 @@ export async function deleteEvent(sql: Sql, id: string): Promise<string | null> 
 }
 
 /**
- * Bulk-deletes events matching (source, external_id). Used by automation re-sync.
+ * Bulk-deletes the events matching (source, external_id) when the call selects them. Used by automation
+ * re-sync. Run it inside a transaction: the row locks last only as long as one.
  * Returns the ids of the deleted rows (not just a count) so callers can
  * enqueue a per-event outbox row (e.g. event.deleted with eventDbId) for
  * each deletion, matching the AsyncAPI contract's per-event payload shape.
@@ -399,6 +422,8 @@ export async function deleteEventsByExternalId(
   const rows = await sql<{ id: string; caldav_uid: string | null }[]>`
     SELECT id, caldav_uid FROM calendar_events
     WHERE source = ${source} AND external_id = ${externalId}
+    ORDER BY id
+    FOR UPDATE
   `
   for (const row of rows) {
     if (row.caldav_uid) {
@@ -408,9 +433,10 @@ export async function deleteEventsByExternalId(
       `
     }
   }
-  await sql`
-    DELETE FROM calendar_events
-    WHERE source = ${source} AND external_id = ${externalId}
-  `
-  return rows.map((row) => row.id)
+  if (rows.length === 0) return []
+  // By id, not by (source, external_id) again: removed are the rows locked above, which are the ones
+  // queued for the shared calendar and returned to the caller.
+  const ids = rows.map((row) => row.id)
+  await sql`DELETE FROM calendar_events WHERE id = ANY(${ids}::uuid[])`
+  return ids
 }

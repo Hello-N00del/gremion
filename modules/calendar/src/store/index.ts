@@ -18,6 +18,7 @@ export {
   deleteEvent,
   deleteEventsByExternalId,
   findEventByExternalId,
+  EventGoneError,
 } from './events.js'
 
 export type { DbEventType } from './event-types.js'

@@ -187,6 +187,8 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
     committeeIds: d.committeeIds,
     recurrence,
   })
+  // Another call removed the event after the read above.
+  if (!updated) return json({ success: false, error: 'Not found' }, { status: 404 })
 
   return json({ success: true, data: updated })
 }
@@ -222,6 +224,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 
-  await backend.deleteEvent(params.id!)
+  const caldavUid = await backend.deleteEvent(params.id!)
+  // No uid back for an event that was read with one: another call removed it after that read.
+  if (existing.caldavUid && caldavUid === null) {
+    return json({ success: false, error: 'Not found' }, { status: 404 })
+  }
   return json({ success: true, data: null })
 }

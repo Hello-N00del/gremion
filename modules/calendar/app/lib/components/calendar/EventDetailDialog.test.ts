@@ -76,6 +76,17 @@ describe('event details: delete confirmation', () => {
     expect(onDeleted).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('an event that is already gone is reported as deleted and closes, without an error', async () => {
+    const { onClose, onDeleted } = mount()
+    fetchSpy.mockResolvedValue(new Response(null, { status: 404 }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Löschen' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }))
+    // onDeleted is the page's reload of the list.
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
+    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('event details: edit button', () => {
