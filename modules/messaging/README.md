@@ -105,7 +105,8 @@ a video track.
   text.
 - Per app process, three uploads of one person run at the same time, and 120 MB of announced uploads
   in all. While another customer has asked for an upload within the last 10 minutes, one customer
-  gets at most 78 MB of them. Otherwise the answer is `busy` with `Retry-After`.
+  gets no new upload that would take it past 78 MB of them; uploads already running go on. An upload
+  that gets no place is answered `busy` with `Retry-After`.
 - An upload ends with `upload_timeout` after 60 seconds without a byte, or after a time that follows
   from its announced length: 120 seconds, up to about 524 seconds for the largest.
 - No daily amount per person is configured. To set one, add `media_upload_limits` (a list of

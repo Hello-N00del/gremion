@@ -1,11 +1,11 @@
-// How many uploads the process takes at once. While it handles an upload, the upload route holds the file about
-// four times (measured: the body as it arrives, the form, a copy and the request to the chat server), in a
-// container of 1 GiB. In memory, for this process alone.
+// How many uploads the process takes at once. While it handles an upload, the upload route holds about four
+// times the size of the file (measured), in a container of 1 GiB. In memory, for this process alone.
 
 const PER_PERSON = 3
 const ALL_BYTES = 120_000_000
-// The share of one customer while another uploads too, so that one does not keep the others out: three of the
-// largest fit in it, and two beside it. A customer that uploads alone has all of ALL_BYTES.
+// While another customer has asked for a place, one customer gets no new place that would take it past this;
+// the places it has stay until those uploads end. Three of the largest fit in it, and two beside it. A customer
+// that uploads alone has all of ALL_BYTES.
 const CUSTOMER_BYTES = 78_000_000
 // A customer counts as uploading this long after it last asked for a place, refused or not. No upload takes as
 // long.
