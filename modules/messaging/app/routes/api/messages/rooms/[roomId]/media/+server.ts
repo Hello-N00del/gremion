@@ -1,122 +1,136 @@
-import { error, json } from '@sveltejs/kit'
-import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
+// POST /api/messages/rooms/[roomId]/media: one file of a message to come, in the multipart field "file", with
+// the optional fields width, height and claim. It is checked, stored in the chat server with the caller's own
+// token and answered with a receipt, from which POST .../files builds the message. No address of the chat
+// server is answered. DELETE { receipts } removes the files of uploads that were then not sent, while their
+// receipts are valid. Error answers are codes, never sentences.
+import { json } from '@sveltejs/kit'
+import { z } from 'zod'
+import type { RequestHandler } from './$types'
+import { MAX_FILE_BYTES, MAX_FILES } from '$lib/components/messaging/attachment-rules'
+import { isRoomArchived } from '$lib/server/messages/admin/room-admin'
 import { getMessagesBackend } from '$lib/server/messages/backend'
-import type { SessionUser } from '$lib/auth'
-import { mediaUrl, verifyMedia } from '$lib/server/messages/media-url'
+import { cleanFileName } from '$lib/server/messages/files/file-name'
+import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
+import { statusOf } from '$lib/server/messages/files/file-response'
+import { detectFileType } from '$lib/server/messages/files/file-type'
+import { takeUploadPlace } from '$lib/server/messages/files/upload-budget'
+import { removeFiles } from '$lib/server/messages/files/remove-files'
+import { formBoundary, readUploadForm } from '$lib/server/messages/files/upload-form'
+import { pollCaller, readBody, refuse } from '$lib/server/messages/polls/poll-request'
+import { currentTenantId } from '$lib/server/tenant/context'
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MB
-const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'application/pdf', 'text/plain']
+// The cap of the request: the file with its form around it. The body size guard holds the same figure.
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024 // 20 MiB
 
-function requireAuth(event: RequestEvent): SessionUser {
-  const user = event.locals.user as SessionUser | undefined
-  if (!user) throw error(401, 'Unauthenticated')
-  return user
+const discardSchema = z.object({ receipts: z.array(z.string()).min(1).max(MAX_FILES) }).strict()
+
+/** A side of a picture as the page says it: a whole number from 1 to 20000. */
+function side(value: FormDataEntryValue | null): number | undefined {
+  const number = typeof value === 'string' && /^\d{1,5}$/.test(value) ? Number(value) : 0
+  return number >= 1 && number <= 20000 ? number : undefined
 }
 
-// Upload and download are both room-scoped: the caller must be a member of the room.
-async function requireRoomMember(event: RequestEvent, roomId: string): Promise<void> {
-  const backend = getMessagesBackend()
-  const creds = await backend.resolveMatrixCreds(event)
-  if (!creds.userId || !(await backend.synapse().isRoomMember(roomId, creds.userId))) {
-    throw error(403, 'Not a member of this room')
-  }
-}
-
-async function getKeycloakJwt(event: RequestEvent): Promise<string> {
-  const authHeader = event.request.headers.get('Authorization')
-  if (authHeader?.startsWith('Bearer ')) return authHeader.slice(7)
-  const session = await event.locals.auth()
-  const accessToken = (session as unknown as { accessToken?: string })?.accessToken
-  if (!accessToken) throw error(401, 'No Keycloak access token in session')
-  return accessToken
-}
-
-// Content types that are safe to echo. Anything else (html, svg, xml, js, ...) is
-// served as an opaque download.
-const SAFE_DOWNLOAD_TYPES = new Set([
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
-  'video/mp4', 'video/webm', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/webm', 'audio/wav',
-  'application/pdf', 'text/plain',
-])
-
-function safeContentType(upstream: string | undefined): string {
-  const base = (upstream ?? '').split(';')[0]!.trim().toLowerCase()
-  return SAFE_DOWNLOAD_TYPES.has(base) ? base : 'application/octet-stream'
-}
-
-// Documented request shape: `multipart/form-data` with a single `file` field.
-// The Content-Type allowlist is enforced against the UPLOADED FILE's own MIME
-// type (file.type), NOT the request Content-Type — the request Content-Type is
-// always `multipart/form-data; boundary=…`, which by construction never matches
-// a media prefix. (The previous implementation allowlisted the request
-// Content-Type and then called formData(): multipart 415'd on the allowlist and
-// a raw body 500'd inside formData(); no shape satisfied both.)
 export const POST: RequestHandler = async (event) => {
-  requireAuth(event)
-  await requireRoomMember(event, event.params.roomId ?? '')
+  const caller = await pollCaller(event)
+  if (caller instanceof Response) return caller
+  const { userId, accessToken, mc } = caller
+  const { roomId } = event.params
+  if (!roomId) return refuse(404, 'not_found')
+  if (!(await getMessagesBackend().synapse().isRoomMember(roomId, userId))) return refuse(403, 'forbidden')
 
-  const contentLength = parseInt(event.request.headers.get('Content-Length') ?? '0', 10)
-  if (contentLength > MAX_UPLOAD_BYTES) throw error(413, 'File too large (max 20 MB)')
+  const header = event.request.headers.get('Content-Length') ?? ''
+  // Without an announced length the request counts as the largest.
+  const length = /^\d+$/.test(header) ? Number(header) : MAX_UPLOAD_BYTES
+  if (length > MAX_UPLOAD_BYTES) return refuse(413, 'file_too_large')
 
-  const requestContentType = event.request.headers.get('Content-Type') ?? ''
-  if (!requestContentType.toLowerCase().includes('multipart/form-data')) {
-    throw error(415, 'Expected multipart/form-data upload with a "file" field')
+  const boundary = formBoundary(event.request.headers.get('Content-Type'))
+  if (!boundary || !event.request.body) return refuse(400, 'invalid_request')
+
+  // Before the body is read: the place stands for the memory the file takes.
+  const release = takeUploadPlace(currentTenantId(), userId, length)
+  if (!release) {
+    const busy = refuse(503, 'busy')
+    busy.headers.set('Retry-After', '2')
+    return busy
   }
-
-  let formData: FormData
   try {
-    formData = await event.request.formData()
-  } catch {
-    throw error(400, 'Invalid multipart form data')
+    let form: FormData | null
+    try {
+      form = await readUploadForm(event.request.body, boundary, length)
+    } catch {
+      return refuse(400, 'invalid_request')
+    }
+    if (!form) return refuse(408, 'upload_timeout')
+    const file = form.get('file')
+    if (!(file instanceof File)) return refuse(400, 'invalid_request')
+    if (file.size === 0) return refuse(400, 'file_empty')
+    if (file.size > MAX_FILE_BYTES) return refuse(413, 'file_too_large')
+
+    const data = await file.arrayBuffer()
+    const claim = form.get('claim')
+    const type = detectFileType(new Uint8Array(data), file.name, typeof claim === 'string' ? claim : undefined)
+    if (!type) return refuse(415, 'type_not_allowed')
+    const name = cleanFileName(file.name, type)
+
+    let mxc: string
+    try {
+      // Without its name: the name is in the message, and an address with a name in it would stand in logs.
+      mxc = await mc.uploadMedia(accessToken, data, type, '')
+    } catch (err) {
+      // The daily amount of a person, which the chat server counts.
+      if (err instanceof Error && err.message.includes('M_USER_LIMIT_EXCEEDED')) return refuse(429, 'upload_limit')
+      console.error('[messages] an upload failed', statusOf(err))
+      return refuse(503, 'chat_unavailable')
+    }
+
+    // Width and height are the only values taken from the page. They only reserve space on the screen.
+    const [width, height] = [side(form.get('width')), side(form.get('height'))]
+    const receipt = signReceipt({
+      room: roomId,
+      user: userId,
+      mxc,
+      name,
+      type,
+      size: file.size,
+      ...(width && height ? { width, height } : {}),
+    })
+    return json({ success: true, data: { receipt, name, type, size: file.size } })
+  } finally {
+    release()
   }
-  const file = formData.get('file')
-  if (!(file instanceof File)) throw error(400, 'Missing file field')
-
-  // Validate the FILE's own content type against the media allowlist.
-  const fileType = file.type || 'application/octet-stream'
-  const isAllowed = ALLOWED_MIME_PREFIXES.some(
-    (prefix) => fileType === prefix || fileType.startsWith(prefix)
-  )
-  if (!isAllowed) throw error(415, 'Unsupported media type')
-  if (file.size > MAX_UPLOAD_BYTES) throw error(413, 'File too large (max 20 MB)')
-
-  const mc = getMessagesBackend().matrix()
-  const keycloakJwt = await getKeycloakJwt(event)
-  const matrixToken = await mc.getMatrixToken(keycloakJwt)
-
-  const mxcUri = await mc.uploadMedia(matrixToken, await file.arrayBuffer(), file.type, file.name)
-
-  // Sign the mxc URI — proxy URL prevents arbitrary SSRF
-  const proxyUrl = mediaUrl(event.params.roomId ?? '', mxcUri)
-
-  return json({
-    success: true,
-    data: { url: proxyUrl, filename: file.name, mimeType: file.type }
-  })
 }
 
-export const GET: RequestHandler = async (event) => {
-  requireAuth(event)
+export const DELETE: RequestHandler = async (event) => {
+  const caller = await pollCaller(event)
+  if (caller instanceof Response) return caller
+  const { userId, accessToken, mc } = caller
+  const { roomId } = event.params
+  if (!roomId) return refuse(404, 'not_found')
+  const body = await readBody(event.request, discardSchema)
+  if (!body) return refuse(400, 'invalid_request')
 
-  const mxcUri = event.url.searchParams.get('mxc')
-  const sig = event.url.searchParams.get('sig')
-  const exp = Number(event.url.searchParams.get('exp'))
-  const roomId = event.params.roomId ?? ''
+  // A receipt proves that its file is the caller's own upload for this room.
+  const read = body.receipts.map((receipt) => readReceipt(receipt, roomId, userId))
+  const valid = read.filter((receipt) => receipt !== null)
+  if (valid.length < read.length) return refuse(403, 'forbidden')
+  // It removes the file for its 60 minutes only, as long as it can build a message. A message that holds the file
+  // is then among the newest of the caller.
+  if (valid.some((receipt) => receipt.expired)) return refuse(410, 'upload_expired')
+  const mxcs = valid.map((receipt) => receipt.file.mxc)
 
-  if (!mxcUri || !sig) throw error(400, 'Missing mxc or sig params')
-  if (!verifyMedia(mxcUri, roomId, exp, sig)) throw error(403, 'Invalid or expired media signature')
+  try {
+    // Only an upload that was not sent is removed here: who has left the room, or an archived room, removes
+    // nothing, and a file that a message holds goes only with the deletion of the message.
+    // Asked with the caller's own token: a failed call is thrown here, while isRoomMember answers "no" to it.
+    if (!(await mc.getJoinedRooms(accessToken)).includes(roomId)) return refuse(403, 'forbidden')
+    if (await isRoomArchived(roomId)) return refuse(403, 'room_archived')
+    if (await mc.holdsFile(accessToken, roomId, mxcs)) return refuse(409, 'file_sent')
+  } catch (err) {
+    console.error('[messages] removing uploads failed', statusOf(err))
+    return refuse(503, 'chat_unavailable')
+  }
 
-  // The URL is a capability for ONE room: the caller must still be a member of it.
-  await requireRoomMember(event, roomId)
-  const backend = getMessagesBackend()
-
-  const { data, contentType } = await backend.matrix().downloadMedia(mxcUri)
-
-  return new Response(data, {
-    headers: {
-      'Content-Type': safeContentType(contentType),
-      'Content-Disposition': 'attachment',
-      'X-Content-Type-Options': 'nosniff',
-    }
-  })
+  // One try: after a pause, a message may hold a file that none held when it was looked for.
+  const failed = await removeFiles(userId, mxcs, roomId, { again: false })
+  return json({ success: true, data: { failed } })
 }

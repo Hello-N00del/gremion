@@ -81,7 +81,10 @@ async function renderConversation(messages: MatrixMessage[]) {
   selectedRoomId.set(ROOM_ID)
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [ROOM] }) })),
+    vi.fn(async (url: string) => {
+      const data = url.endsWith('/messages') ? { messages: [] } : [ROOM]
+      return { ok: true, json: async () => ({ success: true, data }) }
+    }),
   )
   vi.stubGlobal('EventSource', FakeEventSource)
   const utils = render(Page)

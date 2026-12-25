@@ -12,6 +12,22 @@
 // Every leaf endpoint is POST (internal RPC-style, like the files leaf's
 // /api/v1/<op>): the kernel client translates its public GET/POST/PUT/DELETE
 // route into the corresponding internal POST.
+//
+// Polls in the chat have no operation of their own in the route contract:
+// messages.list with a pollId answers { poll: PollData | null }, and
+// messages.send with a type sends the poll event of that type (400 for a type
+// that is not the start, a vote or an end of a poll). messages.list with a pollId
+// and ends: true answers { ends: string[] } instead, the ids of the poll's ends,
+// also for a redacted start: a deletion redacts them too.
+//
+// Removing uploads that were not sent (DELETE /api/messages/rooms/[roomId]/media) has none either: messages.list
+// with files, a list of file addresses, answers { held: boolean }, whether a message of the user holds one of them.
+//
+// Sending files (POST /api/messages/rooms/[roomId]/files) has none either: it is messages.send with the content
+// of the message and its key, made of the send id, as txnId, and a 403 or 429 of it keeps its status.
+//
+// messages.media.download answers { data, contentType } with the file in base64, and { data: null } for a
+// file the chat server no longer has.
 
 export interface Operation {
   /** Stable op id (also used in logs/spans as messages.acl.<op>). */
@@ -33,7 +49,7 @@ export const OPERATIONS: readonly Operation[] = [
   { op: 'messages.list', path: '/api/v1/messages/list', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'GET' },
   { op: 'messages.send', path: '/api/v1/messages/send', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages', kernelMethod: 'POST' },
   { op: 'messages.redact', path: '/api/v1/messages/redact', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages/[eventId]', kernelMethod: 'DELETE' },
-  { op: 'messages.media.download', path: '/api/v1/messages/media/download', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'GET' },
+  { op: 'messages.media.download', path: '/api/v1/messages/media/download', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]', kernelMethod: 'GET' },
   { op: 'messages.media.upload', path: '/api/v1/messages/media/upload', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/media', kernelMethod: 'POST' },
   { op: 'messages.read', path: '/api/v1/messages/read', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/read', kernelMethod: 'POST' },
   { op: 'messages.typing', path: '/api/v1/messages/typing', method: 'POST', kernelRoute: '/api/messages/rooms/[roomId]/typing', kernelMethod: 'PUT' },

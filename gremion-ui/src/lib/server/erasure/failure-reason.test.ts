@@ -85,6 +85,7 @@ describe('stored failure reasons never carry the subject identity', () => {
     const messaging = createMessagingErasureHook({
       resolveLocalpart: async () => USERNAME,
       synapse: () => getSynapseAdmin(),
+      forgetNames: () => {},
     })
     const outcomes: ModuleErasureOutcome[] = []
     const report = await run([messaging as KernelErasureHook], outcomes)

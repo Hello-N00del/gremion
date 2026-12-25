@@ -38,7 +38,8 @@ afterEach(() => {
 describe('sender names', () => {
   test('a resolver without a slug looks the localpart up as it is, as before', async () => {
     const seen: string[] = []
-    const r = createSenderNameResolver(async (u) => (seen.push(u), null))
+    // a member without a name, whose chat account is active: the label is read from the id
+    const r = createSenderNameResolver(async (u) => (seen.push(u), {}), { accountActive: async () => true })
     const names = await r.resolveMany(['@max.mustermann:synapse.test'])
     expect(seen).toEqual(['max.mustermann'])
     expect(names.get('@max.mustermann:synapse.test')).toBe('Max Mustermann')
@@ -46,7 +47,7 @@ describe('sender names', () => {
 
   test('a resolver with a slug looks up the username behind the prefix and shows a readable fallback', async () => {
     const seen: string[] = []
-    const r = createSenderNameResolver(async (u) => (seen.push(u), null), { slug: 'acme' })
+    const r = createSenderNameResolver(async (u) => (seen.push(u), {}), { slug: 'acme', accountActive: async () => true })
     const names = await r.resolveMany(['@acme.alice:synapse.test', '@acme.max_40example.org:synapse.test'])
     expect(seen.sort()).toEqual(['alice', 'max@example.org'])
     expect(names.get('@acme.alice:synapse.test')).toBe('Alice')

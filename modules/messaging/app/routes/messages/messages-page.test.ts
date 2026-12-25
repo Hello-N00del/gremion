@@ -15,9 +15,12 @@
 // exercises the admin surface, not the live-sync stream.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, fireEvent, within } from '@testing-library/svelte'
+import userEvent from '@testing-library/user-event'
 import { readable } from 'svelte/store'
 import { tick } from 'svelte'
+import { toast } from 'svelte-sonner'
 import { Role } from '$lib/auth/types'
+import { REMOVED_SENDER, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 
 let sessionUser: { id: string; roles: Role[] } | undefined
@@ -29,6 +32,7 @@ vi.mock('$app/state', () => ({
   page: { url: new URL('http://localhost/messages'), data: { brand: null } },
 }))
 vi.mock('$app/navigation', () => ({ invalidate: () => Promise.resolve() }))
+vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 class FakeEventSource {
   onopen: (() => void) | null = null
@@ -138,6 +142,100 @@ describe('/messages — create-room dialog (row 15)', () => {
     expect(createCall).toBeTruthy()
     const body = JSON.parse((createCall![1] as RequestInit).body as string)
     expect(body.orgUnitId).toBe('ou-9')
+  })
+})
+
+// A sender whose name is unknown or removed comes with an id that names nobody: it is not one person, and
+// its avatar must not read as the initials of one.
+describe('/messages — senders without a name', () => {
+  it('shows no initials for them, and initials for everybody else', async () => {
+    const sources: FakeEventSource[] = []
+    class Stream extends FakeEventSource {
+      constructor() {
+        super()
+        sources.push(this)
+      }
+    }
+    const { fetchMock } = renderAs(Role.Member, [ACTIVE_ROOM])
+    vi.stubGlobal('EventSource', Stream)
+    await vi.waitFor(() => expect(sources[0]?.onmessage).toBeTruthy())
+    const event = (n: number, sender: string, senderDisplayName: string) => ({
+      eventId: `$m${n}:matrix.test`, sender, senderDisplayName, type: 'm.text', body: `Beitrag ${n}`, ts: 1_750_000_000_000 + n,
+    })
+    const events = [
+      event(1, UNKNOWN_SENDER, 'Unbekannt'),
+      event(2, UNKNOWN_SENDER, 'Unbekannt'),
+      event(3, REMOVED_SENDER, 'Gelöschtes Mitglied'),
+      event(4, '@zwei:matrix.test', 'Testperson Zwei'),
+    ]
+
+    sources[0]!.onmessage!({ data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ACTIVE_ROOM.roomId, events, unreadCount: 0 }] }) } as MessageEvent)
+    await tick()
+
+    await vi.waitFor(() =>
+      expect([...document.querySelectorAll('.msg .mav')].map((el) => el.textContent)).toEqual(['?', '?', '?', 'TZ'])
+    )
+    expect(fetchMock).toHaveBeenCalled()
+  })
+})
+
+// The route answers codes; the person reads words. A server error, or no answer, does not say whether the
+// room is there: the chat server can have made it before the request failed.
+describe('/messages — a room that could not be created', () => {
+  const UNCLEAR = 'Ob der Raum angelegt wurde, ist unklar. Lade die Seite neu, bevor du es erneut versuchst.'
+
+  it.each([
+    ['503 MATRIX_UNAVAILABLE', 503, 'MATRIX_UNAVAILABLE', 'Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.'],
+    ['502 MATRIX_UPSTREAM_ERROR', 502, 'MATRIX_UPSTREAM_ERROR', UNCLEAR],
+    ['504 without a code', 504, undefined, UNCLEAR],
+    ['no answer at all', null, undefined, UNCLEAR],
+    ['403 without a code', 403, undefined, 'Raum konnte nicht erstellt werden'],
+  ])('says it in words for %s', async (_name, status, code, words) => {
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rest = makeFetchMock([])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST' && url === '/api/messages/rooms'
+        ? status === null
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : { ok: false, status, json: async () => ({ success: false, error: code }) }
+        : rest(url, init)
+    )
+    const { getByText } = renderWithFetch(Role.CouncilAdmin, fetchMock as ReturnType<typeof vi.fn>)
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const select = (await within(document.body).findByLabelText('Gremium oder Initiative')) as HTMLSelectElement
+    await within(select).findByText('AK Finanzen')
+    await fireEvent.change(select, { target: { value: 'ou-9' } })
+
+    await fireEvent.click(getByText('Erstellen'))
+
+    await vi.waitFor(() => expect(vi.mocked(toast.error).mock.calls).toEqual([[words]]))
+    expect(select.isConnected).toBe(true)
+  })
+})
+
+// A space and Enter belong to the field they are typed in: neither closes a dialog.
+describe('/messages — typing in the room dialogs', () => {
+  it('keeps the create-room dialog open for a name with a space and for Enter in a field', async () => {
+    renderAs(Role.CouncilAdmin, [])
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const name = (await within(document.body).findByLabelText('Raumname (optional)')) as HTMLInputElement
+
+    await userEvent.type(name, 'AK Finanzen{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'AK Finanzen'])
+  })
+
+  it('keeps the settings dialog open for a name with a space and for Enter in the field', async () => {
+    const { getByText, findByTitle, fetchMock } = renderAs(Role.CouncilAdmin, [ACTIVE_ROOM])
+    await findByTitle('Einstellungen')
+    await fireEvent.click(getByText('Einstellungen'))
+    const name = (await within(document.body).findByDisplayValue('Vorstand')) as HTMLInputElement
+
+    await userEvent.type(name, ' neu{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'Vorstand neu'])
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toEqual([])
   })
 })
 

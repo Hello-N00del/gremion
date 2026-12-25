@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=45bf414bdb2b3c30d7eea4bb335c9977cc98eebde65dae32942b246e8f38f709 -->
+<!-- i18n-sync: source=README.md sha256=6d8a1a13bcd98fcf9a7bc8263de7003d0aea3cd48f8003266f1a301ef92f4c4e -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -37,10 +37,16 @@ Kernel-App (`app/routes/`):
 | `/api/messages/sync` | GET |
 | `/api/messages/rooms` | GET, POST |
 | `/api/messages/rooms/[roomId]` | PATCH, DELETE |
-| `/api/messages/rooms/[roomId]/{archive,read}` | POST |
+| `/api/messages/rooms/[roomId]/{archive,unarchive,read}` | POST |
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
-| `/api/messages/rooms/[roomId]/media` | GET, POST |
+| `/api/messages/rooms/[roomId]/polls` | POST |
+| `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
+| `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
+| `/api/messages/rooms/[roomId]/media` | POST, DELETE |
+| `/api/messages/rooms/[roomId]/files` | POST |
+| `/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]` | GET |
 | `/api/messages/rooms/[roomId]/typing` | PUT |
 | `/api/messages/rooms/[roomId]/unit` | GET |
 | `/api/auth/matrix-token` | GET |
@@ -54,7 +60,96 @@ Kernel-App (`app/routes/`):
 Leaf (`src/operations.ts`), Guard mit gemeinsamem Geheimnis außer bei `/healthz`, alle `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` und
-`/api/v1/auth/{matrix-token,matrix-device}`.
+`/api/v1/auth/{matrix-token,matrix-device}`. Umfragen und die Nachricht mit Dateien haben keine
+eigene Leaf-Operation: `messages/list` liest auch eine einzelne Umfrage, die IDs der Enden einer
+Umfrage oder ein einzelnes Ereignis, und `messages/send` sendet auch ein Umfrage-Ereignis oder eine
+Nachricht mit Dateien.
+
+## Umfragen
+
+Eine Chat-Umfrage ist ein Stimmungsbild, kein Beschluss
+([`docs/compliance.de.md`](../../docs/compliance.de.md) §1.3 sagt, was gespeichert wird und wer Namen
+sieht).
+
+- **Ereignisse** aus MSC3381 unter ihren instabilen Namen: `org.matrix.msc3381.poll.start`,
+  `.response` und `.end`. Die stabilen Namen (`m.poll.*`) gehören zu einer späteren Raumversion und
+  werden nicht gelesen.
+- **Start-Ereignis.** Frage, 2 bis 20 Antworten, ob mehrere Antworten erlaubt sind und ob das Ergebnis
+  bis zum Ende verborgen bleibt. Unser eigener Schlüssel `org.gremion.poll.show_voters` verlangt ein
+  Ergebnis mit Namen; ohne ihn enthält das Ergebnis nur Anzahlen. Bearbeitungen einer Umfrage werden
+  nicht übernommen. Andere Matrix-Apps finden im Ereignis einen Klartext aus Frage und Antworten.
+- **Löschen.** Eine Umfrage wird über dieselbe Route gelöscht wie eine Nachricht. Sie löscht den
+  Start und danach die Ende-Ereignisse, deren Text Frage, Antworten und Anzahlen enthält
+  ([`docs/compliance.de.md`](../../docs/compliance.de.md) §1.3 sagt, welche Enden und wann eines
+  bleibt).
+- **Stimmen** werden über die Relationsliste des Start-Ereignisses gelesen. Je Person zählt die neueste
+  Stimme vor dem Ende.
+- **Verlauf.** Stimmen und Enden fehlen im ersten Sync und im Verlauf. Der erste Sync betrachtet
+  höchstens die neuesten 300 Ereignisse eines Raums, und die Seite füllt sich aus dem Verlauf auf. Ein
+  laufender Sync nennt die Umfragen, die eine Stimme oder ein Ende erhalten haben, und die Seite fragt
+  ihre Ergebnisse neu ab.
+- **Ungelesen.** Mit der Einstellung `msc3381_polls_enabled` des Chat-Servers zählt eine neue Umfrage
+  als ungelesen. Stimmen und beendete Umfragen zählen nicht.
+
+## Dateien
+
+| | Typen |
+|---|---|
+| Im Chat angezeigt | Bilder in JPEG, PNG, GIF, WebP und AVIF; Videos in MP4, WebM und QuickTime; Ton in MP3, M4A, Ogg, WebM und WAV |
+| Nur zum Herunterladen | HEIC, PDF, reiner Text (`.txt`), Word, Excel und PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); Bilder und Videos, die als „Datei“ gesendet werden |
+| Abgelehnt | alles andere, darunter SVG, HTML und Office-Dokumente mit Makros |
+
+Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text, bei
+Office-Dokumenten und bei MP4. Bei WebM sagt die Seite, ob es Ton oder Video ist. Eine MP4-Datei mit
+einer allgemeinen Kennung wie `mp42` oder `isom` gilt als Ton, wenn ihr Name auf `.m4a` oder `.m4b`
+endet oder die Seite es sagt, außer sie hat eine Videospur.
+
+**Grenzen.**
+
+- 20 MB je Datei.
+- Eine Nachricht enthält bis zu 20 Fotos und Videos oder eine andere Datei, mit bis zu 2000 Zeichen
+  Text.
+- Je App-Prozess laufen drei Uploads einer Person gleichzeitig und insgesamt 120 MB angekündigte
+  Uploads. Hat in den letzten 10 Minuten ein anderer Kunde einen Upload angefragt, bekommt ein Kunde
+  keinen neuen Upload, der ihn davon über 78 MB brächte; laufende Uploads laufen weiter. Ein Upload,
+  der keinen Platz bekommt, wird mit `busy` und `Retry-After` beantwortet.
+- Ein Upload endet mit `upload_timeout` nach 60 Sekunden ohne ein Byte oder nach einer Zeit, die sich
+  aus seiner angekündigten Länge ergibt: 120 Sekunden, beim größten bis zu etwa 524 Sekunden.
+- Eine Tagesmenge je Person ist nicht eingestellt. Wer eine setzen will, trägt `media_upload_limits`
+  (eine Liste aus `time_period` und `max_size`) in
+  [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) ein und baut das Synapse-Image neu. Die
+  Upload-Route antwortet dann mit `upload_limit`. Die Render-Tests in `synapse/test` und ihre
+  Golden-Dateien sind dann ebenfalls anzupassen.
+
+**Vom Upload zur Nachricht.** `POST .../media` speichert eine Datei auf dem Chat-Server und antwortet
+mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut
+eine Nachricht nur aus Quittungen, der Server übernimmt also keine Dateiadresse von der Seite. Sync
+und Verlauf führen die Dateien einer Nachricht ohne ihre Adressen auf. `DELETE .../media` entfernt
+Uploads, die nicht gesendet wurden. Es lehnt ab und entfernt nichts, wenn eine Quittung abgelaufen
+ist (`upload_expired`), die Person kein Mitglied des Raums mehr ist (`forbidden`), der Raum
+archiviert ist (`room_archived`) oder eine Nachricht der Person im Raum eine der Dateien enthält
+(`file_sent`).
+
+**In Matrix.** Eine Nachricht mit einer Datei hat die Standardform. Eine Nachricht mit mehreren Dateien
+trägt die Standardfelder der ersten und alle unter `org.gremion.message.files`
+(`{ text, items }`). Eine andere Matrix-App zeigt die erste Datei, mit dem Text und allen Dateinamen.
+
+**Herunterladen.** Die Adresse `.../messages/[eventId]/files/[index]` nennt eine Nachricht und die
+Stelle der Datei darin. Jede Anfrage prüft Anmeldung, Mitgliedschaft und Nachricht. Die Antwort ist
+immer ein Anhang, mit `nosniff` und einer Content-Security-Policy mit Sandbox, und ein Typ außerhalb
+einer festen Liste geht als `application/octet-stream` hinaus. Ein Byte-Bereich wird mit 206
+beantwortet, was Video-Player nutzen, ein Bereich außerhalb der Datei mit 416.
+
+**Service-Modus.** Ein Aufruf des Leafs hat 5 Sekunden, und eine Datei reist darin als base64. Für
+große Dateien ist das zu kurz.
+
+## Erneutes Senden
+
+Eine Nachricht mit Dateien trägt einen Schlüssel aus Sende-ID und Inhalt (`org.gremion.send_id`). Vor
+dem Senden werden die neuesten Nachrichten der absendenden Person in diesem Raum gelesen und mit dem
+Schlüssel verglichen; eine Wiederholung derselben Sendung antwortet so mit der ersten Nachricht, auch
+nach einem neuen Chat-Token. Bekannte Grenzen: Eine reine Textnachricht und eine neue Umfrage haben keine
+Sende-ID. Nach einer verlorenen Antwort erneut gesendet, können sie doppelt dastehen.
 
 ## Migrationen
 
@@ -109,13 +204,28 @@ laufen unter dem Compose-Profil `messaging` (`MESSAGING_PG_USER`, `MESSAGING_PG_
 - Pro Kunde: `--enable messaging` beim Anlegen (die Katalog-ID ist die `module.json`-ID; der
   unten genannte Instanzschlüssel ist die Manifest-ID), oder über die Anfragen `enable_module`
   und `disable_module` des Panels ([runbooks/tenant-lifecycle.md](../../docs/runbooks/tenant-lifecycle.md), englisch).
-  Die Chat-Umfrage des Moduls votes benötigt das Profil `messaging`
+  Die Chat-Umfrage gehört zu diesem Modul und benötigt das Profil `messaging`
   ([pilot/module-defaults.de.md](../../docs/pilot/module-defaults.de.md)).
 - Instanzeinstellung: `config.modules.messages = false` beantwortet `/messages` mit der Seite
   für deaktivierte Module, `/api/messages` und `/api/video` mit einem bloßen 403 ohne Inhalt und entfernt
   beide Navigationseinträge.
 - Leaf: `docker build -f modules/messaging/Dockerfile .` im Wurzelverzeichnis des Repositorys.
   Synapse: `docker build modules/messaging/synapse` (der Compose-Dienst baut es).
+
+## Löschung einer Person
+
+Der Name geht, der Inhalt bleibt. Der Löschschritt (`app/lib/server/messages/erasure.ts`) schaltet
+das Chat-Konto ohne das Erase-Kennzeichen des Chat-Servers ab, wartet, bis das Konto seine Räume
+verlassen hat, und entfernt dann Bild und Anzeigenamen. Jeder Schritt lässt sich wiederholen. Die
+Antworten des Chats (`sender-names.ts`) zeigen für einen Absender, den die Löschberichte kennen,
+dessen Anmeldekonto es nicht mehr gibt oder dessen Chat-Konto abgeschaltet ist, den neutralen Text
+für eine gelöschte Person und eine neutrale Absender-ID und nennen ihn auch nicht als Abstimmenden.
+Ein Absender, zu dem der Anmeldedienst keine Antwort gegeben hat, für den die Löschberichte nicht
+gelesen werden können oder der keinen verwendbaren gespeicherten Namen hat, während das Chat-Konto
+nicht gelesen werden kann, erscheint als unbekannt, mit einer zweiten neutralen ID, die für alle
+diese Absender dieselbe ist; die Routen markieren deshalb die eigenen Nachrichten, bevor die Namen
+gesetzt werden.
+Was erhalten bleibt, steht in [`docs/compliance.de.md`](../../docs/compliance.de.md) §1.2.
 
 ## Tests
 

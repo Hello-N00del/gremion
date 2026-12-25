@@ -1098,22 +1098,12 @@
     {
       "kind": "exports",
       "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
-      "name": "evictMatrixToken"
-    },
-    {
-      "kind": "exports",
-      "file": "modules/messaging/app/lib/server/messages/matrix-client.ts",
       "name": "matrixClient"
     },
     {
       "kind": "exports",
       "file": "modules/messaging/app/lib/server/messages/matrix-namespace.ts",
       "name": "SLUG_RE"
-    },
-    {
-      "kind": "exports",
-      "file": "modules/messaging/app/lib/server/messages/media-url.ts",
-      "name": "signMedia"
     },
     {
       "kind": "exports",

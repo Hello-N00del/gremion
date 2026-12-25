@@ -211,14 +211,17 @@ describe('room-admin', () => {
       await expect(createRoom('u1', { userId: 'admin-1' })).rejects.toThrow(RoomNotFoundError)
     })
 
-    it('T8: Synapse unreachable (ECONNREFUSED) — MatrixUnavailableError, audit outcome failed', async () => {
+    it.each([
+      ['ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:8008'],
+      ['a request with no answer', 'fetch failed'],
+    ])('T8: Synapse unreachable (%s) — MatrixUnavailableError, audit outcome failed', async (_name, error) => {
       getOrgUnit.mockResolvedValue(UNIT)
       getResource.mockResolvedValueOnce(null)
       attachSubsystem.mockResolvedValue({
         orgUnitId: 'u1', overall: 'degraded',
         subsystems: [
           { subsystem: 'keycloak', status: 'ok', willRetry: false },
-          { subsystem: 'matrix', status: 'failed', error: 'connect ECONNREFUSED 127.0.0.1:8008', willRetry: true },
+          { subsystem: 'matrix', status: 'failed', error, willRetry: true },
           { subsystem: 'nextcloud', status: 'skipped', willRetry: false },
         ],
       })
@@ -928,7 +931,26 @@ describe('room-admin', () => {
         routeMatrix({ [ROOM]: { marker: legacy } })
         getResource.mockRejectedValue(new Error('db down'))
         auditEntryExists.mockRejectedValue(new Error('db down'))
-        await expect(getRoomArchiveMarker(ROOM)).resolves.toEqual({ foreign: true })
+        await expect(getRoomArchiveMarker(ROOM)).resolves.toEqual({ foreign: true, unverified: true })
+      })
+
+      it.each([
+        'a restore',
+        'a deletion',
+      ])("answers %s as unavailable, not as not found, when this customer's records cannot be read", async (what) => {
+        getOrgUnit.mockResolvedValue(UNIT)
+        getResource.mockResolvedValue(null)
+        auditEntryExists.mockRejectedValue(new Error('db down'))
+        const room = archivedRoom()
+        room.state.set('org.gremion.room.archived', legacy)
+        const { unarchiveRoom, deleteRoom, MatrixUnavailableError } = await import('./room-admin')
+        const call = what === 'a restore' ? unarchiveRoom : deleteRoom
+
+        await expect(call('u1', ROOM, { userId: 'admin-1' })).rejects.toBeInstanceOf(MatrixUnavailableError)
+
+        expect(markResourceOk).not.toHaveBeenCalled()
+        expect(deleteCalls()).toEqual([])
+        expect(room.state.get('org.gremion.room.archived')).toBe(legacy)
       })
 
       it('is restored when this customer archived it (audit trail)', async () => {
@@ -998,7 +1020,9 @@ describe('room-admin', () => {
       await deleteRoom('u1', '!r:matrix.test', { userId: 'it-admin-1' })
 
       expect(releaseSubsystem).toHaveBeenCalledWith('u1', 'matrix', expect.any(Function))
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      // The messages with a file are read before the purge, for the files of the room.
+      expect(String(fetchMock.mock.calls[0]![0])).toContain(`/rooms/${encodeURIComponent('!r:matrix.test')}/messages?`)
+      const [url, init] = deleteCalls()[0] as [string, RequestInit]
       expect(url).toBe('http://matrix.test:8008/_synapse/admin/v1/rooms/' + encodeURIComponent('!r:matrix.test'))
       expect(init.method).toBe('DELETE')
       expect(JSON.parse(init.body as string)).toEqual({ block: true, purge: true })
@@ -1087,6 +1111,27 @@ describe('room-admin', () => {
       expect(writeAuditEntry).not.toHaveBeenCalledWith(
         expect.objectContaining({ newValue: 'u1:!r:matrix.test:ok' })
       )
+    })
+
+    it('a file removal that cannot reach the chat server answers unavailable, and the room stays', async () => {
+      getResource.mockResolvedValue({ status: 'ok', external_id: '!r:matrix.test' })
+      releaseSubsystem.mockImplementation(async (_unitId, _sub, teardown) => {
+        await teardown('!r:matrix.test')
+        return '!r:matrix.test'
+      })
+      routeMatrix({}, (url) => {
+        if (url.includes('/_synapse/admin/v1/media/')) {
+          throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) })
+        }
+        if (!url.includes('/messages?')) return undefined
+        const content = { msgtype: 'm.image', body: 'a.jpg', url: 'mxc://matrix.test/abc' }
+        return new Response(JSON.stringify({ chunk: [{ type: 'm.room.message', sender: '@a:matrix.test', content }] }))
+      })
+
+      const { deleteRoom, MatrixUnavailableError } = await import('./room-admin')
+      await expect(deleteRoom('u1', '!r:matrix.test', { userId: 'it-admin-1' })).rejects.toThrow(MatrixUnavailableError)
+
+      expect(deleteCalls()).toEqual([])
     })
 
     it('T12e: a transport failure deleting an ARCHIVED room (no active ledger row) writes a "failed" audit entry too', async () => {
@@ -1602,6 +1647,21 @@ describe('room-admin', () => {
     ])('T14: %s -> %s', async (message, expected) => {
       const { resolveMatrixError } = await import('./room-admin')
       expect(resolveMatrixError(new Error(message))).toBe(expected)
+    })
+
+    const kept = (cause: unknown) => new Error('the room is kept', { cause })
+    it.each([
+      ['a request that got no answer', new TypeError('fetch failed'), 'unavailable'],
+      ['that as a cause', kept(new TypeError('fetch failed')), 'unavailable'],
+      ['only the text of it, as a provisioning report keeps it', new Error('fetch failed'), 'unavailable'],
+      ['a refused connection as a cause', kept(new Error('connect ECONNREFUSED [::1]:8008')), 'unavailable'],
+      ['a status 502 as a cause', kept(Object.assign(new Error('no'), { status: 502 })), 'unavailable'],
+      ['a status 503 with a text of its own', Object.assign(new Error('no'), { status: 503 }), 'unavailable'],
+      ['a status 500 as a cause', kept(Object.assign(new Error('no'), { status: 500 })), 'upstream'],
+      ['no cause', kept(undefined), 'upstream'],
+    ])('T14: %s -> %s', async (_name, err, expected) => {
+      const { resolveMatrixError } = await import('./room-admin')
+      expect(resolveMatrixError(err)).toBe(expected)
     })
   })
 
