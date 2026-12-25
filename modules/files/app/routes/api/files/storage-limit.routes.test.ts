@@ -201,7 +201,7 @@ describe('the bytes of a write stay with the write', () => {
 describe('a request that brings no body', () => {
   const declared = 500 * 1024 ** 2
   const writes = [
-    ['an upload', () => inTenant(() => PUT(event('Docs/a.bin', { method: 'PUT', length: declared }))), 200],
+    ['an upload, which is refused', () => inTenant(() => PUT(event('Docs/a.bin', { method: 'PUT', length: declared }))), 400],
     [
       'a last chunk, which is refused',
       () => {

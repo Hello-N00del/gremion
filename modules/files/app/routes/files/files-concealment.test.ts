@@ -68,12 +68,13 @@ const nc = (status: number) =>
 
 /** What Nextcloud shows each person: the folder of a unit they are not in is a 404, their own folders answer. */
 function nextcloudAnswers() {
-  h.propfind.mockImplementation(async (webdavPath: string, uname: string) => {
+  h.propfind.mockImplementation(async (webdavPath: string, uname: string, depth?: string) => {
     const inUnit = (h.memberOf.get(uname) ?? []).includes(UNIT)
     const plain = decodeURIComponent(webdavPath)
     if (plain.includes(MOUNT) && !inUnit && uname !== 'u-admin') throw nc(404)
     if (webdavPath.includes(UNKNOWN)) throw nc(404)
-    return []
+    // Depth 0 answers with the entry that was asked about: every path here is a folder
+    return depth === '0' ? [{ isCollection: true }] : []
   })
 }
 
