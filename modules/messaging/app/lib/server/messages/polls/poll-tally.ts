@@ -13,6 +13,11 @@ export interface PollResult {
   ended: boolean
   hidden: boolean
   canEnd: boolean
+  /** Only for an ended poll with an end date: when it ended. */
+  endedAt?: number
+  /** Only for an open poll with an end date: milliseconds until then by the clock of the server, filled by
+   *  the caller. */
+  endsIn?: number
 }
 
 type Vote = PollData['votes'][number]
@@ -63,6 +68,7 @@ export function tallyPoll(data: PollData, viewerId: string, archived: boolean): 
     ended,
     hidden,
     canEnd: !ended && data.sender === viewerId,
+    ...(data.poll.endsAt !== undefined && data.endedAt !== null ? { endedAt: data.endedAt } : {}),
   }
 }
 
