@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=1082e253e9a4abeefbdfffaa87b031474f4f50c7cd6c4f5267099b1f13cec1a0 -->
+<!-- i18n-sync: source=compliance.md sha256=30e9bf9531fc609503fbe9222f820c8f9bde15bd716efc5013fbc661bdf1bfba -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -163,8 +163,8 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Wer genannt wird.** Abstimmende werden mit dem gespeicherten Namen der Person genannt, nie mit
   einem aus der Chat-ID gebildeten Namen, und nur solange das Chat-Konto eingeschaltet ist. Alle
   anderen werden als Personen ohne Namen gezählt. Die App hält einen Namen und den Zustand eines
-  Chat-Kontos bis zu 5 Minuten im Speicher; ein Löschlauf leert ihn. Was eine Löschung bewirkt, steht
-  in §1.2: Die Stimme zählt weiter, der Name wird nicht gezeigt.
+  Chat-Kontos bis zu 5 Minuten im Speicher; ein Löschlauf, der das Chat-Konto erreicht, leert ihn.
+  Was eine Löschung bewirkt, steht in §1.2: Die Stimme zählt weiter, der Name wird nicht gezeigt.
 - **Wer eine Umfrage beendet.** In Gremion nur die erstellende Person. Ein Ende, das aus einer
   anderen Matrix-App gesendet wird, zählt ebenfalls, wenn die absendende Person in diesem Raum
   Nachrichten anderer löschen darf.
@@ -175,10 +175,20 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
   Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
 - **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).
-  Frage und Antworten verschwinden aus der Ansicht, und der Chat-Server behandelt das Start-Ereignis
-  wie eine gelöschte Nachricht. Die Stimmen bleiben, mit Absender und Antwortnummern, ohne die
-  Antworttexte. Das Ende-Ereignis einer beendeten Umfrage wird nicht mitgelöscht: Es behält Frage,
-  Antworten und Anzahlen auf dem Chat-Server.
+  Frage und Antworten verschwinden aus der Ansicht. Der Chat-Server behandelt das Start-Ereignis wie
+  eine gelöschte Nachricht und die Ende-Ereignisse der Umfrage ebenso, sodass deren Frage, Antworten
+  und Anzahlen denselben Weg gehen. Das sind die Enden, die die erstellende Person gesendet hat oder
+  jemand, der in diesem Raum Nachrichten anderer löschen darf. Die Stimmen bleiben, mit Absender und
+  Antwortnummern, ohne die Antworttexte.
+- **Wann ein Ende nicht gelöscht wird.** Wer die eigene Umfrage löscht, tut das mit dem eigenen
+  Chat-Konto. Ein Ende, das jemand anderes aus einer anderen Matrix-App gesendet hat, bleibt dann,
+  außer die erstellende Person darf in diesem Raum Nachrichten anderer löschen. Lässt sich ein Ende
+  nicht löschen, gilt die Umfrage trotzdem als gelöscht, und das Serverprotokoll erhält eine Zeile mit
+  dem Raum. Ein erneut gesendetes Löschen versucht es wieder; die Seite bietet dafür keinen Knopf.
+  Sendet es eine Administratorin oder ein Administrator, die die Umfrage nicht erstellt haben, in
+  einem Raum, in dem sie Nachrichten löschen können (§1.1), entfernt es auch ein Ende, das die
+  erstellende Person nicht entfernen konnte. Ein Löschen in einer anderen Matrix-App entfernt kein
+  Ende, und eine Bearbeitung einer Umfrage aus einer anderen Matrix-App wird nicht mitgelöscht.
 - **Wie lange.** Umfragen und Stimmen sind Ereignisse des Chatraums. Sie fallen unter die Zeile
   RC-MSG-ROOM des [Aufbewahrungskatalogs](./compliance/retention-catalogue.md) und bestehen so lange
   wie ihr Raum.
@@ -199,8 +209,8 @@ Büroklammer-Menü („Foto oder Video“ oder „Datei“).
   wurde) entfernt zuerst die Dateien, die die Nachrichten des Raums nennen und die ihre Absender
   hochgeladen haben. Solange eine davon nicht entfernt werden kann, bleibt der Raum bestehen, und das
   Löschen lässt sich wiederholen. Dateien verschlüsselter Nachrichten, Dateien von Nachrichten, die in
-  einer anderen Matrix-App gelöscht wurden, und Uploads, die keine Nachricht nennt, sind über den Raum
-  nicht zu finden.
+  einer anderen Matrix-App gelöscht wurden oder deren Dateien sich damals nicht entfernen ließen, und
+  Uploads, die keine Nachricht nennt, sind über den Raum nicht zu finden.
 - **Das Archivieren eines Raums** behält seine Dateien.
 - **Beim Löschen einer Person** bleiben ihre Dateien wie ihre Nachrichten (§1.2). Ein Name in einer
   Datei oder in einem Dateinamen bleibt.

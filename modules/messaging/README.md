@@ -59,9 +59,9 @@ Kernel app (`app/routes/`):
 Leaf (`src/operations.ts`), shared-secret guard except `/healthz`, all `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` and
-`/api/v1/auth/{matrix-token,matrix-device}`. Polls and files have no leaf operation of their own:
-`messages/list` also reads one poll or one event, and `messages/send` also sends a poll event or a
-message of files.
+`/api/v1/auth/{matrix-token,matrix-device}`. Polls and the message of files have no leaf operation
+of their own: `messages/list` also reads one poll, the ids of a poll's ends or one event, and
+`messages/send` also sends a poll event or a message of files.
 
 ## Polls
 
@@ -74,6 +74,9 @@ A chat poll is an opinion poll, not a resolution
   result is hidden until the end. Our own key `org.gremion.poll.show_voters` asks for a result with
   names; without it the result has counts only. Edits of a poll are not applied. Other Matrix clients
   find a plain text of the question and the answers in the event.
+- **Deleting.** A poll is deleted by the route that deletes a message. It redacts the start and then
+  the end events, whose text holds the question, the answers and the counts
+  ([`docs/compliance.md`](../../docs/compliance.md) §1.3 says which ends and when one stays).
 - **Votes** are read through the relations list of the start event. Per person the newest vote before
   the end counts.
 - **Timeline.** Votes and ends are left out of the first sync and of the history. The first sync
@@ -91,7 +94,7 @@ A chat poll is an opinion poll, not a resolution
 | Refused | everything else, among it SVG, HTML and office documents with macros |
 
 The type is read from the bytes of the file. The name counts only for plain text and office
-documents.
+documents, and for WebM the page says whether it is sound or video.
 
 **Limits.**
 
@@ -104,7 +107,8 @@ documents.
   from its announced length: 120 seconds, up to about 524 seconds for the largest.
 - No daily amount per person is configured. To set one, add `media_upload_limits` (a list of
   `time_period` and `max_size`) to [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) and rebuild
-  the Synapse image. The upload route then answers `upload_limit`.
+  the Synapse image. The upload route then answers `upload_limit`. The render tests of
+  `synapse/test` and their golden files then have to be changed too.
 
 **From upload to message.** `POST .../media` stores one file in the chat server and answers with a
 receipt: signed, bound to the room and the person, valid for 60 minutes. `POST .../files` builds one

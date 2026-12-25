@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=84691b4a92690aa502b7ded35b5987dd05e8dffb4fd4e04f0318396e5c3de480 -->
+<!-- i18n-sync: source=README.md sha256=ae98e8d95640e3a590cb47c951b402dc9173241b753f8723b8029529dcb74205 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -60,9 +60,10 @@ Kernel-App (`app/routes/`):
 Leaf (`src/operations.ts`), Guard mit gemeinsamem Geheimnis außer bei `/healthz`, alle `POST`:
 `/api/v1/messages/{sync,rooms,list,send,redact,read,typing}`, `/api/v1/messages/media/{download,upload}`,
 `/api/v1/video/{token,meeting-room,openid-token,widget-action}` und
-`/api/v1/auth/{matrix-token,matrix-device}`. Umfragen und Dateien haben keine eigene Leaf-Operation:
-`messages/list` liest auch eine einzelne Umfrage oder ein einzelnes Ereignis, und `messages/send`
-sendet auch ein Umfrage-Ereignis oder eine Nachricht mit Dateien.
+`/api/v1/auth/{matrix-token,matrix-device}`. Umfragen und die Nachricht mit Dateien haben keine
+eigene Leaf-Operation: `messages/list` liest auch eine einzelne Umfrage, die IDs der Enden einer
+Umfrage oder ein einzelnes Ereignis, und `messages/send` sendet auch ein Umfrage-Ereignis oder eine
+Nachricht mit Dateien.
 
 ## Umfragen
 
@@ -77,6 +78,10 @@ sieht).
   bis zum Ende verborgen bleibt. Unser eigener Schlüssel `org.gremion.poll.show_voters` verlangt ein
   Ergebnis mit Namen; ohne ihn enthält das Ergebnis nur Anzahlen. Bearbeitungen einer Umfrage werden
   nicht übernommen. Andere Matrix-Apps finden im Ereignis einen Klartext aus Frage und Antworten.
+- **Löschen.** Eine Umfrage wird über dieselbe Route gelöscht wie eine Nachricht. Sie löscht den
+  Start und danach die Ende-Ereignisse, deren Text Frage, Antworten und Anzahlen enthält
+  ([`docs/compliance.de.md`](../../docs/compliance.de.md) §1.3 sagt, welche Enden und wann eines
+  bleibt).
 - **Stimmen** werden über die Relationsliste des Start-Ereignisses gelesen. Je Person zählt die neueste
   Stimme vor dem Ende.
 - **Verlauf.** Stimmen und Enden fehlen im ersten Sync und im Verlauf. Der erste Sync betrachtet
@@ -95,7 +100,7 @@ sieht).
 | Abgelehnt | alles andere, darunter SVG, HTML und Office-Dokumente mit Makros |
 
 Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text und bei
-Office-Dokumenten.
+Office-Dokumenten, und bei WebM sagt die Seite, ob es Ton oder Video ist.
 
 **Grenzen.**
 
@@ -109,7 +114,8 @@ Office-Dokumenten.
 - Eine Tagesmenge je Person ist nicht eingestellt. Wer eine setzen will, trägt `media_upload_limits`
   (eine Liste aus `time_period` und `max_size`) in
   [`synapse/homeserver.yaml`](./synapse/homeserver.yaml) ein und baut das Synapse-Image neu. Die
-  Upload-Route antwortet dann mit `upload_limit`.
+  Upload-Route antwortet dann mit `upload_limit`. Die Render-Tests in `synapse/test` und ihre
+  Golden-Dateien sind dann ebenfalls anzupassen.
 
 **Vom Upload zur Nachricht.** `POST .../media` speichert eine Datei auf dem Chat-Server und antwortet
 mit einer Quittung: signiert, an Raum und Person gebunden, 60 Minuten gültig. `POST .../files` baut

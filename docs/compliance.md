@@ -148,8 +148,8 @@ room (entry "Poll").
 - **Who is named.** A voter is named by the stored name of the person, never by a name made from the
   chat id, and only while the chat account is switched on. Every other voter is counted as a person
   without a name. The app keeps a name and the state of a chat account in memory for up to 5
-  minutes; an erasure run clears them. §1.2 says what an erasure does: the vote stays counted, the
-  name is not shown.
+  minutes; an erasure run that reaches the chat account clears them. §1.2 says what an erasure does:
+  the vote stays counted, the name is not shown.
 - **Who ends a poll.** In Gremion only its creator. An end sent from another Matrix client also
   counts when its sender may delete other people's messages in that room.
 - **Hidden result.** The creator can choose to show the result only after the end. When the room is
@@ -158,10 +158,18 @@ room (entry "Poll").
 - **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
   earlier votes stay in the chat server.
 - **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and
-  answers leave the view, and the chat server treats the start event like a deleted message. The
-  votes stay, with their sender and the answer numbers, without the answer texts. The end event of an
-  ended poll is not deleted with it: it keeps the question, the answers and the counts in the chat
-  server.
+  answers leave the view. The chat server treats the start event like a deleted message, and the end
+  events of the poll too, so their question, answers and counts go the same way. These are the ends
+  sent by the creator, or by somebody who may delete other people's messages in the room. The votes
+  stay, with their sender and the answer numbers, without the answer texts.
+- **When an end is not deleted.** A creator deleting their own poll does so with their own chat
+  account. An end that somebody else sent from another Matrix client then stays, unless the creator
+  may delete other people's messages in that room. When an end cannot be deleted, the poll counts as
+  deleted all the same and the server log gets a line with the room. A deletion that is sent again
+  tries it again; the page offers no button for that. Sent by an administrator who did not create
+  the poll, in a room where they can delete messages (§1.1), it also removes an end that the creator
+  could not. A deletion made in another Matrix client removes no end, and an edit of a poll made in
+  another Matrix client is not deleted with the poll.
 - **How long.** Polls and votes are events of the chat room. They fall under the row RC-MSG-ROOM of
   the [retention catalogue](./compliance/retention-catalogue.md) and live as long as their room.
 
@@ -179,8 +187,8 @@ A member sends photos, videos, sound and documents in a chat message, from the p
 - **Deleting a room** (by an ITAdmin, or at the end of the 30 days after the module was switched
   off) first removes the files that the messages of the room name and that their sender uploaded.
   While one of them cannot be removed, the room stays and the deletion can be repeated. Files of
-  encrypted messages, files of messages that were deleted in another Matrix client and uploads that
-  no message names cannot be found through the room.
+  encrypted messages, files of messages that were deleted in another Matrix client or whose files
+  could not be removed then, and uploads that no message names cannot be found through the room.
 - **Archiving a room** keeps its files.
 - **Erasing a person** keeps their files like their messages (§1.2). A name inside a file or in a
   file name stays.
