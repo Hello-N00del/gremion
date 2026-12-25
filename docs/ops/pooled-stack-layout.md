@@ -54,6 +54,18 @@ on that role. The statements carry a SCRAM-SHA-256 verifier, not the password, s
 each of the three passwords must be 16-256 printable ASCII characters without
 spaces.
 
+Before it connects, `init` also compares the database role names of the state
+server: `POSTGRES_USER`, the users of the `tenant-create` database URLs
+(`GREMION_DB_USER`, `CONTROL_DB_USER`, `PLATFORM_DB_USER`), `PANEL_DB_USER`,
+`KERNEL_API_DB_USER`, `UI_ENABLEMENT_DB_USER` and the names that are fixed (the
+roles `init` makes under its own names and their markers,
+`gremion_public_reader`, `pgbouncer_auth`, `gremion_export_reader`). Every role
+`init` makes or changes needs a name of its own, and none may have the form of a
+customer's `k_<id>_` role; otherwise `init` stops with `PRECONDITION`, names both
+and changes nothing. `POSTGRES_USER`, `GREMION_DB_USER` and `CONTROL_DB_USER`
+may share a name, as `init` changes none of those roles. `KEYCLOAK_DB_USER` does
+not reach `init` and is not compared.
+
 A panel or council requester role whose only fault is a missing marker membership
 is refused too. When it is the role `init` made, grant the marker by hand as the
 server admin and run `init` again:
