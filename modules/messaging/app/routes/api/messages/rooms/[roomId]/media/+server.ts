@@ -1,12 +1,13 @@
 // POST /api/messages/rooms/[roomId]/media: one file of a message to come, in the multipart field "file", with
 // the optional fields width, height and claim. It is checked, stored in the chat server with the caller's own
 // token and answered with a receipt, from which POST .../files builds the message. No address of the chat
-// server is answered. DELETE { receipts } removes the files of uploads that were then not sent. Error answers are
-// codes, never sentences.
+// server is answered. DELETE { receipts } removes the files of uploads that were then not sent, while their
+// receipts are valid. Error answers are codes, never sentences.
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
 import { MAX_FILE_BYTES, MAX_FILES } from '$lib/components/messaging/attachment-rules'
+import { isRoomArchived } from '$lib/server/messages/admin/room-admin'
 import { getMessagesBackend } from '$lib/server/messages/backend'
 import { cleanFileName } from '$lib/server/messages/files/file-name'
 import { readReceipt, signReceipt } from '$lib/server/messages/files/file-receipt'
@@ -102,20 +103,29 @@ export const POST: RequestHandler = async (event) => {
 export const DELETE: RequestHandler = async (event) => {
   const caller = await pollCaller(event)
   if (caller instanceof Response) return caller
+  const { userId } = caller
   const { roomId } = event.params
   if (!roomId) return refuse(404, 'not_found')
   const body = await readBody(event.request, discardSchema)
   if (!body) return refuse(400, 'invalid_request')
 
-  // A receipt proves that its file is the caller's own, also after it expired. When a message holds the file, that
-  // message loses it, which is the caller's own doing: the page therefore calls this only while no message can
-  // hold the files.
-  const mxcs: string[] = []
-  for (const receipt of body.receipts) {
-    const read = readReceipt(receipt, roomId, caller.userId)
-    if (!read) return refuse(403, 'forbidden')
-    mxcs.push(read.file.mxc)
+  // A receipt proves that its file is the caller's own upload for this room.
+  const read = body.receipts.map((receipt) => readReceipt(receipt, roomId, userId))
+  const valid = read.filter((receipt) => receipt !== null)
+  if (valid.length < read.length) return refuse(403, 'forbidden')
+  // It removes the file for its 60 minutes only, as long as it can build a message.
+  if (valid.some((receipt) => receipt.expired)) return refuse(410, 'upload_expired')
+
+  try {
+    // Only an upload that was not sent is removed here: who has left the room, or an archived room, removes
+    // nothing.
+    if (!(await getMessagesBackend().synapse().isRoomMember(roomId, userId))) return refuse(403, 'forbidden')
+    if (await isRoomArchived(roomId)) return refuse(403, 'room_archived')
+  } catch (err) {
+    console.error('[messages] removing uploads failed', statusOf(err))
+    return refuse(503, 'chat_unavailable')
   }
-  const failed = await removeFiles(caller.userId, mxcs, roomId)
+
+  const failed = await removeFiles(userId, valid.map((receipt) => receipt.file.mxc), roomId)
   return json({ success: true, data: { failed } })
 }
