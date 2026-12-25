@@ -684,7 +684,7 @@ describe('/messages — messages missed while the stream was away', () => {
     // the start of the room was read before the break and is still known
     expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
     // the button is gone with the mark: the focus stays at the place
-    expect(document.activeElement?.textContent).toContain('Beitrag 5')
+    expect(document.activeElement?.getAttribute('data-event')).toBe(msg(5).eventId)
   })
 
   it('takes the mark away when a page reaches the start of the room', async () => {
@@ -749,7 +749,7 @@ describe('/messages — messages missed while the stream was away', () => {
     expect(timeline()).toEqual(bodies(1, 9))
   })
 
-  it('does not take the mark away for a page that was asked for before the break', async () => {
+  it('does not take in a page that was asked for before the break, and keeps the mark', async () => {
     const running = deferred()
     await open({ history: async () => running.promise })
     await deliver([{ events: range(4, 5) }])
@@ -759,7 +759,8 @@ describe('/messages — messages missed while the stream was away', () => {
     running.resolve(pageOf(range(1, 5)))
     await settle()
 
-    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+    expect(timeline()).toEqual([...bodies(4, 5), '(gap)', ...bodies(41, 70)])
+    expect(loadButton()).toBeTruthy()
   })
 
   it('marks a second place for a second break, and fills each from its own start', async () => {
@@ -814,6 +815,324 @@ describe('/messages — messages missed while the stream was away', () => {
   })
 })
 
+describe('/messages — what closes a marked place', () => {
+  it('keeps it when "load earlier" at the top reaches the start of the room', async () => {
+    let newest = 100
+    await open({ history: async (_, from) => paged(newest, from) })
+    await deliver([{ events: range(71, 100), cutOffAt: 't71' }])
+    newest = 300
+    await reconnect()
+    await deliver([{ events: range(271, 300), cutOffAt: 't271' }])
+
+    await clickLoad()
+    await clickLoad()
+
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(timeline()).toEqual([...bodies(1, 100), '(gap)', ...bodies(271, 300)])
+  })
+
+  it('takes it away when a page from the newest message reaches the entry before it', async () => {
+    let history: History = async () => failed
+    await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: range(1, 5) }])
+    await reconnect()
+    await deliver([{ events: range(16, 45), cutOffAt: 't16' }])
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(16, 45)])
+
+    history = async (_, from) => paged(45, from)
+    await clickLoad()
+
+    expect(timeline()).toEqual(bodies(1, 45))
+  })
+
+  it('takes away an earlier place too when a page of a later one reaches the entry before it', async () => {
+    const pages: Record<string, Answer> = { t101: pageOf(range(3, 100), 't3') }
+    await missedWhileAway(async (_, from) => pages[from ?? ''] ?? pageOf([]))
+    await reconnect()
+    await deliver([{ events: range(101, 130), cutOffAt: 't101' }])
+
+    await fireEvent.click(within(document.body).getAllByRole('button', { name: LOAD_MISSING })[1]!)
+    await settle()
+
+    expect(timeline()).toEqual(bodies(1, 130))
+  })
+
+  it('takes it away when a batch of the stream holds the entry before it', async () => {
+    await missedWhileAway(async () => pageOf([]))
+    await reconnect()
+
+    await deliver([{ events: range(5, 80), cutOffAt: 't5' }])
+
+    expect(timeline()).toEqual(bodies(1, 80))
+  })
+
+  it('asks from the later cut when two batches without entries left one place', async () => {
+    let history: History = async () => pageOf(range(1, 5))
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: range(1, 5) }])
+    history = async (_, from) => (from === null ? failed : pageOf(range(4, 9), 't4'))
+    await reconnect()
+    await deliver([{ events: [], cutOffAt: 'first' }])
+    await reconnect()
+    await deliver([{ events: [], cutOffAt: 'second' }])
+
+    await clickMissing()
+
+    expect(historyCalls(fetchMock).at(-1)?.from).toBe('second')
+    expect(missingButton()).toBeNull()
+  })
+})
+
+/** The history of a room that holds messages 1 to newest, 50 to a page, as the route sends it. */
+function paged(newest: number, from: string | null): Answer {
+  const last = from ? Number(from.slice(1)) - 1 : newest
+  const first = Math.max(1, last - 49)
+  return pageOf(range(first, last), first > 1 ? `t${first}` : undefined)
+}
+
+describe('/messages — a history page that does not connect to the list', () => {
+  it('marks the hole when a room is opened while the stream is away and more than a page was missed', async () => {
+    let newest = 5
+    await open({
+      history: async (roomId, from) => (roomId === SECOND.roomId ? paged(newest, from) : pageOf([])),
+      rooms: [ROOM, SECOND],
+    })
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: range(1, 5) }])
+    await fireEvent.click(roomButton('Plenum'))
+    await settle()
+    await fireEvent.click(roomButton('Vorstand'))
+    await reconnect()
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: range(1, 5) }])
+
+    source().onerror?.()
+    newest = 105
+    await fireEvent.click(roomButton('Plenum'))
+    await settle()
+
+    const missed = [...bodies(1, 5), '(gap)', ...bodies(56, 105)]
+    expect(timeline()).toEqual(missed)
+
+    // the snapshot of the next stream meets the page just loaded, so it marks nothing itself
+    source().onopen?.()
+    await settle()
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: range(76, 105), cutOffAt: 't76' }])
+    expect(timeline()).toEqual(missed)
+
+    await clickMissing()
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(6, 105)])
+    await clickMissing()
+    expect(timeline()).toEqual(bodies(1, 105))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+  })
+
+  it('marks the hole when "load earlier" asks from the newest message while the stream is away', async () => {
+    let history: History = async () => failed
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: range(1, 5) }])
+    source().onerror?.()
+    history = async (_, from) => paged(205, from)
+
+    await clickLoad()
+
+    const missed = [...bodies(1, 5), '(gap)', ...bodies(156, 205)]
+    expect(timeline()).toEqual(missed)
+    expect(within(document.body).queryByText(ROOM_START)).toBeNull()
+    // one request: the click shows what it brought
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, null])
+
+    source().onopen?.()
+    await settle()
+    await deliver([{ events: range(176, 205), cutOffAt: 't176' }])
+    for (let click = 0; click < 10 && loadButton(); click++) await clickLoad()
+    for (let click = 0; click < 10 && missingButton(); click++) await clickMissing()
+
+    expect(timeline()).toEqual(bodies(1, 205))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(historyCalls(fetchMock).length).toBeLessThan(12)
+  })
+
+  it('does not take in the first page of an empty list after a cut-off batch arrived while it ran', async () => {
+    const running = deferred()
+    await open({ history: async () => running.promise })
+    await deliver([{ events: [] }])
+    await reconnect()
+    await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+
+    running.resolve(pageOf(range(1, 5)))
+    await settle()
+
+    expect(timeline()).toEqual(bodies(41, 70))
+    expect(within(document.body).queryByText(ROOM_START)).toBeNull()
+    expect(loadButton()).toBeTruthy()
+  })
+
+  it('no longer says where the room starts when it was empty and more than a page was sent while the stream was away', async () => {
+    let newest = 0
+    const { fetchMock } = await open({
+      history: async (roomId, from) => (roomId === SECOND.roomId && newest > 0 ? paged(newest, from) : pageOf([])),
+      rooms: [ROOM, SECOND],
+    })
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: [] }])
+    await fireEvent.click(roomButton('Plenum'))
+    await settle()
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    await fireEvent.click(roomButton('Vorstand'))
+    await reconnect()
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: [] }])
+
+    source().onerror?.()
+    newest = 105
+    await fireEvent.click(roomButton('Plenum'))
+    await settle()
+    expect(timeline()).toEqual(bodies(56, 105))
+    expect(within(document.body).queryByText(ROOM_START)).toBeNull()
+
+    // the snapshot of the next stream meets the page just loaded and says nothing about what is before it
+    source().onopen?.()
+    await settle()
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: range(76, 105), cutOffAt: 't76' }])
+    expect(within(document.body).queryByText(ROOM_START)).toBeNull()
+
+    await clickLoad()
+    await clickLoad()
+    expect(timeline()).toEqual(bodies(1, 105))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(historyCalls(fetchMock).filter((c) => c.roomId === SECOND.roomId).map((c) => c.from)).toEqual([null, null, 't56', 't6'])
+  })
+
+  it('goes on from the page that filled an empty list, not from the older place where a batch without entries was cut off', async () => {
+    let newest = 0
+    const { fetchMock } = await open({
+      history: async (roomId, from) => (roomId === SECOND.roomId && from !== 'votes' ? paged(newest, from) : pageOf([])),
+      rooms: [ROOM, SECOND],
+    })
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: [], cutOffAt: 'votes' }])
+
+    source().onerror?.()
+    newest = 105
+    await fireEvent.click(roomButton('Plenum'))
+    await settle()
+    expect(timeline()).toEqual(bodies(56, 105))
+
+    source().onopen?.()
+    await settle()
+    await deliver([{ events: [] }, { roomId: SECOND.roomId, events: range(76, 105), cutOffAt: 't76' }])
+    await clickLoad()
+    expect(timeline()).toEqual(bodies(6, 105))
+    await clickLoad()
+
+    expect(timeline()).toEqual(bodies(1, 105))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(historyCalls(fetchMock).filter((c) => c.roomId === SECOND.roomId).map((c) => c.from)).toEqual([null, 't56', 't6'])
+  })
+
+  it('asks once more by itself when a cut-off batch without entries arrived while the first page of an empty list ran', async () => {
+    const running = deferred()
+    let history: History = async () => running.promise
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+    await deliver([{ events: [] }])
+    history = async (_, from) => paged(20, from)
+    await deliver([{ events: [], cutOffAt: 't21' }])
+
+    running.resolve(paged(20, null))
+    await settle()
+
+    expect(timeline()).toEqual(bodies(1, 20))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, null])
+  })
+
+  it('leaves no unmarked hole when a cut-off batch arrives while a page from the newest message runs', async () => {
+    const running = deferred()
+    let history: History = async () => running.promise
+    await open({ history: (roomId, from) => history(roomId, from) })
+    await deliver([{ events: range(1, 5) }])
+
+    history = async (_, from) => paged(230, from)
+    await reconnect()
+    await deliver([{ events: range(201, 230), cutOffAt: 't201' }])
+    // answered before the batch was made: it stops well short of it
+    running.resolve(pageOf(range(56, 105), 't56'))
+    await settle()
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(201, 230)])
+  })
+
+  it('asks again from where the batch was cut off when a click was under way as it arrived', async () => {
+    const running = deferred()
+    let history: History = async () => running.promise
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+
+    await clickLoad()
+    history = async (_, from) => paged(70, from)
+    await deliver([{ events: range(41, 70), cutOffAt: 't41' }])
+    running.resolve(pageOf(range(1, 5)))
+    await settle()
+
+    expect(historyCalls(fetchMock).map((c) => c.from).slice(0, 2)).toEqual([null, 't41'])
+    expect(timeline()).toEqual(bodies(1, 70))
+  })
+
+  it('marks nothing when a message arrived while the first page of an empty list was running', async () => {
+    const running = deferred()
+    await open({ history: async () => running.promise })
+    await deliver([{ events: [] }])
+    await deliver([{ events: [msg(6)] }])
+
+    // answered before that message was sent, so it cannot hold it
+    running.resolve(pageOf(range(1, 5), 't1'))
+    await settle()
+
+    expect(timeline()).toEqual(bodies(1, 6))
+  })
+
+  it('marks nothing when a message arrived while "load earlier" ran on an empty list', async () => {
+    const running = deferred()
+    await open({ history: async () => running.promise })
+    await clickLoad()
+    await deliver([{ events: [msg(6)] }])
+
+    running.resolve(pageOf(range(1, 5), 't1'))
+    await settle()
+
+    expect(timeline()).toEqual(bodies(1, 6))
+  })
+
+  it('marks the place after one request when the page from the newest message has no entry but more before it', async () => {
+    let history: History = async () => failed
+    const { fetchMock } = await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: range(1, 5) }])
+    source().onerror?.()
+    history = async (_, from) => (from === null ? pageOf([], 'votes') : pageOf(range(4, 9), 't4'))
+
+    await clickLoad()
+
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)'])
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, null])
+
+    await clickMissing()
+    expect(historyCalls(fetchMock).at(-1)?.from).toBe('votes')
+    expect(timeline()).toEqual(bodies(1, 9))
+  })
+
+  it('marks nothing when the page from the newest message reaches the start of the room', async () => {
+    let history: History = async () => failed
+    await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: range(1, 5) }])
+    history = async () => pageOf([])
+
+    await clickLoad()
+
+    expect(timeline()).toEqual(bodies(1, 5))
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+  })
+})
+
 describe('/messages — an empty list', () => {
   const EMPTY = 'Noch keine Nachrichten in diesem Raum.'
   const NOT_LOADED = 'Ältere Nachrichten konnten nicht geladen werden'
@@ -834,6 +1153,21 @@ describe('/messages — an empty list', () => {
     await clickLoad()
 
     expect([says(NOT_LOADED), says(EMPTY), says(ROOM_START)]).toEqual([false, true, true])
+  })
+
+  it('says so after a click that failed, and no longer after one that brought nothing', async () => {
+    let history: History = async () => pageOf([], 'further')
+    await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await deliver([{ events: [] }])
+
+    history = async () => failed
+    await clickLoad()
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([true, false])
+
+    history = async () => pageOf([], 'further still')
+    await clickLoad()
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([false, false])
   })
 
   it('says nothing about messages while the start of the room is not known', async () => {

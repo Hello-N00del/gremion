@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=ac5513965a371441d9ffd5fb11ce082ea56db5a17e08fa1753711720da459c8a -->
+<!-- i18n-sync: source=README.md sha256=e6bfb7f122bded270cdd8576956fa360a8bd49a6a974bbe2c7b408650ad9359a -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -74,10 +74,13 @@ Löschungen, im laufenden Betrieb 50 Ereignisse. Schneidet der Chat-Server einen
 `messages/sync` des Leaf.
 
 Enthält ein solcher Stapel nichts, was die Seite schon zeigt, markiert die Seite die Stelle in der
-Liste: Dort können Nachrichten fehlen. Sie lädt sie nur auf Wunsch, eine Seite des Verlaufs je Klick
-(höchstens drei Anfragen, wenn Seiten nichts Neues bringen), bis eine Seite an das Vorhandene
-anschließt. Die Lesestelle bleibt. Die Zeile für den Beginn eines Raums erscheint erst, wenn der
-Verlauf ihn erreicht hat.
+Liste: Dort können Nachrichten fehlen. Dasselbe tut sie, wenn eine Verlaufsseite ab der neuesten
+Nachricht nichts erreicht, was beim Anfragen schon vorhanden war. Eine Antwort des Verlaufs, die vor
+dem Markieren einer Stelle angefragt wurde, verwendet sie nicht; ein Klick fragt dann erneut, und
+solange die Liste leer ist, fragt die Seite von selbst erneut. Das Fehlende wird
+nur auf Wunsch geladen, eine Seite des Verlaufs je Klick (höchstens drei Anfragen, wenn Seiten nichts
+Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Die Zeile für den
+Beginn eines Raums erscheint erst, wenn der Verlauf ihn erreicht hat.
 
 ## Umfragen
 
