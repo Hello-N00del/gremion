@@ -127,8 +127,11 @@ function tooManyRequests(retryAfterSec = 60, message = 'Rate limit exceeded'): R
  * itself is bearer-style and brute-forceable. The IP-keyed limiter caps the
  * blast radius. Call BEFORE token validation so wrong-token attempts still
  * count.
+ *
+ * `message` is the text of the refusal, for a route that shows it to a person; without one it is the
+ * general English text.
  */
-export function requireSetupRateLimit(client: ClientAddress): Response | null {
+export function requireSetupRateLimit(client: ClientAddress, message?: string): Response | null {
   // T04 round 3 — a DEDICATED bounded bucket, not an unconditional refusal.
   //
   // Round 2's `if (ip === null) return tooManyRequests()` was fail-closed and
@@ -145,11 +148,11 @@ export function requireSetupRateLimit(client: ClientAddress): Response | null {
     const { limit, windowMs } = RATE_LIMITS.setupNoAddress
     return checkAndIncrement(`${currentTenantId()}|setup:no-client-address`, limit, windowMs)
       ? null
-      : tooManyRequests()
+      : tooManyRequests(60, message)
   }
   const { limit, windowMs } = RATE_LIMITS.setup
   if (!checkAndIncrement(`${currentTenantId()}|setup:${client.ip}`, limit, windowMs)) {
-    return tooManyRequests()
+    return tooManyRequests(60, message)
   }
   return null
 }
@@ -194,7 +197,8 @@ export function requireUnsubscribeRateLimit(client: ClientAddress): Response | n
 export function requireNewsletterSendNowRateLimit(userId: string): Response | null {
   const { limit, windowMs } = RATE_LIMITS.newsletterSendNow
   if (!checkAndIncrement(`${currentTenantId()}|newsletter:send:${userId}`, limit, windowMs)) {
-    return tooManyRequests()
+    // The newsletter page shows this text as it is.
+    return tooManyRequests(60, m['content.tooManyAttemptsPlease']())
   }
   return null
 }

@@ -436,8 +436,8 @@ exit "$SPIKE_TEST_RC"'
     run bash "$SPIKE" example.org
     [ "$status" -eq 3 ]
     [ "$(grep -c '^curl ' "$SHIM_LOG" || true)" -eq 0 ]
-    # 599 seconds ago is still too soon; 601 is enough
-    printf '%s\n' "$(( $(date +%s) - 599 ))" >"${CD_PROOF_STATE_DIR}/spike.last"
+    # nine minutes ago is still too soon (a minute of room for a slow machine); 601 seconds are enough
+    printf '%s\n' "$(( $(date +%s) - 540 ))" >"${CD_PROOF_STATE_DIR}/spike.last"
     run bash "$SPIKE" example.org
     [ "$status" -eq 3 ]
     printf '%s\n' "$(( $(date +%s) - 601 ))" >"${CD_PROOF_STATE_DIR}/spike.last"

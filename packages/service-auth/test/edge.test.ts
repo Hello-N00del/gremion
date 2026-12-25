@@ -186,11 +186,11 @@ describe('not configured', () => {
   it.each([
     ['no proxy secret', { proxySecret: undefined }],
     ['no platform domain', { platformDomain: undefined }],
-  ])('%s -> 503, nothing is read', async (_name, deps) => {
-    const r = await check(edge(A_HOST, await tokenOf(rowA)), { deps })
+  ])('%s -> 503 naming no service, nothing is read', async (_name, deps) => {
+    const r = await check(edge(A_HOST, await tokenOf(rowA)), { deps, service: 'governance' })
     expect(r.outcome).toEqual({ ok: false, reply: r.reply })
     expect(r.sent.status).toBe(503)
-    expect(r.sent.body).toMatchObject({ type: 'urn:gremion:problem:not-configured', status: 503 })
+    expect(r.sent.body).toMatchObject({ type: 'urn:gremion:problem:not-configured', status: 503, detail: 'This service is not configured.' })
     expect(r.sent.headers['retry-after']).toBe('5')
     expect(r.sent.headers['cache-control']).toBe('no-store')
     expect(r.lookups).toEqual([])
