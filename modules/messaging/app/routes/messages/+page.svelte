@@ -251,7 +251,9 @@
   // connect to the list: the place is marked, and nothing of it is asked for by itself. Such a stretch is a batch of
   // the stream that the chat server cut off, or a history page asked for from the newest message. What closes the
   // place is a stretch without a hole that reaches back to the entry before it: a batch, or a page asked for after
-  // the place was marked, from the newest message or from the place's own start (or that of a later one).
+  // the place was marked, from the newest message or from the place's own start (or that of a later one). Where a
+  // page from the newest message became the end of the earlier messages, the pages asked from there count as well,
+  // for the places that were open then.
   // An answer asked for before a place was marked is not taken in: nothing says how far it reaches towards what
   // came after the mark.
 
@@ -315,10 +317,11 @@
         return { ...store, [roomId]: { ...room, messages, ...placesAfter(room, { events: history.messages, cutOffAt: history.end }) } }
       }
       const toStart = history.end === null
-      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) =>
-        open === gap && history.end !== null ? { ...open, from: history.end } : open
-      )
       const takesEnd = toStart || (!gap && (byHand || !mustMeet || room.historyEnd === undefined))
+      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) => {
+        if (open === gap && history.end !== null) return { ...open, from: history.end }
+        return takesEnd && asked.includes(open) ? { ...open, belowHistoryEnd: true } : open
+      })
       const historyEnd = takesEnd ? history.end : room.historyEnd
       return { ...store, [roomId]: { ...room, messages, historyEnd, gaps } }
     })
@@ -369,8 +372,11 @@
         if (left) break
         // A place was marked while this ran: asked again, from what is known now.
         if (marks.get(roomId) !== marked) continue
-        // The places the page starts above: its own and those before it, or, from the newest message, every one.
-        const asked = gap ? gaps.slice(0, at + 1) : from === undefined ? gaps : []
+        // The places the page starts above: its own and those before it; from the newest message every one;
+        // from the end of the earlier messages those marked before that end was taken from a page above them.
+        const asked = gap
+          ? gaps.slice(0, at + 1)
+          : from === undefined ? gaps : gaps.filter((open) => open.belowHistoryEnd)
         const mustMeet = from === undefined && room.messages.length > 0
         if (await addHistory(roomId, history, true, asked, mustMeet, gap)) break
       }
@@ -712,12 +718,17 @@
     showCreateDialog = false
   }
 
-  // The route answers codes for what the chat server did; they are said in words.
+  // The route answers codes and English texts. They are said in the page's own words; none is shown as it came.
   function createRoomFailure(status: number, code: unknown): string {
     if (code === 'MATRIX_UNAVAILABLE') return $t('messages.roomCreateChatUnavailable')
     // A server error does not say whether the room is there: the request can fail after the room was made.
     if (status >= 500) return $t('messages.roomCreateUnclear')
-    return typeof code === 'string' ? code : $t('messages.roomCouldNotBe4')
+    // The text of a 404 names ids; the status says enough.
+    if (status === 404) return $t('messages.roomCreateNotFound')
+    switch (code) {
+      case 'room already exists': return $t('messages.roomCreateExists')
+      default: return $t('messages.roomCouldNotBe4')
+    }
   }
 
   async function submitCreateRoom() {

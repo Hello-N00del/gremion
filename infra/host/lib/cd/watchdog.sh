@@ -39,6 +39,10 @@
 #                        neither the poller nor the live release knows -> `stalled`.
 #   main red for six hours -> one `stalled` mail per red episode.
 #   the kill switch present -> one `killswitch` reminder a week.
+#   the filesystem that holds the Gremion root at or above CD_DISK_WARN_PCT -> `stalled` detail
+#                        disk_low, once per episode and daily after, with the kill switch on too.
+#                        The episode ends CD_WD_DISK_BAND points below the limit, so it does not
+#                        flap. A level that cannot be read -> detail disk_unreadable, once a day.
 # The watchdog keeps its own few facts (when the poll last succeeded, since when main is red)
 # in data/cd/watchdog.state and its dedupe marks in data/cd/notified.marks, so it never
 # writes the state file and never needs the cd lock.
@@ -46,6 +50,7 @@
 CD_WD_TICK_S=300
 CD_WD_BEAT_STALE_S=180
 CD_WD_RED_S=21600
+CD_WD_DISK_BAND=5
 
 _cd_wd_file() { printf '%s' "${CD_DATA}/watchdog.state"; }
 
@@ -256,6 +261,41 @@ _cd_wd_alert() {
     _cd_wd_stalled alert "alert-${since}" 86400 "$phase" "$stage"
 }
 
+# -- the disk ------------------------------------------------------------------------------
+# _cd_wd_disk_pct -- the fill level of the filesystem that holds the Gremion root, a whole number
+# of percent (df's own capacity column). 1 when df fails or answers anything else.
+_cd_wd_disk_pct() {
+    local pct
+    pct="$(timeout 30 df -Pk -- "$CD_ROOT" 2>/dev/null </dev/null | awk 'NR == 2 { print $5 }')" || return 1
+    [[ "$pct" =~ ^([0-9]|[1-9][0-9]|100)%$ ]] || return 1
+    printf '%s\n' "${pct%\%}"
+}
+
+# _cd_wd_disk NOW -- an episode begins at the limit and ends CD_WD_DISK_BAND points below it; in
+# between it stays as it is, and so it does while the level cannot be read. No path is mailed.
+_cd_wd_disk() {
+    local now="$1" pct limit since
+    if ! pct="$(_cd_wd_disk_pct)"; then
+        cd_notify stalled detail=disk_unreadable key=disk_unreadable every=86400 "command=gremion-cd status"
+        return 0
+    fi
+    limit="$(cd_cfg CD_DISK_WARN_PCT)" || return 1
+    since="$(_cd_wd_get disk_since)"
+    [[ "$since" =~ ^[0-9]{1,12}$ ]] || since=""
+    if (( pct >= limit )); then
+        if [[ -z "$since" ]]; then
+            since="$now"
+            _cd_wd_put disk_since "$now" || true
+        fi
+    elif [[ -z "$since" ]]; then
+        return 0
+    elif (( pct <= limit - CD_WD_DISK_BAND )); then
+        _cd_wd_del disk_since || true
+        return 0
+    fi
+    cd_notify stalled detail=disk_low "key=disk_low-${since}" every=86400 "disk_pct=${pct}" "command=gremion-cd status"
+}
+
 # -- rules that read the state -----------------------------------------------------------
 # _cd_wd_remote_tip -- the full SHA of main at the repository, empty when it cannot be read.
 _cd_wd_remote_tip() {
@@ -339,6 +379,7 @@ cd_cmd_watchdog() {
     _cd_wd_liveness "$now" || cd_hist watchdog_rule_failed rule=liveness || true
     _cd_wd_outbox || cd_hist watchdog_rule_failed rule=outbox || true
     _cd_wd_alert "$now" || cd_hist watchdog_rule_failed rule=alert || true
+    _cd_wd_disk "$now" || cd_hist watchdog_rule_failed rule=disk || true
     _cd_wd_state_rules "$now" || cd_hist watchdog_rule_failed rule=state || true
     _cd_wd_killswitch || cd_hist watchdog_rule_failed rule=killswitch || true
     # the mails this run queued leave now, unless the first pass of this run already failed or

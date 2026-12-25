@@ -190,6 +190,11 @@ describe('/messages — a room that could not be created', () => {
     ['504 without a code', 504, undefined, UNCLEAR],
     ['no answer at all', null, undefined, UNCLEAR],
     ['403 without a code', 403, undefined, 'Raum konnte nicht erstellt werden'],
+    ['409 for a unit that has a room', 409, 'room already exists', 'Für dieses Gremium oder diese Initiative gibt es schon einen Raum.'],
+    ['404', 404, 'org unit not found: ou-9', 'Das Gremium, die Initiative oder der Raum wurde nicht gefunden. Lade die Seite neu, bevor du es erneut versuchst.'],
+    ['400 with the text of the input check', 400, 'Too big: expected string to have <=200 characters', 'Raum konnte nicht erstellt werden'],
+    ['401 with a text', 401, 'Unauthenticated', 'Raum konnte nicht erstellt werden'],
+    ['403 with a text', 403, 'Forbidden', 'Raum konnte nicht erstellt werden'],
   ])('says it in words for %s', async (_name, status, code, words) => {
     vi.mocked(toast.error).mockClear()
     vi.spyOn(console, 'error').mockImplementation(() => {})

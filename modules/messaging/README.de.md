@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=5b803e275c65e8942da48bc8f4901dbd8fd7662452cdc164f36260acaf613fee -->
+<!-- i18n-sync: source=README.md sha256=3bec508f45691a85f6cce47344179aff54c8aa4afd8ffc59687f87648b065385 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -79,8 +79,11 @@ Nachricht nichts erreicht, was beim Anfragen schon vorhanden war. Eine Antwort d
 dem Markieren einer Stelle angefragt wurde, verwendet sie nicht; ein Klick fragt dann erneut, und
 solange die Liste leer ist, fragt die Seite von selbst erneut. Das Fehlende wird
 nur auf Wunsch geladen, eine Seite des Verlaufs je Klick (höchstens drei Anfragen, wenn Seiten nichts
-Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Die Zeile für den
-Beginn eines Raums erscheint erst, wenn der Verlauf ihn erreicht hat.
+Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Auch der Knopf
+am Anfang der Liste nimmt eine Markierung weg, sobald seine Seiten bis zum Eintrag vor der Stelle
+zurückreichen, sofern sie an eine Seite ab der neuesten Nachricht anschließen, die nach dem Markieren
+der Stelle gelesen wurde. Die Zeile für den Beginn eines Raums erscheint erst, wenn der Verlauf ihn
+erreicht hat.
 
 ## Umfragen
 

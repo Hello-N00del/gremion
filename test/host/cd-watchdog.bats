@@ -20,6 +20,11 @@ setup() {
     shim logger
     # git answers `ls-remote ... refs/heads/main` with the SHA in .git-tip, or fails
     shim git 'if [ -f "$GREMION_ROOT/.git-fail" ]; then exit 128; fi; printf "%s\trefs/heads/main\n" "$(cat "$GREMION_ROOT/.git-tip")"'
+    # df answers the level in .df-pct (10 when the file is absent), fails with .df-fail, and prints
+    # .df-out as it stands: no test depends on the disk of the machine that runs it
+    shim df 'if [ -f "$GREMION_ROOT/.df-fail" ]; then exit 1; fi
+if [ -f "$GREMION_ROOT/.df-out" ]; then cat "$GREMION_ROOT/.df-out"; exit 0; fi
+printf "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/test1 100 50 50 %s%% /\n" "$(cat "$GREMION_ROOT/.df-pct" 2>/dev/null || echo 10)"'
     cd_seed_state
 }
 teardown() { cd_teardown; }
@@ -584,6 +589,125 @@ alert_at() {
     [ "$(mails_with alert)" -eq 1 ]
     [ "$(mails_with no_tick)" -eq 1 ]
     [ "$(mails_with state_unreadable)" -eq 1 ]
+}
+
+# ---------------------------------------------------------------------------
+# The fill level of the filesystem that holds the Gremion root
+# ---------------------------------------------------------------------------
+
+# disk N -- df answers N percent from now on
+disk() { rm -f "${GREMION_ROOT}/.df-fail" "${GREMION_ROOT}/.df-out"; echo "$1" > "${GREMION_ROOT}/.df-pct"; }
+# wd_after SECS -- the clock moves on, the tick has just beaten, the watchdog runs
+wd_after() { cd_advance "$1"; fresh_hb; wd; [ "$status" -eq 0 ]; }
+
+@test "disk: below the limit (79 %) is quiet, and df is asked about the Gremion root" {
+    disk 79
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 0 ]
+    [ "$(mails_with disk_unreadable)" -eq 0 ]
+    grep -qxF "df -Pk -- ${GREMION_ROOT}" "$SHIM_LOG"
+}
+
+@test "disk: at the limit (80 %) one stalled mail names the level and no path, no second mail on the next run, one more the next day" {
+    disk 80
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 1 ]
+    local f
+    f="$(grep -l '^detail: disk_low$' "${GREMION_ROOT}"/data/cd/outbox/*.eml)"
+    grep -qx 'kind: stalled' "$f"
+    grep -qx 'disk_pct: 80' "$f"
+    grep -qx 'command: gremion-cd status' "$f"
+    refute_in "$f" "$GREMION_ROOT"
+    refute_in "$f" /dev/test1
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 1 ]
+    wd_after 86400
+    [ "$(mails_with disk_low)" -eq 2 ]
+}
+
+@test "disk: above the limit speaks" {
+    disk 93
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 1 ]
+    grep -qx 'disk_pct: 93' "$(grep -l '^detail: disk_low$' "${GREMION_ROOT}"/data/cd/outbox/*.eml)"
+}
+
+@test "disk: the episode ends 5 points under the limit and not before, so the level does not flap" {
+    disk 82
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 1 ]
+    local level
+    for level in 79 81 76 80; do
+        disk "$level"
+        wd_after 600
+        [ "$(mails_with disk_low)" -eq 1 ] || { echo "a second mail at ${level} %"; return 1; }
+    done
+    disk 75
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 1 ]
+    disk 80
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 2 ]
+}
+
+@test "disk: an episode that has not ended is reminded after a day, inside the 5 points too" {
+    disk 82
+    wd_after 0
+    disk 77
+    wd_after 86400
+    [ "$(mails_with disk_low)" -eq 2 ]
+}
+
+@test "disk: a df that fails is said (disk_unreadable, once a day), never taken as fine" {
+    touch "${GREMION_ROOT}/.df-fail"
+    wd_after 0
+    [ "$(mails_with disk_unreadable)" -eq 1 ]
+    [ "$(mails_with disk_low)" -eq 0 ]
+    wd_after 600
+    [ "$(mails_with disk_unreadable)" -eq 1 ]
+    wd_after 86400
+    [ "$(mails_with disk_unreadable)" -eq 2 ]
+}
+
+@test "disk: an answer of df with no percentage in it is unreadable, not zero" {
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nnone 0 0 0 - /\n' > "${GREMION_ROOT}/.df-out"
+    wd_after 0
+    [ "$(mails_with disk_unreadable)" -eq 1 ]
+    [ "$(mails_with disk_low)" -eq 0 ]
+}
+
+@test "disk: an unreadable level in the middle of an episode does not end it" {
+    disk 85
+    wd_after 0
+    touch "${GREMION_ROOT}/.df-fail"
+    wd_after 600
+    disk 85
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 1 ]
+}
+
+@test "disk: it speaks while the kill switch is on" {
+    touch "${GREMION_ROOT}/etc/cd.disabled"
+    disk 90
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 1 ]
+}
+
+@test "disk: CD_DISK_WARN_PCT in cd.env moves the limit and its 5 points (the config of the other disk tests has no such key)" {
+    run grep -c '^CD_DISK_WARN_PCT=' "${GREMION_ROOT}/etc/cd.env"
+    [ "$output" = "0" ]
+    cd_write_cfg 'CD_DISK_WARN_PCT=60'
+    disk 59
+    wd_after 0
+    [ "$(mails_with disk_low)" -eq 0 ]
+    disk 60
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 1 ]
+    disk 55
+    wd_after 600
+    disk 60
+    wd_after 600
+    [ "$(mails_with disk_low)" -eq 2 ]
 }
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Tenant } from '$lib/server/tenant/registry'
 import type { TenantContext } from '$lib/server/tenant/context'
 
-// P2.1b T4 — the notification scheduler's weekly cron tick iterates the ACTIVE
+// P2.1b T4 — the notification scheduler's daily cron tick iterates the ACTIVE
 // tenant fleet: each tenant's due-notification drain runs inside its own
 // EXPLICIT runWithTenant scope with per-(worker, tenant) single-flight. The
 // tenant CONTEXT module is deliberately REAL
@@ -30,6 +30,8 @@ vi.mock('../governance/governance-db', () => ({
   listDueNotifications: vi.fn(),
   markNotificationSent: vi.fn().mockResolvedValue(undefined),
   markNotificationFailed: vi.fn().mockResolvedValue(undefined),
+  remindersFromLiveOffices: vi.fn(),
+  listEndingOffices: vi.fn().mockResolvedValue([]),
 }))
 
 // SP-2: the tick now resolves the sender per-tenant from the mail seam. Default
@@ -49,7 +51,7 @@ import {
   setTenantReadinessFromFleet,
   _resetReadinessForTests,
 } from '$lib/server/tenant/readiness'
-import { listDueNotifications } from '../governance/governance-db'
+import { listDueNotifications, listEndingOffices, remindersFromLiveOffices } from '../governance/governance-db'
 import { getTenantMailContext } from '$lib/server/mail/tenant-mail'
 import { startNotificationScheduler } from './notification-scheduler'
 
@@ -89,12 +91,30 @@ beforeEach(() => {
     slug === 'default' ? ctxFor('tid-default', 'default') : ctxFor('tid-beta', 'beta'),
   )
   vi.mocked(listDueNotifications).mockResolvedValue([])
+  vi.mocked(remindersFromLiveOffices).mockResolvedValue(false)
 })
 
 describe('notification scheduler tick — P2.1b T4 fleet wrap', () => {
-  it('registers the weekly Monday-07:00 schedule', () => {
+  it('registers a daily 07:00 schedule', () => {
     expect(tick).toBeDefined()
-    expect(cronJobs[0].pattern).toBe('0 7 * * 1')
+    expect(cronJobs[0].pattern).toBe('0 7 * * *')
+  })
+
+  it('a customer whose roster is in the kernel model gets the computed reminders, never the old queue', async () => {
+    const scopes: string[] = []
+    vi.mocked(remindersFromLiveOffices).mockImplementation(async () => currentTenantId() === 'tid-default')
+    vi.mocked(listEndingOffices).mockImplementation(async () => {
+      scopes.push(`offices:${currentTenantId()}`)
+      return []
+    })
+    vi.mocked(listDueNotifications).mockImplementation(async () => {
+      scopes.push(`queue:${currentTenantId()}`)
+      return []
+    })
+
+    await tick!()
+
+    expect(scopes.toSorted()).toEqual(['offices:tid-default', 'queue:tid-beta'])
   })
 
   it('drains tenant A AND B under explicit contexts', async () => {

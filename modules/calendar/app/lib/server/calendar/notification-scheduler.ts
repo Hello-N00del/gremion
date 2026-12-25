@@ -5,7 +5,8 @@ import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
 import { getTenant } from '$lib/server/tenant/context'
 import { getTenantMailContext } from '$lib/server/mail/tenant-mail'
 import { listDueNotifications, markNotificationSent, markNotificationFailed } from '../governance/governance-db'
-import type { ScheduledNotification } from '../governance/governance-db'
+import { claimTermReminder, listEndingOffices, markTermReminderFailed, markTermReminderSent, remindersFromLiveOffices } from '../governance/governance-db'
+import type { ScheduledNotification, TermReminderKind } from '../governance/governance-db'
 
 export interface EmailSender {
   sendEmail(to: string, subject: string, body: string): Promise<void>
@@ -31,6 +32,124 @@ function composeMail(type: ScheduledNotification['type'], host: string): { subje
     body: locales
       .map((locale) => `${body({}, { locale })}\n${m['mail.reminder.membersPage']({ url }, { locale })}`)
       .join('\n\n')
+  }
+}
+
+// ── Reminders computed from the live offices (roster.source = kernel) ─────────
+
+/** Each kind is due from this many days before the end date; the nearest one reached counts. */
+const LEAD_DAYS = [['end_day', 0], ['days_7', 7], ['days_14', 14], ['days_30', 30]] as const
+const LONGEST_LEAD_DAYS = 30
+/** A missed end day is caught up this long. The purge keeps a record longer (purge.ts), so a sent mail cannot come due again. */
+const CATCH_UP_DAYS = 6
+const DAY_MS = 86_400_000
+
+const BERLIN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' })
+const WRITTEN_DATE = {
+  de: new Intl.DateTimeFormat('de-DE', { dateStyle: 'long', timeZone: 'UTC' }),
+  en: new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
+}
+
+const addDays = (day: string, days: number): string => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10)
+
+/**
+ * The one reminder that is due on `today` for a term ending on `endsOn` (both YYYY-MM-DD), or none.
+ * After missed runs only the nearest kind is due, never the earlier ones beside it.
+ */
+export function dueTermReminder(endsOn: string, today: string) {
+  const left = (Date.parse(endsOn) - Date.parse(today)) / DAY_MS
+  if (left < -CATCH_UP_DAYS) return null
+  return LEAD_DAYS.find(([, lead]) => left <= lead)?.[0] ?? null
+}
+
+function composeTermMail(
+  kind: TermReminderKind,
+  term: { office: string; body: string; endsOn: string },
+  host: string
+): { subject: string; body: string } {
+  const subject = kind === 'end_day' ? m['mail.reminder.graceEnd.subject'] : m['mail.reminder.termEnding.subject']
+  const url = `https://${host}/members`
+  const locales = ['de', 'en'] as const
+  return {
+    subject: `Gremion: ${locales.map((locale) => subject({}, { locale })).join(' / ')}`,
+    body: locales
+      .map((locale) => {
+        const date = WRITTEN_DATE[locale].format(Date.parse(term.endsOn))
+        const text = m['mail.reminder.term.body']({ office: term.office, body: term.body, date }, { locale })
+        return `${text}\n${m['mail.reminder.membersPage']({ url }, { locale })}`
+      })
+      .join('\n\n')
+  }
+}
+
+/** The code of a mail fault, never its message: that can repeat the address. */
+function faultClass(err: unknown): string {
+  const { responseCode, code } = (err ?? {}) as { responseCode?: unknown; code?: unknown }
+  if (typeof responseCode === 'number') return `smtp_${responseCode}`
+  if (typeof code === 'string') return code
+  return err instanceof Error ? err.name : typeof err
+}
+
+/** Mails each holder of an ending office the reminder that is due, once. The holder is the only recipient. */
+export async function processTermReminders(sender: EmailSender, now = new Date()): Promise<void> {
+  const today = BERLIN_DAY.format(now)
+  const offices = await listEndingOffices({ from: addDays(today, -CATCH_UP_DAYS), today, to: addDays(today, LONGEST_LEAD_DAYS) })
+  // A null host is a reject signal: no link is built from anything else.
+  const host = getTenant().primaryHost
+  if (!host) {
+    console.error('[notification-scheduler] term reminders wait: the customer has no host to link to')
+    return
+  }
+
+  for (const office of offices) {
+    const kind = dueTermReminder(office.endsOn, today)
+    if (!kind) continue
+    const label = `[notification-scheduler] term reminder ${kind} for tenure ${office.tenureId}`
+    // A record that cannot be read or written must not cost the other offices their mail for the day.
+    try {
+      await remindHolder(sender, office, kind, host, label)
+    } catch (err) {
+      console.error(`${label} interrupted: ${faultClass(err)}`)
+    }
+  }
+}
+
+async function remindHolder(
+  sender: EmailSender,
+  office: Awaited<ReturnType<typeof listEndingOffices>>[number],
+  kind: TermReminderKind,
+  host: string,
+  label: string
+): Promise<void> {
+  const recipient = await resolveRecipient(office.holderId)
+  if (recipient.kind === 'unreachable') {
+    console.error(`${label} skipped on this run: the directory could not be read (${recipient.errorClass})`)
+    return
+  }
+
+  const key = { tenureId: office.tenureId, kind, recipientId: office.holderId, endsOn: office.endsOn }
+  if (!(await claimTermReminder(key))) return
+
+  if (recipient.kind === 'undeliverable') {
+    console.error(`${label} not sent: ${recipient.reason}`)
+    await markTermReminderFailed(key, recipient.reason)
+    return
+  }
+
+  const mail = composeTermMail(kind, office, host)
+  try {
+    await sender.sendEmail(recipient.address, mail.subject, mail.body)
+  } catch (err) {
+    console.error(`${label} not sent: ${faultClass(err)}`)
+    await markTermReminderFailed(key, faultClass(err))
+    return
+  }
+
+  try {
+    await markTermReminderSent(key)
+  } catch (err) {
+    // The mail is gone. Unrecorded, it is sent again on the next run: better than dropping one.
+    console.error(`${label} sent, but not recorded (${faultClass(err)}): it may be sent again`)
   }
 }
 
@@ -64,6 +183,23 @@ async function resolveRecipient(accountId: string): Promise<Recipient> {
 function withoutAddresses(text: string): string {
   return text.replace(/[^\s<>()"',;:]+@[^\s<>()"',;:]+/g, '[address]')
 }
+
+/** Connection faults of the mail transport (nodemailer codes): the server may well answer on a later run. */
+const SHORT_FAULT_CODES: ReadonlySet<string> = new Set(['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS'])
+
+/** A server that answered decides by its answer (4xx: try later); without an answer, the kind of connection fault does. */
+function isShortMailFault(err: unknown): boolean {
+  const { responseCode, code } = (err ?? {}) as { responseCode?: unknown; code?: unknown }
+  if (typeof responseCode === 'number') return responseCode >= 400 && responseCode < 500
+  return typeof code === 'string' && SHORT_FAULT_CODES.has(code)
+}
+
+/**
+ * How long a queued row stays due through short faults: the record counts no attempts, so its age
+ * is the limit. The longest lead a reminder has is 30 days, so a row queued late for its date still
+ * gets further runs.
+ */
+const RETRY_DAYS = 31
 
 async function markFailed(notification: ScheduledNotification, reason: string): Promise<void> {
   // Make the failure visible. listDueNotifications() filters on
@@ -128,7 +264,10 @@ export async function processDueNotifications(sender: EmailSender): Promise<void
     try {
       await sender.sendEmail(recipient.address, mail.subject, mail.body)
     } catch (err) {
-      await markFailed(notification, withoutAddresses(err instanceof Error ? err.message : String(err)))
+      const reason = withoutAddresses(err instanceof Error ? err.message : String(err))
+      const age = Date.now() - new Date(notification.scheduled_for).getTime()
+      if (isShortMailFault(err) && age < RETRY_DAYS * 86_400_000) logStaysDue(notification, reason)
+      else await markFailed(notification, reason)
       continue
     }
 
@@ -151,11 +290,11 @@ export async function processDueNotifications(sender: EmailSender): Promise<void
 
 let _started = false
 
-/** Start the weekly cron job. Call once from hooks.server.ts. */
+/** Start the daily cron job. Call once from hooks.server.ts. */
 export function startNotificationScheduler(): void {
   if (_started) return
   _started = true
-  // Every Monday at 07:00.
+  // Every day at 07:00.
   // P2.1b T4: every tick drains the due notifications per ACTIVE tenant inside
   // that tenant's explicit runWithTenant scope — forEachActiveTenant provides
   // per-(worker, tenant) single-flight + per-tenant try/catch + structured log.
@@ -163,17 +302,20 @@ export function startNotificationScheduler(): void {
   // seam (was a boot-injected default-tenant transport). Every active tenant with
   // its own configured SMTP sends from ITS identity; an unconfigured tenant is
   // skipped (logged per tick, with its slug) instead of riding tenant-1's transport.
-  cron.schedule('0 7 * * 1', () =>
+  cron.schedule('0 7 * * *', () =>
     forEachActiveTenant('notification-scheduler', async () => {
       const mail = getTenantMailContext()
       if (!mail.configured) {
         console.info(`[notification-scheduler] tenant ${getTenant().slug} SMTP not configured — skipping tick`)
         return
       }
-      await processDueNotifications({
+      const sender: EmailSender = {
         sendEmail: (to, subject, body) =>
           mail.transport.sendMail({ from: mail.from, to, subject, text: body }).then(() => void 0),
-      })
+      }
+      // Never both: queued rows left from before a roster moved would mail the same term twice.
+      if (await remindersFromLiveOffices()) await processTermReminders(sender)
+      else await processDueNotifications(sender)
     }),
   )
 }
