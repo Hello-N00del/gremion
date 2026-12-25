@@ -450,11 +450,14 @@
   let pendingDelete = $state.raw<{ roomId: string; eventId: string } | null>(null)
   let deleteReason = $state('')
   let deletingMessage = $state(false)
+  // The message the typed reason is for: it stays there, also after a refused deletion.
+  let reasonFor: string | null = null
 
   function askDelete(eventId: string) {
     const roomId = $selectedRoomId
     if (!roomId) return
-    deleteReason = ''
+    if (eventId !== reasonFor) deleteReason = ''
+    reasonFor = eventId
     pendingDelete = { roomId, eventId }
   }
 

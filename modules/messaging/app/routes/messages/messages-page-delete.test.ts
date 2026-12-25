@@ -301,6 +301,25 @@ describe('/messages — a refused or failed deletion', () => {
   })
 })
 
+describe('/messages — the typed reason', () => {
+  const reason = (step: HTMLElement) => within(step).getByRole('textbox', { name: /Grund|Begründung/ }) as HTMLInputElement
+
+  it('is kept after a refused deletion, for that message only', async () => {
+    await open(Role.ITAdmin, { onDelete: refused(503, 'chat_unavailable') })
+    let step = await startDelete('Testperson Zwei')
+    await fireEvent.input(reason(step), { target: { value: 'Testgrund' } })
+    await confirm(step)
+    await waitFor(() => expect(confirmStep()).toBeNull())
+
+    step = await startDelete('Testperson Zwei')
+    expect(reason(step).value).toBe('Testgrund')
+    await fireEvent.click(within(step).getByRole('button', { name: 'Abbrechen' }))
+    await waitFor(() => expect(confirmStep()).toBeNull())
+
+    expect(reason(await startDelete('Testperson Eins')).value).toBe('')
+  })
+})
+
 describe('/messages — deleted messages', () => {
   it('shows the deleted line for a message the first sync flags as deleted', async () => {
     await open(Role.ITAdmin, { events: [MINE, { ...THEIRS, body: '', deleted: true }] })
