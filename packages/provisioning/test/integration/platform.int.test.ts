@@ -80,7 +80,7 @@ function uuidv7(): string {
 const MODULES = resolve(REPO, 'modules')
 const catalogue: LifecycleModule[] = loadModuleJsons(MODULES)
 
-/** Every in-tree module: 11 since R29-I24 (the five database-less ones load under provisional profiles). */
+/** Every in-tree module; the database-less ones load under provisional profiles (R29-I24). */
 const ALL_MODULES = catalogue.map((m) => m.id).sort()
 
 /**
