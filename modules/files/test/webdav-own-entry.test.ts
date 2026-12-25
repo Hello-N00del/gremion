@@ -7,7 +7,7 @@ import { WebdavClient } from '../src/nextcloud/webdav-client.ts'
 const USER = '/remote.php/dav/files/u-1/'
 
 function client(): WebdavClient {
-  return new WebdavClient({ baseUrl: 'http://nc.test', adminUser: 'admin', adminPassword: 'pw' })
+  return new WebdavClient({ baseUrl: 'http://nc.test' })
 }
 
 function davEncode(s: string): string {

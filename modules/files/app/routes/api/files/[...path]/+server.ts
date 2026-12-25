@@ -9,7 +9,7 @@ import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/sto
 import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { nameTaken, describeUpstreamFailure, errorLogDescriptor, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
@@ -149,7 +149,8 @@ export const GET: RequestHandler = async (event) => {
   const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
-    const hasExtension = /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
+    // ?list=1 asks for a listing: a folder's name may end like a file name ("Sitzung 12.03.2024")
+    const hasExtension = !event.url.searchParams.has('list') && /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
     if (hasExtension) {
       const upstream = await backend.download(webdavPath, ncUsername(user))
       const filename = paramPath.split('/').pop() ?? 'download'
@@ -177,7 +178,16 @@ export const GET: RequestHandler = async (event) => {
       return new Response(upstream.body, { headers })
     }
     const uname = ncUsername(user)
-    const entries = await backend.propfind(webdavPath, uname)
+    // for the page, which offers no upload where nothing can be created; unknown counts as yes
+    const mayCreate = async () => {
+      try {
+        return await backend.mayCreate(webdavPath, uname)
+      } catch (err) {
+        console.warn('[files] the permissions of a folder could not be read', errorLogDescriptor(err))
+        return true
+      }
+    }
+    const [entries, writable] = await Promise.all([backend.propfind(webdavPath, uname), mayCreate()])
     // Strip the full DAV prefix so paths returned to the client are relative
     // (e.g. "Projects/Plan.pdf", not "/remote.php/dav/files/testuser/Projects/Plan.pdf").
     // This prevents path doubling when the client appends the path back to the API URL.
@@ -207,7 +217,11 @@ export const GET: RequestHandler = async (event) => {
       })
       // Skip the entry for the directory itself (empty rel path = current dir)
       .filter((f) => f.path !== '')
-    return json({ success: true, files: await asAddresses(files, paramPath, unit, lookup) })
+    return json({
+      success: true,
+      files: await asAddresses(files, paramPath, unit, lookup),
+      ...(writable ? {} : { can_create: false }),
+    })
   } catch (err) {
     // #161: when Nextcloud rejects the bearer it returns an HTML login/error page
     // (or a 401) where WebDAV XML was expected — the non-reproducible
@@ -264,18 +278,32 @@ export const PUT: RequestHandler = async (event) => {
     ? undefined
     : await assertRoomFor(incomingBytes(event.request), { reserve: true, heldAtMost: MAX_UPLOAD_BYTES })
   let stored = false
+  // ?overwrite=false: a file that has the name is kept, and the answer is 409
+  const onlyNew = event.url.searchParams.get('overwrite') === 'false'
 
   try {
     if (mkdir) {
       await backend.mkcol(webdavPath, uname)
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
-      await backend.upload(webdavPath, uname, event.request.body as ReadableStream<Uint8Array>, contentType)
+      const body = event.request.body as ReadableStream<Uint8Array>
+      const declared = event.request.headers.get('content-length')
+      const opts = {
+        ...(onlyNew ? { onlyNew } : {}),
+        ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {}),
+      }
+      await (Object.keys(opts).length > 0
+        ? backend.upload(webdavPath, uname, body, contentType, opts)
+        : backend.upload(webdavPath, uname, body, contentType))
       stored = true
     }
     return json({ success: true })
   } catch (err) {
-    throwBadGateway(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+    if (onlyNew && upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+      throw error(409, nameTaken())
+    }
+    throwUploadFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
   } finally {
     settle?.(stored)
   }

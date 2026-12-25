@@ -6,7 +6,7 @@
 // seam is wired in. The method set is the exact browser-CRUD subset the routes
 // drive against the kernel `createNextcloudClient` (propfind/download/upload/
 // mkcol/delete/move/copy), plus the chunked-upload assembly the upload-chunk
-// route performs with raw admin-Basic fetches.
+// route runs as the same person.
 //
 // The ops are webdav-path-level (they take the pre-built `/remote.php/dav/…`
 // fragment + username, exactly like NextcloudClient) so the route keeps
@@ -38,8 +38,12 @@ export interface UploadChunkInput {
   sanitizedPath: string
   /** OC-Total-Length for the final assemble MOVE (optional). */
   totalSize: string | null
+  /** True replaces a file that has the name; otherwise the assembly is refused (412). */
+  overwrite?: boolean
   /** The chunk bytes. Null is legal only for a single-chunk (totalChunks===1). */
   body: ReadableStream<Uint8Array> | null
+  /** The bytes the body declares: passed on, so that a part that breaks off is refused and not kept. */
+  length?: number
 }
 
 export interface UploadChunkResult {
@@ -60,10 +64,13 @@ export interface FilesBackendPort {
    *  path itself and lists nothing: it answers (an empty list) or fails with the upstream status (404 = not there or
    *  not visible to this user), which is how a caller finds out whether a folder exists without reading it. */
   propfind(webdavPath: string, uname: string, depth?: '0' | '1'): Promise<DavEntry[]>
+  /** False only where it is known that the person may create no file in the folder; a listing then offers no upload. */
+  mayCreate(webdavPath: string, uname: string): Promise<boolean>
   /** GET a file → the raw upstream streaming Response. */
   download(webdavPath: string, uname: string): Promise<Response>
-  /** PUT a file body. */
-  upload(webdavPath: string, uname: string, body: BodyInit, contentType: string): Promise<void>
+  /** PUT a file body. With `onlyNew` a file that has the name is kept and Nextcloud answers 412. `length` is the
+   *  bytes the body declares: passed on, so that Nextcloud refuses a body that breaks off instead of keeping it. */
+  upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number }): Promise<void>
   /** MKCOL a collection (folder). */
   mkcol(webdavPath: string, uname: string): Promise<void>
   /** DELETE a resource. */
@@ -74,7 +81,7 @@ export interface FilesBackendPort {
   copy(fromPath: string, toPath: string, uname: string): Promise<void>
 
   // ── Chunked upload assembly ─────────────────────────────────────────────────
-  /** PUT one chunk into the DAV upload session; on the last chunk, MOVE-assemble
+  /** PUT one chunk into the DAV upload session (made with the first chunk); on the last chunk, MOVE-assemble
    *  it into the user's files. Returns { complete } — true iff the assemble ran. */
   uploadChunk(input: UploadChunkInput): Promise<UploadChunkResult>
 }

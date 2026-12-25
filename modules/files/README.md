@@ -2,8 +2,8 @@
 
 # files
 
-Document browser over Nextcloud: list, download, upload (including chunked upload), create
-folders, move, copy and delete, plus a per-group file area and in-browser editing of
+Document browser over Nextcloud: list, download, upload (many files and whole folders, a large file
+in parts), create folders, move, copy and delete, plus a per-group file area and in-browser editing of
 supported document types through Collabora. The leaf is a thin, stateless WebDAV proxy.
 Status: **supported** ([docs/modules.md](../../docs/modules.md)).
 
@@ -30,13 +30,13 @@ Kernel app (`app/routes/`):
 | Route | Methods |
 |---|---|
 | `/files`, `/files/[...path]`, `/files/groups/[group]`, `/files/edit/[...path]` | pages |
-| `/api/files/[...path]` | GET, PUT, DELETE, PATCH |
-| `/api/files/upload-chunk` | POST |
+| `/api/files/[...path]` | GET (`list=1` lists a folder whose name ends like a file name; a listing says `can_create: false` where nothing can be created), PUT (`overwrite=false` keeps a file that has the name), DELETE, PATCH |
+| `/api/files/upload-chunk` | POST: one part of a large file; `overwrite=true` replaces a file that has the name |
 | `/api/files/edit-token/[...path]` | GET: returns a short-lived WOPI token and the Collabora editor URL (via the Nextcloud `richdocuments` API); the browser then talks to Collabora directly |
 
 Leaf (`src/http/server.ts`): `/healthz` (no guard) and the operations `/api/v1/propfind`,
 `download`, `upload`, `mkcol`, `delete`, `move`, `copy` (each runs as the logged-in user,
-using the user's bearer in `x-webdav-bearer`) and `/api/v1/upload-chunk`. The shared secret
+using the user's bearer in `x-webdav-bearer`), `/api/v1/upload-chunk` included. The shared secret
 is in `x-internal-auth`, the tenant in `x-tenant-id` and `x-tenant-slug`.
 
 ## Migrations
@@ -51,7 +51,7 @@ None. The module keeps no database (`module.json`: `database: null`).
 | `FILES_SERVICE_URL` | kernel app | Base URL of the leaf when the backend is `service`. |
 | `INTERNAL_FILES_SECRET` | both | Shared secret in `x-internal-auth`. Unset: the leaf boots and every guarded route answers 403. |
 | `NEXTCLOUD_URL` | both | Nextcloud base URL; the leaf logs a warning and falls back to `http://nextcloud` when unset. |
-| `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | both | Admin credentials for the Nextcloud client. |
+| `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | kernel app | Admin credentials for the Nextcloud client. The leaf needs none. |
 | `PORT`, `TRACE_EXPORTER` | leaf, app | Listen port; tracing exporter. |
 
 ## External services
