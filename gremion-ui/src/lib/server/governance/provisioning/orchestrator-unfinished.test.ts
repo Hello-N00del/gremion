@@ -16,6 +16,8 @@ vi.mock('../../keycloak-admin', () => ({ getKeycloakAdminClientForCurrentTenant:
 vi.mock('$lib/server/modules/runtime-registry', () => ({ buildModuleProvisioningSubsystems: vi.fn(() => ({})) }))
 vi.mock('./member-ops', () => ({ enqueueMemberRemoveOps: vi.fn() }))
 vi.mock('./subsystems/keycloak', () => ({ createKeycloakSubsystem: vi.fn() }))
+// the roster source, asked for the people of the files folder
+vi.mock('../../rollout', () => ({ getRollout: vi.fn(async () => 'app') }))
 vi.mock('../org-units-db', () => ({
   getOrgUnit: vi.fn(async () => ({ id: 'u1', name: 'Vorstand', parent_id: null, wants_matrix_room: false, wants_nextcloud_folder: true })),
   listOrgUnitMembers: vi.fn(async () => [{ user_keycloak_id: 'm1' }, { user_keycloak_id: 'm2' }]),

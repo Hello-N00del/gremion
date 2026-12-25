@@ -98,6 +98,12 @@ describe('csrfOriginGuard', () => {
     expect(resolve).toHaveBeenCalledOnce()
   })
 
+  it('exempts a Bearer request under /api/ that also carries a cookie', async () => {
+    const { resolve, res } = run({ headers: { ...cookie, authorization: 'Bearer abc.def.ghi', origin: 'https://evil.example.org' } })
+    expect((await res).status).toBe(200)
+    expect(resolve).toHaveBeenCalledOnce()
+  })
+
   it('exempts the internal Bearer (no Origin, no cookie)', async () => {
     const { res } = run({ path: '/api/internal/evict', headers: { authorization: 'Bearer secret' } })
     expect((await res).status).toBe(200)
