@@ -16,6 +16,7 @@ the env templates, `gremion-init-secrets`, `gremion-render` and
 | `nextcloud-postgres` | state | `nextcloud` | `state` | `nextcloud` only | `NEXTCLOUD_DB_PASSWORD` |
 | `nextcloud-redis` | state | `nextcloud` | `state` | `nextcloud` only | `REDIS_PASSWORD` |
 | `nextcloud` | state | `nextcloud` | `state` | gremion-ui and the calendar leaf as `http://nextcloud`; no router | `NEXTCLOUD_ADMIN_PASSWORD` |
+| `nextcloud-cron` | state | `nextcloud` | `state` | nobody: it serves nothing (see [Nextcloud's background jobs](#nextclouds-background-jobs)) | `NEXTCLOUD_DB_PASSWORD`, `REDIS_PASSWORD` |
 | `collabora` | state | `collabora` | `edge`, `state` | Nextcloud over `state`; browsers through a `/office` router on the tenant host | none |
 | `livekit` | state | `video` | `edge` | signalling at `/livekit-sfu` on the platform host; RTC ports below | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
 | `element-call` | state | `video` | `state` | gremion-ui proxies `/element-call`; no router | none |
@@ -372,6 +373,44 @@ beside the env files, the `config.json` files and the realms.
 
 Not done by `wire`: one test mail to the operator's address (named residual
 below), and the first Settings save, which is not needed any more.
+
+## Nextcloud's background jobs
+
+`nextcloud-cron` runs the image's `/cron.sh`: `cron.php` every 5 minutes as
+`www-data`, on the same image, data volume and settings as `nextcloud`, one run at
+a time. The before-starting hook `background-cron.sh` sets Nextcloud's background
+job mode to `cron`. There is no hand step: the `nextcloud` profile starts both.
+
+**What the jobs delete**, with the shipped defaults of Nextcloud 33 (this
+repository sets none of these values):
+
+| What | When it goes | Setting |
+|---|---|---|
+| parts of an upload that was not finished | after 24 hours | `cache_chunk_gc_ttl` |
+| deleted calendar entries | for good after 30 days | `calendarRetentionObligation` (app `dav`) |
+| trashed files | not because of their age alone; when the account or the group folder is short of space | `trashbin_retention_obligation` = `auto` |
+| older file versions | thinned out as they age: in the end one a day for 30 days, then one a week; more when space is short | `versions_retention_obligation` = `auto` |
+| entries of the activity list | after 365 days | `activity_expire_days` |
+
+The jobs of the enabled apps (polls, group folders, sign-in, office) run too.
+Reminder and notification mail leaves only if Nextcloud's mail settings are filled
+in; they are empty by default.
+
+**Health.** The container is unhealthy when the last completed run (Nextcloud's
+`core lastcron`) is more than 30 minutes old; for the first 30 minutes after a
+start it reports healthy. Monitoring raises `container_unhealthy` for it. To read
+the time of the last run:
+
+```sh
+docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron
+```
+
+**An existing install** gets the service with the next release that applies the
+state tier: `gremion-cd` holds that release, and
+`gremion-cd release-now <sha12> --with-state` recreates `nextcloud` and starts
+`nextcloud-cron`. The first runs also work off what has collected until then, so
+expect them to delete the unfinished uploads, the calendar entries and the file
+versions that are past the times above.
 
 ## Video: relay over TLS on 443
 
