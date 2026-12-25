@@ -110,6 +110,7 @@ gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.gr
 gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.settings.manage | customer | hasRole it-admin
 gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1 | kernel | idt.person.manage | customer | hasRole council-admin
 gremion-ui/src/routes/api/users/+server.ts#GET:GET:1 | kernel | idt.person.manage | customer | hasRole council-admin
+gremion-ui/src/lib/server/members/address.ts#fn:administersMembersOf:1 | kernel | idt.membership.manage | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.protocol.write | unit | hasRole council-admin

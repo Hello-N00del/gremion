@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { personMark } from '$lib/server/members/person-mark'
 
 // #257-1 room-membership gate: the token route resolves the backend
 // (getMessagesBackend → InprocessMessagesClient → getSynapseAdmin()) and calls
@@ -38,10 +39,10 @@ vi.mock('$lib/server/tenant/context', async (importOriginal) => ({
   getTenant: () => ({ id: 'tid-test', slug: 'test' }),
 }))
 
-const makeLocals = (role: string) => ({
+const makeLocals = (role: string, name = 'Test User') => ({
   auth: async () => ({
     user: {
-      name: 'Test User',
+      name,
       email: 'test@example.com',
       roles: [role],
       groups: [],
@@ -170,6 +171,38 @@ describe('POST /api/video/token', () => {
       cookies: makeCookies(),
     } as unknown as Parameters<typeof POST>[0])
     expect(res.status).toBe(400)
+  })
+
+  // The name of the session is what the other people in the call see. Where it is an e-mail address (an account without a name), the
+  // account's short mark stands for it.
+  const ADDRESS = 'nameless@example.org'
+  async function callAs(name: string, body: Record<string, unknown>) {
+    const { POST } = await import('./+server')
+    const { mintToken, dmRoomName } = await import('$lib/server/messages/livekit-client')
+    vi.mocked(mintToken).mockClear()
+    vi.mocked(dmRoomName).mockClear()
+    const res = await POST({ request: makeRequest(body), locals: makeLocals('member', name), cookies: makeCookies() } as unknown as Parameters<typeof POST>[0])
+    expect(res.status).toBe(200)
+    return { minted: vi.mocked(mintToken).mock.calls, dmRooms: vi.mocked(dmRoomName).mock.calls }
+  }
+
+  it('shows an account whose name is an address to a room call by its short mark', async () => {
+    const { minted } = await callAs(ADDRESS, { roomType: 'room', matrixRoomId: '!abc123:matrix.test' })
+    expect(minted[0]![0]).toMatchObject({ displayName: personMark('sub-1') })
+    expect(JSON.stringify(minted)).not.toContain(ADDRESS)
+  })
+
+  // without a chat account the name also stands for the person in the call: as the identity and in the name of a direct call
+  it('uses the short mark as identity and in the direct call where there is no chat account', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: () => Promise.resolve({}) }))
+    const { minted, dmRooms } = await callAs(ADDRESS, { roomType: 'dm', peerMatrixId: '@peer:matrix.test' })
+    expect(minted[0]![0]).toMatchObject({ identity: personMark('sub-1'), displayName: personMark('sub-1') })
+    expect(dmRooms).toEqual([[personMark('sub-1'), '@peer:matrix.test']])
+  })
+
+  it('shows an ordinary name to the call unchanged', async () => {
+    const { minted } = await callAs('Test User', { roomType: 'room', matrixRoomId: '!abc123:matrix.test' })
+    expect(minted[0]![0]).toMatchObject({ displayName: 'Test User' })
   })
 
   // G-022: matrix access token must never appear in JSON body

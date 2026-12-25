@@ -13,6 +13,7 @@ import { rosterControls, structureManaged } from '../roster-controls.server'
 import { moveTargets } from '$lib/governance/move-targets'
 import { groupMemberSetting } from '$lib/server/members-admin/terms'
 import { markNamesakes } from '$lib/server/members/person-mark'
+import { administersMembersOf, nameFor } from '$lib/server/members/address'
 
 // The label the customer's kind catalogue gives this unit's kind, for the page's running text
 // ("Fachbereich löschen"). Only a name: a catalogue that cannot be read leaves the page with the
@@ -78,6 +79,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   const allIds = [...new Set([...memberIds, ...assignedIds])]
 
   // Names are resolved live from Keycloak — never cached in the DB (GDPR §7).
+  // A user name that is an address is a name only for who may read the address (lib/server/members/address.ts).
+  const administers = await administersMembersOf(user, params.id)
   const userMap: Record<string, string> = {}
   // the ids the directory answered: only their names can be namesakes, never a text that stands in for one
   const answered: string[] = []
@@ -90,7 +93,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
       }
       try {
         const kcUser = await getKeycloakAdminClient(locals.tenant).getUser(id)
-        userMap[id] = [kcUser.firstName, kcUser.lastName].filter(Boolean).join(' ') || kcUser.username
+        userMap[id] = nameFor(kcUser, id, administers || id === user.id)
         answered.push(id)
       } catch {
         userMap[id] = controls ? m['members.admin.committee.person_unknown']() : id
@@ -115,7 +118,9 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
         : (isMember || isAdmin) ? (userMap[h.user_keycloak_id] ?? h.user_keycloak_id) : '[redacted]'
     })),
     resources: resources.map((r) => ({
-      subsystem: r.subsystem, status: r.status, last_error: r.last_error, updated_at: r.updated_at,
+      subsystem: r.subsystem, status: r.status, updated_at: r.updated_at,
+      // the error text can name a person's account: only for who is shown it
+      last_error: isAdmin ? r.last_error : null,
       // whether the room, folder or group exists; its id stays on the server
       made: r.external_id !== null
     })),

@@ -17,6 +17,8 @@
 import { getKeycloakAdminClient, type KcUser } from '$lib/server/keycloak-admin'
 import { LRUCache } from 'lru-cache'
 import { currentTenantId, getTenant } from '$lib/server/tenant/context'
+import { nameWithoutAddress } from '$lib/server/members/address'
+import { personMark } from '$lib/server/members/person-mark'
 
 /** Minimal lookup surface the resolver needs — satisfied by KeycloakAdminClient. */
 export interface UserLookup {
@@ -28,14 +30,11 @@ interface CacheEntry {
   expiresAt: number
 }
 
-/** Build a display name from a Keycloak user, with sensible fallbacks. */
+/** Build a display name from a Keycloak user, with sensible fallbacks. A user name that is an address is no name. */
 export function displayNameOf(
   u: Pick<KcUser, 'username' | 'firstName' | 'lastName'>,
 ): string {
-  const full = [u.firstName, u.lastName].filter((p) => p && p.trim()).join(' ').trim()
-  if (full) return full
-  if (u.username && u.username.trim()) return u.username.trim()
-  return ''
+  return nameWithoutAddress(u)
 }
 
 export interface DisplayNameResolver {
@@ -64,7 +63,8 @@ export function createDisplayNameResolver(
     if (hit && now() < hit.expiresAt) return hit.name
     try {
       const u = await lookup.getUser(id)
-      const name = displayNameOf(u) || id
+      // an account that has only an address is shown by its short mark, one with nothing at all by the id as before
+      const name = displayNameOf(u) || (u.username?.trim() ? personMark(id) : id)
       // If we got a real name, cache for the full TTL; if Keycloak returned a
       // user with no usable name, treat as a soft miss (short TTL).
       const usable = name !== id

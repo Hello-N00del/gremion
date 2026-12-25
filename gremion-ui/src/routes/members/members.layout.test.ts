@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   visibility: 'all_members' as 'all_members' | 'committee_only',
   unitMember: false,
   members: [] as unknown[],
+  resources: [] as unknown[],
   roles: [] as unknown[],
   assignments: {} as Record<string, unknown>,
   directory: {} as Record<string, { firstName: string; lastName: string; username: string }>,
@@ -59,7 +60,7 @@ vi.mock('$lib/server/governance/governance-db', () => ({
   listHistory: vi.fn(async () => []),
   getActiveAssignment: vi.fn(async (roleId: string) => h.assignments[roleId] ?? null),
 }))
-vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResources: vi.fn(async () => []) }))
+vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResources: vi.fn(async () => [...h.resources]) }))
 vi.mock('$lib/server/governance/org-schema', () => ({
   loadOrgSchema: async () => {
     if (h.catalogue === 'broken') throw new TypeError('a value the log must not carry')
@@ -98,6 +99,7 @@ beforeEach(() => {
   h.visibility = 'all_members'
   h.unitMember = false
   h.members = []
+  h.resources = []
   h.roles = []
   h.assignments = {}
   h.directory = {}
@@ -190,6 +192,15 @@ describe('the committee page loader', () => {
     expect('rights' in data).toBe(false)
     expect(data.members[0].displayName).toBe('gone')
     expect(h.asked).toEqual([])
+  })
+
+  it('gives the error text of a service to a council admin only, and the state of the service to every reader', async () => {
+    h.resources = [{ subsystem: 'matrix', status: 'failed', last_error: 'PUT /users/ada.example failed', updated_at: '2030-01-01', external_id: '!r:x' }]
+    const admin = await openPage([Role.CouncilAdmin])
+    expect(admin.resources[0]).toMatchObject({ status: 'failed', made: true, last_error: 'PUT /users/ada.example failed' })
+    const reader = await openPage([Role.Member])
+    expect(reader.resources[0]).toMatchObject({ status: 'failed', made: true, last_error: null })
+    expect(JSON.stringify(reader)).not.toContain('ada.example')
   })
 
   it('roster in the kernel: the controls follow the rights in this committee', async () => {

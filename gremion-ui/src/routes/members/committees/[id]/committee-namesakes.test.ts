@@ -77,3 +77,28 @@ describe('namesakes on the committee page', () => {
     expect(data.members.map((x) => x.displayName)).toEqual(kernel ? Array(2).fill(m['members.admin.committee.person_unknown']()) : ['gone-1', 'gone-2'])
   })
 })
+
+describe('an account without a name whose user name is an address', () => {
+  const shownTo = async (roles: string[]) => {
+    h.directory['id-1'] = { username: 'x.person@example.org' }
+    h.members = [member('id-1')]
+    h.holder = 'id-1'
+    const data = (await load({
+      params: { id: 'ou-1' },
+      parent: async () => ({ committee: { id: 'ou-1', name: 'Vorstand' } }),
+      locals: { tenant: undefined, auth: async () => ({ user: { id: 'reader', roles, groups: [] } }) },
+    } as never)) as unknown as Loaded
+    return data
+  }
+
+  it('is shown to an ordinary member by its mark, the address nowhere', async () => {
+    const data = await shownTo(['member'])
+    expect(data.members[0]!.displayName).toBe(personMark('id-1'))
+    expect(data.roles[0]!.currentAssignment!.displayName).toBe(personMark('id-1'))
+    expect(JSON.stringify(data)).not.toContain('x.person@example.org')
+  })
+
+  it('keeps the user name for a council admin', async () => {
+    expect((await shownTo(['council-admin'])).members[0]!.displayName).toBe('x.person@example.org')
+  })
+})
