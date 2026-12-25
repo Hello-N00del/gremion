@@ -395,7 +395,7 @@
   "settings.nav.note.tail": "verwaltest du direkt über die Navigation — sie haben hier keine eigene Kachel mehr.",
   "settings.profileNote.head": "Sprache der Oberfläche findest du unter",
   "settings.profile.name.h": "Name",
-  "settings.profile.name.help": "So erscheinst du in Gremium, Nachrichten und Dateien.",
+  "settings.profile.name.help": "Andere Mitglieder sehen deinen Vor- und Nachnamen, zum Beispiel in Protokollen, Anwesenheitslisten und Mitgliederlisten.",
   "settings.profile.firstName": "Vorname",
   "settings.profile.lastName": "Nachname",
   "settings.profile.saveName": "Namen speichern",

@@ -278,3 +278,45 @@ realm_effective_name() {
     [[ "$out" == *"Ungültiger Benutzername oder ungültiges Passwort."* ]]
     [[ "$out" != *"Invalid username or password"* ]]
 }
+
+# The page that asks for first and last name comes from the parent theme, and
+# js/name-use.js puts a sentence before the two fields. The script finds them by
+# their ids and their form group, which are the parent's: this reads both off the
+# SERVED page, so an image bump that renames one of them is red here. The probe
+# account exists for this one request and is removed again.
+@test "the page that asks for the name loads the sentence and has the fields it belongs to" {
+    local uri page action jar out token id login_word script code
+    uri=$(client_redirect_uri) || return 1
+    [ -n "$uri" ]
+    token=$(kc_admin_token) || return 1
+    [ -n "$token" ]
+    login_word="Aa1!$(openssl rand -hex 16)"
+    curl -sf -X POST -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+        "${KEYCLOAK_URL}/admin/realms/${THEME_REALM}/users" \
+        -d "{\"username\":\"theme-probe-name\",\"email\":\"theme-probe-name@example.org\",\"emailVerified\":true,\"enabled\":true,\"requiredActions\":[\"UPDATE_PROFILE\"],\"credentials\":[{\"type\":\"password\",\"value\":\"${login_word}\",\"temporary\":false}]}"
+    id=$(curl -sf -G -H "Authorization: Bearer ${token}" --data "username=theme-probe-name" --data "exact=true" \
+        "${KEYCLOAK_URL}/admin/realms/${THEME_REALM}/users" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+    [ -n "$id" ]
+
+    jar=$(mktemp)
+    page=$(authorize "$uri" -sf -c "$jar")
+    action=$(printf '%s' "$page" | grep -o 'action="[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+    out=$(curl -s -L -b "$jar" -c "$jar" \
+        --data-urlencode "username=theme-probe-name@example.org" --data-urlencode "password=${login_word}" "$action")
+    rm -f "$jar"
+    curl -sf -X DELETE -H "Authorization: Bearer ${token}" "${KEYCLOAK_URL}/admin/realms/${THEME_REALM}/users/${id}"
+
+    if [[ "$out" != *'id="firstName"'* || "$out" != *'id="lastName"'* ]]; then
+        echo "FAIL: the page after the sign-in has no name fields; its title: $(printf '%s' "$out" | tr '\n' ' ' | grep -o '<title>[^<]*' | head -1)" >&2
+        return 1
+    fi
+    [[ "$out" == *"pf-v5-c-form__group"* ]]
+    script=$(printf '%s' "$out" | grep -o 'src="[^"]*js/name-use\.js[^"]*"' | head -1 | sed 's/^src="//; s/"$//')
+    [ -n "$script" ]
+    case "$script" in
+        http*) : ;;
+        /*) script="${KEYCLOAK_URL%/auth}${script}" ;;
+    esac
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$script")
+    [ "$code" -eq 200 ]
+}
