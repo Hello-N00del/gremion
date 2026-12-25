@@ -40,6 +40,8 @@ export interface UploadChunkInput {
   totalSize: string | null
   /** True replaces a file that has the name; otherwise the assembly is refused (412). */
   overwrite?: boolean
+  /** The modification date the assembled file gets, in whole seconds; without it the time of the upload. */
+  mtime?: number
   /** The chunk bytes. Null is legal only for a single-chunk (totalChunks===1). */
   body: ReadableStream<Uint8Array> | null
   /** The bytes the body declares: passed on, so that a part that breaks off is refused and not kept. */
@@ -69,8 +71,9 @@ export interface FilesBackendPort {
   /** GET a file → the raw upstream streaming Response. */
   download(webdavPath: string, uname: string): Promise<Response>
   /** PUT a file body. With `onlyNew` a file that has the name is kept and Nextcloud answers 412. `length` is the
-   *  bytes the body declares: passed on, so that Nextcloud refuses a body that breaks off instead of keeping it. */
-  upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number }): Promise<void>
+   *  bytes the body declares: passed on, so that Nextcloud refuses a body that breaks off instead of keeping it.
+   *  `mtime` is the modification date the file gets, in whole seconds; without it the time of the upload. */
+  upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number; mtime?: number }): Promise<void>
   /** MKCOL a collection (folder). */
   mkcol(webdavPath: string, uname: string): Promise<void>
   /** DELETE a resource. */
