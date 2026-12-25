@@ -1243,6 +1243,7 @@
   "messages.roomAssignmentNotFound": "Raum-Zuordnung nicht gefunden",
   "messages.roomCouldNotBe4": "Raum konnte nicht erstellt werden",
   "messages.roomCreateChatUnavailable": "Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.",
+  "messages.roomCreateUnclear": "Ob der Raum angelegt wurde, ist unklar. Lade die Seite neu, bevor du es erneut versuchst.",
   "messages.pleaseSelectCommitteeInitiative": "Bitte ein Gremium oder eine Initiative wählen",
   "messages.messageCouldNotBe": "Nachricht konnte nicht gesendet werden",
   "messages.deleteMessage": "Nachricht löschen",

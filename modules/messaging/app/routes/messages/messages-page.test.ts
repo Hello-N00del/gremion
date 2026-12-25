@@ -179,18 +179,26 @@ describe('/messages — senders without a name', () => {
   })
 })
 
-// The route answers codes; the person reads words.
+// The route answers codes; the person reads words. A server error, or no answer, does not say whether the
+// room is there: the chat server can have made it before the request failed.
 describe('/messages — a room that could not be created', () => {
+  const UNCLEAR = 'Ob der Raum angelegt wurde, ist unklar. Lade die Seite neu, bevor du es erneut versuchst.'
+
   it.each([
-    [503, 'MATRIX_UNAVAILABLE', 'Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.'],
-    [502, 'MATRIX_UPSTREAM_ERROR', 'Raum konnte nicht erstellt werden'],
-  ])('says it in words for %i %s', async (status, code, words) => {
+    ['503 MATRIX_UNAVAILABLE', 503, 'MATRIX_UNAVAILABLE', 'Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.'],
+    ['502 MATRIX_UPSTREAM_ERROR', 502, 'MATRIX_UPSTREAM_ERROR', UNCLEAR],
+    ['504 without a code', 504, undefined, UNCLEAR],
+    ['no answer at all', null, undefined, UNCLEAR],
+    ['403 without a code', 403, undefined, 'Raum konnte nicht erstellt werden'],
+  ])('says it in words for %s', async (_name, status, code, words) => {
     vi.mocked(toast.error).mockClear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const rest = makeFetchMock([])
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
       init?.method === 'POST' && url === '/api/messages/rooms'
-        ? { ok: false, status, json: async () => ({ success: false, error: code }) }
+        ? status === null
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : { ok: false, status, json: async () => ({ success: false, error: code }) }
         : rest(url, init)
     )
     const { getByText } = renderWithFetch(Role.CouncilAdmin, fetchMock as ReturnType<typeof vi.fn>)

@@ -624,10 +624,11 @@
   }
 
   // The route answers codes for what the chat server did; they are said in words.
-  function createRoomFailure(code: unknown): string {
+  function createRoomFailure(status: number, code: unknown): string {
     if (code === 'MATRIX_UNAVAILABLE') return $t('messages.roomCreateChatUnavailable')
-    if (code === 'MATRIX_UPSTREAM_ERROR' || typeof code !== 'string') return $t('messages.roomCouldNotBe4')
-    return code
+    // A server error does not say whether the room is there: the request can fail after the room was made.
+    if (status >= 500) return $t('messages.roomCreateUnclear')
+    return typeof code === 'string' ? code : $t('messages.roomCouldNotBe4')
   }
 
   async function submitCreateRoom() {
@@ -646,7 +647,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] submitCreateRoom failed', { status: res.status, body })
-        toast.error(createRoomFailure(body?.error))
+        toast.error(createRoomFailure(res.status, body?.error))
         return
       }
       const body = await res.json()
@@ -663,7 +664,8 @@
       closeCreateDialog()
     } catch (err) {
       console.error('[messages] submitCreateRoom threw', { error: err instanceof Error ? err.message : String(err) })
-      toast.error($t('messages.roomCouldNotBe4'))
+      // No answer, or one that cannot be read.
+      toast.error($t('messages.roomCreateUnclear'))
     } finally {
       creating = false
     }
