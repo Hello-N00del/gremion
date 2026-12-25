@@ -64,3 +64,26 @@ describe('#250 — committee visibility never crosses the public boundary', () =
     expect(lastSql()).toMatch(/c\.visibility\s*=\s*'all_members'/);
   });
 });
+
+// The lists show title, body, date and the PDF link, so their query selects no more than that.
+describe('what the queries for protocols select', () => {
+  beforeEach(() => {
+    sqlCalls.length = 0;
+  });
+
+  const selected = (sql: string) => sql.slice(0, sql.search(/\bFROM\b/i));
+
+  it('the list query selects neither the text of the minutes nor the path of the file', async () => {
+    await getPublishedProtocols();
+    // The PDF link only asks whether there is a file, inside its CASE.
+    const columns = selected(lastSql()).replace(/\bCASE\b[\s\S]*?\bEND\b/gi, '');
+    expect(columns).toMatch(/p\.title/);
+    expect(columns).not.toMatch(/body_html|pdf_nextcloud_path|p\.\*/);
+    expect(selected(lastSql())).toMatch(/AS pdf_url/);
+  });
+
+  it('the query for one protocol selects its text', async () => {
+    await getPublishedProtocolById('00000000-0000-0000-0000-000000000000');
+    expect(selected(lastSql())).toMatch(/p\.body_html/);
+  });
+});
