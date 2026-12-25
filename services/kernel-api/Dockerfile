@@ -38,6 +38,7 @@ RUN npm install -g corepack && corepack enable pnpm
 # Manifests first (cache-friendly): the service and the workspace packages it
 # depends on, directly or through them.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches/
 COPY services/kernel-api/package.json ./services/kernel-api/
 COPY packages/db/package.json ./packages/db/
 # TASK-080-a: the identity event relay (events) and the NATS seed store / connect options (nats-auth, ports).
