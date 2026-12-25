@@ -813,3 +813,39 @@ describe('/messages — messages missed while the stream was away', () => {
     expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
   })
 })
+
+describe('/messages — an empty list', () => {
+  const EMPTY = 'Noch keine Nachrichten in diesem Raum.'
+  const NOT_LOADED = 'Ältere Nachrichten konnten nicht geladen werden'
+  const says = (text: string) => document.querySelector('.chat-body')!.textContent!.includes(text)
+
+  it('says that the messages could not be loaded, not that there are none, until a request succeeds', async () => {
+    let history: History = async () => failed
+    await open({ history: (roomId, from) => history(roomId, from) })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await deliver([{ events: [] }])
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([true, false])
+    expect(loadButton()).toBeTruthy()
+    expect(toast.error).not.toHaveBeenCalled()
+
+    history = async () => pageOf([])
+    await clickLoad()
+
+    expect([says(NOT_LOADED), says(EMPTY), says(ROOM_START)]).toEqual([false, true, true])
+  })
+
+  it('says nothing about messages while the start of the room is not known', async () => {
+    await open({ history: async () => pageOf([], 'further') })
+
+    expect(says(EMPTY)).toBe(false)
+    await deliver([{ events: [] }])
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([false, false])
+    await clickLoad()
+
+    expect([says(NOT_LOADED), says(EMPTY)]).toEqual([false, false])
+    expect(loadButton()).toBeTruthy()
+  })
+})

@@ -222,6 +222,8 @@
   let left = false
   // Rooms with a history request under way: one at a time per room.
   let loadingHistory = $state<Record<string, boolean>>({})
+  // Rooms whose last history request failed: an empty list says so, and not that the room has nothing.
+  let historyFailed = $state<Record<string, boolean>>({})
   // Entries per room in the first snapshot of the current stream; null before the first one.
   let snapshotEntries = $state.raw<Map<string, number> | null>(null)
   const askedForSnapshot = new Set<string>()
@@ -288,6 +290,7 @@
     )
     const rowTop = row?.getBoundingClientRect().top ?? 0
     const onButton = body !== null && document.activeElement === loadButton
+    historyFailed[roomId] = false
     const onPlace = body?.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.chat-gap') : null
     let added = 0
     roomStore.update((store) => {
@@ -321,6 +324,7 @@
       const history = await fetchHistory(roomId)
       if (!left) await addHistory(roomId, history, false, asked)
     } catch (err) {
+      historyFailed[roomId] = true
       console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
     } finally {
       loadingHistory[roomId] = false
@@ -345,6 +349,7 @@
         if ((await addHistory(roomId, history, true, asked, gap)) > 0) break
       }
     } catch (err) {
+      historyFailed[roomId] = true
       console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
       if (!left) toast.error($t('messages.earlierLoadFailed'))
     } finally {
@@ -1134,8 +1139,13 @@
             </div>
           {/if}
         {:else}
+          <!-- That there is nothing is only said once the start of the room is reached. -->
           {#if !loadingHistory[activeRoom.roomId]}
-            <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+            {#if activeRoom.historyEnd === null}
+              <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+            {:else if historyFailed[activeRoom.roomId]}
+              <div class="chat-empty mono">{$t('messages.earlierLoadFailed')}</div>
+            {/if}
           {/if}
         {/each}
       </div>
