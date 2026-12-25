@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=61c0dec5082061a7f4712acf791cea087101f3673784b1c8e97aed1f69c8516e -->
+<!-- i18n-sync: source=compliance.md sha256=52fdbf6c3b146d8c71c75838ca0c8a0d6825597eacd2919cb2e0f01a7a4bc7ec -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -184,7 +184,8 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Verborgenes Ergebnis.** Beim Erstellen lässt sich wählen, dass das Ergebnis erst nach dem Ende
   gezeigt wird. Wird der Raum archiviert, wird das Ergebnis einer solchen, nicht beendeten Umfrage den
   Mitgliedern gezeigt, die den archivierten Raum lesen können. Wird der Raum wiederhergestellt, ist
-  die Umfrage wieder offen und ihr Ergebnis wieder verborgen.
+  die Umfrage wieder offen und ihr Ergebnis wieder verborgen, außer ihr
+  Enddatum ist erreicht: Dann bleibt sie beendet.
 - **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
   Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
 - **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).

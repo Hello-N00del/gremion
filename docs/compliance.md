@@ -164,7 +164,8 @@ room (entry "Poll").
   know the date and may still take votes, which Gremion does not count.
 - **Hidden result.** The creator can choose to show the result only after the end. When the room is
   archived, the result of such a poll that was not ended is shown to the members who can read the
-  archived room. If the room is restored, the poll is open again and its result is hidden again.
+  archived room. If the room is restored, the poll is open again and its result is hidden again, unless
+  its end date has passed: then it stays ended.
 - **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
   earlier votes stay in the chat server.
 - **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and
