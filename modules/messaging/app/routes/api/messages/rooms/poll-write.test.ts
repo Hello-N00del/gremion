@@ -170,7 +170,7 @@ describe('POST a new poll', () => {
     await create({ showVoters: true })
 
     expect(sentContent()['org.gremion.poll.show_voters']).toBe(true)
-    expect(parsePollStart(sentContent())).toStrictEqual({
+    expect(parsePollStart(sentContent(), Date.now())).toStrictEqual({
       question: 'Which day?',
       answers: [{ id: '1', text: 'Monday' }, { id: '2', text: 'Tuesday' }],
       maxSelections: 1,
@@ -185,7 +185,7 @@ describe('POST a new poll', () => {
       await create(more)
 
       expect(Object.keys(sentContent())).toEqual(['org.matrix.msc3381.poll.start', 'org.matrix.msc1767.text'])
-      expect(parsePollStart(sentContent())).not.toHaveProperty('showVoters')
+      expect(parsePollStart(sentContent(), Date.now())).not.toHaveProperty('showVoters')
     },
   )
 
@@ -195,7 +195,7 @@ describe('POST a new poll', () => {
       answers: ['Mon\u2028day', ' Tues\rday ', 'Fri\u0085\u2029day'],
     })
 
-    expect(parsePollStart(sentContent())).toMatchObject({
+    expect(parsePollStart(sentContent(), Date.now())).toMatchObject({
       question: 'Which day? \u00c4rne asks',
       answers: [{ id: '1', text: 'Mon day' }, { id: '2', text: 'Tues day' }, { id: '3', text: 'Fri day' }],
     })

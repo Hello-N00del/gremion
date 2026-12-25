@@ -13,7 +13,7 @@ describe('a poll start reads back as it was written', () => {
     ['a poll that shows who voted', { showVoters: true }, { maxSelections: 1, hidden: false, showVoters: true }],
     ['a poll with several choices', { several: true }, { maxSelections: 3, hidden: false }],
   ])('%s', (_name, input, read) => {
-    expect(parsePollStart(pollStartContent({ ...poll, ...input }))).toEqual({
+    expect(parsePollStart(pollStartContent({ ...poll, ...input }), Date.now())).toEqual({
       question: 'Which day?',
       answers: [{ id: '1', text: 'Monday' }, { id: '2', text: 'Tuesday' }, { id: '3', text: 'Friday' }],
       ...read,

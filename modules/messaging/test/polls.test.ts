@@ -311,3 +311,31 @@ describe('leaf: the ends of a poll', () => {
     expect((await ask()).status).toBe(status)
   })
 })
+
+describe('leaf: a poll with an end date', () => {
+  const ENDS_AT = 'org.gremion.poll.ends_at'
+  const SENT = Date.UTC(2027, 0, 10)
+  const DUE = SENT + 86_400_000
+  const dated = (endsAt: number) => ({ ...start('$poll', {}, { [ENDS_AT]: endsAt }), origin_server_ts: SENT })
+
+  it('sync and history carry the date, judged by the time of the start', async () => {
+    expect((await synced([dated(DUE)])).events[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
+    expect((await history([dated(DUE)]))[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
+    expect((await history([dated(SENT - 86_400_000)]))[0]?.poll).toStrictEqual(PARSED)
+  })
+
+  it.each([
+    ['open before the date', DUE - 1, null],
+    ['over once the date is reached', DUE, DUE],
+  ])('messages.list with a pollId answers it %s', async (_name, now, endedAt) => {
+    process.env.MATRIX_URL = 'http://matrix.test:8008'
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    fetchMock.mockImplementation(async (url: string) => json(url.includes('/event/') ? dated(DUE) : { chunk: [] }))
+    const op = OPERATIONS.find((o) => o.op === 'messages.list')!
+
+    const r = await dispatchOp(op, { userToken: 'tok', roomId: ROOM, pollId: '$poll' }, buildEnvDeps())
+    vi.mocked(Date.now).mockRestore()
+
+    expect(r.body).toMatchObject({ poll: { endedAt } })
+  })
+})
