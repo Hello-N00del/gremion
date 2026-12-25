@@ -393,12 +393,17 @@ repository sets none of these values):
 | parts of an upload that was not finished | after 24 hours | `cache_chunk_gc_ttl` |
 | deleted calendar entries | for good after 30 days | `calendarRetentionObligation` (app `dav`) |
 | trashed files | not because of their age alone; when the account or the group folder is short of space | `trashbin_retention_obligation` = `auto` |
-| older file versions | thinned out as they age: in the end one a day for 30 days, then one a week; more when space is short | `versions_retention_obligation` = `auto` |
+| older file versions | thinned out, in the end to one a day for 30 days and then one a week, more when space is short: in a group folder by an hourly job as they age, in a user's own account only when the file is next saved, moved or restored | `versions_retention_obligation` = `auto` |
 | entries of the activity list | after 365 days | `activity_expire_days` |
 
 The jobs of the enabled apps (polls, group folders, sign-in, office) run too.
 Reminder and notification mail leaves only if Nextcloud's mail settings are filled
 in; they are empty by default.
+
+**Stopping the service** (`docker stop`, a release that recreates the container,
+`align-apps`) ends a running job at once: `crond` does not act on the image's stop
+signal, so Docker kills the container after its stop period. Nextcloud takes the
+interrupted job up again after 12 hours; the other jobs run as before.
 
 **Health.** The container is unhealthy when the last completed run (Nextcloud's
 `core lastcron`) is more than 30 minutes old; for the first 30 minutes after a
@@ -414,8 +419,8 @@ for two reasons: it changes a CI workflow (the hold its notice names first) and
 the state tier. `gremion-cd release-now <sha12> --with-state` covers both; it
 recreates `nextcloud` and starts `nextcloud-cron`. The first runs apply the rules
 above to everything already stored, so they can take longer than later ones, and
-unfinished uploads, deleted calendar entries and file versions past those times
-are deleted then.
+unfinished uploads and deleted calendar entries past those times are deleted then,
+and versions in group folders are thinned as the hourly job reaches each folder.
 
 ## Video: relay over TLS on 443
 

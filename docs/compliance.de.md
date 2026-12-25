@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=d42ca014381a35c83d9cde8c06baf8d3715307dd6b09357d8569b74c9a1c9084 -->
+<!-- i18n-sync: source=compliance.md sha256=7d94d28890c715b77a73ca7f957fdcdc8089f119f184b724bf4777f12236ad78 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -200,8 +200,12 @@ ausgelieferten Voreinstellungen von Nextcloud, keine Fenster dieses Dokuments.
   gelöschte Datei wird nicht allein wegen ihres Alters entfernt. Sie bleibt im
   Papierkorb, bis im Konto oder im Gruppenordner der Platz knapp wird.
 - **Versionen** (`versions_retention_obligation`, Voreinstellung `auto`): Ältere
-  Versionen einer Datei werden mit zunehmendem Alter ausgedünnt, am Ende auf eine
-  je Tag für 30 Tage und danach eine je Woche. Ein Höchstalter ist nicht gesetzt.
+  Versionen einer Datei werden ausgedünnt, am Ende auf eine je Tag für 30 Tage und
+  danach eine je Woche. Im Gruppenordner erledigt das eine Aufgabe regelmäßig,
+  während die Versionen altern. In einem persönlichen Konto geschieht es, wenn die
+  Datei das nächste Mal gespeichert (oder verschoben, oder eine alte Version
+  wiederhergestellt) wird; eine Datei, die niemand mehr anfasst, behält also die
+  vorhandenen Versionen. Ein Höchstalter ist nicht gesetzt.
 - **Unvollendete Uploads** werden nach 24 Stunden entfernt, **gelöschte
   Kalendereinträge** nach 30 Tagen endgültig.
 

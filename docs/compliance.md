@@ -192,8 +192,11 @@ windows of this document.
   not removed because of its age alone. It stays in the trash until the account or
   the group folder is short of space.
 - **Versions** (`versions_retention_obligation`, default `auto`): older versions of
-  a file are thinned out as they age, in the end to one a day for 30 days and one a
-  week after that. No maximum age is set.
+  a file are thinned out, in the end to one a day for 30 days and one a week after
+  that. In a group folder a job does this regularly as the versions age. In a
+  personal account it happens when the file is next saved (or moved, or an old
+  version restored), so a file nobody touches again keeps the versions it has. No
+  maximum age is set.
 - **Unfinished uploads** are removed after 24 hours, and **deleted calendar
   entries** for good after 30 days.
 
