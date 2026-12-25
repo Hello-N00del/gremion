@@ -73,8 +73,8 @@ export async function deleteAsModerator(input: {
       throw err
     }
   }
-  // Its author deleted it: nothing was left for this deletion to do, and the trail says so. Any other deleted
-  // message was removed by moderation, whose entry is the one that can be missing.
+  // Its author deleted it, and the trail says so. This speaks of the message itself: ends of a poll that were left
+  // are still removed below. Any other deleted message was removed by moderation, whose entry can be missing.
   const done = target.deleted && target.redactedBy === target.sender ? 'ok-already-gone' : 'ok'
   let outcome: ModerationOutcome = 'deleted'
   try {
