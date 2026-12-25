@@ -426,6 +426,18 @@ customer_roster_to_kernel() {
     return 13
 }
 
+# The executor keeps ONE such line for the outcome of a creation. creation_say <step|""> <text> prints it (with a step:
+# an open point; without: a note) and remembers it, so that creation_structure can carry it on in its own.
+CREATION_SAID="" CREATION_SAID_STEP=""
+creation_say() {
+    CREATION_SAID_STEP="$1" CREATION_SAID="$2"
+    if [[ -n "$1" ]]; then
+        printf '@@executor-open %s %s\n' "$1" "$2" >&2
+    else
+        printf '@@executor-note %s\n' "$2" >&2
+    fi
+}
+
 # creation_roster <slug> -- the block above for a customer that is STILL BEING
 # CREATED, between phase B and the router. Never ends the creation. What is left
 # open goes to stderr as ONE line the executor reads:
@@ -434,6 +446,7 @@ customer_roster_to_kernel() {
 creation_roster() {
     local slug="$1" out="" line="" status="" customer="" step="" rc=0
     local repeat="gremion-tenant adopt-kernel-roster ${slug} --reason <text>"
+    CREATION_SAID="" CREATION_SAID_STEP=""
     out="$(tc status "$slug" < /dev/null)" || out=""
     line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
     status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
@@ -446,32 +459,29 @@ creation_roster() {
                 11) step=kernel-migrate ;;
                 12) step=catalogue-sync ;;
                 14)
-                    printf '@@executor-open roster the customer is on the new user management, but the realm roles of %s did not follow; repeat with: %s\n' \
-                        "$ROSTER_ROLES_LEFT" "$repeat" >&2
+                    creation_say roster "the customer is on the new user management, but the realm roles of ${ROSTER_ROLES_LEFT} did not follow; repeat with: ${repeat}"
                     return 0 ;;
                 *) step=roster ;;
             esac
-            printf '@@executor-open %s the new user management is not complete (step %s did not finish); repeat with: %s\n' \
-                "$step" "$step" "$repeat" >&2
+            creation_say "$step" "the new user management is not complete (step ${step} did not finish); repeat with: ${repeat}"
             ;;
         '')
-            printf '@@executor-open roster the new user management is not complete (step roster: the state of the customer could not be read); repeat with: %s\n' \
-                "$repeat" >&2
+            creation_say roster "the new user management is not complete (step roster: the state of the customer could not be read); repeat with: ${repeat}"
             ;;
         *)
-            printf '@@executor-note the customer was already %s, so its user management was not changed; if it is not on the new one yet: %s\n' \
-                "$status" "$repeat" >&2
+            creation_say "" "the customer was already ${status}, so its user management was not changed; if it is not on the new one yet: ${repeat}"
             ;;
     esac
     return 0
 }
 
 # creation_structure <slug> <file> -- the units and offices of a create request, written by apply-structure while the
-# customer is still `provisioning`. `applied` goes on, and so does `skipped` (the customer has been live: what it holds
-# is its own). `kept` goes on with an open point: kernel units cannot be deleted, so stopping would be a dead end.
-# Anything else ends the creation BEFORE the router: the customer does not go live, and a new request resumes.
+# customer is still `provisioning`. `applied` goes on. `skipped` goes on with a note: the customer has been live, what it
+# holds is its own, and the outcome says that the request's tree was not looked at. `kept` goes on with an open point:
+# kernel units cannot be deleted, so stopping would be a dead end. Anything else ends the creation BEFORE the router: the
+# customer does not go live, and a new request resumes.
 creation_structure() {
-    local slug="$1" file="$2" out="" line="" status="" why="" rc=0
+    local slug="$1" file="$2" out="" line="" status="" why="" open="" text="" rc=0
     # the step's name for the executor's lease and outcome (seed_vertical.sh does the same)
     if declare -F executor_step >/dev/null; then executor_step structure; fi
     info "structure (container): the units and offices of the request"
@@ -482,8 +492,8 @@ creation_structure() {
     line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
     status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
     case "${rc}:${status}" in
-        0:applied) ;;
-        0:skipped) info "structure: not written, the customer has been live" ;;
+        0:applied) return 0 ;;
+        0:skipped) text="the customer has been live, so the units and offices of this request were not checked or written; compare them in the app." ;;
         0:kept)
             why="$(jq -r '.difference.code // empty' <<< "$line" 2>/dev/null)" || why=""
             if [[ "$why" == top_name ]]; then
@@ -491,10 +501,18 @@ creation_structure() {
             else
                 why="the customer already holds others that do not match it (${why:-unknown})"
             fi
-            printf '@@executor-open structure the units and offices of this request were not written: %s. Set up the structure in the app.\n' "$why" >&2
+            open=structure
+            text="the units and offices of this request were not written: ${why}. Set up the structure in the app."
             ;;
         *) die "the structure of ${slug} was not written (apply-structure exit ${rc}: ${status:-no answer}); the customer is not live, a new request resumes from the ledger" "$GREMION_EXIT_ASSERT" ;;
     esac
+    # one line for both: what creation_roster said follows, so that its command stays last; an open point of either side
+    # keeps the line open, at the step that is open
+    if [[ -n "$CREATION_SAID" ]]; then
+        text="${text} Also: ${CREATION_SAID}"
+        open="${open:-$CREATION_SAID_STEP}"
+    fi
+    creation_say "$open" "$text"
 }
 
 # ── create (was gremion-tenant's cmd_create) ───────────────────────────────
