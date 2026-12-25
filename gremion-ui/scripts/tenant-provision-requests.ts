@@ -21,7 +21,9 @@
 //     verified by council-verify.ts instead: the pair is the council realm's,
 //     the admin is re-read in the customer's own realm.
 //     A create that carries a structure is checked here, before anything exists,
-//     against the kinds of the starting point it names (the image's verticals).
+//     against the kinds of the starting point it names (the image's verticals),
+//     and refused where the host program does not say that it applies one
+//     (GREMION_HOST_APPLIES_STRUCTURE).
 //     EXIT 0 with a verdict; 1 when it could not decide (the database, the
 //     JWKS or the ops realm unreachable); 2 usage.
 import { existsSync, readFileSync } from 'node:fs'
@@ -166,6 +168,9 @@ async function requestVerify(ctx: RequestVerbContext): Promise<void> {
       { catalogueIds: catalogue.map((m) => m.id), disabledIds: disabledModuleIds(ctx.modulesDir), isReservedHost: reservedHostCheck(panelHostEnv(ctx)), structureContext },
     )
     if (verdict.verdict === 'refused') return refuse(verdict.reason)
+    // customer-ops.sh tc says so; a program loaded before it did would create the customer without the structure
+    if ('structure' in verdict.args && ctx.optEnv('GREMION_HOST_APPLIES_STRUCTURE') !== '1')
+      return refuse('structure refused: the program on the host cannot apply one yet; restart gremion-executor there, then send the request again')
     const notLoaded = await loadedCheck(verdict.args)
     if (notLoaded) return refuse(notLoaded)
     // 2. the evidence

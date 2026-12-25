@@ -204,10 +204,15 @@ tc() {
     ensure_tenant_secrets_dir
     local tip; tip="$(release_tip)"
     request_label_args
+    # request-verify accepts units and offices only from a host program that applies them. It runs in the image of the
+    # current release; a program keeps the library it loaded at its start, and an older one would leave them out.
+    local -a applies=()
+    [[ "${1:-}" != request-verify ]] || applies=(-e GREMION_HOST_APPLIES_STRUCTURE=1)
     ( cd "$RELEASE_DIR" && docker compose --env-file "$envfile" run --rm -T \
         ${REQUEST_LABEL[@]+"${REQUEST_LABEL[@]}"} \
         -e "GREMION_RELEASE_TIP=${tip}" \
         -e TRAEFIK_CERT_RESOLVER -e EDGE_BIND_IP -e EDGE_BIND_IP6 -e TENANT_DNS_PREFLIGHT -e GREMION_SCRATCH_FIXTURES -e GREMION_PRODUCTION_STACK \
+        ${applies[@]+"${applies[@]}"} \
         "${TC_MOUNT[@]}" tenant-create "$@" )
 }
 

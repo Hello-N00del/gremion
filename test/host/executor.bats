@@ -404,6 +404,8 @@ stopped_in_structure() {
         [ "$(head -n 1 "${GREMION_ROOT}/structure-seen")" = 600 ]
     fi
     assert_present ':/run/gremion/structure.json:ro tenant-create apply-structure alpha-rat --structure-json /run/gremion/structure.json$' "${GREMION_ROOT}/tc-argv.log"
+    # request-verify is told that this program applies a structure; without that the image refuses one
+    assert_present "GREMION_HOST_APPLIES_STRUCTURE=1 .*tenant-create request-verify ${REQ}\$" "${GREMION_ROOT}/tc-argv.log"
     [ ! -e "${GREMION_ROOT}/runtime/executor/${REQ}" ] || { find "${GREMION_ROOT}/runtime/executor"; return 1; }
     grep -q '^info structure .*"status":"applied"' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
     [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }

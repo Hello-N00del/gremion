@@ -187,6 +187,11 @@ new request (the panel's "Erneut versuchen" sends the same structure) resumes. F
 step writes nothing, and the outcome says that the units and offices were not checked or written. An outcome holds one
 line: where the user management has something to say too, both are in it, and the command to repeat comes last.
 
+request-verify accepts a structure only when the host program says that it can apply one. `gremion-executor` keeps the
+library and the handlers it loaded at its start, while request-verify runs in the image of the current release; so after
+the release that brought this, restart `gremion-executor`. Until then a request with a structure is refused and nothing
+is created.
+
 The order and the ledger live in `@gremion/provisioning` (`steps.ts`,
 `plt.provisioning_step`). Each of the nine steps is ledger-marked, so a retry
 resumes from prior state, and the customer stays non-resolvable until the last

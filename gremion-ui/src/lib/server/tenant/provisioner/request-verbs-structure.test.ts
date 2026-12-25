@@ -1,6 +1,6 @@
 // What `request-verify` prints for a create that carries a structure: the kinds of the starting point it names are read
 // from the image's verticals, as apply-structure reads them. The database is faked; a break-glass row needs no signed
-// evidence.
+// evidence. The host program says that it can apply a structure (customer-ops.sh tc).
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,7 +26,7 @@ const kc: KcTransport = async (_m, path) => (path.endsWith('/composite') ? [{ na
 const ctx: RequestVerbContext = {
   args: [REQUEST_ID],
   reqEnv: (n) => (n === 'PLATFORM_DOMAIN' ? 'platform.example' : 'x'),
-  optEnv: () => undefined,
+  optEnv: (n) => (n === 'GREMION_HOST_APPLIES_STRUCTURE' ? '1' : undefined),
   directPostgresUrl: (_n, v) => v,
   loadModules: () => ['calendar', 'files', 'messaging'].map((id) => ({ id, moduleJson: { runtime: { version: '1.0.0' } } })) as never,
   modulesDir: join(process.cwd(), '..', 'modules'),
@@ -58,7 +58,7 @@ const nested = (start: string | null) => ({
   offices: [],
 })
 
-async function verify(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function verify(args: Record<string, unknown>, context: RequestVerbContext = ctx): Promise<Record<string, unknown>> {
   held.row = { kind: 'create', customer_slug: 'musterstadt', args, origin: 'host', operator_id: PERSON, host_actor: 'ops', reason: 'a test', state: 'running', created_at: new Date(), actor_kind: 'operator' }
   const written: string[] = []
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
@@ -66,7 +66,7 @@ async function verify(args: Record<string, unknown>): Promise<Record<string, unk
     return true
   })
   try {
-    await requestVerb('request-verify', ctx)
+    await requestVerb('request-verify', context)
   } finally {
     spy.mockRestore()
   }
@@ -98,6 +98,15 @@ describe('request-verify of a create with a structure', () => {
 
   it.each(['nowhere', '../municipal'])('refuses the starting point %s, which the image does not hold', async (start) => {
     expect(await verify({ ...createArgs, structure: nested(start) })).toEqual({ verdict: 'refused', reason: 'structure refused: this build holds no starting point of that id' })
+  })
+
+  it('refuses a structure when the host program does not say that it can apply one, and only then', async () => {
+    const older: RequestVerbContext = { ...ctx, optEnv: () => undefined }
+    expect(await verify({ ...createArgs, structure: nested(null) }, older)).toEqual({
+      verdict: 'refused',
+      reason: 'structure refused: the program on the host cannot apply one yet; restart gremion-executor there, then send the request again',
+    })
+    expect((await verify(createArgs, older)).verdict).toBe('ok')
   })
 
   it('prints a create without a structure with no such key', async () => {
