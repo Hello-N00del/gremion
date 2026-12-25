@@ -32,8 +32,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function fileOfSize(name: string, bytes: number, path?: string): File {
-  const f = new File(['x'], name, { type: 'application/pdf' })
+/** No date (0) unless a test gives one: only a real date is part of the address. */
+function fileOfSize(name: string, bytes: number, path?: string, lastModified = 0): File {
+  const f = new File(['x'], name, { type: 'application/pdf', lastModified })
   Object.defineProperty(f, 'size', { value: bytes })
   if (path) Object.defineProperty(f, 'webkitRelativePath', { value: path })
   f.slice = () => new Blob(['p'])
@@ -124,14 +125,14 @@ describe('FileBrowser upload', () => {
   it('takes files and folders dropped onto the list', async () => {
     const { writes } = stubFetch()
     const { container } = show({ rootPath: 'docs' })
-    const dropped = fileOfSize('dropped.pdf', 1)
+    const dropped = fileOfSize('dropped.pdf', 1, undefined, Date.UTC(2024, 2, 1, 12))
     const data = { types: ['Files'], items: [], files: [dropped] }
     const area = container.querySelector('.fb-wrap')!
     await fireEvent.dragOver(area, { dataTransfer: data })
     expect(screen.getByText(de['files.dropHere'])).toBeTruthy()
     await fireEvent.drop(area, { dataTransfer: data })
     await finished(1)
-    expect(writes().map((c) => c.url)).toEqual(['/api/files/docs/dropped.pdf?overwrite=false'])
+    expect(writes().map((c) => c.url)).toEqual([`/api/files/docs/dropped.pdf?overwrite=false&mtime=${Date.UTC(2024, 2, 1, 12) / 1000}`])
   })
 
   /** A dropped folder with one file, whose entries are handed out only when `release` is called. */
