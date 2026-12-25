@@ -35,9 +35,9 @@ afterAll(() => {
 
 test('a chunk that arrives as a stream reaches Nextcloud, and the file is assembled', async () => {
   const body = new Blob(['chunk bytes']).stream()
-  const result = await new InprocessFilesClient().uploadChunk({
+  const result = await new InprocessFilesClient({ webdavBearer: 'tok' }).uploadChunk({
     userId: 'u', uploadId: 'up1', chunkIndex: 0, totalChunks: 1, sanitizedPath: 'Docs/a.bin', totalSize: '11', body,
   })
   expect(result).toEqual({ complete: true })
-  expect(received).toEqual([{ method: 'PUT', body: 'chunk bytes' }, { method: 'MOVE', body: '' }])
+  expect(received).toEqual([{ method: 'MKCOL', body: '' }, { method: 'PUT', body: 'chunk bytes' }, { method: 'MOVE', body: '' }])
 })

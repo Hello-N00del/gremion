@@ -98,6 +98,10 @@ const SPARE = 16
 /** A date and time in wide digits: Inter's digits differ in width and 1 is the narrowest. */
 const WIDE = '04.04.2044 04:44'
 
+/** The same text where a renderer places each character on whole pixels, as some do (seen on Linux): it is wider. */
+const wholePixelWidth = (input: HTMLInputElement, text = input.value) =>
+  Array.from(text).reduce((sum, character) => sum + Math.round(textWidth(input, character)), 0)
+
 describe('calendar dialog date fields: the whole value is visible', () => {
   for (const width of [320, 375, 500, 639, 640, 660, 700, 768, 1280]) {
     test(`${width} px: start and end show TT.MM.JJJJ HH:MM with room to spare`, async () => {
@@ -186,6 +190,7 @@ describe('the field alone in a narrow box', () => {
     const input = field('solo')
     expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth)
     expect(contentWidth(input) - textWidth(input)).toBeGreaterThanOrEqual(SPARE)
+    expect(contentWidth(input) - wholePixelWidth(input), 'room with whole-pixel characters').toBeGreaterThanOrEqual(SPARE)
     // the button never pokes out of the box
     const button = host.querySelector('button.cal') as HTMLElement
     expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(host.getBoundingClientRect().right + 0.5)

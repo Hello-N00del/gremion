@@ -45,7 +45,7 @@
 
 <PageTitle title={$t('content.newNewsletter')} />
 
-<div class="p-6 max-w-xl mx-auto">
+<div class="nl-page p-6 max-w-xl mx-auto">
   <h1 class="text-2xl font-semibold mb-6">{$t('content.newNewsletter')}</h1>
 
   {#if error}
@@ -97,3 +97,10 @@
     </button>
   </div>
 </div>
+
+<style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .nl-page { max-width: min(36rem, 100%); }
+  /* A long list name breaks beside its checkbox. */
+  label { overflow-wrap: anywhere; }
+</style>

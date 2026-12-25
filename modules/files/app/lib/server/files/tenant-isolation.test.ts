@@ -221,6 +221,7 @@ class FakeNextcloud {
         return new Response(null, { status: 201 })
       }
     }
+    if (m === 'MKCOL' && /^\/remote\.php\/dav\/uploads\/[^/]+\/[^/]+$/.test(path)) return new Response(null, { status: 201 })
     const up = /^\/remote\.php\/dav\/uploads\/([^/]+)\/([^/]+)\/(.+)$/.exec(path)
     if (up) {
       const key = `${up[1]}/${up[2]}`
@@ -615,7 +616,7 @@ describe('PATCH /api/files/[...path]: A cannot move or copy from or into B', () 
   }))
 })
 
-describe('POST /api/files/upload-chunk: the admin-credentialed chunk path cannot write outside the caller', () => {
+describe('POST /api/files/upload-chunk: the chunk path cannot write outside the caller', () => {
   const post = (query: string, body = 'chunk') => call(uploadChunk, event(A, 'tok-A', { route: '/api/files/upload-chunk', query, method: 'POST', body }))
   const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', totalSize: '5', finalPath: 'Docs/x.bin', ...o }).toString()}`
 
