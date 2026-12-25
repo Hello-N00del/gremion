@@ -114,6 +114,24 @@ export function createNextcloudSubsystem(
     }
   }
 
+  /**
+   * Takes every account out of the unit's group, for a folder that is adopted: the member sync of a pass only adds, so it starts from an empty group
+   * and puts the current members in right after. Read back, because Nextcloud can answer a refusal with HTTP 200: an account that stays fails the
+   * pass, which the ledger repeats.
+   */
+  async function emptyGroup(unit: OrgUnit, groupId: string): Promise<void> {
+    for (const userId of await nc.listGroupMembers(groupId)) {
+      try {
+        await nc.removeUserFromGroup(userId, groupId)
+      } catch (err) {
+        // no account id in the log; whoever stays is counted below
+        console.error(`[nextcloud] unit ${unit.id}: removing an account from the group of an adopted folder failed`, errorLogDescriptor(err))
+      }
+    }
+    const left = (await nc.listGroupMembers(groupId)).length
+    if (left > 0) throw new Error(`Nextcloud: ${left} account(s) are still in the group of an adopted folder`)
+  }
+
   return {
     name: 'nextcloud',
 
@@ -196,6 +214,8 @@ export function createNextcloudSubsystem(
           }
         }
       }
+
+      if (matches.length > 0) await emptyGroup(unit, groupId)
 
       await nc.assignGroupFolderPermissions(folderId, groupId, 31)
       const adopted = matches.find((f) => f.id === folderId)

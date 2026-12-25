@@ -6,8 +6,10 @@ import {
   kernelListActiveRoleNamesForUser,
   kernelListAllRoleNames,
   kernelListHistory,
+  kernelListOfficesEnding,
   kernelListRoles,
   kernelListRolesWithHoldersMany,
+  type EndingOffice,
   type RoleWithHolder,
 } from '../roster/read'
 import { type PgTransaction } from '$lib/server/db/tx'
@@ -347,13 +349,65 @@ export async function markNotificationFailed(id: string, reason: string): Promis
   `
 }
 
+// ── Reminders from the live offices (roster.source = kernel) ──────────────────
+// Nothing is queued in advance: the daily job asks for the offices that end soon and computes what
+// is due. term_reminder_sent (0073) records each attempt, so that a reminder goes out once.
+
+export type TermReminderKind = 'days_30' | 'days_14' | 'days_7' | 'end_day'
+
+export interface TermReminderKey {
+  readonly tenureId: string
+  readonly kind: TermReminderKind
+  readonly recipientId: string
+  /** the end date the mail is about, YYYY-MM-DD: a changed date is a new reminder */
+  readonly endsOn: string
+}
+
+/** Send attempts per reminder, one per daily run. */
+export const TERM_REMINDER_MAX_TRIES = 5
+
+export async function remindersFromLiveOffices(): Promise<boolean> {
+  return rosterFromKernel()
+}
+
+export async function listEndingOffices(range: { from: string; today: string; to: string }): Promise<readonly EndingOffice[]> {
+  return kernelListOfficesEnding(range)
+}
+
+/**
+ * Counts an attempt and says whether the mail may go out: not when it was sent already, nor after the last try. It does not reserve
+ * the reminder: a second run that started while the first was still sending would send it too. That is unlikely, not excluded:
+ * each process makes one pass per customer at a time.
+ */
+export async function claimTermReminder(key: TermReminderKey): Promise<boolean> {
+  const rows = await getDb()`
+    INSERT INTO term_reminder_sent AS r (tenure_id, kind, recipient_keycloak_id, ends_on, tries)
+    VALUES (${key.tenureId}, ${key.kind}, ${key.recipientId}, ${key.endsOn}, 1)
+    ON CONFLICT (tenure_id, kind, recipient_keycloak_id, ends_on)
+    DO UPDATE SET tries = r.tries + 1 WHERE r.sent_at IS NULL AND r.tries < ${TERM_REMINDER_MAX_TRIES}
+    RETURNING tries`
+  return rows.length > 0
+}
+
+export async function markTermReminderSent(key: TermReminderKey): Promise<void> {
+  await getDb()`
+    UPDATE term_reminder_sent SET sent_at = now(), last_error = NULL
+    WHERE tenure_id = ${key.tenureId} AND kind = ${key.kind} AND recipient_keycloak_id = ${key.recipientId} AND ends_on = ${key.endsOn}`
+}
+
+/** `errorClass` is a code or a fixed text, never a message: a message can repeat a name or an address. */
+export async function markTermReminderFailed(key: TermReminderKey, errorClass: string): Promise<void> {
+  await getDb()`
+    UPDATE term_reminder_sent SET last_error = ${errorClass}
+    WHERE tenure_id = ${key.tenureId} AND kind = ${key.kind} AND recipient_keycloak_id = ${key.recipientId} AND ends_on = ${key.endsOn}`
+}
+
 export async function scheduleNotifications(
   assignment: RoleAssignment,
   recipientIds: readonly string[]
 ): Promise<void> {
   if (assignment.end_date === null) return
-  // kernel mode: nothing is scheduled (one log line without personal data). A tenure has no row in the reminder table's reference and the
-  // schema keeps role_assignment_id NOT NULL; the assignment itself succeeded and stays so.
+  // kernel mode: nothing is queued, the daily job computes the reminders from the live offices (above).
   await portScheduleNotifications((sql) => scheduleLegacy(sql, assignment, recipientIds))
 }
 

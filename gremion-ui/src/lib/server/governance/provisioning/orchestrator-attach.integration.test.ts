@@ -136,4 +136,20 @@ describe('orchestrator.attachSubsystem / releaseSubsystem', () => {
     expect(seenExternalId).toBeNull()
     expect((await getResource(u.id, 'matrix'))?.external_id).toBe('!r2:s')
   })
+
+  it('T6: a folder added to an existing unit stores the wish and is made once, also when two ask at once', async () => {
+    const u = await unit({ name: 'Vorstand' })
+    let calls = 0
+    const base = okAdapter('nextcloud', '7:ou-x')
+    const counting: ProvisioningSubsystem = { ...base, async ensureResource(...a) { calls++; return base.ensureResource(...a) } }
+    const adapters = { ...allOk(), nextcloud: counting }
+
+    await Promise.all([attachSubsystem(u.id, 'nextcloud', adapters), attachSubsystem(u.id, 'nextcloud', adapters)])
+
+    expect(calls).toBe(1)
+    expect((await getResource(u.id, 'nextcloud'))?.external_id).toBe('7:ou-x')
+    const rows = await getDb()<Array<{ wants_nextcloud_folder: boolean }>>`
+      SELECT wants_nextcloud_folder FROM org_units WHERE id = ${u.id}`
+    expect(rows[0]?.wants_nextcloud_folder).toBe(true)
+  })
 })

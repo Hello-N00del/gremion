@@ -133,7 +133,7 @@ export async function checkEdgeRequest(request: FastifyRequest, reply: FastifyRe
   }
 
   if (!deps.proxySecret || !deps.platformDomain) {
-    return refusal(unavailable(reply, PROBLEM.notConfigured, RETRY_AFTER_REGISTRY, 'The kernel API is not configured.'))
+    return refusal(unavailable(reply, PROBLEM.notConfigured, RETRY_AFTER_REGISTRY, 'This service is not configured.'))
   }
   const trust = singleHeader(request, 'x-proxy-trust')
   if (!trust || !constantTimeEqual(trust, deps.proxySecret)) return refusal(forbidden(reply, 'The request did not come through the proxy.'))

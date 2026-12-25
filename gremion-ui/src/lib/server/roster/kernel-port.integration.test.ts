@@ -466,15 +466,10 @@ describe('offices', () => {
 describe('scheduleNotifications', () => {
   const assignment = (end: Date | null) => ({ id: randomUUID(), role_id: randomUUID(), user_keycloak_id: 'holder', start_date: new Date(), end_date: end, status: 'active' as const, assigned_by_keycloak_id: 'admin', helios_election_id: null, created_at: new Date() })
 
-  it('kernel mode: nothing is written, one log line without personal data, no request needed', async () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  it('kernel mode: nothing is queued (the daily job computes the reminders from the live offices), no request needed', async () => {
     const before = await legacyCount('scheduled_notifications')
     await scheduleNotifications(assignment(new Date(Date.now() + 90 * 86_400_000)), ['someone@example.org', 'other-subject'])
     expect(await legacyCount('scheduled_notifications')).toBe(before)
-    const lines = info.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('[roster]'))
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).not.toContain('someone')
-    expect(lines[0]).not.toContain('other-subject')
   })
 
   it('app mode schedules as today: three reminders and the expiry per recipient', async () => {

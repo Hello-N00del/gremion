@@ -40,7 +40,7 @@ const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
     const body = await bodyOf(req)
     seen.push(`${req.method} ${path}`)
-    dates.push(`${req.method} ${req.headers['x-oc-mtime'] ?? '-'}`)
+    dates.push(`${req.method} ${String(req.headers['x-oc-mtime'] ?? '-')}`)
     const answer = (status: number) => res.writeHead(status).end()
     const own = new RegExp(`^/remote\\.php/dav/(?:uploads|files)/${USER}/`)
     if (req.headers.authorization !== `Bearer ${TOKEN}` || !own.test(path)) return answer(403)

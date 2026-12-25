@@ -33,7 +33,7 @@ Each deployment is a **vertical** that layers config, i18n, seed data, and theme
 - **Musterstadt** — a municipal *Gemeinderat* vertical (finance off, municipal vocabulary, three *Fraktionen*), the proof that Gremion is a reusable framework rather than StuRaOS-with-tenancy.
 - A generic **demo** tenant.
 
-This tree carries two verticals as data under [`verticals/`](../verticals): `stura` and `municipal` (see [`verticals/README.md`](../verticals/README.md)).
+This tree carries three verticals as data under [`verticals/`](../verticals): `stura`, `municipal` and `university` (see [`verticals/README.md`](../verticals/README.md)).
 
 **In scope:** person-membered bodies modelled as a strict tree. **Out of scope** (a separate sibling altitude): the token-weighted / self-executing / owned / sovereign quadrant — DAOs, corporations, sovereign bodies.
 
@@ -126,7 +126,7 @@ For the full text and rationale, see [`../README.md`](../README.md) and [`../CON
 
 ## Repo topology / product family
 
-Gremion is the open core of a product family. The target is modules and verticals in **separate repositories**; today this tree carries the module sources under `modules/` and two verticals under `verticals/`.
+Gremion is the open core of a product family. The target is modules and verticals in **separate repositories**; today this tree carries the module sources under `modules/` and three verticals under `verticals/`.
 
 | Repo | Visibility | Role |
 |------|-----------|------|
@@ -166,6 +166,6 @@ The architecture is a **modular monolith — extract on demand**, on the proven 
 
 Stated plainly, because a reader would otherwise assume otherwise:
 
-- **Not the product's full schema.** 45 data-plane migrations ship here: 31 of the 58 in the product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071` and `0072`, so **27 are absent**. All of them belong to feature modules that are not part of the kernel and keep their schema in their own module trees (`modules/<id>/migrations/`), namely finance (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), content (`044`–`047`) and handover (`050`–`052`). No governance-side migration of the product is absent here any more: the 2026-09-15 port-back brought `003`, `034`, `049` and `053`–`058` in, provenance in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md). The filename gaps are inherited from the larger chain and are not corruption; what is here and what is not is named in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md).
+- **Not the product's full schema.** 46 data-plane migrations ship here: 31 of the 58 in the product plus the kernel-only `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071`, `0072` and `0073`, so **27 are absent**. All of them belong to feature modules that are not part of the kernel and keep their schema in their own module trees (`modules/<id>/migrations/`), namely finance (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), content (`044`–`047`) and handover (`050`–`052`). No governance-side migration of the product is absent here any more: the 2026-09-15 port-back brought `003`, `034`, `049` and `053`–`058` in, provenance in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md). The filename gaps are inherited from the larger chain and are not corruption; what is here and what is not is named in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md).
 - **The runtime-registry contract is not frozen.** `lib/server/modules/runtime-registry.ts` and the manifest shape are the module SDK's seam, and they may still change without a deprecation window. Pin a SHA.
 - **`gremion-ui` and `gremion-public` are a non-normative reference shell.** They are the shell the kernel was extracted with, not a ratified UI contract. A deployment is free to replace them; nothing in the kernel's guarantees depends on their markup.

@@ -946,12 +946,16 @@ describe('/messages — a history page that does not connect to the list', () =>
     source().onopen?.()
     await settle()
     await deliver([{ events: range(176, 205), cutOffAt: 't176' }])
+    // the top button alone: the place stays marked while messages are missing there
+    await clickLoad()
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(106, 205)])
     for (let click = 0; click < 10 && loadButton(); click++) await clickLoad()
-    for (let click = 0; click < 10 && missingButton(); click++) await clickMissing()
 
+    // the list is whole, so nothing says any more that messages are missing
     expect(timeline()).toEqual(bodies(1, 205))
+    expect(missingButton()).toBeNull()
     expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
-    expect(historyCalls(fetchMock).length).toBeLessThan(12)
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual([null, null, null, 't156', 't106', 't56', 't6'])
   })
 
   it('does not take in the first page of an empty list after a cut-off batch arrived while it ran', async () => {
@@ -1130,6 +1134,107 @@ describe('/messages — a history page that does not connect to the list', () =>
 
     expect(timeline()).toEqual(bodies(1, 5))
     expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+  })
+})
+
+/** A second room, not open, gets 1 to 5 and after a break what `missed` holds. Then it is opened.
+ *  `newest` answers a request from the newest message, `older` one from the end of an earlier page. */
+async function missedByAClosedRoom(
+  missed: { events: MatrixMessage[]; cutOffAt: string }, newest: Answer, older: Record<string, Answer>
+) {
+  const opened = await open({
+    rooms: [ROOM, SECOND],
+    history: async (roomId, from) => (roomId !== SECOND.roomId ? pageOf([]) : from === null ? newest : older[from]!),
+  })
+  await deliver([{ roomId: SECOND.roomId, events: range(1, 5) }])
+  await reconnect()
+  await deliver([{ roomId: SECOND.roomId, ...missed }])
+  await fireEvent.click(roomButton(SECOND.name))
+  await settle()
+  const froms = () => historyCalls(opened.fetchMock).filter((c) => c.roomId === SECOND.roomId).map((c) => c.from)
+  return { ...opened, froms }
+}
+
+describe('/messages — earlier pages that start inside a place with missing messages', () => {
+  const missed = { events: range(41, 70), cutOffAt: 't41' }
+
+  it.each([
+    ['meets the message before it', pageOf(range(3, 20), 't3')],
+    ['reaches the start of the room', pageOf(range(1, 20))],
+  ])('takes the mark away when the next earlier page %s', async (_, next) => {
+    const { froms } = await missedByAClosedRoom(missed, pageOf(range(21, 70), 't21'), { t21: next })
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(41, 70)])
+
+    await clickLoad()
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(21, 70)])
+
+    await clickLoad()
+    expect(froms()).toEqual([null, 't21'])
+    expect(timeline()).toEqual(bodies(1, 70))
+    expect(missingButton()).toBeNull()
+  })
+
+  it('takes it away too when the page from the newest message was asked for by itself', async () => {
+    const few = { events: range(66, 70), cutOffAt: 't66' }
+    const { froms } = await missedByAClosedRoom(few, pageOf(range(21, 70), 't21'), { t21: pageOf(range(3, 20), 't3') })
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(21, 70)])
+
+    await clickLoad()
+
+    expect(froms()).toEqual([null, 't21'])
+    expect(timeline()).toEqual(bodies(1, 70))
+    expect(missingButton()).toBeNull()
+  })
+
+  it('takes it away when more than one earlier page lies in between, also after leaving the page', async () => {
+    const older = { t31: pageOf(range(21, 30), 't21'), t21: pageOf(range(3, 20), 't3') }
+    const first = await missedByAClosedRoom(missed, pageOf(range(31, 70), 't31'), older)
+    await clickLoad()
+    await clickLoad()
+    expect(timeline()).toEqual([...bodies(1, 5), '(gap)', ...bodies(21, 70)])
+    first.unmount()
+
+    await open({ rooms: [ROOM, SECOND], history: async (roomId, from) => (roomId === SECOND.roomId ? older[from as 't21']! : pageOf([])) })
+    await clickLoad()
+
+    expect(timeline()).toEqual(bodies(1, 70))
+    expect(missingButton()).toBeNull()
+  })
+
+  it('keeps the mark of a later break, which the earlier pages do not reach', async () => {
+    await missedByAClosedRoom(missed, pageOf(range(21, 70), 't21'), { t21: pageOf(range(1, 20)) })
+    await clickLoad()
+    await reconnect()
+    await deliver([{ roomId: SECOND.roomId, events: range(101, 130), cutOffAt: 't101' }])
+
+    await clickLoad()
+
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    expect(timeline()).toEqual([...bodies(1, 70), '(gap)', ...bodies(101, 130)])
+  })
+
+  it('keeps the mark of an earlier place when a page of a later one was asked for by its button', async () => {
+    const pages: Record<string, Answer> = {
+      t301: pageOf(range(251, 300), 't251'), t101: pageOf(range(51, 100), 't51'), t51: pageOf(range(1, 50)),
+    }
+    const { fetchMock } = await open({ history: async (_, from) => pages[from ?? ''] ?? failed })
+    await deliver([{ events: range(101, 130), cutOffAt: 't101' }])
+    await reconnect()
+    await deliver([{ events: range(201, 230), cutOffAt: 't201' }])
+    await reconnect()
+    await deliver([{ events: range(301, 330), cutOffAt: 't301' }])
+    expect(timeline()).toEqual([...bodies(101, 130), '(gap)', ...bodies(201, 230), '(gap)', ...bodies(301, 330)])
+
+    await fireEvent.click(within(document.body).getAllByRole('button', { name: LOAD_MISSING })[1]!)
+    await settle()
+    expect(timeline()).toEqual([...bodies(101, 130), '(gap)', ...bodies(201, 230), '(gap)', ...bodies(251, 330)])
+    await clickLoad()
+    await clickLoad()
+
+    expect(historyCalls(fetchMock).map((c) => c.from)).toEqual(['t301', 't101', 't51'])
+    expect(within(document.body).getByText(ROOM_START)).toBeTruthy()
+    // 131 to 200 are not held: the mark after 130 stays.
+    expect(timeline()).toEqual([...bodies(1, 130), '(gap)', ...bodies(201, 230), '(gap)', ...bodies(251, 330)])
   })
 })
 

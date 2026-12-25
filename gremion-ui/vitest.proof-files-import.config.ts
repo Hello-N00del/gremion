@@ -11,7 +11,7 @@ export default defineConfig({
   ssr: { noExternal: ['@gremion/db', '@gremion/ports', '@gremion/rights', '@gremion/storage', '@gremion/tenancy-core'] },
   test: {
     // PROOF_CUT is set by case 7 for the process it ends
-    include: [process.env.PROOF_CUT ? 'tests/proof/files-import-cut.proof.ts' : 'tests/proof/files-import.proof.ts'],
+    include: process.env.PROOF_CUT ? ['tests/proof/files-import-cut.proof.ts'] : ['tests/proof/files-import.proof.ts', 'tests/proof/files-folder.proof.ts'],
     setupFiles: ['tests/proof/files-import.setup.ts'],
     environment: 'node',
     pool: 'forks',

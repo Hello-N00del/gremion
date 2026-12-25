@@ -9,11 +9,12 @@
 // event, a log line or an access-record word here: the page names counts, row
 // numbers (the handler's own lines), the sha256 and the size limits only.
 import type postgres from 'postgres'
-import { IMPORT_LIST_MAX_BYTES, IMPORT_PAYLOAD_MAX_BYTES, isKnownVertical, parseImportSummary, redactAddresses } from '../members'
+import { IMPORT_LIST_MAX_BYTES, IMPORT_PAYLOAD_MAX_BYTES, parseImportSummary, redactAddresses } from '../members'
 import { moduleActionsOffered } from '../modules'
 import { newestRequest, queueRequest, UUID } from './customer-request'
 import { requestEvents, type EventLine } from './modules'
 import { SubmitRefused, type Evidence } from './requests'
+import { isKnownVertical } from './verticals'
 
 export type MemberKind = 'seed_vertical' | 'import_members'
 

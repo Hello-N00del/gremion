@@ -385,7 +385,7 @@ data-plane file against the control-plane chain, or the reverse.
 
 ## What is here, what is not
 
-**45 data-plane migrations ship in this repository**, and they apply in this
+**46 data-plane migrations ship in this repository**, and they apply in this
 order:
 
 | File | What it does |
@@ -435,6 +435,7 @@ order:
 | `0070_member_invite.sql` | User management: `member_invite`, one row per invitation made from inside the app: the Keycloak account id (never an address or a name), the mail language, the committee, standing, office and roles chosen, who invited, the expiry, the state and what the invitation placed. A partial unique index allows one open invitation per account. Personal references and their retention: RC-IDT-INVITE in the retention catalogue. Additive, expand-only; kernel-only (written here, not ported). |
 | `0071_public_reader_rows.sql` | Public portal: row security on `org_units` and `protocols`, so that `gremion_public_reader` sees the rows the portal shows (units with `visibility = 'all_members'`, and their published protocols). Every other role passes a second policy and keeps every row. Expand-only; its row security and policy statements are waived per file in the migration lint. Kernel-only (written here, not ported). |
 | `0072_public_reader_columns.sql` | Public portal: `gremion_public_reader` holds SELECT on the columns of `org_units` and `protocols` that the portal uses, in place of SELECT on the whole tables. A column added later is not granted. Expand-only; its REVOKE is waived per file in the migration lint. Kernel-only (written here, not ported). |
+| `0073_term_reminder_sent.sql` | Reminder mails for ending offices when the roster lives in the kernel model: `term_reminder_sent`, one row per office term, kind of reminder, recipient and end date, with when the mail went out, the number of tries and the class of the last fault (never a message, a name or an address). Additive: one new table. The job computes what is due from the live offices once a day. Kernel-only (written here, not ported). |
 
 Plus **5 control-plane migrations** in
 [`../migrations-control/`](../migrations-control/): `001_tenant_registry.sql`,
@@ -454,7 +455,7 @@ imposes on a pre-existing database are in
 ### Migrations that exist in the product and not here
 
 The reference product chain has **58** data-plane files; 31 of them ship
-here (the 32nd to 45th files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071` and `0072`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
+here (the 32nd to 46th files here, `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071`, `0072` and `0073`, are kernel-only), so **27 are absent**. Every one of them is module-owned or unshipped — finance
 (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`) and content (`044`–`047`)
 belong to their modules, which now carry their own chains under
 `modules/finance/migrations` and `modules/content/migrations` (own databases,

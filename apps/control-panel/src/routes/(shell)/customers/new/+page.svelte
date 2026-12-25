@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from 'bits-ui'
   import type { ActionData, PageData } from './$types'
+  import { copyDpia } from './dpia-copy'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -38,6 +39,42 @@
   const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
   const winterMonth = $derived(Number.isInteger(values.termWinterMonth) ? Number(values.termWinterMonth) : 10)
   const summerMonth = $derived(Number.isInteger(values.termSummerMonth) ? Number(values.termSummerMonth) : 4)
+
+  // One DPIA answer for all ticked modules. Its two fields have no name, so they are never submitted.
+  //
+  // The template of this page must not read anything that changes once the page script runs: Svelte
+  // would then write every value={...} of the form again, the value the server rendered over what the
+  // operator typed. So there is no $state here; the block is read and written through its elements.
+  let answerField: HTMLSelectElement
+  let referenceField: HTMLInputElement
+  let copyNote: HTMLElement
+
+  // the server markup has the block hidden: without the page script the button could do nothing, and
+  // the per-module fields are the whole form
+  function reveal(node: HTMLElement): void {
+    node.hidden = false
+  }
+
+  function copyToModules(): void {
+    const owner = answerField.form
+    if (!owner) return
+    const result = copyDpia(
+      owner.querySelectorAll<HTMLInputElement>('input[name="enable"]'),
+      (name) => owner.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null,
+      answerField.value,
+      referenceField.value
+    )
+    if (!result) copyNote.textContent = 'Bitte zuerst eine Antwort wählen und den Dokumentverweis eintragen.'
+    else if (result.filled + result.kept === 0) copyNote.textContent = 'Es ist noch kein Modul angekreuzt.'
+    else copyNote.textContent = `Module ausgefüllt: ${result.filled}. Schon mit eigener Angabe und nicht geändert: ${result.kept}.`
+  }
+
+  // Enter in the shared reference field copies; it must not send the form
+  function copyOnEnter(event: KeyboardEvent): void {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    copyToModules()
+  }
 </script>
 
 <svelte:head><title>Neuer Mandant · Gremion Betrieb</title></svelte:head>
@@ -70,7 +107,7 @@
       <input name="host" required autocomplete="off" placeholder="rat.musterstadt.de" value={String(values.host ?? data.expectedHost ?? '')} aria-invalid={errors.host ? 'true' : undefined} aria-describedby={data.expectedHost ? (secondaryHosts.length ? 'host-expected host-secondary' : 'host-expected') : undefined} />
       {#if data.expectedHost && secondaryHosts.length}
         <span id="host-expected" class="muted">Diese Installation ist für den Host <code>{data.expectedHost}</code> eingerichtet.</span>
-        <span id="host-secondary" class="muted">Zusätzlich erlaubt: {#each secondaryHosts as h, i}{#if i > 0}{', '}{/if}<code>{h}</code>{/each}; jeder andere Host wird beim Anlegen abgelehnt. {#if secondaryHas.length}Ein Mandant auf einem dieser zusätzlichen Hosts hat Anmeldung, Board und Kalender sowie, für diese Installation freigegeben: {listDe(secondaryHas)}. {#if secondaryLacks.length}Nicht verfügbar sind dort: {listDe(secondaryLacks)}. {/if}Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren.{:else}Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte, Newsletter und Übergabe sind dort nicht verfügbar.{/if}</span>
+        <span id="host-secondary" class="muted">Zusätzlich erlaubt: {#each secondaryHosts as h, i}{#if i > 0}{', '}{/if}<code>{h}</code>{/each}; jeder andere Host wird beim Anlegen abgelehnt. {#if secondaryHas.length}Ein Mandant auf einem dieser zusätzlichen Hosts hat die Anmeldung. Er kann Board und Kalender bekommen sowie, für diese Installation freigegeben: {listDe(secondaryHas)}. {#if secondaryLacks.length}Nicht verfügbar sind dort: {listDe(secondaryLacks)}.{/if} Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren.{:else}Ein Mandant auf einem dieser zusätzlichen Hosts hat keinen Chat, keine Dateien, keine Dokumentbearbeitung und keine Videokonferenz; auch Abstimmungen, Inhalte, Newsletter und Übergabe sind dort nicht verfügbar.{/if}</span>
       {:else if data.expectedHost}<span id="host-expected" class="muted">Diese Installation ist für den Host <code>{data.expectedHost}</code> eingerichtet; jeder andere Host wird beim Anlegen abgelehnt.</span>{/if}
       {#if errors.host}<span class="err">{errors.host}</span>{/if}
     </label>
@@ -119,6 +156,26 @@
     </label>
     <fieldset class="modules">
       <legend>Module (keine sind voreingestellt)</legend>
+      <div id="dpia-all" hidden use:reveal>
+        <fieldset>
+          <legend>Eine Angabe für alle angekreuzten Module</legend>
+          <span class="muted">Erst die Module ankreuzen, dann hier einmal ausfüllen und übernehmen. Module mit eigener Angabe bleiben unverändert.</span>
+          <label>
+            DPIA für alle angekreuzten Module
+            <select bind:this={answerField}>
+              <option value="" selected>bitte wählen</option>
+              <option value="no">nicht erforderlich</option>
+              <option value="yes">erforderlich</option>
+            </select>
+          </label>
+          <label>
+            Dokumentverweis für alle angekreuzten Module
+            <input bind:this={referenceField} onkeydown={copyOnEnter} autocomplete="off" maxlength="500" />
+          </label>
+          <Button.Root type="button" onclick={copyToModules}>In die angekreuzten Module übernehmen</Button.Root>
+          <span class="muted" role="status" bind:this={copyNote}></span>
+        </fieldset>
+      </div>
       {#each data.modules as m (m.id)}
         <label class="check">
           <input type="checkbox" name="enable" value={m.id} checked={checkedModules.includes(m.id)} disabled={m.denied !== null} />
@@ -143,7 +200,7 @@
         {/if}
       {/each}
       <p class="muted">„vault“ (Tresor) bleibt im Pilotbetrieb abgeschaltet und ist nicht wählbar. Module ohne Isolationsprüfung sind ebenfalls nicht wählbar; die DPIA-Entscheidung trägt weiterhin die Betreiberin oder der Betreiber ein.</p>
-      <p id="board-hint" class="muted">Ein angekreuztes „board“ bekommt eine eigene Datenbank und ist nach dem Ausschalten 30 Tage lang wiederherstellbar. Ein nicht angekreuztes „board“ ist für den Kunden trotzdem eingeschaltet, ohne eigene Datenbank und ohne diese Wiederherstellung. Zum Ausblenden später auf der Kundenseite „Modul aktivieren“ und dann „Modul deaktivieren“ verwenden.</p>
+      <p id="board-hint" class="muted">Ein angekreuztes „board“ bekommt eine eigene Datenbank und ist nach dem Ausschalten 30 Tage lang wiederherstellbar. Soll der Mandant Aufgaben haben, kreuze „board“ jetzt an. Ohne diesen Haken gibt es auf einer neu eingerichteten Installation keine Aufgaben. Eine ältere Installation kann sie trotzdem zeigen, dann ohne eigene Datenbank und ohne diese Wiederherstellung. Wurde ein Mandant ohne „board“ angelegt, lässt es sich derzeit nicht nachträglich einschalten: die Anfrage dazu wird abgelehnt.</p>
       {#if errors.enable}<span class="err">{errors.enable}</span>{/if}
       {#if errors.dpia}<span id="err-dpia" class="err">{errors.dpia}</span>{/if}
     </fieldset>

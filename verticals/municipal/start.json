@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "orgSchema": [
+    {
+      "key": "council",
+      "label": "Gemeinderat",
+      "childTerm": "Ausschüsse",
+      "allowedParentKinds": [],
+      "canBeRoot": true,
+      "rootMin": 1,
+      "rootMax": 1,
+      "sortOrder": 0
+    },
+    {
+      "key": "administration",
+      "label": "Verwaltung",
+      "allowedParentKinds": [],
+      "canBeRoot": true,
+      "rootMin": 0,
+      "rootMax": 1,
+      "sortOrder": 1
+    },
+    {
+      "key": "district_council",
+      "label": "Ortschaftsrat",
+      "allowedParentKinds": [],
+      "canBeRoot": true,
+      "rootMin": 0,
+      "rootMax": null,
+      "sortOrder": 2
+    },
+    {
+      "key": "committee",
+      "label": "Ausschuss",
+      "allowedParentKinds": [
+        "council"
+      ],
+      "canBeRoot": false,
+      "rootMin": 0,
+      "rootMax": 0,
+      "sortOrder": 3
+    }
+  ],
+  "orgUnits": [
+    {
+      "key": "gemeinderat",
+      "name": "Gemeinderat",
+      "description": "Das kommunale Hauptorgan",
+      "kind": "council",
+      "parentKey": null,
+      "visibility": "all_members",
+      "wantsMatrixRoom": false,
+      "wantsNextcloudFolder": false
+    }
+  ],
+  "seats": []
+}

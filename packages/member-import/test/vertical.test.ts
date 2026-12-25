@@ -12,6 +12,40 @@ describe('vertical loader', () => {
     expect(v.blueprint.orgUnits).toHaveLength(3)
     expect(() => loadVertical(files(), 'other')).toThrow(/not the requested vertical/)
   })
+  describe('the starting point a new customer may begin with (`start`)', () => {
+    const manifest = () => JSON.parse(readFileSync(join(FIXTURE_DIR, 'vertical.json'), 'utf8'))
+    const startDoc = () => {
+      const bp = JSON.parse(readFileSync(join(FIXTURE_DIR, 'blueprint.json'), 'utf8'))
+      return { schema_version: 1, orgUnits: [bp.orgUnits[0]], seats: [] as unknown[] }
+    }
+    const withStart = (doc: unknown) =>
+      files({ 'vertical.json': JSON.stringify({ ...manifest(), start: 'start.json' }), 'start.json': JSON.stringify(doc) })
+
+    it('is the blueprint itself when vertical.json names blueprint.json', () => {
+      const v = fixtureVertical()
+      expect(v.start).toEqual(v.blueprint)
+    })
+    it('is read from start.json and leaves the blueprint as it is', () => {
+      const v = loadVertical(withStart(startDoc()))
+      expect(v.start.orgUnits.map((u) => u.key)).toEqual(['assembly'])
+      expect(v.blueprint.orgUnits).toHaveLength(3)
+    })
+    it('is required, and names one of the two files', () => {
+      const { start: _start, ...without } = manifest()
+      expect(() => loadVertical(files({ 'vertical.json': JSON.stringify(without) }))).toThrow(/start/)
+      expect(() => loadVertical(files({ 'vertical.json': JSON.stringify({ ...manifest(), start: 'roles.json' }) }))).toThrow(/start/)
+    })
+    it('a start.json passes the same checks as a blueprint, and the refusal names the file', () => {
+      const ref = startDoc()
+      ref.orgUnits[0].description = 'SOME_BLUEPRINT@1'
+      expect(() => loadVertical(withStart(ref))).toThrow(/start\.json.*reference into a code-side blueprint registry/)
+      const orphan = startDoc()
+      orphan.orgUnits.push({ ...orphan.orgUnits[0], key: 'other', parentKey: 'ghost' })
+      expect(() => loadVertical(withStart(orphan))).toThrow(/start\.json.*unknown parent/)
+      expect(() => loadVertical(withStart({ ...startDoc(), surprise: true }))).toThrow(/start\.json.*surprise/s)
+      expect(() => loadVertical(files({ 'vertical.json': JSON.stringify({ ...manifest(), start: 'start.json' }) }))).toThrow(/start\.json: cannot be read/)
+    })
+  })
   it('refuses a blueprintRef (a pointer into code) in any file', () => {
     const manifest = JSON.parse(readFileSync(join(FIXTURE_DIR, 'vertical.json'), 'utf8'))
     expect(() => loadVertical(files({ 'vertical.json': JSON.stringify({ ...manifest, blueprintRef: 'X_BLUEPRINT@1' }) }))).toThrow(VerticalError)

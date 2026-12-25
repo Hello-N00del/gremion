@@ -126,11 +126,34 @@ a rollback. After the commit point it is a hold and nothing else.
 A commit is releasable only when a successful push run of the CI workflow exists for it on the
 main branch, with a successful "Verify gate" job, and a merged pull request accounts for every
 first-parent commit between the live release and it. The program walks back at most
-`CD_WALKBACK` commits from the tip for a green one. Anything it cannot read, a rate limit, a
-truncated page, an exhausted budget of `CD_API_BUDGET_PER_HOUR` calls, is "no verdict", never
-green. It also checks, on every pick-up, that the branch rules are in force and that the
+`CD_WALKBACK` commits from the tip for a green one. A commit whose CI run has not finished does
+not hold up a green one behind it: the walk passes it and takes the newest green commit, with
+the same checks and holds as for any other candidate (after a rollback there is one exception,
+see [Holds](#holds)). Anything it cannot read, a rate limit, a truncated page, an exhausted
+budget of `CD_API_BUDGET_PER_HOUR` calls, is "no verdict", never green. It also checks, on every
+pick-up, that the branch rules are in force and that the
 repository allows squash merges only with a linear history (unless `CD_ALLOW_ANY_MERGE_METHOD` is
 1).
+
+While a newer commit is still being checked, `gremion-cd poll` names it in `checking`, `status`
+shows `verdict pending` for the tip of `main`, and the tip is asked again. It is released once it
+is green; the older commit that went live in between is not released a second time. With nothing
+green behind the unfinished commits the verdict is `pending`, as it is when only the tip is
+unfinished. `release-now main` picks the same way; `release-now` with a commit id judges that
+commit alone.
+
+Passing unfinished commits costs API calls: one for each of them on every walk, at most one walk
+in five minutes. With a green commit behind them that cannot start yet (a hold, a closed start
+gate), n unfinished commits would cost about 12 (n + 2) calls an hour. The hold
+`range_unverified` costs more, because a commit that no pull request accounts for is asked for
+again every time: each walk is n + 1 calls, one to three pages of pull requests and one call for
+each such commit, so it can use up the rest of the hour's budget, and `release-now
+--accept-range` then has to wait for calls to come free. So after a `pending` or unknown
+verdict a walk only starts when the hour's budget holds a whole one (`CD_WALKBACK` + 1 calls).
+With the defaults that is while at most 19 of the 30 calls are used; until then the last verdict
+stands, and as a rule (the hold above apart) calls are left for `release-now`. This wait, like the
+five minutes between two looks at an unfinished tip, holds back the program's own tick only, not
+`release-now` or `poll`.
 
 A red verdict is not final. CI can fail once on a flaky test and go green when the failed jobs
 are re-run, and the commit is the same. So a tip whose verdict is red is asked again, at most once
@@ -248,7 +271,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_API_BUDGET_PER_HOUR` | `30` | GitHub API calls the program may spend per hour |
 | `CD_MAX_BATCH` | `50` | the most commits one release may carry; a bigger batch is held |
 | `CD_WALKBACK` | `10` | how far back the walk over the main branch goes for a green commit |
-| `CD_PENDING_MAX_MIN` | `90` | how long a pending CI run is waited for |
+| `CD_PENDING_MAX_MIN` | `90` | how long an unfinished CI run counts as pending; after that it counts as red |
 | `CD_RED_RECHECK_MIN` | `15` | minutes after which a red verdict of the same tip is asked again (a re-run that went green is then picked up) |
 | `CD_QUIET_WINDOWS` | `01:45-03:15` | windows (`HH:MM-HH:MM`, comma separated, host time) in which no release starts |
 | `CD_LOCK_SPAN_MIN` | `60` | minutes of host-lock time after which the `released` mail notes that the lock was held long |
@@ -258,6 +281,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_LOCK_WAIT_S` | `300` | seconds a command waits for the host lock before it reports busy |
 | `CD_MIN_FREE_GB` | `15` | free disk below which no release starts |
 | `CD_BUILD_CACHE_KEEP_GB` | `12` | the build cache kept after a prune |
+| `CD_DISK_WARN_PCT` | `80` | fill level in percent of the filesystem that holds the Gremion root from which the watchdog mails (see [The dead-man signals](#the-dead-man-signals-and-how-to-read-their-absence)) |
 | `CD_BUILD_TIMEOUT_MIN` | `60` | minutes one image build may take |
 | `CD_BUILD_RETRIES` | `2` | how often an infrastructure failure of a build is retried |
 | `CD_DUMP_POLICY` | `always` | what is dumped before a release changes a database; `always` is the only value accepted |
@@ -282,7 +306,8 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_POST_RECONCILE_S` | `120` | seconds the public edge is probed after the stage ends |
 
 The operator values are checked on every load; the tunables are whole numbers (or `0` and `1`)
-with the minimum the parser enforces, and `CD_LEAF_MIGRATE_TIMEOUT_S` is not accepted below 60.
+with the minimum the parser enforces, `CD_LEAF_MIGRATE_TIMEOUT_S` is not accepted below 60 and
+`CD_DISK_WARN_PCT` only from 10 to 99.
 
 ## Holds
 
@@ -326,6 +351,10 @@ is open. The operator either releases a fix with `release-now <sha12>` (the bloc
 closed as superseded when it commits), or closes every open block with `resume
 --accept-descendants --reason TEXT` (logged and mailed), after which pick-up continues with the
 next commit. The blocked commit itself is refused unless `release-now` is given `--force-blocked`.
+While a newer commit is still being checked, neither the tick nor `release-now main` takes a green
+commit that is, or contains, a blocked one that the live release does not already contain, whether
+the block is open or cleared, so the newer commit is waited for. A fix that is already green can be
+released by its commit id.
 
 ### What release-now waives
 
@@ -804,7 +833,7 @@ keeps every unsent file for the next flush. A mail never delays a rollback. The 
 | `stopped` | a release stopped for a reason that is not the commit's (infrastructure, host, a stuck stage) |
 | `paused` | the first paused sample of a shared outage during the watch |
 | `parked` | the pause cap was reached and the release is parked |
-| `stalled` | the watchdog found the program stuck, silent or unable to mail |
+| `stalled` | the watchdog found the program stuck, silent or unable to mail, or the disk filling up |
 | `alive` | the daily digest, once per day after `CD_ALIVE_HOUR` |
 | `rollback_failed` | the rollback did not complete, or its target is unusable, or an operator rollback was refused |
 | `killswitch` | the kill switch is on: once when idle, every hour while a release is parked, and weekly from the watchdog |
@@ -833,7 +862,15 @@ earlier watchdog run saw it there with the lock held more than three minutes ago
 only just taken the lock is judged by its own beat, which it writes first), `release_over_budget` (a stage ran past its budget), `state_unreadable`, `poll_stale` (the
 last successful poll is older than `CD_STALL_MINUTES` while the remote shows a new tip), `main_red`
 (the main branch has been red for six hours) and `outbox_old` (a queued mail is older than an hour:
-the mail path is dead, so no mail can say so) and `alert`.
+the mail path is dead, so no mail can say so), `alert`, `disk_low` and `disk_unreadable`.
+
+**The disk rule.** Every run reads the fill level of the filesystem that holds the Gremion root (the
+capacity column of `df`); another filesystem is not read. From `CD_DISK_WARN_PCT` on, the watchdog
+mails `disk_low` with the level (`disk_pct`), once per episode and once a day while the episode
+lasts, with the kill switch on too. The episode ends when the level is at least 5 points below the
+limit, so a level that moves around the limit does not mail again and again. A level that cannot be
+read is mailed as `disk_unreadable`, once a day, and neither starts nor ends an episode. The rule
+runs on the server it watches: it is a first step and does not replace alerts from outside the server.
 
 What the absence of a signal means:
 

@@ -1,14 +1,24 @@
 // TDD 14 (brief s.5.8, Q11): no role comparison in kernel API code outside the
-// PDP. Scope: services/kernel-api/src/** minus src/authz/**. A hit in another
-// owner's code stops the unit; there is no exemption list. The scan is watched
-// failing on a seeded TS check, a seeded SQL predicate, and zero files.
+// PDP. Scope: services/kernel-api/src/** minus src/authz/**, and all of
+// packages/service-auth/src/**, the sign-in check the services share. A hit in
+// another owner's code stops the unit; there is no exemption list. The scan is
+// watched failing on a seeded TS check, a seeded SQL predicate, and zero files
+// in either folder.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { CAPABILITIES, ROLES } from '../../src/authz/catalogue.ts'
 
-const SRC = fileURLToPath(new URL('../../src/', import.meta.url))
+const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+/**
+ * `over`: the scan of a folder must find more files than this.
+ * `exempt`: a folder directly below `dir` that is not scanned, the PDP of the kernel API.
+ */
+const SCOPES: { name: string; dir: string; over: number; exempt?: string }[] = [
+  { name: 'services/kernel-api/src', dir: folder('../../src/'), over: 5, exempt: 'authz' },
+  { name: 'packages/service-auth/src', dir: folder('../../../../packages/service-auth/src/'), over: 0 },
+]
 const KEYS = [...ROLES.map((r) => r.key), ...CAPABILITIES.map((c) => c.key)]
 const esc = (k: string) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const KEY_ALT = KEYS.map(esc).join('|')
@@ -36,23 +46,23 @@ export function scanText(text: string): string[] {
   return hits
 }
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
+function walk(scope: { dir: string; exempt?: string }, at = scope.dir, out: string[] = []): string[] {
+  for (const name of readdirSync(at)) {
+    const p = join(at, name)
     if (statSync(p).isDirectory()) {
-      if (relative(SRC, p).replaceAll('\\', '/') === 'authz') continue
-      walk(p, out)
+      if (relative(scope.dir, p).replaceAll('\\', '/') === scope.exempt) continue
+      walk(scope, p, out)
     } else if (/\.(ts|mts)$/.test(name)) out.push(p)
   }
   return out
 }
 
 describe('no role comparison outside the PDP', () => {
-  it('scans at least one file (zero files is a failure, not a pass)', () => {
-    expect(walk(SRC).length).toBeGreaterThan(5)
+  it.each(SCOPES)('scans at least one file of $name (zero files is a failure, not a pass)', (scope) => {
+    expect(walk(scope).length).toBeGreaterThan(scope.over)
   })
-  it('finds nothing in services/kernel-api/src outside src/authz', () => {
-    const found = walk(SRC).flatMap((f) => scanText(readFileSync(f, 'utf8')).map((h) => `${relative(SRC, f)}:${h}`))
+  it.each(SCOPES)('finds nothing in $name', (scope) => {
+    const found = walk(scope).flatMap((f) => scanText(readFileSync(f, 'utf8')).map((h) => `${relative(scope.dir, f)}:${h}`))
     expect(found).toEqual([])
   })
   it('is watched failing: a seeded TS check, TS includes, a seeded SQL predicate', () => {

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=e6bfb7f122bded270cdd8576956fa360a8bd49a6a974bbe2c7b408650ad9359a -->
+<!-- i18n-sync: source=README.md sha256=3bec508f45691a85f6cce47344179aff54c8aa4afd8ffc59687f87648b065385 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -79,8 +79,11 @@ Nachricht nichts erreicht, was beim Anfragen schon vorhanden war. Eine Antwort d
 dem Markieren einer Stelle angefragt wurde, verwendet sie nicht; ein Klick fragt dann erneut, und
 solange die Liste leer ist, fragt die Seite von selbst erneut. Das Fehlende wird
 nur auf Wunsch geladen, eine Seite des Verlaufs je Klick (höchstens drei Anfragen, wenn Seiten nichts
-Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Die Zeile für den
-Beginn eines Raums erscheint erst, wenn der Verlauf ihn erreicht hat.
+Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Auch der Knopf
+am Anfang der Liste nimmt eine Markierung weg, sobald seine Seiten bis zum Eintrag vor der Stelle
+zurückreichen, sofern sie an eine Seite ab der neuesten Nachricht anschließen, die nach dem Markieren
+der Stelle gelesen wurde. Die Zeile für den Beginn eines Raums erscheint erst, wenn der Verlauf ihn
+erreicht hat.
 
 ## Umfragen
 
@@ -95,6 +98,18 @@ sieht).
   bis zum Ende verborgen bleibt. Unser eigener Schlüssel `org.gremion.poll.show_voters` verlangt ein
   Ergebnis mit Namen; ohne ihn enthält das Ergebnis nur Anzahlen. Bearbeitungen einer Umfrage werden
   nicht übernommen. Andere Matrix-Apps finden im Ereignis einen Klartext aus Frage und Antworten.
+- **Enddatum.** Freiwillig: unser eigener Schlüssel `org.gremion.poll.ends_at`, in Millisekunden seit
+  1970. Die Route zum Anlegen nimmt einen Zeitpunkt, der nach der Uhr des Servers in der Zukunft und
+  höchstens ein Jahr (366 Tage) voraus liegt, und beantwortet alles andere mit 400 `invalid_end`. Er
+  wird später nicht geändert. Wenn er erreicht ist, wird nichts gesendet: Wer die Umfrage liest, nimmt
+  das erste gültige Ende-Ereignis oder das Datum als Ende, je nachdem, was früher war, sobald dieser
+  Zeitpunkt erreicht ist (`pollEndedAt` in `poll-events.ts`). Ab dann zählen spätere Stimmen nicht,
+  eine Stimmabgabe wird mit `poll_ended` beantwortet und ein verborgenes Ergebnis wird gezeigt. Die
+  erstellende Person kann die Umfrage weiterhin früher beenden. Ein Wert, der vom Start-Ereignis aus
+  gesehen kein solcher Zeitpunkt ist (mit einer Minute Spielraum), wird übergangen. Die Karte einer
+  offenen Umfrage fragt das Ergebnis neu ab, wenn der Zeitpunkt erreicht ist. **Bekannte Grenze:**
+  Andere Matrix-Apps kennen das Datum nicht. Sie zeigen die Umfrage als offen oder lassen ein
+  verborgenes Ergebnis verborgen und nehmen vielleicht noch Stimmen an; Gremion zählt diese nicht.
 - **Löschen.** Eine Umfrage wird über dieselbe Route gelöscht wie eine Nachricht. Sie löscht den
   Start und danach die Ende-Ereignisse, deren Text Frage, Antworten und Anzahlen enthält
   ([`docs/compliance.de.md`](../../docs/compliance.de.md) §1.3 sagt, welche Enden und wann eines

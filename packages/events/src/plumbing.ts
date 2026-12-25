@@ -4,7 +4,7 @@
 // (SCHEMA §0.6: binding, current_customer_id, touch_row, outbox, inbox,
 // applied_aggregate_version, job) as the lint-clean DDL of sql/plumbing.sql,
 // rendered for one context code. A service copies the text BYTE-FOR-BYTE as the
-// first block of its first hash-locked migration; checkPlumbingMigration proves
+// first block of one of its hash-locked migrations; checkPlumbingMigration proves
 // that it did (TASK-079 Q5, TASK-080, TASK-084).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

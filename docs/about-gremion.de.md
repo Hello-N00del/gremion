@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=about-gremion.md sha256=61da0822160751e22472f2f4e4d2189cd8fce97ba58ff70cca6032c772f6ce0a -->
+<!-- i18n-sync: source=about-gremion.md sha256=6f0bbfcbe31ebb2ebd6770cf239347ae0983f8b6860b83913aa2703eed8182f4 -->
 [English](./about-gremion.md) | **Deutsch**
 
 # Über Gremion
@@ -34,7 +34,7 @@ Jedes Deployment ist eine **Vertikale**, die Konfiguration, i18n, Seed-Daten und
 - **Musterstadt**: eine kommunale *Gemeinderat*-Vertikale (Finanzen aus, kommunales Vokabular, drei *Fraktionen*) und der Nachweis, dass Gremion ein wiederverwendbares Framework ist und nicht StuRaOS mit Mandantenfähigkeit.
 - Ein generischer **Demo**-Mandant.
 
-Dieser Tree enthält zwei Vertikalen als Daten unter [`verticals/`](../verticals): `stura` und `municipal` (siehe [`verticals/README.md`](../verticals/README.md), englisch).
+Dieser Tree enthält drei Vertikalen als Daten unter [`verticals/`](../verticals): `stura`, `municipal` und `university` (siehe [`verticals/README.md`](../verticals/README.md), englisch).
 
 **Im Umfang:** personenbasierte Gremien, die als strikter Baum modelliert sind. **Nicht im Umfang** (eine eigene Schwester-Abstraktionshöhe): der Quadrant aus tokengewichteten, selbstausführenden, in Eigentum befindlichen und souveränen Körperschaften, also DAOs, Unternehmen und souveräne Stellen.
 
@@ -127,7 +127,7 @@ Den vollständigen Text und die Begründung enthalten [`../README.de.md`](../REA
 
 ## Repository-Topologie / Produktfamilie
 
-Gremion ist der offene Kern einer Produktfamilie. Das Ziel sind Module und Vertikalen in **getrennten Repositories**; heute enthält dieser Tree die Modulquellen unter `modules/` und zwei Vertikalen unter `verticals/`.
+Gremion ist der offene Kern einer Produktfamilie. Das Ziel sind Module und Vertikalen in **getrennten Repositories**; heute enthält dieser Tree die Modulquellen unter `modules/` und drei Vertikalen unter `verticals/`.
 
 | Repo | Sichtbarkeit | Rolle |
 |------|-----------|------|
@@ -167,6 +167,6 @@ Die Architektur ist ein **modularer Monolith mit Extraktion nach Bedarf**, auf G
 
 Klar benannt, weil man sonst das Gegenteil annehmen würde:
 
-- **Nicht das vollständige Schema des Produkts.** Hier werden 45 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Produkt plus die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071` und `0072`; **27 fehlen** somit. Alle gehören zu Funktionsmodulen, die nicht Teil des Kernels sind und ihr Schema in ihren eigenen Modulbäumen führen (`modules/<id>/migrations/`), nämlich Finanzen (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), Inhalte (`044`–`047`) und Übergabe (`050`–`052`). Keine Migration der Governance-Seite des Produkts fehlt hier mehr: Der Port-back vom 2026-09-15 hat `003`, `034`, `049` und `053`–`058` hereingeholt, die Herkunft steht in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md) (englisch). Die Lücken in den Dateinamen stammen aus der größeren Kette und sind keine Beschädigung; was hier ist und was nicht, steht in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md) (englisch).
+- **Nicht das vollständige Schema des Produkts.** Hier werden 46 Data-Plane-Migrationen ausgeliefert: 31 der 58 im Produkt plus die reinen Kernel-Migrationen `0059`, `0060`, `0061`, `0062`, `0063`, `0064`, `0065`, `0066`, `0067`, `0068`, `0069`, `0070`, `0071`, `0072` und `0073`; **27 fehlen** somit. Alle gehören zu Funktionsmodulen, die nicht Teil des Kernels sind und ihr Schema in ihren eigenen Modulbäumen führen (`modules/<id>/migrations/`), nämlich Finanzen (`013`–`017`, `019`–`023`, `025`–`032`, `035`, `036`), Inhalte (`044`–`047`) und Übergabe (`050`–`052`). Keine Migration der Governance-Seite des Produkts fehlt hier mehr: Der Port-back vom 2026-09-15 hat `003`, `034`, `049` und `053`–`058` hereingeholt, die Herkunft steht in [`ops/migration-portback-2026-09-15.md`](./ops/migration-portback-2026-09-15.md) (englisch). Die Lücken in den Dateinamen stammen aus der größeren Kette und sind keine Beschädigung; was hier ist und was nicht, steht in [`../gremion-ui/migrations/README.md`](../gremion-ui/migrations/README.md) (englisch).
 - **Der Vertrag des Laufzeit-Registers ist nicht eingefroren.** `lib/server/modules/runtime-registry.ts` und die Form des Manifests sind die Naht des Modul-SDK und können sich weiterhin ohne Auslauffrist ändern. Einen SHA fixieren.
 - **`gremion-ui` und `gremion-public` sind eine nicht normative Referenz-Shell.** Sie sind die Shell, mit der der Kernel herausgelöst wurde, kein ratifizierter UI-Vertrag. Ein Deployment darf sie frei ersetzen; nichts in den Garantien des Kernels hängt von ihrem Markup ab.

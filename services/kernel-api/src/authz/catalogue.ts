@@ -4,7 +4,8 @@
 // adapter over @gremion/rights, the one id space shared with the app's can(): the rights,
 // their level, privilege and statute-bound flag, and the vendor role bundles are defined there and
 // nowhere else. What this file adds is the kernel's own wire shape and two named overlays (below).
-// The scan (test/authz/no-role-check.test.ts) keeps role comparisons out of the rest of src/**.
+// The scan (test/authz/no-role-check.test.ts) keeps role comparisons out of the rest of src/** and out of
+// packages/service-auth/src.
 //
 // Key shape: DOMAIN's literal name where it has one (newsletter.send), else
 // <owning context>.<action> [A]. module_key resolves the owning module; kernel

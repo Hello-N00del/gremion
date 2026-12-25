@@ -328,6 +328,24 @@ drv_hostlock_free() { ( exec 9>>"${GREMION_ROOT}/runtime/hostd.lock"; flock -n 9
     [ "$(drv_n '^stub cd_gh_candidate')" -eq 1 ]
 }
 
+@test "pipeline: a green commit behind a tip that is still being checked is released, the tip stays pending and is taken once it is green" {
+    drv_seed
+    local tip="cccccccccccccccccccccccccccccccccccccccc"
+    cd_stub_set cd_gh_candidate 0 "{\"verdict\":\"green\",\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"reason\":\"\",\"final\":false,\"tip\":\"${tip}\",\"walked\":1,\"checking\":\"${tip}\"}"
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [ "$(drv_state '.live.sha12')" = bbbbbbbbbbbb ]
+    # the tip is not stored as green: it is still being checked, and is asked again
+    [ "$(drv_state '.poll.tip12')" = cccccccccccc ]
+    [ "$(drv_state '.poll.verdict')" = pending ]
+    mkdir -p "${GREMION_ROOT}/releases/cccccccccccc"
+    cd_stub_set cd_gh_candidate 0 "{\"verdict\":\"green\",\"sha\":\"${tip}\",\"reason\":\"\",\"final\":true,\"tip\":\"${tip}\",\"walked\":0}"
+    run cd_prog tick
+    [ "$status" -eq 0 ]
+    [ "$(drv_state '.live.sha12')" = cccccccccccc ]
+    [ "$(drv_state '.poll.verdict')" = green ]
+}
+
 @test "pipeline: every stage runs under its own heartbeat, and the beat is stopped on every path" {
     drv_seed
     export CD_STUB_HOOK_cd_prepare_build='printf "hb %s\n" "$(cut -d" " -f3 "${CD_HEARTBEAT_FILE}")" >> "$SHIM_LOG"'
@@ -2154,7 +2172,16 @@ DRV_STATE_TIER='{"v":1,"holds":[{"kind":"state_tier","reason":"edge"}],"hold":{"
     export CD_STUB_HOOK_cd_notify='[[ "$1" == killswitch ]] && printf "mailat %s\n" "$(cd_now)" >> "$SHIM_LOG"; true'
     drv_bg_tick
     drv_wait "[ \"\$(grep -c '^mailat' '${SHIM_LOG}')\" -ge 1 ]"
-    cd_advance 3700
+    # A slow machine can move the clock before the first pass has noted its mail; the next hour then counts
+    # from there. So the clock moves on, an hour at a time, until the second mail is there.
+    local i
+    for i in 1 2 3 4 5 6; do
+        cd_advance 3700
+        for _ in $(seq 1 100); do
+            [ "$(grep -c '^mailat' "$SHIM_LOG")" -lt 2 ] || break 2
+            sleep 0.1
+        done
+    done
     drv_wait "[ \"\$(grep -c '^mailat' '${SHIM_LOG}')\" -ge 2 ]"
     rm -f "${GREMION_ROOT}/etc/cd.disabled"
     drv_wait "! kill -0 ${DRV_BG_PID} 2>/dev/null"

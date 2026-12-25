@@ -821,6 +821,8 @@ class FakeGroupFolders {
       this.groups.add(body.get('groupid') ?? '')
       return ok({})
     }
+    // the members of one group, read when a folder is adopted: these tests add nobody to a group
+    if (method === 'GET' && path.startsWith('/ocs/v1.php/cloud/groups/')) return ok({ users: [] })
     if (method === 'GET' && path === '/index.php/apps/groupfolders/folders') {
       // a folder without groups serialises its (empty) group map as [], as PHP does
       const rows = [...this.folders.values()].map((f) => ({ ...f, groups: Object.keys(f.groups).length === 0 ? [] : f.groups }))

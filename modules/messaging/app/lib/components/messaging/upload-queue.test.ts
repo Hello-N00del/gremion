@@ -6,7 +6,7 @@ import { UploadQueue } from './upload-queue.svelte'
 import { prepareMedia } from './shrink-photo'
 import { FakeXhr, fakeFiles, refused, type Reply } from './fixtures/upload-fakes'
 
-vi.mock('./shrink-photo', async (importOriginal) => ({ ...(await importOriginal<object>()), prepareMedia: vi.fn() }))
+vi.mock('./shrink-photo', () => ({ prepareMedia: vi.fn() }))
 
 const ROOM = '!vorstand:matrix.test'
 const BASE = `/api/messages/rooms/${encodeURIComponent(ROOM)}`
