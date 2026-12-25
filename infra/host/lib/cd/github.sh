@@ -36,7 +36,8 @@
 #   green     a commit that may be released (sha), proven by a successful push run of ci.yml
 #             on main, one successful "Verify gate" job and a merged pull request for every
 #             first-parent commit of live..sha, with the branch rules still in force
-#   pending   the run of that commit has not finished (younger than CD_PENDING_MAX_MIN)
+#   pending   a run that has not finished (younger than CD_PENDING_MAX_MIN), and no green commit
+#             in the walk that may be taken past it: sha is the newest such commit
 #   none      nothing to release: reason up_to_date, tip_unchanged, unknown_commit, not_on_main
 #             or no_green_commit (CD_WALKBACK commits looked at, none green)
 #   unknown   no verdict (reason names the transport or shape problem; never cached)
@@ -52,8 +53,17 @@
 # (release-now; 12 to 40 hex): that commit is judged ALONE, with no walk back, so a red named
 # commit is none (no_green_commit), never its green parent.
 #
-# The json line also carries "final" (true or false), and "tip", "walked", "commits" or
-# "uncovered" where they apply. final says whether the answer can change before the tip does.
+# A commit that is still being checked does not hold up a green one behind it: the walk passes
+# it as it passes a red one, but remembers it. The newest green commit behind it is then the
+# candidate, under every proof and rule below, and "checking" names the newest commit that was
+# passed; with nothing green behind it the verdict is pending, never no_green_commit. An answer
+# that cannot be read ends the walk and is never passed over. A green commit that is, or contains,
+# a commit of the block list (open or cleared) that the live release does not already contain is
+# not taken past an unfinished one, whatever the flags: the verdict is pending then.
+#
+# The json line also carries "final" (true or false), and "tip", "walked", "checking",
+# "commits" or "uncovered" where they apply. final says whether the answer can change before the
+# tip does.
 # The driver, which owns state.poll, stores for the tip it asked about:
 #   final true  and verdict none or hold   ->  poll.verdict red (or none)
 #   final false and verdict none or hold   ->  poll.verdict pending (so it is asked again)
@@ -62,15 +72,20 @@
 # hold that costs no call to judge again (not_ancestor, batch_too_large, blocked) and for
 # ruleset_missing (the operator may restore the rule without a new commit); it is true for
 # up_to_date, tip_unchanged, red_wait, range_unverified and a walk that ended on completed red
-# runs. A completed red run is final, but not for ever: the red tip is asked again once per
+# runs. Whatever the verdict, final is false once the walk has passed a commit that is still
+# being checked: the driver stores pending then, a green candidate included, and asks again.
+# A completed red run is final, but not for ever: the red tip is asked again once per
 # CD_RED_RECHECK_MIN minutes (see below), so a green re-run of the SAME tip is seen after at most
 # that long; a release-now of that commit sees it at once (a named commit is judged afresh,
 # whatever poll.verdict says).
 #
 # THE STATE THIS FILE READS (the driver writes it, this file never writes poll): poll.tip12,
 # poll.verdict, poll.last_at and poll.asked_at. A tip that equals the live commit, or equals
-# the tip of a FINAL last verdict of none, makes no API call. A pending or unknown verdict is
-# asked again at most once per five minutes (reason recheck_wait in between).
+# the tip of a FINAL last verdict of none, makes no API call. A pending or unknown verdict of the
+# same tip is asked again at most once per five minutes (reason recheck_wait in between). That
+# wait, and the budget wait below, hold back only the program's own poll (cd_gh_candidate with no
+# argument), never release-now or the poll verb.
+#
 # A FINAL RED verdict of the same tip is asked again too, at most once per CD_RED_RECHECK_MIN
 # minutes since poll.asked_at (the time of the last real answer; last_at moves on every tick,
 # so it cannot say when the tip was last looked at): a failed job that is re-run and goes green
@@ -82,6 +97,19 @@
 # once. The recheck is the normal walk: a green answer is the normal green candidate, and an
 # answer that cannot be read is unknown, never green (the driver does not let that unknown
 # replace the stored red of the same tip, see _cd_drv_candidate).
+#
+# WHAT THE WALK COSTS. One run list for every commit it looks at, CD_WALKBACK at most, and for a
+# green one its job list (cached per run attempt), the pull requests not proven yet and the
+# rules. A commit that is still being checked costs its run list on every walk: n of them with
+# nothing green behind them are n calls a walk, with a green one behind them that does not start
+# (a hold, a closed start gate) n + 2. The hold range_unverified costs more, because a commit no
+# pull request accounts for is not cached: with u of them it is n + 1 calls, one to three pages of
+# pull requests and u more. At one walk in five minutes that is 12 times the cost of one walk an
+# hour, which can pass the budget. So after a pending or unknown verdict no walk starts, of any
+# tip, unless the hour holds a whole one (CD_WALKBACK + 1 calls, or the whole budget when that is
+# smaller); the answer is recheck_wait. With the defaults such walks only start while at most 19
+# of the 30 calls are used, which as a rule leaves calls for release-now; a range_unverified walk
+# with many unproven commits can use up the rest.
 #
 # THE REAL-DATA BOUNDARY. A mail carries a reason code and short commit SHAs only.
 #
@@ -620,6 +648,8 @@ cd_gh_merge_methods_ok() {
 _CD_GH_V=""
 _CD_GH_WHY=""
 _CD_GH_TIMEDEP=0
+# the newest commit the walk passed because it is still being checked (empty: none)
+_CD_GH_CHECKING=""
 
 # _cd_gh_commit_verdict SLUG C -- sets _CD_GH_V (green, pending, red, unknown) and _CD_GH_WHY
 # for the commit C. Only a completed, successful push run of ci.yml on main of this very
@@ -735,6 +765,16 @@ _cd_gh_commit_verdict() {
     return 0
 }
 
+# _cd_gh_has_blocked LIVE SHA -- 0 when LIVE..SHA holds a commit of the block list, open or
+# cleared. A range or a list that cannot be judged counts as holding one.
+_cd_gh_has_blocked() {
+    local commits rc=0
+    commits="$(_cd_gh_mg rev-list "${1}..${2}" 2>/dev/null)" || return 0
+    cd_blocks_load
+    printf '%s' "$CD_BLOCKS_DOC" | jq -e --arg c "$commits" 'any(.[]; .sha as $s | $c | contains($s))' >/dev/null || rc=$?
+    [[ "$rc" != 1 ]]
+}
+
 _CD_GH_UNCOVERED=()
 
 # _cd_gh_range_proof SLUG RANGE_ARRAY_NAME -- every first-parent commit of the range must
@@ -830,6 +870,8 @@ _cd_gh_out() {
             [[ "$_CD_GH_TIMEDEP" == 0 ]] && final=true
             ;;
     esac
+    # a passed commit that is still being checked may yet be the candidate
+    [[ -z "$_CD_GH_CHECKING" ]] || final=false
     jq -cn --arg v "$1" --arg s "$2" --arg r "$3" --argjson x "$extra" --argjson f "$final" \
         '{verdict: $v, sha: $s, reason: $r, final: $f} + $x'
 }
@@ -856,10 +898,10 @@ _cd_gh_red_wait_s() {
     printf '%s\n' "$left"
 }
 
-# _cd_gh_red_budget_ok -- 0 when the hour's budget holds a whole walk: CD_WALKBACK runs lists and
+# _cd_gh_walk_budget_ok -- 0 when the hour's budget holds a whole walk: CD_WALKBACK runs lists and
 # the jobs call of a green one (at most CD_API_BUDGET_PER_HOUR). A recheck that started on less
-# could run dry half way and end as an unknown, so it waits instead: the red stays red.
-_cd_gh_red_budget_ok() {
+# could run dry half way and end as an unknown, so it waits instead: the stored verdict stays.
+_cd_gh_walk_budget_ok() {
     local budget walkback need left
     budget="$(cd_cfg CD_API_BUDGET_PER_HOUR)" || return 1
     walkback="$(cd_cfg CD_WALKBACK)" || return 1
@@ -873,8 +915,12 @@ _cd_gh_red_budget_ok() {
 cd_gh_candidate() {
     local dry=0 accept_range="" allow_blocked=0 force_blocked=0 allow_batch=0 want="" live="" poll_tip="" poll_verdict="" poll_at="" poll_asked=""
     local tip="" tip12 slug max_batch walkback now line rc n limit i found="" found_i=0 c
+    local checking_why="" own_poll=0
     local -a range=() slice=()
+    # with no argument this is the program's own poll; release-now and the poll verb pass flags
+    (( $# == 0 )) && own_poll=1
     _CD_GH_TIMEDEP=0
+    _CD_GH_CHECKING=""
     while (( $# > 0 )); do
         case "$1" in
             --dry-run) dry=1; shift ;;
@@ -917,6 +963,11 @@ cd_gh_candidate() {
             _cd_gh_out none "" up_to_date
             return 0
         fi
+        # see WHAT THE WALK COSTS
+        if (( own_poll )) && [[ "$poll_verdict" == pending || "$poll_verdict" == unknown ]] && ! _cd_gh_walk_budget_ok; then
+            _cd_gh_out "$poll_verdict" "" recheck_wait
+            return 0
+        fi
         if [[ "$poll_tip" == "$tip12" ]]; then
             case "$poll_verdict" in
                 none)
@@ -927,13 +978,13 @@ cd_gh_candidate() {
                     # a red verdict is asked again once per CD_RED_RECHECK_MIN minutes
                     local red_wait
                     red_wait="$(_cd_gh_red_wait_s "$poll_asked" "$now")" || return 2
-                    if (( red_wait > 0 )) || ! _cd_gh_red_budget_ok; then
+                    if (( red_wait > 0 )) || ! _cd_gh_walk_budget_ok; then
                         _cd_gh_out none "" red_wait "$(jq -cn --argjson w "$red_wait" '{wait_s: $w}')"
                         return 0
                     fi
                     ;;
                 pending | unknown)
-                    if [[ -n "$poll_at" ]]; then
+                    if (( own_poll )) && [[ -n "$poll_at" ]]; then
                         local at_epoch
                         at_epoch="$(jq -rn --arg t "$poll_at" '$t | try fromdateiso8601 catch ""')"
                         if [[ "$at_epoch" =~ ^[0-9]+$ ]] && (( now - at_epoch < _CD_GH_RECHECK_S )); then
@@ -1006,7 +1057,12 @@ cd_gh_candidate() {
         _cd_gh_commit_verdict "$slug" "$c"
         case "$_CD_GH_V" in
             green) found="$c"; found_i="$i"; break ;;
-            pending) _cd_gh_out pending "$c" "$_CD_GH_WHY" "$(jq -cn --arg t "$tip" '{tip: $t}')"; return 0 ;;
+            pending)
+                if [[ -z "$_CD_GH_CHECKING" ]]; then
+                    _CD_GH_CHECKING="$c"
+                    checking_why="$_CD_GH_WHY"
+                fi
+                ;;
             red)
                 # a verdict that depends on the clock, not only on the commit
                 case "$_CD_GH_WHY" in no_run | pending_too_long) _CD_GH_TIMEDEP=1 ;; esac
@@ -1016,7 +1072,17 @@ cd_gh_candidate() {
         esac
     done
     if [[ -z "$found" ]]; then
-        _cd_gh_out none "" no_green_commit "$(jq -cn --arg t "$tip" '{tip: $t}')"
+        if [[ -n "$_CD_GH_CHECKING" ]]; then
+            _cd_gh_out pending "$_CD_GH_CHECKING" "$checking_why" "$(jq -cn --arg t "$tip" '{tip: $t}')"
+        else
+            _cd_gh_out none "" no_green_commit "$(jq -cn --arg t "$tip" '{tip: $t}')"
+        fi
+        return 0
+    fi
+
+    # a fix may be what is still being checked: nothing on the block list, open or cleared, is taken past it
+    if [[ -n "$_CD_GH_CHECKING" ]] && _cd_gh_has_blocked "$live" "$found"; then
+        _cd_gh_out pending "$_CD_GH_CHECKING" "$checking_why" "$(jq -cn --arg t "$tip" '{tip: $t}')"
         return 0
     fi
 
@@ -1073,7 +1139,8 @@ cd_gh_candidate() {
             return 0
             ;;
     esac
-    _cd_gh_out green "$found" "" "$(jq -cn --arg t "$tip" --argjson w "$found_i" '{tip: $t, walked: $w}')"
+    _cd_gh_out green "$found" "" "$(jq -cn --arg t "$tip" --argjson w "$found_i" --arg c "$_CD_GH_CHECKING" \
+        '{tip: $t, walked: $w} + (if $c == "" then {} else {checking: $c} end)')"
 }
 
 # cd_cmd_poll [SHA] -- the dry run: the verdict of the newest candidate, printed, with no
