@@ -228,16 +228,6 @@ describe('tenant-create phase-a env contract (TDD 19, G3)', () => {
     expect(r.out).not.toMatch(/ECONNREFUSED|ENOTFOUND|getaddrinfo|CONNECT_TIMEOUT/)
   }, 90_000)
 
-  // the comparison itself: role-names.test.ts
-  it('init with one role name in two settings: exit 2 naming both and no password, before any connection', () => {
-    const env = { ...CONTRACT, ...ROLES, KERNEL_API_DB_USER: ROLES.PANEL_DB_USER!, UI_ENABLEMENT_DB_USER: 'gremion_ui_enablement', UI_ENABLEMENT_DB_PASSWORD: 'unit-enablement-password-0123456789' }
-    const r = run(['init'], env)
-    expect(r.status, r.out).toBe(2)
-    expect(r.out).toContain('PANEL_DB_USER and KERNEL_API_DB_USER both name the role gremion_panel')
-    expect(r.out).not.toContain('-password-0123456789')
-    expect(r.out).not.toMatch(/ECONNREFUSED|ENOTFOUND|getaddrinfo|CONNECT_TIMEOUT/)
-  }, 90_000)
-
   // TASK-075: init migrates gremion_platform, so it names the release too.
   it('init without GREMION_RELEASE_REF, or with one that is no release ref: exit 2 naming it, before any connection', () => {
     const panel = { ...ROLES, UI_ENABLEMENT_DB_USER: 'gremion_ui_enablement', UI_ENABLEMENT_DB_PASSWORD: 'unit-enablement-password-0123456789' }

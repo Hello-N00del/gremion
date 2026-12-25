@@ -318,6 +318,34 @@ describe('names with %, # and ? reach Nextcloud as they are written', () => {
     expect(calls.map((c) => c.headers['If-None-Match'])).toEqual(['*'])
   })
 
+  const single = (extra: Record<string, string>) =>
+    post('/api/v1/upload', { 'content-type': 'text/plain', 'x-webdav-path': OK_PATH, 'x-webdav-bearer': 'tok', ...extra }, 'x')
+  const assembled = (extra: Record<string, string>) =>
+    post('/api/v1/upload-chunk', { 'x-upload-id': 'up-1', 'x-upload-user': 'alice', 'x-final-path': 'a.bin', 'x-webdav-bearer': 'tok', ...extra }, 'abc')
+  /** Every request to Nextcloud with the file date it named. */
+  const dates = () => calls.map((c) => [c.method, c.headers['X-OC-Mtime']])
+
+  it('x-mtime dates the file of a single upload, and of a chunked one on the assembly only', async () => {
+    await single({ 'x-mtime': '1262304000' })
+    expect(dates()).toEqual([['PUT', '1262304000']])
+    calls = []
+    await assembled({ 'x-mtime': '1262304000' })
+    expect(dates()).toEqual([['MKCOL', undefined], ['PUT', undefined], ['MOVE', '1262304000']])
+  })
+
+  it.each(['abc', '-5', '1262304000.5', '86400', '9999999999'])('stores the file without a date for x-mtime %j', async (mtime) => {
+    expect((await single({ 'x-mtime': mtime })).status).toBe(200)
+    expect((await assembled({ 'x-mtime': mtime })).status).toBe(200)
+    expect(dates().map(([, date]) => date)).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  it('takes a date just over one day after 1970, and one a little ahead of the clock', async () => {
+    const ahead = String(Math.floor(Date.now() / 1000) + 240)
+    await single({ 'x-mtime': '86401' })
+    await single({ 'x-mtime': ahead })
+    expect(dates().map(([, date]) => date)).toEqual(['86401', ahead])
+  })
+
   it('upload-chunk reads x-final-path as percent-encoded and decodes it once', async () => {
     const r = await chunk('Antr%C3%A4ge/100%25%20a%2520b%20%E2%82%AC.pdf')
     expect(r.status).toBe(200)

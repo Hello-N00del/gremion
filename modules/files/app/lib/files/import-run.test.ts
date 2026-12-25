@@ -5,8 +5,9 @@ import { PART_BYTES } from './upload-limit'
 
 const MIB = 1024 * 1024
 
-function file(name: string, bytes = 3, path?: string): File {
-  const f = new File(['x'], name)
+/** A test file has no date unless a case gives it one: a File made here would otherwise be dated now. */
+function file(name: string, bytes = 3, path?: string, lastModified = 0): File {
+  const f = new File(['x'], name, { lastModified })
   Object.defineProperty(f, 'size', { value: bytes })
   if (path) Object.defineProperty(f, 'webkitRelativePath', { value: path })
   return f
@@ -555,6 +556,47 @@ describe('ImportRun', () => {
     await importRun.start(selectionFromFiles(Array.from({ length: 50 }, (_, i) => file(`f${i}`))))
     expect(states.at(-1)!.phase).toBe('cancelled')
     expect(api.writes().length).toBeLessThan(10)
+  })
+})
+
+describe('the date a file has on the device', () => {
+  const SAVED = 1_262_304_000_999 // 2010-01-01T00:00:00.999Z
+
+  it('goes with one PUT and with every part, in whole seconds', async () => {
+    const api = server()
+    const big = file('video.mp4', 2 * PART_BYTES + 5, undefined, SAVED)
+    big.slice = () => new Blob(['p'])
+    await run(api, [file('a.txt', 3, undefined, SAVED), big])
+
+    expect(api.writes().filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/files/a.txt?overwrite=false&mtime=1262304000'])
+    expect(partsOf(api.calls).map((p) => p.get('mtime'))).toEqual(Array(3).fill('1262304000'))
+  })
+
+  it('does not go with a file that replaces another, in one request or in parts: its earlier versions are told apart by their dates', async () => {
+    const api = server({ 'a.txt': 9, 'video.mp4': 9 })
+    const big = file('video.mp4', PART_BYTES + 1, undefined, SAVED)
+    big.slice = () => new Blob(['p'])
+    await run(api, [file('a.txt', 3, undefined, SAVED), big], { choice: 'replace' })
+    expect(api.writes().filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/files/a.txt'])
+    expect(partsOf(api.calls).map((p) => [p.get('overwrite'), p.has('mtime')])).toEqual([['true', false], ['true', false]])
+  })
+
+  it('goes with a file that is kept beside another of its name', async () => {
+    const api = server({ 'a.txt': 9 })
+    await run(api, [file('a.txt', 3, undefined, SAVED)], { choice: 'keep' })
+    expect(api.writes().map((c) => c.url)).toEqual(['/api/files/a%20(2).txt?overwrite=false&mtime=1262304000'])
+  })
+
+  it.each([0, 999, -86_400_000, Number.NaN, undefined])('is not sent where the browser gives %s', async (lastModified) => {
+    const api = server()
+    const small = file('a.txt')
+    const big = file('video.mp4', PART_BYTES + 1)
+    for (const f of [small, big]) Object.defineProperty(f, 'lastModified', { value: lastModified })
+    big.slice = () => new Blob(['p'])
+    await run(api, [small, big])
+
+    expect(api.writes().filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/files/a.txt?overwrite=false'])
+    expect(partsOf(api.calls).map((p) => p.has('mtime'))).toEqual([false, false])
   })
 })
 

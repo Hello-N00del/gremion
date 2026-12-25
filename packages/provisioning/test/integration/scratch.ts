@@ -24,14 +24,8 @@ export function adminUrl(db = 'postgres', user?: string, password?: string): str
   return u.toString()
 }
 
-/** `record` sees every statement the pool sends, with its bind parameters. */
-export const open = (db = 'postgres', max = 2, user?: string, password?: string, record?: (statement: string, params: unknown[]) => void): Sql =>
-  postgres(adminUrl(db, user, password), {
-    max,
-    onnotice: () => {},
-    connect_timeout: 10,
-    debug: record ? (_connection: number, statement: string, params: unknown[]) => record(statement, params) : false,
-  })
+export const open = (db = 'postgres', max = 2, user?: string, password?: string): Sql =>
+  postgres(adminUrl(db, user, password), { max, onnotice: () => {}, connect_timeout: 10 })
 
 /** The docker name run.mjs gave the scratch server. */
 export const scratchContainer = (): string => {

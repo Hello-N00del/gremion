@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=module-defaults.md sha256=b18dee0277f0af14b46261be6ec3021e2bacfd768919b4d74403c743642fdf92 -->
+<!-- i18n-sync: source=module-defaults.md sha256=b1193f3b29ef1312a0dcce700246b23abc9073c5ae10fbdbf26d5ed0bf2c2ef7 -->
 [English](./module-defaults.md) | **Deutsch**
 
 # Modul-Standards im Pilot: was das Repository festhält, was gemessen ist, was übergeben wird
@@ -84,12 +84,14 @@ bleibt es zurückgehalten. Der Isolationsnachweis für board auf einem laufenden
 Einsatz erfasst; solange ein Host ihn für den eingesetzten Release nicht erfasst hat, lehnt das Gate
 board ab wie jedes Modul ohne Nachweis.
 
-Ein Kunde, der ohne angekreuztes board angelegt wird, hat dafür keine Plattformzeile; das board ist
-für ihn also trotzdem eingeschaltet und wird aus den Kernel-Tabellen ausgeliefert. Das spätere
+Ein Kunde, der ohne angekreuztes board angelegt wird, hat dafür keine Plattformzeile. Auf einem Host,
+der die Modulliste der Plattform durchsetzt, wie jeder neu eingerichtete Host (`UI_ENABLEMENT_DB_USER`
+ist gesetzt), hat dieser Kunde kein board. Auf einem älteren Host, der sie nicht durchsetzt, ist das
+board für ihn trotzdem eingeschaltet und wird aus den Kernel-Tabellen ausgeliefert. Das spätere
 Einschalten von board für einen solchen aktiven Kunden wird abgelehnt (es wird nichts geschrieben),
 weil die Aktivierung eine leere board-Datenbank neben den Kernel-Zeilen anlegen würde; der Schritt,
 der das board in die eigene Datenbank verschiebt, gehört nicht zu diesem Release. „Modul
-aktivieren“ ist daher auch kein Weg, dieses board auszublenden. Zum Ausblenden `config.modules.board`
+aktivieren“ ist daher auch kein Weg, das board eines solchen älteren Hosts auszublenden. Zum Ausblenden `config.modules.board`
 von Hand auf false setzen (siehe die board-README).
 
 Der Runbook-Abschnitt „Board: where a customer's board lives“

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=26630e222d8138b4c623dc77cf58c696913619e0594916eb059e243857273581 -->
+<!-- i18n-sync: source=README.md sha256=9216e1750f58ee41c00c5cf6da85d518a27842c9d2d42bdf5644112a727c797c -->
 [English](./README.md) | **Deutsch**
 
 # board
@@ -142,10 +142,11 @@ Keine außer dem Kernel, dem Leaf und dem PostgreSQL-Server des Leaf (`board-pos
   Neustart der App ist die Sperre der Plattform bis zum ersten Abgleichlauf vergessen; in
   diesem kurzen Fenster kann eine Einstellungsänderung das Board noch einschalten, der Lauf
   schaltet es wieder aus.
-- Wird board beim Anlegen nicht angehakt, ist es dadurch nicht ausgeblendet und lässt sich später auch
-  nicht mehr anhaken. Das Board folgt der Plattform nur dort, wo eine Plattform-Aktivierung existiert.
-  Ein ohne sie angelegter Kunde ist ungesteuert und, wie jedes schaltbare Modul außer elections,
-  standardmäßig an und wird aus den Kernel-Tabellen bedient; es auszublenden erfordert
+- Ein Kunde, der ohne angehaktes board angelegt wurde, kann es später nicht mehr bekommen. Auf einem
+  Host, der die Modulliste der Plattform durchsetzt, wie jeder neu eingerichtete Host
+  (`UI_ENABLEMENT_DB_USER` ist gesetzt), hat dieser Kunde kein Board. Auf einem Host, der sie nicht
+  durchsetzt, ist der Kunde ungesteuert und das Board, wie jedes schaltbare Modul außer elections,
+  standardmäßig an und wird aus den Kernel-Tabellen bedient; es dort auszublenden erfordert
   `config.modules.board = false`.
 - Leaf: `docker build -f modules/board/Dockerfile .` aus dem Repository-Root.
 

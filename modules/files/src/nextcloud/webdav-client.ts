@@ -161,9 +161,13 @@ export class WebdavClient {
     bearer: string | undefined,
     body: WebdavBody,
     contentType: string,
-    opts: { onlyNew?: boolean } = {},
+    opts: { onlyNew?: boolean; mtime?: number } = {},
   ): Promise<void> {
-    const headers = { 'Content-Type': contentType, ...(opts.onlyNew ? { 'If-None-Match': '*' } : {}) }
+    const headers = {
+      'Content-Type': contentType,
+      ...(opts.onlyNew ? { 'If-None-Match': '*' } : {}),
+      ...(opts.mtime !== undefined ? { 'X-OC-Mtime': String(opts.mtime) } : {}),
+    }
     await this.request('PUT', path, bearer, { headers, body })
   }
 
@@ -202,6 +206,7 @@ export class WebdavClient {
     sanitizedPath: string
     totalSize: string | null
     overwrite?: boolean
+    mtime?: number
     body: WebdavBody | null
   }): Promise<{ complete: boolean }> {
     const user = encodeURIComponent(input.userId)
@@ -228,7 +233,14 @@ export class WebdavClient {
 
     const isLast = input.chunkIndex === input.totalChunks - 1
     if (isLast) {
-      await call('MOVE', `${folderUrl}/.file`, { headers: { ...headers, Overwrite: input.overwrite ? 'T' : 'F' } })
+      await call('MOVE', `${folderUrl}/.file`, {
+        headers: {
+          ...headers,
+          Overwrite: input.overwrite ? 'T' : 'F',
+          // Nextcloud reads the date of the file from the request that stores it
+          ...(input.mtime !== undefined ? { 'X-OC-Mtime': String(input.mtime) } : {}),
+        },
+      })
     }
     return { complete: isLast }
   }
