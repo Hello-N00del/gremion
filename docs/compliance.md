@@ -145,7 +145,8 @@ room (entry "Poll").
 
 - **What is stored.** The start of a poll (question and answers), each vote and the end of a poll are
   events of the chat room in the chat server, each with its sender. A vote holds the numbers of the
-  chosen answers. The text of the end event holds the question and each answer with its count.
+  chosen answers. The text of the end event holds the question and each answer with its count. The
+  start also holds the end date, when the creator set one.
 - **What members see.** Counts only, unless the creator chose a poll with names ("Show who voted for
   what", meant for finding a date). Then everybody who can read the room sees the names per answer,
   once the result is visible. The card says so before the vote, and the choice cannot be changed
@@ -157,9 +158,14 @@ room (entry "Poll").
   the vote stays counted, the name is not shown.
 - **Who ends a poll.** In Gremion only its creator. An end sent from another Matrix client also
   counts when its sender may delete other people's messages in that room.
+- **End date.** The creator can set a day and time, at most a year ahead, at which the poll ends by
+  itself; it cannot be changed later. No end event is sent then, so no text with the counts is added
+  to the room. Gremion treats the poll as ended from that time on. Another Matrix client does not
+  know the date and may still take votes, which Gremion does not count.
 - **Hidden result.** The creator can choose to show the result only after the end. When the room is
   archived, the result of such a poll that was not ended is shown to the members who can read the
-  archived room. If the room is restored, the poll is open again and its result is hidden again.
+  archived room. If the room is restored, the poll is open again and its result is hidden again, unless
+  its end date has passed: then it stays ended.
 - **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
   earlier votes stay in the chat server.
 - **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and

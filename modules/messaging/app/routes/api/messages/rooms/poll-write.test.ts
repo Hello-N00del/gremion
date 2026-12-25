@@ -2,7 +2,7 @@
 // the name resolver run for real; the chat clients, the identity data, the tenant and the archive marker are
 // replaced. No database, no chat server.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parsePollStart, type PollData, type PollInfo } from '$lib/server/messages/polls/poll-events'
+import { parsePollStart, readPoll, type PollData, type PollInfo } from '$lib/server/messages/polls/poll-events'
 
 const h = vi.hoisted(() => ({
   resolveMatrixCreds: vi.fn(),
@@ -170,7 +170,7 @@ describe('POST a new poll', () => {
     await create({ showVoters: true })
 
     expect(sentContent()['org.gremion.poll.show_voters']).toBe(true)
-    expect(parsePollStart(sentContent())).toStrictEqual({
+    expect(parsePollStart(sentContent(), Date.now())).toStrictEqual({
       question: 'Which day?',
       answers: [{ id: '1', text: 'Monday' }, { id: '2', text: 'Tuesday' }],
       maxSelections: 1,
@@ -185,7 +185,7 @@ describe('POST a new poll', () => {
       await create(more)
 
       expect(Object.keys(sentContent())).toEqual(['org.matrix.msc3381.poll.start', 'org.matrix.msc1767.text'])
-      expect(parsePollStart(sentContent())).not.toHaveProperty('showVoters')
+      expect(parsePollStart(sentContent(), Date.now())).not.toHaveProperty('showVoters')
     },
   )
 
@@ -195,7 +195,7 @@ describe('POST a new poll', () => {
       answers: ['Mon\u2028day', ' Tues\rday ', 'Fri\u0085\u2029day'],
     })
 
-    expect(parsePollStart(sentContent())).toMatchObject({
+    expect(parsePollStart(sentContent(), Date.now())).toMatchObject({
       question: 'Which day? \u00c4rne asks',
       answers: [{ id: '1', text: 'Mon day' }, { id: '2', text: 'Tues day' }, { id: '3', text: 'Fri day' }],
     })
@@ -685,5 +685,85 @@ describe('POST the end of a poll', () => {
 
     expect([res.status, res.body.error]).toEqual([401, 'Unauthenticated'])
     expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('the end date of a poll', () => {
+  const ENDS_AT = 'org.gremion.poll.ends_at'
+  const NOW = Date.UTC(2027, 0, 10, 12, 0)
+  const DAY = 86_400_000
+  const create = (endsAt: unknown) =>
+    call(CREATE, 'POST', { body: { question: 'Which day?', answers: ['Monday', 'Tuesday'], endsAt } })
+
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  })
+
+  it.each([
+    ['a minute ahead', NOW + 60_000],
+    ['366 days ahead', NOW + 366 * DAY],
+  ])('sends a date %s with the start event, and the parser reads it', async (_name, endsAt) => {
+    const res = await create(endsAt)
+
+    expect(res.status).toBe(200)
+    const content = h.sendPollEvent.mock.calls[0]![3] as Record<string, unknown>
+    expect(content[ENDS_AT]).toBe(endsAt)
+    expect(parsePollStart(content, NOW + 500)?.endsAt).toBe(endsAt)
+  })
+
+  it('sends no key without a date', async () => {
+    await create(undefined)
+
+    expect(h.sendPollEvent.mock.calls[0]![3]).not.toHaveProperty([ENDS_AT])
+  })
+
+  it.each([
+    ['now', NOW],
+    ['in the past', NOW - 1],
+    ['more than a year ahead', NOW + 366 * DAY + 1],
+    ['negative', -5],
+    ['huge', 1e300],
+    ['no whole number', NOW + 1000.5],
+    ['text', String(NOW + DAY)],
+    ['a date text', '2027-01-12T12:00:00Z'],
+    ['null', null],
+  ])('answers 400 invalid_end to a date that is %s and sends nothing', async (_name, endsAt) => {
+    const res = await create(endsAt)
+
+    expect([res.status, res.body]).toStrictEqual([400, { success: false, error: 'invalid_end' }])
+    expect(h.sendPollEvent).not.toHaveBeenCalled()
+  })
+
+  describe('once it has passed, read from the start event', () => {
+    const start = {
+      sender: ME,
+      type: 'org.matrix.msc3381.poll.start',
+      origin_server_ts: NOW - 2 * DAY,
+      content: {
+        'org.matrix.msc3381.poll.start': {
+          kind: 'org.matrix.msc3381.poll.disclosed',
+          question: { 'org.matrix.msc1767.text': 'Which day?' },
+          answers: [{ id: '1', 'org.matrix.msc1767.text': 'Monday' }],
+        },
+        [ENDS_AT]: NOW - DAY,
+      },
+    }
+    beforeEach(() => {
+      h.getPoll.mockImplementation(() => readPoll(start, async () => ({ chunk: [] }), async () => ({})))
+    })
+
+    it('refuses a vote as ended and sends nothing', async () => {
+      const res = await call(VOTE, 'PUT', { body: { answers: ['1'] } })
+
+      expect([res.status, res.body.error]).toEqual([409, 'poll_ended'])
+      expect(h.sendPollEvent).not.toHaveBeenCalled()
+    })
+
+    it('has nothing left to end for its creator', async () => {
+      const res = await call(END, 'POST')
+
+      expect(res.body.data).toMatchObject({ ended: true, canEnd: false })
+      expect(h.sendPollEvent).not.toHaveBeenCalled()
+    })
   })
 })
