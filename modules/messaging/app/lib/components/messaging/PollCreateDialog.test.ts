@@ -333,7 +333,7 @@ describe('create a poll: when it fails', () => {
     ['invalid_request', async () => refused(400, 'invalid_request'), 'Diese Umfrage wurde nicht angenommen. Prüfe Frage und Antworten.'],
     ['another code', async () => refused(401, 'Unauthenticated'), 'Das hat nicht geklappt. Bitte versuche es erneut.'],
     ['an answer that is no JSON', async () => ({ ok: false, status: 502, json: async () => { throw new Error('no json') } }), 'Das hat nicht geklappt. Bitte versuche es erneut.'],
-    ['no answer at all', async () => { throw new Error('offline') }, 'Das hat nicht geklappt. Bitte versuche es erneut.'],
+    ['no answer at all', async () => { throw new Error('offline') }, 'Keine Antwort erhalten. Die Umfrage wurde vielleicht trotzdem angelegt. Schau im Verlauf nach, bevor du es erneut versuchst.'],
   ]
 
   it.each(CASES)('stays open with all input and says what happened: %s', async (_, answer, message) => {
@@ -407,6 +407,35 @@ describe('create a poll: closing without sending', () => {
     await reopen(OTHER_ROOM)
 
     expect([question().value, answers().value, showVoters().checked]).toEqual(['', '', false])
+  })
+})
+
+describe('create a poll: no answer', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('gives up after 30 s, says that the poll may exist, and can then be closed', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Answer>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { onClose } = await open()
+    await fill('Wann?', 'Montag\nDienstag')
+    vi.useFakeTimers()
+
+    await fireEvent.click(createButton())
+    await vi.advanceTimersByTimeAsync(29_999)
+    await fireEvent.click(cancelButton())
+    expect([screen.queryByRole('alert'), onClose.mock.calls.length]).toEqual([null, 0])
+    await vi.advanceTimersByTimeAsync(1)
+    await tick()
+
+    expect(screen.getByRole('alert').textContent).toContain('vielleicht trotzdem angelegt')
+    await fireEvent.click(cancelButton())
+    expect([fetchMock.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1])
   })
 })
 

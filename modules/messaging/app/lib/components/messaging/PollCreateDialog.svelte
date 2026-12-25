@@ -21,6 +21,8 @@
   const MIN_ANSWERS = 2
   const MAX_ANSWERS = 20
   const MAX_ANSWER = 200
+  // The dialog cannot be closed while the request runs, so the request gives up after this long.
+  const SEND_LIMIT_MS = 30_000
 
   let question = $state('')
   let answerText = $state('')
@@ -100,11 +102,14 @@
       return
     }
     sending = true
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), SEND_LIMIT_MS)
     try {
       const res = await fetch(`/api/messages/rooms/${encodeURIComponent(room)}/polls`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: question.trim(), answers, several, hidden, showVoters })
+        body: JSON.stringify({ question: question.trim(), answers, several, hidden, showVoters }),
+        signal: limit.signal
       })
       const body = await res.json().catch(() => null)
       if (!res.ok || !body?.success) {
@@ -116,8 +121,10 @@
       onClose()
     } catch (err) {
       console.error('[messages] creating a poll threw', { roomId: room, error: reason(err) })
-      failure = failureText(undefined)
+      // No answer says nothing about the poll: it may exist.
+      failure = $t('messaging.poll.errorNoAnswer')
     } finally {
+      clearTimeout(timer)
       sending = false
     }
   }
