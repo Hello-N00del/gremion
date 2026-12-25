@@ -3,8 +3,9 @@
 
 const PER_PERSON = 3
 const ALL_BYTES = 120_000_000
-// The share of one customer, so that its uploads alone never take every place; three of the largest fit.
-const CUSTOMER_BYTES = 80_000_000
+// The share of one customer, so that its uploads alone never take every place: three of the largest fit in it,
+// and two beside it.
+const CUSTOMER_BYTES = 78_000_000
 
 const running = new Map<string, number>()
 let announced = 0

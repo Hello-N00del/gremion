@@ -104,7 +104,7 @@ a video track.
 - One message holds up to 20 photos and videos, or one other file, with up to 2000 characters of
   text.
 - Per app process, three uploads of one person run at the same time, and 120 MB of announced uploads
-  in all, of which one customer gets at most 80 MB. Otherwise the answer is `busy` with
+  in all, of which one customer gets at most 78 MB. Otherwise the answer is `busy` with
   `Retry-After`.
 - An upload ends with `upload_timeout` after 60 seconds without a byte, or after a time that follows
   from its announced length: 120 seconds, up to about 524 seconds for the largest.

@@ -25,11 +25,11 @@ describe('the upload budget of the process', () => {
     expect([take('anna', 1), take('anna', 1, 'test')]).toEqual([false, true])
   })
 
-  it('holds 80 MB of announced size for one customer, and leaves the rest to the others', () => {
-    const taken = ['a', 'b', 'c', 'd'].map((person) => take(person, 20 * MB))
+  it('holds 78 MB of announced size for one customer, and leaves the rest to the others', () => {
+    take('a', 40 * MB)
+    take('b', 38 * MB)
 
-    expect(taken).toEqual([true, true, true, true])
-    expect([take('e', 1), take('e', 0), take('e', 40 * MB, 'test')]).toEqual([false, true, true])
+    expect([take('c', 1), take('c', 0), take('c', 42 * MB, 'test')]).toEqual([false, true, true])
   })
 
   it('takes three uploads of the largest size from one person', () => {
@@ -39,32 +39,32 @@ describe('the upload budget of the process', () => {
   })
 
   it('holds 120 MB of announced size in all', () => {
-    take('a', 80 * MB)
-    take('b', 40 * MB, 'test')
+    take('a', 78 * MB)
+    take('b', 42 * MB, 'test')
 
     expect([take('c', 1, 'third'), take('c', 0, 'third')]).toEqual([false, true])
   })
 
   it('refuses a request that would pass the 120 MB, and takes a smaller one', () => {
-    take('a', 80 * MB)
-    take('b', 30 * MB, 'test')
+    take('a', 78 * MB)
+    take('b', 32 * MB, 'test')
 
     expect([take('c', 11 * MB, 'third'), take('c', 10 * MB, 'third')]).toEqual([false, true])
   })
 
   it('takes a place back once, however often it is given', () => {
-    take('anna', 70 * MB)
+    take('anna', 68 * MB)
     take('anna', 10 * MB)
     const [first] = held
     first!()
     first!()
 
-    expect([take('anna', 70 * MB), take('anna', 1), take('anna', 1), take('anna', 0)]).toEqual([true, false, false, true])
+    expect([take('anna', 68 * MB), take('anna', 1), take('anna', 1), take('anna', 0)]).toEqual([true, false, false, true])
   })
 
   it('has the place again after the work failed', async () => {
     const work = async () => {
-      const release = takeUploadPlace('stura', 'carl', 80 * MB)!
+      const release = takeUploadPlace('stura', 'carl', 78 * MB)!
       try {
         throw new Error('upload failed')
       } finally {
@@ -73,6 +73,6 @@ describe('the upload budget of the process', () => {
     }
 
     await expect(work()).rejects.toThrow('upload failed')
-    expect(take('carl', 80 * MB)).toBe(true)
+    expect(take('carl', 78 * MB)).toBe(true)
   })
 })
