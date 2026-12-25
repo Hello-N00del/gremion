@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { cleanFileName } from './file-name'
 import { detectFileType, FILE_KINDS } from './file-type'
 
 const latin = (text: string): number[] => Array.from(text, (c) => c.charCodeAt(0))
@@ -113,7 +114,7 @@ describe('the type of a file is read from its bytes', () => {
     expect(detectFileType(bytes, name)).toBeNull()
   })
 
-  it('takes the word of the page only for WebM, which can be sound or video', () => {
+  it('takes the word of the page for a WebM file and no other of these', () => {
     expect([
       detectFileType(WEBM, 'a.webm', 'audio'),
       detectFileType(WEBM, 'a.webm', 'video'),
@@ -134,5 +135,80 @@ describe('the type of a file is read from its bytes', () => {
     const early = new Uint8Array(long)
     early[4095] = 0
     expect([detectFileType(long, 'a.txt'), detectFileType(early, 'a.txt')]).toEqual(['text/plain', null])
+  })
+})
+
+describe('an MP4 file of a general brand is sound or video', () => {
+  const be32 = (n: number): number[] => u32(n).toReversed()
+  const box = (type: string, ...content: number[][]): number[] => {
+    const inside = content.flat()
+    return [...be32(8 + inside.length), ...latin(type), ...inside]
+  }
+  const handler = (kind: string) => box('hdlr', [0, 0, 0, 0], [0, 0, 0, 0], latin(kind), Array<number>(12).fill(0), [0])
+  const track = (kind: string) => box('trak', box('tkhd', [0, 0, 0, 0]), box('mdia', box('mdhd', [0, 0, 0, 0]), handler(kind)))
+  const start = (brand: string) => box('ftyp', latin(brand), [0, 0, 0, 0])
+  const DATA = box('mdat', latin('vide'))
+  const movie = (...kinds: string[]) => box('moov', box('mvhd', [0, 0, 0, 0]), ...kinds.map(track))
+  const mp4 = (...boxes: number[][]) => new Uint8Array(boxes.flat())
+  const sound = (brand: string) => mp4(start(brand), DATA, movie('soun'))
+
+  /** What the upload route makes of it: the type, the kind of message and the name. */
+  function read(bytes: Uint8Array, name: string, claim?: string) {
+    const type = detectFileType(bytes, name, claim)!
+    return [type, FILE_KINDS.get(type)!.msgtype, cleanFileName(name, type)]
+  }
+
+  it.each<[brand: string, name: string]>([
+    ['mp42', 'Aufnahme.m4a'],
+    ['isom', 'Aufnahme.M4A'],
+    ['isom', 'book.m4b'],
+  ])('is sound with the brand %s and the name %s', (brand, name) => {
+    expect(read(sound(brand), name)).toEqual(['audio/mp4', 'm.audio', name])
+  })
+
+  it('is sound when the page says so, whatever the name', () => {
+    expect(read(sound('mp42'), 'take.mp4', 'audio')).toEqual(['audio/mp4', 'm.audio', 'take.mp4.m4a'])
+  })
+
+  it('stays video without the ending of sound and without the word of the page', () => {
+    expect(read(sound('mp42'), 'take.mp4')).toEqual(['video/mp4', 'm.video', 'take.mp4'])
+    expect(read(sound('mp42'), 'take.mp4', 'video')).toEqual(['video/mp4', 'm.video', 'take.mp4'])
+  })
+
+  const pictures = [...movie('soun', 'vide')]
+  /** The same length written in 64 bits, and written as "to the end of the file". */
+  const long = (whole: number[]) => [...be32(1), ...whole.slice(4, 8), ...be32(0), ...be32(whole.length + 8), ...whole.slice(8)]
+  const open = (whole: number[]) => [...be32(0), ...whole.slice(4)]
+
+  it.each<[where: string, bytes: Uint8Array]>([
+    ['after the data', mp4(start('mp42'), DATA, pictures)],
+    ['before the data', mp4(start('isom'), pictures, DATA)],
+    ['after data of a 64-bit length', mp4(start('mp42'), long(DATA), pictures)],
+    ['in a last box that gives no length', mp4(start('mp42'), DATA, open(pictures))],
+  ])('is video, whatever its name and the page say, with a track of pictures %s', (_where, bytes) => {
+    expect(read(bytes, 'clip.m4a', 'audio')).toEqual(['video/mp4', 'm.video', 'clip.m4a.mp4'])
+  })
+
+  it('counts a handler only where a track has it', () => {
+    const tags = box('moov', box('udta', box('meta', [0, 0, 0, 0], handler('vide'))), track('soun'))
+
+    expect(detectFileType(mp4(start('mp42'), tags), 'a.m4a')).toBe('audio/mp4')
+  })
+
+  it.each<[what: string, rest: number[]]>([
+    ['nothing after its start', []],
+    ['a box cut off in its length', [0, 0, 1]],
+    ['a box shorter than its own head', [...be32(4), ...latin('moov'), ...pictures]],
+    ['a box longer than the file', [...be32(0xffffffff), ...latin('free'), ...pictures]],
+    ['a 64-bit length that is cut off', [...be32(1), ...latin('mdat'), 0, 0]],
+    ['a handler cut off before its kind', box('moov', box('trak', box('mdia', box('hdlr', [0, 0, 0, 0]))))],
+  ])('follows the ending of a file with %s', (_what, rest) => {
+    const bytes = mp4(start('mp42'), rest)
+
+    expect([detectFileType(bytes, 'a.m4a'), detectFileType(bytes, 'a.mp4')]).toEqual(['audio/mp4', 'video/mp4'])
+  })
+
+  it('keeps the brand of sound for sound, also with a track of pictures', () => {
+    expect(detectFileType(mp4(start('M4A '), pictures), 'a.m4a')).toBe('audio/mp4')
   })
 })

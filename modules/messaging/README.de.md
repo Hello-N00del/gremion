@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=ae98e8d95640e3a590cb47c951b402dc9173241b753f8723b8029529dcb74205 -->
+<!-- i18n-sync: source=README.md sha256=54873cf3cc4a60d105b0c4aae52fdb115b75d2313587a1451c72d896a3e854a7 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -99,8 +99,10 @@ sieht).
 | Nur zum Herunterladen | HEIC, PDF, reiner Text (`.txt`), Word, Excel und PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); Bilder und Videos, die als „Datei“ gesendet werden |
 | Abgelehnt | alles andere, darunter SVG, HTML und Office-Dokumente mit Makros |
 
-Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text und bei
-Office-Dokumenten, und bei WebM sagt die Seite, ob es Ton oder Video ist.
+Der Typ wird aus den Bytes der Datei gelesen. Der Name zählt nur bei reinem Text, bei
+Office-Dokumenten und bei MP4. Bei WebM sagt die Seite, ob es Ton oder Video ist. Eine MP4-Datei mit
+einer allgemeinen Kennung wie `mp42` oder `isom` gilt als Ton, wenn ihr Name auf `.m4a` oder `.m4b`
+endet oder die Seite es sagt, außer sie hat eine Videospur.
 
 **Grenzen.**
 

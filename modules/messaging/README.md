@@ -93,8 +93,10 @@ A chat poll is an opinion poll, not a resolution
 | Download only | HEIC, PDF, plain text (`.txt`), Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`); pictures and videos sent as "File" |
 | Refused | everything else, among it SVG, HTML and office documents with macros |
 
-The type is read from the bytes of the file. The name counts only for plain text and office
-documents, and for WebM the page says whether it is sound or video.
+The type is read from the bytes of the file. The name counts only for plain text, office documents
+and MP4. For WebM the page says whether it is sound or video. An MP4 file of a general brand, such as
+`mp42` or `isom`, is sound when its name ends in `.m4a` or `.m4b` or the page says so, unless it has
+a video track.
 
 **Limits.**
 
