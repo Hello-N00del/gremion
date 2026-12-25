@@ -267,6 +267,21 @@ jobs:
         timeout-minutes: 15
         run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-init
 
+      # An installation runs init twice: before the first customer, and again later. It must take its own roles again.
+      - name: init again, before the first customer
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          log="$RUNNER_TEMP/init-again.log"
+          rc=0
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$POOLED_OUT/root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" TENANT_DNS_PREFLIGHT=off \
+            GREMION_PRODUCTION_STACK=none bash infra/host/bin/gremion-tenant init --panel-origin https://panel.proof.test > "$log" 2>&1 || rc=$?
+          echo "init again: exit $rc, PRECONDITION lines: $(grep -c PRECONDITION "$log" || true)"
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 "$log" | sed -E -e 's#://[^/@[:space:]]+@#://***@#g' -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          fi
+          exit "$rc"
+
       - name: customer-create-refuse
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}
         timeout-minutes: 10
@@ -299,6 +314,21 @@ jobs:
         if: ${{ !cancelled() && steps.create_x.outcome == 'success' }}
         timeout-minutes: 15
         run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-roster-repeat
+
+      # An installation runs init twice: before the first customer, and again later. It must take its own roles again.
+      - name: init again, with both customers there
+        if: ${{ !cancelled() && steps.create_y.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          log="$RUNNER_TEMP/init-again.log"
+          rc=0
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$POOLED_OUT/root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" TENANT_DNS_PREFLIGHT=off \
+            GREMION_PRODUCTION_STACK=none bash infra/host/bin/gremion-tenant init --panel-origin https://panel.proof.test > "$log" 2>&1 || rc=$?
+          echo "init again: exit $rc, PRECONDITION lines: $(grep -c PRECONDITION "$log" || true)"
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 "$log" | sed -E -e 's#://[^/@[:space:]]+@#://***@#g' -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          fi
+          exit "$rc"
 
       # The proof writes one line per finished call into its run log. A phase that
       # was skipped, died or ran no check has no green line, and that is a failure.
