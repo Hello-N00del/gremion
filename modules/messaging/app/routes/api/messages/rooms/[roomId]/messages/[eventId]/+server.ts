@@ -1,7 +1,7 @@
 // DELETE /api/messages/rooms/[roomId]/messages/[eventId] (issue 208). A caller deletes their own message with
 // their own chat token; a council or IT admin deletes any message in a room of their customer, as the service
 // account, with an audit entry. The client never says whose message it is: the event is read here. The files of
-// a deleted message are removed from the chat server.
+// a deleted message are removed from the chat server, and the end events of a deleted poll are redacted.
 import { json } from '@sveltejs/kit'
 import { z } from 'zod'
 import type { RequestHandler } from './$types'
@@ -11,6 +11,8 @@ import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/
 import { getRoomArchiveMarker } from '$lib/server/messages/admin/room-admin'
 import { deleteAsModerator, isMessageType, isRefused } from '$lib/server/messages/admin/message-moderation'
 import { removeFiles } from '$lib/server/messages/files/remove-files'
+import { POLL_START } from '$lib/server/messages/polls/poll-events'
+import { removePollEnds } from '$lib/server/messages/polls/remove-poll-ends'
 
 const bodySchema = z.object({ reason: z.string().max(200).optional() })
 
@@ -90,9 +92,19 @@ export const DELETE: RequestHandler = async (event) => {
   if (own) {
     try {
       if (!(await isArchived(roomId))) {
-        await mc.redactEvent(accessToken, roomId, eventId, reason)
+        // A start or message that is deleted already is not redacted again, so that a repeated deletion
+        // reaches what is left.
+        if (!seen?.deleted) await mc.redactEvent(accessToken, roomId, eventId, reason)
         // The files read before the redaction, which empties the content.
         if (seen?.files) await removeFiles(seen.sender, seen.files.map((file) => file.mxc), roomId)
+        // With the caller's own token: an end somebody else sent stays when they may not redact it.
+        if (seen?.type === POLL_START) {
+          await removePollEnds(
+            roomId,
+            () => mc.getPollEndIds(accessToken, roomId, eventId),
+            (end) => mc.redactEvent(accessToken, roomId, end),
+          )
+        }
         return json({ success: true, data: null })
       }
     } catch (err) {

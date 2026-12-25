@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   redactEvent: vi.fn(),
   getEventAsAdmin: vi.fn(),
   redactEventAsAdmin: vi.fn(),
+  getPollEndIds: vi.fn(),
+  getPollEndIdsAsAdmin: vi.fn(),
   getRoomStateEvent: vi.fn(),
   makeRoomAdmin: vi.fn(),
   removeFilesOf: vi.fn(),
@@ -31,7 +33,9 @@ vi.mock('$lib/server/tenant/context', () => ({
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
     resolveMatrixCreds: h.resolveMatrixCreds,
-    matrix: () => ({ getMatrixToken: vi.fn(), getEvent: h.getEvent, redactEvent: h.redactEvent }),
+    matrix: () => ({
+      getMatrixToken: vi.fn(), getEvent: h.getEvent, redactEvent: h.redactEvent, getPollEndIds: h.getPollEndIds,
+    }),
   }),
 }))
 vi.mock('$lib/server/messages/matrix-client', () => ({
@@ -39,6 +43,7 @@ vi.mock('$lib/server/messages/matrix-client', () => ({
     getAdminBotUserId: () => '@bot:matrix.test',
     getEventAsAdmin: h.getEventAsAdmin,
     redactEventAsAdmin: h.redactEventAsAdmin,
+    getPollEndIdsAsAdmin: h.getPollEndIdsAsAdmin,
     getRoomStateEvent: h.getRoomStateEvent,
   }),
 }))
@@ -149,6 +154,8 @@ beforeEach(() => {
   h.redactEvent.mockResolvedValue(undefined)
   h.getEventAsAdmin.mockResolvedValue(eventBy(OTHER))
   h.redactEventAsAdmin.mockResolvedValue(undefined)
+  h.getPollEndIds.mockResolvedValue([])
+  h.getPollEndIdsAsAdmin.mockResolvedValue([])
   h.getRoomStateEvent.mockResolvedValue(null)
   h.makeRoomAdmin.mockResolvedValue(undefined)
   h.removeFilesOf.mockResolvedValue(0)
@@ -832,5 +839,146 @@ describe('DELETE message: the files of the message', () => {
 
     expect((await remove({ user: MEMBER })).status).toBe(403)
     expect(h.removeFilesOf).not.toHaveBeenCalled()
+  })
+})
+
+describe('DELETE message: the ends of a poll', () => {
+  const START = 'org.matrix.msc3381.poll.start'
+  const FIRST_END = '$end1:matrix.test'
+  const SECOND_END = '$end2:matrix.test'
+  const pollBy = (sender: string) => ({ ...eventBy(sender), type: START })
+  /** The redacted ids in the order of the calls. */
+  const own = () => h.redactEvent.mock.calls.map((call) => call[2] as string)
+  const moderated = () => h.redactEventAsAdmin.mock.calls.map((call) => call[1] as string)
+  const lines = () => vi.mocked(console.error).mock.calls.map((args) => args.map(String).join(' '))
+
+  beforeEach(() => {
+    h.getPollEndIds.mockResolvedValue([FIRST_END, SECOND_END])
+    h.getPollEndIdsAsAdmin.mockResolvedValue([FIRST_END, SECOND_END])
+  })
+
+  it('are redacted after the start of an own poll, with the caller\'s own token', async () => {
+    h.getEvent.mockResolvedValue(pollBy(ME))
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(h.getPollEndIds).toHaveBeenCalledWith(TOKEN, ROOM, EVENT)
+    expect(own()).toEqual([EVENT, FIRST_END, SECOND_END])
+    expect(h.redactEvent.mock.calls.map((call) => call[0])).toEqual([TOKEN, TOKEN, TOKEN])
+    expectNoServiceAccountUse()
+    expect(h.getPollEndIdsAsAdmin).not.toHaveBeenCalled()
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('are redacted as the service account for an admin\'s deletion, which stays one audit entry', async () => {
+    h.getEvent.mockResolvedValue(pollBy(OTHER))
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.getPollEndIdsAsAdmin).toHaveBeenCalledWith(ROOM, EVENT)
+    expect(moderated()).toEqual([EVENT, FIRST_END, SECOND_END])
+    expect(h.redactEvent).not.toHaveBeenCalled()
+    expect(h.getPollEndIds).not.toHaveBeenCalled()
+    expectAudit('ca-1', 'ok')
+  })
+
+  it.each([
+    ['the caller\'s own', MEMBER, ME, h.redactEvent],
+    ['an admin\'s', COUNCIL_ADMIN, OTHER, h.redactEventAsAdmin],
+  ])('are not touched when the start cannot be redacted (%s deletion)', async (_name, user, sender, redact) => {
+    h.getEvent.mockResolvedValue(pollBy(sender))
+    redact.mockRejectedValue(inProcess(500))
+
+    expect((await remove({ user })).status).toBe(503)
+
+    expect(redact).toHaveBeenCalledTimes(1)
+    expect(h.getPollEndIds).not.toHaveBeenCalled()
+    expect(h.getPollEndIdsAsAdmin).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the caller\'s own', MEMBER, ME, h.redactEvent, h.getPollEndIds],
+    ['an admin\'s', COUNCIL_ADMIN, OTHER, h.redactEventAsAdmin, h.getPollEndIdsAsAdmin],
+  ])('that cannot be redacted leave the poll deleted, with one log line (%s deletion)', async (_name, user, sender, redact, read) => {
+    h.getEvent.mockResolvedValue(pollBy(sender))
+    const failing = [
+      () => redact.mockImplementation(async (...args: unknown[]) => {
+        if (args.includes(FIRST_END) || args.includes(SECOND_END)) throw inProcess(403)
+      }),
+      () => read.mockRejectedValue(new Error(`no ${EVENT} of ${sender}`)),
+    ]
+    for (const fail of failing) {
+      fail()
+      vi.mocked(console.error).mockClear()
+      redact.mockClear()
+
+      expectDeleted(await remove({ user }))
+
+      expect(lines()).toHaveLength(1)
+      expect(lines()[0]).toContain(ROOM)
+      expect(lines()[0]).not.toMatch(/\$|example\.org|ca-1|m-1/)
+    }
+  })
+
+  it('are all tried when one of them fails', async () => {
+    h.getEvent.mockResolvedValue(pollBy(ME))
+    h.redactEvent.mockImplementation(async (_token: string, _room: string, id: string) => {
+      if (id === FIRST_END) throw inProcess(500)
+    })
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(own()).toEqual([EVENT, FIRST_END, SECOND_END])
+  })
+
+  it('that are left go with a repeated deletion, without a second audit entry', async () => {
+    h.getEvent.mockResolvedValue({ ...pollBy(OTHER), deleted: true, redactedBy: BOT })
+    h.auditEntryExists.mockResolvedValue(true)
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(moderated()).toEqual([FIRST_END, SECOND_END])
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('that are left go when the creator sends the deletion again, without a second redaction of the start', async () => {
+    h.getEvent.mockResolvedValue({ ...pollBy(ME), deleted: true, redactedBy: ME })
+
+    expectDeleted(await remove({ user: MEMBER }))
+
+    expect(own()).toEqual([FIRST_END, SECOND_END])
+    expectNoServiceAccountUse()
+  })
+
+  it('go also when the audit entry cannot be written', async () => {
+    h.getEvent.mockResolvedValue(pollBy(OTHER))
+    h.writeAuditEntry.mockRejectedValue(new Error('no database'))
+
+    expect(await remove({ user: COUNCIL_ADMIN })).toEqual({ status: 500, code: 'deleted_audit_owed' })
+
+    expect(moderated()).toEqual([EVENT, FIRST_END, SECOND_END])
+  })
+
+  it('are read and redacted after the service account takes the power a refusal asks for', async () => {
+    h.getEvent.mockResolvedValue({ ...pollBy(OTHER), deleted: true, redactedBy: BOT })
+    h.getPollEndIdsAsAdmin.mockRejectedValueOnce(inProcess(403))
+    h.redactEventAsAdmin.mockRejectedValueOnce(inProcess(403))
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.makeRoomAdmin).toHaveBeenCalledTimes(2)
+    expect(moderated()).toEqual([FIRST_END, FIRST_END, SECOND_END])
+  })
+
+  it.each([
+    ['their own message', MEMBER, ME],
+    ['moderation', COUNCIL_ADMIN, OTHER],
+  ])('are not asked for when a message is deleted that is no poll (%s)', async (_name, user, sender) => {
+    h.getEvent.mockResolvedValue(eventBy(sender))
+
+    expectDeleted(await remove({ user }))
+
+    expect(h.getPollEndIds).not.toHaveBeenCalled()
+    expect(h.getPollEndIdsAsAdmin).not.toHaveBeenCalled()
   })
 })

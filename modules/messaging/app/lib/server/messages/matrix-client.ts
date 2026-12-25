@@ -19,6 +19,7 @@ import {
   POLL_RESPONSE,
   POLL_START,
   readPoll,
+  readPollEndIds,
   type PollData,
   type PollInfo
 } from './polls/poll-events'
@@ -697,6 +698,22 @@ class MatrixClient {
       (query) => this.cs('GET', `${relations}?${query}`, userToken),
       () => this.cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken)
     )
+  }
+
+  // The ids of a poll's ends, also when its start is redacted. Only the end events are asked for.
+  async getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]> {
+    const room = encodeURIComponent(roomId)
+    const ends = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference/${POLL_END}`
+    return readPollEndIds(
+      await this.fetchEvent(userToken, roomId, eventId),
+      (query) => this.cs('GET', `${ends}?${query}`, userToken),
+      () => this.cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken)
+    )
+  }
+
+  // And the same as the admin bot, for moderation. Not part of the backend port.
+  async getPollEndIdsAsAdmin(roomId: string, eventId: string): Promise<string[]> {
+    return this.getPollEndIds(this.adminToken, roomId, eventId)
   }
 
   private async redact(token: string, roomId: string, eventId: string, reason?: string): Promise<void> {

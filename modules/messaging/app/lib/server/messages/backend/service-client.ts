@@ -278,6 +278,18 @@ class ServiceMatrixClient implements MatrixClientPort {
     return res.poll
   }
 
+  // With ends the same call answers only the ids of the poll's ends.
+  async getPollEndIds(userToken: string, roomId: string, pollId: string): Promise<string[]> {
+    const res = await this.leaf.leafJson<{ ends?: string[] }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, pollId, ends: true },
+      true,
+    )
+    if (!Array.isArray(res.ends)) throw new MessagesServiceError(502, 'messages.list answered without the ends of a poll')
+    return res.ends
+  }
+
   // And messages.send with a type sends a poll event.
   async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')

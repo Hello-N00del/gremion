@@ -16,7 +16,9 @@
 // Polls in the chat have no operation of their own in the route contract:
 // messages.list with a pollId answers { poll: PollData | null }, and
 // messages.send with a type sends the poll event of that type (400 for a type
-// that is not the start, a vote or an end of a poll).
+// that is not the start, a vote or an end of a poll). messages.list with a pollId
+// and ends: true answers { ends: string[] } instead, the ids of the poll's ends,
+// also for a redacted start: a deletion redacts them too.
 //
 // Sending files (POST /api/messages/rooms/[roomId]/files) has none either: it is messages.send with the content
 // of the message and its key, made of the send id, as txnId, and a 403 or 429 of it keeps its status.

@@ -9,6 +9,7 @@ import { withBotAdminRetry } from './archive-power-levels'
 import { findUnitIdForRoom } from './room-admin'
 import { removeFiles } from '../files/remove-files'
 import { POLL_START } from '../polls/poll-events'
+import { removePollEnds } from '../polls/remove-poll-ends'
 
 /** Whether the chat server refused the call: a status of 403 (the messages service) or the in-process client's
  *  "→ 403:" (anchored, because the message also carries room and event ids). */
@@ -72,8 +73,8 @@ export async function deleteAsModerator(input: {
       throw err
     }
   }
-  // Its author deleted it: nothing was left for this deletion to do, and the trail says so. Any other deleted
-  // message was removed by moderation, whose entry is the one that can be missing.
+  // Its author deleted it, and the trail says so. This speaks of the message itself: ends of a poll that were left
+  // are still removed below. Any other deleted message was removed by moderation, whose entry can be missing.
   const done = target.deleted && target.redactedBy === target.sender ? 'ok-already-gone' : 'ok'
   let outcome: ModerationOutcome = 'deleted'
   try {
@@ -87,5 +88,13 @@ export async function deleteAsModerator(input: {
   // The files read before the redaction, which empties the content. They go also when the audit write fails:
   // a repeated deletion would find a message without files.
   if (target.files) await removeFiles(target.sender, target.files.map((file) => file.mxc), roomId)
+  // Also for a poll that was deleted already: ends can be left from that deletion. No audit entry of their own.
+  if (target.type === POLL_START) {
+    await removePollEnds(
+      roomId,
+      () => withBotAdminRetry(roomId, () => mc.getPollEndIdsAsAdmin(roomId, eventId)),
+      (end) => withBotAdminRetry(roomId, () => mc.redactEventAsAdmin(roomId, end)),
+    )
+  }
   return outcome
 }
