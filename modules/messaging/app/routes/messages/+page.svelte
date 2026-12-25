@@ -483,25 +483,29 @@
     if (deletingMessage || !pendingDelete) return
     const { eventId } = pendingDelete
     pendingDelete = null
-    void keepFocusAtRow(() => messageRow(eventId))
+    void keepFocusAt(() => messageRow(eventId))
   }
 
   const messageRow = (eventId: string) =>
     Array.from(chatBody?.querySelectorAll<HTMLElement>('.msg') ?? []).find((row) => row.dataset.event === eventId)
 
-  // A deletion takes the buttons of its row, and a view that belongs to them. The focus then stays at the row
-  // instead of falling to the page. Only a deleted row takes it. The view does not move for it: the person may have
-  // scrolled on since the focus came to this message.
-  async function keepFocusAtRow(row: () => HTMLElement | undefined) {
+  // When what had the focus is gone, it goes to what stands for it instead of falling to the page. The view does not
+  // move for it: the person may have scrolled on since.
+  async function keepFocusAt(place: () => HTMLElement | null | undefined) {
     await tick()
-    if (document.activeElement === document.body) row()?.focus({ preventScroll: true })
+    if (document.activeElement === document.body) place()?.focus({ preventScroll: true })
   }
+  // A deletion takes the buttons of its row, and a view that belongs to them: the focus stays at the row. Only a
+  // deleted row takes it. A room dialog can take the button that opened it: the focus then goes to the name of the
+  // room, or, after a room was deleted, to the button for a new one.
+  let roomName = $state<HTMLElement | null>(null)
+  let newRoomButton = $state<HTMLButtonElement | null>(null)
 
   // Before the rows change: a deletion from the stream can take what has the focus.
   $effect.pre(() => {
     void rows
     const focused = untrack(() => document.activeElement?.closest<HTMLElement>('.msg'))
-    if (focused) void keepFocusAtRow(() => (focused.isConnected ? focused : undefined))
+    if (focused) void keepFocusAt(() => (focused.isConnected ? focused : undefined))
   })
 
   function deleteFailure(status: number, code: unknown): string {
@@ -555,7 +559,7 @@
       clearTimeout(timer)
       deletingMessage = false
       pendingDelete = null
-      void keepFocusAtRow(() => messageRow(eventId))
+      void keepFocusAt(() => messageRow(eventId))
     }
   }
 
@@ -662,6 +666,7 @@
       selectedRoomId.set(roomId)
       conversationOpen = true
       closeCreateDialog()
+      void keepFocusAt(() => roomName)
     } catch (err) {
       console.error('[messages] submitCreateRoom threw', { error: err instanceof Error ? err.message : String(err) })
       // No answer, or one that cannot be read.
@@ -817,6 +822,7 @@
       )
       toast.success($t('messages.roomArchived'))
       closeSettings()
+      void keepFocusAt(() => roomName)
     } catch (err) {
       console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe2'))
@@ -847,6 +853,7 @@
       })
       if ($selectedRoomId === roomId) selectedRoomId.set(null)
       closeSettings()
+      void keepFocusAt(() => newRoomButton)
     } catch (err) {
       console.error('[messages] confirmDelete threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe'))
@@ -872,7 +879,7 @@
       <div class="room-list-title-row">
         <h3 class="room-list-title">{$t('nav.item.rooms')}</h3>
         {#if isRoomAdmin}
-          <button type="button" class="btn btn-ghost btn-sm" onclick={openCreateDialog} title={$t('messages.createRoom')}>
+          <button type="button" class="btn btn-ghost btn-sm" bind:this={newRoomButton} onclick={openCreateDialog} title={$t('messages.createRoom')}>
             <Icon name="plus" size={14} /> {$t('messages.createRoom')}
           </button>
         {/if}
@@ -969,7 +976,7 @@
         {/if}
         <div class="ravatar" style="--c-hue: {hue};">{roomAbbr(activeRoom.name)}</div>
         <div class="chat-head-text">
-          <div class="chat-head-name">{activeRoom.name}</div>
+          <div class="chat-head-name" tabindex="-1" bind:this={roomName}>{activeRoom.name}</div>
           <div class="chat-head-sub mono">
             {messageCount(activeRoom.messages.length)}
             {#if activeRoom.encrypted === true} {$t('messages.endEndEncrypted')}{:else if activeRoom.encrypted === false} {$t('messages.transportEncrypted')}{/if}

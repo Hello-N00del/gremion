@@ -225,6 +225,52 @@ describe('the room settings', () => {
   })
 })
 
+// The button that opened the dialog can be gone with what was done: the focus then goes to what is still there.
+describe('after a room dialog has closed', () => {
+  const heading = () => document.querySelector('.chat-head-name')
+
+  test.each([375, 1280])('the name of an archived room has the focus, at %i px', async (width) => {
+    const host = await mount(width)
+    if (width < 768) await press([...host.querySelectorAll<HTMLElement>('.room-item')][0]!)
+    await openSettings(host)
+    await press(button('Archivieren'))
+    await press(button('Bestätigen'))
+
+    sent[0]!.answer(answered(200, { success: true }))
+    await until(() => dialog() === null, 'the dialog to close')
+    await settle()
+
+    expect(document.activeElement).toBe(heading())
+  })
+
+  test('the name of the new room has the focus on a phone, where the list has given way to it', async () => {
+    const host = await mount(375)
+    await openCreate(host)
+    await press(button('Erstellen'))
+
+    sent[0]!.answer(answered(201, { success: true, data: { roomId: '!neu:matrix.test' } }))
+    await until(() => dialog() === null, 'the dialog to close')
+    await settle()
+
+    expect(heading()?.textContent).toBe('AK Finanzen')
+    expect(document.activeElement).toBe(heading())
+  })
+
+  test.each([375, 1280])('the button for a new room has the focus after a room was deleted, at %i px', async (width) => {
+    const host = await mount(width)
+    if (width < 768) await press([...host.querySelectorAll<HTMLElement>('.room-item')][0]!)
+    await openSettings(host)
+    await press(button('Löschen'))
+    await press(button('Bestätigen'))
+
+    sent[0]!.answer(answered(200, { success: true }))
+    await until(() => dialog() === null, 'the dialog to close')
+    await settle()
+
+    expect(document.activeElement).toBe(buttonIn(host, 'Raum erstellen'))
+  })
+})
+
 describe('the delete step', () => {
   test('keeps the focus inside while the deletion runs, and sends one request', async () => {
     const host = await mount()
