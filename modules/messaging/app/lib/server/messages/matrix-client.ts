@@ -176,7 +176,7 @@ function toEntries(e: RawTimelineEvent): MatrixMessage[] {
   // A redacted start has an empty content: it is a deleted message, so this comes before the content is read.
   if (entry.deleted) return [entry]
   if (e.content['m.relates_to']?.rel_type === 'm.replace') return []
-  const poll = parsePollStart(e.content)
+  const poll = parsePollStart(e.content, e.origin_server_ts)
   return poll ? [{ ...entry, body: poll.question, poll }] : []
 }
 

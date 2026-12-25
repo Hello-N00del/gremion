@@ -102,6 +102,19 @@ describe('MatrixClient unread counts with polls', () => {
     expect(Object.fromEntries(counts)).toEqual({ [FIRST]: 1 })
   })
 
+  it.each([['before', -1], ['after', 1]])('counts a poll with an end date the same %s that date', async (_name, side) => {
+    const sentAt = Date.UTC(2027, 0, 10)
+    const due = sentAt + 86_400_000
+    vi.spyOn(Date, 'now').mockReturnValue(due + side)
+    const content = { ...POLL, 'org.gremion.poll.ends_at': due }
+    serve([entry(FIRST, 'm.room.message'), { room_id: FIRST, read: false, event: { type: START, origin_server_ts: sentAt, content } }])
+
+    const counts = await (await client()).unreadMessageCountsByRoom('user-token')
+    vi.mocked(Date.now).mockRestore()
+
+    expect(Object.fromEntries(counts)).toEqual({ [FIRST]: 2 })
+  })
+
   it('leaves the count of a room as it was when only a vote arrives', async () => {
     serve([entry(FIRST, 'm.room.message'), entry(FIRST, RESPONSE)])
     const res = await (await client()).sync('user-token', 's1')
