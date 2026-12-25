@@ -19,6 +19,7 @@ const FILES = [
   'src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts',
   'src/routes/api/groups/+server.ts',
   'src/routes/members/committees/new/+page.server.ts',
+  'src/routes/members/committees/[id]/folder/+server.ts',
 ]
 const ROLE: Record<string, string> = { CouncilAdmin: 'council-admin', Member: 'member', Guest: 'guest' }
 const CALL = /checkRight\(event, user, \{ right: '([^']+)', scope: (\{ unit: params\.id \}|'customer'), legacy: Role\.(\w+), site: '([^']+)', module: '([^']+)', mode: '([^']+)' \}\)/g
@@ -31,7 +32,7 @@ describe('the committee routes ask the right the check map names', () => {
       const src = readFileSync(resolve(UI, f), 'utf8')
       expect(src, f).not.toMatch(/hasRole\(/)
     }
-    expect(calls.length).toBe(19)
+    expect(calls.length).toBe(20)
   })
 
   it.each(calls)('$site', (c) => {

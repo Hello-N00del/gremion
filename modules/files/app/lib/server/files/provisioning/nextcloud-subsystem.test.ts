@@ -22,6 +22,10 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
     groups: new Set<string>(),
     folders: [] as string[],
     membership: [] as Array<[string, string]>,
+    /** who is in each group now */
+    inGroup: new Map<string, Set<string>>(),
+    /** accounts whose removal Nextcloud answers as done and does not carry out */
+    stuck: new Set<string>(),
     provisioned: [] as Array<{ providerId: number; userId: string; displayName?: string | null; email?: string | null }>,
     callOrder: [] as string[],
     deleted: [] as number[],
@@ -62,7 +66,11 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
       this.grants.push([folderId, groupId])
       const folder = this._existingFolders.find((f) => f.id === folderId)
       if (!folder) throw new Error('no such folder')
-      if (!folder.groups.includes(groupId)) folder.groups.push(groupId)
+      // like the real server: adding a group the folder already carries is refused
+      if (folder.groups.includes(groupId)) {
+        throw new Error(`Nextcloud POST /index.php/apps/groupfolders/folders/${folderId}/groups → 400: Group already assigned to this Groupfolder`)
+      }
+      folder.groups.push(groupId)
       folder.groupPermissions = { ...folder.groupPermissions, [groupId]: this.addedGroupPermissions }
       if (this.failPermissionStep > 0) { this.failPermissionStep--; throw new Error('groupfolders: set permissions refused') }
       folder.groupPermissions[groupId] = 31
@@ -95,8 +103,12 @@ function fakeNc(existingFolders: FakeFolder[] = []) {
     async provisionOidcUser(data: { providerId: number; userId: string; displayName?: string | null; email?: string | null }) {
       this.provisioned.push(data); this.callOrder.push('provision')
     },
-    async addUserToGroup(u: string, g: string) { this.membership.push([u, g]); this.callOrder.push('addToGroup') },
-    async removeUserFromGroup() {}
+    async addUserToGroup(u: string, g: string) {
+      this.membership.push([u, g]); this.callOrder.push('addToGroup')
+      this.inGroup.set(g, (this.inGroup.get(g) ?? new Set<string>()).add(u))
+    },
+    async listGroupMembers(g: string) { return [...(this.inGroup.get(g) ?? [])] },
+    async removeUserFromGroup(u: string, g: string) { if (!this.stuck.has(u)) this.inGroup.get(g)?.delete(u) }
   }
 }
 
@@ -157,6 +169,122 @@ describe('nextcloud subsystem', () => {
       expect(nc.folders).toHaveLength(0) // createGroupFolder NOT called
       expect(r.externalId).toContain('3') // lowest id adopted
       expect(warnSpy).toHaveBeenCalled()
+    })
+  })
+
+  describe('an adopted folder already carries the unit group', () => {
+    const adopted = (bits: number) => fakeNc([{ id: 42, mountPoint: MP, groups: ['ou-k1-abc'], groupPermissions: { 'ou-k1-abc': bits } }])
+
+    it('is taken up without adding the group a second time', async () => {
+      const nc = adopted(31)
+      const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
+      expect(r.externalId).toBe('42:ou-k1-abc')
+      expect(nc.grants).toEqual([])
+      expect(nc.permissionSets).toEqual([])
+    })
+
+    it('gets its permissions set when Nextcloud reports none', async () => {
+      const nc = adopted(0)
+      await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
+      expect(nc.permissionSets).toEqual([[42, 'ou-k1-abc', 31]])
+      expect(nc.grants).toEqual([])
+    })
+
+    it('keeps any other permissions it was given', async () => {
+      const nc = adopted(1)
+      const r = await subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)
+      expect(r.externalId).toBe('42:ou-k1-abc')
+      expect(nc.permissionSets).toEqual([])
+      expect((await nc.listGroupFolders())[0].groupPermissions).toEqual({ 'ou-k1-abc': 1 })
+    })
+  })
+
+  describe("a folder taken up without its recorded id holds nobody who has no place in the unit", () => {
+    const adoptable = () => {
+      const nc = fakeNc([{ id: 42, mountPoint: MP, groups: ['ou-k1-abc'] }])
+      nc.inGroup.set('ou-k1-abc', new Set(['m1', 'gone']))
+      return nc
+    }
+    /** The context as the orchestrator builds it: who may be let in, and who may stay. */
+    const placing = (add: string[], keep: string[] = add) => ({ parentKeycloakGroupId: null, unitPeople: async () => ({ add, keep }) })
+    const inGroup = async (nc: ReturnType<typeof fakeNc>) => (await nc.listGroupMembers('ou-k1-abc')).sort()
+
+    it('whoever is in the group and has no place in the unit is out after the pass', async () => {
+      const nc = adoptable()
+      const sub = subsystem(nc)
+      const { externalId } = await sub.ensureResource(unit, placing(['m1', 'm2']), null)
+      await sub.reconcileMembers(externalId, ['m1', 'm2'])
+      expect(await inGroup(nc)).toEqual(['m1', 'm2'])
+    })
+
+    it('members are let in before anybody is taken out, and a member is never taken out', async () => {
+      const nc = adoptable()
+      const before: string[][] = []
+      const remove = nc.removeUserFromGroup.bind(nc)
+      const removed: string[] = []
+      nc.removeUserFromGroup = async (u: string, g: string) => { before.push(await inGroup(nc)); removed.push(u); await remove(u, g) }
+      await subsystem(nc).ensureResource(unit, placing(['m1', 'm2']), null)
+      expect(before).toEqual([['gone', 'm1', 'm2']])
+      expect(removed).toEqual(['gone'])
+    })
+
+    it('leaves a person who may stay without letting them in anew', async () => {
+      const nc = adoptable()
+      nc.inGroup.get('ou-k1-abc')!.add('holder')
+      await subsystem(nc).ensureResource(unit, placing(['m1'], ['m1', 'holder']), null)
+      expect(await inGroup(nc)).toEqual(['holder', 'm1'])
+      expect(nc.provisioned.map((p) => p.userId)).toEqual(['m1'])
+    })
+
+    it('one member who cannot be read keeps nobody else out, and nobody stays who does not belong', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const nc = adoptable()
+      const kc = fakeKc()
+      const read = kc.getUser
+      kc.getUser = async (id: string) => {
+        if (id === 'unreadable') throw new Error('keycloak: no such user')
+        return read(id)
+      }
+      const sub = subsystem(nc, kc)
+      const { externalId } = await sub.ensureResource(unit, placing(['unreadable', 'm1', 'm2']), null)
+      await expect(sub.reconcileMembers(externalId, ['unreadable', 'm1', 'm2'])).rejects.toThrow('no such user')
+      expect(await inGroup(nc)).toEqual(['m1', 'm2'])
+    })
+
+    it('a removal Nextcloud does not carry out fails the pass with the members still in, and the repeat finishes it', async () => {
+      const nc = adoptable()
+      nc.stuck.add('gone')
+      const sub = subsystem(nc)
+      await expect(sub.ensureResource(unit, placing(['m1', 'm2']), null)).rejects.toThrow('still in the group')
+      expect(await inGroup(nc)).toEqual(['gone', 'm1', 'm2'])
+      expect(nc.permissionSets).toEqual([])
+      nc.stuck.clear()
+      await expect(sub.ensureResource(unit, placing(['m1', 'm2']), null)).resolves.toMatchObject({ externalId: '42:ou-k1-abc' })
+      expect(await inGroup(nc)).toEqual(['m1', 'm2'])
+    })
+
+    it('takes nobody out and fails the pass when who belongs cannot be read', async () => {
+      const nc = adoptable()
+      const unreadable = { parentKeycloakGroupId: null, unitPeople: async () => { throw new Error('roster unreadable') } }
+      await expect(subsystem(nc).ensureResource(unit, unreadable, null)).rejects.toThrow('roster unreadable')
+      await expect(subsystem(nc).ensureResource(unit, { parentKeycloakGroupId: null }, null)).rejects.toThrow('who belongs')
+      expect(await inGroup(nc)).toEqual(['gone', 'm1'])
+    })
+
+    it('a folder the ledger records keeps its group as it is: the member sync and the removals look after it', async () => {
+      const nc = adoptable()
+      await subsystem(nc).ensureResource(unit, placing(['m2']), '42:ou-k1-abc')
+      expect(await inGroup(nc)).toEqual(['gone', 'm1'])
+    })
+
+    it('a new folder made on a group that was left behind takes out who has no place in the unit', async () => {
+      const nc = fakeNc()
+      nc.inGroup.set('ou-k1-abc', new Set(['gone']))
+      let inGroupWhenGranted: string[] = []
+      nc.onGrant = () => { inGroupWhenGranted = [...nc.inGroup.get('ou-k1-abc')!] }
+      await subsystem(nc).ensureResource(unit, placing(['m1']), null)
+      expect(nc.folders).toEqual([MP])
+      expect(inGroupWhenGranted).toEqual(['m1'])
     })
   })
 

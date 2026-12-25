@@ -3,8 +3,9 @@
 // neither "placed" nor "not placed" is ever answered on a guess.
 import { getRollout } from '../../rollout'
 import { kernelRead } from '../../roster/kernel-read'
-import { kernelOrgUnitIdsWithOfficesForUser } from '../../roster/read'
-import { isMemberOf } from '../org-units-db'
+import { kernelOrgUnitIdsWithOfficesForUser, kernelRosterFacts } from '../../roster/read'
+import { isMemberOf, listOrgUnitMembers } from '../org-units-db'
+import type { UnitPeople } from './types'
 
 /**
  * Subjects among `subjects` with a membership in the unit that is NOT ended (live, or still to start: the Keycloak add is made
@@ -22,6 +23,37 @@ export async function withOpenMembership(unitId: string, subjects: readonly stri
          AND (m.ended_at IS NULL OR m.ended_at > now()) AND (m.valid_until IS NULL OR m.valid_until >= current_date)`
     return new Set(rows.map((r) => r.subject))
   })
+}
+
+/** Everybody with a membership in the unit that is not ended: the same test as withOpenMembership, for nobody in particular. */
+async function everyOpenMember(unitId: string): Promise<string[]> {
+  return kernelRead(async (tx) => {
+    const rows = await tx<{ subject: string }[]>`
+      SELECT DISTINCT p.idp_subject AS subject
+        FROM idt.membership m
+        JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id
+        JOIN idt.person p ON p.person_id = m.person_id AND p.idp_subject IS NOT NULL
+       WHERE u.app_unit_id = ${unitId}
+         AND (m.ended_at IS NULL OR m.ended_at > now()) AND (m.valid_until IS NULL OR m.valid_until >= current_date)
+       ORDER BY 1`
+    return rows.map((r) => r.subject)
+  })
+}
+
+/**
+ * Who a unit's files folder is for. `add`: a placement lets a person into the folder at once, whatever its start date, and nothing
+ * acts on the start day, so a folder that is made or taken up later takes every membership that has not ended. An office alone
+ * never let anybody in (giving one changes no group), so its holders are in `keep` only: a removal leaves them alone. In app mode
+ * both are the roster rows: an ended membership is deleted there.
+ */
+export async function folderPeople(unitId: string): Promise<UnitPeople> {
+  if ((await getRollout('roster.source')) !== 'kernel') {
+    const rows = (await listOrgUnitMembers(unitId)).map((m) => m.user_keycloak_id)
+    return { add: rows, keep: rows }
+  }
+  const add = await everyOpenMember(unitId)
+  const holders = (await kernelRosterFacts(unitId)).holders.map((h) => h.userId)
+  return { add, keep: [...new Set([...add, ...holders])] }
 }
 
 /** By the kernel model: a live membership, a live office of the unit, or a membership still to start. */

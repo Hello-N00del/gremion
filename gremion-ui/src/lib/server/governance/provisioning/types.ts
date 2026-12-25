@@ -20,6 +20,12 @@ export interface MemberOp {
   updated_at: string
 }
 
+/** Who a unit's external resource is for. `add` are let in; `keep` are not taken out, and hold `add` among them. */
+export interface UnitPeople {
+  readonly add: readonly string[]
+  readonly keep: readonly string[]
+}
+
 /** Cross-subsystem inputs an adapter may need at provision time. */
 export interface ProvisionContext {
   /** The parent org-unit's Keycloak group id, or null for a top-level node. */
@@ -39,6 +45,9 @@ export interface ProvisionContext {
    * the row did not hold, so none is taken without it. Optional: callers outside the orchestrator may omit it.
    */
   readonly claimExternalId?: (externalId: string) => Promise<boolean>
+  /** Reads who the unit's resource is for, for an adapter that finds people in it already and has to take the others out. A read that fails throws.
+   *  Optional: without it an adapter takes nobody out and fails instead. */
+  readonly unitPeople?: () => Promise<UnitPeople>
 }
 
 /**
