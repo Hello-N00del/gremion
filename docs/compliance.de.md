@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=7770078adbdcee891e9904fbf0d83c55c6a48a6d8e862776f408c745b82558eb -->
+<!-- i18n-sync: source=compliance.md sha256=985c3c0ee78df5e87d0b4dbb990e5405b13ed1f208563f7d6565d8a254b87801 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -103,9 +103,16 @@ alles wird entfernt.
   Vorschaubild, das die App neben der Datei hochgeladen hat.
 - **Wann eine Datei nicht entfernt wird.** Eine Löschung in einer anderen Chat-App entfernt keine
   Datei. In einer verschlüsselten Nachricht ist auch die Adresse der Datei verschlüsselt, ihre Datei
-  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, bleibt die Nachricht gelöscht,
-  der Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum und der Zahl der
-  Dateien. Das Entfernen wird nicht wiederholt, auch nicht durch erneutes Löschen der Nachricht.
+  bleibt deshalb. Kann der Chat-Server eine Datei nicht entfernen, versucht Gremion es innerhalb
+  derselben Anfrage noch zweimal, und gar nicht mehr, sobald fünf Sekunden vergangen sind. Bleibt
+  eine Datei auch dann, macht das die Löschung nicht rückgängig: Die Nachricht bleibt gelöscht, der
+  Chat zeigt keinen Fehler, und das Server-Log erhält eine Zeile mit dem Raum, der Zahl der Dateien,
+  dem Status oder der Art des Fehlers und den Medien-IDs. Später wird es nicht erneut versucht, auch
+  nicht durch erneutes Löschen der Nachricht. Eine solche Datei entfernt der Betreiber über die
+  Admin-API des Chat-Servers (`DELETE /_synapse/admin/v1/media/<Servername>/<Medien-ID>`). Die Zeile
+  kann auch eine Datei eines anderen Kontos nennen, wenn eine mit einer anderen Chat-App geschriebene
+  Nachricht sie genannt und der Chat-Server nicht beantwortet hat, wer sie hochgeladen hat; ein
+  `GET` auf dieselbe Adresse nennt das Konto.
 - **Wie lange eine nicht entfernte Datei bleibt.** Sie bleibt im Medienspeicher und unterliegt
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). Die 365 Tage zählen ab dem
   letzten Abruf der Datei vom Chat-Server, oder ab dem Hochladen, wenn sie nie abgerufen wurde. Eine

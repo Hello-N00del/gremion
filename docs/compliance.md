@@ -94,9 +94,14 @@ stored text goes later, the attached files at once, and not all of it goes.
   uploaded beside the file.
 - **When a file is not removed.** A deletion made in another chat app removes no file. In an
   encrypted message the address of a file is encrypted too, so its file stays. When the chat server
-  cannot remove a file, the message stays deleted, the chat shows no error and the server log gets
-  a line with the room and the number of files. The removal is not tried again, also not by
-  deleting the message again.
+  cannot remove a file, Gremion tries twice more within the same request, and not at all once five
+  seconds have passed. A file that still stays does not undo the deletion: the message stays
+  deleted, the chat shows no error and the server log gets one line with the room, the number of
+  files, the status or kind of the error and the media ids. Nothing tries again later, also not
+  deleting the message again. An operator removes such a file with the admin API of the chat server
+  (`DELETE /_synapse/admin/v1/media/<server name>/<media id>`). The line can also name a file of
+  another account, when a message written with another chat app named one and the chat server did
+  not answer who uploaded it; a `GET` of the same address says who did.
 - **How long a file that is not removed stays.** It stays in the media store under
   `media_retention` (`homeserver.yaml`: `local_media_lifetime: 365d`). The 365 days count from the
   last time the file was fetched from the chat server, or from the upload if it never was, so a
