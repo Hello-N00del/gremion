@@ -407,9 +407,12 @@ runs out. Nextcloud takes the interrupted job up again after 12 hours; the other
 jobs run as before.
 
 **Health.** The container is unhealthy when the last completed run (Nextcloud's
-`core lastcron`) is more than 30 minutes old; for the first 30 minutes after a
-start it reports healthy. Monitoring raises `container_unhealthy` for it. To read
-the time of the last run:
+`core lastcron`) is more than 2 hours old, or when Nextcloud does not answer; for
+the first 30 minutes after a start it is healthy without a run. Monitoring raises
+`container_unhealthy` for it, and `gremion-cd` refuses every release while a state
+service is unhealthy (`state_unhealthy`), this one included. The health gate of the
+release that starts the service cannot show that the jobs run: look once after the
+first ten minutes. To read the time of the last run:
 
 ```sh
 docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron

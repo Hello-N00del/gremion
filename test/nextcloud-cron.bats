@@ -23,7 +23,11 @@ setup() {
 printf '%s\n' "$*" >>"$PHP_LOG"
 case "${2:-}" in
     status) echo "  - installed: ${NC_INSTALLED:-true}" ;;
-    config:app:get) [ -n "${NC_LASTCRON:-}" ] && printf '%s\n' "$NC_LASTCRON"; exit "${NC_GET_RC:-0}" ;;
+    # As occ: the default when there is no value, an error text on a failure.
+    config:app:get)
+        [ "${NC_GET_RC:-0}" -eq 0 ] || { printf '\n  the database does not answer\n'; exit "$NC_GET_RC"; }
+        [ "$3" = --default-value=0 ] || exit 1
+        printf '%s\n' "${NC_LASTCRON:-0}" ;;
     background:cron) exit "${NC_MODE_RC:-0}" ;;
 esac
 exit 0
@@ -57,35 +61,42 @@ run_health() {
     PATH="$STUB_DIR:$PATH" run sh "$HEALTH"
 }
 
-@test "cron health: a run within the last 30 minutes is healthy, read as the web server's user" {
+@test "cron health: a run within the last 2 hours is healthy, read as the web server's user" {
     container_age 86400
-    NC_LASTCRON=$(( NOW - 1800 )) run_health
+    NC_LASTCRON=$(( NOW - 7200 )) run_health
     [ "$status" -eq 0 ]
     grep -qxF 'as www-data' "$PHP_LOG"
-    grep -qxF '/var/www/html/occ config:app:get core lastcron' "$PHP_LOG"
+    grep -qxF '/var/www/html/occ config:app:get --default-value=0 core lastcron' "$PHP_LOG"
 }
 
-@test "cron health: a last run older than 30 minutes is unhealthy and says how old" {
+@test "cron health: a last run older than 2 hours is unhealthy and says how old" {
     container_age 86400
-    NC_LASTCRON=$(( NOW - 1801 )) run_health
+    NC_LASTCRON=$(( NOW - 7201 )) run_health
     [ "$status" -eq 1 ]
-    [[ "$output" == *"1801 s ago"* ]]
+    [[ "$output" == *"7201 s ago"* ]]
 }
 
-@test "cron health: no recorded run, or an occ that cannot answer, is unhealthy" {
+@test "cron health: no recorded run is unhealthy" {
     container_age 86400
     run_health
     [ "$status" -eq 1 ]
     [[ "$output" == *"no completed background run"* ]]
-    NC_GET_RC=1 NC_LASTCRON="$NOW" run_health
-    [ "$status" -eq 1 ]
 }
 
-@test "cron health: for 30 minutes after the container started it is healthy without asking occ" {
+@test "cron health: an occ that cannot answer is unhealthy from the first minute and says why" {
+    for age in 60 86400; do
+        container_age "$age"
+        NC_GET_RC=1 NC_LASTCRON="$NOW" run_health
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"Nextcloud does not answer:"*"the database does not answer"* ]]
+        [[ "$output" != *"no completed"* ]]
+    done
+}
+
+@test "cron health: for 30 minutes after the container started it is healthy without a run" {
     container_age 1799
     run_health
     [ "$status" -eq 0 ]
-    [ ! -s "$PHP_LOG" ]
     container_age 1800
     run_health
     [ "$status" -eq 1 ]

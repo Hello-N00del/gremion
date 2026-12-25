@@ -973,7 +973,7 @@ services:
   # minutes as www-data, on the code, data and configuration of `nextcloud`. The entrypoint
   # is replaced, so this container never installs or upgrades. busybox crond starts as root
   # and changes to www-data for the run. Unhealthy when the last completed run is more than
-  # 30 minutes old (docker/nextcloud/cron-health.sh). The same build and image as
+  # 2 hours old (docker/nextcloud/cron-health.sh). The same build and image as
   # `nextcloud`, so the release pins carry one digest for both.
   nextcloud-cron:
     build:
