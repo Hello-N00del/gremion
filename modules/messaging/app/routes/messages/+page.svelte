@@ -490,10 +490,11 @@
     Array.from(chatBody?.querySelectorAll<HTMLElement>('.msg') ?? []).find((row) => row.dataset.event === eventId)
 
   // A deletion takes the buttons of its row, and a view that belongs to them. The focus then stays at the row
-  // instead of falling to the page. Only a deleted row takes it.
+  // instead of falling to the page. Only a deleted row takes it. The view does not move for it: the person may have
+  // scrolled on since the focus came to this message.
   async function keepFocusAtRow(row: () => HTMLElement | undefined) {
     await tick()
-    if (document.activeElement === document.body) row()?.focus()
+    if (document.activeElement === document.body) row()?.focus({ preventScroll: true })
   }
 
   // Before the rows change: a deletion from the stream can take what has the focus.

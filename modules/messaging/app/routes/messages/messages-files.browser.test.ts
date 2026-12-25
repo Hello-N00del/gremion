@@ -549,6 +549,29 @@ describe.each([375, 1024])('files in the conversation at %i px', (width) => {
   })
 })
 
+// The focus goes back to the picture as its view closes, and is still there when the person has scrolled on.
+describe('a picture deleted elsewhere after its view was closed', () => {
+  test('leaves the place that is read where it is, and its row keeps the focus', async () => {
+    const texts = Array.from({ length: 40 }, (_, i) => message(i + 1, [], `Beitrag ${i + 1}`))
+    const body = await mount(375, [...texts, message(41, [await photo(41, 0, 800, 600)])])
+    const row = body.querySelector<HTMLElement>(`[data-event="${eventId(41)}"]`)!
+    await userEvent.click(row.querySelector('button.photo')!)
+    await until(() => dialog() !== null, 'the large view')
+    await userEvent.keyboard('{Escape}')
+    await until(() => dialog() === null && row.contains(document.activeElement), 'the focus back at the picture')
+    body.scrollTop = 200
+    await settle()
+
+    FakeEventSource.instances.at(-1)!.onmessage!({
+      data: JSON.stringify({ nextBatch: 's2', rooms: [{ roomId: ROOM.roomId, events: [], unreadCount: 0, redactions: [eventId(41)] }] }),
+    } as MessageEvent)
+    await settle()
+
+    expect(body.scrollTop).toBe(200)
+    expect(document.activeElement).toBe(row)
+  })
+})
+
 describe.each([[375, 667], [568, 256]] as const)('the large view at %i x %i', (width, height) => {
   test('keeps the picture, the name and every button inside the window', async () => {
     const files = [await photo(1, 0, 1600, 1200, true, LONG_NAME), await photo(1, 1, 1200, 1600, true, LONG_NAME)]

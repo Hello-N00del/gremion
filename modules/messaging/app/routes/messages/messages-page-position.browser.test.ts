@@ -7,7 +7,7 @@
 import '$lib/../app.css'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/svelte'
-import { page as vpage } from 'vitest/browser'
+import { page as vpage, userEvent } from 'vitest/browser'
 import { readable } from 'svelte/store'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 import type { MatrixMessage } from '$lib/stores/matrix'
@@ -178,6 +178,30 @@ describe.each([375, 1280])('/messages keeps the reading position at %i px', (wid
 
     expect(body.scrollHeight).toBeLessThan(height)
     expect(Math.abs(offsetOf(body, before.n) - before.y)).toBeLessThan(2)
+  })
+})
+
+// The delete step hands the focus back to the button that opened it; the person scrolls on with it there.
+describe.each([375, 1280])('/messages when the message of the focused button is deleted elsewhere, at %i px', (width) => {
+  test('keeps the place that is read, and the focus goes to the row', async () => {
+    const { body } = await mount(width)
+    await deliver([{ ...msg(61), own: true }])
+    const row = rows(body).find((el) => number(el) === 61)!
+    const button = row.querySelector<HTMLButtonElement>('.msg-delete')!
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(document.activeElement).toBe(button)
+    body.scrollTop = 200
+    await settle()
+
+    await deliver([], [msg(61).eventId])
+
+    expect(body.scrollTop).toBe(200)
+    expect(document.activeElement).toBe(row)
   })
 })
 
