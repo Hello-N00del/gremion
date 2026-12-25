@@ -76,7 +76,9 @@ nothing that was held as the page asked for it. A history answer that was asked 
 was marked is not used; a click then asks again, and while the list is empty the page asks again by
 itself. The missing messages are loaded only on request, a history page per click (at most three
 requests when pages bring nothing new), until a page meets what was there. The reading position
-stays. The line for the start of a room appears only once the history reached it.
+stays. The button at the top of the list removes a mark as well once its pages reach back to the
+entry before the place, provided they go on from a page from the newest message that was read after
+the place was marked. The line for the start of a room appears only once the history reached it.
 
 ## Polls
 
