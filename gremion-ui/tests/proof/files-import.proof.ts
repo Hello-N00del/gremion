@@ -25,7 +25,7 @@ import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { currentTenantKey, unitMountPoint } from '$lib/server/files/namespace'
 import { __resetStorageLimitCache, storageOverview } from '$lib/server/files/storage-limit'
 import {
-  MiB, accessToken, address, appFetch, filesPath, ls, lsDav, mkdir, nc, newPerson, outcome, putPart, putWhole,
+  MiB, accessToken, address, appFetch, filesPath, ls, lsDav, lsUpload, mkdir, nc, newPerson, outcome, putPart, putWhole,
   randomFile, realFetch, runImport, said, setting, sha256, sha256At, stored, world,
   type Part, type Person, type Unit
 } from './files-import-harness'
@@ -553,7 +553,7 @@ describe('files import', () => {
     expect(cut.parts, 'parts answered before the end').toBe(2)
     // the part that was on the way may still be arriving
     await pause(5000)
-    const left = (await lsDav(s.writer, `/remote.php/dav/uploads/${s.writer.id}/${cut.uploadId}/`)) ?? []
+    const left = (await lsUpload(s.writer, cut.uploadId)) ?? []
     note(`cut off: the upload folder holds ${left.map((e) => `${e.name} (${e.size} bytes)`).join(', ') || 'nothing'}`)
     expect(await names(s.writer, dav), 'the folder after the process ended').toEqual([])
 
@@ -599,7 +599,7 @@ describe('files import', () => {
     const ids = [...new Set(run.answers.filter((a) => a.path === '/api/files/upload-chunk').map((a) => a.query.get('uploadId')))]
     expect(ids, 'the upload ids the page sent').toHaveLength(1)
     const where = `/remote.php/dav/uploads/${leaver.id}/${ids[0]}/`
-    const inFolder = await looked(() => lsDav(leaver, where))
+    const inFolder = await looked(() => lsUpload(leaver, String(ids[0])))
     const onDisk = await looked(() => {
       const data = occ('config:system:get', 'datadirectory')
       return inNextcloud(`find '${data}/${leaver.id}' -type f -path '*uploads*' -printf '%s %P\\n'`).split('\n').filter(Boolean)
@@ -620,8 +620,16 @@ describe('files import', () => {
     note(`cancelled upload, occ user:info storage: ${before.occ} before, ${after.occ} after`)
     note(`cancelled upload, background jobs: mode ${seen(() => occ('config:app:get', 'core', 'backgroundjobs_mode'))}; upload jobs ${seen(() => occ('background-job:list', '--limit=200').split('\n').filter((l) => /upload/i.test(l)).join(' | ') || 'none listed')}`)
 
-    expect(Array.isArray(inFolder), `the upload folder was not read: ${inFolder ?? 'there is no such folder'}`).toBe(true)
-    expect(Array.isArray(onDisk), `the files on disk were not read: ${onDisk}`).toBe(true)
+    // a look that is wrong or empty is no measurement: the two answered parts have to be in it, at their sizes
+    const partBytes = partBytesFor(f.file.size)
+    expect(
+      Array.isArray(inFolder) ? inFolder.map((e) => `${e.name} (${e.size})`).toSorted() : (inFolder ?? 'there is no such folder'),
+      'what the upload folder holds: the two answered parts, and nothing counted twice'
+    ).toEqual([`00001 (${partBytes})`, `00002 (${partBytes})`])
+    expect(
+      Array.isArray(onDisk) && onDisk.filter((line) => line.startsWith(`${partBytes} `)).length >= 2,
+      `two files of a part's size (${partBytes} bytes) below the account's data, and seen were: ${onDisk}`
+    ).toBe(true)
     for (const [what, value] of Object.entries({ accountBefore: before.account, accountAfter: after.account, limitBefore: before.limit, limitAfter: after.limit })) {
       expect(Number.isFinite(value), `${what} was not read: ${value}`).toBe(true)
     }

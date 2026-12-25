@@ -302,6 +302,13 @@ export async function lsDav(who: Person, davPath: string): Promise<Entry[] | nul
   })
 }
 
+/** The parts stored in an upload folder of this person, or null where there is no such folder. Nextcloud lists
+ *  ".file" beside them, the file they would make, with the size of all of them: it is left out. */
+export async function lsUpload(who: Person, uploadId: string): Promise<Entry[] | null> {
+  const entries = await lsDav(who, `/remote.php/dav/uploads/${who.id}/${uploadId}/`)
+  return entries?.filter((e) => e.name !== '.file') ?? null
+}
+
 /** A folder of the person by name; throws where there is none. */
 export async function ls(who: Person, path: string): Promise<Map<string, Entry>> {
   const entries = await lsDav(who, `${filesPath(who, path)}/`)
