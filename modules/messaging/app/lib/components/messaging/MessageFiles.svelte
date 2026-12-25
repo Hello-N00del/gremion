@@ -488,6 +488,14 @@
     font-size: 12.5px;
     font-style: italic;
   }
+  /* A portrait video has a narrow box: a long name keeps to three lines of its download. */
+  .video .notice .file-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
   /* In a box of its own proportions the sentence fills it. */
   .over .notice,
   .video .notice {

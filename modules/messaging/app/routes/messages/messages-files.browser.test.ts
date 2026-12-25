@@ -618,3 +618,34 @@ describe('a large group of pictures at 320 px', () => {
   })
 })
 
+describe.each([320, 375, 1024])('a video that cannot be played at %i px', (width) => {
+  // A portrait video has a narrow box; the longest name a message can give a file wraps to many lines in it.
+  test.each([
+    ['upright', 1080, 1920],
+    ['very upright', 1080, 2640],
+    ['lying', 1920, 1080],
+  ])('keeps the sentence and the download inside its box (%s)', async (_, w, h) => {
+    const name = `${'W'.repeat(196)}.mp4`
+    served.set(path(1, 0), { bytes: new Uint8Array([1, 2, 3, 4]), type: 'video/mp4', name })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const body = await mount(width, [message(1, [{ name, type: 'video/mp4', view: 'video', width: w, height: h, size: 4_200_000 }])])
+    const box = body.querySelector<HTMLElement>('.video')!
+    const height = box.getBoundingClientRect().height
+
+    void body.querySelector('video')!.play().catch(() => {})
+    await until(() => body.querySelector('.video a.line') !== null, 'the download line')
+    await settle()
+
+    const edge = box.getBoundingClientRect()
+    const outside = [...box.querySelectorAll<HTMLElement>('.notice, .notice *')].filter((el) => {
+      const r = el.getBoundingClientRect()
+      return r.height > 0 && (r.bottom > edge.bottom + 0.5 || r.top < edge.top - 0.5)
+    })
+    expect(outside.map((el) => `${el.getAttribute('class') ?? el.tagName} by ${Math.round(el.getBoundingClientRect().bottom - edge.bottom)}`)).toEqual([])
+    expect(edge.height).toBe(height)
+    const line = box.querySelector<HTMLElement>('a.line')!
+    expect(line.textContent).toContain(name)
+    expect(line.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
+  })
+})
+
