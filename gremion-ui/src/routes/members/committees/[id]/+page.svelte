@@ -241,6 +241,37 @@
   }
   const hasFailed = $derived(data.resources.some((r) => r.status === 'failed'))
 
+  // ── Files folder: offered to a committee that has none ────────────────────
+  let folderAsk = $state(false)
+  let folderBusy = $state(false)
+  // What the last press came to, on the committee it was made for.
+  let folderAnswer = $state<{ unitId: string; text: string; failed: boolean } | null>(null)
+  const folderSaid = $derived(folderAnswer?.unitId === data.committee.id ? folderAnswer : null)
+
+  async function createFolder() {
+    folderAsk = false
+    if (folderBusy) return
+    folderBusy = true
+    folderAnswer = null
+    const unitId = data.committee.id
+    try {
+      const res = await fetch(`/members/committees/${unitId}/folder`, { method: 'POST' })
+      const body = (await res.json().catch(() => ({}))) as AnswerBody & { state?: string }
+      if (body.state === 'created') folderAnswer = { unitId, text: $t('members.admin.committee.folder.created'), failed: false }
+      else if (body.state === 'later') folderAnswer = { unitId, text: $t('members.admin.committee.folder.later'), failed: false }
+      // a missing session is answered with the sign-in page
+      else if (res.redirected) folderAnswer = { unitId, text: $t('api.rights.unauthorized'), failed: true }
+      else folderAnswer = { unitId, text: answerText(res.status, body, $t, $t('members.admin.committee.folder.failed')), failed: true }
+      rosterNotices = warningTexts(body, $t)
+      await invalidateAll()
+    } catch {
+      // the request may have reached the server; pressing again makes no second folder
+      folderAnswer = { unitId, text: $t('members.admin.committee.folder.failed'), failed: true }
+    } finally {
+      folderBusy = false
+    }
+  }
+
   // ── Delete committee ──────────────────────────────────────────────────────
   let deleteError = $state('')
   let removeError = $state('')
@@ -587,7 +618,18 @@
       {/if}
     </div>
     {#if canEditUnit || canEditStructure}
-      <div class="flex shrink-0 items-center gap-2">
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        {#if canEditStructure && data.folder}
+          <button
+            type="button"
+            onclick={() => (folderAsk = true)}
+            disabled={folderBusy}
+            class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)] {touch}"
+            lang={$lang}
+          >
+            {$t('members.admin.committee.folder.create')}
+          </button>
+        {/if}
         {#if canEditStructure}
           <button
             type="button"
@@ -659,6 +701,12 @@
     <p class="mb-4 text-sm text-ink-muted" role="status" lang={$lang}>
       {folderNote === 'never' ? $t('members.admin.committee.edit.folder_never') : $t('members.admin.committee.edit.folder_later')}
     </p>
+  {/if}
+
+  {#if folderSaid !== null}
+    <p class="mb-4 text-sm {folderSaid.failed ? 'text-rust' : 'text-ink-muted'}" role="status" lang={$lang}>{folderSaid.text}</p>
+  {:else if canEditStructure && data.folder === 'pending'}
+    <p class="mb-4 text-sm text-ink-muted" lang={$lang}>{$t('members.admin.committee.folder.pending')}</p>
   {/if}
 
   {#if kernel && data.groupSetting}
@@ -1005,6 +1053,30 @@
         </button>
       </div>
     {/if}
+  </Dialog>
+
+  <!-- ── Files folder confirmation ───────────────────────────────────────── -->
+  <Dialog open={folderAsk} onClose={() => (folderAsk = false)} lang={$lang}>
+    <DialogHeader>
+      <DialogTitle>{$t('members.admin.committee.folder.title')}</DialogTitle>
+    </DialogHeader>
+    <p class="mt-2 text-sm text-ink-muted">{$t('members.admin.committee.folder.confirm', { name: data.committee.name })}</p>
+    <div class="mt-4 flex justify-end gap-2">
+      <button
+        type="button"
+        onclick={() => (folderAsk = false)}
+        class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 {touch}"
+      >
+        {$t('members.new.cancel')}
+      </button>
+      <button
+        type="button"
+        onclick={createFolder}
+        class="rounded-md border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 {touch}"
+      >
+        {$t('members.admin.committee.folder.confirm_button')}
+      </button>
+    </div>
   </Dialog>
 
   <!-- ── Delete-unit confirmation ─────────────────────────────────────────── -->

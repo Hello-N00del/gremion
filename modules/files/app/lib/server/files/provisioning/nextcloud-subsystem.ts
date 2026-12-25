@@ -6,7 +6,7 @@
 import type { KeycloakAdminClient } from '../../keycloak-admin'
 import type { NextcloudClient, GroupFolderListing } from '../nextcloud-client'
 import type { OrgUnit } from '../../governance/org-units-db'
-import type { ProvisioningSubsystem } from '../../governance/provisioning/types'
+import type { ProvisionContext, ProvisioningSubsystem } from '../../governance/provisioning/types'
 import { isOtherCustomersMount, stripMountSuffix } from '$lib/files/mount-label'
 import { errorLogDescriptor, upstreamStatus } from '../upstream-failure'
 import { isAddressableMountPoint, unitGroupId, unitMountPoint } from '../namespace'
@@ -114,6 +114,51 @@ export function createNextcloudSubsystem(
     }
   }
 
+  /** Brings every one of these people into the group. One who cannot be added does not keep the others out: the first failure is thrown after the last. */
+  async function letIn(groupId: string, userIds: readonly string[]): Promise<void> {
+    let failure: { err: unknown } | undefined
+    for (const id of userIds) {
+      try {
+        await provisionMember(id)
+        await nc.addUserToGroup(id, groupId)
+      } catch (err) {
+        failure ??= { err }
+      }
+    }
+    if (failure) throw failure.err
+  }
+
+  /**
+   * Run before a folder is made or taken up without a recorded id: its group can still hold accounts from earlier (a lost ledger row, a group left
+   * behind), and the member sync of a pass only adds. Only those who have no place in the unit are taken out. The members are let in first; between
+   * that and the removals a former member still has the access they had. Read back, because Nextcloud can answer a refusal with HTTP 200: an account
+   * that stays fails the pass, nothing is recorded, and the repeat comes here again.
+   */
+  async function takeOutStrangers(unit: OrgUnit, groupId: string, ctx: ProvisionContext): Promise<void> {
+    const inGroup = await nc.listGroupMembers(groupId)
+    if (inGroup.length === 0) return
+    // a group with accounts in it is judged by the roster or not at all
+    if (!ctx.unitPeople) throw new Error('Nextcloud: the group of the folder holds accounts and who belongs to the unit was not given')
+    const { add, keep } = await ctx.unitPeople()
+    const belongs = new Set(keep)
+    const strangers = inGroup.filter((id) => !belongs.has(id))
+    if (strangers.length === 0) return
+    // whoever cannot be let in now is tried again by the member sync of the pass, which reports it
+    await letIn(groupId, add).catch((err: unknown) => {
+      console.error(`[nextcloud] unit ${unit.id}: letting a member into the group of its folder failed`, errorLogDescriptor(err))
+    })
+    for (const userId of strangers) {
+      try {
+        await nc.removeUserFromGroup(userId, groupId)
+      } catch (err) {
+        // no account id in the log; whoever stays is counted below
+        console.error(`[nextcloud] unit ${unit.id}: removing an account from the group of its folder failed`, errorLogDescriptor(err))
+      }
+    }
+    const left = (await nc.listGroupMembers(groupId)).filter((id) => !belongs.has(id)).length
+    if (left > 0) throw new Error(`Nextcloud: ${left} account(s) with no place in the unit are still in the group of its folder`)
+  }
+
   return {
     name: 'nextcloud',
 
@@ -161,6 +206,7 @@ export function createNextcloudSubsystem(
       }
 
       await nc.createGroup(groupId)
+      await takeOutStrangers(unit, groupId, ctx)
 
       // Adopt an existing folder to prevent orphan folders on retry (e.g. folder was created but external_id
       // was never persisted, or the ledger row was lost). The folder list spans the whole Nextcloud, shared by
@@ -197,8 +243,11 @@ export function createNextcloudSubsystem(
         }
       }
 
-      await nc.assignGroupFolderPermissions(folderId, groupId, 31)
       const adopted = matches.find((f) => f.id === folderId)
+      // An adopted folder already carries the group (that is what made it this unit's) and Nextcloud refuses to add
+      // a group twice. As for a recorded folder, the bits are set only when Nextcloud reports none.
+      if (!adopted) await nc.assignGroupFolderPermissions(folderId, groupId, 31)
+      else if (adopted.groupPermissions?.[groupId] === 0) await nc.setGroupFolderPermissions(folderId, groupId, 31)
       const unfinished = adopted ? await followUnitNameOrReport(adopted, unit, key, mountPoint) : undefined
       return { externalId: encodeRef(folderId, groupId), ...(unfinished === undefined ? {} : { unfinished }) }
     },
@@ -223,11 +272,7 @@ export function createNextcloudSubsystem(
     },
 
     async reconcileMembers(externalId: string, desiredUserIds: readonly string[]) {
-      const { groupId } = decodeRef(externalId)
-      for (const id of desiredUserIds) {
-        await provisionMember(id)
-        await nc.addUserToGroup(id, groupId)
-      }
+      await letIn(decodeRef(externalId).groupId, desiredUserIds)
     }
   }
 }
