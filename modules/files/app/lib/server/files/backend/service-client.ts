@@ -227,13 +227,14 @@ export class ServiceFilesClient implements FilesBackendPort {
   }
 
   async upload(
-    webdavPath: string, uname: string, body: BodyInit, contentType: string, opts: { onlyNew?: boolean; length?: number } = {},
+    webdavPath: string, uname: string, body: BodyInit, contentType: string, opts: { onlyNew?: boolean; length?: number; mtime?: number } = {},
   ): Promise<void> {
     const headers = this.buildHeaders({
       'content-type': contentType,
       'x-webdav-path': webdavPath,
       'x-webdav-user': uname,
       ...(opts.onlyNew ? { 'x-only-new': 'true' } : {}),
+      ...(opts.mtime !== undefined ? { 'x-mtime': String(opts.mtime) } : {}),
       // the leaf must not take a stream that breaks off for a whole file either
       ...(opts.length !== undefined && body instanceof ReadableStream ? { 'content-length': String(opts.length) } : {}),
     })
@@ -267,6 +268,7 @@ export class ServiceFilesClient implements FilesBackendPort {
       'x-final-path': encodeRelPath(input.sanitizedPath),
       ...(input.totalSize ? { 'x-total-size': input.totalSize } : {}),
       ...(input.overwrite ? { 'x-overwrite': 'true' } : {}),
+      ...(input.mtime !== undefined ? { 'x-mtime': String(input.mtime) } : {}),
       ...(input.length !== undefined && input.body instanceof ReadableStream ? { 'content-length': String(input.length) } : {}),
     })
     const res = await this.leafFetchRaw(

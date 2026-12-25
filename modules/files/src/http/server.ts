@@ -55,6 +55,15 @@ async function readJson<T>(req: http.IncomingMessage): Promise<T> {
   return JSON.parse(buf.toString('utf8') || '{}') as T
 }
 
+/** The date x-mtime names for the file, by the app's rule (app/lib/files/upload-limit.ts, uploadMtime): whole
+ *  seconds, later than the first day of 1970, which Nextcloud refuses, and at most five minutes ahead. Anything
+ *  else is no date, and the upload goes on without one. */
+function uploadMtime(named: string | string[] | undefined): number | undefined {
+  if (typeof named !== 'string' || !/^\d+$/.test(named)) return undefined
+  const seconds = Number(named)
+  return seconds > 24 * 60 * 60 && seconds <= Date.now() / 1000 + 5 * 60 ? seconds : undefined
+}
+
 /** A path fit for one log line: control characters replaced, length capped. */
 function loggablePath(p: unknown): string {
   // eslint-disable-next-line no-control-regex
@@ -150,10 +159,11 @@ export function createServer(opts: ServerOptions): http.Server {
         }
         case '/api/v1/upload': {
           const p = req.headers['x-webdav-path'] as string | undefined
+          const mtime = uploadMtime(req.headers['x-mtime'])
           const contentType = (req.headers['content-type'] as string | undefined) ?? 'application/octet-stream'
           if (!p) return sendJson(res, 400, { success: false, error: 'missing x-webdav-path' })
           const buf = await readBody(req)
-          await client.upload(p, bearer, buf, contentType, { onlyNew: req.headers['x-only-new'] === 'true' })
+          await client.upload(p, bearer, buf, contentType, { onlyNew: req.headers['x-only-new'] === 'true', mtime })
           return sendJson(res, 200, { success: true })
         }
         case '/api/v1/mkcol': {
@@ -204,6 +214,7 @@ export function createServer(opts: ServerOptions): http.Server {
             totalChunks,
             sanitizedPath,
             totalSize,
+            mtime: uploadMtime(req.headers['x-mtime']),
             body: buf.length > 0 ? buf : null,
           })
           return sendJson(res, 200, result)
