@@ -773,6 +773,58 @@ hb_wait_epoch() {
     [ $((SECONDS - t0)) -le 5 ]
 }
 
+# A test moves the clock while the program it runs in the background moves and reads it too. A
+# write that empties the file first lets the other side read nothing. The second name of the old
+# file shows which kind of write happened: a replaced file keeps its old content there.
+@test "clock: under test cd_sleep replaces the clock file in one step, with a temporary name per process" {
+    local before="${GREMION_ROOT}/.clock-before"
+    ln "$GREMION_CD_NOW_FILE" "$before"
+    run cd_lib 'mv() { printf "%s\n" "$2" >> "${GREMION_ROOT}/.clock-tmp-names"; command mv "$@"; }
+        cd_sleep 900
+        ( cd_sleep 900 )'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$GREMION_CD_NOW_FILE")" = 1700001800 ]
+    [ "$(cat "$before")" = 1700000000 ]
+    # one name for the program, another for its subshell: neither can write the other's file
+    [ "$(sort -u "${GREMION_ROOT}/.clock-tmp-names" | wc -l)" -eq 2 ]
+    [ -z "$(find "$GREMION_ROOT" -maxdepth 1 -name '.fake-now.*')" ]
+}
+
+@test "clock: the test clock never reads as a small number: an empty or non-numeric file stops the caller" {
+    counted() { echo "$(( $(cd_clock) - 600 ))"; }
+    local bad
+    for bad in '' soon; do
+        printf '%s' "$bad" > "$GREMION_CD_NOW_FILE"
+        run cd_advance 3700
+        [ "$status" -ne 0 ]
+        [[ "$output" == *'test clock: no epoch'* ]]
+        [ "$(cat "$GREMION_CD_NOW_FILE")" = "$bad" ]
+        # arithmetic ignores a failed $(...), so the reading itself has to break it
+        run counted
+        [ "$status" -ne 0 ]
+    done
+    # nor is such a value written to the clock
+    printf '1700000000\n' > "$GREMION_CD_NOW_FILE"
+    run cd_fake_now ''
+    [ "$status" -ne 0 ]
+    [ "$(cat "$GREMION_CD_NOW_FILE")" = 1700000000 ]
+}
+
+@test "clock: outside a test cd_sleep only sleeps, the clock file is not touched" {
+    local before="${GREMION_ROOT}/.clock-before"
+    ln "$GREMION_CD_NOW_FILE" "$before"
+    run cd_lib 'sleep() { printf "slept %s\n" "$*"; }
+        unset GREMION_CD_TESTING
+        cd_sleep 900
+        GREMION_CD_TESTING=0
+        cd_sleep 1.5'
+    [ "$status" -eq 0 ]
+    [ "$output" = $'slept 900\nslept 1.5' ]
+    [ "$GREMION_CD_NOW_FILE" -ef "$before" ]
+    [ "$(cat "$GREMION_CD_NOW_FILE")" = 1700000000 ]
+    [ -z "$(find "$GREMION_ROOT" -maxdepth 1 -name '.fake-now.*')" ]
+}
+
 # ---------------------------------------------------------------------------
 # History and scrubbing
 # ---------------------------------------------------------------------------
