@@ -192,6 +192,26 @@ describe('POST /api/elections', () => {
     expect(mockInsert).toHaveBeenCalledOnce()
   })
 
+  // The wizard is not told every voter's address, so it takes a voter off the list by account id.
+  it('leaves out a committee member named by account id', async () => {
+    mockCreateElection.mockResolvedValue({ uuid: 'new-uuid', name: 'Test Wahl' })
+    mockListOrgUnitMembers.mockResolvedValue([{ user_keycloak_id: 'u1' }, { user_keycloak_id: 'u2' }])
+    mockGetUser.mockImplementation(async (id: string) => ({ email: `${id}@example.org`, firstName: 'F', lastName: id }))
+    const request = new Request('http://localhost/api/elections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Test Wahl', shortName: 'test-wahl', description: '', committeeId: 'comm-1',
+        questions: [{ question: 'Ja oder Nein?', shortName: 'q1', answers: ['Ja', 'Nein'], min: 1, max: 1 }],
+        removedVoterIds: ['u1'], createCalendarEvents: false, freeze: false,
+      }),
+    })
+    // @ts-expect-error partial mock
+    const response = await POST({ locals: makeLocals(['council-admin']), request })
+    expect(response.status).toBe(201)
+    expect(mockBulkUploadVoters).toHaveBeenCalledWith('new-uuid', [{ email: 'u2@example.org', name: 'F u2' }])
+  })
+
   // ── Error classification (#153) ──────────────────────────────────────────
   // The create flow has six steps; before this fix, steps 2-6 were unguarded,
   // so any failure surfaced as an opaque 500 ("connection error"). Each failure
