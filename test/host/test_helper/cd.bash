@@ -136,11 +136,31 @@ cd_teardown() {
 # answers with the real time, so a background process polling while a test moves the clock would
 # jump by decades of seconds (a parked kill switch then sends a second mail).
 cd_fake_now() {
-    local tmp="${GREMION_CD_NOW_FILE}.$$.tmp"
+    if [[ ! "$1" =~ ^[0-9]{1,12}$ ]]; then
+        echo "test clock: no epoch to set: '$1'" >&2
+        return 1
+    fi
+    local tmp="${GREMION_CD_NOW_FILE}.${BASHPID}.tmp"
     printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$GREMION_CD_NOW_FILE"
 }
-cd_clock() { cat "$GREMION_CD_NOW_FILE"; }
-cd_advance() { cd_fake_now "$(( $(cd_clock) + $1 ))"; }
+# A reading that is no epoch stops the caller. Counted with, an empty one is 0: the clock would
+# land in 1970, and no later step brings it back to the times a program has already noted.
+# Arithmetic ignores the status of $(...), so a refused reading prints "?", which breaks it.
+cd_clock() {
+    local v
+    v="$(cat "$GREMION_CD_NOW_FILE")" || v=""
+    if [[ ! "$v" =~ ^[0-9]{1,12}$ ]]; then
+        echo "test clock: no epoch in ${GREMION_CD_NOW_FILE}: '${v}'" >&2
+        echo '?'
+        return 1
+    fi
+    printf '%s\n' "$v"
+}
+cd_advance() {
+    local now
+    now="$(cd_clock)" || return 1
+    cd_fake_now "$((now + $1))"
+}
 
 # cd_write_cfg [KEY=VAL ...] -- etc/cd.env = the valid base, a key replaced by an override.
 cd_write_cfg() {

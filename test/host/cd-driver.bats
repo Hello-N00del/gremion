@@ -2172,8 +2172,11 @@ DRV_STATE_TIER='{"v":1,"holds":[{"kind":"state_tier","reason":"edge"}],"hold":{"
     export CD_STUB_HOOK_cd_notify='[[ "$1" == killswitch ]] && printf "mailat %s\n" "$(cd_now)" >> "$SHIM_LOG"; true'
     drv_bg_tick
     drv_wait "[ \"\$(grep -c '^mailat' '${SHIM_LOG}')\" -ge 1 ]"
-    # A slow machine can move the clock before the first pass has noted its mail; the next hour then counts
-    # from there. So the clock moves on, an hour at a time, until the second mail is there.
+    # Both sides move this clock: the test by an hour, the parked program by 15 seconds a pass. Every write
+    # replaces the file, so neither side reads it empty (a reading of nothing once put the clock in 1970,
+    # and no later hour reached the time of the first mail). A step can still be lost: the program reads,
+    # adds 15 and writes, and an hour moved in between is overwritten. So the clock moves on, an hour at a
+    # time, until the second mail is there.
     local i
     for i in 1 2 3 4 5 6; do
         cd_advance 3700

@@ -57,6 +57,7 @@ import {
   deleteEvent,
   deleteEventsByExternalId,
   findEventByExternalId,
+  EventGoneError,
   listEventTypes,
   getEventType,
   getEventTypeByName,
@@ -237,6 +238,9 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
       } catch (err) {
         if (err instanceof z.ZodError) {
           sendError(extended.res, 400, err.issues.map((e) => e.message).join('; '))
+        } else if (err instanceof EventGoneError) {
+          // Removed after the route's read. The throw has rolled the transaction back.
+          sendError(extended.res, 404, 'not found')
         } else if (
           err instanceof SyntaxError ||
           (err instanceof Error && err.message === 'invalid JSON body')
@@ -385,6 +389,8 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
 
         const caldavUid = await sql.begin(async (tx) => {
           const uid = await deleteEvent(tx as unknown as Sql, id)
+          // Another call removed the event after the read above: it has announced it.
+          if (uid === undefined) return undefined
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.deleted' as CalendarEvent,
@@ -394,6 +400,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           return uid
         })
 
+        if (caldavUid === undefined) return sendError(res, 404, 'not found')
         sendJson(res, 200, { caldavUid })
       }),
     },

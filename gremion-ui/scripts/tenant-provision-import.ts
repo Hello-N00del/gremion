@@ -75,7 +75,7 @@ export interface ImportVerbContext {
   log(line: string): void
 }
 
-const VERTICAL_ID = /^[a-z][a-z0-9-]{0,62}$/
+export const VERTICAL_ID = /^[a-z][a-z0-9-]{0,62}$/
 
 /** Where the verticals live in the image (COPY verticals/ -> /repo/verticals, cwd /repo/gremion-ui). */
 export function verticalsDir(): string {
