@@ -147,6 +147,25 @@ SHA_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     [ "$output" = "1" ]
 }
 
+@test "config: CD_DISK_WARN_PCT defaults to 80; only a whole number from 10 to 99 is accepted" {
+    run cd_lib 'cd_cfg_load; cd_cfg CD_DISK_WARN_PCT'
+    [ "$output" = "80" ]
+    local bad
+    for bad in 0 9 100 500 abc -1 80.5 80% ''; do
+        cd_write_cfg "CD_DISK_WARN_PCT=${bad}"
+        run cd_lib 'cd_cfg_load'
+        [ "$status" -eq 2 ] || { echo "accepted '${bad}'"; return 1; }
+        [[ "$output" == *CD_DISK_WARN_PCT* ]]
+    done
+    local good
+    for good in 10 99; do
+        cd_write_cfg "CD_DISK_WARN_PCT=${good}"
+        run cd_lib 'cd_cfg_load; cd_cfg CD_DISK_WARN_PCT'
+        [ "$status" -eq 0 ]
+        [ "$output" = "$good" ]
+    done
+}
+
 @test "config: CD_REPO_URL is required; the mail address and the host label are required unless mail is off" {
     local key
     for key in CD_REPO_URL CD_MAIL_TO CD_HOST_LABEL; do
