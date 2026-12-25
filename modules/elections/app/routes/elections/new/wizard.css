@@ -48,7 +48,7 @@
 .wiz-step.done + .wiz-step-line { background: var(--pine); }
 
 /* Body card + Helios trust rail */
-.wiz-grid { display: grid; grid-template-columns: 1fr 248px; gap: 20px; align-items: start; }
+.wiz-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 20px; align-items: start; }
 .wiz-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--sh-1); padding: 24px; }
 .wiz-card h2 { font-family: var(--font-display); font-size: 18px; font-weight: 600; margin-bottom: 18px; }
 .wiz-rail {
@@ -104,23 +104,29 @@
 .wiz-sum-row { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .wiz-sum-row:last-child { border-bottom: none; }
 .wiz-sum-row dt { color: var(--ink-muted); }
-.wiz-sum-row dd { font-weight: 500; color: var(--ink); text-align: right; }
+/* A long title or name breaks inside the summary instead of widening it. */
+.wiz-sum-row dd { min-width: 0; font-weight: 500; color: var(--ink); text-align: right; }
 
 .wiz-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; }
 
-@media (max-width: 820px) { .wiz-grid { grid-template-columns: 1fr; } .wiz-rail { position: static; } }
-
-/* With a coarse pointer the start and end fields have the larger touch text (app.css, #219) and need more room. They
-   stand side by side only where the row holds both (11 em of the field's text plus 43 px each), otherwise one below
-   the other. :has() limits this to the date row
-   and outranks the plain .wiz-row2 rules, whichever stylesheet loads last. */
-@media (pointer: coarse) {
-  .wiz-row2:has(input[type='datetime-local']) {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(max(16px, 1em) * 11 + 43px)), 1fr));
-  }
+@media (max-width: 820px) {
+  .wiz-grid { grid-template-columns: minmax(0, 1fr); }
+  .wiz-rail { position: static; }
+  /* The steps wrap: held in one line, their labels set the width of the whole page, which takes its width from its
+     content in the app shell. */
+  .wiz-stepper { flex-wrap: wrap; row-gap: 8px; }
 }
-/* On the narrowest phones one field alone needs nearly the whole card: that step gives up some side padding. */
-@media (pointer: coarse) and (max-width: 374.98px) {
-  .wiz-card:has(input[type='datetime-local']) { padding-inline: 12px; }
+
+/* A native date and time field is as wide as the browser's language draws it (the 12-hour clock is wider than the
+   24-hour one), and wider again with the larger touch text (app.css, #219). So the start and end fields stand side by
+   side only where the row holds both as they are, otherwise one below the other. :has() limits this to the date row
+   and outranks the plain .wiz-row2 rules, whichever stylesheet loads last. */
+.wiz-row2:has(input[type='datetime-local']) { display: flex; flex-wrap: wrap; }
+.wiz-row2:has(input[type='datetime-local']) > .wiz-field { flex: 1 1 auto; }
+/* On a phone, or in a window zoomed as narrow, one field alone needs nearly the whole screen: the page leaves the side
+   space to the app shell, and the date step's card and fields give up most of theirs. */
+@media (max-width: 439.98px) {
+  .wiz { padding-inline: 0; }
+  .wiz-card:has(input[type='datetime-local']) { padding-inline: 8px; }
   .wiz-card input[type='datetime-local'] { padding-inline: 4px; }
 }

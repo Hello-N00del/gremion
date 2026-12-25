@@ -101,10 +101,14 @@
 </div>
 
 <style>
-  /* With a coarse pointer the send time has the larger touch text (app.css, #219) and no longer fits its card on the
-     narrowest phones: page, card and field give up some side padding there. */
-  @media (pointer: coarse) and (max-width: 374.98px) {
-    .nl-page, .nl-schedule { padding-inline: 12px; }
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .nl-page { max-width: min(48rem, 100%); }
+  /* The send time is as wide as the browser's language draws it, and wider with the larger touch text (app.css,
+     #219). On a phone, or in a window zoomed as narrow, the page leaves the side space to the app shell, and card and
+     field give up most of theirs. */
+  @media (max-width: 439.98px) {
+    .nl-page { padding-inline: 0; }
+    .nl-schedule { padding-inline: 8px; }
     .nl-schedule input { padding-inline: 4px; }
   }
 </style>
