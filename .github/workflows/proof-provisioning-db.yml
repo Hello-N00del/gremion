@@ -1,0 +1,62 @@
+name: Proof of the provisioning database specs
+
+# TEMPORARY, never merged. Runs packages/provisioning test:integration against a scratch PostgreSQL in three variants:
+#   main     the package as it is on main
+#   branch   the package of this branch
+#   without  the package of this branch with the check of an existing role taken out: its cases have to fail
+on:
+  push:
+    branches: ['proof/provisioning-db']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-provisioning-db
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  specs:
+    name: "Proof: provisioning specs, ${{ matrix.variant }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [main, branch, without]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: The package as on main
+        if: matrix.variant == 'main'
+        run: |
+          git fetch --quiet --depth=1 origin main
+          git checkout FETCH_HEAD -- packages/provisioning
+          git status --short
+      - name: Take the check out
+        if: matrix.variant == 'without'
+        run: |
+          sed -i 's/^  if (problems\.length) {$/  if (problems.length > 1000) {/' packages/provisioning/src/pg.ts
+          git diff --stat
+          test "$(git diff --numstat | wc -l)" = 1
+      - name: test:integration
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          rc=0
+          pnpm --dir packages/provisioning run test:integration > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | grep -E '×|✗|FAIL|Error:|Test Files|Tests |Duration' | sort -u | cut -c1-240 | sed "s/^/VARIANT $VARIANT: /" || true
+          echo "VARIANT $VARIANT: exit $rc"
+          if [ "$VARIANT" = without ]; then test "$rc" != 0; else tail -60 "$RUNNER_TEMP/out.txt"; exit "$rc"; fi

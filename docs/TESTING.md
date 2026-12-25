@@ -70,6 +70,13 @@ required suite is run by none of them or by more than one
 lint-compliance` the marketing-copy check over `README.md` and
 `docs/about-gremion.md`.
 
+`integration:provisioning-db`, a part of `verify-integration-db`, is
+`pnpm test:integration` in `packages/provisioning`: what `gremion-tenant init`
+and the control panel do in the database (roles, access record, council
+requests, board creation, switch-off, platform, requests), on one scratch
+Postgres 18. It passes when every spec file ran, nothing was skipped or failed
+and at least the pinned number of cases passed. It needs Docker.
+
 `verify-integration-modules` runs the database suites outside the web app.
 `integration:kernel-api` is `pnpm test:integration` in `services/kernel-api`
 (a scratch Postgres 18 with PgBouncer, and two proofs against a real

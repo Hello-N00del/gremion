@@ -45,6 +45,23 @@ exit-2 failure, never a default:
 | `UI_MODULES_DB_PASSWORD` | a generated secret (`app.env`, `state.env`), OPTIONAL in compose | `init` makes `gremion_ui_modules` (`ensureCouncilRequester`: LOGIN NOINHERIT, EXECUTE on the three council request functions only, no table privilege) when the variable is non-empty; `gremion-ui` connects as it via `PLATFORM_MODULES_DATABASE_URL`, direct to `gremion_platform`. Unset or empty: the URL is empty and the settings section reports the module switch as not configured |
 | `UI_ENABLEMENT_DB_USER` / `UI_ENABLEMENT_DB_PASSWORD` | `gremion_ui_enablement` and a generated secret (`app.env`, `state.env`; one value in all three files), OPTIONAL in compose | TASK-044-b: `init` makes `gremion_ui_enablement` (`ensureEnablementReader`: LOGIN NOINHERIT, CONNECTION LIMIT 8, read-only session, `statement_timeout` 2 s; column SELECT on `plt.module_enablement` (`customer_id`, `module_id`, `state`) and `plt.module` (`module_id`, `module_key`), no table-level privilege, no write, nothing else) and exits 2 naming the key when either is empty; `gremion-ui` connects as it via `PLATFORM_ENABLEMENT_DATABASE_URL`, direct to `gremion_platform`, and never holds `PLATFORM_DB_USER` or `PANEL_DB_USER`. An installed host before the operator step of the upgrade runbook has neither key: the URL is empty, nothing fails to start, and level 1 is not enforced (the council's own module switch alone decides). A filled URL turns level 1 on: until `init` has made the role, every toggleable module answers 503 for every customer, so the role comes first (upgrade runbook, steps 2 and 10) |
 
+`init` checks a role before it changes it. For the three roles of
+`PANEL_DB_USER`, `UI_OAC_DB_PASSWORD` and `UI_MODULES_DB_PASSWORD`, an existing
+role of that name is taken as its own only when it is no superuser, owns nothing,
+has no members and is a member of exactly the roles `init` gives it; otherwise
+`init` stops with `PRECONDITION`, names the setting to check and changes nothing
+on that role. The statements carry a SCRAM-SHA-256 verifier, not the password, so
+each of the three passwords must be 16-256 printable ASCII characters without
+spaces.
+
+A panel or council requester role whose only fault is a missing marker membership
+is refused too. When it is the role `init` made, grant the marker by hand as the
+server admin and run `init` again:
+`GRANT plt_panel_requester TO "<PANEL_DB_USER>" WITH INHERIT FALSE, SET FALSE;`
+or `GRANT plt_council_requester TO gremion_ui_modules WITH INHERIT FALSE, SET FALSE;`.
+If the server has no role of the marker's name, make it first with
+`CREATE ROLE <marker> NOLOGIN NOINHERIT;`.
+
 `gremion-tenant init` writes the `etc/secrets/tenant-create` files (0600) from
 `state.env`; the compose file mounts that directory read-only into
 `tenant-create` only.
