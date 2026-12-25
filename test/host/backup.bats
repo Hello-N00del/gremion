@@ -415,6 +415,31 @@ shim_docker_engine() {   # $1 = the shim body for every call that is not `docker
   for a in "$@"; do
     case "$a" in label=com.docker.compose.project=*) proj="${a#label=com.docker.compose.project=}" ;; esac
   done
+  case "$*" in *"label=com.docker.compose.service=nextcloud-cron"*)
+    # As docker ps: .nc-cron holds the id of a running container, .nc-cron-idle
+    # "<id> <state>" lines of others, newest first. Without -a and without a
+    # status filter only running, restarting and paused ones are listed.
+    [ "$proj" = staging-state ] || exit 0
+    all=""; states=""
+    for a in "$@"; do
+      case "$a" in
+        -a|-aq|--all) all=yes ;;
+        status=*) states="$states ${a#status=} " ;;
+      esac
+    done
+    if [ -n "$all" ] && [ -f "$GREMION_ROOT/.ps-all-fails" ]; then exit 1; fi
+    { if [ -f "$GREMION_ROOT/.nc-cron" ]; then echo "$(cat "$GREMION_ROOT/.nc-cron") running"; fi
+      if [ -f "$GREMION_ROOT/.nc-cron-idle" ]; then cat "$GREMION_ROOT/.nc-cron-idle"; fi
+    } | while read -r id st; do
+      if [ -n "$states" ]; then
+        case "$states" in *" $st "*) ;; *) continue ;; esac
+      elif [ -z "$all" ]; then
+        case "$st" in running|restarting|paused) ;; *) continue ;; esac
+      fi
+      case "$*" in *.State*) echo "$id $st" ;; *) echo "$id" ;; esac
+    done
+    exit 0 ;;
+  esac
   if [ -f "$GREMION_ROOT/.pg-containers" ]; then fixture="$(cat "$GREMION_ROOT/.pg-containers")"
   else fixture="staging-state postgres"; fi
   printf "%s\n" "$fixture" | while read -r p s; do
@@ -608,10 +633,50 @@ exit 0'
 
 shim_docker_full() {   # everything above plus a `docker run … tar` that writes
     shim_docker_engine 'out="$GREMION_ROOT/backups/current/volumes"
+# The job service of a test that declares one (.nc-cron, or .nc-cron-idle for
+# one that is not running):
+# .nc-stopped is its state, and the switches make a stop or a start fail.
+case "$1" in
+  stop)
+     # .stop-interrupted: the program gets SIGTERM while its stop is under way.
+     # The client ends; the engine finishes the stop on its own a little later
+     # (.nc-stopping until then), and a start in between changes nothing.
+     if [ -f "$GREMION_ROOT/.stop-interrupted" ]; then
+       rm -f "$GREMION_ROOT/.stop-interrupted"
+       : > "$GREMION_ROOT/.nc-stopping"
+       ( sleep 5; : > "$GREMION_ROOT/.nc-stopped"; rm -f "$GREMION_ROOT/.nc-stopping" ) >/dev/null 2>&1 3>&- &
+       kill -TERM "$PPID"
+       sleep 1
+       exit 143
+     fi
+     # a further stop returns when the container is down
+     while [ -f "$GREMION_ROOT/.nc-stopping" ]; do sleep 0.2; done
+     # .stop-waits-for-reader: the stop returns once the reader of the output of
+     # the run has gone and left .reader-gone
+     if [ -f "$GREMION_ROOT/.stop-waits-for-reader" ]; then
+       for _ in $(seq 100); do [ -f "$GREMION_ROOT/.reader-gone" ] && break; sleep 0.1; done
+     fi
+     : > "$GREMION_ROOT/.nc-stopped"
+     [ -f "$GREMION_ROOT/.stop-fails" ] && exit 1
+     exit 0 ;;
+  start)
+     [ -f "$GREMION_ROOT/.start-signals" ] && kill -TERM "$PPID"
+     [ -f "$GREMION_ROOT/.start-does-nothing" ] || rm -f "$GREMION_ROOT/.nc-stopped"
+     exit 0 ;;
+  inspect)
+     case "$*" in
+       *.Mounts*)        printf "staging-state_nextcloud-data\n\n" ;;
+       *.State.Running*) if [ -f "$GREMION_ROOT/.nc-stopped" ]; then echo false; else echo true; fi ;;
+     esac
+     exit 0 ;;
+esac
 case "$1 $2" in
   "volume ls")
      case "$*" in
-       *"project=staging-state"*) printf "staging-state_pgdata\nstaging-state_nats\n" ;;
+       *"project=staging-state"*) printf "staging-state_pgdata\nstaging-state_nats\n"
+          if [ -f "$GREMION_ROOT/.nc-cron" ] || [ -f "$GREMION_ROOT/.nc-cron-idle" ]; then
+            printf "staging-state_nextcloud-data\n"
+          fi ;;
        *"project=staging-mail"*)  printf "staging-mail_spool\n" ;;
      esac ;;
   "volume inspect") exit 0 ;;
@@ -629,7 +694,30 @@ case "$1 $2" in
         prev=""; tarfile=""
         for a in "$@"; do [ "$prev" = "-cf" ] && tarfile="$a"; prev="$a"; done
         mkdir -p "$out"
+        # .tar-signal holds "<volume> <signal>": the program that started the
+        # archive of that volume gets the signal while the archive runs.
+        if [ -f "$GREMION_ROOT/.tar-signal" ]; then
+          read -r sv sg < "$GREMION_ROOT/.tar-signal"
+          case "$*" in *"-v ${sv}:/v:ro "*) kill "-${sg}" "$PPID"; sleep 1; exit 1 ;; esac
+        fi
+        # .tar-fails holds "<volume> <count>": that many archive runs of the
+        # volume leave a partial file and exit 1.
+        if [ -f "$GREMION_ROOT/.tar-fails" ]; then
+          read -r fv fn < "$GREMION_ROOT/.tar-fails"
+          case "$*" in *"-v ${fv}:/v:ro "*)
+            if [ "$fn" -gt 0 ]; then
+              printf "%s %s\n" "$fv" "$((fn - 1))" > "$GREMION_ROOT/.tar-fails"
+              printf "partial" > "${out}/${tarfile#/out/}"
+              echo "tar: cannot read a file" >&2
+              exit 1
+            fi ;;
+          esac
+        fi
         printf "tar-stub" > "${out}/${tarfile#/out/}"
+        # .nc-comes-up: a job service container runs from this archive run on
+        if [ -f "$GREMION_ROOT/.nc-comes-up" ]; then
+          cp "$GREMION_ROOT/.nc-comes-up" "$GREMION_ROOT/.nc-cron"
+        fi
         ;;
      *)
         # A read-only container read of a host directory (the kept exports):
@@ -690,6 +778,269 @@ exit 0'
     run "$BACKUP"
     [ "$status" -eq 1 ]
     [[ "$output" == *"cannot pull archive image alpine:3.22"* ]]
+}
+
+archive_runs_of() {   # $1 = volume: how often its archive container was started
+    grep -c -- "-v ${1}:/v:ro " "$SHIM_LOG" || true
+}
+
+@test "a volume archive that fails is run again from the start and the run is ok" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    echo "staging-state_nats 2" >"${GREMION_ROOT}/.tar-fails"
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    [ "$(archive_runs_of staging-state_nats)" -eq 3 ]
+    [ "$(archive_runs_of staging-state_pgdata)" -eq 1 ]
+    [[ "$output" == *"BACKUP-WARN: archive of volume staging-state_nats failed (try 1 of 3)"* ]]
+    [[ "$output" == *"BACKUP-WARN: archive of volume staging-state_nats failed (try 2 of 3)"* ]]
+    [ "$(cat "${GREMION_ROOT}/backups/current/volumes/staging-state_nats.tar")" = "tar-stub" ]
+}
+
+@test "a volume archive that fails three times fails the run and names the volume" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    echo "staging-state_nats 9" >"${GREMION_ROOT}/.tar-fails"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [ "$(archive_runs_of staging-state_nats)" -eq 3 ]
+    [[ "$output" == *"archive failed for volume staging-state_nats"* ]]
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+}
+
+@test "a run ended by SIGTERM is reported as failed, not as ok, and is not retried" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    echo "staging-state_nats TERM" >"${GREMION_ROOT}/.tar-signal"
+    run "$BACKUP"
+    [ "$status" -eq 143 ]
+    [ "$(archive_runs_of staging-state_nats)" -eq 1 ]
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+    [ ! -f "${GREMION_ROOT}/runtime/last-backup-daily.json" ]
+    [[ "$output" == *'BACKUP-RESULT {"state":"failed"'*'"exitCode":143}'* ]]
+}
+
+# ---------------------------------------------------------------------------
+# Nextcloud's job service is held stopped while the volume it mounts is archived
+# ---------------------------------------------------------------------------
+
+with_job_service() {   # a stack that runs nextcloud-cron, container id cron0001
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    echo cron0001 >"${GREMION_ROOT}/.nc-cron"
+}
+
+# The recorded stops, starts and archive runs from the stop to the start, one
+# word each: "stop:<id> <volume>... start:<id> ".
+job_service_window() {
+    awk '/^docker (stop|start) / { print $2 ":" $3; next }
+         /^docker run / && /:\/out / { for (i = 1; i <= NF; i++) if ($i ~ /:\/v:ro$/) { v = $i; sub(/:\/v:ro$/, "", v); print v } }' "$SHIM_LOG" \
+        | tr '\n' ' ' | grep -o 'stop:cron0001 .*start:cron0001 ' || true
+}
+
+@test "the job service is stopped while the Nextcloud volume is archived, and only then" {
+    with_job_service
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    [ "$(job_service_window)" = "stop:cron0001 staging-state_nextcloud-data start:cron0001 " ]
+    [ "$(grep -c '^docker stop ' "$SHIM_LOG")" -eq 1 ]
+    [ "$(grep -c '^docker start ' "$SHIM_LOG")" -eq 1 ]
+    [ "$(archive_runs_of staging-state_nats)" -eq 1 ]
+    [[ "$output" == *"nextcloud-cron runs again"* ]]
+}
+
+@test "the job service stays stopped over the retries and is started when the last one fails" {
+    with_job_service
+    echo "staging-state_nextcloud-data 9" >"${GREMION_ROOT}/.tar-fails"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    local d=staging-state_nextcloud-data
+    [ "$(job_service_window)" = "stop:cron0001 $d $d $d start:cron0001 " ]
+    [[ "$output" == *"archive failed for volume $d"* ]]
+}
+
+@test "the job service is started when a signal ends the run, and a second signal does not cut the report" {
+    with_job_service
+    echo "staging-state_nextcloud-data TERM" >"${GREMION_ROOT}/.tar-signal"
+    touch "${GREMION_ROOT}/.start-signals"
+    run "$BACKUP"
+    [ "$status" -eq 143 ]
+    [ "$(job_service_window)" = "stop:cron0001 staging-state_nextcloud-data start:cron0001 " ]
+    [ ! -e "${GREMION_ROOT}/.nc-stopped" ]
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+    assert_recorded curl "https://alerts.example.org/hook"
+}
+
+@test "a job service that cannot be stopped fails the run and is started all the same" {
+    with_job_service
+    touch "${GREMION_ROOT}/.stop-fails"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot stop nextcloud-cron (cron0001)"* ]]
+    assert_recorded docker "start cron0001"
+    [ ! -e "${GREMION_ROOT}/.nc-stopped" ]
+    # no stop was seen to end, so the log does not vouch for the service
+    [[ "$output" == *"a stop of nextcloud-cron did not end cleanly"* ]]
+    [[ "$output" != *"nextcloud-cron runs again"* ]]
+}
+
+@test "a stop of the job service that is under way when the run is ended is waited for before the start" {
+    with_job_service
+    touch "${GREMION_ROOT}/.stop-interrupted"
+    run "$BACKUP"
+    local i
+    for i in $(seq 100); do [ -e "${GREMION_ROOT}/.nc-stopping" ] || break; sleep 0.1; done
+    [ ! -e "${GREMION_ROOT}/.nc-stopping" ]
+    [ ! -e "${GREMION_ROOT}/.nc-stopped" ]
+    [ "$status" -eq 143 ]
+    [[ "$output" == *"nextcloud-cron runs again"* ]]
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+}
+
+# Runs the backup into a reader that goes away at the line "stopping
+# nextcloud-cron", so the next line is written with the service stopped. $1 =
+# what env does with SIGPIPE before the program starts; the output of the test is
+# the status of the program.
+run_until_the_reader_goes() {
+    touch "${GREMION_ROOT}/.stop-waits-for-reader"
+    run bash -c 'env "$1" "$2" 2>&1 \
+        | { grep -m1 -qF "stopping nextcloud-cron"; exec 0<&-; : >"$GREMION_ROOT/.reader-gone"; }
+        echo "status=${PIPESTATUS[0]}"' _ "$1" "$BACKUP"
+}
+
+reported_failed_and_job_service_started() {
+    [ "$(job_service_window)" = "stop:cron0001 staging-state_nextcloud-data start:cron0001 " ]
+    [ ! -e "${GREMION_ROOT}/.nc-stopped" ]
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+    [ ! -f "${GREMION_ROOT}/runtime/last-backup-daily.json" ]
+    assert_recorded curl "https://alerts.example.org/hook"
+}
+
+# No archive fails here: the last status before the broken write is 0, so only
+# the trap on PIPE keeps the run from being recorded as good.
+@test "a run ended by SIGPIPE, its output reader gone, is reported as failed and the job service is started" {
+    with_job_service
+    run_until_the_reader_goes --default-signal=PIPE
+    [ "$output" = "status=141" ]
+    reported_failed_and_job_service_started
+}
+
+@test "where the caller ignores SIGPIPE, a run whose output reader is gone is reported as failed too" {
+    with_job_service
+    echo "staging-state_nextcloud-data 1" >"${GREMION_ROOT}/.tar-fails"
+    run_until_the_reader_goes --ignore-signal=PIPE
+    [ "$output" = "status=1" ]
+    reported_failed_and_job_service_started
+}
+
+@test "a job service that does not run again fails the run by name, after the copy was made" {
+    with_job_service
+    touch "${GREMION_ROOT}/.start-does-nothing"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"docker start cron0001"* ]]
+    [[ "$output" != *"nextcloud-cron runs again"* ]]
+    assert_recorded rclone "sync "
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+}
+
+idle_job_service() {   # $@ = "<id> <state>" lines of containers that are not running
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    printf '%s\n' "$@" >"${GREMION_ROOT}/.nc-cron-idle"
+}
+
+@test "a job service that is there but not running is left as it is, and the run fails by name after the copy was made" {
+    idle_job_service "cron0001 exited"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"BACKUP-WARN: nextcloud-cron is not running (exited) and is left as it is"*"docker start cron0001"* ]]
+    [[ "$output" == *"nextcloud-cron did not run during this backup"*"docker start cron0001"* ]]
+    [[ "$output" != *"ok=true"* ]]
+    refute_recorded docker "docker stop "
+    refute_recorded docker "docker start "
+    [ "$(archive_runs_of staging-state_nextcloud-data)" -eq 1 ]
+    assert_recorded rclone "sync "
+    [ "$(jq -r '.ok' "${GREMION_ROOT}/runtime/last-backup.json")" = "false" ]
+    [ ! -f "${GREMION_ROOT}/runtime/last-backup-daily.json" ]
+    [[ "$output" == *'BACKUP-RESULT {"state":"failed"'*'"exitCode":1}'* ]]
+}
+
+@test "a paused job service stays paused, and the run fails with the command that ends the pause" {
+    idle_job_service "cron0001 paused"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"nextcloud-cron did not run during this backup"*"docker unpause cron0001"* ]]
+    [[ "$output" != *"docker start cron0001"* ]]
+    refute_recorded docker "docker stop "
+    refute_recorded docker "docker start "
+}
+
+# A recreate that did not finish: the old container has exited, the new one was
+# only created. docker ps lists the newest first.
+@test "of several job service containers that do not run, the newest is named" {
+    idle_job_service "cron0002 created" "cron0001 exited"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"nextcloud-cron did not run during this backup"*"docker start cron0002"* ]]
+    [[ "$output" != *"cron0001"* ]]
+}
+
+@test "a run that fails for another reason names the job service that does not run too" {
+    idle_job_service "cron0001 exited"
+    echo "staging-state_nats 9" >"${GREMION_ROOT}/.tar-fails"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"docker start cron0001"* ]]
+    [[ "$output" == *"archive failed for volume staging-state_nats"* ]]
+}
+
+@test "an old job service container beside the running one is not counted" {
+    with_job_service
+    echo "cron0000 exited" >"${GREMION_ROOT}/.nc-cron-idle"
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    [ "$(job_service_window)" = "stop:cron0001 staging-state_nextcloud-data start:cron0001 " ]
+    [[ "$output" != *"cron0000"* ]]
+    [[ "$output" != *"is not running"* ]]
+}
+
+@test "a job service that is restarting is stopped and started like a running one" {
+    idle_job_service "cron0001 restarting"
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    [ "$(job_service_window)" = "stop:cron0001 staging-state_nextcloud-data start:cron0001 " ]
+}
+
+# A container that is being recreated while the backup runs.
+@test "a job service that runs again by the end of the backup does not fail the run" {
+    idle_job_service "cron0001 exited"
+    echo cron0002 >"${GREMION_ROOT}/.nc-comes-up"
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ok=true"* ]]
+    refute_recorded docker "docker stop "
+    refute_recorded docker "docker start "
+}
+
+@test "a docker ps that cannot say whether a job service exists fails the run" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    touch "${GREMION_ROOT}/.ps-all-fails"
+    run "$BACKUP"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"docker ps failed while looking for nextcloud-cron"* ]]
+}
+
+@test "a stack without the job service stops and starts nothing" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    assert_recorded docker "label=com.docker.compose.service=nextcloud-cron"
+    refute_recorded docker "docker stop "
+    refute_recorded docker "docker start "
+}
+
+@test "the archive container of a job service volume and of any other runs under an init" {
+    with_job_service
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    assert_recorded docker "run --rm --init -v staging-state_nextcloud-data:/v:ro"
+    assert_recorded docker "run --rm --init -v staging-state_pgdata:/v:ro"
 }
 
 # ---------------------------------------------------------------------------
@@ -1144,6 +1495,37 @@ exit 0'
     run "$BACKUP"
     [ "$status" -eq 1 ]
     [[ "$output" == *"offsite copy has no restic config object after sync"* ]]
+}
+
+@test "a remote of type local is a copy on the same host: report, BACKUP line and log say so, offsite is false" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    set_state_key RCLONE_CONFIG_BACKUP_TYPE local
+    run "$BACKUP" --label nightly-local
+    [ "$status" -eq 0 ]
+    local f="${GREMION_ROOT}/runtime/last-backup.json"
+    [ "$(jq -r '.ok'             "$f")" = "true" ]
+    [ "$(jq -r '.offsite'        "$f")" = "false" ]
+    [ "$(jq -r '.copyOnSameHost' "$f")" = "true" ]
+    [[ "$output" == *"the copy is on the same host"* ]]
+    [[ "$output" == *"BACKUP: label=nightly-local class=daily databases=5 volumes=10 buckets=0 offsite=false copy=same-host ok=true"* ]]
+    [[ "$output" != *"offsite copy verified"* ]]
+    [[ "$output" == *"local remote reachable: backup:gremion-test"* ]]
+    [[ "$output" != *"offsite remote"* ]]
+    # the copy is still made and still read back
+    assert_recorded rclone "sync ${GREMION_ROOT}/backups/repo backup:gremion-test/gremion-restic"
+    assert_recorded rclone "lsjson backup:gremion-test/gremion-restic"
+}
+
+@test "a remote of another type is off-site and nothing says same host" {
+    shim_baseline; shim_docker_full; shim_rsync_honouring_excludes; shim_restic_ok
+    set_state_key RCLONE_CONFIG_BACKUP_TYPE sftp
+    run "$BACKUP"
+    [ "$status" -eq 0 ]
+    local f="${GREMION_ROOT}/runtime/last-backup.json"
+    [ "$(jq -r '.offsite'        "$f")" = "true" ]
+    [ "$(jq -r '.copyOnSameHost' "$f")" = "false" ]
+    [[ "$output" != *"same host"* ]]
+    [[ "$output" != *"same-host"* ]]
 }
 
 # ---------------------------------------------------------------------------
