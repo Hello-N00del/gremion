@@ -48,8 +48,6 @@ const NOT_GATES: readonly NotGate[] = [
   { file: 'gremion-ui/src/routes/+page.svelte', line: "let councilAdmin = $derived(termFor(terms, 'councilAdmin', ROLE_LABELS['council-admin']))", reason: 'a label lookup' },
   { file: 'gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts', line: 'kc.listRealmRoleMembers(Role.CouncilAdmin),', reason: 'a display list of the holders of a role, not a gate' },
   { file: 'gremion-ui/src/routes/members/committees/[id]/protokolle/[protocolId]/+page.server.ts', line: 'kc.listRealmRoleMembers(Role.ITAdmin),', reason: 'a display list of the holders of a role, not a gate' },
-  { file: 'gremion-ui/src/routes/api/members/[handle]/status/+server.ts', line: 'const RANKED_ROLES: ReadonlySet<Role> = new Set([Role.ITAdmin, Role.CouncilAdmin, Role.Finance, Role.Member, Role.Guest])', reason: 'the ranked role set used by the rank loop below' },
-  { file: 'gremion-ui/src/routes/api/members/[handle]/status/+server.ts', line: 'if (RANKED_ROLES.has(r.name as Role) && !hasRole(user.roles, r.name as Role)) {', reason: 'the rank loop: a comparison with the target, held by TARGET_DEPENDENT_GATES, not a gate of the caller alone; in decide mode lib/rights/standing.ts replaces it' },
   { file: 'modules/files/app/lib/server/files/retained-sink.ts', line: "export const RETAINED_OPTIONAL_ROLES = ['finance', 'auditor'] as const", reason: 'vocabulary: the reader roles a realm may lack' },
   { file: 'modules/handover/app/lib/server/handover/access.ts', line: "export const HANDOVER_ADMIN_ROLE = 'it-admin'", reason: 'the constant of the gate in createHandoverAccess' },
   { file: 'modules/files/app/routes/files/groups/[group]/+page.svelte', line: 'user.roles.includes(Role.ITAdmin)', reason: 'the second operand of the one gate on the line above (council admin or it admin)' },
@@ -164,6 +162,11 @@ describe('check map pin', () => {
       expect(listingOf(mutate({ module: `${c.module}x` })), `remapping the module of ${c.site}`).not.toBe(pinned)
       expect(listingOf(mutate({ legacy: not(c.legacy) })), `remapping the gate of ${c.site}`).not.toBe(pinned)
     })
+  })
+
+  it('the role check of the message delete route is mapped to the room-management right, per unit', () => {
+    const site = 'modules/messaging/app/routes/api/messages/rooms/[roomId]/messages/[eventId]/+server.ts#DELETE:DELETE:1'
+    expect(CHECK_MAP.find((c) => c.site === site)).toMatchObject({ module: 'messaging', right: 'messages.rooms.manage', scope: 'unit' })
   })
 
   it('the listing has one line per site, no site twice', () => {

@@ -110,6 +110,7 @@ gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.gr
 gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.settings.manage | customer | hasRole it-admin
 gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1 | kernel | idt.person.manage | customer | hasRole council-admin
 gremion-ui/src/routes/api/users/+server.ts#GET:GET:1 | kernel | idt.person.manage | customer | hasRole council-admin
+gremion-ui/src/lib/server/members/address.ts#fn:administersMembersOf:1 | kernel | idt.membership.manage | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.protocol.write | unit | hasRole council-admin
@@ -147,6 +148,7 @@ modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST
 modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | calendar | cal.settings.shared | customer | hasRole it-admin
 modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | calendar | cal.automation.minutes | customer | hasRole member
 modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
+modules/calendar/app/routes/api/calendar/automations/minutes/protocol/[id]/+server.ts#fn:requireOffer:1 | calendar | cal.event.manage | unit | hasRole council-admin
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | calendar | cal.event.view | customer | any signed-in caller
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | calendar | cal.settings.manage | unit | hasRole council-admin
 modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | calendar | cal.settings.manage | unit | hasRole council-admin
@@ -190,6 +192,7 @@ modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1 |
 modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1 | files | files.use | customer | NOT (guest only (no other role))
+modules/files/app/routes/files/+page.server.ts#load:load:1 | files | files.groups.manage | customer | hasRole council-admin
 modules/files/app/routes/files/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | files | files.use | customer | NOT (guest only (no other role))
 modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | files | files.groups.manage | customer | hasRole council-admin OR hasRole it-admin
@@ -201,6 +204,7 @@ modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | messaging | messages.rooms.delete | customer | hasRole it-admin
+modules/messaging/app/routes/api/messages/rooms/[roomId]/messages/[eventId]/+server.ts#DELETE:DELETE:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/archive/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unarchive/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unit/+server.ts#GET:GET:1 | messaging | messages.rooms.manage | unit | hasRole council-admin

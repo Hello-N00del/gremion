@@ -17,6 +17,8 @@
 
   let { data, navigate = toUrl }: { data: PageData; navigate?: (url: string) => void } = $props()
 
+  const uid = $props.id()
+
   // The "all" chip is a sentinel the filter compares with; its text is the catalogue's.
   const ALL = '\u0000all'
   let roleFilter = $state<string>(ALL)
@@ -111,6 +113,8 @@
   function initials(name: string): string {
     return name
       .split(/\s+/)
+      // the mark that tells namesakes apart, "(#K7QD)", is no word of the name
+      .filter((p) => !p.startsWith('(#'))
       .slice(0, 2)
       .map((p) => p[0] ?? '')
       .join('')
@@ -175,7 +179,7 @@
           <span class="mav">{initials(m.name)}</span>
           <span class="who">
             <span class="member-name">{m.name}</span>
-            <span class="member-email">{m.email}</span>
+            {#if m.email}<span class="member-email">{m.email}</span>{/if}
           </span>
           <span class="role-tags">
             {#each m.roles as r (r)}
@@ -186,16 +190,21 @@
             <span class="status mono" class:off={!m.enabled} lang={$lang}>{m.enabled ? $t('members.status.active') : $t('members.status.inactive')}</span>
           {/if}
         </button>
-        {#if data.isAdmin}
+        {#if data.isAdmin && data.mayToggle !== false}
           <label class="toggle" lang={$lang}>
             <input
               type="checkbox"
               aria-label={`${$t('members.accountActive')}: ${m.name}`}
+              aria-describedby={m.locked ? `${uid}-lock-${m.id}` : undefined}
+              disabled={m.locked !== undefined}
               checked={m.enabled}
               onchange={(e) => toggleEnabled(m.id, (e.currentTarget as HTMLInputElement).checked)}
             />
             {$t('members.accountActive')}
           </label>
+          {#if m.locked}
+            <span id={`${uid}-lock-${m.id}`} class="w-full text-right text-xs text-ink-muted" lang={$lang}>{m.locked === 'own' ? $t('api.ownAccountCannotBe') : $t('api.noPermissionAccount')}</span>
+          {/if}
         {/if}
       </li>
     {/each}
@@ -210,7 +219,7 @@
       <span class="mav lg">{initials(selected.name)}</span>
       <div>
         <h3>{selected.name}</h3>
-        <div class="member-email">{selected.email}</div>
+        {#if selected.email}<div class="member-email">{selected.email}</div>{/if}
       </div>
     </div>
 
@@ -245,6 +254,8 @@
 
     {#if data.memberAdmin && data.detailFailed}
       <p class="block text-sm text-rust" role="alert">{$t('members.admin.detail.load_failed')}</p>
+    {:else if data.memberAdmin && data.memberDetail === null && page.url.searchParams.get('member') === selected.id}
+      <p class="block text-sm text-ink-muted" role="status">{$t('members.admin.detail.not_shown')}</p>
     {/if}
     {#if detail}
       {#each notices as notice (notice)}
@@ -305,6 +316,7 @@
                   voting={ms.voting}
                   unitName={ms.unitName}
                   canManage={ms.canManage}
+                  ownVote={ms.ownVote}
                   initial={resumed?.vote?.membershipId === ms.id ? resumed.vote : undefined}
                   cameBack={resumed?.vote?.membershipId === ms.id}
                   onChanged={changed}
@@ -417,8 +429,10 @@
   }
   .member-row {
     display: flex;
+    /* the reason of a locked switch takes a line of its own: beside the switch it pushes the person out of a narrow row */
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 0 14px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border);
   }

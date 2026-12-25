@@ -5,6 +5,7 @@
   import { callStore, endCall, setFullscreen, setExpanded } from '$lib/stores/call-store.svelte'
   import { draggable } from '$lib/actions/draggable'
   import { env } from '$env/dynamic/public'
+  import { isShowableName } from './messaging/sender-label'
   import { pageOrigin as readPageOrigin } from './page-origin'
   import type { SessionUser } from '$lib/auth/types'
 
@@ -185,7 +186,8 @@
     if (!callStore.matrixRoomId || callStore.status === 'idle' || !matrixCreds) return null
 
     const { userId, matrixBaseUrl } = matrixCreds
-    const displayName = user?.name ?? $t('status.unknown')
+    // a session name that is an address is no name to show in a call
+    const displayName = isShowableName(user?.name) ? user.name : $t('status.unknown')
     const params = new URLSearchParams({
       skipLobby: 'true',
       lang: $lang,

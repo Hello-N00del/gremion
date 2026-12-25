@@ -1428,9 +1428,10 @@ RELAY_RULE='HostSNI(`turn.customer.example.org`)'
 
 # A second router in tenant-a.yml, live in the fake traefik with the rule the file carries, the way
 # the services wave emits tenant-<slug>.office (Collabora) and tenant-<slug>.kc beside the host router.
-emitted_extra_router() {  # <router name> <service>
-    local name="$1" svc="$2" rule='Host(`tenant-a.example.org`) && PathPrefix(`/office`)'
-    awk -v n="$name" -v s="$svc" -v r="$rule" '
+emitted_extra_router() {  # <router name> <service> [rule] [rate tier]
+    local name="$1" svc="$2" rule="${3:-}" tier="${4:-app}"
+    [[ -n "$rule" ]] || rule='Host(`tenant-a.example.org`) && PathPrefix(`/office`)'
+    awk -v n="$name" -v s="$svc" -v r="$rule" -v t="$tier" '
         {print}
         /^  routers:$/ && !d {
             print "    " n ":"
@@ -1441,7 +1442,7 @@ emitted_extra_router() {  # <router name> <service>
             print "      middlewares:"
             print "        - \"edge-hostpin-a@file\""
             print "        - \"edge-hsts-custom@docker\""
-            print "        - \"edge-ratelimit-app@docker\""
+            print "        - \"edge-ratelimit-" t "@docker\""
             print "      tls:"
             print "        certResolver: \"le-http\""
             d=1
@@ -1449,7 +1450,7 @@ emitted_extra_router() {  # <router name> <service>
     mv "${GREMION_ROOT}/etc/edge/t.new" "${GREMION_ROOT}/etc/edge/tenant-a.yml"
     api_edit routers ". + [{\"name\":\"${name}@file\",\"status\":\"enabled\",\"entryPoints\":[\"websecure\"],
         \"rule\":\"${rule}\",\"service\":\"${svc}\",\"tls\":{\"certResolver\":\"le-http\"},
-        \"middlewares\":[\"edge-hostpin-a@file\",\"edge-hsts-custom@docker\",\"edge-ratelimit-app@docker\"]}]"
+        \"middlewares\":[\"edge-hostpin-a@file\",\"edge-hsts-custom@docker\",\"edge-ratelimit-${tier}@docker\"]}]"
     # collabora's docker-label service, which the office router targets
     api_edit services 'if any(.[]; .name == "collabora@docker") then . else . + [{"name":"collabora@docker","loadBalancer":{"servers":[{"url":"http://collabora:9980"}]}}] end'
 }
@@ -1461,6 +1462,39 @@ emitted_extra_router() {  # <router name> <service>
     [[ "$output" != *"which is not tenant-a"* ]]
     [[ "$output" != *"tenant-a.office"* ]]
     [[ "$output" != *"tenant-a.kc"* ]]
+}
+
+# The sign-in router as the emitter writes it: POSTs under the realm's path, on the sign-in rate tier.
+SIGNIN_RULE='Host(`tenant-a.example.org`) && Method(`POST`) && PathPrefix(`/auth/realms/a/`)'
+
+# The sign-in tier as production declares it: in the fake traefik and on its container's labels.
+signin_limiter() {
+    api_edit middlewares '. + [{"name":"edge-ratelimit-signin@docker","provider":"docker","type":"ratelimit","rateLimit":{"average":60,"burst":120,"period":"1m"}}]'
+    local f="${FAKE_DOCKER}/c9.labels"
+    jq '. + {"traefik.http.middlewares.edge-ratelimit-signin.ratelimit.average": "60"}' "$f" > "${f}.new" && mv "${f}.new" "$f"
+}
+
+@test "emitted: the sign-in router tenant-<slug>.signin is accepted" {
+    signin_limiter
+    emitted_extra_router tenant-a.signin keycloak@docker "$SIGNIN_RULE" signin
+    grep -qF '    tenant-a.signin:' "${GREMION_ROOT}/etc/edge/tenant-a.yml"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"tenant-a.signin"* ]]
+}
+
+@test "emitted: a sign-in router name of another tenant, an index or a stacked suffix is refused" {
+    local bad
+    local -a names=(tenant-b.signin tenant-a-1.signin tenant-a.signin.office tenant-a.kc.signin)
+    signin_limiter
+    for bad in "${names[@]}"; do
+        emitted_extra_router "$bad" keycloak@docker "$SIGNIN_RULE" signin
+    done
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    for bad in "${names[@]}"; do
+        [[ "$output" == *"etc/edge/tenant-a.yml declares router ${bad}, which is not tenant-a"* ]]
+    done
 }
 
 @test "emitted: tenant-<slug>-<i>.office is accepted on an indexed host" {

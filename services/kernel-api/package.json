@@ -24,6 +24,7 @@
     "@gremion/nats-auth": "workspace:*",
     "@gremion/ports": "workspace:*",
     "@gremion/rights": "workspace:*",
+    "@gremion/service-auth": "workspace:*",
     "@gremion/tenancy-core": "workspace:*",
     "@gremion/tenant-store": "workspace:*",
     "@nats-io/jetstream": "^3.4.0",

@@ -298,7 +298,7 @@ init_realm_only_kcadm() {   # <container> <origin>
         # The wording is the TypeScript side's (gremion-ui/scripts/ops-realm-refusal.ts), word for word.
         lead="realm platform differs from realm-export.ops.json for panel origin ${origin}"
         fp="${have_fp:-absent}"
-        not_known="either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a, whose precondition tells which)"
+        not_known="either the origin changed (it cannot change in place; the install needs a new ops realm) or the realm was made by an earlier template (docs/ops/runbook/upgrade.md, step 8a)"
         if [[ -n "$read_err" ]]; then
             die "${lead} (fingerprint ${fp}): the realm's control-panel client could not be read (${read_err}), so the origin it was made for is not known; ${not_known}; refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
         fi
@@ -307,10 +307,10 @@ init_realm_only_kcadm() {   # <container> <origin>
             if [[ "$stored_fp_same" == "$have_fp" ]]; then
                 die "${lead}: it was made for the panel origin ${stored_origin}, and an origin cannot change in place (the realm's redirect URIs, web origin and fingerprint are bound to it); this install needs a new ops realm for ${origin}, or its origin put back to ${stored_origin}. The template is not the difference, so step 8a of docs/ops/runbook/upgrade.md does not apply; refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
             fi
-            die "${lead} (fingerprint ${fp}): it was made for the panel origin ${stored_origin}, and its fingerprint is not the current template's for ${stored_origin} either, so the origin and the template both differ (or the realm was changed by hand). An origin cannot change in place: this install needs a new ops realm for ${origin}, or its origin put back to ${stored_origin}, and then docs/ops/runbook/upgrade.md, step 8a (read its precondition first) decides about the template; refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
+            die "${lead} (fingerprint ${fp}): it was made for the panel origin ${stored_origin}, and its fingerprint is not the current template's for ${stored_origin} either, so the origin and the template both differ (or the realm was changed by hand). An origin cannot change in place: this install needs a new ops realm for ${origin}, or its origin put back to ${stored_origin}; the template difference is then handled as docs/ops/runbook/upgrade.md, step 8a says; refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
         fi
         if [[ "$stored_origin" == "$origin" ]]; then
-            die "${lead}: the origin is the one it was made for, so its template is the difference (fingerprint ${fp}). A realm made by an earlier release's template is brought up to this one with kcadm, then re-stamped: docs/ops/runbook/upgrade.md, step 8a (read its precondition first); refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
+            die "${lead}: the origin is the one it was made for, so its template is the difference (fingerprint ${fp}). This --keycloak-container path has no automatic repair: the one in gremion-tenant init applies only to a realm the pooled stack's own init made (docs/ops/runbook/upgrade.md, step 8a); refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
         fi
         die "${lead} (fingerprint ${fp}): the realm's control-panel client carries no redirect URI of the form <origin>/*, so the origin it was made for is not known; ${not_known}; refusing to overwrite an ops realm" "$GREMION_EXIT_ASSERT"
     fi

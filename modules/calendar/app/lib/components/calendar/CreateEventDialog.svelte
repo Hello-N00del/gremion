@@ -7,6 +7,7 @@
   import { Label } from '$lib/components/ui/label'
   import DateTimeFieldDe from './DateTimeFieldDe.svelte'
   import { switchLocalKind } from './german-datetime'
+  import { eventTypeLabel } from './event-type-label'
   import { loadEvents, visibleRange, type CalendarViewEvent } from '$lib/stores/calendar'
   import { toast } from 'svelte-sonner'
   import { onMount, untrack } from 'svelte'
@@ -16,6 +17,7 @@
     id: string
     name: string
     color: string
+    isSystem?: boolean
   }
   interface Committee {
     id: string
@@ -451,8 +453,8 @@
         class="flex h-10 w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-sm"
       >
         <option value="">{$t('calendar.selectType')}</option>
-        {#each eventTypes as t (t.id)}
-          <option value={t.id}>{t.name}</option>
+        {#each eventTypes as type (type.id)}
+          <option value={type.id}>{eventTypeLabel(type, $t)}</option>
         {/each}
       </select>
     </div>

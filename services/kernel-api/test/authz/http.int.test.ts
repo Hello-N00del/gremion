@@ -166,7 +166,7 @@ describe('authz over HTTP', () => {
     expect(r.headers['content-type']).toMatch(/problem\+json/)
     expect(Number((await w.db.admin`SELECT count(*)::int AS n FROM idt.authz_grant WHERE subject_person_id = ${w.persons.bob!}::uuid`)[0]!.n)).toBe(before)
   })
-  it('M-OFF over HTTP: with the votes module off the decision is a positive 200 deny (module_not_enabled), no module is called, kernel decisions are unchanged; back on, the next request allows', async () => {
+  it('M-OFF over HTTP: with the votes module off the decision is a positive 200 deny (module_not_enabled), no module is called, kernel and meeting-right decisions are unchanged; back on, the next request allows', async () => {
     const zed = w.persons.zed!
     await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: zed, key: 'member' })
     await seedGrant(w.db.admin, w.db.customerId, { bodyId: w.bodyA, personId: zed, key: 'idt.body.read', kind: 'capability' })
@@ -184,15 +184,16 @@ describe('authz over HTTP', () => {
       throw new Error('outbound call')
     }) as never
     try {
-      expect((await ask('gov.nonpublic.read')).allow).toBe(true)
+      expect((await ask('gov.poll.use')).allow).toBe(true)
       fw.enabled.set(w.db.customerId, all.filter((m) => m.moduleKey !== 'votes'))
-      expect(await ask('gov.nonpublic.read')).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
+      expect(await ask('gov.poll.use')).toEqual({ allow: false, reason: 'module_not_enabled', grantIds: [] })
+      expect((await ask('gov.nonpublic.read')).allow).toBe(true)
       expect((await ask('idt.body.read')).allow).toBe(true)
     } finally {
       fw.enabled.set(w.db.customerId, all)
       globalThis.fetch = realFetch
     }
-    expect((await ask('gov.nonpublic.read')).allow).toBe(true)
+    expect((await ask('gov.poll.use')).allow).toBe(true)
     expect(calls).toEqual([])
   })
 })

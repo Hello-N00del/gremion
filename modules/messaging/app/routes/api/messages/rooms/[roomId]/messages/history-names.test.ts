@@ -8,6 +8,9 @@ const m = vi.hoisted(() => ({
   getJoinedRooms: vi.fn(),
   getMessages: vi.fn(),
   listUsers: vi.fn(),
+  getUserId: vi.fn(),
+  /** The sign-in ids the erasure reports know. */
+  erased: new Set<string>(),
 }))
 
 vi.mock('$lib/server/messages/backend', () => ({
@@ -16,6 +19,7 @@ vi.mock('$lib/server/messages/backend', () => ({
       getMatrixToken: m.getMatrixToken,
       getJoinedRooms: m.getJoinedRooms,
       getMessages: m.getMessages,
+      getUserId: m.getUserId,
     }),
   }),
 }))
@@ -23,12 +27,19 @@ vi.mock('$lib/server/tenant/context', () => ({ currentTenantId: () => 'tenant-a'
 vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClientForCurrentTenant: () => ({ listUsers: m.listUsers }),
 }))
+vi.mock('$lib/server/messages/synapse-admin', () => ({ getSynapseAdmin: () => ({ isAccountActive: async () => true }) }))
+vi.mock('$lib/server/db', () => ({ getDb: () => 'the tenant database' }))
+vi.mock('$lib/server/erasure/erased-people', () => ({
+  erasedSubjects: async (_db: unknown, _tenantId: string, ids: readonly string[]) => new Set(ids.filter((id) => m.erased.has(id))),
+}))
 
 const ROOM = '!room1:matrix.test'
 const ERIKA = '@erika_40example.org:matrix.test'
 const MAX = '@max.mustermann_40example.org:matrix.test'
 const user = { id: 'u', email: 'u@example.org', name: 'u' }
 const locals = { user, auth: async () => ({ user, accessToken: 'kc-jwt' }) }
+
+import { m as messages } from '$lib/i18n/paraglide/messages.js'
 
 let history: (e: unknown) => Promise<Response>
 let sender: typeof import('$lib/server/messages/sender-names')
@@ -49,7 +60,9 @@ async function get() {
 
 beforeEach(async () => {
   process.env.AUTH_SECRET = 'test-secret'
+  m.erased = new Set()
   m.getMatrixToken.mockReset().mockResolvedValue('mx')
+  m.getUserId.mockReset().mockResolvedValue(ERIKA)
   m.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
   m.getMessages.mockReset().mockResolvedValue({
     messages: [msg('$1', ERIKA), msg('$2', MAX), msg('$3', ERIKA)],
@@ -66,10 +79,20 @@ beforeEach(async () => {
 })
 
 describe('GET /api/messages/rooms/[roomId]/messages', () => {
-  it('returns the member display name, with a readable fallback for an unknown sender', async () => {
+  it('returns the member display name, and the neutral text for a sender without a sign-in account', async () => {
     const { data } = await get()
-    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', 'Max Mustermann', 'Erika Muster'])
-    expect(data.messages.map((x) => x.sender)).toEqual([ERIKA, MAX, ERIKA])
+    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika Muster', messages['api.deletedMember'](), 'Erika Muster'])
+    expect(data.messages.map((x) => x.sender)).toEqual([ERIKA, '@deleted:invalid', ERIKA])
+  })
+
+  it('holds no part of the name of an erased person, and all the content', async () => {
+    m.getUserId.mockResolvedValue(MAX)
+    m.erased.add('k1')
+
+    const answer = await get()
+
+    expect(JSON.stringify(answer).toLowerCase()).not.toMatch(/erika|muster(?!mann)/)
+    expect((answer.data.messages as Array<{ body?: string }>).map((x) => x.body)).toEqual(['$1', '$2', '$3'])
   })
 
   it('looks each sender up once, not once per message', async () => {
@@ -89,6 +112,51 @@ describe('GET /api/messages/rooms/[roomId]/messages', () => {
   it('still returns the messages when the identity service is down', async () => {
     m.listUsers.mockReset().mockRejectedValue(new Error('down'))
     const { data } = await get()
-    expect(data.messages.map((x) => x.senderDisplayName)).toEqual(['Erika', 'Max Mustermann', 'Erika'])
+    const unknown = messages['status.unknown']()
+    expect(data.messages.map((x) => x.senderDisplayName)).toEqual([unknown, unknown, unknown])
+    expect(data.messages.map((x) => (x as { body?: string }).body)).toEqual(['$1', '$2', '$3'])
+  })
+
+  it('keeps the caller\'s own messages marked, and sends no chat id, while the identity service is down', async () => {
+    m.listUsers.mockReset().mockRejectedValue(new Error('down'))
+
+    const answer = await get()
+
+    expect(answer.data.messages.map((x) => (x as { own?: boolean }).own === true)).toEqual([true, false, true])
+    expect(answer.data.messages.map((x) => x.sender)).toEqual(['@unknown:invalid', '@unknown:invalid', '@unknown:invalid'])
+    expect(JSON.stringify(answer).toLowerCase()).not.toMatch(/erika|mustermann/)
+  })
+})
+
+describe('GET /api/messages/rooms/[roomId]/messages: own and deleted messages', () => {
+  it('sets own on the caller\'s messages only, with one id lookup per request', async () => {
+    const { data } = await get()
+
+    expect(data.messages.map((x) => (x as { own?: boolean }).own === true)).toEqual([true, false, true])
+    expect(m.getUserId.mock.calls).toEqual([['mx']])
+  })
+
+  it('passes a deleted message through', async () => {
+    m.getMessages.mockResolvedValue({ messages: [{ ...msg('$1', MAX), body: '', deleted: true }], end: 'e' })
+
+    const { data } = await get()
+
+    expect(data.messages[0]).toMatchObject({ eventId: '$1', body: '', deleted: true })
+  })
+
+  it.each([
+    ['is empty', () => m.getUserId.mockResolvedValue('')],
+    ['cannot be read', () => m.getUserId.mockRejectedValue(new Error('down'))],
+  ])('marks nothing as own, with a warning without the token, when the chat id %s', async (_name, arrange) => {
+    arrange()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const { data } = await get()
+
+    expect(data.messages).toHaveLength(3)
+    expect(data.messages.some((x) => (x as { own?: boolean }).own === true)).toBe(false)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('"mx"')
+    warn.mockRestore()
   })
 })

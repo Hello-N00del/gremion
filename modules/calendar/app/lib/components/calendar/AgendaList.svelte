@@ -2,6 +2,7 @@
   import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import { calendarEvents, type CalendarViewEvent } from '$lib/stores/calendar'
+  import { eventTypeLabel } from './event-type-label'
 
   interface Props {
     onEventClick?: (event: CalendarViewEvent) => void
@@ -59,7 +60,7 @@
               <div class="font-medium text-sm">{ev.title}</div>
               <div class="text-xs text-ink-muted">
                 {formatTime(ev.dtstart, ev.allDay)}
-                {#if ev.eventTypeName} · {ev.eventTypeName}{/if}
+                {#if ev.eventTypeName} · {eventTypeLabel({ name: ev.eventTypeName }, $t)}{/if}
                 {#if ev.readOnly}
                   · <span class="italic">{$t('calendar.readOnly')}</span>
                 {/if}

@@ -26,6 +26,18 @@ export interface RoomErrorContext {
   userId?: string
 }
 
+/** What kind of error each cause was (code, status or class), never its text: that can name a file. */
+function causeKinds(err: unknown): string {
+  const kinds: string[] = []
+  let link = err instanceof Error ? err.cause : undefined
+  while (link instanceof Error && kinds.length < 5) {
+    const { code, status } = link as { code?: unknown; status?: unknown }
+    kinds.push(typeof code === 'string' ? code : typeof status === 'number' ? String(status) : link.name)
+    link = link.cause
+  }
+  return kinds.join(', ')
+}
+
 /** 503 (transport outage, PRD-DEP-002 banner) / 409 (conflict) / 404 (not
  *  found, incl. a roomId that does not belong to this unit — TRD-061
  *  cross-tenant probe) / 502 (any other upstream Matrix/Synapse error). Logs
@@ -35,20 +47,22 @@ export interface RoomErrorContext {
  *  detail — LOW, r2-rooms-B3: this used to go out verbatim in the 502 body)
  *  stays server-side only, in the console.error call. */
 export function mapRoomError(err: unknown, context: RoomErrorContext = {}): Response {
+  const causes = causeKinds(err)
   const message = err instanceof Error ? err.message : String(err)
 
   if (err instanceof MatrixUnavailableError) {
-    console.error('[messages] room mutation failed: Matrix unavailable', { ...context, error: message })
+    console.error('[messages] room mutation failed: Matrix unavailable', { ...context, error: message, causes })
     return json({ success: false, error: 'MATRIX_UNAVAILABLE' }, { status: 503 })
   }
   if (err instanceof RoomConflictError) {
     console.error('[messages] room mutation failed: conflict', { ...context, error: message })
-    return json({ success: false, error: 'room already exists', data: { roomId: err.roomId } }, { status: 409 })
+    const error = err.heldByAnotherUnit ? 'room belongs to another unit' : 'room already exists'
+    return json({ success: false, error, data: { roomId: err.roomId } }, { status: 409 })
   }
   if (err instanceof RoomNotFoundError) {
     console.error('[messages] room mutation failed: not found', { ...context, error: message })
     return json({ success: false, error: err.message }, { status: 404 })
   }
-  console.error('[messages] room mutation failed: unclassified upstream error', { ...context, error: message })
+  console.error('[messages] room mutation failed: unclassified upstream error', { ...context, error: message, causes })
   return json({ success: false, error: 'MATRIX_UPSTREAM_ERROR' }, { status: 502 })
 }

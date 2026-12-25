@@ -3,13 +3,13 @@
 // capabilities are decided against the registry read of THIS request, the sweep closes the live capability
 // grants of a module that went off, and re-enabling never reopens them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { FLOOR_RIGHTS } from '@gremion/rights'
+import { CORE_GOVERNANCE_OWNER_ID, FLOOR_RIGHTS } from '@gremion/rights'
 import { CAPABILITIES, CATALOGUE_MODULE_KEYS } from '../../src/authz/catalogue.ts'
 import { decide } from '../../src/authz/pdp.ts'
 import { sweepGrants } from '../../src/authz/sweep.ts'
 import { syncAuthzCatalogue } from '../../src/authz/sync.ts'
 import { buildKernelDb, uuidv7 } from './db.ts'
-import { ALL_MODULES, buildWorld, insertBody, insertPerson, makeRegistry, moduleIds, seedGrant, type World } from './world.ts'
+import { ALL_MODULES, buildWorld, dayOffset, insertBody, insertMembership, insertOrgUnit, insertPerson, insertSeat, insertTenure, makeRegistry, moduleIds, seedGrant, type World } from './world.ts'
 
 let w: World
 let zero: World
@@ -23,12 +23,15 @@ afterAll(async () => {
 })
 
 const moduleCaps = CAPABILITIES.filter((c) => c.moduleKey !== null)
-const kernelCaps = CAPABILITIES.filter((c) => c.moduleKey === null)
+const kernelCaps = CAPABILITIES.filter((c) => c.key.startsWith('idt.'))
+// the meeting rights of the governance core: no module gates them, whatever the state of the votes module
+const MEETING_GRANTABLE = ['gov.nonpublic.read', 'gov.agenda_item.propose', 'gov.motion.propose', 'gov.protocol.take', 'gov.meeting.chair']
+const MEETING_ROSTER = ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold']
 // a statute-bound right is a roster fact, never granted; the floor rights are held without a grant: neither can be the subject of a grant case
 const grantable = (c: (typeof CAPABILITIES)[number]) => !c.statuteBound && !FLOOR_RIGHTS.includes(c.key as never)
-// one grantable capability per module, keyed by module: the one catalogue 1.1.0 listed first where there was one (the proof script
+// one grantable capability per module, keyed by module: for votes a poll right, else the one catalogue 1.1.0 listed first where there was one (the proof script
 // test/authz/prove-authz.mjs names these titles), else the first grantable one of the catalogue
-const SINCE_1_1_0: Readonly<Record<string, string>> = { board: 'brd.card.own', calendar: 'cal.event.manage', votes: 'gov.nonpublic.read', publishing: 'newsletter.send', finance: 'fin.expense.approve' }
+const SINCE_1_1_0: Readonly<Record<string, string>> = { board: 'brd.card.own', calendar: 'cal.event.manage', votes: 'gov.poll.create', publishing: 'newsletter.send', finance: 'fin.expense.approve' }
 const oneCapOf = new Map(CATALOGUE_MODULE_KEYS.map((m) => [m, SINCE_1_1_0[m] ?? moduleCaps.find((c) => c.moduleKey === m && grantable(c))!.key]))
 
 async function person(world: World, name: string): Promise<string> {
@@ -48,10 +51,13 @@ describe('the catalogue names every module the plan lists', () => {
 })
 
 describe('M-OFF-1 a customer with zero modules enabled', () => {
-  it('M-OFF-1: seeding completed: every kernel capability is available, every module capability is module_disabled, none is missing', async () => {
+  it('M-OFF-1: seeding completed: every kernel capability and meeting right is available, every module capability is module_disabled, none is missing', async () => {
     const rows = await zero.db.admin<{ capability_key: string; module_id: string | null; state: string }[]>`SELECT capability_key, module_id::text, state FROM idt.capability`
     expect(rows.length).toBe(CAPABILITIES.length)
     for (const c of kernelCaps) expect(rows.find((r) => r.capability_key === c.key)).toMatchObject({ module_id: null, state: 'available' })
+    for (const k of [...MEETING_GRANTABLE, ...MEETING_ROSTER]) {
+      expect(rows.find((r) => r.capability_key === k), k).toMatchObject({ module_id: CORE_GOVERNANCE_OWNER_ID, state: 'available' })
+    }
     for (const c of moduleCaps) expect(rows.find((r) => r.capability_key === c.key)).toMatchObject({ state: 'module_disabled' })
   })
   it.each(moduleCaps.filter(grantable).map((c) => [c.moduleKey!, c.key]))('M-OFF-1: %s / %s decides deny with module_not_enabled (a positive deny, not an exception)', async (_m, key) => {
@@ -71,6 +77,25 @@ describe('M-OFF-1 a customer with zero modules enabled', () => {
     // a role grant: the customer-level rights (level c) are carried by a customer-level role, never by a bare capability grant
     const g = await seedGrant(zero.db.admin, zero.db.customerId, { bodyId: zero.bodyA, personId: p, key, kind: 'capability' })
     expect(await ask(zero, none, p, key)).toEqual({ allow: true, reason: 'granted', grantIds: [g] })
+  })
+  it.each(MEETING_GRANTABLE)('M-OFF-1: meeting right %s decides allow for a granted person while no module is enabled', async (key) => {
+    const none = makeRegistry([])
+    const p = await person(zero, 'm')
+    const g = await seedGrant(zero.db.admin, zero.db.customerId, { bodyId: zero.bodyA, personId: p, key, kind: 'capability' })
+    expect(await ask(zero, none, p, key)).toEqual({ allow: true, reason: 'granted', grantIds: [g] })
+  })
+  it.each(MEETING_ROSTER)('M-OFF-1: meeting fact %s is answered from the roster while no module is enabled', async (key) => {
+    const none = makeRegistry([])
+    const { admin, app, customerId } = zero.db
+    const p = await person(zero, 'r')
+    const unit = await insertOrgUnit(admin, customerId, zero.bodyA, 'committee', 'unit-' + p)
+    const askUnit = () => decide(app, none.read, { customerId, subject: { personId: p }, bodyId: zero.bodyA, capability: key, resource: { kind: 'org_unit', id: unit } })
+    expect(await askUnit()).toEqual({ allow: false, reason: 'no_grant', grantIds: [] })
+    const from = await dayOffset(admin, -3)
+    await insertMembership(admin, customerId, { bodyId: zero.bodyA, orgUnitId: unit, personId: p, validFrom: from })
+    const seat = await insertSeat(admin, customerId, { bodyId: zero.bodyA, orgUnitId: unit })
+    await insertTenure(admin, customerId, { bodyId: zero.bodyA, seatId: seat, personId: p, startsOn: from })
+    expect(await askUnit()).toEqual({ allow: true, reason: 'granted', grantIds: [] })
   })
   it('M-OFF-1: the kernel floor right (public pages) is held by every known person, no grant, no module', async () => {
     const none = makeRegistry([])

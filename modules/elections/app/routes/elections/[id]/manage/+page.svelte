@@ -26,15 +26,15 @@
 
 <PageTitle title={$t('elections.manageNamed', { name: e.name })} />
 
-<div class="mx-auto max-w-4xl space-y-6 p-6">
+<div class="election-page mx-auto max-w-4xl space-y-6 p-6">
   <div class="flex items-center gap-3">
-    <a href="/elections/{e.uuid}" class="text-sm text-ink-muted hover:underline">← {e.name}</a>
+    <a href="/elections/{e.uuid}" class="min-w-0 text-sm text-ink-muted hover:underline">← {e.name}</a>
   </div>
 
   <!-- Header -->
   <div class="rounded-lg border bg-surface p-6">
     <div class="flex items-start justify-between gap-2">
-      <div>
+      <div class="min-w-0 wrap-anywhere">
         <h1 class="text-xl font-semibold">{e.name}</h1>
         <p class="text-sm text-ink-muted">{$t('elections.draftShortName')} <code>{e.shortName}</code></p>
       </div>
@@ -59,7 +59,7 @@
         </Alert>
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table class="table-cards w-full text-sm">
             <thead class="border-b text-left">
               <tr>
                 <th class="py-2 pr-4 font-medium">{$t('members.col.name')}</th>
@@ -69,8 +69,8 @@
             <tbody>
               {#each data.voters as v (v.uuid)}
                 <tr class="border-b last:border-0">
-                  <td class="py-2 pr-4">{v.name}</td>
-                  <td class="py-2 font-mono text-xs text-ink-muted">{v.voter_login_id ?? '–'}</td>
+                  <td class="py-2 pr-4" data-label={$t('members.col.name')}>{v.name}</td>
+                  <td class="py-2 font-mono text-xs text-ink-muted" data-label={$t('elections.loginId')}>{v.voter_login_id ?? '–'}</td>
                 </tr>
               {/each}
             </tbody>
@@ -129,3 +129,8 @@
     {/if}
   </section>
 </div>
+
+<style>
+  /* The page takes its width from its content in the app shell: never more than the column gives. */
+  .election-page { max-width: min(56rem, 100%); }
+</style>

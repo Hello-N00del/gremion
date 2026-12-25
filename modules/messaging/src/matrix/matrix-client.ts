@@ -13,8 +13,33 @@
 // caches the exchanged token on its side).
 
 import { randomUUID } from 'node:crypto'
+import { parseFiles, type MessageFile, type StoredFile } from './file-events.js'
+import {
+  isPollType,
+  parsePollStart,
+  POLL_END,
+  POLL_RESPONSE,
+  POLL_START,
+  readPoll,
+  readPollEndIds,
+  type PollData,
+  type PollInfo,
+} from './poll-events.js'
+import { findOwn, findSent, SEND_ID } from './send-once.js'
 
 const DEFAULT_MATRIX_URL = 'http://matrix:8008'
+
+// Votes are timeline events too. The first sync (no since) therefore names the types the conversation shows
+// and asks for 30 of them; redactions are among them, so that a page also learns what was deleted while it
+// was disconnected. The server applies this type list after loading and looks at the newest 300 events of a
+// room at most (Synapse 1.166, handlers/sync.py: 5 rounds of twice the limit), so a room with many votes can
+// arrive with few or no messages. A running sync takes every type: redactions, votes and poll ends come with it.
+const FIRST_SYNC_FILTER = JSON.stringify({
+  room: { timeline: { limit: 30, types: ['m.room.message', POLL_START, 'm.room.redaction'] } }
+})
+const LIVE_SYNC_FILTER = JSON.stringify({ room: { timeline: { limit: 50 } } })
+// The history route filters in the database: a page holds 50 messages and polls, however many votes lie between.
+const HISTORY_FILTER = JSON.stringify({ types: ['m.room.message', POLL_START] })
 
 /** The Synapse base URL from the leaf's OWN env (trailing slash stripped). */
 export function matrixBaseUrl(): string {
@@ -34,6 +59,29 @@ export interface MatrixMessage {
   deleted?: boolean
   /** Whether the caller sent this message. */
   own?: boolean
+  /** Set on a poll: type is then the poll's event type and body its question. */
+  poll?: PollInfo
+  /** Set on a message with files: body is then the text that goes with them. */
+  files?: MessageFile[]
+}
+
+/** One event as read by getEvent (mirrors the kernel MatrixEventInfo). */
+interface MatrixEventInfo {
+  sender: string
+  type: string
+  deleted: boolean
+  /** Who redacted it, set beside `deleted` when the chat server says it. */
+  redactedBy?: string
+  /** The files of a message that has some, with their address in the chat server; not set when redacted. */
+  files?: StoredFile[]
+}
+
+/** A file of the chat server as it is passed on (mirrors the kernel MediaDownload). */
+interface MediaDownload {
+  body: ReadableStream<Uint8Array>
+  /** The length of the file; null when the chat server does not say it. */
+  size: number | null
+  contentType: string
 }
 
 // A timeline event as Synapse serves it (mirrors the kernel).
@@ -41,7 +89,13 @@ interface RawTimelineEvent {
   event_id: string
   sender: string
   type: string
-  content: { body?: string; msgtype?: string; url?: string; redacts?: unknown }
+  content: {
+    body?: string
+    msgtype?: string
+    url?: string
+    redacts?: unknown
+    'm.relates_to'?: { rel_type?: unknown; event_id?: unknown }
+  }
   origin_server_ts: number
   redacts?: unknown
   unsigned?: { redacted_because?: unknown }
@@ -57,7 +111,11 @@ function toMessage(e: RawTimelineEvent): MatrixMessage {
     url: undefined,
     ts: e.origin_server_ts,
   }
-  return e.unsigned?.redacted_because ? { ...message, body: '', deleted: true } : message
+  if (e.unsigned?.redacted_because) return { ...message, body: '', deleted: true }
+  const parsed = e.type === 'm.room.message' ? parseFiles(e.content) : null
+  if (!parsed) return message
+  // The address of a file in the chat server stays on the server: the page asks for it by message and place.
+  return { ...message, body: parsed.text, files: parsed.files.map(({ mxc: _mxc, ...file }) => file) }
 }
 
 /** The event ids that the m.room.redaction events of a timeline point at. */
@@ -66,6 +124,30 @@ function redactedIds(events: RawTimelineEvent[]): string[] {
     .filter((e) => e.type === 'm.room.redaction')
     .map((e) => e.redacts ?? e.content?.redacts)
     .filter((id): id is string => typeof id === 'string' && id !== '')
+}
+
+/** A timeline event as entries of the conversation: a message or a poll start gives one. Anything else gives
+ *  none, and so do an edit of a poll (made in another client) and a poll that cannot be shown. */
+function toEntries(e: RawTimelineEvent): MatrixMessage[] {
+  if (e.type === 'm.room.message') return [toMessage(e)]
+  if (e.type !== POLL_START) return []
+  // A poll keeps its event type: it has no msgtype.
+  const entry = { ...toMessage(e), type: e.type }
+  // A redacted start has an empty content: it is a deleted message, so this comes before the content is read.
+  if (entry.deleted) return [entry]
+  if (e.content['m.relates_to']?.rel_type === 'm.replace') return []
+  const poll = parsePollStart(e.content)
+  return poll ? [{ ...entry, body: poll.question, poll }] : []
+}
+
+/** The polls that got a vote or an end in a timeline, each once. No sender and no answer goes with them. */
+function updatedPollIds(events: RawTimelineEvent[]): string[] {
+  const ids = events
+    .filter((e) => e.type === POLL_RESPONSE || e.type === POLL_END)
+    .map((e) => e.content?.['m.relates_to'])
+    .map((relation) => (relation?.rel_type === 'm.reference' ? relation.event_id : undefined))
+    .filter((id): id is string => typeof id === 'string' && id !== '')
+  return [...new Set(ids)]
 }
 
 /** A normalized /sync snapshot (mirrors the kernel SyncResponse). */
@@ -77,6 +159,11 @@ export interface SyncResponse {
     unreadCount: number
     /** Ids of events redacted in this batch, empty when there is none. */
     redactions: string[]
+    /** Ids of polls with a vote or an end in this batch, empty when there is none. */
+    pollUpdates: string[]
+    /** Set only when the chat server cut this timeline off (more happened than the batch holds): where the
+     *  history before the batch begins, a `from` for the history. */
+    cutOffAt?: string
   }[]
 }
 
@@ -105,19 +192,27 @@ export interface MatrixLeafClient {
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
   /** Read one event of a room; null when there is none. */
-  getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null>
+  getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null>
   /** Redact an event as the user. */
   redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void>
-  /** Send a message → the new event id. */
-  sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** A poll with all its votes; null when the event is no poll to show. */
+  getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
+  /** The ids of a poll's ends, also when its start is redacted. */
+  getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
+  /** Whether one of the newest messages of the person in the room holds one of the files. */
+  holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
+  /** Send a poll start, vote or end → the new event id. Any other type is refused. */
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Set/clear the typing indicator for a user in a room. */
   sendTyping(userToken: string, roomId: string, userId: string, typing: boolean): Promise<void>
   /** Upload media as the user → the mxc:// URI. */
   uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string>
-  /** Download media (admin token) → bytes + content type. */
-  downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }>
+  /** Download media (admin token) → stream, length and content type; null when the file is gone. */
+  downloadMedia(mxcUri: string): Promise<MediaDownload | null>
   /** Create (or idempotently adopt by alias) a room as the admin bot → roomId. */
   createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string>
   /** Invite a user to a room as the admin bot (idempotent). */
@@ -152,7 +247,8 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     })
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string; errcode?: string }
-      throw new MatrixHttpError(`Matrix ${method} ${path} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
+      // Without the query: the app logs this text, and the query of a read can name a chat id.
+      throw new MatrixHttpError(`Matrix ${method} ${path.split('?')[0]} → ${res.status}: ${err.error ?? ''}`, res.status, err.errcode, token !== '')
     }
     if (res.status === 204) return null
     return res.json()
@@ -189,12 +285,15 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     const counts = new Map<string, number>()
     try {
       const raw = (await cs('GET', '/_matrix/client/v3/notifications?limit=1000', userToken)) as {
-        notifications?: Array<{ room_id?: string; read?: boolean; event?: { type?: string } }>
+        notifications?: Array<{ room_id?: string; read?: boolean; event?: RawTimelineEvent }>
       }
       for (const n of raw.notifications ?? []) {
         if (n.read) continue
         const type = n.event?.type
-        if (type !== 'm.room.message' && type !== 'm.room.encrypted') continue
+        // A new poll counts like a message. The server also marks the end of a poll as notifying; this list leaves it out.
+        if (type !== 'm.room.message' && type !== 'm.room.encrypted' && type !== POLL_START) continue
+        // A poll start the conversation does not show (an edit, or one that cannot be read) is not unread.
+        if (type === POLL_START && toEntries({ ...n.event!, content: n.event!.content ?? {} }).length === 0) continue
         if (!n.room_id) continue
         counts.set(n.room_id, (counts.get(n.room_id) ?? 0) + 1)
       }
@@ -205,7 +304,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function sync(userToken: string, since?: string): Promise<SyncResponse> {
-    const params = new URLSearchParams({ timeout: '30000' })
+    const params = new URLSearchParams({ timeout: '30000', filter: since ? LIVE_SYNC_FILTER : FIRST_SYNC_FILTER })
     if (since) params.set('since', since)
     const raw = (await cs('GET', `/_matrix/client/v3/sync?${params.toString()}`, userToken)) as {
       next_batch: string
@@ -213,7 +312,7 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
         join?: Record<
           string,
           {
-            timeline?: { events?: RawTimelineEvent[] }
+            timeline?: { events?: RawTimelineEvent[]; limited?: boolean; prev_batch?: string }
             unread_notifications?: { notification_count?: number }
           }
         >
@@ -227,9 +326,11 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
       const timeline = room.timeline?.events ?? []
       rooms.push({
         roomId,
-        events: timeline.filter((e) => e.type === 'm.room.message').map(toMessage),
+        events: timeline.flatMap(toEntries),
         unreadCount: messageUnread.get(roomId) ?? 0,
         redactions: redactedIds(timeline),
+        pollUpdates: updatedPollIds(timeline),
+        ...(room.timeline?.limited && room.timeline.prev_batch ? { cutOffAt: room.timeline.prev_batch } : {}),
       })
     }
     return { nextBatch: raw.next_batch, rooms }
@@ -241,29 +342,58 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }> {
-    const params = new URLSearchParams({ dir: 'b', limit: '50' })
+    const params = new URLSearchParams({ dir: 'b', limit: '50', filter: HISTORY_FILTER })
     if (from) params.set('from', from)
     const raw = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`, userToken)) as {
       chunk: RawTimelineEvent[]
       end: string
     }
-    const messages = raw.chunk.filter((e) => e.type === 'm.room.message').map(toMessage)
+    const messages = raw.chunk.flatMap(toEntries)
     return { messages, end: raw.end }
   }
 
-  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<{ sender: string; type: string; deleted: boolean } | null> {
-    let event: Partial<RawTimelineEvent>
+  /** One event as served; null when there is none (404). */
+  async function fetchEvent(userToken: string, roomId: string, eventId: string): Promise<RawTimelineEvent | null> {
     try {
-      event = (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, userToken)) as Partial<RawTimelineEvent>
+      return (await cs('GET', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, userToken)) as RawTimelineEvent
     } catch (err) {
       if (err instanceof MatrixHttpError && err.status === 404) return null
       throw err
     }
-    return {
+  }
+
+  async function getEvent(userToken: string, roomId: string, eventId: string): Promise<MatrixEventInfo | null> {
+    const event = await fetchEvent(userToken, roomId, eventId)
+    if (!event) return null
+    const redaction = event.unsigned?.redacted_because as { sender?: unknown } | undefined
+    const info = {
       sender: typeof event.sender === 'string' ? event.sender : '',
       type: typeof event.type === 'string' ? event.type : '',
-      deleted: Boolean(event.unsigned?.redacted_because),
+      deleted: Boolean(redaction),
+      ...(typeof redaction?.sender === 'string' ? { redactedBy: redaction.sender } : {}),
     }
+    const parsed = info.type === 'm.room.message' && !info.deleted ? parseFiles(event.content) : null
+    return parsed ? { ...info, files: parsed.files } : info
+  }
+
+  async function getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null> {
+    const room = encodeURIComponent(roomId)
+    const relations = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference`
+    return readPoll(
+      await fetchEvent(userToken, roomId, eventId),
+      (query) => cs('GET', `${relations}?${query}`, userToken),
+      () => cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken),
+    )
+  }
+
+  async function getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]> {
+    const room = encodeURIComponent(roomId)
+    const ends = `/_matrix/client/v1/rooms/${room}/relations/${encodeURIComponent(eventId)}/m.reference/${POLL_END}`
+    return readPollEndIds(
+      await fetchEvent(userToken, roomId, eventId),
+      (query) => cs('GET', `${ends}?${query}`, userToken),
+      () => cs('GET', `/_matrix/client/v3/rooms/${room}/state/m.room.power_levels/`, userToken),
+    )
   }
 
   async function redactEvent(userToken: string, roomId: string, eventId: string, reason?: string): Promise<void> {
@@ -271,10 +401,34 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, userToken, reason ? { reason } : {})
   }
 
-  async function sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
-    const txnId = randomUUID()
-    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`, userToken, content)
+  async function send(userToken: string, roomId: string, type: string, content: unknown, txnId: string = randomUUID()): Promise<string> {
+    const res = await cs('PUT', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${encodeURIComponent(txnId)}`, userToken, content)
     return (res as { event_id: string }).event_id
+  }
+
+  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
+  // transaction id as well, so that two sends at the same time under one token make one message.
+  async function sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
+    if (!txnId) return send(userToken, roomId, 'm.room.message', content)
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const sent = await findSent((query) => cs('GET', `${path}?${query}`, userToken), (await whoami(userToken)).userId, txnId)
+    return sent ?? send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+  }
+
+  // Whether one of the newest messages of the person holds one of the files, read with their own token.
+  async function holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+    const found = await findOwn(
+      (query) => cs('GET', `${path}?${query}`, userToken),
+      (await whoami(userToken)).userId,
+      (content) => parseFiles(content)?.files.some((file) => file.mxc !== null && mxcs.includes(file.mxc))
+    )
+    return found !== null
+  }
+
+  async function sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+    if (!isPollType(type)) throw new Error('Not a poll event type')
+    return send(userToken, roomId, type, content)
   }
 
   async function setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void> {
@@ -292,20 +446,22 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
   }
 
   async function uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string> {
-    const params = new URLSearchParams({ filename })
-    const res = await fetch(`${baseUrl}/_matrix/media/v3/upload?${params.toString()}`, {
+    // Without a name the address of the upload has none either.
+    const query = filename ? `?${new URLSearchParams({ filename }).toString()}` : ''
+    const res = await fetch(`${baseUrl}/_matrix/media/v3/upload${query}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': mimeType },
       body: data,
     })
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { errcode?: string }
-      throw new MatrixHttpError(`Media upload failed: ${res.status}`, res.status, err.errcode, true)
+      // The errcode tells the daily amount of a person from another refusal.
+      throw new MatrixHttpError(`Media upload failed: ${res.status}${err.errcode ? ` ${err.errcode}` : ''}`, res.status, err.errcode, true)
     }
     return ((await res.json()) as { content_uri: string }).content_uri
   }
 
-  async function downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }> {
+  async function downloadMedia(mxcUri: string): Promise<MediaDownload | null> {
     // SSRF guard: only allow mxc:// URIs.
     if (!mxcUri.startsWith('mxc://')) throw new Error('Invalid mxc URI: must start with mxc://')
     const [server, mediaId] = mxcUri.slice('mxc://'.length).split('/')
@@ -314,12 +470,22 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     // /_matrix/media/v3/download 404s once media is auth-gated. The CS-API
     // /_matrix/client/v1/media/download endpoint requires the admin token (sent
     // below) and serves the same bytes. Mirrors the kernel MatrixClient.
+    // Asked uncompressed, so that Content-Length is the length of the file.
     const res = await fetch(`${baseUrl}/_matrix/client/v1/media/download/${encodeURIComponent(server)}/${encodeURIComponent(mediaId)}`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${adminToken}`, 'Accept-Encoding': 'identity' },
     })
-    if (!res.ok) throw new Error(`Media download failed: ${res.status}`)
-    const contentType = res.headers.get('Content-Type') ?? 'application/octet-stream'
-    return { data: await res.arrayBuffer(), contentType }
+    if (!res.ok || !res.body) {
+      await res.body?.cancel()
+      if (res.status === 404) return null
+      throw new Error(`Media download failed: ${res.status}`)
+    }
+    const length = res.headers.get('Content-Length') ?? ''
+    const plain = (res.headers.get('Content-Encoding') ?? 'identity') === 'identity'
+    return {
+      body: res.body,
+      size: plain && /^\d+$/.test(length) ? Number(length) : null,
+      contentType: res.headers.get('Content-Type') ?? 'application/octet-stream',
+    }
   }
 
   async function createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string> {
@@ -327,7 +493,9 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
       name,
       topic,
       preset: 'private_chat',
+      // invite 50: inviting is left to the admin account that creates the room, as in the kernel client
       power_level_content_override: {
+        invite: 50,
         events: {
           'org.matrix.msc4143.rtc.member': 0,
           'org.matrix.msc3401.call.member': 0,
@@ -381,7 +549,11 @@ export function createMatrixClient(opts: MatrixClientOptions): MatrixLeafClient 
     getMessages,
     getEvent,
     redactEvent,
+    getPoll,
+    getPollEndIds,
+    holdsFile,
     sendMessage,
+    sendPollEvent,
     setReadMarker,
     sendTyping,
     uploadMedia,

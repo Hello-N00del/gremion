@@ -81,6 +81,19 @@ describe('leaf client: redacted messages in history and sync', () => {
     expect(events[1]?.deleted).toBeFalsy()
   })
 
+  it('history and sync blank a redacted message that still carries content', async () => {
+    const leftover = { ...redactedMessage, content: { msgtype: 'm.text', body: 'left over', url: 'mxc://matrix.test/abc' } }
+    fetchMock.mockResolvedValueOnce(json({ chunk: [leftover], end: 'END' }))
+    const history = await client().getMessages('user-token', ROOM)
+    serveSync([leftover])
+    const live = await client().sync('user-token')
+
+    for (const message of [history.messages[0], live.rooms[0]?.events[0]]) {
+      expect(message).toMatchObject({ eventId: '$gone', deleted: true, body: '' })
+      expect(message?.url).toBeUndefined()
+    }
+  })
+
   it('sync reports a live redaction from the top-level redacts and from content.redacts', async () => {
     serveSync([
       { event_id: '$r1', sender: '@a:matrix.test', type: 'm.room.redaction', redacts: '$one', content: {}, origin_server_ts: 20 },
@@ -163,6 +176,33 @@ describe('leaf dispatch: single-message read and redaction', () => {
 
     expect(call().url).toBe(EVENT_URL)
     expect(r.status).toBe(200)
+  })
+
+  it('messages.list with an eventId answers exactly the { event } envelope', async () => {
+    fetchMock.mockImplementation(async () => json(redactedMessage))
+    const hit = await run('messages.list', { userToken: 'tok', roomId: ROOM, eventId: EVENT })
+    expect(hit.body).toEqual({
+      event: { sender: '@a:matrix.test', type: 'm.room.message', deleted: true, redactedBy: '@a:matrix.test' },
+    })
+
+    fetchMock.mockImplementation(async () => json({ errcode: 'M_NOT_FOUND' }, 404))
+    const miss = await run('messages.list', { userToken: 'tok', roomId: ROOM, eventId: EVENT })
+    expect(miss.body).toEqual({ event: null })
+  })
+
+  it.each(['messages.list', 'messages.redact'])('%s passes a 403 of the chat server on as 403', async (op) => {
+    fetchMock.mockImplementation(async () => json({ errcode: 'M_FORBIDDEN', error: 'no' }, 403))
+    const r = await run(op, { userToken: 'tok', roomId: ROOM, eventId: EVENT })
+
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ success: false })
+  })
+
+  it.each(['messages.list', 'messages.redact'])('%s keeps any other chat-server failure a 502', async (op) => {
+    fetchMock.mockImplementation(async () => json({ error: 'boom' }, 500))
+    const r = await run(op, { userToken: 'tok', roomId: ROOM, eventId: EVENT })
+
+    expect(r.status).toBe(502)
   })
 
   it('messages.redact PUTs the redaction', async () => {

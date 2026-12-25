@@ -47,7 +47,7 @@
 <div class="mx-auto max-w-4xl px-5 py-10">
   <div class="prose prose-neutral max-w-none rounded-md border border-ink-subtle bg-surface p-8 text-ink
               prose-headings:font-display prose-headings:text-ink prose-a:text-[var(--ember)]
-              prose-a:no-underline hover:prose-a:underline">
+              [&_a]:underline">
     <!-- Sanitised protocol HTML -->
     <!-- eslint-disable-next-line svelte/no-at-html-tags -->
     {@html data.protocol.body_html}

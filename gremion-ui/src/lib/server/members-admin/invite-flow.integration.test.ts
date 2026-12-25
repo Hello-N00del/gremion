@@ -921,8 +921,8 @@ describe('invite again after a revoke', () => {
 describe('the pending list', () => {
   it('lists open invitations with the names the directory answers, not the accepted ones, and only the committees of the caller', async () => {
     const mine = await json(await invite(council, placed(u1)))
-    const theirs = await json(await invite(council, newBody({ email: 'b.example@example.org', unitId: u2.appUnitId, standing: 'voting' })))
-    const unplaced = await json(await invite(council, newBody({ email: 'c.example@example.org' })))
+    const theirs = await json(await invite(council, newBody({ email: 'b.example@example.org', firstName: 'Alan', unitId: u2.appUnitId, standing: 'voting' })))
+    const unplaced = await json(await invite(council, newBody({ email: 'c.example@example.org', firstName: 'Grace' })))
 
     const all = (await json(await pending(council))).data
     expect(all.invites.map((i: any) => i.inviteId).sort(byText)).toEqual([mine.data.inviteId, theirs.data.inviteId, unplaced.data.inviteId].sort(byText))
@@ -945,6 +945,77 @@ describe('the pending list', () => {
     const data = (await json(await pending(council))).data
     expect(data.directoryUnavailable).toBe(true)
     expect(data.invites).toMatchObject([{ inviteId: mine.data.inviteId, name: null, handle: null }])
+  })
+})
+
+describe('namesakes in the pending list', () => {
+  it('two invitees with one name get two labels, with no address and no account id in them', async () => {
+    await invite(council, placed(u1))
+    await invite(council, newBody({ email: 'b.example@example.org', unitId: u2.appUnitId, standing: 'voting' }))
+    const names = (await json(await pending(council))).data.invites.map((i: any) => i.name as string)
+    expect(new Set(names).size).toBe(2)
+    for (const name of names) expect(name).toMatch(/^Ada Example \(#[2-9A-Z]{4}\)$/)
+  })
+})
+
+describe('when the link ends', () => {
+  const entry = async () => (await json(await pending(council))).data.invites[0]
+  const stored = async () => (await rows())[0]!.placed
+
+  it('a good send records it, a good resend moves it, a refused resend keeps it', async () => {
+    const first = await json(await invite(council, placed(u1)))
+    const end = first.data.linkEndsAt as string
+    expect(Date.parse(end) - Date.now()).toBeGreaterThan(71 * 3_600_000)
+    expect([(await stored()).linkEndsAt, (await stored()).linkMayEndAt]).toEqual([end, undefined])
+    expect(await entry()).toMatchObject({ expiresAt: end, mayEndAt: null, expired: false })
+
+    await new Promise((r) => setTimeout(r, 20))
+    const later = (await json(await resend(council, first.data.inviteId))).data.linkEndsAt as string
+    expect(Date.parse(later)).toBeGreaterThan(Date.parse(end))
+    expect((await stored()).linkEndsAt).toBe(later)
+
+    dir.state.mailError = new KcAdminError(500, '')
+    await resend(council, first.data.inviteId)
+    expect(await entry()).toMatchObject({ expiresAt: later, mayEndAt: null })
+  })
+
+  it('a refused first send leaves none; a send without an answer says until when a link may work', async () => {
+    dir.state.mailError = new KcAdminError(500, '')
+    const first = await json(await invite(council, placed(u1)))
+    expect(await entry()).toMatchObject({ expiresAt: null, mayEndAt: null, expired: false })
+
+    dir.state.mailError = new Error('Keycloak PUT /users timed out after 15000ms')
+    await resend(council, first.data.inviteId)
+    const listed = await entry()
+    expect(listed).toMatchObject({ expiresAt: null, expired: false })
+    expect(listed.mayEndAt).toBe((await stored()).linkMayEndAt)
+  })
+})
+
+describe('the access an invitation gives', () => {
+  const access = async () => (await json(await pending(council))).data.invites[0].access
+  const chosen = async () => {
+    const role = await customRole(u1, ['idt.members.view'])
+    const seat = await w.office(u1, { title: 'Vorsitz' })
+    return { role, body: placed(u1, 'voting', { seatId: seat.seatId, roleKeys: [role, 'council_admin'] }) }
+  }
+
+  it('committee, office, committee role and organisation role as the model holds them', async () => {
+    const { role, body } = await chosen()
+    expect((await invite(council, body)).status).toBe(201)
+    expect(await access()).toMatchObject({
+      standing: true,
+      office: { title: 'Vorsitz', given: true },
+      roles: [{ key: role, labelDe: 'Rolle', labelEn: 'Role', given: true }, { key: 'council_admin', given: true }],
+      admin: null,
+    })
+  })
+
+  it('what could not be written is said to be not given', async () => {
+    const { body } = await chosen()
+    w.kernel.fake.script('startMembership', { kind: 'problem', status: 503, type: 'customer-unavailable' })
+    await invite(council, body)
+    expect(await access()).toMatchObject({ standing: false, office: { title: 'Vorsitz', given: false }, roles: [{ given: false }, { given: false }] })
   })
 })
 

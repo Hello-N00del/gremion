@@ -3,7 +3,8 @@
 // gremion-ui/src/lib/server/files/webdav-path.test.ts. The files leaf runs
 // sanitizeRelPath in a SEPARATE process (the guard is DUPLICATED, not imported), so
 // these cases pin the leaf copy (src/nextcloud/webdav-path.ts) to the same contract:
-// loop-decode → reject any residual `%` → reject a `..` segment → strip the leading `/`.
+// check what the name decodes to (bounded) → reject backslash, control characters and dot segments →
+// return the name as written, without its leading `/`.
 //
 // The vectors are a shared table (input → expected | throws) rather than a
 // source-parity check — the value here is exercising the leaf's own runtime, most
@@ -23,7 +24,7 @@ interface Vector {
   expected: string | 'throws'
 }
 
-// The 7 kernel sanitizeRelPath cases. The pass-through case carries two assertions
+// The kernel sanitizeRelPath cases. The pass-through case carries two assertions
 // (plain + leading-slash), so it contributes two rows here.
 const VECTORS: Vector[] = [
   { name: 'passes a plain relative path through unchanged', input: 'Docs/big.zip', expected: 'Docs/big.zip' },
@@ -33,15 +34,10 @@ const VECTORS: Vector[] = [
   // decode³ ../ — a single decodeURIComponent stops at %2e%2e%2f (no `..` yet) and
   // would let this through; the loop-decode is what catches it.
   { name: 'rejects an OVER-encoded traversal a one-shot decode would miss (#257-2)', input: '%25252e%25252e%25252fetc/passwd', expected: 'throws' },
-  // %2525 → %25 → % : a lone % is not a valid escape — refused, not guessed.
-  { name: 'rejects an encoding that decodes down to a bare malformed percent', input: 'a/%2525', expected: 'throws' },
-  { name: 'rejects a malformed percent-escape rather than guessing', input: 'a/%zz', expected: 'throws' },
-  // %2541 → %41 → A: legitimate, fully decodable, no residual `..` or `%`.
-  { name: 'fully resolves benign multi-encoded segments', input: 'a/%2541.txt', expected: 'a/A.txt' },
   { name: 'rejects a literal `..` segment', input: '../../etc/passwd', expected: 'throws' },
 ]
 
-describe('sanitizeRelPath (files leaf) — #257-2 loop-decode + residual-% reject', () => {
+describe('sanitizeRelPath (files leaf) — #257-2 checks what a name decodes to', () => {
   for (const v of VECTORS) {
     it(v.name, () => {
       if (v.expected === 'throws') {
@@ -78,5 +74,36 @@ describe('sanitizeRelPath (files leaf) — dot segments hidden behind ?, # or wh
     expect(sanitizeRelPath('a?b/c#d.txt')).toBe('a?b/c#d.txt')
     expect(sanitizeRelPath('..a/b..')).toBe('..a/b..')
     expect(buildWebdavPath('stura', 'a?b/c#d e.txt')).toBe('/remote.php/dav/files/stura/a%3Fb/c%23d%20e.txt')
+  })
+})
+
+describe('sanitizeRelPath (files leaf) — a name is kept as written', () => {
+  // A file name may hold any of these: the guard reads what a name would spell once decoded, but never rewrites it.
+  const LITERAL = ['100%', 'a%20b', 'a/%zz', 'a/%2541.txt', 'a/%2525', 'a/%2e%2', '%c0%ae%c0%ae/x', '50% Anträge/q#?+ ü.odt']
+  // The percent sign, encoded `depth` times over and followed by "41": it takes depth + 1 decodes to stop changing.
+  const nested = (depth: number) => `%${'25'.repeat(depth)}41`
+
+  for (const p of LITERAL) {
+    it(`returns ${JSON.stringify(p)} unchanged`, () => {
+      expect(sanitizeRelPath(p)).toBe(p)
+    })
+  }
+
+  it('encodes such a name exactly once for Nextcloud', () => {
+    expect(buildWebdavPath('stura', 'a%20b/100%.pdf')).toBe('/remote.php/dav/files/stura/a%2520b/100%25.pdf')
+    expect(buildWebdavPath('stura', '%c0%ae%c0%ae/x')).toBe('/remote.php/dav/files/stura/%25c0%25ae%25c0%25ae/x')
+    expect(buildWebdavPath('stura', 'a/%2e%2')).toBe('/remote.php/dav/files/stura/a/%252e%252')
+  })
+
+  it('refuses a name that would spell a traversal or a forbidden character once decoded', () => {
+    const BS = String.fromCharCode(92)
+    for (const p of ['%2e%2e', '..%5Cx', 'a%00b', '%2e%09%2e/x', '%2%65%2%65/x', `..${BS}x`, 'a\u0000b']) {
+      expect(() => sanitizeRelPath(p), JSON.stringify(p)).toThrow(WebdavPathError)
+    }
+  })
+
+  it('reads eight layers of encoding and refuses a ninth', () => {
+    expect(sanitizeRelPath(nested(7))).toBe(nested(7))
+    expect(() => sanitizeRelPath(nested(8))).toThrow(WebdavPathError)
   })
 })

@@ -94,6 +94,20 @@ describe('MatrixClient: redacted messages in history and sync', () => {
     expect(events[1]?.deleted).toBeFalsy()
   })
 
+  it('history and sync blank a redacted message that still carries content', async () => {
+    const leftover = { ...redactedMessage, content: { msgtype: 'm.text', body: 'left over', url: 'mxc://matrix.test/abc' } }
+    const mc = await client()
+    fetchMock.mockResolvedValueOnce(json({ chunk: [leftover], end: 'END' }))
+    const history = await mc.getMessages('user-token', ROOM)
+    serveSync([leftover])
+    const live = await mc.sync('user-token')
+
+    for (const message of [history.messages[0], live.rooms[0]?.events[0]]) {
+      expect(message).toMatchObject({ eventId: '$gone', deleted: true, body: '' })
+      expect(message?.url).toBeUndefined()
+    }
+  })
+
   it('sync reports a live redaction from the top-level redacts and from content.redacts', async () => {
     serveSync([
       { event_id: '$r1', sender: '@a:matrix.test', type: 'm.room.redaction', redacts: '$one', content: {}, origin_server_ts: 20 },
@@ -124,11 +138,11 @@ describe('MatrixClient.getEvent / redactEvent (user token)', () => {
     expect(call()).toMatchObject({ url: EVENT_URL, method: 'GET', auth: 'Bearer user-token' })
   })
 
-  it('getEvent reports a redacted event as deleted', async () => {
+  it('getEvent reports a redacted event as deleted, and who deleted it', async () => {
     fetchMock.mockResolvedValueOnce(json(redactedMessage))
     const event = await (await client()).getEvent('user-token', ROOM, EVENT)
 
-    expect(event).toMatchObject({ sender: '@a:matrix.test', type: 'm.room.message', deleted: true })
+    expect(event).toMatchObject({ sender: '@a:matrix.test', type: 'm.room.message', deleted: true, redactedBy: '@a:matrix.test' })
   })
 
   it('getEvent answers null on 404 and throws on 403', async () => {
@@ -216,7 +230,36 @@ describe('service twin: getEvent / redactEvent go to the messages leaf', () => {
     return new ServiceMessagesClient().matrix()
   }
 
+  it('getEvent resolves the event of the { event } envelope as it is', async () => {
+    const event = { sender: '@a:matrix.test', type: 'm.room.message', deleted: false }
+    fetchMock.mockResolvedValueOnce(json({ event }))
+
+    await expect((await twin()).getEvent('user-token', ROOM, EVENT)).resolves.toEqual(event)
+  })
+
+  it('getEvent resolves null only for an explicit null', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event: null }))
+
+    await expect((await twin()).getEvent('user-token', ROOM, EVENT)).resolves.toBeNull()
+  })
+
+  it('getEvent treats an answer without an event key as an error', async () => {
+    fetchMock.mockResolvedValueOnce(json({}))
+
+    await expect((await twin()).getEvent('user-token', ROOM, EVENT)).rejects.toThrow('without an event')
+  })
+
+  it('getEvent and redactEvent keep the status of a refusal of the leaf', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const mc = await twin()
+    fetchMock.mockResolvedValueOnce(json({ success: false }, 403))
+    await expect(mc.getEvent('user-token', ROOM, EVENT)).rejects.toMatchObject({ status: 403 })
+    fetchMock.mockResolvedValueOnce(json({ success: false }, 403))
+    await expect(mc.redactEvent('user-token', ROOM, EVENT)).rejects.toMatchObject({ status: 403 })
+  })
+
   it('getEvent asks messages.list for one eventId', async () => {
+    fetchMock.mockResolvedValueOnce(json({ event: null }))
     await (await twin()).getEvent('user-token', ROOM, EVENT)
 
     const sent = call()

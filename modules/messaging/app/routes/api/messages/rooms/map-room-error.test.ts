@@ -26,6 +26,18 @@ describe('mapRoomError', () => {
     errSpy.mockRestore()
   })
 
+  it('logs the kinds of the causes, never their texts', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const away = new TypeError('fetch failed', { cause: Object.assign(new Error('mxc://a/b'), { code: 'ECONNREFUSED' }) })
+    const kept = new Error('the room is kept', { cause: away })
+
+    mapRoomError(new MatrixUnavailableError('the room is kept', kept))
+
+    expect(errSpy.mock.calls[0]![1]).toMatchObject({ causes: 'Error, TypeError, ECONNREFUSED' })
+    expect(JSON.stringify(errSpy.mock.calls)).not.toContain('mxc:')
+    errSpy.mockRestore()
+  })
+
   it('503s MatrixUnavailableError with the MATRIX_UNAVAILABLE sentinel', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = mapRoomError(new MatrixUnavailableError('ECONNREFUSED'))
@@ -39,6 +51,15 @@ describe('mapRoomError', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({
       success: false, error: 'room already exists', data: { roomId: '!existing:matrix.test' },
+    })
+  })
+
+  it('409s a room that another unit holds with a text that says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = mapRoomError(new RoomConflictError('!held:matrix.test', true))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      success: false, error: 'room belongs to another unit', data: { roomId: '!held:matrix.test' },
     })
   })
 

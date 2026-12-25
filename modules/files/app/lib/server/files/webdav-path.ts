@@ -9,39 +9,23 @@ import { error } from '@sveltejs/kit'
  * `routes/api/files/edit-token/[...path]/+server.ts`; consolidated as part
  * of G-023 so chunked uploads share the same validation.
  *
- * Decoding is intentional: SvelteKit passes the URL-encoded segments
- * through `params.path`, so a literal "%2E%2E" must collapse to ".."
- * before the traversal guard runs.
+ * Names are literal: the path handed in is already decoded (SvelteKit decodes a route parameter once, a
+ * query parameter is decoded by URL), and it is returned as it is. A name may hold "%", "#", "?" or "+";
+ * buildWebdavPath encodes each segment exactly once, so Nextcloud reads the same name back. A caller that
+ * receives a name still percent-encoded (the rename destination in a JSON body) decodes it once first.
  *
- * #257-2: the guard previously decoded exactly ONCE, a shallower depth than the
- * admin-credentialed upload-chunk consumer + Nextcloud's own decode. An
- * over-encoded segment (e.g. `%25252e%25252e%25252f`) survived one decode as
- * `%2e%2e%2f` — no literal `..` segment, so it passed — then Nextcloud decoded
- * it again into `../`, escaping the per-user namespace. We now loop-decode until
- * the string is stable (bounded), reject any RESIDUAL `%` so no encoded
- * traversal can be decoded downstream, and only then run the `..`/absolute-path
- * checks on the fully-decoded form. Applied uniformly here so every files route
- * — including the admin-credentialed upload-chunk path — is covered.
+ * #257-2: the checks look deeper than the name itself. A name that would spell a `..` segment, a backslash
+ * or a control character once decoded, however many times over, is refused.
  */
 export function sanitizeRelPath(paramPath: string): string {
-  // Loop-decode until the value stops changing (or a malformed escape throws),
-  // bounded to defeat a pathological deeply-nested encoding.
+  // `decoded` is what the name would spell once decoded, for the checks below only. Every valid %XX is read as
+  // its byte until nothing changes; a % that starts no escape is an ordinary character.
   let decoded = paramPath
-  for (let i = 0; i < 8; i++) {
-    let next: string
-    try {
-      next = decodeURIComponent(decoded)
-    } catch {
-      // Malformed percent-escape (e.g. a lone `%`) — refuse rather than guess.
-      throw error(400, 'Invalid path encoding')
-    }
+  for (let round = 0; ; round++) {
+    const next = decoded.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(parseInt(hex, 16)))
     if (next === decoded) break
+    if (round === 8) throw error(400, 'Invalid path encoding')
     decoded = next
-  }
-  // Any residual `%` after full decoding is a smuggled (or malformed) escape that
-  // a downstream decoder could turn into a traversal — reject it.
-  if (decoded.includes('%')) {
-    throw error(400, 'Invalid path encoding')
   }
   // The path is spliced into a URL string and fetch's URL parser then
   // normalises it: a backslash is a path separator there, and a tab or newline
@@ -60,7 +44,8 @@ export function sanitizeRelPath(paramPath: string): string {
   if (decoded.split('/').some(isDotSegment)) {
     throw error(400, 'Path traversal not allowed')
   }
-  return decoded.replace(/^\/+/, '')
+  // the name itself goes on as it was written
+  return paramPath.replace(/^\/+/, '')
 }
 
 function isDotSegment(seg: string): boolean {
@@ -69,8 +54,9 @@ function isDotSegment(seg: string): boolean {
 }
 
 /** Percent-encode each segment of an already-sanitised relative path exactly once
- *  ('/' separators kept), so a `?` or `#` in a name cannot end the URL path. */
-function encodeRelPath(sanitizedRel: string): string {
+ *  ('/' separators kept), so a `?` or `#` in a name cannot end the URL path and the
+ *  value is legal in a header. */
+export function encodeRelPath(sanitizedRel: string): string {
   return sanitizedRel.split('/').map(encodeURIComponent).join('/')
 }
 

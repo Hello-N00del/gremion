@@ -12,6 +12,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 const REALM_FILE = fileURLToPath(new URL('../../../../docker/keycloak/realm-export.base.json', import.meta.url))
 const IMAGE = 'quay.io/keycloak/keycloak:26.6.1'
 const SECRET = 'g8-test-secret-g8-test-secret'
+/** The test user's password; it satisfies the realm template's passwordPolicy (12 characters or more). */
+const PASSWORD = 'g8-test-password-1234'
 const containers: string[] = []
 const tmp = mkdtempSync(join(tmpdir(), 't077g8-'))
 
@@ -41,7 +43,7 @@ function realmFor(withMapper: boolean) {
   }
   doc.users.push({
     username: 'g8user', enabled: true, emailVerified: true, email: 'g8@example.org', firstName: 'G', lastName: 'Eight',
-    credentials: [{ type: 'password', value: 'g8pass', temporary: false }],
+    credentials: [{ type: 'password', value: PASSWORD, temporary: false }],
   })
   return doc
 }
@@ -65,7 +67,7 @@ async function tokenAud(withMapper: boolean): Promise<string[]> {
       const r = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'password', client_id: 'gremion-ui', client_secret: SECRET, username: 'g8user', password: 'g8pass' }),
+        body: new URLSearchParams({ grant_type: 'password', client_id: 'gremion-ui', client_secret: SECRET, username: 'g8user', password: PASSWORD }),
       })
       const body = (await r.json()) as { access_token?: string }
       if (body.access_token) {

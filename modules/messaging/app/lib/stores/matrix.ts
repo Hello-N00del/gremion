@@ -3,13 +3,26 @@ import type { MatrixMessage } from '$lib/server/messages/matrix-client'
 
 export type { MatrixMessage }
 
+/** A place in a room's list where messages may be missing: the stream was away, or more happened between two
+ *  syncs than one holds. */
+export interface Gap {
+  // The last entry held before the place: the list is shown with the place right after it.
+  after: string
+  // Where the next request for the missing messages starts.
+  from: string
+}
+
 export interface RoomState {
   roomId: string
   name: string
   unreadCount: number
   lastMessageTs: number
   messages: MatrixMessage[]
-  nextBatch?: string
+  // Where the next request for earlier messages starts: the end of the oldest history page loaded.
+  // Absent = no page loaded yet; null = the start of the room is reached.
+  historyEnd?: string | null
+  // Oldest first.
+  gaps?: Gap[]
   // TASK-009 lane B (row 16, FLOW-MSG-001): true when GET /api/messages/rooms
   // marked this room via the admin bot's org.gremion.room.archived read
   // (room-admin.ts getRoomArchiveMarker). Absent/false = active. The

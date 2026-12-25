@@ -5,16 +5,12 @@
 // NOT import gremion-ui/src/lib/server/files/nextcloud-client; the relevant subset
 // is reproduced here (mirror it if the kernel client changes).
 //
-// Auth: browser ops authenticate AS the logged-in user via the OIDC access token
-// the kernel forwards (x-webdav-bearer → `Bearer <token>`, WI-5b). The chunked
-// upload uses the leaf's own Nextcloud admin Basic creds (the kernel's
-// upload-chunk route does the same — admin-credentialed DAV upload session).
+// Auth: every op, the chunked upload included, authenticates AS the logged-in user with the OIDC access token the
+// kernel forwards (x-webdav-bearer → `Bearer <token>`, WI-5b). This service holds no login of its own: an op
+// without the user's bearer throws WebdavAuthError (-> HTTP 401), never the admin's (F1-FIX-03, K5#3 / K5#32).
 //
-// F1-FIX-03 (K5#3 / K5#32): the admin fallback for browser ops is GONE. A browser
-// op without the user's bearer throws WebdavAuthError (-> HTTP 401); only the
-// system-scoped uploadChunk uses the admin credentials. Every path, and every
-// move/copy destination, goes through toUpstreamDavPath (validated, and each
-// segment encoded once: K5#2 / S4#24).
+// Every path, and every move/copy destination, is validated and each segment encoded once (K5#2 / S4#24):
+// toUpstreamDavPath, and for the destination of a chunked upload sanitizeRelPath with encodeRelPath.
 import { DOMParser } from '@xmldom/xmldom'
 import { encodeRelPath, sanitizeRelPath, toUpstreamDavPath } from './webdav-path.js'
 import { isOwnHref } from './dav-own-href.js'
@@ -66,8 +62,6 @@ export class WebdavAuthError extends Error {
 
 export interface WebdavClientConfig {
   baseUrl: string
-  adminUser: string
-  adminPassword: string
 }
 
 async function snippetOf(res: Response): Promise<string> {
@@ -76,20 +70,12 @@ async function snippetOf(res: Response): Promise<string> {
 
 export class WebdavClient {
   private readonly baseUrl: string
-  private readonly adminUser: string
-  private readonly adminPassword: string
 
   constructor(cfg: WebdavClientConfig) {
     this.baseUrl = cfg.baseUrl.replace(/\/$/, '')
-    this.adminUser = cfg.adminUser
-    this.adminPassword = cfg.adminPassword
   }
 
-  private adminAuth(): string {
-    return 'Basic ' + Buffer.from(`${this.adminUser}:${this.adminPassword}`).toString('base64')
-  }
-
-  /** Per-request auth header for a browser op: the forwarded user bearer (WI-5b)
+  /** Per-request auth header for every op: the forwarded user bearer (WI-5b)
    *  and nothing else. The former admin Basic fallback ran any bearer-less
    *  request with the admin's rights (K5#3 / K5#32). */
   private auth(bearer: string | undefined): string {
@@ -144,7 +130,8 @@ export class WebdavClient {
     const self = toUpstreamDavPath(path)
     for (const resp of responses) {
       const href = resp.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent ?? ''
-      if (isOwnHref(href, self)) continue
+      // Depth 0 asks about the path itself: there that entry is the answer.
+      if (depth !== '0' && isOwnHref(href, self)) continue
       const propstat = resp.getElementsByTagNameNS('DAV:', 'propstat')[0]
       const prop = propstat?.getElementsByTagNameNS('DAV:', 'prop')[0]
       const resourcetype = prop?.getElementsByTagNameNS('DAV:', 'resourcetype')[0]
@@ -169,8 +156,15 @@ export class WebdavClient {
     return this.request('GET', path, bearer)
   }
 
-  async upload(path: string, bearer: string | undefined, body: WebdavBody, contentType: string): Promise<void> {
-    await this.request('PUT', path, bearer, { headers: { 'Content-Type': contentType }, body })
+  async upload(
+    path: string,
+    bearer: string | undefined,
+    body: WebdavBody,
+    contentType: string,
+    opts: { onlyNew?: boolean } = {},
+  ): Promise<void> {
+    const headers = { 'Content-Type': contentType, ...(opts.onlyNew ? { 'If-None-Match': '*' } : {}) }
+    await this.request('PUT', path, bearer, { headers, body })
   }
 
   async mkcol(path: string, bearer: string | undefined): Promise<void> {
@@ -197,60 +191,52 @@ export class WebdavClient {
     })
   }
 
-  /** Chunked-upload assembly (admin Basic — mirrors the kernel upload-chunk
-   *  route). PUT the padded chunk; on the last chunk, MOVE-assemble it into the
-   *  user's files. `sanitizedPath` is validated by the caller. */
+  /** Chunked upload, as the logged-in user (mirrors the kernel upload-chunk route): MKCOL the upload folder with
+   *  the first chunk, PUT the chunks, MOVE-assemble on the last one. `sanitizedPath` is validated by the caller. */
   async uploadChunk(input: {
+    bearer: string | undefined
     userId: string
     uploadId: string
     chunkIndex: number
     totalChunks: number
     sanitizedPath: string
     totalSize: string | null
+    overwrite?: boolean
     body: WebdavBody | null
   }): Promise<{ complete: boolean }> {
-    const authHeader = this.adminAuth()
-    const { userId } = input
-    const chunkPadded = String(input.chunkIndex).padStart(10, '0')
-    const chunkUrl = `${this.baseUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/${chunkPadded}`
-    const chunkRes = await fetch(chunkUrl, {
-      method: 'PUT',
-      headers: { Authorization: authHeader, 'OCS-APIRequest': 'true', 'X-Nextcloud-User': userId },
-      body: input.body,
-    })
-    if (!chunkRes.ok) {
-      throw new NextcloudUpstreamError('PUT', chunkUrl, chunkRes.status, await snippetOf(chunkRes))
-    }
-
-    const isLast = input.chunkIndex === input.totalChunks - 1
-    if (isLast) {
-      const sourceUrl = `${this.baseUrl}/remote.php/dav/uploads/${encodeURIComponent(userId)}/${encodeURIComponent(input.uploadId)}/.file`
+    const user = encodeURIComponent(input.userId)
+    const folderUrl = `${this.baseUrl}/remote.php/dav/uploads/${user}/${encodeURIComponent(input.uploadId)}`
+    const headers: Record<string, string> = {
+      Authorization: this.auth(input.bearer),
+      'OCS-APIRequest': 'true',
       // K5#2 / S4#24: each segment encoded once. The decoded path went out raw,
       // so '#'/'?' cut the name and a non-Latin-1 character made the
       // Destination an illegal header value. sanitizeRelPath is idempotent on
       // an already-sanitised path and keeps this method safe for any caller.
-      const destUrl = `${this.baseUrl}/remote.php/dav/files/${encodeURIComponent(userId)}/${encodeRelPath(sanitizeRelPath(input.sanitizedPath))}`
-      const moveHeaders: Record<string, string> = {
-        Authorization: authHeader,
-        'OCS-APIRequest': 'true',
-        Destination: destUrl,
-        Overwrite: 'F',
-      }
-      if (input.totalSize) moveHeaders['OC-Total-Length'] = input.totalSize
-      const moveRes = await fetch(sourceUrl, { method: 'MOVE', headers: moveHeaders })
-      if (!moveRes.ok) {
-        throw new NextcloudUpstreamError('MOVE', sourceUrl, moveRes.status, await snippetOf(moveRes))
-      }
+      Destination: `${this.baseUrl}/remote.php/dav/files/${user}/${encodeRelPath(sanitizeRelPath(input.sanitizedPath))}`,
+      ...(input.totalSize ? { 'OC-Total-Length': input.totalSize } : {}),
+    }
+    const call = async (method: string, url: string, init: RequestInit, alsoFine?: number): Promise<void> => {
+      const res = await fetch(url, { ...init, method })
+      if (!res.ok && res.status !== alsoFine) throw new NextcloudUpstreamError(method, url, res.status, await snippetOf(res))
+    }
+
+    // 405: the folder is there already, the first chunk is being sent again
+    if (input.chunkIndex === 0) await call('MKCOL', folderUrl, { headers }, 405)
+    // Nextcloud numbers the parts from 1 to 10000 and assembles them in that order
+    await call('PUT', `${folderUrl}/${String(input.chunkIndex + 1).padStart(5, '0')}`, { headers, body: input.body })
+
+    const isLast = input.chunkIndex === input.totalChunks - 1
+    if (isLast) {
+      await call('MOVE', `${folderUrl}/.file`, { headers: { ...headers, Overwrite: input.overwrite ? 'T' : 'F' } })
     }
     return { complete: isLast }
   }
 }
 
-/** Build a WebdavClient from the leaf's environment (NEXTCLOUD_URL + admin creds). */
+/** Build a WebdavClient from the leaf's environment (NEXTCLOUD_URL). */
 export function createWebdavClient(): WebdavClient {
   return new WebdavClient({
     baseUrl: process.env.NEXTCLOUD_URL ?? 'http://nextcloud',
-    adminUser: process.env.NEXTCLOUD_ADMIN_USER ?? 'admin',
-    adminPassword: process.env.NEXTCLOUD_ADMIN_PASSWORD ?? '',
   })
 }

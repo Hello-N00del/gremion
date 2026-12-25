@@ -26,6 +26,7 @@ const item = (over: Partial<ModuleOverviewItem> = {}): ModuleOverviewItem => ({
   denied: null,
   pending: [],
   lastFailure: null,
+  lastFailureIsRaw: false,
   karenz: null,
   ...over,
 })
@@ -787,5 +788,28 @@ describe('TabModules.svelte: unavailable modules and their reasons', () => {
     render(TabModules, { props: { pollMs: 10_000 } })
     expect(await screen.findByText('Abstimmungen')).toBeTruthy()
     expect(screen.queryByTestId('modules-unavailable-list')).toBeNull()
+  })
+})
+
+describe('TabModules.svelte: the language of a failure text', () => {
+  const RAW = 'DPIA gate refused: NO_DPIA_DECISION'
+  const OWN = 'Die Anfrage wurde abgelehnt.'
+  const applying = [{ requestId: 'r1', action: 'enable' as const, state: 'applying' as const }]
+  const cases = [
+    { where: 'a failed request', pending: [] },
+    { where: 'a request that is still applying', pending: applying },
+  ]
+  const langOf = async (text: string) => (await screen.findByText(text)).closest('[lang]')?.getAttribute('lang')
+
+  it.each(cases)('$where: a raw text has lang=""', async ({ pending }) => {
+    fetchDouble([ok(overview([item({ pending, lastFailure: RAW, lastFailureIsRaw: true })]))])
+    render(TabModules, { props: { pollMs: 10_000 } })
+    expect(await langOf(RAW)).toBe('')
+  })
+
+  it.each(cases)('$where: a sentence of the app has the page language', async ({ pending }) => {
+    fetchDouble([ok(overview([item({ pending, lastFailure: OWN, lastFailureIsRaw: false })]))])
+    render(TabModules, { props: { pollMs: 10_000 } })
+    expect(await langOf(OWN)).toBe('de')
   })
 })

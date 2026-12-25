@@ -1,11 +1,14 @@
 // The handles of a list (user management): each account is looked up once, a bounded number per request; what could not be named is counted, logged
 // once and told as a warning of the answer.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { handleWarnings, handlesOfSubjects, noGaps, peopleDeps } from './people'
+import { personMark } from '$lib/server/members/person-mark'
+import { handleWarnings, handlesOfSubjects, noGaps, peopleDeps, peopleOf } from './people'
 
 const lookup = peopleDeps.usernameOf
+const persons = peopleDeps.readPersons
 afterEach(() => {
   peopleDeps.usernameOf = lookup
+  peopleDeps.readPersons = persons
   vi.restoreAllMocks()
 })
 
@@ -46,5 +49,23 @@ describe('handles that are missing', () => {
     await handlesOfSubjects(subjects(2), gaps)
     expect(handleWarnings(gaps)).toEqual([])
     expect(log).not.toHaveBeenCalled()
+  })
+})
+
+describe('two people with the same name', () => {
+  const person = (n: number, display_name: string | null, bound = true) => ({ person_id: `person-${n}`, idp_subject: bound ? `subject-${n}` : null, display_name })
+
+  it('get a mark from their account, or from the person where no account is bound; the others stay as they are', async () => {
+    peopleDeps.usernameOf = async (s) => `user-of-${s}`
+    peopleDeps.readPersons = async () => [person(1, 'Ada Example'), person(2, 'Ada Example', false), person(3, 'Grace Sample'), person(4, null), person(5, null)]
+    const out = await peopleOf(['person-1', 'person-2', 'person-3', 'person-4', 'person-5'])
+    expect([...out.values()].map((p) => p.displayName)).toEqual([`Ada Example (${personMark('subject-1')})`, `Ada Example (${personMark('person-2')})`, 'Grace Sample', null, null])
+    expect(out.get('person-1')!.handle).toBe('user-of-subject-1')
+  })
+
+  it('one person asked for twice is nobody\'s namesake', async () => {
+    peopleDeps.usernameOf = async () => 'ada'
+    peopleDeps.readPersons = async () => [person(1, 'Ada Example')]
+    expect((await peopleOf(['person-1', 'person-1'])).get('person-1')!.displayName).toBe('Ada Example')
   })
 })

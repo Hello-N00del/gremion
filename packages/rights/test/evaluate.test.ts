@@ -195,8 +195,11 @@ describe('evaluate', () => {
     expect(evaluate(f, 'cal.event.create', U(A))).toBe(false)
     expect(evaluate(f, 'files.use', U(A))).toBe(true)
     expect(evaluate(f, 'idt.public.read', 'customer')).toBe(true)
-    const votes = base({ votingUnits: new Set([A]), disabledModules: new Set(['votes']) })
-    expect(evaluate(votes, 'gov.vote.cast', U(A))).toBe(false)
+    // the meeting rights belong to the governance core and are decided with votes disabled; a poll right is not
+    const votes = base({ grants: [role('member', BODY_1, A)], votingUnits: new Set([A]), disabledModules: new Set(['votes']) })
+    expect(evaluate(votes, 'gov.vote.cast', U(A))).toBe(true)
+    expect(evaluate(votes, 'gov.poll.use', U(A))).toBe(false)
+    expect(evaluate({ ...votes, disabledModules: new Set() }, 'gov.poll.use', U(A))).toBe(true)
   })
 
   it('an inactive account gets the floor only', () => {

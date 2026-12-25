@@ -34,6 +34,8 @@ const ALLOWED_KEYS = new Set<string>([
   // the same allow-list entry below; the settings tab reads it from the catalogue).
   'settings.retention.auditRecord',
   'settings.retention.caveat.security_logs_days',
+  // "Sie können den Aufnahmeort enthalten": Sie = the videos and files.
+  'messaging.files.unchanged',
 ])
 
 // Source lines (file suffix + a distinctive substring) where "Sie" is a pronoun for

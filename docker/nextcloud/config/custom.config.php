@@ -59,6 +59,13 @@ $CONFIG = [
     'updatechecker'      => false,
     'updater.server.url' => '',
 
+    // No outside service: no lookup server for accounts on other installs, and no
+    // connectivity check against outside domains. A before-starting hook
+    // (quiet-outside.sh) re-asserts both on every start, because this file reaches a
+    // persistent volume only on the first install.
+    'lookup_server'              => '',
+    'connectivity_check_domains' => [],
+
     // The apps are pinned by version in docker/nextcloud/apps.lock and baked into the
     // image: no download from the app store, so no update from the admin page can move
     // one. A before-starting hook (disable-appstore.sh) re-asserts this on every start,

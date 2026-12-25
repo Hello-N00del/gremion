@@ -22,7 +22,8 @@ function recording(name: ProvisioningSubsystem['name'], id: string) {
   const removed: string[] = []
   const sub: ProvisioningSubsystem = {
     name,
-    async ensureResource() { return { externalId: id } },
+    // one resource per unit, as the real systems give it
+    async ensureResource(unit) { return { externalId: `${id}:${unit.id}` } },
     async removeResource() {}, async addMember() {}, async removeMember(_e, u) { removed.push(u) }, async reconcileMembers() {},
   }
   return { sub, removed }

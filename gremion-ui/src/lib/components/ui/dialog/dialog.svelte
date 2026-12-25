@@ -38,6 +38,11 @@
   let hasTitle = $state(false)
   setDialogContext({ titleId, registerTitle: () => (hasTitle = true) })
 
+  // The second click of a double click on what opened the dialog lands on the backdrop: it closes nothing.
+  function closeByBackdrop(event: MouseEvent) {
+    if (event.detail <= 1) onClose?.()
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     // stopPropagation: prevents keyboard events from leaking to parent handlers
     // Required due to known event leak in shadcn-svelte v4 Dialog (issue #10152)
@@ -51,7 +56,7 @@
     type="button"
     aria-label={$t('board.closeDialog')}
     class="fixed inset-0 z-40 bg-scrim backdrop-blur-xs border-0 cursor-default w-full"
-    onclick={onClose}
+    onclick={closeByBackdrop}
     tabindex="-1"
   ></button>
   <div
@@ -63,7 +68,7 @@
     tabindex="-1"
     use:modal
     class={cn(
-      'fixed left-[50%] top-[50%] z-50 grid max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border bg-surface p-6 shadow-[var(--sh-3)] duration-200 sm:rounded-lg',
+      'fixed left-[50%] top-[50%] z-50 grid grid-cols-1 max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border bg-surface p-6 shadow-[var(--sh-3)] duration-200 sm:rounded-lg',
       // Centred on the whole screen, so each axis gives up twice the larger of its two safe-area insets.
       // dvh, not vh: on phones vh is taller than the visible page.
       'w-[calc(100%_-_2*max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)))]',

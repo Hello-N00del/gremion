@@ -1,10 +1,10 @@
-<!-- i18n-sync: source=README.md sha256=d335cb6ef755d894a4690e06250d29b8d9dc4e8b23df63d1d23fd6453a3ec90f -->
+<!-- i18n-sync: source=README.md sha256=12e264761c5e8bd0e700a6335a1c6c1f80192907a3242e244eac353db07d4d4f -->
 [English](./README.md) | **Deutsch**
 
 # files
 
-Dokumentenbrowser über Nextcloud: Auflisten, Herunterladen, Hochladen (auch in Teilen),
-Ordner anlegen, Verschieben, Kopieren und Löschen, dazu ein Dateibereich je Gruppe und die
+Dokumentenbrowser über Nextcloud: Auflisten, Herunterladen, Hochladen (viele Dateien und ganze
+Ordner, eine große Datei in Teilen), Ordner anlegen, Verschieben, Kopieren und Löschen, dazu ein Dateibereich je Gruppe und die
 Bearbeitung unterstützter Dokumenttypen im Browser über Collabora. Der Leaf ist ein dünner,
 zustandsloser WebDAV-Proxy.
 Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
@@ -32,13 +32,13 @@ Kernel-App (`app/routes/`):
 | Route | Methoden |
 |---|---|
 | `/files`, `/files/[...path]`, `/files/groups/[group]`, `/files/edit/[...path]` | Seiten |
-| `/api/files/[...path]` | GET, PUT, DELETE, PATCH |
-| `/api/files/upload-chunk` | POST |
+| `/api/files/[...path]` | GET (eine Datei wird heruntergeladen, ein Ordner aufgelistet, egal wie er heißt; `list=1` listet ohne diese Rückfrage auf; eine Liste meldet `can_create: false`, wo nichts angelegt werden kann), PUT (`overwrite=false` behält eine Datei, die den Namen trägt), DELETE, PATCH |
+| `/api/files/upload-chunk` | POST: ein Teil einer großen Datei; `overwrite=true` ersetzt eine Datei, die den Namen trägt. GET, PUT, DELETE und PATCH gelten für eine Datei oder einen Ordner dieses Namens auf oberster Ebene |
 | `/api/files/edit-token/[...path]` | GET: liefert ein kurzlebiges WOPI-Token und die URL des Collabora-Editors (über die Nextcloud-API `richdocuments`); der Browser spricht danach direkt mit Collabora |
 
 Leaf (`src/http/server.ts`): `/healthz` (ohne Prüfung) und die Operationen `/api/v1/propfind`,
 `download`, `upload`, `mkcol`, `delete`, `move`, `copy` (jede läuft als die angemeldete Person,
-mit deren Bearer in `x-webdav-bearer`) sowie `/api/v1/upload-chunk`. Das gemeinsame
+mit deren Bearer in `x-webdav-bearer`), `/api/v1/upload-chunk` eingeschlossen. Das gemeinsame
 Geheimnis steht in `x-internal-auth`, der Mandant in `x-tenant-id` und `x-tenant-slug`.
 
 ## Migrationen
@@ -53,7 +53,7 @@ Keine. Das Modul hat keine Datenbank (`module.json`: `database: null`).
 | `FILES_SERVICE_URL` | Kernel-App | Basis-URL des Leafs, wenn das Backend `service` ist. |
 | `INTERNAL_FILES_SECRET` | beide | Gemeinsames Geheimnis in `x-internal-auth`. Nicht gesetzt: Der Leaf startet, und jede geschützte Route antwortet mit 403. |
 | `NEXTCLOUD_URL` | beide | Basis-URL von Nextcloud; der Leaf schreibt eine Warnung ins Log und fällt auf `http://nextcloud` zurück, wenn sie nicht gesetzt ist. |
-| `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | beide | Admin-Zugangsdaten für den Nextcloud-Client. |
+| `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | Kernel-App | Admin-Zugangsdaten für den Nextcloud-Client. Der Leaf braucht keine. |
 | `PORT`, `TRACE_EXPORTER` | Leaf, App | Listen-Port; Tracing-Exporter. |
 
 ## Externe Dienste

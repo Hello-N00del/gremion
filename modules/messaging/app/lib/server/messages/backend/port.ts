@@ -21,11 +21,12 @@
 // client reference the seam, never the clients directly.
 
 import type { RequestEvent } from '@sveltejs/kit'
-import type { SyncResponse, MatrixMessage, MatrixEventInfo } from '../matrix-client'
+import type { SyncResponse, MatrixMessage, MatrixEventInfo, MediaDownload } from '../matrix-client'
 import type { MintTokenOptions } from '../livekit-client'
 import type { MatrixCreds } from '../matrix-creds'
+import type { PollData } from '../polls/poll-events'
 
-export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo } from '../matrix-client'
+export type { SyncResponse, MatrixMessage, MatrixRoom, MatrixEventInfo, MediaDownload } from '../matrix-client'
 export type { MintTokenOptions } from '../livekit-client'
 export type { MatrixCreds } from '../matrix-creds'
 
@@ -35,6 +36,8 @@ export type { MatrixCreds } from '../matrix-creds'
 export interface MatrixClientPort {
   /** Exchange a Keycloak access token for a Synapse access token (JWT login). */
   getMatrixToken(keycloakJwt: string, deviceId?: string): Promise<string>
+  /** The chat id behind a token from getMatrixToken, kept beside the cached token; '' when there is none. */
+  getUserId(userToken: string): Promise<string>
   /** Long-poll /sync → the normalized SyncResponse. */
   sync(userToken: string, since?: string): Promise<SyncResponse>
   /** The caller's joined room ids. */
@@ -43,8 +46,17 @@ export interface MatrixClientPort {
   unreadMessageCountsByRoom(userToken: string): Promise<Map<string, number>>
   /** Room message history (dir=b). */
   getMessages(userToken: string, roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string }>
-  /** Send a message → the new event id. */
-  sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string>
+  /** Send a message → the new event id; with a transaction id, a repeat of it makes no second one. */
+  sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string>
+  /** A poll with all its votes, read as the user; null when the event is no poll to show. */
+  getPoll(userToken: string, roomId: string, eventId: string): Promise<PollData | null>
+  /** The ids of a poll's ends, read as the user, also when its start is redacted. */
+  getPollEndIds(userToken: string, roomId: string, eventId: string): Promise<string[]>
+  /** Whether one of the user's newest messages of the room, as far back as an upload receipt is valid, holds one
+   *  of the files. */
+  holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean>
+  /** Send a poll start, vote or end as the user → the new event id. Any other type is refused. */
+  sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string>
   /** Advance the user's read markers in a room. */
   setReadMarker(userToken: string, roomId: string, eventId: string): Promise<void>
   /** Read one event of a room as the user; null when there is none. */
@@ -55,8 +67,8 @@ export interface MatrixClientPort {
   sendTyping(userToken: string, roomId: string, userId: string, typing: boolean): Promise<void>
   /** Upload media as the user → the mxc:// URI. */
   uploadMedia(userToken: string, data: ArrayBuffer, mimeType: string, filename: string): Promise<string>
-  /** Download media (admin token) → bytes + content type. */
-  downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }>
+  /** Download media (admin token) → stream, length and content type; null when the file is gone. */
+  downloadMedia(mxcUri: string): Promise<MediaDownload | null>
   /** Create (or idempotently adopt by alias) a room as the admin bot → roomId. */
   createRoom(name: string, topic: string, aliasLocalpart?: string, opts?: { tenantId?: string }): Promise<string>
   /** Invite a user to a room as the admin bot (idempotent). */

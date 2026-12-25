@@ -19,7 +19,7 @@ vi.mock('svelte-sonner', () => ({ toast: h.toast }))
 import Page from './+page.svelte'
 
 interface UnitRow { unitId: string; unitName: string; state: string; roomId?: string; roomName?: string }
-interface ArchivedRow { roomId: string; unitId: string; unitName: string; roomName?: string; archivedAt?: string; restorable: boolean; restoreBlockedBy?: 'other_room' | 'unreadable' | 'being_created' }
+interface ArchivedRow { roomId: string; unitId: string; unitName: string; roomName?: string; archivedAt?: string; restorable: boolean; restoreBlockedBy?: 'other_room' | 'unreadable' | 'being_created' | 'held_elsewhere' }
 interface Data { matrix: 'reachable' | 'unreachable'; units: UnitRow[]; archivedRooms: ArchivedRow[] }
 
 const VORSTAND = '!vorstand:matrix.test'
@@ -69,6 +69,20 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('/messages/manage — deleting a room another unit holds too', () => {
+  it('says that the room stays, not that it was deleted', async () => {
+    const { container, fetchMock } = renderPage(archiveData, { role: Role.ITAdmin })
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, data: { roomKept: true } }) })
+    await fireEvent.click(within(archiveRow(container, NEWER)).getByText('Löschen'))
+    await fireEvent.click(within(archiveRow(container, NEWER)).getByText('Bestätigen'))
+
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith(
+      'Der Raum gehört auch einem anderen Gremium und wurde deshalb nicht gelöscht. Von diesem Gremium ist er getrennt.'))
+    expect(h.toast.success).not.toHaveBeenCalledWith('Raum gelöscht')
+    expect(h.invalidateAll).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('/messages/manage — rename (MEDIUM fix: in-app affordance, not window.prompt)', () => {
@@ -229,6 +243,16 @@ describe('/messages/manage — archive', () => {
     const row = archiveRow(container, OLDER)
     expect(within(row).queryByText('Wiederherstellen')).toBeNull()
     expect(row.textContent).toContain('„Plenum“ bekommt gerade einen neuen Raum')
+    expect(row.textContent).not.toContain('hat bereits einen neuen Raum')
+  })
+
+  it('says a room belongs to another unit, and offers neither restore nor delete for it', () => {
+    const data: Data = { ...archiveData, archivedRooms: [{ roomId: OLDER, unitId: 'ou-2', unitName: 'Plenum', restorable: false, restoreBlockedBy: 'held_elsewhere' }] }
+    const { container } = renderPage(data, { role: Role.ITAdmin })
+    const row = archiveRow(container, OLDER)
+    expect(within(row).queryByText('Wiederherstellen')).toBeNull()
+    expect(within(row).queryByText('Löschen')).toBeNull()
+    expect(row.textContent).toContain('gehört einem anderen Gremium')
     expect(row.textContent).not.toContain('hat bereits einen neuen Raum')
   })
 

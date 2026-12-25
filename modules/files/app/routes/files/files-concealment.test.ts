@@ -44,6 +44,8 @@ vi.mock('$lib/server/files/backend/resolve', () => ({
   resolveFilesBackendOr503: () => ({ propfind: h.propfind }),
 }))
 vi.mock('$lib/server/files/stale-address', () => ({ lookupCurrentAddress: async () => null }))
+// the sidebar loads the page as an administrator too; the storage figure has its own tests
+vi.mock('$lib/server/files/storage-limit', () => ({ assertRoomFor: async () => () => undefined, incomingBytes: () => 0, storageOverview: async () => null }))
 
 import { load as sidebarLoad } from './+page.server'
 import { load as layoutLoad } from './+layout.server'
@@ -66,12 +68,13 @@ const nc = (status: number) =>
 
 /** What Nextcloud shows each person: the folder of a unit they are not in is a 404, their own folders answer. */
 function nextcloudAnswers() {
-  h.propfind.mockImplementation(async (webdavPath: string, uname: string) => {
+  h.propfind.mockImplementation(async (webdavPath: string, uname: string, depth?: string) => {
     const inUnit = (h.memberOf.get(uname) ?? []).includes(UNIT)
     const plain = decodeURIComponent(webdavPath)
     if (plain.includes(MOUNT) && !inUnit && uname !== 'u-admin') throw nc(404)
     if (webdavPath.includes(UNKNOWN)) throw nc(404)
-    return []
+    // Depth 0 answers with the entry that was asked about: every path here is a folder
+    return depth === '0' ? [{ isCollection: true }] : []
   })
 }
 

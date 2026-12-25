@@ -4,6 +4,7 @@
 // could not be read. A failure is logged by its class, never its message.
 import { readAdministrationBodyId } from '$lib/rights/load'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
+import { nameWithoutAddress } from '$lib/server/members/address'
 import { getRollout } from '$lib/server/rollout'
 import { errorToken } from '$lib/server/roster/error-token'
 import { rosterRead } from '$lib/server/roster/ids'
@@ -52,7 +53,8 @@ export async function councilAdminNames(): Promise<string[] | 'unread' | null> {
       subjects.map(async (id) => {
         try {
           const u = await kc.getUser(id)
-          return u.enabled ? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() : ''
+          // first and last name only: an account without them is not named, so its user name is not passed on
+          return u.enabled ? nameWithoutAddress({ firstName: u.firstName, lastName: u.lastName }) : ''
         } catch (err) {
           if (!(err instanceof Error && err.message === 'User not found')) failed.push(errorToken(err))
           return ''

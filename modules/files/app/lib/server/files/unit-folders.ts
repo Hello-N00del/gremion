@@ -196,7 +196,7 @@ export async function currentAddress(urlPath: string): Promise<string | null> {
   const rel = urlPath.replace(/^\/+/, '')
   if (rel === '') return null
   const slash = rel.indexOf('/')
-  const first = safeDecode(slash === -1 ? rel : rel.slice(0, slash))
+  const first = slash === -1 ? rel : rel.slice(0, slash)
   if (isUnitSegment(first)) return null
   const rest = slash === -1 ? '' : rel.slice(slash)
   const key = ownKey()
@@ -216,9 +216,9 @@ export async function currentAddress(urlPath: string): Promise<string | null> {
 
 /**
  * True when `urlPath` is exactly the top level of a unit's folder (its address, or its current mount point).
- * The path is read the way the request is carried out: decoded until it is stable (sanitizeRelPath, which also
- * refuses dot segments and control characters), so an address encoded twice names the same folder here as it
- * does at Nextcloud. A path that guard refuses throws its 400 for the caller.
+ * The path is read the way the request is carried out: it is the decoded path, and sanitizeRelPath refuses dot
+ * segments and control characters and keeps the name as written, so this asks about the same name Nextcloud is
+ * asked for. A path that guard refuses throws its 400 for the caller.
  */
 export async function isUnitFolderRoot(urlPath: string, lookup: FolderLookup = createFolderLookup()): Promise<boolean> {
   const segments = sanitizeRelPath(urlPath).split('/').filter(Boolean)

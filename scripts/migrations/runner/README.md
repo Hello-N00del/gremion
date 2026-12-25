@@ -61,6 +61,10 @@ A trigger or an index on an existing table (`trigger-on-existing-table`,
 `index-on-existing-table`) is waivable since the user management migrations
 (kernel-api 0006 to 0009, kernel-data 0068 and 0069). The reason must say which
 lock the statement takes and what the colour that is still serving notices.
+Row security and a policy on an existing table (`rls-on-existing-table`,
+`policy-on-existing-table`) are waivable under the same two conditions
+(kernel-data 0071). The reason must also say which rows the colour that is
+still serving gets back afterwards.
 Continuous deployment does not upgrade to a release with a new waiver on its
 own: it holds it as `waived_migration` and the release goes out by a hand
 upgrade.

@@ -8,9 +8,19 @@ import {
   endKernelMembership, prepareKernel, seedKernelMembership, seedKernelOffice, seedKernelPerson, seedKernelUnit, setRosterMode,
   type KernelPerson, type KernelUnit,
 } from '../testing/kernel-mode'
-import { ensureResourceRow, getResource, markResourceOk } from './ledger'
+import { inKernel } from '../../roster/testing/idt-fixture'
+import { ensureResourceRow, getResource, GIVE_UP_AFTER_SECONDS, markResourceOk } from './ledger'
+import { getMemberOps, listDueMemberOps } from './member-ops'
+import { enqueueDormantRemoveOps } from './member-remove-guard'
 import { RECONCILE_ACTOR, RECONCILE_MAX_REMOVALS, reconcileRemovals, reconcileRemovalsTick } from './reconcile-removals'
 import type { Adapters, ProvisioningSubsystem } from './types'
+import { drainDueMemberOps } from './worker'
+
+// the real helpers, with the one write wrapped so that a test can make it fail
+vi.mock('./member-remove-guard', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./member-remove-guard')>()
+  return { ...real, enqueueDormantRemoveOps: vi.fn(real.enqueueDormantRemoveOps) }
+})
 
 interface Fakes {
   adapters: Adapters
@@ -278,5 +288,149 @@ describe('reconcileRemovalsTick', () => {
       for (const r of reports) seen.add(r.unitId)
     }
     expect([...seen].sort()).toEqual(units.map((u) => u.anchor.id).sort())
+  })
+})
+
+describe('reconcileRemovals: chat room and folder follow the group', () => {
+  // the drain acts on every due row of the database: start from none
+  beforeEach(async () => { await getDb()`DELETE FROM provisioning_member_ops` })
+
+  /** A world whose unit also holds a chat room and a folder. */
+  async function outside() {
+    const w = await world()
+    for (const [subsystem, externalId] of [['matrix', '!room'], ['nextcloud', '7']] as const) {
+      await ensureResourceRow(w.u.anchor.id, subsystem)
+      await markResourceOk(w.u.anchor.id, subsystem, externalId)
+    }
+    await setRosterMode('kernel')
+    return w
+  }
+
+  /** Adapters whose chat and folder removals are recorded apart from the group's. */
+  function recording(f: Fakes) {
+    const calls: string[] = []
+    const record = (name: 'matrix' | 'nextcloud'): ProvisioningSubsystem => ({
+      ...f.adapters[name],
+      async removeMember(external, subject) { calls.push(`${name} ${external} ${subject}`) },
+    })
+    return { calls, adapters: { ...f.adapters, matrix: record('matrix'), nextcloud: record('nextcloud') } }
+  }
+
+  const rowsOf = async (unitId: string) =>
+    (await getMemberOps(unitId)).map((o) => `${o.subsystem} ${o.user_keycloak_id} ${o.status}`).sort()
+
+  it('a membership whose end date has passed queues the chat and folder removal, and the drain carries it out', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const rec = recording(f)
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} pending`, `nextcloud ${w.gone.subject} pending`])
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls.sort()).toEqual([`matrix !room ${w.gone.subject}`, `nextcloud 7 ${w.gone.subject}`])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} ok`, `nextcloud ${w.gone.subject} ok`])
+  })
+
+  it('a person placed as office holder right after the removal keeps chat and folder: no open row is left', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject], { afterRemove: async (u) => { if (u === w.gone.subject) await seedKernelOffice(customerId, w.u, w.gone) } })
+    const rec = recording(f)
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).readded).toEqual([w.gone.subject])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([])
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls).toEqual([])
+  })
+
+  it('a person placed for a later date right after the removal keeps chat and folder too', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject], { afterRemove: async (u) => { if (u === w.gone.subject) await seedKernelMembership(customerId, w.u, w.gone, { validFrom: 'current_date + 7' }) } })
+    const rec = recording(f)
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).readded).toEqual([w.gone.subject])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([])
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls).toEqual([])
+  })
+
+  /** Each places the person and returns what ends that placement again. */
+  it.each([
+    ['as office holder', async (w: Awaited<ReturnType<typeof outside>>) => {
+      const { tenureId } = await seedKernelOffice(customerId, w.u, w.gone)
+      return () => inKernel(getDb(), customerId, async (tx) => {
+        await tx`UPDATE idt.tenure SET ended_on = greatest(starts_on, current_date), end_reason = 'removed', ended_at = now(), updated_by_kind = 'system', updated_by = NULL WHERE tenure_id = ${tenureId}`
+      })
+    }],
+    ['for a later date', async (w: Awaited<ReturnType<typeof outside>>) => {
+      const membershipId = await seedKernelMembership(customerId, w.u, w.gone, { validFrom: 'current_date + 7' })
+      return () => endKernelMembership(customerId, membershipId)
+    }],
+  ])('a person placed %s between the pass and the drain keeps chat and folder until that placement ends', async (_how, place) => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const rec = recording(f)
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
+    const end = await place(w)
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls).toEqual([])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} pending`, `nextcloud ${w.gone.subject} pending`])
+    expect(await listDueMemberOps()).toEqual([])
+
+    await end()
+    // the hour the rows wait has passed
+    await getDb()`UPDATE provisioning_member_ops SET next_attempt_at = NULL`
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls.sort()).toEqual([`matrix !room ${w.gone.subject}`, `nextcloud 7 ${w.gone.subject}`])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} ok`, `nextcloud ${w.gone.subject} ok`])
+  })
+
+  it('a group removal that fails leaves the rows due, and the next pass adds none beside them', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const rec = recording(f)
+    rec.adapters.keycloak = { ...rec.adapters.keycloak, async removeMember() { throw new Error('keycloak down') } }
+    const pass = async () => expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).failed).toBe(1)
+    await pass()
+    await pass()
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} pending`, `nextcloud ${w.gone.subject} pending`])
+    expect((await listDueMemberOps()).map((o) => o.user_keycloak_id)).toEqual([w.gone.subject, w.gone.subject])
+    // the drain finishes them while the group still refuses: the next pass writes nothing new
+    await drainDueMemberOps(rec.adapters)
+    await pass()
+    await drainDueMemberOps(rec.adapters)
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} ok`, `nextcloud ${w.gone.subject} ok`])
+    expect(rec.calls).toHaveLength(2)
+  })
+
+  it('a removal that finished before a later placement ended is written again', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const rec = recording(f)
+    await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })
+    await drainDueMemberOps(rec.adapters)
+    await endKernelMembership(customerId, await seedKernelMembership(customerId, w.u, w.gone, AGAIN))
+    await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls).toHaveLength(4)
+  })
+
+  it('a removal that had given up is taken up again by the tick and carried out, though the person has left the group', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    const rec = recording(f)
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: rec.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
+    await getDb()`UPDATE provisioning_member_ops SET status = 'failed', attempts = 30, next_attempt_at = now() + interval '1 hour',
+      first_failed_at = now() - make_interval(secs => ${GIVE_UP_AFTER_SECONDS + 60})`
+    expect(await listDueMemberOps()).toEqual([])
+    await reconcileRemovalsTick({ adapters: rec.adapters, kc: { getGroupMembers: vi.fn(async () => []) } as never })
+    await drainDueMemberOps(rec.adapters)
+    expect(rec.calls.sort()).toEqual([`matrix !room ${w.gone.subject}`, `nextcloud 7 ${w.gone.subject}`])
+    expect(await rowsOf(w.u.anchor.id)).toEqual([`matrix ${w.gone.subject} ok`, `nextcloud ${w.gone.subject} ok`])
+  })
+
+  it('rows that cannot be written keep the person in the group, so the next pass tries again', async () => {
+    const w = await outside()
+    const f = fakes([w.current.subject, w.gone.subject])
+    vi.mocked(enqueueDormantRemoveOps).mockRejectedValueOnce(new Error('database away'))
+    expect(await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).toMatchObject({ removed: [], failed: 1 })
+    expect(f.removed).toEqual([])
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
   })
 })

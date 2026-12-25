@@ -121,3 +121,16 @@ describe('isOwnHref', () => {
     expect(isOwnHref(USER + 'b/', USER + 'a')).toBe(false)
   })
 })
+
+describe('NextcloudClient.propfind of depth 0', () => {
+  it.each([
+    ['a file', 'README', false],
+    ['a folder', 'Sitzung 12.03', true],
+  ])('answers with the entry that was asked about: %s', async (_what, name, collection) => {
+    const xml = multistatus([{ href: USER + davEncode(name) + (collection ? '/' : ''), collection }])
+
+    const entries = await clientAnswering(xml).propfind(routePath(name), 'u-1', '0')
+
+    expect(entries.map((e) => e.isCollection)).toEqual([collection])
+  })
+})

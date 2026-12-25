@@ -1045,10 +1045,10 @@ exit 0'
     [[ "$output" == *"cannot change in place"* ]]
     [[ "$output" == *"needs a new ops realm"* ]]
     [[ "$output" == *"step 8a of docs/ops/runbook/upgrade.md does not apply"* ]]
-    [[ "$output" != *"is brought up to this one with kcadm"* ]]
+    [[ "$output" != *"so its template is the difference"* ]]
 }
 
-@test "init --realm-only --keycloak-container: a realm made by an earlier TEMPLATE (same origin, another fingerprint) is refused with the upgrade runbook's step 8a, not as an origin change" {
+@test "init --realm-only --keycloak-container: a realm made by an earlier TEMPLATE (same origin, another fingerprint) is refused with the upgrade runbook's step 8a and no automatic repair, not as an origin change" {
     shim_kcadm
     KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=unit-kc-admin-secret \
         run "$LAUNCHER" init --realm-only --keycloak-container kc-fixture --panel-origin https://panel.fixture.example
@@ -1061,8 +1061,12 @@ exit 0'
     [ "$status" -eq 1 ]
     [[ "$output" == *"differs"* ]]
     [[ "$output" == *"the origin is the one it was made for, so its template is the difference"* ]] || { echo "$output"; return 1; }
-    [[ "$output" == *"docs/ops/runbook/upgrade.md, step 8a (read its precondition first)"* ]]
+    [[ "$output" == *"docs/ops/runbook/upgrade.md, step 8a"* ]]
+    [[ "$output" == *"This --keycloak-container path has no automatic repair"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"applies only to a realm the pooled stack's own init made"* ]]
+    [[ "$output" != *"precondition"* ]]
     [[ "$output" != *"cannot change in place"* ]]
+    ! grep -q 'update ' "$SHIM_LOG" || { echo "the refusal wrote to the realm"; return 1; }
     # a realm whose client cannot be read: the cause is not known, the error is said (short), and both remedies are named
     touch "${GREMION_ROOT}/kc-clients-unreadable"
     KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=unit-kc-admin-secret \
@@ -1155,7 +1159,8 @@ exit 0'
     [ "$status" -eq 1 ]
     [[ "$output" == *"it was made for the panel origin https://panel.fixture.example, and its fingerprint is not the current template's for https://panel.fixture.example either, so the origin and the template both differ"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"cannot change in place"* ]]
-    [[ "$output" == *"step 8a (read its precondition first)"* ]]
+    [[ "$output" == *"docs/ops/runbook/upgrade.md, step 8a"* ]]
+    [[ "$output" != *"precondition"* ]]
     [[ "$output" != *"does not say which origin"* ]]
     [[ "$output" != *"step 8a of docs/ops/runbook/upgrade.md does not apply"* ]]
 }

@@ -200,6 +200,19 @@ describe('vendorRoleSeedSql (@gremion/rights/testing)', () => {
   it('module rights carry a module id and kernel rights none (the table check ties them to the key prefix)', () => {
     expect(sql).toContain("('idt.public.read', (SELECT idt.current_customer_id()), NULL,")
     expect(sql).toMatch(/\('newsletter\.send', \(SELECT idt\.current_customer_id\(\)\), md5\('gremion-module:publishing'\)::uuid,/)
+    for (const r of RIGHTS.filter((x) => x.key.startsWith('idt.'))) expect(sql, r.key).toContain(`('${r.key}', (SELECT idt.current_customer_id()), NULL,`)
+  })
+
+  // the table check asks for an owner id on every gov.* row, so the meeting rights of the governance core carry a fixed one
+  it('the meeting rights of the governance core carry the core owner id, the poll rights the votes module id', () => {
+    const core = [
+      'gov.nonpublic.read', 'gov.agenda_item.propose', 'gov.motion.propose', 'gov.protocol.take', 'gov.meeting.chair',
+      'gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold',
+    ]
+    for (const k of core) expect(sql, k).toContain(`('${k}', (SELECT idt.current_customer_id()), 'db14827c-da8c-c48c-d80e-caa8fb89f3c7'`)
+    for (const k of ['gov.votes.view', 'gov.poll.use', 'gov.poll.create', 'gov.poll.manage']) {
+      expect(sql, k).toContain(`('${k}', (SELECT idt.current_customer_id()), md5('gremion-module:votes')::uuid,`)
+    }
   })
 
   it('no role row carries a statute-bound key', () => {

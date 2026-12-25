@@ -43,13 +43,25 @@ names are in [`tenant_domain`](../gremion-ui/migrations-control/004_tenant_domai
 
 Another word for a tenant, used by the control panel, the provisioning library and the `plt`,
 `idt` and `gov` schemas. There is no separate customer table: a `customer_id` is the `id` of the
-tenant row, as [`store.ts`](../services/kernel-api/src/tenancy/store.ts) shows.
+tenant row, as [`registry.ts`](../packages/service-auth/src/registry.ts) shows.
 
 ### Realm
 
 The Keycloak realm of one tenant, holding its user accounts and realm roles. The tenant row
 names it (`realm_name`, unique):
 [`003_tenant_uniques.sql`](../gremion-ui/migrations-control/003_tenant_uniques.sql).
+
+### User name
+
+The Keycloak `username` of an account. The app and the provisioner give a new account a random
+one, such as `k7md-x3qp`
+([`neutral-username.ts`](../gremion-ui/src/lib/server/tenant/provisioner/neutral-username.ts)):
+it says nothing about the person or their address. People sign in with their address. The chat
+account and the member's page address carry the user name, so it is not changed afterwards
+(`editUsernameAllowed` is off). Accounts made earlier keep the name they have, and an operator
+added with `gremion-tenant operator add --keycloak-container` has their address as the name. To
+find a person's account, search by the address or the Keycloak id. The member page address, the
+sender names in the chat and the two probes look an account up by the user name.
 
 ### Control panel
 
@@ -470,6 +482,7 @@ The main terms of the modules, with the file that defines their tables.
 | Board, stack, card | A task board of an org unit, its columns and tasks | [web app](../gremion-ui/migrations/0034_deck_board.sql), [board leaf](../modules/board/migrations/001_init.sql) |
 | Election | A Helios ballot linked to a committee | [`committee_elections`](../gremion-ui/migrations/0004_committee_elections.sql) |
 | Poll | An open poll held in Nextcloud Polls, listed together with Helios ballots | no table of its own: [votes](../modules/votes/README.md) |
+| Chat poll | An opinion poll in a chat room, not a resolution; its start, votes and end are events of the room | no table of its own: [messaging](../modules/messaging/README.md) |
 | File | A document in Nextcloud, browsed and edited through the module | no table of its own: [files](../modules/files/README.md) |
 | Chat room, call | Matrix rooms and LiveKit calls | no table of its own: [messaging](../modules/messaging/README.md) |
 | Handover track, event, snapshot | Passing an office's records to successors, and the sealed copy | [handover](../modules/handover/migrations/001_init.sql) |

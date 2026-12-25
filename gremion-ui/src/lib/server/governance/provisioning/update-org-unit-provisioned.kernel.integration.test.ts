@@ -16,7 +16,7 @@ import type { Adapters, ProvisioningSubsystem } from './types'
 function adapter(name: ProvisioningSubsystem['name'], seen: string[]): ProvisioningSubsystem {
   return {
     name,
-    async ensureResource(unit, _ctx, existing) { seen.push(unit.name); return { externalId: existing ?? `${name}-1` } },
+    async ensureResource(unit, _ctx, existing) { seen.push(unit.name); return { externalId: existing ?? `${name}-${unit.id}` } },
     async removeResource() {}, async addMember() {}, async removeMember() {}, async reconcileMembers() {},
   }
 }
@@ -82,6 +82,27 @@ describe('updateOrgUnitProvisioned in kernel mode', () => {
     const out = await updateOrgUnitProvisioned(u.anchor.id, { parentId: parent.anchor.id }, adapters([]))
     expect(out?.parent_id).toBe(parent.anchor.id)
     expect((await getOrgUnit(u.anchor.id))?.parent_id).toBe(parent.anchor.id)
+  })
+
+  it('a move takes the sign-in group of the unit under the group of the new parent, and a rename leaves it', async () => {
+    const parent = await seedKernelUnit(customerId, { name: 'Rat', kind: 'council' })
+    const u = await seedKernelUnit(customerId, { name: 'Referat' })
+    await ensureResourceRow(u.anchor.id, 'keycloak')
+    await markResourceOk(u.anchor.id, 'keycloak', 'group-unit')
+    await ensureResourceRow(parent.anchor.id, 'keycloak')
+    await markResourceOk(parent.anchor.id, 'keycloak', 'group-parent')
+    await setRosterMode('kernel')
+    const moves: Array<[string, string]> = []
+    const using = adapters([])
+    using.keycloak.moveResource = async (id, under) => { moves.push([id, under]) }
+
+    await updateOrgUnitProvisioned(u.anchor.id, { parentId: parent.anchor.id }, using)
+    expect(moves).toEqual([['group-unit', 'group-parent']])
+    expect((await getResource(u.anchor.id, 'keycloak'))?.status).toBe('ok')
+
+    await updateOrgUnitProvisioned(u.anchor.id, { name: 'Praesidium' }, using)
+    await updateOrgUnitProvisioned(u.anchor.id, { parentId: parent.anchor.id }, using) // the parent it has already
+    expect(moves).toHaveLength(1)
   })
 
   it('the same UPDATE without the structure setting raises roster_frozen', async () => {

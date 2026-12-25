@@ -10,6 +10,23 @@ import { requireTenant } from '$lib/server/tenant/context'
 import { resolvePaletteId } from '$lib/theme/instance-theme'
 import { semesterLabel } from '$lib/semester'
 
+/** Stands for the host of the page, whatever it is called: a value that resolves away from it names another one. */
+const THIS_HOST = 'http://this-host.invalid'
+let warnedLogo = false
+
+/** The configured logo when the pages may load it (a path on their host, or data:), else null: the letter mark. */
+function localLogo(value: string | null): string | null {
+  if (!value) return null
+  if (value.startsWith('data:')) return value
+  // the URL parser reads the value as the browser does: `//host`, `/\host` and a tab between the slashes are other hosts
+  if (URL.parse(value, THIS_HOST)?.origin === THIS_HOST) return value
+  if (!warnedLogo) {
+    warnedLogo = true
+    console.warn('[config] brand.logo_url is not a path on this host, so the letter mark is shown')
+  }
+  return null
+}
+
 /** Map a (per-tenant) GremionConfig to the client-safe Brand model. Canonical
  *  mapping previously inlined in routes/+layout.server.ts loadBrand.
  *
@@ -35,7 +52,7 @@ export function brandFromConfig(cfg: GremionConfig, now: Date = new Date()): Bra
     // string to the client, same as the pre-#22 behaviour normalized `?? null`
     // for an absent field, now extended to also curate a present-but-invalid one).
     palette: resolvePaletteId(cfg.brand.palette),
-    logoUrl: cfg.brand.logo_url ?? null,
+    logoUrl: localLogo(cfg.brand.logo_url),
   }
 }
 

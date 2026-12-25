@@ -15,6 +15,7 @@ interface Seen {
 }
 
 const ADDRESS = 'someone.private@example.org'
+const NEUTRAL = /^[a-z][a-z0-9]{3}-[a-z0-9]{4}$/
 const NAME = 'Privatename'
 const ID = '00000000-0000-7000-8000-000000000001'
 
@@ -144,15 +145,21 @@ describe('findUserByEmail', () => {
 describe('createInvitedUser', () => {
   const input = { email: ADDRESS.toUpperCase(), firstName: NAME, lastName: 'Surname', locale: 'de' as const, requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'] }
 
-  it('posts the user with the safe username, the locale attribute and the actions, and takes the id from the Location header', async () => {
-    const { kc, seen } = clientWith([new Response(null, { status: 201, headers: { Location: `http://keycloak:8080/auth/admin/realms/realm-x/users/${ID}` } })])
+  const created = () => new Response(null, { status: 201, headers: { Location: `http://keycloak:8080/auth/admin/realms/realm-x/users/${ID}` } })
+  const nameClash = () => new Response('{"errorMessage":"User exists with same username"}', { status: 409 })
+  const usernameOf = (call: Seen) => (call.body as { username: string }).username
+
+  it('posts the user with a neutral username, the locale attribute and the actions, and takes the id from the Location header', async () => {
+    const { kc, seen } = clientWith([created()])
     expect(await kc.createInvitedUser(input)).toBe(ID)
+    expect(usernameOf(seen[0]!)).toMatch(NEUTRAL)
+    for (const part of ['someone', 'private', 'example', NAME.toLowerCase()]) expect(usernameOf(seen[0]!)).not.toContain(part)
     expect(seen[0]).toEqual({
       method: 'POST',
       path: '/users',
       query: '',
       body: {
-        username: 'someone.private_40example.org',
+        username: expect.any(String),
         email: ADDRESS,
         firstName: NAME,
         lastName: 'Surname',
@@ -170,8 +177,9 @@ describe('createInvitedUser', () => {
   })
 
   it('a 409 for the address is user_exists, with no Keycloak text', async () => {
-    const { kc } = clientWith([new Response(`{"errorMessage":"User exists with same email ${ADDRESS}"}`, { status: 409 })])
+    const { kc, seen } = clientWith([new Response(`{"errorMessage":"User exists with same email ${ADDRESS}"}`, { status: 409 })])
     const err = await kc.createInvitedUser(input).catch((e: unknown) => e)
+    expect(seen.map((c) => c.method)).toEqual(['POST']) // a second invitation of one address: no second try, no second account
     expect(err).toBeInstanceOf(KcUserExistsError)
     expect(err).toBeInstanceOf(KcAdminError)
     expect((err as KcUserExistsError).code).toBe('user_exists')
@@ -184,9 +192,18 @@ describe('createInvitedUser', () => {
     await expect(kc.createInvitedUser(input)).rejects.toMatchObject({ code: 'user_exists' })
   })
 
-  it('a username that another account holds (no account has the address) is username_taken', async () => {
-    const { kc } = clientWith([new Response('{"errorMessage":"User exists with same username"}', { status: 409 }), json([])])
+  it('a username that another account holds is drawn again', async () => {
+    const { kc, seen } = clientWith([nameClash(), json([]), created()])
+    expect(await kc.createInvitedUser(input)).toBe(ID)
+    expect(seen.map((c) => c.method)).toEqual(['POST', 'GET', 'POST'])
+    expect(usernameOf(seen[2]!)).toMatch(NEUTRAL)
+    expect(usernameOf(seen[2]!)).not.toBe(usernameOf(seen[0]!))
+  })
+
+  it('when every drawn name is held it is username_taken, after five tries', async () => {
+    const { kc, seen } = clientWith(Array.from({ length: 5 }, () => [nameClash(), json([])]).flat())
     await expect(kc.createInvitedUser(input)).rejects.toMatchObject({ code: 'username_taken', status: 409 })
+    expect(seen.filter((c) => c.method === 'POST')).toHaveLength(5)
   })
 
   it('any other refusal is a KcAdminError with the status and no text', async () => {

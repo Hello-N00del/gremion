@@ -17,6 +17,8 @@
 //   reconcile [--verify-only] <slug>|--all          the realm contract incl. smtp-server (repair: host), plus the kernel audit-append-only,
 //                                                   purger-connect, kernel-api-nats-seed and kernel-app-reader checks (apply re-ensures what an older release never gave)
 //   status <slug>                                   provisioning status JSON on STDOUT
+//   governance-ensure <slug>|--all --operator <uuid> [--check]
+//                                                   create or check a customer's governance database
 //   operator-add <email> [--no-mail]                an operator in the ops realm `platform` (Q5, Q23)
 //   delete <slug>                                   crypto-shred delete (kernel database by tenant id)
 //   bootstrap-provisioner                           the least-privilege Keycloak provisioner SA
@@ -97,8 +99,10 @@ import {
   configPathForTenant,
   type Tenant,
 } from '../src/lib/server/tenant/registry'
-import { KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
+import { adminApiStatus, KcProvisionApi, masterAdminClientId, type KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
+import { createWithNeutralUsername } from '../src/lib/server/tenant/provisioner/neutral-username'
 import { opsRealmFingerprint, opsRealmRefusal, readStoredPanelClient } from './ops-realm-refusal'
+import { formerOpsTemplates, repairOpsRealm } from '../src/lib/server/tenant/provisioner/ops-realm-repair'
 import { appLoginPassword, customerAdapters, governanceServer, kernelServer, reconcileKernelAudit } from '../src/lib/server/tenant/provisioner/customer-adapters'
 import { adoptionLine, projectionNote } from '../src/lib/server/tenant/provisioner/kernel-adoption'
 import { kernelApiSeedDeps, reconcileKernelApiSeed, reconcileKernelAppReader, reconcilePurgerConnect } from '../src/lib/server/tenant/provisioner/reconcile-reensure'
@@ -123,6 +127,7 @@ import { KARENZ_USAGE, KARENZ_VERBS, karenzVerb, liveModuleDatabases, liveModule
 import { IMPORT_USAGE, IMPORT_VERBS, importVerb } from './tenant-provision-import'
 import { PURGE_USAGE, PURGE_VERBS, purgeVerb } from './tenant-provision-purge'
 import { MODULE_USAGE, MODULE_VERBS, moduleVerb } from './tenant-provision-modules'
+import { GOVERNANCE_ENSURE_USAGE, GOVERNANCE_ENSURE_VERBS, governanceEnsureVerb } from '../src/lib/server/tenant/provisioner/governance-ensure'
 import { parseDpiaMap, scratchFixturesAllowed } from './tenant-provision-scratch'
 
 const repoRoot = join(import.meta.dirname, '..', '..')
@@ -504,7 +509,7 @@ function moduleServerFor(adminUrl: string): ModuleServer & { close(): Promise<vo
  */
 function resolveLiveEnv(needEdge: boolean, needGovernance: boolean) {
   // `needGovernance`: only create (phase A makes the customer's governance database and credential file)
-  // reads the governance server. Every other live verb (suspend, resume, activate, record-step, the gate,
+  // and governance-ensure read the governance server. Every other live verb (suspend, resume, activate, record-step, the gate,
   // import and Karenz verbs) must keep working on a host that has not brought the governance server up
   // yet, so it neither requires GOVERNANCE_PG_ADMIN_FILE nor touches GOVERNANCE_SECRETS_DIR. `delete`
   // reads them itself (it drops the governance database).
@@ -677,10 +682,11 @@ function panelOrigin(): string {
 
 /**
  * The ops realm: create when absent, skip when equal (the template fingerprint
- * stored on the realm matches), fail when different. The control-panel client
+ * stored on the realm matches), bring up to date when an earlier template made
+ * it, fail on any other difference. The control-panel client
  * secret goes to a 0600 file, never to stdout.
  */
-async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ created: boolean }> {
+async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ created: boolean; updated?: boolean }> {
   const origin = panelOrigin()
   const templateText = readFileSync(join(kcDir, 'realm-export.ops.json'), 'utf-8')
   const fingerprint = opsRealmFingerprint(templateText, origin)
@@ -706,7 +712,13 @@ async function ensureOpsRealm(kc: KcProvisionApi, raw: KcTransport): Promise<{ c
     // an expired session, an unparsable answer) is not "the client names no origin": readStoredPanelClient
     // returns the short, masked error, and it goes to the refusal with the rest (ops-realm-frontend.test.ts).
     const stored = await readStoredPanelClient(raw, OPS_REALM)
-    const why = opsRealmRefusal({ realm: OPS_REALM, templateText, origin, storedFingerprint: have, ...stored })
+    const why = opsRealmRefusal({ realm: OPS_REALM, templateText, formerTemplates: formerOpsTemplates().map((t) => t.text), origin, storedFingerprint: have, ...stored })
+    // Same origin, the fingerprint of an earlier template: that template made the realm. The repair sets what the
+    // present one says and stamps the realm only when nothing differs any more (upgrade runbook step 8a).
+    if (why.kind === 'template' && have) {
+      await repairOpsRealm({ raw, kc, templateText, origin, stamp: { [OPS_FINGERPRINT_ATTR]: fingerprint, frontendUrl }, log })
+      return { created: false, updated: true }
+    }
     throw new ProvisioningError('PRECONDITION', `${why.message}; refusing to overwrite an ops realm by hand`)
   }
   const secretPath = process.env.OPS_CLIENT_SECRET_FILE ?? join(tenantSecretsDir(), 'platform_client_control-panel')
@@ -737,7 +749,7 @@ async function cmdInit(): Promise<void> {
   const kc = provisionerKc()
   if (process.argv.includes('--realm-only')) {
     const r = await ensureOpsRealm(kc, rawProvisionerTransport())
-    log(`init --realm-only: ops realm ${r.created ? 'created' : 'present and equal'}`)
+    log(`init --realm-only: ops realm ${r.created ? 'created' : r.updated ? 'brought up to date' : 'present and equal'}`)
     return
   }
   const catalogue = loadModules()
@@ -774,7 +786,7 @@ async function cmdInit(): Promise<void> {
       opsRealm: { ensure: () => ensureOpsRealm(kc, rawProvisionerTransport()) },
       log,
     })
-    log(`init: gremion_platform ${r.platformCreated ? 'created' : 'present'}; ${r.applied.length} migration(s) applied; catalogue rows: +${r.catalogue.insertedModules.length} module(s), +${r.catalogue.insertedVersions.length} version(s); ops realm ${r.opsRealm?.created ? 'created' : 'present'}`)
+    log(`init: gremion_platform ${r.platformCreated ? 'created' : 'present'}; ${r.applied.length} migration(s) applied; catalogue rows: +${r.catalogue.insertedModules.length} module(s), +${r.catalogue.insertedVersions.length} version(s); ops realm ${r.opsRealm?.created ? 'created' : r.opsRealm?.updated ? 'brought up to date' : 'present'}`)
     for (const u of r.catalogue.undecided) log(`init: ${u.moduleKey} not loaded (${u.reason})`)
     for (const row of r.catalogue.load) if (row.provisional) log(`init: ${provisionalNote(row)}`)
     const panel = await ensurePanelRequester({ kernelAdmin, openAdminOn, role: panelRole, password: panelPassword, controlDatabase })
@@ -984,14 +996,19 @@ async function cmdOperatorAdd(): Promise<void> {
     return
   }
   const temporary = randomBytes(18).toString('base64url')
-  await raw('POST', `/admin/realms/${OPS_REALM}/users`, {
-    username: email.toLowerCase(),
-    email: email.toLowerCase(),
-    enabled: true,
-    emailVerified: true,
-    requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'],
-    credentials: [{ type: 'password', value: temporary, temporary: true }],
-  })
+  // No account holds the address (looked up above), so a conflict is about the drawn username. Sign-in is by address.
+  await createWithNeutralUsername(
+    (username) =>
+      raw('POST', `/admin/realms/${OPS_REALM}/users`, {
+        username,
+        email: email.toLowerCase(),
+        enabled: true,
+        emailVerified: true,
+        requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'],
+        credentials: [{ type: 'password', value: temporary, temporary: true }],
+      }),
+    (err) => adminApiStatus(err) === 409,
+  )
   const [user] = ((await raw('GET', `/admin/realms/${OPS_REALM}/users?email=${encodeURIComponent(email.toLowerCase())}&exact=true`)) as Array<{ id: string }>) ?? []
   if (!user?.id) throw new Error(`operator ${email} is absent after create`)
   const role = await raw('GET', `/admin/realms/${OPS_REALM}/roles/operator`)
@@ -1238,6 +1255,7 @@ const USAGE = `usage: tenant-create <verb> ...
   suspend <slug> --operator <uuid> | resume <slug> --operator <uuid>
   reconcile [--verify-only] <slug>|--all [--sender-json <json>]
   status <slug>
+${GOVERNANCE_ENSURE_USAGE}
   operator-add <email> [--no-mail]
   delete <slug> | bootstrap-provisioner [--adopt-realm <realm>] | materialize-config <slug> [--config <path>]
   request-verify <request-id>   (TASK-043d: the executor's trusted-layer verdict, one JSON line)
@@ -1278,6 +1296,16 @@ async function main(): Promise<void> {
       return cmdSuspendResume(verb)
     case 'status':
       return cmdStatus()
+    // the governance database of an existing customer, created or checked (provisioner/governance-ensure.ts)
+    case 'governance-ensure':
+      if (!GOVERNANCE_ENSURE_VERBS.has(verb)) throw new UsageError(`unknown verb ${verb}`)
+      return governanceEnsureVerb(verb, {
+        args: process.argv.slice(3),
+        listSlugs: async () => (await listTenants()).map((t) => t.slug),
+        withDeps: (fn) => withLive({ needGovernance: true }, fn),
+        usage: (m) => new UsageError(m),
+        log,
+      })
     case 'operator-add':
       return cmdOperatorAdd()
     case 'reconcile':

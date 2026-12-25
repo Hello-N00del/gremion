@@ -55,8 +55,19 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   getResource: async (unitId: string) => (db.ledger.has(unitId) ? { external_id: db.ledger.get(unitId) } : null),
 }))
 
+// The storage limit reads across the whole instance by design and has its own two-customer tests
+// (storage-limit.test.ts): here it lets everything through. The size a copy reads is NOT stubbed: it goes to the
+// recording fake with the caller's bearer, like every other request.
+vi.mock('$lib/server/files/storage-limit', () => ({
+  assertRoomFor: async () => () => undefined,
+  incomingBytes: () => 0,
+  storageOverview: async () => ({ usedBytes: 0, limitBytes: 1, personalFoldersMissing: false }),
+}))
+
 import { GET as listOrDownload, PUT, DELETE, PATCH } from '../../../routes/api/files/[...path]/+server'
-import { POST as uploadChunk } from '../../../routes/api/files/upload-chunk/+server'
+import {
+  POST as uploadChunk, GET as entryGet, PUT as entryPut, DELETE as entryDelete, PATCH as entryPatch,
+} from '../../../routes/api/files/upload-chunk/+server'
 import { GET as editToken } from '../../../routes/api/files/edit-token/[...path]/+server'
 import { load as editPage } from '../../../routes/files/edit/[...path]/+page.server'
 import { load as filesPage } from '../../../routes/files/+page.server'
@@ -183,7 +194,7 @@ class FakeNextcloud {
           else kids.set(`${key}/${rest.slice(0, slash)}`, true)
         }
         const row = (href: string, coll: boolean) =>
-          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`
+          `<d:response><d:href>${href.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop><d:displayname>${href.replace(/\/$/, '').split('/').pop()}</d:displayname><d:getlastmodified>Mon, 09 Nov 2026 10:00:00 GMT</d:getlastmodified><d:getetag>"e"</d:getetag><d:resourcetype>${coll ? '<d:collection/>' : ''}</d:resourcetype>${coll ? '' : `<d:getcontentlength>${this.files.get(href)?.length ?? 0}</d:getcontentlength>`}</d:prop></d:propstat></d:response>`
         const rows = isDir ? [row(`${key}/`, true), ...[...kids].map(([k, coll]) => row(coll ? `${k}/` : k, coll))] : [row(key, false)]
         return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows.join('')}</d:multistatus>`, { status: 207 })
       }
@@ -212,6 +223,7 @@ class FakeNextcloud {
         return new Response(null, { status: 201 })
       }
     }
+    if (m === 'MKCOL' && /^\/remote\.php\/dav\/uploads\/[^/]+\/[^/]+$/.test(path)) return new Response(null, { status: 201 })
     const up = /^\/remote\.php\/dav\/uploads\/([^/]+)\/([^/]+)\/(.+)$/.exec(path)
     if (up) {
       const key = `${up[1]}/${up[2]}`
@@ -289,6 +301,10 @@ const R = {
   del: 'DELETE /api/files/[...path]',
   patch: 'PATCH /api/files/[...path]',
   chunk: 'POST /api/files/upload-chunk',
+  entryList: 'GET /api/files/upload-chunk',
+  entryPut: 'PUT /api/files/upload-chunk',
+  entryDel: 'DELETE /api/files/upload-chunk',
+  entryPatch: 'PATCH /api/files/upload-chunk',
   edit: 'GET /api/files/edit-token/[...path]',
   editPage: 'LOAD /files/edit/[...path]',
   filesPathPage: 'LOAD /files/[...path]',
@@ -456,6 +472,64 @@ describe('positive controls: A and B each reach their own data, with their own b
   })
 })
 
+// A file or folder called "upload-chunk" at the top level: its address is the chunk route's, which hands every other
+// method to the files route. The address names no path, so whatever an event carries there is not looked at.
+describe('the entry called upload-chunk: A reaches its own and never B\'s', () => {
+  const entry = (as: SessionUser, token: string, p: Parameters<typeof event>[2]) => event(as, token, { route: '/api/files/upload-chunk', ...p })
+  const bEntry = () => expect(nc.read(B_ID, 'upload-chunk')).toBe('canary-b-entry')
+  const seed = () => {
+    nc.files.set(`${A_ROOT}/upload-chunk`, 'canary-a-entry')
+    nc.files.set(`${B_ROOT}/upload-chunk`, 'canary-b-entry')
+  }
+
+  it('GET, PUT, PATCH and DELETE reach A\'s own entry', async () => {
+    for (const route of [R.entryList, R.entryPut, R.entryPatch, R.entryDel]) controlled.add(route)
+    seed()
+    const m = nc.mark()
+    expect(await ((await call(entryGet, entry(A, 'tok-A', {}))) as Response).text()).toBe('canary-a-entry')
+    await call(entryPut, entry(A, 'tok-A', { method: 'PUT', body: 'new', headers: { 'Content-Type': 'text/plain' } }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBe('new')
+    await call(entryPatch, entry(A, 'tok-A', { method: 'PATCH', body: JSON.stringify({ action: 'copy', destination: 'Docs/copy.txt' }) }))
+    expect(nc.read(A_ID, 'Docs/copy.txt')).toBe('new')
+    await call(entryDelete, entry(A, 'tok-A', { method: 'DELETE' }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBeUndefined()
+    expectConfinedToA(nc.since(m))
+    bEntry()
+  })
+
+  it('GET with another path in the event still reads A\'s own entry', attack(R.entryList, async () => {
+    seed()
+    const res = (await call(entryGet, entry(A, 'tok-A', { path: `../${B_ID}/upload-chunk` }))) as Response
+    expect(await res.text()).toBe('canary-a-entry')
+  }))
+
+  it('PUT by a guest is refused without an upstream request', attack(R.entryPut, async () => {
+    seed()
+    const m = nc.mark()
+    await expect(call(entryPut, entry(user(A_ID, [Role.Guest]), 'tok-A', { method: 'PUT', body: 'x' }))).rejects.toMatchObject({ status: 403 })
+    expect(nc.since(m)).toEqual([])
+    bEntry()
+  }))
+
+  it('DELETE with another path in the event deletes A\'s own entry only', attack(R.entryDel, async () => {
+    seed()
+    await call(entryDelete, entry(A, 'tok-A', { path: `../${B_ID}/upload-chunk`, method: 'DELETE' }))
+    expect(nc.read(A_ID, 'upload-chunk')).toBeUndefined()
+    bEntry()
+  }))
+
+  it('PATCH with a destination that climbs into B is refused', attack(R.entryPatch, async () => {
+    seed()
+    const m = nc.mark()
+    for (const action of ['move', 'copy']) {
+      const body = JSON.stringify({ action, destination: `../${B_ID}/upload-chunk` })
+      await expect(call(entryPatch, entry(A, 'tok-A', { method: 'PATCH', body }))).rejects.toMatchObject({ status: 400 })
+    }
+    expect(nc.since(m)).toEqual([])
+    bEntry()
+  }))
+})
+
 describe('positive control: the editor page', () => {
   it('LOAD /files/edit: A gets an editor url for its own document, in its own folder', async () => {
     controlled.add(R.editPage)
@@ -505,7 +579,8 @@ describe('GET /api/files/[...path]: A cannot read B', () => {
       ...Array.from({ length: 8 }, () => call(listOrDownload, event(B, 'tok-B', { path: 'Docs/b-secret.txt' }))),
     ])
     const reqs = nc.since(m)
-    expect(reqs).toHaveLength(16)
+    // each download first asks what the path is
+    expect(reqs.map((r) => r.method).sort()).toEqual([...Array(16).fill('GET'), ...Array(16).fill('PROPFIND')])
     for (const r of reqs) {
       expect(r.auth === 'Bearer tok-A' ? r.path.startsWith(`${A_ROOT}/`) : r.auth === 'Bearer tok-B' && r.path.startsWith(`${B_ROOT}/`)).toBe(true)
     }
@@ -606,9 +681,9 @@ describe('PATCH /api/files/[...path]: A cannot move or copy from or into B', () 
   }))
 })
 
-describe('POST /api/files/upload-chunk: the admin-credentialed chunk path cannot write outside the caller', () => {
+describe('POST /api/files/upload-chunk: the chunk path cannot write outside the caller', () => {
   const post = (query: string, body = 'chunk') => call(uploadChunk, event(A, 'tok-A', { route: '/api/files/upload-chunk', query, method: 'POST', body }))
-  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', finalPath: 'Docs/x.bin', ...o }).toString()}`
+  const q = (o: Record<string, string>) => `?${new URLSearchParams({ uploadId: 'up-2', chunkIndex: '0', totalChunks: '1', totalSize: '5', finalPath: 'Docs/x.bin', ...o }).toString()}`
 
   for (const [what, p] of TRAVERSALS) {
     it(`finalPath, ${what}: refused before the first chunk leaves`, attack(R.chunk, async () => {
@@ -931,7 +1006,9 @@ describe("LOAD /files/[...path]: an old address leads to the unit's id, and only
     const own = fake.seed(old, [`ou-${KEY_A}-${UNIT_A}`])
     db.ledger.set(UNIT_A, `${own}:ou-${KEY_A}-${UNIT_A}`)
     subsystemOn(fake)
-    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    await expect(loadPath(`${old}/Protokolle`)).rejects.toMatchObject({ status: 302, location: `/files/${UNIT_A}/Protokolle` })
+    // the router hands the path over decoded: an encoded spelling is another name, not this folder's old address
+    await expect(loadPath(`${encodeURIComponent(old)}/Protokolle`)).resolves.toBeTruthy()
   })
 
   it('the editor page redirects the mount point from before a rename to the unit id as well, keeping the tab marker', async () => {
@@ -1085,10 +1162,6 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     ['a trailing dot segment', `${UNIT_A}/.`],
     ['a leading dot segment', `./${UNIT_A}`],
     ['a doubled slash', `${UNIT_A}//`],
-    // the files routes decode an address until it is stable; the guard has to read the same name
-    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
-    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
-    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
   ] as const) {
     it(`PATCH rename: ${what} does not get around the guard on the top level of a unit folder`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1101,6 +1174,26 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
     }))
   }
 
+  // A route parameter is decoded once, by the router. What still looks encoded after that is the name itself, so it
+  // names something else than the unit's folder: Nextcloud is asked for exactly that name, and the folder stays.
+  for (const [what, p] of [
+    ['the mount point encoded twice', encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))],
+    ['the mount point encoded three times', encodeURIComponent(encodeURIComponent(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A))))],
+    ['the unit id with a digit encoded twice', `%2561${UNIT_A.slice(1)}`],
+  ] as const) {
+    it(`PATCH rename: ${what} is a name of its own and leaves the unit folder alone`, attack(R.patch, async () => {
+      const fake = new FakeGroupFolders('array')
+      seedUnitFolder(fake, 'Vorstand')
+      folderRoutes(fake)
+      const m = nc.mark()
+      const outcome = await asA(() => call(PATCH, event(A, 'tok-A', { path: p, method: 'PATCH', body: JSON.stringify({ action: 'rename', destination: 'Anderes' }) }))).then(() => 'done', (e: { status?: number }) => e.status)
+      expect(outcome === 'done' || outcome === undefined).toBe(false)
+      expect(nc.since(m).filter((r) => r.method === 'MOVE').map((r) => r.path)).toEqual([`${A_ROOT}/${p}`])
+      expect(nc.read(A_ID, `${mount(KEY_A, 'Vorstand', UNIT_A)}/Plan.txt`)).toBe('canary-plan')
+      expect([...nc.files.keys()].filter((k) => k.startsWith(`${A_ROOT}/Anderes`))).toEqual([])
+    }))
+  }
+
   for (const action of ['rename', 'move'] as const) {
     it(`the top level of a unit folder cannot be ${action}d through the files API (by address or by mount point); nothing is sent to Nextcloud`, attack(R.patch, async () => {
       const fake = new FakeGroupFolders('array')
@@ -1109,7 +1202,7 @@ describe("a unit's folder through the files API: shown by the unit's name, addre
       const m = nc.mark()
       const patch = (path: string) => asA(() => call(PATCH, event(A, 'tok-A', { path, method: 'PATCH', body: JSON.stringify({ action, destination: 'Anderes' }) })))
       await expect(patch(UNIT_A)).rejects.toMatchObject({ status: 403, body: { message: expect.stringContaining('Gremiums') } })
-      await expect(patch(encodeURIComponent(mount(KEY_A, 'Vorstand', UNIT_A)))).rejects.toMatchObject({ status: 403 })
+      await expect(patch(mount(KEY_A, 'Vorstand', UNIT_A))).rejects.toMatchObject({ status: 403 })
       expect(nc.since(m).filter((r) => r.method === 'MOVE')).toEqual([])
     }))
   }

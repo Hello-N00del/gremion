@@ -4,9 +4,8 @@
 // gremion-ui/.../files/webdav-path.ts (G-023 / #257-2), with the SvelteKit `error()`
 // replaced by a typed WebdavPathError the leaf's HTTP layer maps to 400.
 //
-// The guard loop-decodes until stable so an over-encoded traversal
-// (`%252e%252e%252f`) cannot survive one decode and be re-decoded downstream into
-// `../`; any residual `%` after full decoding is refused for the same reason.
+// Names are literal, as in the kernel copy: the checks look at what a name would spell
+// once decoded, however many times over, and the name itself goes on unchanged.
 
 /** Thrown on an unsafe/invalid WebDAV path; the route layer maps it to HTTP 400. */
 export class WebdavPathError extends Error {
@@ -17,25 +16,18 @@ export class WebdavPathError extends Error {
 }
 
 /**
- * Validate + canonicalise a client-supplied relative path. Loop-decodes (bounded)
- * until stable, rejects a residual `%`, rejects any `..` segment, and strips leading
- * slashes so the result is a clean namespace-relative path.
+ * Check a literal (already decoded) client-supplied relative path: no dot segment, backslash or control
+ * character, neither as written nor once decoded. Returns the path unchanged but for its leading slashes.
  */
 export function sanitizeRelPath(paramPath: string): string {
+  // `decoded` is what the name would spell once decoded, for the checks below only. Every valid %XX is read as
+  // its byte until nothing changes; a % that starts no escape is an ordinary character.
   let decoded = paramPath
-  for (let i = 0; i < 8; i++) {
-    let next: string
-    try {
-      next = decodeURIComponent(decoded)
-    } catch {
-      // Malformed percent-escape (e.g. a lone `%`) — refuse rather than guess.
-      throw new WebdavPathError('Invalid path encoding')
-    }
+  for (let round = 0; ; round++) {
+    const next = decoded.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(parseInt(hex, 16)))
     if (next === decoded) break
+    if (round === 8) throw new WebdavPathError('Invalid path encoding')
     decoded = next
-  }
-  if (decoded.includes('%')) {
-    throw new WebdavPathError('Invalid path encoding')
   }
   // Mirror of the kernel copy: fetch's URL parser reads a backslash as `/` and
   // deletes tab and newline, so `..\x` or `.<LF>.` becomes a `..` segment after
@@ -47,7 +39,8 @@ export function sanitizeRelPath(paramPath: string): string {
   if (decoded.split('/').some(isDotSegment)) {
     throw new WebdavPathError('Path traversal not allowed')
   }
-  return decoded.replace(/^\/+/, '')
+  // the name itself goes on as it was written
+  return paramPath.replace(/^\/+/, '')
 }
 
 /** True when fetch's URL parser would reduce this segment to `.` or `..`: it cuts the

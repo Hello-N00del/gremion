@@ -1,7 +1,7 @@
 // TASK-043 TDD 10 / 14 (unit halves): the realm operations the customer
 // lifecycle adds to KcProvisionApi, over a scripted transport.
 import { describe, expect, it } from 'vitest'
-import { KcProvisionApi, matrixSafeUsername, type KcTransport } from './kc-admin-api'
+import { KcProvisionApi, type KcTransport } from './kc-admin-api'
 
 type Call = { method: string; path: string; body?: unknown }
 
@@ -19,6 +19,8 @@ function transportWith(routes: Record<string, unknown>): { transport: KcTranspor
 
 const R = '/admin/realms/musterstadt'
 const EMAIL = 'it@musterstadt.example'
+const NEUTRAL = /^[a-z][a-z0-9]{3}-[a-z0-9]{4}$/
+const usernameOf = (c: Call) => (c.body as { username: string }).username
 const USERS = `GET ${R}/users?email=${encodeURIComponent(EMAIL)}&exact=true`
 
 // Keycloak 26's default user profile: four managed attributes, unmanaged
@@ -59,7 +61,9 @@ describe('ensureInvitedUser (FLOW-IDN-002, Q9)', () => {
     const r = await new KcProvisionApi(transport).ensureInvitedUser('musterstadt', { email: EMAIL, realmRole: 'it-admin' }, () => '2026-09-30T00:00:00.000Z')
     expect(r).toEqual({ id: 'u-1', created: true, invited: true })
     const create = calls.find((c) => c.method === 'POST' && c.path === `${R}/users`)!
-    expect(create.body).toMatchObject({ username: matrixSafeUsername(EMAIL), email: EMAIL, enabled: true, requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'] })
+    expect(usernameOf(create)).toMatch(NEUTRAL)
+    expect(usernameOf(create)).not.toContain('musterstadt')
+    expect(create.body).toMatchObject({ email: EMAIL, enabled: true, requiredActions: ['UPDATE_PASSWORD', 'CONFIGURE_TOTP'] })
     // never an operator-set password (Q9)
     expect(create.body).not.toHaveProperty('credentials')
     expect(create.body).not.toHaveProperty('password')
@@ -161,6 +165,29 @@ describe('ensureInvitedUser (FLOW-IDN-002, Q9)', () => {
     const r = await new KcProvisionApi(transport).ensureInvitedUser('musterstadt', { email: EMAIL, realmRole: 'council-admin' })
     expect(r).toEqual({ id: 'u-2', created: false, invited: true })
     expect(calls.filter((c) => c.path.includes('execute-actions-email'))).toHaveLength(1)
+    // the address has an account: no second create under another name
+    expect(calls.filter((c) => c.method === 'POST' && c.path === `${R}/users`)).toHaveLength(1)
+  })
+
+  it('a drawn username that another account holds is drawn again', async () => {
+    let posts = 0
+    const u3 = userStore('u-3')
+    const { transport, calls } = transportWith({
+      [USERS]: () => (posts > 1 ? [{ id: 'u-3', email: EMAIL }] : []),
+      [`POST ${R}/users`]: () => {
+        if (++posts === 1) throw new Error('Keycloak Admin API error: 409 on POST /users: {"errorMessage":"User exists with same username"}')
+        return undefined
+      },
+      [`GET ${R}/users/profile`]: DEFAULT_PROFILE,
+      [`GET ${R}/users/u-3`]: u3.get,
+      [`PUT ${R}/users/u-3`]: u3.put,
+    })
+    const r = await new KcProvisionApi(transport).ensureInvitedUser('musterstadt', { email: EMAIL, realmRole: null })
+    expect(r).toEqual({ id: 'u-3', created: true, invited: true })
+    const names = calls.filter((c) => c.method === 'POST' && c.path === `${R}/users`).map(usernameOf)
+    expect(names).toHaveLength(2)
+    expect(names[1]).toMatch(NEUTRAL)
+    expect(names[1]).not.toBe(names[0])
   })
 
   // TASK-031 D-5 (operator 2026-10-22): an imported member is asked for a new

@@ -125,8 +125,14 @@ describe('the folder page asks whether the path is there', () => {
 
   it("an address that carries a customer's key is not put to Nextcloud from the page: it loads, and the files API answers it", async () => {
     expect(await run(`${MOUNT}/Protokolle`)).toMatchObject({ user: { id: UID } })
-    expect(await run(encodeURIComponent(MOUNT))).toMatchObject({ user: { id: UID } })
+    expect(await run(MOUNT)).toMatchObject({ user: { id: UID } })
     expect(h.propfind).not.toHaveBeenCalled()
+  })
+
+  it('a name that looks percent-encoded is asked of Nextcloud as it is written', async () => {
+    h.propfind.mockRejectedValue(upstream(404))
+    expect((await failure(run(encodeURIComponent(MOUNT)))).status).toBe(404)
+    expect(h.propfind.mock.calls[0][0]).toBe(`/remote.php/dav/files/${UID}/${encodeURIComponent(encodeURIComponent(MOUNT))}`)
   })
 
   it('a guest has no Nextcloud account: nothing is asked, the page loads as before', async () => {

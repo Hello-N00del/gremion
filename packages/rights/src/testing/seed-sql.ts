@@ -4,9 +4,15 @@
 
 import { VENDOR_ROLES } from '../bundles.ts'
 import { CATALOGUE_VERSION } from '../bundles.ts'
-import { RIGHTS } from '../catalogue.ts'
+import { CORE_GOVERNANCE_OWNER_ID, RIGHTS, type RightDef } from '../catalogue.ts'
 
 const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`
+
+// the owner id of a capability row: the module's; none for a kernel (idt.*) right; the fixed core id for a meeting right
+function ownerId(r: RightDef): string {
+  if (r.moduleKey !== null) return `md5(${lit(`gremion-module:${r.moduleKey}`)})::uuid`
+  return r.key.startsWith('idt.') ? 'NULL' : lit(CORE_GOVERNANCE_OWNER_ID)
+}
 
 // the two rights that act on one meeting (kernel catalogue 1.1.0 keeps them resource-scoped)
 const RESOURCE_KIND: Readonly<Record<string, string>> = { 'gov.protocol.take': 'meeting', 'gov.meeting.chair': 'meeting' }
@@ -17,7 +23,8 @@ const RESOURCE_KIND: Readonly<Record<string, string>> = { 'gov.protocol.take': '
  * schema of the customer whose id is set in `gremion.customer_id` (idt.current_customer_id()).
  *
  * Run it as the schema owner or inside the customer transaction after the kernel chain is applied. A module
- * right gets a stable module id derived from its module key, because no module registry exists in a test database.
+ * right gets a stable module id derived from its module key, because no module registry exists in a test database; a meeting
+ * right of the governance core gets CORE_GOVERNANCE_OWNER_ID, as the kernel sync writes it.
  * Running it twice changes nothing: a row that already holds the values is not rewritten (the row trigger would bump updated_at and
  * row_version), and a role row of another origin is never touched.
  * The statute_bound column (added by the rights-guards migration, 0007) is written from the catalogue: the four statute-bound keys are
@@ -26,9 +33,8 @@ const RESOURCE_KIND: Readonly<Record<string, string>> = { 'gov.protocol.take': '
  */
 export function vendorRoleSeedSql(): string {
   const caps = RIGHTS.map((r) => {
-    const moduleId = r.moduleKey === null ? 'NULL' : `md5(${lit(`gremion-module:${r.moduleKey}`)})::uuid`
     const kind = RESOURCE_KIND[r.key]
-    return `(${lit(r.key)}, (SELECT idt.current_customer_id()), ${moduleId}, ${lit(CATALOGUE_VERSION)}, ${kind ? lit(kind) : 'NULL'}, ${r.privileged}, ${r.statuteBound}, 'available', 'system', 'system')`
+    return `(${lit(r.key)}, (SELECT idt.current_customer_id()), ${ownerId(r)}, ${lit(CATALOGUE_VERSION)}, ${kind ? lit(kind) : 'NULL'}, ${r.privileged}, ${r.statuteBound}, 'available', 'system', 'system')`
   })
   const roles = VENDOR_ROLES.map((r) => {
     const keys = r.capabilities.length === 0 ? "'{}'::text[]" : `ARRAY[${r.capabilities.map(lit).join(', ')}]::text[]`

@@ -28,7 +28,7 @@
 # Build context: the repository root.
 #   docker build -f services/kernel-api/Dockerfile -t ghcr.io/hello-n00del/gremion-kernel-api:<tag> .
 
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
 WORKDIR /repo
 
 # node:26-alpine bundles no corepack (dropped from core in Node 25+); the pnpm
@@ -54,6 +54,8 @@ COPY packages/storage/package.json ./packages/storage/
 # so `pnpm deploy` needs its manifest here and its source below.
 COPY packages/retention/package.json ./packages/retention/
 COPY packages/tenancy-core/package.json ./packages/tenancy-core/
+# @gremion/service-auth: the secret refs, the access token check, the registry reader and the customer check of a request.
+COPY packages/service-auth/package.json ./packages/service-auth/
 COPY packages/fastify-service-template/package.json ./packages/fastify-service-template/
 COPY packages/module-catalogue/package.json ./packages/module-catalogue/
 COPY packages/generated-clients/package.json ./packages/generated-clients/
@@ -69,6 +71,7 @@ COPY packages/tenant-store ./packages/tenant-store/
 COPY packages/storage ./packages/storage/
 COPY packages/retention ./packages/retention/
 COPY packages/tenancy-core ./packages/tenancy-core/
+COPY packages/service-auth ./packages/service-auth/
 COPY packages/fastify-service-template ./packages/fastify-service-template/
 COPY packages/module-catalogue ./packages/module-catalogue/
 COPY packages/generated-clients ./packages/generated-clients/
@@ -88,7 +91,7 @@ RUN mkdir -p /registry/modules \
  && for f in modules/*/module.json; do d="$(dirname "$f")"; mkdir -p "/registry/$d"; cp "$f" "/registry/$f"; done
 
 # ---- runtime ----
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runner
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
 RUN apk add --no-cache postgresql18-client
 WORKDIR /app
 ENV NODE_ENV=production \

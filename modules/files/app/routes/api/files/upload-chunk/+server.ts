@@ -1,10 +1,14 @@
-import { error, json } from '@sveltejs/kit'
+import { error, isHttpError, json } from '@sveltejs/kit'
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { sanitizeRelPath } from '$lib/server/files/webdav-path'
 import { resolveAddress } from '$lib/server/files/unit-folders'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
+import { describeUpstreamFailure, nameTaken, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { assertRoomFor, incomingBytes } from '$lib/server/files/storage-limit'
+import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
+import { DELETE as deleteEntry, GET as readEntry, PATCH as changeEntry, PUT as storeEntry } from '../[...path]/+server'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -30,6 +34,18 @@ function requireWrite(user: SessionUser): void {
 // folder once fetch normalises the URL.
 const UPLOAD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
+// Nextcloud numbers the parts of one upload from 1 to 10000
+const MAX_CHUNKS = 10_000
+
+// This address is also that of a top-level file or folder called "upload-chunk", and SvelteKit gives it to this
+// route. The chunk upload is the POST; every other method is that entry's and goes to the files route.
+const asEntry = (handler: RequestHandler): RequestHandler => (event) => handler({ ...event, params: { path: 'upload-chunk' } })
+
+export const GET: RequestHandler = asEntry(readEntry)
+export const PUT: RequestHandler = asEntry(storeEntry)
+export const PATCH: RequestHandler = asEntry(changeEntry)
+export const DELETE: RequestHandler = asEntry(deleteEntry)
+
 export const POST: RequestHandler = async (event) => {
   const user = requireAuth(event)
   requireWrite(user)
@@ -43,36 +59,66 @@ export const POST: RequestHandler = async (event) => {
 
   if (!uploadId || !finalPath) throw error(400, 'Missing uploadId or finalPath')
   if (!UPLOAD_ID_PATTERN.test(uploadId)) throw error(400, 'Invalid uploadId format')
-  if (isNaN(chunkIndex) || isNaN(totalChunks)) throw error(400, 'Invalid chunk params')
+  if (!(chunkIndex >= 0 && chunkIndex < totalChunks && totalChunks <= MAX_CHUNKS)) throw error(400, 'Invalid chunk params')
 
-  // Apply the same path-traversal guard as `routes/api/files/[...path]`:
-  // decodeURIComponent → reject `..` segments → strip leading slashes.
+  // A part always brings bytes: an empty file goes up as one PUT.
+  const body = event.request.body
+  if (!body) throw error(400, 'Empty chunk')
+
+  // The storage limit counts the whole file, and Nextcloud refuses to assemble one whose length differs from the
+  // total named here (OC-Total-Length): the last chunk has to name it.
+  const isLast = chunkIndex === totalChunks - 1
+  const total = totalSize !== null && /^\d+$/.test(totalSize) ? Number(totalSize) : null
+  if (isLast && !total) throw error(400, 'Missing totalSize')
+
+  // Apply the same path-traversal guard as `routes/api/files/[...path]`. finalPath is literal: reading it from
+  // the query decoded it once.
   // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
   const sanitizedPath = sanitizeRelPath(
     (await resolveAddress(finalPath, '[files:upstream]', { op: 'upload-chunk', requestPath: finalPath })).path
   )
 
-  const body = event.request.body
-  if (!body && totalChunks > 1) throw error(400, 'Empty chunk')
-
-  // The chunk PUT + assemble MOVE go through the files backend seam. Flag OFF
-  // (FILES_BACKEND unset) → the inprocess client runs the SAME raw admin-Basic
-  // fetch path this handler used before the seam (env via $env/dynamic/private,
-  // PUT the padded chunk, MOVE-assemble on the last chunk — byte-identical);
-  // FILES_BACKEND=service routes the chunk to the files leaf, which assembles it
-  // Nextcloud-side. Auth + uploadId/path validation stay above so a rejected
-  // request never reaches Nextcloud.
-  const resolved = resolveFilesBackendOr503()
+  // The upload folder, the chunk PUT and the assemble MOVE go through the files
+  // backend seam with the person's own token, as every other file operation
+  // does: Nextcloud decides what they may write. Flag OFF (FILES_BACKEND unset)
+  // → the inprocess client; FILES_BACKEND=service routes the chunk to the files
+  // leaf. Auth + uploadId/path validation stay above so a rejected request never
+  // reaches Nextcloud.
+  const resolved = resolveFilesBackendOr503({ webdavBearer: event.locals.accessToken ?? undefined })
   if (resolved instanceof Response) return resolved
-  const { complete } = await resolved.uploadChunk({
-    userId: user.id,
-    uploadId,
-    chunkIndex,
-    totalChunks,
-    sanitizedPath,
-    totalSize,
-    body: body as ReadableStream<Uint8Array> | null
+  // every chunk is checked, the file is counted once. The total is the page's word until Nextcloud has assembled a
+  // file of that length, so until then no more than one request can bring is held for it
+  const settle = await assertRoomFor(Math.max(total ?? 0, incomingBytes(event.request)), {
+    reserve: isLast,
+    heldAtMost: MAX_UPLOAD_BYTES,
   })
-
-  return json({ success: true, complete })
+  const declared = event.request.headers.get('content-length')
+  let stored = false
+  try {
+    const { complete } = await resolved.uploadChunk({
+      userId: user.id,
+      uploadId,
+      chunkIndex,
+      totalChunks,
+      sanitizedPath,
+      totalSize,
+      overwrite: p.get('overwrite') === 'true',
+      body: body as ReadableStream<Uint8Array>,
+      ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {})
+    })
+    stored = true
+    return json({ success: true, complete })
+  } catch (err) {
+    // the assembly never replaces a file unless the request says so: Nextcloud answers 412 for a taken name
+    if (upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'upload-chunk' })
+      throw error(409, nameTaken())
+    }
+    // already an answer of ours
+    if (isHttpError(err)) throw err
+    // anything else, Nextcloud or the files service not being reached included
+    throwUploadFailure(err, '[files:upstream]', { op: 'upload-chunk' })
+  } finally {
+    settle(stored)
+  }
 }

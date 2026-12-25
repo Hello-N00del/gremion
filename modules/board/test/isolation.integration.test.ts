@@ -263,7 +263,21 @@ describe('a blocked tenant database (the Karenz CONNECT revoke): the other tenan
       }
       const bFingerprintBefore = await fingerprintOf(TENANT_B, b)
 
+      // The block ends the app role's sessions on A, and the leaf's client sees that a moment after the block
+      // returns. The route calls below start once A's pool has seen every one of those connections close, so each
+      // of them connects afresh and meets the server's refusal. What a statement sent onto a connection that is
+      // still closing gets is not what this case asserts.
+      const poolOfA = (await leaf.storeFor(TENANT_A)) as Sql
+      const [{ sessions }] = await admin<{ sessions: number }[]>`
+        SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname = ${dbA} AND usename = ${APP_ROLE}`
+      expect(sessions, 'A has no open session: the block would end nothing').toBeGreaterThan(0)
+      let stillOpen = sessions
+      poolOfA.options.onclose = () => {
+        stillOpen -= 1
+      }
+
       await blockModuleDatabase(admin as never, dbA, TENANT_A.id, 'board', APP_ROLE)
+      await expect.poll(() => stillOpen, { timeout: 5000, message: "A's connections the pool has not seen close" }).toBe(0)
 
       for (const call of everyRouteCall({ orgUnitId: a.orgUnitId, boardId: a.boardId, stackId: a.stackIds[0], cardId: a.cardId })) {
         const r = await leafRequest(leaf.server, SECRET, TENANT_A, call.method, call.path, call.body)

@@ -40,6 +40,52 @@ Kernel app (`app/routes/`):
 | `/api/calendar/automations/holidays/sync` | POST |
 | `/api/calendar/automations/helios` | POST |
 | `/api/calendar/automations/minutes`, `.../minutes/confirm` | POST |
+| `/api/calendar/automations/minutes/protocol/[id]` | GET, POST |
+
+**Dates from published minutes.** Publishing a protocol writes nothing to the calendar. Its page
+offers the dates found in the text and the due dates of open tasks, to a council admin or a voting
+member of the body. Only the dates that person confirms are written, with the title and place they
+leave; times are read as Europe/Berlin. Calendar entries are visible to everyone who is signed in.
+Before writing, the app looks each date up and skips one that is already there. This is a check in
+the app, not a unique constraint in the database. Existing events are not changed. The earliest 50
+dates are offered, and the page says when there are more.
+
+What is understood in the text:
+
+- Dates in digits: `16.06.2027`, `15. 06. 2027` (blanks need a four-digit year), `16.06.27`,
+  `16/06/2027`, `16-06-2027`. Both separators are the same. Month names are not read.
+- A time directly after the date, on the same line: `18:00`, `18.00 Uhr`, `18 Uhr`, `um 18 Uhr`,
+  `(18:00)`, `at 18:00`, `18:00h`. A time written with a dot or as a bare hour needs `Uhr`. A lower-case
+  `h` counts as `Uhr` only behind a time with a colon, so `3h` is not a time and `H 3` stays a place.
+  `s.t.` is accepted, and so is `morgens`, `vormittags` or `in the morning` behind the time.
+- With an end, which becomes the end of the event: `von 18:00 bis 20:00 Uhr`, `18-20 Uhr`,
+  `18:00 - 20:00 Uhr`, `from 18:00 to 20:00`, `18:00 until 20:00`, and `18:00-20` where the phrase ends
+  behind it. Without one a timed event lasts one hour.
+- The rest of a `Nächstes Treffen: <date> <time>` line is offered as the place, unless it names
+  another date.
+
+A row is not preselected, and says why, when:
+
+- text after the date looks like a time but is not understood (for example `18 Uhr c.t.`,
+  `um halb 7`, `6 pm`, `18:00 oder 19:00`, `18.00-20.00`, `3h`), when the end of a time is not
+  understood (`18:00 bis etwa 20:00`, `18:00 bis Mitternacht`, `18:00-20 Raum 2`, an end on another
+  day), or when a time is one that the change to or from summer time skips or repeats. The date is then offered as all day, without a
+  place. Such a row is kept beside a timed one of the same day; a date without any time is not.
+- a part of the day after noon, or the night, stands directly behind the time or its end (`6 Uhr abends`,
+  `from 6:00 to 8 pm`), or directly before the date of a time before 12 (`Mittwochabend, 16.06.2027 um
+  6 Uhr`). The hour is not worked out. The date is offered as above.
+- several dates follow each other and only the last has a time (`16.06.2027 und 23.06.2027 um 18 Uhr`):
+  the earlier ones are marked and offered as all day.
+- a number in running text with a two-digit year and a one-digit day or month (`1.2.27`) has no
+  time, as it may be a version number.
+
+Known limits, which are not marked. What is not read stays in the place on a `Nächstes Treffen` line:
+
+- A dotted time that is not on a quarter hour and has no `Uhr` (`18.20`, `18.10-19.40`) looks like a room
+  number.
+- Behind an understood time, only what follows it directly is checked. An end or a part of the day
+  further on (`18:00 Uhr, Raum 2 bis 20:00 Uhr`, `6 Uhr in Raum 2, abends`) is not noticed.
+- A bare `Abend` behind the time (`6 Uhr Abend`) may be a title, such as `Abend der offenen Tür`.
 
 Leaf (`src/http/routes.ts`), shared-secret guard except `/healthz`:
 

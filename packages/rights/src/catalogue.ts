@@ -12,7 +12,7 @@ export const RIGHT_KEY_PATTERN = /^[a-z][a-z_]{1,39}\.[a-z][a-z_.]{0,79}$/
 export type Level = 'c' | 'u' | 'a'
 
 // [key, level, privileged, statuteBound, labelDe, labelEn]
-// The module key is derived from the key prefix (see MODULE_OF_PREFIX).
+// The module key is derived from the key prefix (see MODULE_OF_PREFIX), except for the meeting rights of the governance core.
 const RAW = [
   // kernel (idt.*): no module, always decided
   ['idt.public.read', 'a', false, false, 'Öffentliche Seiten sehen', 'See public pages'],
@@ -53,7 +53,7 @@ const RAW = [
   ['cal.settings.manage', 'u', false, false, 'Kalendereinstellungen verwalten', 'Manage calendar settings'],
   ['cal.settings.shared', 'c', false, false, 'Gemeinsame Kalendereinstellungen verwalten', 'Manage shared calendar settings'],
   ['cal.automation.minutes', 'a', false, false, 'Protokoll-Automatik nutzen', 'Use the minutes automation'],
-  // votes
+  // governance: the votes and poll rights belong to the votes module, the meeting rights to the core (CORE_GOVERNANCE_RIGHTS)
   ['gov.votes.view', 'a', false, false, 'Abstimmungen sehen', 'See votes'],
   ['gov.poll.use', 'a', false, false, 'Umfragen nutzen', 'Use polls'],
   ['gov.poll.create', 'u', false, false, 'Umfragen anlegen', 'Create polls'],
@@ -103,7 +103,22 @@ const RAW = [
 
 export type RightKey = (typeof RAW)[number][0]
 
-/** Module of a right, by key prefix. Kernel rights (idt.) belong to no module. */
+/**
+ * The meeting rights of the governance core: gov.* rights that belong to no module, so they are decided whether or not the
+ * votes module is enabled. A gov.* right that is not named here belongs to votes.
+ */
+const CORE_GOVERNANCE_RIGHTS: ReadonlySet<string> = new Set<RightKey>([
+  'gov.nonpublic.read', 'gov.agenda_item.propose', 'gov.motion.propose', 'gov.protocol.take', 'gov.meeting.chair',
+  'gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold',
+])
+
+/**
+ * The fixed owner id of the meeting rights in idt.capability.module_id, where every key outside idt.* carries an id. It is
+ * md5('gremion-module:governance') read as a uuid; no plt.module row carries it.
+ */
+export const CORE_GOVERNANCE_OWNER_ID = 'db14827c-da8c-c48c-d80e-caa8fb89f3c7'
+
+/** Module of a right, by key prefix. Kernel rights (idt.) and the meeting rights of the governance core belong to no module. */
 const MODULE_OF_PREFIX: Readonly<Record<string, string | null>> = {
   idt: null,
   brd: 'board',
@@ -134,6 +149,7 @@ export interface RightDef {
 const CUSTOMER_ONLY = (key: string): boolean => key.startsWith('fin.') || key === 'idt.retained.read' || key === 'files.retained.read'
 
 function moduleOf(key: string): string | null {
+  if (CORE_GOVERNANCE_RIGHTS.has(key)) return null
   const prefix = key.slice(0, key.indexOf('.'))
   const m = MODULE_OF_PREFIX[prefix]
   if (m === undefined) throw new Error(`rights catalogue: no module for prefix ${prefix} (${key})`)

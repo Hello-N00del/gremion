@@ -4,9 +4,12 @@ import { m } from '$lib/i18n/paraglide/messages.js'
 import { resolveFilesBackendOr503 } from '$lib/server/files/backend/resolve'
 import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
+import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
+import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/storage-limit'
+import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
-import { nameTaken, describeUpstreamFailure, throwBadGateway, upstreamStatus } from '$lib/server/files/upstream-failure'
+import { nameTaken, describeUpstreamFailure, errorLogDescriptor, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
 import { Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth'
 import { fileResponseContentType, isViewableFile } from '$lib/files/editable-types'
@@ -35,6 +38,20 @@ function isGuestOnly(user: SessionUser): boolean {
 function requireWrite(user: SessionUser): void {
   if (isGuestOnly(user)) {
     throw error(403, 'Read-only')
+  }
+}
+
+/**
+ * The destination of a rename, move or copy arrives in the JSON body as it is written into an address, each segment
+ * percent-encoded (the route parameter and the query are already decoded). It is decoded exactly once, here, and
+ * before a unit id in it becomes a mount point, which is a literal name and is never decoded.
+ */
+function decodeDestination(destination: unknown): string {
+  if (typeof destination !== 'string') throw error(400, 'Invalid destination')
+  try {
+    return decodeURIComponent(destination)
+  } catch {
+    throw error(400, 'Invalid path encoding')
   }
 }
 
@@ -132,8 +149,12 @@ export const GET: RequestHandler = async (event) => {
   const webdavPath = buildWebdavPath(ncUsername(user), ncPath)
 
   try {
-    const hasExtension = /\.[a-zA-Z0-9]+$/.test(paramPath.split('/').pop() ?? '')
-    if (hasExtension) {
+    // A file or a folder is what Nextcloud says: a name says nothing ("README" is a file, "Sitzung 12.03.2024" a
+    // folder). ?list=1 asks for the listing without that question, and the top level is a folder. An answer that
+    // does not say "folder" is downloaded.
+    const isFile = paramPath !== '' && !event.url.searchParams.has('list') &&
+      (await backend.propfind(webdavPath, ncUsername(user), '0'))[0]?.isCollection !== true
+    if (isFile) {
       const upstream = await backend.download(webdavPath, ncUsername(user))
       const filename = paramPath.split('/').pop() ?? 'download'
       // F1-FIX-03 / H17: the Content-Type is fixed per extension (never the
@@ -160,7 +181,16 @@ export const GET: RequestHandler = async (event) => {
       return new Response(upstream.body, { headers })
     }
     const uname = ncUsername(user)
-    const entries = await backend.propfind(webdavPath, uname)
+    // for the page, which offers no upload where nothing can be created; unknown counts as yes
+    const mayCreate = async () => {
+      try {
+        return await backend.mayCreate(webdavPath, uname)
+      } catch (err) {
+        console.warn('[files] the permissions of a folder could not be read', errorLogDescriptor(err))
+        return true
+      }
+    }
+    const [entries, writable] = await Promise.all([backend.propfind(webdavPath, uname), mayCreate()])
     // Strip the full DAV prefix so paths returned to the client are relative
     // (e.g. "Projects/Plan.pdf", not "/remote.php/dav/files/testuser/Projects/Plan.pdf").
     // This prevents path doubling when the client appends the path back to the API URL.
@@ -190,7 +220,11 @@ export const GET: RequestHandler = async (event) => {
       })
       // Skip the entry for the directory itself (empty rel path = current dir)
       .filter((f) => f.path !== '')
-    return json({ success: true, files: await asAddresses(files, paramPath, unit, lookup) })
+    return json({
+      success: true,
+      files: await asAddresses(files, paramPath, unit, lookup),
+      ...(writable ? {} : { can_create: false }),
+    })
   } catch (err) {
     // #161: when Nextcloud rejects the bearer it returns an HTML login/error page
     // (or a 401) where WebDAV XML was expected — the non-reproducible
@@ -241,17 +275,44 @@ export const PUT: RequestHandler = async (event) => {
   const uname = ncUsername(user)
   const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PUT', requestPath: paramPath })).path)
   const mkdir = event.url.searchParams.get('mkdir') === 'true'
+  const declared = event.request.headers.get('content-length')
+  // The adapter gives a route no body where a request names no Content-Type. Bytes that were announced and did not
+  // arrive are not stored as an empty file; a request that announces none still stores one.
+  const announced = Number(declared) > 0 || event.request.headers.has('transfer-encoding')
+  if (!mkdir && announced && !event.request.body) throw error(400, 'Missing request body')
+  // the storage limit, outside the try: its refusal is answered as it is, never as an upstream failure. A declared
+  // length is the page's word, so while the upload runs no more than one request can bring is held for it
+  const settle = mkdir
+    ? undefined
+    : await assertRoomFor(incomingBytes(event.request), { reserve: true, heldAtMost: MAX_UPLOAD_BYTES })
+  let stored = false
+  // ?overwrite=false: a file that has the name is kept, and the answer is 409
+  const onlyNew = event.url.searchParams.get('overwrite') === 'false'
 
   try {
     if (mkdir) {
       await backend.mkcol(webdavPath, uname)
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
-      await backend.upload(webdavPath, uname, event.request.body as ReadableStream<Uint8Array>, contentType)
+      const body = event.request.body as ReadableStream<Uint8Array>
+      const opts = {
+        ...(onlyNew ? { onlyNew } : {}),
+        ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {}),
+      }
+      await (Object.keys(opts).length > 0
+        ? backend.upload(webdavPath, uname, body, contentType, opts)
+        : backend.upload(webdavPath, uname, body, contentType))
+      stored = true
     }
     return json({ success: true })
   } catch (err) {
-    throwBadGateway(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+    if (onlyNew && upstreamStatus(err) === 412) {
+      describeUpstreamFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+      throw error(409, nameTaken())
+    }
+    throwUploadFailure(err, '[files:upstream]', { op: 'PUT', requestPath: paramPath })
+  } finally {
+    settle?.(stored)
   }
 }
 
@@ -301,6 +362,10 @@ export const PATCH: RequestHandler = async (event) => {
 
   const { action, destination } = body
   if (!action || !destination) throw error(400, 'Missing action or destination')
+  const target = decodeDestination(destination)
+  // set by a copy only: a move or a rename brings no new bytes
+  let settle: Settle | undefined
+  let stored = false
 
   try {
     if ((action === 'move' || action === 'rename') && (await isUnitFolderRoot(paramPath, lookup))) {
@@ -313,11 +378,15 @@ export const PATCH: RequestHandler = async (event) => {
       // shared path-traversal guard catches `..` segments. This makes rename
       // semantics match move/copy: `destination` is interpreted as a path
       // relative to the user's webdav root, not appended to the source dir.
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(target, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
       await backend.move(webdavPath, destPath, uname)
     } else if (action === 'copy') {
-      const destPath = buildWebdavPath(uname, (await resolveAddress(destination, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
+      const destPath = buildWebdavPath(uname, (await resolveAddress(target, '[files:upstream]', { op: 'PATCH', requestPath: paramPath }, lookup)).path)
+      // a copy brings as many new bytes as its source holds
+      const size = await createNextcloudClient({ webdavBearer: event.locals.accessToken ?? undefined }).sizeOf(webdavPath, uname)
+      settle = await assertRoomFor(size, { reserve: true })
       await backend.copy(webdavPath, destPath, uname)
+      stored = true
     } else {
       throw error(400, `Unknown action: ${action}`)
     }
@@ -330,5 +399,7 @@ export const PATCH: RequestHandler = async (event) => {
       throw error(409, nameTaken())
     }
     throwBadGateway(err, '[files:upstream]', { op: 'PATCH', requestPath: paramPath })
+  } finally {
+    settle?.(stored)
   }
 }

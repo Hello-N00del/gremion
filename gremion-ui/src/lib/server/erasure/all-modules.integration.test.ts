@@ -35,6 +35,7 @@ function externalHooks(opts: { keycloakAccountGone?: boolean } = {}): KernelEras
     createMessagingErasureHook({
       resolveLocalpart: async () => (gone ? null : 'jdoe'),
       synapse: () => ({ eraseUser: vi.fn().mockResolvedValue(true) }),
+      forgetNames: () => {},
     }),
     createPublishingErasureHook({
       resolveEmail: async () => (gone ? null : 'anna@example.org'),

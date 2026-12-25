@@ -55,6 +55,10 @@ describe('svelte.config.js kit.csp', () => {
     expect(directives['frame-src']).toEqual(['self'])
   })
 
+  test("img-src is the app's own pictures only: no page makes a browser load one from another host", () => {
+    expect(directives['img-src']).toEqual(['self', 'data:', 'blob:'])
+  })
+
   test('frame-ancestors is NOT here: a meta CSP ignores it, so hooks.server.ts sets it as a header', () => {
     expect(directives['frame-ancestors']).toBeUndefined()
   })

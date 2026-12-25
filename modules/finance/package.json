@@ -22,7 +22,7 @@
     "@nats-io/nats-core": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
     "exceljs": "^4.4.0",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "postgres": "^3.4.4",
     "sepa": "^3.0.0",
     "xmllint-wasm": "^5.2.0"

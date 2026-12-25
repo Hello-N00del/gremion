@@ -33,7 +33,7 @@ export const WAIVERS_FILE = 'lint-waivers.json'
  * The only rules a waiver may name. Header, contract and parse failures are
  * never waivable: a file that cannot be classified or parsed is not reviewed.
  */
-export const WAIVABLE_RULES = [RULES.noLockTimeout, RULES.revoke, RULES.drop, RULES.orReplace, RULES.checkNotValid, RULES.setExpression, RULES.triggerExisting, RULES.indexExisting]
+export const WAIVABLE_RULES = [RULES.noLockTimeout, RULES.revoke, RULES.drop, RULES.orReplace, RULES.checkNotValid, RULES.setExpression, RULES.triggerExisting, RULES.indexExisting, RULES.rlsExisting, RULES.policyExisting]
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..')
 

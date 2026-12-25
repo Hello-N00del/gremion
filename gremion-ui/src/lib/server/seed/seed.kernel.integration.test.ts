@@ -50,11 +50,10 @@ function fakeKc() {
 }
 
 function adapter(name: ProvisioningSubsystem['name']): ProvisioningSubsystem {
-  let n = 0
   return {
     name,
-    async ensureResource() {
-      return { externalId: `${name}-${++n}` }
+    async ensureResource(unit) {
+      return { externalId: `${name}-${unit.id}` }
     },
     async removeResource() {},
     async addMember() {},

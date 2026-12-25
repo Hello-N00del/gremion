@@ -1,0 +1,74 @@
+{
+  "allowed": [
+    "MIT",
+    "MIT-0",
+    "0BSD",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Apache-2.0",
+    "Zlib",
+    "Unlicense",
+    "CC0-1.0",
+    "BlueOak-1.0.0",
+    "Python-2.0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "LGPL-2.0",
+    "LGPL-2.0-only",
+    "LGPL-2.0-or-later",
+    "LGPL-2.1",
+    "LGPL-2.1-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "GPL-3.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "AGPL-3.0",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later"
+  ],
+  "notInstalled": [
+    { "name": "@bytecodealliance/jco-node-fs-*", "licence": "(Apache-2.0 WITH LLVM-exception)" },
+    { "name": "@emnapi/*", "licence": "MIT", "versions": ["1.2.2", "1.11.1", "2.0.0-beta.2", "2.0.0-beta.3", "2.2.0"] },
+    { "name": "@esbuild/*", "licence": "MIT" },
+    { "name": "@lix-js/sdk-*", "licence": null, "versions": ["0.17.0"] },
+    { "name": "@napi-rs/wasm-runtime", "licence": "MIT", "versions": ["1.2.6", "1.2.7"] },
+    { "name": "@oxc-minify/binding-*", "licence": "MIT" },
+    { "name": "@oxc-parser/binding-*", "licence": "MIT" },
+    { "name": "@oxc-resolver/binding-*", "licence": "MIT" },
+    { "name": "@oxlint-tsgolint/*", "licence": "MIT" },
+    { "name": "@oxlint/binding-*", "licence": "MIT" },
+    { "name": "@resvg/resvg-js-*", "licence": "MPL-2.0" },
+    { "name": "@rolldown/binding-*", "licence": "MIT" },
+    { "name": "@rollup/rollup-*", "licence": "MIT" },
+    { "name": "@tailwindcss/oxide-*", "licence": "MIT" },
+    { "name": "@tybys/wasm-util", "licence": "MIT", "versions": ["0.10.4"] },
+    { "name": "fsevents", "licence": "MIT", "versions": ["2.3.3"] },
+    { "name": "lightningcss-*", "licence": "MPL-2.0" }
+  ],
+  "exceptions": [
+    {
+      "name": "@bytecodealliance/*",
+      "declared": "(Apache-2.0 WITH LLVM-exception)",
+      "reason": "Apache-2.0 is on the list, and the LLVM exception only adds permissions to it.",
+      "date": "2026-12-24"
+    },
+    {
+      "name": "svelte-toolbelt",
+      "declared": null,
+      "version": "0.10.6",
+      "reason": "package.json states no licence; the LICENSE file the package ships is the MIT licence.",
+      "date": "2026-12-24"
+    },
+    {
+      "name": "@lix-js/sdk-*",
+      "declared": null,
+      "version": "0.17.0",
+      "reason": "package.json states no licence. These are the native binaries of @lix-js/sdk, which declares MIT, and the LICENSE of its repository (opral/lix) is MIT. Reached through the paraglide toolchain.",
+      "date": "2026-12-24"
+    }
+  ]
+}

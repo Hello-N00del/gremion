@@ -4,6 +4,7 @@
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
   import type { CalendarViewEvent } from '$lib/stores/calendar'
+  import { eventTypeLabel } from './event-type-label'
 
   interface Props {
     event: CalendarViewEvent | null
@@ -106,7 +107,7 @@
         <div><span class="font-medium">{$t('calendar.place2')}</span> {event.location}</div>
       {/if}
       {#if event.eventTypeName}
-        <div><span class="font-medium">{$t('calendar.type')}</span> {event.eventTypeName}</div>
+        <div><span class="font-medium">{$t('calendar.type')}</span> {eventTypeLabel({ name: event.eventTypeName }, $t)}</div>
       {/if}
       {#if unitNames.length > 0}
         <div>

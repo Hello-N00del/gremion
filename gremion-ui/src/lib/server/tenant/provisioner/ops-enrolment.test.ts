@@ -35,3 +35,12 @@ describe('operator add wiring', () => {
     expect(src).not.toContain('TOTP configured at first sign-in')
   })
 })
+
+describe('operator-add without mail', () => {
+  it('gives the new account a neutral user name, not the address', async () => {
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync('scripts/tenant-provision.ts', 'utf8')
+    expect(src).toContain('createWithNeutralUsername(')
+    expect(src).not.toMatch(/username:\s*email/)
+  })
+})

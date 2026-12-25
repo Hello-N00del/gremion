@@ -231,16 +231,18 @@ function defaults(): ReconcilerDeps {
 
 type FinalFailure = 'failed' | 'refused' | 'expired' | 'dead'
 
-const FAILURE_TEXT: Record<FinalFailure, string> = {
+// The texts the app stores as an outcome itself. They are data: rows already in the database carry them, and service.ts
+// recognises a row by these exact values to word it in the reader's language. A changed value here stops matching old rows.
+export const FAILURE_TEXT: Record<FinalFailure, string> = {
   failed: 'Die Anfrage ist fehlgeschlagen. Die Einstellungen der App wurden nicht geändert.',
   refused: 'Die Anfrage wurde abgelehnt. Die Einstellungen der App wurden nicht geändert.',
   expired: 'Die Anfrage wurde nicht rechtzeitig ausgeführt und ist abgelaufen. Die Einstellungen der App wurden nicht geändert.',
   dead: 'Die Anfrage wurde beim Ausführen abgebrochen und nicht abgeschlossen. Die Einstellungen der App wurden nicht geändert.',
 }
 
-const NOT_SWITCHABLE_TEXT = 'not switchable: Dieses Modul kann von der Gremiumsverwaltung nicht geschaltet werden. Es wurde nichts geändert.'
+export const NOT_SWITCHABLE_TEXT = 'not switchable: Dieses Modul kann von der Gremiumsverwaltung nicht geschaltet werden. Es wurde nichts geändert.'
 
-const HELD_OFF_TEXT = 'held off: Dieses Modul ist für diese Installation nicht freigegeben. Es wurde nichts geändert.'
+export const HELD_OFF_TEXT = 'held off: Dieses Modul ist für diese Installation nicht freigegeben. Es wurde nichts geändert.'
 
 const isFinalFailure = (s: string): s is FinalFailure => s === 'failed' || s === 'refused' || s === 'expired' || s === 'dead'
 

@@ -25,12 +25,15 @@ import { GET } from './+server'
 const UID = '3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90'
 const BASE = `/remote.php/dav/files/${UID}/`
 
+/** `path` as the route gets it (decoded); the URL carries it encoded. */
+const address = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+
 function event(path: string) {
   return {
     params: { path },
     locals: { user: { id: UID, email: '', name: 'A', roles: ['member'], groups: [], loa: 0, authTime: 0 }, accessToken: 'tok', accessTokenExpires: null },
-    url: new URL(`http://localhost/api/files/${path}`),
-    request: new Request(`http://localhost/api/files/${path}`),
+    url: new URL(`http://localhost/api/files/${address(path)}`),
+    request: new Request(`http://localhost/api/files/${address(path)}`),
   } as never
 }
 
@@ -54,7 +57,7 @@ describe('GET lists what is inside a folder, never the folder itself', () => {
         entry(BASE + wire + '/', true, name.split('/').pop()!),
         entry(BASE + wire + '/Protokoll.pdf', false, 'Protokoll.pdf'),
       ])
-      const res = (await GET(event(name.split('/').map(encodeURIComponent).join('/')))) as Response
+      const res = (await GET(event(name))) as Response
       const body = (await res.json()) as { files: Array<{ name: string }> }
       expect(body.files.map((f) => f.name)).toEqual(['Protokoll.pdf'])
     })

@@ -18,6 +18,19 @@ describe('edge limits sized for one audience behind one address', () => {
     expect(RATE_LIMIT_TIERS.auth).toEqual({ average: 30, burst: 10, period: '1m' })
   })
 
+  // Sign-in form posts have their own tier: 25 people who start at the same time, up to four
+  // posts each, fit inside the burst.
+  it('the sign-in tier is 60 per minute with a burst of 120, in the package, the production labels and the fixture', () => {
+    expect(RATE_LIMIT_TIERS.signin).toEqual({ average: 60, burst: 120, period: '1m' })
+    expect(RATE_LIMIT_TIERS.signin.burst).toBeGreaterThanOrEqual(25 * 4)
+    const prod = read('docker-compose.prod.yml')
+    const fixture = read('test', 'host', 'fixtures', 'edge-proto', 'docker-compose.yml')
+    for (const [key, value] of [['average', '60'], ['burst', '120'], ['period', '1m'], ['sourcecriterion.ipstrategy.depth', '0']]) {
+      expect(prod).toContain(`"traefik.http.middlewares.edge-ratelimit-signin.ratelimit.${key}=${value}"`)
+      expect(fixture).toContain(`edge-ratelimit-signin.ratelimit.${key}: "${value}"`)
+    }
+  })
+
   it('the per-address in-flight cap is 500 and still exists', () => {
     expect(PER_IP_INFLIGHT).toBe(500)
   })

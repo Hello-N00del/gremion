@@ -24,8 +24,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 
   // Nextcloud user id = Keycloak UUID (user_oidc --unique-uid=0), not username.
   const username = user.id
-  // The same guard as every files route (loop decode, backslash and control
-  // characters, `..`): a hand-rolled copy let `.<LF>.` and `%252e%252e` through.
+  // The same guard as every files route (backslash, control characters and dot
+  // segments, as written and as they would decode); paramPath itself is literal.
   // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
   const resolved = await resolveAddress(paramPath, '[files:upstream]', { op: 'edit-page', requestPath: paramPath })
   const webdavPath = buildWebdavPath(username, resolved.path)
@@ -33,16 +33,15 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   // Back URL: parent folder so "← Zurück" lands in the right directory.
   const parts = paramPath.split('/').filter(Boolean)
   parts.pop()
-  const backPath = parts.length > 0 ? '/files/' + parts.join('/') : '/files'
+  const backPath = parts.length > 0 ? '/files/' + encodeAddress(parts.join('/')) : '/files'
 
   // WI-5b: authenticate WebDAV as this user via their OIDC bearer (locals.accessToken).
   const nc = createNextcloudClient({ webdavBearer: locals.accessToken ?? undefined })
   try {
     const fileId = await nc.getFileId(webdavPath, username)
     const { editorUrl, tokenTtl } = await nc.getCollaboraEditorUrl(fileId, username, { publicOrigin: url.origin })
-    // paramPath flows back to the client so the editor can call
-    // /api/files/edit-token/<path> for silent token refresh without
-    // reconstructing the URL-encoded path on its own.
+    // paramPath flows back to the client, decoded, so the editor can call
+    // /api/files/edit-token/<path> for silent token refresh.
     return { editorUrl, tokenTtl, fileName, backPath, paramPath }
   } catch (err) {
     // Only a SvelteKit HttpError passes through: the Nextcloud client's own error also carries a

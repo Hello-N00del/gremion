@@ -12,6 +12,7 @@
     action,
     state,
     outcome = null,
+    outcomeIsRaw = false,
     mailLine = null,
     mailAlert = null,
   }: {
@@ -19,18 +20,21 @@
     action: 'enable' | 'disable'
     state: SwitchStateName
     outcome?: string | null
+    outcomeIsRaw?: boolean
     mailLine?: string | null
     mailAlert?: string | null
   } = $props()
 
   const running = $derived(state === 'queued' || state === 'succeeded' || state === 'applying')
   const failed = $derived(state === 'failed' || state === 'refused' || state === 'expired' || state === 'dead')
+  // A raw outcome (the host's reason, a config error) comes in no known language: lang="" says so. Else the box's language.
+  const outcomeLang = $derived(outcomeIsRaw && outcome ? '' : undefined)
 </script>
 
 {#if failed}
   <div role="alert" class="rounded-md border border-rust/50 bg-rust-soft px-3 py-2 text-sm text-rust-ink" lang={$lang}>
     <p class="font-medium">{fillText($t('settings.modules.notice.failed'), { module: moduleLabel })}</p>
-    <p class="mt-1">{outcome ?? $t('settings.modules.notice.failedNoReason')}</p>
+    <p class="mt-1" lang={outcomeLang}>{outcome ?? $t('settings.modules.notice.failedNoReason')}</p>
   </div>
 {:else if running}
   <div class="space-y-1 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm" lang={$lang}>
@@ -38,7 +42,7 @@
     <!-- A request that is still applying can carry an error (for example the platform accepted it but the
          host could not write the config): that text must not stay hidden behind the neutral line. -->
     {#if outcome}
-      <p role="alert" class="font-medium text-rust-ink">{outcome}</p>
+      <p role="alert" class="font-medium text-rust-ink" lang={outcomeLang}>{outcome}</p>
     {/if}
   </div>
 {:else}

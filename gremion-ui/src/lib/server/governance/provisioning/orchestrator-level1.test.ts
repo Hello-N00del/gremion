@@ -32,6 +32,7 @@ vi.mock('./ledger', () => ({
   markResourceFailed: vi.fn(async () => undefined),
   recordResourceExternalId: vi.fn(async () => undefined),
   postponeResource: vi.fn(async () => undefined),
+  claimResourceExternalId: vi.fn(async () => true),
 }))
 
 import { provisionOrgUnit, updateOrgUnitProvisioned } from './orchestrator'

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Cross-customer isolation of the messaging module, on the code path the pilot
  * runs (isolation:tenant, kind `fake-upstream-app`).
@@ -70,11 +71,21 @@ vi.mock('$lib/server/jwt-verify', () => {
     },
   }
 })
-/** The Keycloak account of the erased subject, by tenant: `username` is what the hook derives the Matrix id from. */
-const KC = vi.hoisted(() => ({ username: 'alice' }))
-vi.mock('$lib/server/keycloak-admin', () => ({
-  getKeycloakAdminClientForCurrentTenant: () => ({ getUser: async () => ({ username: KC.username }), listUsers: async () => [] }),
+/** The Keycloak account of the erased subject, by tenant: `username` is what the hook derives the Matrix id from.
+ *  `members` is what the lookup by username answers, which the sender names are read from. */
+const KC = vi.hoisted(() => ({
+  username: 'alice',
+  members: [] as { id: string; firstName: string; lastName: string }[],
+  lookups: [] as string[],
 }))
+vi.mock('$lib/server/keycloak-admin', () => ({
+  getKeycloakAdminClientForCurrentTenant: () => ({
+    getUser: async () => ({ username: KC.username }),
+    listUsers: async (q: { username: string }) => (KC.lookups.push(q.username), KC.members),
+  }),
+}))
+// The erasure reports know nobody here: what is under test is what the erasure step itself does.
+vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set<string>() }))
 
 // ---- the per-tenant ledger of the room administration (the tenant's own database) ----
 
@@ -93,6 +104,9 @@ vi.mock('$lib/server/governance/provisioning/ledger', () => ({
   },
   enqueueResources: vi.fn(),
   markResourceOk: vi.fn(),
+  resourceHeldByAnotherUnit: async (unitId: string, _s: string, roomId: string) =>
+    [...(LEDGER.rooms.get(LEDGER.currentTenant()) ?? [])].some(([unit, room]) => unit !== unitId && room === roomId),
+  claimResourceExternalId: async () => true,
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: async (unitId: string) => (LEDGER.rooms.get(LEDGER.currentTenant())?.has(unitId) ? { id: unitId, name: `Gremium ${unitId}` } : null),
@@ -102,6 +116,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
 vi.mock('$lib/server/governance/provisioning/mutex', () => ({ withUnitLock: async (_id: string, fn: () => unknown) => fn() }))
 vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({
   attachSubsystem: vi.fn(),
+  keepSharedResource: async () => false,
   releaseSubsystem: async (unitId: string, _kind: string, teardown: (externalId: string | null) => Promise<void>) => {
     const roomId = LEDGER.rooms.get(LEDGER.currentTenant())?.get(unitId) ?? null
     await teardown(roomId)
@@ -121,6 +136,8 @@ import { GET as messagesGet, POST as messagesPost } from '../../../routes/api/me
 import { POST as readPost } from '../../../routes/api/messages/rooms/[roomId]/read/+server'
 import { PUT as typingPut } from '../../../routes/api/messages/rooms/[roomId]/typing/+server'
 import { POST as mediaPost } from '../../../routes/api/messages/rooms/[roomId]/media/+server'
+import { POST as filesPost } from '../../../routes/api/messages/rooms/[roomId]/files/+server'
+import { GET as fileGet } from '../../../routes/api/messages/rooms/[roomId]/messages/[eventId]/files/[index]/+server'
 import { PATCH as roomPatch, DELETE as roomDelete } from '../../../routes/api/messages/rooms/[roomId]/+server'
 import { POST as roomArchive } from '../../../routes/api/messages/rooms/[roomId]/archive/+server'
 import { POST as roomUnarchive } from '../../../routes/api/messages/rooms/[roomId]/unarchive/+server'
@@ -131,6 +148,7 @@ import { __resetMatrixCachesForTests, evictMatrixClient, getMatrixClient } from 
 import { __resetSynapseAdminForTests, getSynapseAdmin } from './synapse-admin'
 import { createMatrixSubsystem } from './provisioning/matrix-subsystem'
 import { messagingErasureHook } from './erasure'
+import { __resetSenderNamesForTests, getSenderNameResolver } from './sender-names'
 import { messagingKarenz } from './karenz'
 import type { KarenzContext } from '$lib/server/module-karenz/participants'
 import type { KarenzItemRow } from '$lib/server/module-karenz/store'
@@ -282,6 +300,10 @@ class FakeSynapses {
         room.messages.push({ sender: userId ?? server.bot, body: String(body.body) })
         return json(200, { event_id: '$new' })
       }
+      if (rest.startsWith('event/') && method === 'GET') {
+        const content = { msgtype: 'm.image', body: 'a.png', url: `mxc://${server.serverName}/m1`, info: { mimetype: 'image/png' } }
+        return json(200, { event_id: '$file', sender: server.bot, type: 'm.room.message', content, origin_server_ts: 1 })
+      }
       if (rest === 'read_markers' && method === 'POST') return json(200)
       if (rest.startsWith('typing/') && method === 'PUT') return json(200)
       if (rest === 'state/m.room.name' && method === 'GET') return json(200, { name: room.name })
@@ -295,6 +317,10 @@ class FakeSynapses {
         if (type === 'm.room.name') room.name = String(body.name)
         return json(200, { event_id: '$state' })
       }
+    }
+    if ((m = /^\/_synapse\/admin\/v1\/rooms\/([^/]+)\/messages$/.exec(path)) && method === 'GET') {
+      if (kind !== 'admin') return json(403)
+      return server.rooms.has(m[1]!) ? json(200, { chunk: [] }) : json(404, { errcode: 'M_NOT_FOUND' })
     }
     if ((m = /^\/_synapse\/admin\/v1\/rooms\/([^/]+)\/members$/.exec(path)) && method === 'GET') {
       if (kind !== 'admin') return json(403)
@@ -321,7 +347,10 @@ class FakeSynapses {
       }
       if (method === 'PUT') {
         const prior = server.users.get(id)
-        server.users.set(id, { displayname: (body.displayname as string | undefined) ?? prior?.displayname, deactivated: body.deactivated === true, erased: prior?.erased ?? false })
+        // As Synapse does: a field that is not sent stays as it was, and an empty name clears it.
+        const displayname = body.displayname === undefined ? prior?.displayname : (body.displayname as string) || undefined
+        const deactivated = body.deactivated === undefined ? (prior?.deactivated ?? false) : body.deactivated === true
+        server.users.set(id, { displayname, deactivated, erased: prior?.erased ?? false })
         return json(200, { name: id })
       }
     }
@@ -340,7 +369,13 @@ class FakeSynapses {
       if (!u) return json(404, { errcode: 'M_NOT_FOUND' })
       u.deactivated = true
       u.erased = body.erase === true
+      for (const room of server.rooms.values()) room.members.delete(m[1]!)
       return json(200, { id_server_unbind_result: 'no-support' })
+    }
+    if ((m = /^\/_synapse\/admin\/v1\/users\/(.+)\/joined_rooms$/.exec(path)) && method === 'GET') {
+      if (kind !== 'admin') return json(403)
+      const id = m[1]!
+      return json(200, { joined_rooms: [...server.rooms].filter(([, r]) => r.members.has(id)).map(([room]) => room) })
     }
     if ((m = /^\/_synapse\/admin\/v1\/join\/(.+)$/.exec(path)) && method === 'POST') {
       if (kind !== 'admin') return json(403)
@@ -363,6 +398,9 @@ class FakeSynapses {
       return json(200, { room_id: id })
     }
     if (path === '/_matrix/media/v3/upload' && method === 'POST') return kind === 'user' ? json(200, { content_uri: 'mxc://synapse.test/m1' }) : json(403)
+    if (path.startsWith('/_matrix/client/v1/media/download/') && method === 'GET') {
+      return kind === 'admin' ? new Response('PNG', { headers: { 'Content-Type': 'image/png' } }) : json(403)
+    }
     return json(404, { errcode: 'M_UNRECOGNIZED', error: `the fake does not implement ${method} ${path}` })
   }
 }
@@ -393,20 +431,24 @@ function separate(): void {
 
 beforeEach(() => {
   delete process.env.MESSAGES_BACKEND
-  process.env.AUTH_SECRET = 'unit-auth-secret' // signs the media proxy urls
   __resetMatrixCachesForTests()
   __resetSynapseAdminForTests()
+  __resetSenderNamesForTests()
+  KC.members = []
+  KC.lookups.length = 0
   LEDGER.rooms.clear()
   LEDGER.audit.length = 0
   LEDGER.ownAudit.clear()
   current = null
   shared()
+  vi.stubEnv('AUTH_SECRET', 'unit-auth-secret')
   vi.stubGlobal('fetch', vi.fn((input: string | URL, init?: RequestInit) => net.handle(String(input), init)))
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
@@ -422,13 +464,11 @@ function ev(tenant: TenantContext, who: SessionUser, sub: string, p: { roomId?: 
     _tenant: tenant,
   } as never
 }
-/** A multipart upload as the media route reads it (the route test stubs formData the same way). */
+/** A multipart upload with the first bytes of a real PNG, because the route reads the type from the bytes. */
 function upload(roomId: string) {
   const fd = new FormData()
-  fd.set('file', new File(['x'], 'a.png', { type: 'image/png' }))
-  const base = ev(A_SHARED, ALICE, 'alice', { roomId, method: 'POST' }) as { request: unknown }
-  base.request = { headers: new Headers({ Authorization: `Bearer ${jwt('alice')}`, 'Content-Type': 'multipart/form-data; boundary=x' }), formData: async () => fd }
-  return base as never
+  fd.set('file', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' }))
+  return ev(A_SHARED, ALICE, 'alice', { roomId, method: 'POST', body: fd })
 }
 type Handler = (e: never) => unknown
 /** Runs a route handler inside the tenant's context, as the request pipeline does. */
@@ -596,10 +636,47 @@ describe("B's rooms are not listed, readable or writable as A", () => {
 
   it("uploading media into B's room is refused by the membership check before any upload leaves", async () => {
     const m = net.mark()
-    await expect(route(A_SHARED, mediaPost, upload(ROOM_B))).rejects.toMatchObject({ status: 403 })
+    const refused = (await route(A_SHARED, mediaPost, upload(ROOM_B))) as Response
+    expect(refused.status).toBe(403)
     expect(net.since(m).some((r) => r.path.includes('/media/v3/upload'))).toBe(false)
     const ok = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
     expect(ok.status).toBe(200)
+  })
+
+  it("a receipt made for a room of A is refused in B's room, and nothing is sent there", async () => {
+    const uploaded = (await route(A_SHARED, mediaPost, upload(ROOM_A))) as Response
+    const { receipt } = ((await uploaded.json()) as { data: { receipt: string } }).data
+    const body = JSON.stringify({ receipts: [receipt], text: '', sendId: '11111111-2222-4333-8444-555555555555', asFile: false })
+    const sendInto = (tenant: TenantContext, who: SessionUser, sub: string, roomId: string) =>
+      route(tenant, filesPost, ev(tenant, who, sub, { roomId, method: 'POST', body, headers: { 'Content-Type': 'application/json' } })) as Promise<Response>
+
+    const m = net.mark()
+    const elsewhere = await sendInto(B_SHARED, BOB, 'bob', ROOM_B)
+    expect(elsewhere.status).toBe(403)
+    expect(net.since(m).some((r) => r.path.includes('/send/'))).toBe(false)
+    const own = await sendInto(A_SHARED, ALICE, 'alice', ROOM_A)
+    expect(own.status).toBe(200)
+    expect(net.since(m).some((r) => /\/send\/m\.room\.message\/[0-9a-f]{64}$/.test(r.path))).toBe(true)
+    // The lookup of an earlier send reads with the token of the person as well.
+    const lookups = net.since(m).filter((r) => r.method === 'GET' && r.path.endsWith(`/rooms/${ROOM_A}/messages`))
+    expect(lookups.length).toBeGreaterThan(0)
+    expect(lookups.every((r) => r.kind === 'user' && sharedSynapse.tokens.get(r.token!) === '@alice:synapse.test')).toBe(true)
+    noUnknownTokens(net.since(m))
+  })
+
+  it("a file of B's room is refused as A before its message is read or anything is downloaded", async () => {
+    const fileOf = (roomId: string) => {
+      const e = ev(A_SHARED, ALICE, 'alice', { roomId }) as { params: Record<string, string> }
+      e.params = { roomId, eventId: '$file', index: '0' }
+      return e as never
+    }
+    const m = net.mark()
+    const refused = (await route(A_SHARED, fileGet, fileOf(ROOM_B))) as Response
+    expect(refused.status).toBe(403)
+    expect(net.since(m).some((r) => r.path.includes('/event/') || r.path.includes('/media/download/'))).toBe(false)
+    const ok = (await route(A_SHARED, fileGet, fileOf(ROOM_A))) as Response
+    expect([ok.status, await ok.text()]).toEqual([200, 'PNG'])
+    noUnknownTokens(net.since(m))
   })
 
   it('a request with no session user is refused before any Matrix request', async () => {
@@ -803,7 +880,7 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
   const unit = { id: 'u1', name: 'Vorstand' } as unknown as OrgUnit
   const kc = { getUser: async (id: string) => ({ id, username: id.replace(/^kc-/, ''), firstName: 'Vorname', lastName: 'Nachname' }) }
   const subsystem = (t: TenantContext) =>
-    as(t, () => createMatrixSubsystem({ matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc: kc as never }, 'synapse.test', { slug: t.slug, tenantId: t.id }))
+    as(t, () => createMatrixSubsystem({ matrix: getMatrixClient(), synapse: getSynapseAdmin(), kc: kc as never, isRoomArchived: async () => false }, 'synapse.test', { slug: t.slug, tenantId: t.id }))
   const CTX = { parentKeycloakGroupId: null }
   const ALIAS_A = '#stura.acme.vorstand:synapse.test'
   const mint = (t: TenantContext, username: string) => as(t, () => getMatrixClient().getMatrixToken(nsJwt(t, username)))
@@ -882,8 +959,25 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     KC.username = 'alice'
     const res = await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
     expect(res).toEqual({ status: 'erased', counts: { matrix_accounts: 1 } })
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@acme.alice:synapse.test')).toMatchObject({ deactivated: false, erased: false })
+  })
+
+  it('a name cached before an erasure is looked up again after it', async () => {
+    await subsystem(NS_B).addMember((await subsystem(NS_B).ensureResource(unit, CTX, null)).externalId!, 'kc-alice')
+    KC.username = 'alice'
+    KC.members = [{ id: 'kc-alice', firstName: 'Alice', lastName: 'Muster' }]
+    const id = '@beta.alice:synapse.test'
+    const label = async () => (await as(NS_B, () => getSenderNameResolver().resolveMany([id]))).get(id)
+    expect(await label()).toBe('Alice Muster')
+    expect(await label()).toBe('Alice Muster')
+    expect(KC.lookups).toEqual(['alice'])
+
+    await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
+
+    // The account is switched off now, so the name is removed; the cached name and state are gone.
+    expect(await label()).toBeNull()
+    expect(KC.lookups).toEqual(['alice', 'alice'])
   })
 
   it('a membership sync does not bring an erased account back, and leaves the display name of the others alone', async () => {
@@ -893,12 +987,12 @@ describe('namespaced chat identity: two customers on one shared homeserver', () 
     sharedSynapse.users.get('@beta.carol:synapse.test')!.displayname = 'Name chosen by Carol'
     KC.username = 'alice'
     await as(NS_B, () => messagingErasureHook.erase({ tenantId: 'tid-b', subjectId: 'kc-alice', db: null } as never))
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
 
     await subsystem(NS_B).reconcileMembers(b, ['kc-alice', 'kc-carol'])
     await subsystem(NS_B).addMember(b, 'kc-alice')
 
-    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: true })
+    expect(sharedSynapse.users.get('@beta.alice:synapse.test')).toMatchObject({ deactivated: true, erased: false })
     expect(sharedSynapse.users.get('@beta.carol:synapse.test')).toMatchObject({ deactivated: false, displayname: 'Name chosen by Carol' })
     expect(sharedSynapse.rooms.get(b)!.members.has('@beta.carol:synapse.test')).toBe(true)
   })

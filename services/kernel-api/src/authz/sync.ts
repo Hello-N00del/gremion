@@ -14,7 +14,10 @@
 //    state 'module_disabled': inert, kept for audit;
 //  - a module the build/registry does not know at all (`moduleIds` has no entry)
 //    gets NO capability row (no dangling row, no boot failure);
-//  - kernel (idt.*) capabilities need no module and are always 'available'.
+//  - kernel (idt.*) capabilities need no module and are always 'available';
+//  - so are the meeting rights of the governance core (gov.* outside the votes and poll rights): they need no registry
+//    row, and their module_id is the fixed CORE_GOVERNANCE_OWNER_ID, because only idt.* rows carry none.
+import { CORE_GOVERNANCE_OWNER_ID } from '@gremion/rights'
 import { CAPABILITIES, CATALOGUE_VERSION, ROLES } from './catalogue.ts'
 import { inCustomerTx, type Sql } from './tx.ts'
 
@@ -52,7 +55,7 @@ export async function syncAuthzCatalogue(sql: Sql, input: SyncInput): Promise<Sy
     const disabled: string[] = []
     let capabilities = 0
     for (const c of CAPABILITIES) {
-      let moduleId: string | null = null
+      let moduleId: string | null = c.key.startsWith('idt.') ? null : CORE_GOVERNANCE_OWNER_ID
       if (c.moduleKey) {
         moduleId = input.moduleIds.get(c.moduleKey) ?? null
         if (!moduleId) {

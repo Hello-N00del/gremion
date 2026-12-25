@@ -13,6 +13,8 @@
   import BasisFields from '$lib/components/members/BasisFields.svelte'
   import GroupMemberSetting from './GroupMemberSetting.svelte'
   import BulkEndDialog, { type BulkEndInput, type OfficeHolder } from '$lib/components/members/BulkEndDialog.svelte'
+  import EditCommitteeDialog, { type CommitteeEdit } from './EditCommitteeDialog.svelte'
+  import { folderCanCarry } from '$lib/governance/folder-name'
   import TermBadge from '$lib/components/members/TermBadge.svelte'
   import { basisBody, basisProblem, emptyBasis, type BasisInput } from '$lib/components/members/basis'
   import { FIELD, answerText, isStepUp, warningTexts, type AnswerBody } from '$lib/components/members/member-answers'
@@ -24,9 +26,11 @@
   // controls follow the right in this committee. Otherwise the page is as it always was and the old role decides.
   const kernel = $derived(data.roster === 'kernel')
   const canEditRoster = $derived(kernel ? (data.rights?.editRoster ?? false) : data.isAdmin)
+  const canEditStructure = $derived(kernel ? (data.rights?.editStructure ?? false) : data.isAdmin)
+  // deleting and setting the services up again: the old role, narrowed where the server says the right is missing
+  const canEditUnit = $derived(data.isAdmin && data.rights?.editUnit !== false)
 
-  // Phones, kernel roster: a row stacks its cells (the voting column would not fit beside the others) and its controls are 44 px targets.
-  const stack = $derived(kernel ? 'max-sm:block max-sm:py-1' : '')
+  // Phones, kernel roster: the controls of a row are 44 px targets (the rows themselves are cards below 640 px, see app.css).
   const touch = $derived(kernel ? 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]' : '')
   // a text field below 16 px makes a phone zoom into it
   const fieldSize = $derived(kernel ? 'min-h-[var(--touch-target-min)] text-base' : 'text-sm')
@@ -435,6 +439,28 @@
     await invalidateAll()
   }
 
+  // ── Rename and move ───────────────────────────────────────────────────────
+  let editing = $state<{ initial?: CommitteeEdit; back?: boolean } | null>(null)
+  // The rename that was just saved, for what does not follow a new name.
+  let renamed = $state<{ unitId: string; name: string } | null>(null)
+  const renamedHere = $derived(renamed !== null && renamed.unitId === data.committee.id ? renamed.name : null)
+  const hasRoom = $derived(data.resources.some((r) => r.subsystem === 'matrix' && r.made))
+  // `never`: the folder cannot take the name (the server leaves it and holds the step as done, so the name is looked at here). `later`: it is due.
+  const folderNote = $derived.by(() => {
+    const folder = data.resources.find((r) => r.subsystem === 'nextcloud')
+    if (renamedHere === null || folder === undefined) return null
+    if (!folderCanCarry(renamedHere)) return 'never'
+    return folder.status === 'ok' ? null : 'later'
+  })
+
+  async function committeeSaved(saved: { renamedTo: string | null; notices: string[] }) {
+    editing = null
+    cameBack = false
+    renamed = saved.renamedTo === null ? null : { unitId: data.committee.id, name: saved.renamedTo }
+    rosterNotices = [...new Set([$t('members.admin.committee.edit.saved'), ...saved.notices])]
+    await invalidateAll()
+  }
+
   // Back from the second factor: the same dialog, filled in as it was left.
   interface Kept {
     bulk?: BulkEndInput
@@ -444,6 +470,7 @@
     remove?: { id: string; name: string }
     deleteUnit?: boolean
     groupRole?: string
+    edit?: CommitteeEdit
   }
   // the group setting as it was chosen before the trip to the second factor
   let groupChoice = $state<string | undefined>()
@@ -488,6 +515,9 @@
       rosterNotices = [back]
     } else if (kept.groupRole !== undefined) {
       groupChoice = kept.groupRole
+      rosterNotices = [back]
+    } else if (kept.edit) {
+      editing = { initial: kept.edit, back: true }
       rosterNotices = [back]
     }
   })
@@ -549,24 +579,36 @@
 
 <div class="w-full">
   <!-- Header -->
-  <div class="mb-5 flex items-start justify-between gap-4">
-    <div>
+  <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0 flex-1 basis-60">
       <h1 class="text-xl font-semibold">{data.committee.name}</h1>
       {#if data.committee.description}
         <p class="text-sm text-ink-muted mt-1">{data.committee.description}</p>
       {/if}
     </div>
-    {#if data.isAdmin}
+    {#if canEditUnit || canEditStructure}
       <div class="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          onclick={() => (deleteDialogOpen = true)}
-          disabled={deleting}
-          class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
-          title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
-        >
-          {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
-        </button>
+        {#if canEditStructure}
+          <button
+            type="button"
+            onclick={() => (editing = {})}
+            class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 max-sm:min-h-[var(--touch-target-min)] max-sm:min-w-[var(--touch-target-min)] {touch}"
+            lang={$lang}
+          >
+            {$t('members.admin.committee.edit.open', { kindLabel })}
+          </button>
+        {/if}
+        {#if canEditUnit}
+          <button
+            type="button"
+            onclick={() => (deleteDialogOpen = true)}
+            disabled={deleting}
+            class="rounded-md border border-rust/40 px-3 py-1.5 text-xs font-medium text-rust hover:bg-rust-soft disabled:opacity-50 {touch}"
+            title={$t('members.deleteOnlyPossibleWhen', { kindLabel })}
+          >
+            {deleting ? $t('members.deleting') : $t('members.delete2', { kindLabel })}
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -583,7 +625,7 @@
           {r.subsystem}: {r.status}
         </span>
       {/each}
-      {#if hasFailed}
+      {#if hasFailed && canEditUnit}
         <button type="button" onclick={retryProvision} disabled={retrying} lang={retrying ? 'de' : $lang}
           class="ml-auto rounded-md border px-3 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50 {touch}">
           {retrying ? $t('members.running') : $t('governance.provision.retry')}
@@ -604,6 +646,20 @@
   {#each rosterNotices as notice (notice)}
     <p class="mb-4 text-sm text-ink-muted" role="status">{notice}</p>
   {/each}
+  {#if renamedHere !== null && hasRoom}
+    <p class="mb-4 text-sm text-ink-muted" role="status" lang={$lang}>
+      {$t('members.admin.committee.edit.room_keeps_name')}
+      <!-- room management admits the council admin only -->
+      {#if data.isAdmin}
+        <a href="/messages/manage" class="inline-flex min-h-[var(--touch-target-min)] items-center text-accent hover:underline">{$t('members.admin.committee.edit.room_manage')}</a>
+      {/if}
+    </p>
+  {/if}
+  {#if folderNote !== null}
+    <p class="mb-4 text-sm text-ink-muted" role="status" lang={$lang}>
+      {folderNote === 'never' ? $t('members.admin.committee.edit.folder_never') : $t('members.admin.committee.edit.folder_later')}
+    </p>
+  {/if}
 
   {#if kernel && data.groupSetting}
     {#key groupChoice}
@@ -734,25 +790,25 @@
 
   <!-- ── Roster table (members + roles merged) ─────────────────────────────── -->
   <div class="rounded-xl border border-border overflow-hidden mb-6">
-    <table class="w-full text-sm {kernel ? 'max-sm:block' : ''}">
-      <thead class={kernel ? 'max-sm:sr-only' : ''}>
+    <table class="table-cards w-full text-sm">
+      <thead>
         <tr class="border-b border-border bg-surface-2/40">
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.name')}</th>
           <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.role')}</th>
           {#if kernel}
             <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.admin.committee.col_voting')}</th>
           {/if}
-          <th class="px-4 py-2.5 text-left font-medium text-ink-muted hidden sm:table-cell" lang={$lang}>{$t('members.col.until')}</th>
+          <th class="px-4 py-2.5 text-left font-medium text-ink-muted" lang={$lang}>{$t('members.col.until')}</th>
           {#if canEditRoster}
             <th class="no-print px-4 py-2.5 text-right font-medium text-ink-muted" lang={$lang}>{$t('members.col.actions')}</th>
           {/if}
         </tr>
       </thead>
-      <tbody class={kernel ? 'max-sm:block' : ''}>
+      <tbody>
         {#each rosterRows() as row, i (i)}
-          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''} {kernel ? 'max-sm:block max-sm:py-2' : ''}">
+          <tr class="border-b border-border last:border-0 {row.vacant ? 'opacity-50' : ''}">
             <!-- Name -->
-            <td class="px-4 py-3 {stack}">
+            <td class="px-4 py-3" data-label={$t('members.col.name')}>
               {#if row.vacant}
                 <span class="italic text-ink-muted" lang={$lang}>{$t('members.role.vacant')}</span>
               {:else}
@@ -761,7 +817,7 @@
             </td>
 
             <!-- Role -->
-            <td class="px-4 py-3 text-ink-muted {stack}">
+            <td class="px-4 py-3 text-ink-muted" data-label={$t('members.col.role')}>
               {#if row.role}
                 <span class="inline-flex items-center gap-1.5">
                   {row.role}
@@ -778,7 +834,7 @@
                   {#if kernel && data.rights?.editRoles && row.roleId}
                     <a
                       href="/members/offices/{encodeURIComponent(row.roleId)}?unit={encodeURIComponent(data.committee.id)}"
-                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent hover:underline"
+                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent underline"
                       aria-label={$t('members.admin.committee.rights_of', { office: row.role })}
                       lang={$lang}>{$t('members.admin.committee.rights')}</a>
                   {/if}
@@ -789,7 +845,7 @@
             </td>
 
             {#if kernel}
-              <td class="px-4 py-3 text-ink-muted {stack}" lang={$lang}>
+              <td class="px-4 py-3 text-ink-muted" data-label={$t('members.admin.committee.col_voting')} lang={$lang}>
                 {#if row.memberId && votingOf.has(row.memberId)}
                   <span class="inline-flex items-center gap-1">
                     <Icon name={votingOf.get(row.memberId) ? 'check' : 'x'} size={12} aria-hidden="true" />
@@ -801,7 +857,7 @@
               </td>
             {/if}
             <!-- Until -->
-            <td class="px-4 py-3 text-ink-muted hidden sm:table-cell">
+            <td class="px-4 py-3 text-ink-muted" data-label={$t('members.col.until')}>
               {#if row.endDate}
                 {new Date(row.endDate).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })}
               {:else}
@@ -811,7 +867,7 @@
 
             <!-- Actions -->
             {#if canEditRoster}
-              <td class="no-print px-4 py-3 text-right {stack} {kernel ? 'max-sm:text-left' : ''}">
+              <td class="no-print px-4 py-3 text-right" data-label={$t('members.col.actions')}>
                 {#if row.vacant && row.roleId}
                   <button
                     class="text-xs text-accent hover:underline disabled:opacity-50 {touch}"
@@ -889,6 +945,22 @@
         </div>
       {/each}
     </div>
+  {/if}
+
+  {#if editing}
+    <EditCommitteeDialog
+      unitId={data.committee.id}
+      {kindLabel}
+      currentName={data.committee.name}
+      currentParentId={data.committee.parent_id}
+      parents={data.moveParents}
+      {hasRoom}
+      initial={editing.initial}
+      cameBack={editing.back ?? false}
+      onClose={() => (editing = null)}
+      onSaved={committeeSaved}
+      onStepUp={(input) => leaveForStepUp(keptName, { edit: input }, `/members/committees/${data.committee.id}`, navigate)}
+    />
   {/if}
 
   {#if bulk}
@@ -1061,10 +1133,15 @@
 </div>
 
 <style>
-  /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219): the row
-     wraps instead of pushing the button out of the panel, and the search field keeps a usable width. */
-  @media (pointer: coarse) {
+  /* The natural width of the search field depends on the fonts of the machine that draws it: the field gives way, so
+     that in one line the select and the button stay inside the row. */
+  .member-add-row input { min-width: 0; }
+
+  /* With a coarse pointer the search field and the type select have the larger touch text (app.css, #219), and a phone
+     or a window zoomed as narrow has little room: the row wraps instead of pushing the button out of the panel, and
+     the search field keeps a usable width. */
+  @media (pointer: coarse), (max-width: 439.98px) {
     .member-add-row { flex-wrap: wrap; }
-    .member-add-row input { flex-basis: 12em; min-width: 0; }
+    .member-add-row input { flex-basis: 12em; }
   }
 </style>

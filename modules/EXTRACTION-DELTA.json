@@ -703,9 +703,9 @@
     },
     {
       "path": "modules/calendar/app/lib/server/events/calendar-audit-consumer.ts",
-      "reason": "post-f2 StuRaOS 871636a9: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S)",
+      "reason": "post-f2 StuRaOS 871636a9: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S); audit events wait and are retried when the database does not answer",
       "owner": "TASK-205",
-      "blob": "2a90da3dc8496ec5575c78aba7e2a6a74c259b12"
+      "blob": "ac740f29ec45299724a2e40f0f64b08c0977d86d"
     },
     {
       "path": "modules/board/app/lib/server/seed/seed-board.ts",
@@ -1819,9 +1819,9 @@
     },
     {
       "path": "modules/publishing/app/lib/server/events/newsletter-audit-consumer.ts",
-      "reason": "post-f2 StuRaOS 871636a: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S); ensureStream takes the mutable string[] NatsBroker.ensureStream takes (the same catch-up calendar-audit-consumer carries)",
+      "reason": "post-f2 StuRaOS 871636a: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S); ensureStream takes the mutable string[] NatsBroker.ensureStream takes (the same catch-up calendar-audit-consumer carries); audit events wait and are retried when the database does not answer",
       "owner": "TASK-205c",
-      "blob": "44294143616b00a3c8e61a2c80f993b5459dd0b8"
+      "blob": "0e786ce98c760bc3e4c648107548d80c606d3183"
     },
     {
       "path": "modules/publishing/app/lib/server/newsletter/register.server.ts",
@@ -1903,9 +1903,9 @@
     },
     {
       "path": "modules/content/app/lib/server/events/content-audit-consumer.ts",
-      "reason": "post-f2 StuRaOS 871636a: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S); ensureStream takes the mutable string[] NatsBroker.ensureStream takes (the same catch-up calendar-audit-consumer carries)",
+      "reason": "post-f2 StuRaOS 871636a: fix(types): svelte-check 12 -> 0 errors (R29-SVCHECK-S); ensureStream takes the mutable string[] NatsBroker.ensureStream takes (the same catch-up calendar-audit-consumer carries); audit events wait and are retried when the database does not answer",
       "owner": "TASK-205c",
-      "blob": "7e0bcb4c3d5e8edfba5e0615c5b0950976524f7f"
+      "blob": "a26214d16746eb586a57a7e9f96da4ff84d55c34"
     },
     {
       "path": "modules/content/app/routes/api/internal/content/portal-publish/+server.ts",
@@ -2674,6 +2674,24 @@
       "reason": "new: the Helios admin link resolves through heliosBase like the client",
       "owner": "TASK-205",
       "blob": "062f2a84fa1b64ac7bb0f96b98f816ec39a3418c"
+    },
+    {
+      "path": "modules/calendar/app/lib/server/events/calendar-audit-consumer.retry.test.ts",
+      "reason": "added in the kernel after f2: a module share of the audit retry tests (the kernel tests may not import a module)",
+      "owner": "TASK-205",
+      "blob": "a0882c7dec95f301ae807cbf928e3d06ab430cfe"
+    },
+    {
+      "path": "modules/content/app/lib/server/events/content-audit-consumer.retry.test.ts",
+      "reason": "added in the kernel after f2: a module share of the audit retry tests (the kernel tests may not import a module)",
+      "owner": "TASK-205c",
+      "blob": "4cea43e761be03794b54d8f632836f061d5e694f"
+    },
+    {
+      "path": "modules/publishing/app/lib/server/events/newsletter-audit-consumer.retry.test.ts",
+      "reason": "added in the kernel after f2: a module share of the audit retry tests (the kernel tests may not import a module)",
+      "owner": "TASK-205c",
+      "blob": "bbcf2fc84fb94a51bfa913d424c58a29a4bd657a"
     }
   ]
 }

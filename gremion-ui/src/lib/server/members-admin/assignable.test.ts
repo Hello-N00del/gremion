@@ -55,9 +55,16 @@ describe('listAssignableRights', () => {
 
   it('a disabled module is hidden', async () => {
     const f = facts([grant('council_admin', V, null)], ['finance', 'votes'])
-    const all = await keys(f, 'customer')
+    const out = await listAssignableRights({ id: 'x' }, 'customer', asFacts(f))
+    const all = out.map((r) => r.key)
     expect(all.some((k) => k.startsWith('fin.'))).toBe(false)
-    expect(all.some((k) => k.startsWith('gov.'))).toBe(false)
+    for (const k of ['gov.votes.view', 'gov.poll.use', 'gov.poll.create', 'gov.poll.manage']) expect(all).not.toContain(k)
+    // the meeting rights belong to the governance core: offered with votes off, listed in the kernel group
+    for (const k of ['gov.meeting.chair', 'gov.nonpublic.read']) {
+      expect(all).toContain(k)
+      expect(out.find((r) => r.key === k)?.module, k).toBe('kernel')
+    }
+    expect(await keys(council, 'customer')).toContain('gov.poll.use')
     expect(all).toContain('idt.members.view')
     expect(all.some((k) => k.startsWith('brd.'))).toBe(true)
   })

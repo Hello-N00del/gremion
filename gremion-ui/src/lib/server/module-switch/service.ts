@@ -42,6 +42,7 @@ import { level1Enforced } from '$lib/server/module-level1'
 import { CouncilNotConfigured, getCouncilDb } from './council-db'
 import { switchOffBlockedReason } from './guards'
 import { buildKarenzView, type KarenzViewDeps } from './karenz-view'
+import { FAILURE_TEXT, HELD_OFF_TEXT, NOT_SWITCHABLE_TEXT } from './reconciler'
 import { insertSwitch, listSwitches, type SwitchRow } from './store'
 import { MODULE_SWITCH_REQUIRED_LOA, moduleSwitchStepUpFreshnessSeconds } from './step-up'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -322,17 +323,41 @@ export async function submitModuleSwitch(ctx: SwitchContext, input: SwitchInput,
 const FAILED_STATES = new Set<SwitchRow['state']>(['failed', 'refused', 'expired', 'dead'])
 const PENDING_STATES = new Set<SwitchRow['state']>(['queued', 'succeeded', 'applying'])
 
-/** The failure text of a module's newest switch row, or null when the newest row is not a failure. */
-function lastFailureOf(rows: readonly SwitchRow[]): string | null {
+/**
+ * The outcome texts the app stores itself (reconciler.ts), each with the message a reader sees. A row is recognised by
+ * its exact stored value; the message is called when the row is read, so the language is the one of the request.
+ */
+const OWN_OUTCOMES: ReadonlyMap<string, () => string> = new Map([
+  [FAILURE_TEXT.failed, () => m['settings.modules.notice.outcomeFailed']()],
+  [FAILURE_TEXT.refused, () => m['settings.modules.notice.outcomeRefused']()],
+  [FAILURE_TEXT.expired, () => m['settings.modules.notice.outcomeExpired']()],
+  [FAILURE_TEXT.dead, () => m['settings.modules.notice.outcomeDead']()],
+  [NOT_SWITCHABLE_TEXT, () => m['settings.modules.notice.outcomeNotSwitchable']()],
+  [HELD_OFF_TEXT, () => m['settings.modules.notice.outcomeHeldOff']()],
+])
+
+type LastFailure = Pick<ModuleOverviewItem, 'lastFailure' | 'lastFailureIsRaw'>
+
+/** A sentence of the app, in the language of the request (or no failure at all). */
+const worded = (lastFailure: string | null): LastFailure => ({ lastFailure, lastFailureIsRaw: false })
+/** A text from elsewhere (the host's reason, a config error): shown unchanged, its language unknown. */
+const raw = (lastFailure: string): LastFailure => ({ lastFailure, lastFailureIsRaw: true })
+
+/** The failure text of a module's newest switch row; lastFailure is null when the newest row is not a failure. */
+function lastFailureOf(rows: readonly SwitchRow[]): LastFailure {
   const newest = rows[0]
-  if (!newest) return null
-  if (FAILED_STATES.has(newest.state)) return newest.outcome ?? m['settings.modules.notice.failedNoReason']()
+  if (!newest) return worded(null)
+  if (FAILED_STATES.has(newest.state)) {
+    if (newest.outcome === null) return worded(m['settings.modules.notice.failedNoReason']())
+    const own = OWN_OUTCOMES.get(newest.outcome)
+    return own ? worded(own()) : raw(newest.outcome)
+  }
   // The platform step succeeded but config.json could not be written: still applying, with the error visible.
   if (PENDING_STATES.has(newest.state) && newest.configError) {
     // The reason of a request that waits for a config file that cannot be read is stored as a marker and worded here.
-    return newest.configError === CONFIG_UNREADABLE_DEFERRAL ? m['settings.modules.notice.configUnreadable']() : newest.configError
+    return newest.configError === CONFIG_UNREADABLE_DEFERRAL ? worded(m['settings.modules.notice.configUnreadable']()) : raw(newest.configError)
   }
-  return null
+  return worded(null)
 }
 
 export interface OverviewDeps {
@@ -432,7 +457,7 @@ export async function loadModuleOverview(tenant: TenantContext, deps: OverviewDe
       dpiaRecorded: row?.dpia_recorded === true,
       denied: MODULE_DENY[pair.catalogueId] ?? null,
       pending: pendingRows.map((s) => ({ requestId: s.requestId, action: s.action, state: s.state })),
-      lastFailure: lastFailureOf(rows),
+      ...lastFailureOf(rows),
       karenz: karenzViews?.get(pair.catalogueId) ?? null,
     }
   }).sort((a, b) => a.moduleId.localeCompare(b.moduleId))

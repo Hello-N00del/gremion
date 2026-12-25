@@ -3,7 +3,7 @@
 // files subsystem). With FILES_BACKEND unset the factory returns the INPROCESS
 // client and every WebDAV op delegates to the existing kernel
 // `createNextcloudClient` path UNCHANGED (byte-identical to the pre-seam route),
-// and the chunked-upload assembly still runs its raw admin-Basic fetch path.
+// and the chunked-upload assembly runs its own fetches with the same token.
 //
 // This is the RED test: it fails until port + inprocess-client + index + resolve
 // exist. It pins the delegation contract so the flag-OFF default can never drift
@@ -166,12 +166,12 @@ describe('files backend seam — FILES_BACKEND unset → inprocess delegation', 
     )
   })
 
-  it('uploadChunk assembles via the raw admin-Basic fetch path (PUT then MOVE on last chunk)', async () => {
+  it('uploadChunk assembles with the person\'s token (PUT then MOVE on last chunk)', async () => {
     fetchMock
       .mockResolvedValueOnce(new Response('', { status: 201 })) // PUT chunk
       .mockResolvedValueOnce(new Response('', { status: 201 })) // MOVE assemble
     const { getFilesBackend } = await import('./index')
-    const res = await getFilesBackend().uploadChunk({
+    const res = await getFilesBackend({ webdavBearer: 'tok-alice' }).uploadChunk({
       userId: 'kc-sub-alice',
       uploadId: 'abc123',
       chunkIndex: 2,
@@ -184,9 +184,10 @@ describe('files backend seam — FILES_BACKEND unset → inprocess delegation', 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const [putUrl, putInit] = fetchMock.mock.calls[0]
     expect(putUrl).toBe(
-      'https://cloud.example.com/remote.php/dav/uploads/kc-sub-alice/abc123/0000000002',
+      'https://cloud.example.com/remote.php/dav/uploads/kc-sub-alice/abc123/00003',
     )
     expect(putInit.method).toBe('PUT')
+    expect(putInit.headers.Authorization).toBe('Bearer tok-alice')
     const [moveUrl, moveInit] = fetchMock.mock.calls[1]
     expect(moveUrl).toBe(
       'https://cloud.example.com/remote.php/dav/uploads/kc-sub-alice/abc123/.file',
@@ -195,8 +196,37 @@ describe('files backend seam — FILES_BACKEND unset → inprocess delegation', 
     expect(moveInit.headers.Destination).toBe(
       'https://cloud.example.com/remote.php/dav/files/kc-sub-alice/Docs/big.zip',
     )
-    // NC path is NOT touched by createNextcloudClient — chunked assembly is raw.
+    // NC path is NOT touched by createNextcloudClient — the chunk sequence is the client's own fetches.
     expect(mkClient).not.toHaveBeenCalled()
+  })
+
+  // A header holds no character outside printable ASCII, and a raw # or ? would end the URL path.
+  const SPECIAL = 'Anträge #2/100% Wer? Wie? a%20b €.pdf'
+  const SPECIAL_ENCODED = 'Antr%C3%A4ge%20%232/100%25%20Wer%3F%20Wie%3F%20a%2520b%20%E2%82%AC.pdf'
+
+  it('uploadChunk sends the Destination of the assembled file encoded once, segment by segment', async () => {
+    fetchMock.mockImplementation(async () => new Response('', { status: 201 }))
+    const { getFilesBackend } = await import('./index')
+    await getFilesBackend({ webdavBearer: 'tok' }).uploadChunk({
+      userId: 'u', uploadId: 'abc123', chunkIndex: 0, totalChunks: 1, sanitizedPath: SPECIAL, totalSize: null, body: null,
+    })
+    expect(fetchMock.mock.calls.at(-1)![1].headers.Destination).toBe(
+      `https://cloud.example.com/remote.php/dav/files/u/${SPECIAL_ENCODED}`,
+    )
+  })
+
+  it('the service client sends the final path in its header encoded once, segment by segment', async () => {
+    vi.stubEnv('FILES_SERVICE_URL', 'http://files.test')
+    vi.stubEnv('INTERNAL_FILES_SECRET', 'leaf-secret')
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => Response.json({ complete: true }))
+    const { ServiceFilesClient } = await import('./service-client')
+    const { runWithTenant } = await import('$lib/server/tenant/context')
+    const client = new ServiceFilesClient({ fetchImpl: fetchImpl as typeof fetch })
+    await runWithTenant({ id: 'tenant-a', slug: 'tenant-a' } as never, () =>
+      client.uploadChunk({ userId: 'u', uploadId: 'abc123', chunkIndex: 0, totalChunks: 1, sanitizedPath: SPECIAL, totalSize: null, body: null }),
+    )
+    expect((fetchImpl.mock.calls[0][1]!.headers as Record<string, string>)['x-final-path']).toBe(SPECIAL_ENCODED)
+    vi.unstubAllEnvs()
   })
 
   it('uploadChunk throws a 500 when NC env is missing (before any fetch)', async () => {

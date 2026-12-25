@@ -16,6 +16,7 @@ the env templates, `gremion-init-secrets`, `gremion-render` and
 | `nextcloud-postgres` | state | `nextcloud` | `state` | `nextcloud` only | `NEXTCLOUD_DB_PASSWORD` |
 | `nextcloud-redis` | state | `nextcloud` | `state` | `nextcloud` only | `REDIS_PASSWORD` |
 | `nextcloud` | state | `nextcloud` | `state` | gremion-ui and the calendar leaf as `http://nextcloud`; no router | `NEXTCLOUD_ADMIN_PASSWORD` |
+| `nextcloud-cron` | state | `nextcloud` | `state` | nobody: it serves nothing (see [Nextcloud's background jobs](#nextclouds-background-jobs)) | `NEXTCLOUD_DB_PASSWORD`, `REDIS_PASSWORD` |
 | `collabora` | state | `collabora` | `edge`, `state` | Nextcloud over `state`; browsers through a `/office` router on the tenant host | none |
 | `livekit` | state | `video` | `edge` | signalling at `/livekit-sfu` on the platform host; RTC ports below | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
 | `element-call` | state | `video` | `state` | gremion-ui proxies `/element-call`; no router | none |
@@ -87,6 +88,14 @@ create with messaging ticked never connects to `messaging-postgres`.
   `tls.certresolver`, and a chain whose members the `traefik` service itself
   declares (`edge-hostpin-apex`, `edge-hsts-platform`, `edge-ratelimit-app`,
   `livekit-sfu-strip`). `/_synapse` (the admin API) is never routed.
+- Sign-in form posts have their own rate tier, `edge-ratelimit-signin` (60 a
+  minute, burst 120, per connection address): POSTs under the realm paths, taken
+  by the `keycloak-signin` router on the platform host and by
+  `tenant-<slug>.signin` on a customer host. Page loads and theme files stay on
+  the app tier. A request over the limit is answered with 429. The ops realm
+  keeps the stricter auth tier. The customer create flow writes the `.signin`
+  router into the customer's router file. The file of a customer created before
+  this tier existed is not written again: its form posts stay on the app tier.
 - Collabora is routed per tenant host: `@gremion/edge-routers` emits a
   `tenant-<slug>.office` router (`Host(...) && PathPrefix(/office)`, service
   `collabora@docker`) beside each host's app router, with the same chain minus
@@ -225,7 +234,11 @@ that is not enabled at its pin (older, newer, disabled or absent), runs the
 image's `gremion-align-app` as the web server's user: the baked copy replaces
 the app's directory on the data volume wholesale, and the app is enabled from it.
 Then it runs `occ upgrade` and reads `occ app:list` back; every pinned app must
-be enabled at its pin or the verb fails naming the app. It takes the host lock,
+be enabled at its pin or the verb fails naming the app. From before the first
+app moves until after that read-back it keeps the job service `nextcloud-cron`
+stopped, where that runs, and starts it again on every way out, failures
+included (only an `align-apps` that is killed outright leaves it stopped:
+`docker start` it). It takes the host lock,
 prints and logs (system log, tag `gremion-services`) each move
 (`ALIGN: polls 7.9.0 -> 8.0.1`), and changes nothing when every app already sits
 at its pin. An app NEWER than its pin is refused before anything is changed:
@@ -365,6 +378,54 @@ beside the env files, the `config.json` files and the realms.
 Not done by `wire`: one test mail to the operator's address (named residual
 below), and the first Settings save, which is not needed any more.
 
+## Nextcloud's background jobs
+
+`nextcloud-cron` runs the image's `/cron.sh`: `cron.php` every 5 minutes as
+`www-data`, on the same image, data volume and settings as `nextcloud`, one run at
+a time. The before-starting hook `background-cron.sh` sets Nextcloud's background
+job mode to `cron`. There is no hand step: the `nextcloud` profile starts both.
+
+**What the jobs delete**, with the shipped defaults of Nextcloud 33 (this
+repository sets none of these values):
+
+| What | When it goes | Setting |
+|---|---|---|
+| parts of an upload that was not finished | once at least 24 hours old, at the latest about two days after the last part | `cache_chunk_gc_ttl` |
+| deleted calendar entries | for good after 30 days | `calendarRetentionObligation` (app `dav`) |
+| trashed files | not because of their age alone; when the account or the group folder is short of space | `trashbin_retention_obligation` = `auto` |
+| older file versions | thinned out, in the end to one a day for 30 days and then one a week, more when space is short: in a group folder by an hourly job as they age, in a user's own account only when the file is next saved, moved or restored | `versions_retention_obligation` = `auto` |
+| entries of the activity list | after 365 days | `activity_expire_days` |
+
+The jobs of the enabled apps (polls, group folders, sign-in, office) run too.
+Reminder and notification mail leaves only if Nextcloud's mail settings are filled
+in; they are empty by default.
+
+**Stopping the service** (`docker stop`, a release that recreates the container,
+`align-apps`) does not wait for a running job: `crond` does not act on the image's
+stop signal, so Docker kills the container, job included, when the stop period
+runs out. Nextcloud takes the interrupted job up again after 12 hours; the other
+jobs run as before.
+
+**Health.** The container is unhealthy when the last completed run (Nextcloud's
+`core lastcron`) is more than 2 hours old, or when Nextcloud does not answer; for
+the first 30 minutes after a start it is healthy without a run. Monitoring raises
+`container_unhealthy` for it, and `gremion-cd` refuses every release while a state
+service is unhealthy (`state_unhealthy`), this one included. The health gate of the
+release that starts the service cannot show that the jobs run: look once after the
+first ten minutes. To read the time of the last run:
+
+```sh
+docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron
+```
+
+**An existing install.** `gremion-cd` holds the release that brings the service,
+for two reasons: it changes a CI workflow (the hold its notice names first) and
+the state tier. `gremion-cd release-now <sha12> --with-state` covers both; it
+recreates `nextcloud` and starts `nextcloud-cron`. The first runs apply the rules
+above to everything already stored, so they can take longer than later ones, and
+unfinished uploads and deleted calendar entries past those times are deleted then,
+and versions in group folders are thinned as the hourly job reaches each folder.
+
 ## Video: relay over TLS on 443
 
 Media reaches LiveKit on `45000-45100/udp` or, from a network that blocks UDP, on
@@ -383,6 +444,10 @@ gives its ICE servers to the client, so no client change is involved.
   `docker-compose.prod.yml`: one TCP router `livekit-turn`, rule
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)`` on `websecure`, `tls=true`, the
   `TRAEFIK_CERT_RESOLVER` resolver, never passthrough, to port `5349`.
+- **No outside STUN server.** The template names one STUN entry, the relay's own
+  `turn.` name (a reserved placeholder without a customer host), so that LiveKit
+  does not give browsers its built-in list of public servers. `3478/udp` is not
+  published and the entry answers nothing.
 - **Port split.** The published block is unchanged: `45000-45100/udp`. Media
   takes `45000-45050`, the relay's allocations `45051-45100`. `3478/udp` is not
   published. `7881/tcp` stays the media fallback. Nothing in the firewall
@@ -405,6 +470,92 @@ gives its ICE servers to the client, so no client change is involved.
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)``, a non-empty `tls.certResolver`, not
   passthrough. A second TCP router next to it, a UDP router, and any router when
   `PILOT_TENANT_HOST` is unset stay failures.
+
+## Uploading and importing files
+
+The files page takes files and whole folders, by button or dropped onto the list. There is no size limit per file
+of its own, and no limit per day or per person; what a customer may keep is the storage limit below.
+
+- A file up to 10 MiB goes up as one request. A larger one goes in parts of 10 MiB (larger parts only above about
+  97 GiB, Nextcloud numbers at most 10,000), through `/api/files/upload-chunk`, with the signed-in person's own token.
+- One request is at most 100 MiB (`BODY_SIZE_LIMIT`, `docker-compose.app.yml`), and it has to arrive within 600
+  seconds (Traefik's `readTimeout` and the app's request timeout).
+- Three files go up at a time, of them one at most in parts. The edge allows 3000 requests a minute from one address, with bursts of 1500, and 500
+  at the same time; where it says 429 the page waits and goes on.
+- A file that is already there with the same name and size is skipped; the content is not compared. So an import
+  that was interrupted is finished by choosing the same selection again. For another size the page asks once:
+  replace, keep both, or skip.
+- Two chosen files with the same folder and name are both kept: the second gets a numbered name, such as
+  `minutes (2).pdf`. A file that is there already under that numbered name with the same size counts as this one.
+- A part without content, and an upload in parts of 0 bytes, are refused. An empty file goes up as one request.
+- Leaving the files area or reloading the page ends the import; opening another folder does not. When the sign-in
+  ends during an import, the list of what is missing stays, and the person signs in again in a new tab.
+- A folder that the person may only read, an archived one included, offers no upload. Every write is Nextcloud's to
+  decide all the same.
+- Imported files carry the time of the upload, not the time they had on the computer they came from. A folder picker
+  names no empty folders; a dropped folder keeps them.
+- An upload that was cancelled or broke off can leave parts behind in the person's upload folder in Nextcloud. They
+  are not part of the files. Look at the free space on the disk during and after a large import.
+
+After an install or an upgrade, upload one file larger than 10 MiB on a test customer and download it again: an
+upload in parts runs against a real Nextcloud only there.
+
+With `FILES_BACKEND=service` the files service holds each request in memory as a whole, the app gives up on a call
+to it after 5 seconds, and a folder that may only be read still shows the upload buttons.
+
+## Storage limit per customer
+
+Each customer may keep 200 GB of files (counted in 1024 steps). The app applies the limit itself: a group folder
+quota is per folder, and a customer has many folders. There is no setting; the figure is a constant of the files
+module. The limit reserves nothing: the disk has to hold what the customers use, and the backups.
+
+**Counted**
+
+- the customer's group folders: every folder whose mount point carries its key, and folders its units' records name;
+- the personal folders of the accounts in its realm.
+
+**Not counted:** trash and old file versions; what the app stores under the Nextcloud service account (protocol
+drafts, retention copies, news drafts, newsletter drafts); finance receipts, in the app's own storage or under the
+service account with `STORAGE_BACKEND=nextcloud`. Files sent in chat are not counted yet.
+
+**Checked** before an upload, a copy and a chunked upload through the app. What does not fit is answered with 507
+and a plain sentence. Creating folders, moving, renaming and deleting are never refused. Files saved by the online
+editor are not checked; they count at the next measurement.
+
+**Measured** when needed and kept for five minutes. Before an upload is refused the use is measured again, so
+deleted files free room; a figure younger than 30 seconds is not measured again.
+
+**Writes on top of the figure**
+
+- A write that is still running is counted from the moment it is let through.
+- A write that fails gives its bytes back at once. Should Nextcloud have stored it all the same, the next
+  measurement finds it.
+- A write that Nextcloud does not answer in time counts as failed, although Nextcloud may still be carrying it out,
+  as with a very large copy. It is then not counted until a measurement finds what was stored.
+- A write that succeeded stays added until a measurement that began after it ended is complete, group folders and
+  personal folders both. While a measurement runs, and after one taken while a write ran, the figure can count such
+  bytes twice. An upload that does not seem to fit while a measurement runs waits for its end, up to 15 seconds, or twice that when the
+  request had already waited for the same measurement.
+- The chunks of a chunked upload that is not finished are not counted. Each chunk is checked against the limit, and
+  the file counts once it is assembled. While Nextcloud assembles it, at most 100 MiB of it is counted.
+
+**When a figure is missing**
+
+- As long as the group folders have never been measured (Nextcloud or the database does not answer), uploads are
+  answered with 503 "cannot be checked".
+- When only the personal folders cannot be measured (Keycloak or the Nextcloud user list does not answer), uploads
+  go on with the last personal figure, or none, and the figure says that it is incomplete. What was written to
+  personal folders since that figure counts until the next measurement, and then again once they can be measured.
+- A group folder that Nextcloud has not scanned yet (it reports a negative size) counts as 0. Uploads go on, and the
+  figure says that it is incomplete.
+- All of these, and accounts without a personal folder, are logged by the app under `[files:storage]`, without names
+  or ids.
+
+Administrators (`council-admin`, `it-admin`) see the figure under the heading of the files page. After an install
+or an upgrade, open that page once as an administrator: a figure shows that the measurement works.
+
+For a customer on a secondary host, the accounts created by its members' own sign-in are not found by this count
+(see "Nextcloud account addressing" below), so their personal folders count as empty.
 
 ## Two customers on one install
 
@@ -572,7 +723,9 @@ customer, which recreates `gremion-ui`), and only then list `messaging`.
    running app carries, and stops before writing anything when either is missing.
 7. The probe's fixture, made by hand in both customers (header of
    `infra/host/bin/gremion-isolation-live`): an org unit named `isoprobe` with its
-   chat room and files folder, a member `isoprobe` in it, a file
+   chat room and files folder, a member `isoprobe` in it
+   (create this user in the customer realm's admin console with that user name; the
+   app's invitation draws a random one), a file
    `isoprobe-<slug>.odt` in the folder, a poll and a calendar event titled
    `isoprobe-<slug>`.
 8. `gremion-isolation-live <slugA> <slugB>`, and read every section. It is
@@ -730,8 +883,8 @@ permission bits, repoints the ledger and the Karenz binding in one statement, th
 off the folder and deletes it (kept while another folder still carries it). The folder id never
 changes: no file is moved. A folder it cannot move without guessing (not on Nextcloud, not carrying the
 recorded group, the target name taken, another customer's key on it, a unit name with a slash, a backslash, a
-percent sign or a control character (the app does not make such a name a mount point either: its files address
-cannot carry it), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
+percent sign or a control character (the app does not give a folder such a
+mount point on a rename either), or one folder id named in the ledgers of more than one customer) is printed as `PROBLEM`, in the dry run as well, and left alone; the
 exit code is 1. A folder that two customers' ledgers both name (it can happen where two customers were
 built from the same demo seed, because the old adopt rule matched on name and unit id) is a `PROBLEM`
 for each of them: decide by hand whose it is before moving anything, because whichever customer went

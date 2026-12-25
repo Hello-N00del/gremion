@@ -123,7 +123,9 @@ describe('runContractsCheck — the real tree (T9)', () => {
     expect(result.ok).toBe(false)
     expect(result.compatChecked).toBe(0)
     expect(result.problems.some((p) => /does not resolve to a real commit/.test(p))).toBe(true)
-  })
+    // 30 s: reads and validates every registered spec of the real tree before it fails closed; measured 3.3-3.6 s
+    // on a laptop, too close to the 5 s default for a busy runner.
+  }, 30_000)
 })
 
 describe('runContractsCheck — vacuity guard on a scratch tree', () => {

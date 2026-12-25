@@ -398,6 +398,8 @@ services:
       # creds still hand off cleanly; nothing leaves the host regardless.
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      # No request to the vendor for a newer version.
+      MP_DISABLE_VERSION_CHECK: "true"
     volumes:
       - mailpit-data:/data
     networks:
@@ -915,7 +917,7 @@ services:
         condition: service_healthy
       nextcloud-redis:
         condition: service_healthy
-    environment:
+    environment: &nextcloud-env
       POSTGRES_HOST:     nextcloud-postgres
       POSTGRES_DB:       nextcloud
       POSTGRES_USER:     ${NEXTCLOUD_DB_USER:-nextcloud}
@@ -966,6 +968,45 @@ services:
       retries: 5
       start_period: 180s
 
+  # Nextcloud's background jobs (expiry of unfinished uploads, trash, versions and calendar
+  # entries, and the jobs of the enabled apps): the image's /cron.sh runs cron.php every 5
+  # minutes as www-data, on the code, data and configuration of `nextcloud`. The entrypoint
+  # is replaced, so this container never installs or upgrades. busybox crond starts as root
+  # and changes to www-data for the run. Unhealthy when the last completed run is more than
+  # 2 hours old (docker/nextcloud/cron-health.sh). The same build and image as
+  # `nextcloud`, so the release pins carry one digest for both.
+  nextcloud-cron:
+    build:
+      context: docker/nextcloud
+    image: ghcr.io/hello-n00del/gremion-nextcloud:${IMAGE_TAG:-dev}
+    profiles: [nextcloud]
+    restart: unless-stopped
+    entrypoint: ["/cron.sh"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+    environment:
+      <<: *nextcloud-env
+      # Read by the first install only, which this container never does.
+      NEXTCLOUD_ADMIN_USER:     ""
+      NEXTCLOUD_ADMIN_PASSWORD: ""
+    volumes:
+      - nextcloud-data:/var/www/html
+    # As nextcloud: cron.php may use PHP's 512 MB, and the healthcheck starts a second PHP.
+    deploy: *limits-l
+    networks:
+      - state
+    healthcheck:
+      test: ["CMD", "gremion-cron-health"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+
   # Collabora Online (docker/collabora: the official 26.04 image, pinned by digest).
   # The image is shell-less (no sh, no curl) and runs as uid 1001, so the probe below
   # is an exec-form coolwsd call and the service sets no user. server_name is the
@@ -1008,7 +1049,10 @@ services:
       - dictionaries=de_DE en_GB en_US
       # logging.disable_server_audit: the admin's "check your server warnings" bar and dialog in the
       # editor. Only the UI is switched off: the same findings stay in the container log.
-      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true
+      # fetch_update_check=0 and allow_update_popup: no request to the vendor for a newer version, and no
+      # popup about one. zotero.enable: the citation manager integration, which works against the
+      # vendor's service, is off.
+      - extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true --o:fetch_update_check=0 --o:allow_update_popup=false --o:zotero.enable=false
     healthcheck:
       test: ["CMD", "/usr/bin/coolwsd", "--probe", "--use-env-vars"]
       interval: 30s

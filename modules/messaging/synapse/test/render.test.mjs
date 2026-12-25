@@ -76,6 +76,12 @@ test('no media storage provider and no RTC focus, even with the dropped S3 switc
   assert.doesNotMatch(JSON.stringify(r.cfg), /rtc_foci|livekit/i)
 })
 
+test('new messages are not added to a search index', () => {
+  const r = render(baseEnv())
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.cfg.enable_search, false)
+})
+
 test('registration_shared_secret is rendered only with BOOTSTRAP_MODE=1', () => {
   const off = render(baseEnv())
   assert.equal(off.status, 0, off.stderr)
@@ -143,4 +149,20 @@ test('a missing, blank or malformed SYNAPSE_ADMIN_BOT_USER_ID is refused by name
     assert.match(r.stderr, /SYNAPSE_ADMIN_BOT_USER_ID/)
     assert.equal(r.text, null)
   }
+})
+
+test('experimental_features: the push rules for polls are on, beside the three MatrixRTC settings', () => {
+  const r = render(baseEnv())
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(
+    { ...r.cfg.experimental_features },
+    { msc3266_enabled: true, msc4222_enabled: true, msc4140_enabled: true, msc3381_polls_enabled: true },
+  )
+})
+
+test('an account has no upload limit per day, and a file goes 365 days after it was last opened', () => {
+  const r = render(baseEnv())
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.cfg.media_upload_limits, undefined)
+  assert.equal(r.cfg.media_retention.local_media_lifetime, '365d')
 })

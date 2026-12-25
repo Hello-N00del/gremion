@@ -103,6 +103,7 @@ gremion-ui/src/routes/api/groups/[id]/+server.ts#PATCH:PATCH:1 | if (!user || !(
 gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !(await checkRight(event, user, { right: 'idt.settings.manage', scope: 'customer', legacy: Role.ITAdmin, site: 'gremion-ui/src/routes/api/groups/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel' }))) {
 gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1 | if (!user || !(await checkRight(event, user, { right: 'idt.person.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1', module: 'kernel' }))) {
 gremion-ui/src/routes/api/users/+server.ts#GET:GET:1 | if (!(await checkRight(event, user, { right: 'idt.person.manage', scope: 'customer', legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/users/+server.ts#GET:GET:1', module: 'kernel' }))) return json({ success: false, error: 'Forbidden' }, { status: 403 })
+gremion-ui/src/lib/server/members/address.ts#fn:administersMembersOf:1 | return checkRight({}, who, { right: 'idt.membership.manage', scope: { unit: unitId }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/lib/server/members/address.ts#fn:administersMembersOf:1', module: 'kernel', mode: 'legacy-or-can' })
 gremion-ui/src/routes/api/protocols/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanCreate']())
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.onlyAdminsCanEdit']())
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
@@ -140,6 +141,7 @@ modules/calendar/app/routes/api/calendar/automations/helios/+server.ts#POST:POST
 modules/calendar/app/routes/api/calendar/automations/holidays/sync/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.ITAdmin)) {
 modules/calendar/app/routes/api/calendar/automations/minutes/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.Member)) {
 modules/calendar/app/routes/api/calendar/automations/minutes/confirm/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
+modules/calendar/app/routes/api/calendar/automations/minutes/protocol/[id]/+server.ts#fn:requireOffer:1 | hasRole(user.roles, Role.CouncilAdmin) ||
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#GET:GET:1 | if (!user || !hasRole(user.roles, Role.Guest)) {
 modules/calendar/app/routes/api/calendar/event-types/+server.ts#POST:POST:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
 modules/calendar/app/routes/api/calendar/event-types/[id]/+server.ts#DELETE:DELETE:1 | if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
@@ -183,6 +185,7 @@ modules/files/app/lib/server/files/retained-sink.ts#fn:RETAINED_READER_ROLES:1 |
 modules/files/app/routes/api/files/upload-chunk/+server.ts#fn:requireWrite:1 | if (user.roles.length === 1 && user.roles[0] === Role.Guest) {
 modules/files/app/routes/api/files/[...path]/+server.ts#fn:isGuestOnly:1 | return user.roles.length === 1 && user.roles[0] === Role.Guest
 modules/files/app/routes/files/[...path]/+page.server.ts#fn:requireFolderThere:1 | if (!user || (roles.length === 1 && roles[0] === Role.Guest)) return
+modules/files/app/routes/files/+page.server.ts#load:load:1 | storage: viewer && hasRole(viewer.roles, Role.CouncilAdmin) ? storageOverview() : null,
 modules/files/app/routes/files/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
 modules/files/app/routes/files/[...path]/+page.svelte#script:readonly:1 | const readonly = $derived(data.user?.roles?.length === 1 && data.user.roles[0] === Role.Guest)
 modules/files/app/routes/files/groups/[group]/+page.svelte#script:hasAccess:1 | user.roles.includes(Role.CouncilAdmin) ||
@@ -194,6 +197,7 @@ modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.ITAdmin)) {
+modules/messaging/app/routes/api/messages/rooms/[roomId]/messages/[eventId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/archive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unarchive/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/unit/+server.ts#GET:GET:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {

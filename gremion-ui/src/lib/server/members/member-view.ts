@@ -6,7 +6,8 @@
 // friendly German strings — never a raw UUID, group id, realm-role key, or any
 // "Keycloak"/"SSO" plumbing string. The client-facing `id` is the opaque
 // username handle; action endpoints resolve it back to the UUID server-side
-// (see ./resolve-handle).
+// (see ./resolve-handle). An e-mail address is told only to the person themself
+// and to whoever administers them (./address).
 //
 // Friendly strings mirror the v6 design contract (`contracts.jsx §2`
 // FRIENDLY_ROLES / FRIENDLY_SCOPES), which differ from the `$lib/auth/labels.ts`
@@ -18,6 +19,9 @@
 import { roleLabel } from '$lib/auth/labels'
 import { getKeycloakAdminClientForCurrentTenant, type KcUser, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { infixSearch } from './search-words'
+import { markNamesakes, personMark } from './person-mark'
+import { statusLock, type StatusActor, type StatusLock } from './status-rule'
+import { administersMembersOf, isAddress, nameWithoutAddress } from './address'
 import { foldedIncludes } from '$lib/server/search/fold'
 import { getOrgUnitIdsForUser, getOrgUnitIdsForUsers, getOrgUnit, listOrgUnitMembers, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { tlog } from '$lib/server/observability/tenant-log'
@@ -32,14 +36,16 @@ export interface MemberMembership {
 }
 
 export interface Member {
-  id: string // opaque handle (username) — never the UUID
+  id: string // opaque handle (username), never the UUID; in the basic view a mark where the user name is an address the reader is not told
   name: string
-  email: string
+  email: string | null // null where the reader is not told it
   enabled: boolean
   roles: string[] // friendly
   scopes: string[] // friendly capabilities
   memberships: MemberMembership[]
   placed: boolean
+  /** there only in the admin list: why the reader may not switch this account on or off */
+  locked?: StatusLock
 }
 
 // design strings (contracts.jsx §2 FRIENDLY_SCOPES) — raw group id → capability
@@ -63,7 +69,7 @@ function formatTerm(start: string | Date | null, end: string | Date | null): str
   return `${y(start)} – ${y(end)}`
 }
 
-export async function memberView(u: KcUser): Promise<Member> {
+export async function memberView(u: KcUser, actor?: StatusActor): Promise<Member> {
   const kc = getKeycloakAdminClientForCurrentTenant()
   // Degrade-not-error: memberView runs inside listMembers' Promise.all over up to
   // 500 users, so one user's KC role/group fetch failure must NOT reject the whole
@@ -113,6 +119,8 @@ export async function memberView(u: KcUser): Promise<Member> {
   if (!placed && realmRoles.includes('guest')) roles.push(m['member.roleInvited']())
 
   const scopes = SCOPE_ORDER.filter((g) => groups.includes(g)).map((g) => SCOPE_FROM_GROUP[g]!())
+  // roles that could not be read lock nothing: the route still judges
+  const locked = actor ? statusLock(actor, { id: u.id, handle: u.username, roles: realmRoles }) : undefined
 
   return {
     id: u.username,
@@ -123,6 +131,7 @@ export async function memberView(u: KcUser): Promise<Member> {
     scopes,
     memberships,
     placed,
+    ...(locked ? { locked } : {}),
   }
 }
 
@@ -169,6 +178,36 @@ export interface PersonHit {
   units: string[]
 }
 
+/** Namesakes among the hits are told apart (person-mark.ts); the account ids go no further than this. */
+function markHits(found: readonly { subject: string; hit: PersonHit }[]): PersonHit[] {
+  const labels = markNamesakes(found.map((f) => ({ subject: f.subject, name: f.hit.name })))
+  return found.map((f) => ({ ...f.hit, name: labels.get(f.subject) ?? f.hit.name }))
+}
+
+/**
+ * The committees of each of these accounts that the viewer may see, by name: what the directory shows them (redactHiddenMemberships). A failed
+ * lookup of the viewer's own committees fails CLOSED (committee_only ones hidden) and is logged.
+ */
+export async function visibleUnitNames(viewer: Viewer, userIds: readonly string[]): Promise<Map<string, string[]>> {
+  const memberships = await getOrgUnitIdsForUsers(userIds)
+  const units = new Map((await listOrgUnits()).map((unit) => [unit.id, unit]))
+  const own = new Set(
+    await getOrgUnitIdsForUser(viewer.id).catch((err) => {
+      tlog('warn', 'committee names: viewer unit lookup failed, hiding committee_only units', { error: err instanceof Error ? err.name : 'error' })
+      return [] as readonly string[]
+    }),
+  )
+  return new Map(
+    userIds.map((userId) => [
+      userId,
+      (memberships.get(userId) ?? []).flatMap((id) => {
+        const unit = units.get(id)
+        return unit && canSeeOrgUnit(viewer, unit, own.has(id)) ? [unit.name] : []
+      }),
+    ]),
+  )
+}
+
 /** How many accounts one request to Keycloak asks for. */
 const PEOPLE_PAGE = 50
 
@@ -183,8 +222,9 @@ const PEOPLE_SCAN_MAX = 500
  * the viewer may see (the rule redactHiddenMemberships applies to the directory), found by their DISPLAYED
  * NAME alone. Keycloak also matches the e-mail address and the user name, so the hits are narrowed to the
  * name here: matching on an address would let a typed address confirm that somebody holds it. No address
- * is returned, and an account whose user name is an e-mail address is shown by its first and last name only
- * (no handle; without a name it is left out), so the address cannot come out through a label or a link.
+ * is returned: a part of a name that is one is no part of the displayed name (nameWithoutAddress), and an
+ * account whose user name is an e-mail address is shown by its first and last name only (no handle; without
+ * a name it is left out), so the address cannot come out through a label or a link.
  * Because the narrowing happens after Keycloak answered, one page can consist of accounts matched through
  * the shared mail domain alone: the basic view therefore reads page after page until `limit` people
  * qualify, the realm has no more matches, or PEOPLE_SCAN_MAX accounts have been read.
@@ -207,13 +247,15 @@ export async function searchMembers(
 
   if (opts.adminView) {
     const found = await kc.listUsers({ search, max: PEOPLE_PAGE, first: 0 })
-    return found
-      .filter(isAccount)
-      .slice(0, opts.limit)
-      .map((u) => {
-        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
-        return { handle: u.username, name: fullName || u.username, email: u.email || null, units: [] }
-      })
+    return markHits(
+      found
+        .filter(isAccount)
+        .slice(0, opts.limit)
+        .map((u) => {
+          const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+          return { subject: u.id, hit: { handle: u.username, name: fullName || u.username, email: u.email || null, units: [] } }
+        }),
+    )
   }
 
   // The viewer's own units, read once and only when a candidate with a unit is there to compare them with.
@@ -233,15 +275,12 @@ export async function searchMembers(
   // The units are read once for the whole search, and only when a candidate has a membership; the
   // memberships of a page of candidates are one query.
   let unitsById: ReadonlyMap<string, Awaited<ReturnType<typeof listOrgUnits>>[number]> | null = null
-  const hits: PersonHit[] = []
+  const hits: { subject: string; hit: PersonHit }[] = []
   for (let first = 0; first < PEOPLE_SCAN_MAX && hits.length < opts.limit; first += PEOPLE_PAGE) {
     const page = await kc.listUsers({ search, max: PEOPLE_PAGE, first, enabled: true })
     const named = page
       .filter(isAccount)
-      .map((u) => {
-        const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
-        return { u, name: fullName || (u.username.includes('@') ? '' : u.username) }
-      })
+      .map((u) => ({ u, name: nameWithoutAddress(u) }))
       .filter(({ name }) => name !== '' && opts.words.every((w) => foldedIncludes(name, w)))
     const memberships = named.length > 0 ? await getOrgUnitIdsForUsers(named.map(({ u }) => u.id)) : new Map<string, readonly string[]>()
     if ([...memberships.values()].some((ids) => ids.length > 0)) {
@@ -255,18 +294,46 @@ export async function searchMembers(
         const unit = unitsById?.get(id)
         if (unit && canSeeOrgUnit(opts.viewer, unit, mine.has(id))) units.push(unit.name)
       }
-      if (units.length > 0) hits.push({ handle: u.username.includes('@') ? null : u.username, name, email: null, units })
+      if (units.length > 0) hits.push({ subject: u.id, hit: { handle: isAddress(u.username) ? null : u.username, name, email: null, units } })
     }
     if (page.length < PEOPLE_PAGE) break
   }
-  return hits
+  return markHits(hits)
 }
 
-export async function listMembers(opts: { adminView: boolean; viewer: Viewer | null }): Promise<Member[]> {
+/** The handles of the people whose address a reader of the basic view is told: their own, and those of the committees they administer. */
+async function addressReadable(viewer: Viewer | null, members: readonly Member[], subjects: ReadonlyMap<string, string>): Promise<ReadonlySet<string>> {
+  if (!viewer) return new Set()
+  const units = [...new Set(members.flatMap((m) => m.memberships.map((x) => x.ou_key)))]
+  const administered = new Set((await Promise.all(units.map(async (unit) => ((await administersMembersOf(viewer, unit)) ? [unit] : [])))).flat())
+  return new Set(members.filter((m) => subjects.get(m.id) === viewer.id || m.memberships.some((x) => administered.has(x.ou_key))).map((m) => m.id))
+}
+
+/** `actor`: who may switch accounts in the admin view, for the lock of each row. */
+export async function listMembers(opts: { adminView: boolean; viewer: Viewer | null; actor?: StatusActor }): Promise<Member[]> {
   const kc = getKeycloakAdminClientForCurrentTenant()
   // admin sees all incl. disabled/invited; basic view starts from enabled only
   const users = await kc.listUsers({ first: 0, max: 500, enabled: opts.adminView ? undefined : true })
-  const members = await Promise.all(users.map((u) => memberView(u)))
-  if (opts.adminView) return members
-  return redactHiddenMemberships(opts.viewer, members.filter((m) => m.placed && m.enabled))
+  const members = await Promise.all(users.map((u) => memberView(u, opts.adminView ? opts.actor : undefined)))
+  // the account id behind each handle: it goes into a namesake's mark and never into the answer
+  const subjects = new Map(users.map((u, i) => [members[i]!.id, u.id]))
+  const marked = (shown: readonly Member[]): Member[] => {
+    // after the redaction: a mark must not tell of a namesake the viewer is not shown
+    const labels = markNamesakes(shown.map((m) => ({ subject: subjects.get(m.id)!, name: m.name })))
+    return shown.map((m) => ({ ...m, name: labels.get(subjects.get(m.id)!) ?? m.name }))
+  }
+  if (opts.adminView) return marked(members)
+
+  const placed = members.filter((m) => m.placed && m.enabled)
+  // asked before the redaction: administering a committee does not depend on what the directory shows of it
+  const readable = await addressReadable(opts.viewer, placed, subjects)
+  const accounts = new Map(users.map((u) => [u.username, u]))
+  const shown = (await redactHiddenMemberships(opts.viewer, placed)).flatMap((m) => {
+    if (readable.has(m.id)) return [m]
+    const name = nameWithoutAddress(accounts.get(m.id)!)
+    // nothing to show but the address: left out, as in the people search
+    return name === '' ? [] : [{ ...m, name, email: null }]
+  })
+  // a handle that is an address is replaced last: everything above finds the row by it
+  return marked(shown).map((m) => (readable.has(m.id) || !isAddress(m.id) ? m : { ...m, id: personMark(subjects.get(m.id)!, 8) }))
 }

@@ -228,6 +228,9 @@ const kernelApi: CheckSite[] = [
     'the rank loop further down only lets a caller disable a person whose ranked roles the caller also holds; with rights.mode.kernel decide the target rule of lib/rights/standing.ts replaces it'),
   file(`${UI}routes/api/users/+server.ts`)('GET:GET:1', 'kernel', 'idt.person.manage', 'customer', COUNCIL),
 
+  file(`${UI}lib/server/members/address.ts`)('fn:administersMembersOf:1', 'kernel', 'idt.membership.manage', 'unit', COUNCIL,
+    'who is told the e-mail address of a person of a committee: the council and IT admins, and on the kernel roster the administrator of that committee'),
+
   protocols('+server.ts')('POST:POST:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/+server.ts')('PATCH:PATCH:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/+server.ts')('DELETE:DELETE:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL, 'admins may delete any draft'),
@@ -280,6 +283,7 @@ const calendarSites: CheckSite[] = [
   cal(`${calApi}automations/holidays/sync/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.shared', 'customer', IT),
   cal(`${calApi}automations/minutes/+server.ts`)('POST:POST:1', 'calendar', 'cal.automation.minutes', 'customer', MEMBER),
   cal(`${calApi}automations/minutes/confirm/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),
+  cal(`${calApi}automations/minutes/protocol/[id]/+server.ts`)('fn:requireOffer:1', 'calendar', 'cal.event.manage', 'unit', COUNCIL, 'voting members of the body take over dates from its minutes too'),
   cal(`${calApi}event-types/+server.ts`)('GET:GET:1', 'calendar', 'cal.event.view', 'customer', GUEST),
   cal(`${calApi}event-types/+server.ts`)('POST:POST:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),
   cal(`${calApi}event-types/[id]/+server.ts`)('DELETE:DELETE:1', 'calendar', 'cal.settings.manage', 'unit', COUNCIL),
@@ -340,6 +344,8 @@ const fileSites: CheckSite[] = [
   files('routes/api/files/upload-chunk/+server.ts')('fn:requireWrite:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/api/files/[...path]/+server.ts')('fn:isGuestOnly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/[...path]/+page.server.ts')('fn:requireFolderThere:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
+  files('routes/files/+page.server.ts')('load:load:1', 'files', 'files.groups.manage', 'customer', COUNCIL,
+    'shows how full the file storage is; a display for those who administer the files, no write'),
   files('routes/files/+page.svelte')('script:readonly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/[...path]/+page.svelte')('script:readonly:1', 'files', 'files.use', 'customer', not(guestOnly), 'guest-only detection'),
   files('routes/files/groups/[group]/+page.svelte')('script:hasAccess:1', 'files', 'files.groups.manage', 'customer', COUNCIL_OR_IT,
@@ -361,6 +367,7 @@ const messagingSites: CheckSite[] = [
   msg(`${rooms}+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('PATCH:PATCH:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.delete', 'customer', IT),
+  msg(`${rooms}[roomId]/messages/[eventId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/archive/+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/unarchive/+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/unit/+server.ts`)('GET:GET:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
@@ -468,7 +475,7 @@ export interface TargetDependentGate {
 export const TARGET_DEPENDENT_GATES: readonly TargetDependentGate[] = Object.freeze([
   {
     site: `${UI}routes/api/members/[handle]/status/+server.ts#PATCH:PATCH:1`,
-    pattern: String.raw`RANKED_ROLES\.has\([^)]*\)\s*&&\s*!hasRole\(`,
-    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it. It decides while rights.mode.kernel is shadow (and while the roster is in the app); in decide mode the stricter combination of lib/rights/standing.ts replaces it: the caller holds idt.person.manage, a target with a live customer-scoped role needs a caller with a customer-scoped council_admin or it_admin grant, a target with it_admin needs a caller with it_admin (tested in shadow and in decide: an it admin can disable a council admin, a council admin cannot disable an it admin)',
+    pattern: String.raw`rankRefused\(\s*user\.roles\s*,`,
+    reason: 'rank loop: the caller may only disable a person whose ranked roles the caller also holds, so a council admin cannot disable an it admin; a right of the caller alone (idt.person.manage) would drop it. The comparison is in gremion-ui/src/lib/server/members/status-rule.ts, which the member list shows the switch by. It decides while rights.mode.kernel is shadow (and while the roster is in the app); in decide mode the stricter combination of lib/rights/standing.ts replaces it: the caller holds idt.person.manage, a target with a live customer-scoped role needs a caller with a customer-scoped council_admin or it_admin grant, a target with it_admin needs a caller with it_admin (tested in shadow and in decide: an it admin can disable a council admin, a council admin cannot disable an it admin)',
   },
 ])

@@ -26,6 +26,7 @@ const BROWSER_OPS: ReadonlySet<string> = new Set([
   '/api/v1/delete',
   '/api/v1/move',
   '/api/v1/copy',
+  '/api/v1/upload-chunk',
 ])
 
 export interface ServerOptions {
@@ -111,8 +112,7 @@ export function createServer(opts: ServerOptions): http.Server {
     // F1-FIX-03 / K5#3 + K5#32: a browser op runs AS the user or not at all. It
     // used to fall back to the Nextcloud ADMIN credentials when the bearer was
     // missing. Refused here before the body is read; the client enforces the
-    // same (WebdavAuthError) for any other caller. upload-chunk is the one
-    // system-scoped op and keeps the admin credentials.
+    // same (WebdavAuthError) for any other caller.
     if (BROWSER_OPS.has(path) && !bearer) {
       return sendJson(res, 401, { success: false, error: 'missing x-webdav-bearer' })
     }
@@ -153,7 +153,7 @@ export function createServer(opts: ServerOptions): http.Server {
           const contentType = (req.headers['content-type'] as string | undefined) ?? 'application/octet-stream'
           if (!p) return sendJson(res, 400, { success: false, error: 'missing x-webdav-path' })
           const buf = await readBody(req)
-          await client.upload(p, bearer, buf, contentType)
+          await client.upload(p, bearer, buf, contentType, { onlyNew: req.headers['x-only-new'] === 'true' })
           return sendJson(res, 200, { success: true })
         }
         case '/api/v1/mkcol': {
@@ -186,9 +186,18 @@ export function createServer(opts: ServerOptions): http.Server {
           const chunkIndex = parseInt((req.headers['x-chunk-index'] as string) ?? '0', 10)
           const totalChunks = parseInt((req.headers['x-total-chunks'] as string) ?? '1', 10)
           const totalSize = (req.headers['x-total-size'] as string | undefined) ?? null
-          const sanitizedPath = sanitizeRelPath(finalPath)
+          // the header carries the path percent-encoded segment by segment: decoded here, once
+          let literalPath: string
+          try {
+            literalPath = decodeURIComponent(finalPath)
+          } catch {
+            throw new WebdavPathError('Invalid path encoding')
+          }
+          const sanitizedPath = sanitizeRelPath(literalPath)
           const buf = await readBody(req)
           const result = await client.uploadChunk({
+            bearer,
+            overwrite: req.headers['x-overwrite'] === 'true',
             userId,
             uploadId,
             chunkIndex,

@@ -124,6 +124,28 @@ by the operator through an SSH tunnel; no council user reaches them. Prometheus 
 exporter (Apache-2.0) were already part of the ops project before TASK-039 and carry no
 row yet: a gap under rule 2, stated here and in section 3.
 
+## 2c. Fonts served by the sign-in theme (read 2026-12-23)
+
+The Keycloak login theme serves its three font families itself. They are not among TRD-265's
+seven systems, so the marketing-copy check does not read this table. Read as in section 2a:
+from the installed npm package's own `LICENSE` file and `package.json`; no upstream git commit
+was individually resolved.
+
+| System | Upstream repository | Version read | Deployed as | Package artefact read | Licence file | What the file states | SPDX expression | Plain wording for copy |
+|---|---|---|---|---|---|---|---|---|
+| Archivo Narrow (font) | Omnibus-Type/ArchivoNarrow (npm `@fontsource/archivo-narrow`) | `5.3.0` (pinned by `pnpm-lock.yaml` for `gremion-ui`) | the sign-in pages: weights 600 and 700, latin and latin-ext, the package's woff2 files copied unchanged to `docker/keycloak/themes/gremion/login/resources/fonts/` with the licence file as `LICENSE-archivo-narrow.txt` | `node_modules/@fontsource/archivo-narrow/LICENSE` as installed from the pinned npm release | `LICENSE` (full OFL 1.1 text) | "Copyright 2019 The Archivo Narrow Project Authors" and "This Font Software is licensed under the SIL Open Font License, Version 1.1."; the same release's `package.json` declares `"license": "OFL-1.1"` | `OFL-1.1` | "SIL Open Font License 1.1" |
+| Inter (font) | rsms/inter (npm `@fontsource/inter`) | `5.3.0` (pinned by `pnpm-lock.yaml` for `gremion-ui`) | the sign-in pages: weights 400, 500 and 700, latin and latin-ext, the package's woff2 files copied unchanged to `docker/keycloak/themes/gremion/login/resources/fonts/` with the licence file as `LICENSE-inter.txt` | `node_modules/@fontsource/inter/LICENSE` as installed from the pinned npm release | `LICENSE` (full OFL 1.1 text) | "Copyright 2016 The Inter Project Authors" and "This Font Software is licensed under the SIL Open Font License, Version 1.1."; the same release's `package.json` declares `"license": "OFL-1.1"` | `OFL-1.1` | "SIL Open Font License 1.1" |
+| JetBrains Mono (font) | JetBrains/JetBrainsMono (npm `@fontsource/jetbrains-mono`) | `5.3.0` (pinned by `pnpm-lock.yaml` for `gremion-ui`) | the sign-in pages: weights 400 and 500, latin and latin-ext, the package's woff2 files copied unchanged to `docker/keycloak/themes/gremion/login/resources/fonts/` with the licence file as `LICENSE-jetbrains-mono.txt` | `node_modules/@fontsource/jetbrains-mono/LICENSE` as installed from the pinned npm release | `LICENSE` (full OFL 1.1 text) | "Copyright 2020 The JetBrains Mono Project Authors" and "This Font Software is licensed under the SIL Open Font License, Version 1.1."; the same release's `package.json` declares `"license": "OFL-1.1"` | `OFL-1.1` | "SIL Open Font License 1.1" |
+
+SHA-256 of each licence file as installed (the file in `node_modules`, which the theme's copy
+repeats):
+
+| System | Version | File | SHA-256 of the file as read |
+|---|---|---|---|
+| Archivo Narrow | `5.3.0` | `LICENSE` | `d75534d749c6421b070453af6a3fcbfbcb4bb2b9186392dfbe5a567535e806d5` |
+| Inter | `5.3.0` | `LICENSE` | `3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345` |
+| JetBrains Mono | `5.3.0` | `LICENSE` | `403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b` |
+
 ## 3. Known gaps, stated openly
 
 - **Licence files read at an older version than the one shipped.** Rule 3 asks for a

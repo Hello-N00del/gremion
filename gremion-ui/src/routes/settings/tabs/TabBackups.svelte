@@ -351,7 +351,7 @@
             <!-- Step duration table (expanded) -->
             {#if expandedRun === run.run_id}
               <div class="border-t border-border bg-surface-2/20">
-                <table class="w-full text-xs">
+                <table class="table-cards w-full text-xs">
                   <thead>
                     <tr class="text-ink-muted">
                       <th class="text-left px-3 py-1.5 font-medium">{$t('settings.step')}</th>
@@ -363,10 +363,10 @@
                   <tbody class="divide-y divide-border/50">
                     {#each run.steps as step}
                       <tr>
-                        <td class="px-3 py-1.5">{stepLabel(step.step)}</td>
-                        <td class="px-3 py-1.5 text-right font-mono">{step.duration_s}s</td>
-                        <td class="px-3 py-1.5 text-right">{formatBytes(step.size_bytes)}</td>
-                        <td class="px-3 py-1.5 text-right">
+                        <td class="px-3 py-1.5" data-label={$t('settings.step')}>{stepLabel(step.step)}</td>
+                        <td class="px-3 py-1.5 text-right font-mono" data-label={$t('settings.duration')}>{step.duration_s}s</td>
+                        <td class="px-3 py-1.5 text-right" data-label={$t('files.col.size')}>{formatBytes(step.size_bytes)}</td>
+                        <td class="px-3 py-1.5 text-right" data-label={$t('minutes.status2')}>
                           {#if step.status === 'ok'}
                             <span class="text-green-700">✓</span>
                           {:else if step.status === 'skipped'}

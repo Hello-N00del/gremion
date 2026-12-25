@@ -32,11 +32,15 @@ describe('catalogue invariants', () => {
     for (const r of ROLES) for (const k of ['gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold']) expect(r.capabilities, `${r.key} ${k}`).not.toContain(k)
     for (const k of ['gov.agenda_item.propose', 'brd.card.own']) expect(helper).toContain(k)
   })
-  it('every capability key matches the SCHEMA key shape; kernel keys are idt.* and only those', () => {
+  it('every capability key matches the SCHEMA key shape; only the idt.* keys and the meeting rights of the governance core belong to no module', () => {
     const shape = /^[a-z][a-z_]{1,39}\.[a-z][a-z_.]{0,79}$/
+    const core = new Set([
+      'gov.nonpublic.read', 'gov.agenda_item.propose', 'gov.motion.propose', 'gov.protocol.take', 'gov.meeting.chair',
+      'gov.vote.cast', 'gov.quorum.count', 'gov.office.hold', 'gov.portfolio.hold',
+    ])
     for (const c of CAPABILITIES) {
       expect(shape.test(c.key)).toBe(true)
-      expect(c.moduleKey === null).toBe(c.key.startsWith('idt.'))
+      expect(c.moduleKey === null, c.key).toBe(c.key.startsWith('idt.') || core.has(c.key))
     }
     for (const r of ROLES) expect(/^[a-z][a-z0-9_]{1,39}$/.test(r.key)).toBe(true)
   })

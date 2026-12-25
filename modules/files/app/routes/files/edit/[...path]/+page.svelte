@@ -6,7 +6,6 @@
   import { Alert } from '$lib/components/ui/alert'
   import { Button } from '$lib/components/ui/button'
   import { closeEditor } from '$lib/files/editor-close'
-  import { readableFileName } from '$lib/files/readable-file-name'
 
   let { data }: { data: PageData } = $props()
 
@@ -38,7 +37,8 @@
 
   async function tryRefreshToken() {
     try {
-      const res = await fetch(`/api/files/edit-token/${data.paramPath}`)
+      // data.paramPath is decoded: each segment is encoded, or a # or ? in a name would cut the URL off.
+      const res = await fetch(`/api/files/edit-token/${data.paramPath.split('/').map(encodeURIComponent).join('/')}`)
       if (!res.ok) throw new Error(`refresh failed ${res.status}`)
       const body = (await res.json()) as { token: string; tokenTtl: number; editorUrl: string }
       iframeEl?.contentWindow?.postMessage(
@@ -100,10 +100,9 @@
     return () => window.removeEventListener('message', handleMessage)
   })
 
-  // SvelteKit decodes the path parameter once; a link encoded twice still carries "Protokoll%20Sitzung.docx". The
-  // header, the frame title and the tab title show the name decoded once more, the way the loader opens it.
+  // The name as the loader opens it: the route parameter is already decoded, and a "%" in it belongs to the name.
   // Rendered as text only.
-  const displayName = $derived(readableFileName(data.fileName))
+  const displayName = $derived(data.fileName)
 
   const iframeSrc = $derived(`${data.editorUrl}&closebutton=1&lang=de`)
 

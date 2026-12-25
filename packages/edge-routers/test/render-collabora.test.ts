@@ -77,7 +77,7 @@ describe('the Collabora router, one per routed host', () => {
   it('sits beside the realm router on the same host without overlapping it (disjoint path sets, no shared name)', () => {
     const both = render('musterstadt', ['rat.musterstadt.example'], { realm: 'musterstadt', host: 'rat.musterstadt.example' })
     const names = [...both.yaml!.matchAll(/^ {4}(tenant-[a-z0-9.-]+):$/gm)].map((m) => m[1])
-    expect(names).toEqual(['tenant-musterstadt', 'tenant-musterstadt.kc', 'tenant-musterstadt.office'])
+    expect(names).toEqual(['tenant-musterstadt', 'tenant-musterstadt.kc', 'tenant-musterstadt.signin', 'tenant-musterstadt.office'])
     expect(new Set(names).size).toBe(names.length)
   })
 })

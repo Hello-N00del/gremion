@@ -1,8 +1,10 @@
 // People in the rights API (user management, U17): the opaque HANDLE of the members API (the Keycloak user name, lib/server/members/resolve-handle.ts)
 // goes in and out; a Keycloak id never does. A handle that is an e-mail address is no handle (the members view hides it the same way): it goes out null.
-// Names are not looked up here for display: the lists carry the display name the kernel model holds (an erased person has none).
+// Names are not looked up here for display: the lists carry the display name the kernel model holds (an erased person has none). Namesakes in one
+// answer are told apart by a short mark (members/person-mark.ts).
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { resolveHandle } from '$lib/server/members/resolve-handle'
+import { markNamesakes } from '$lib/server/members/person-mark'
 import type { Warning } from './errors'
 import { personIdOf, rosterRead } from '$lib/server/roster/ids'
 
@@ -97,7 +99,10 @@ export async function peopleOf(personIds: readonly string[], gaps: HandleGaps = 
   if (ids.length === 0) return out
   const rows = await peopleDeps.readPersons(ids)
   const handles = await handlesOfSubjects(rows.flatMap((r) => (r.idp_subject === null ? [] : [r.idp_subject])), gaps)
-  for (const r of rows) out.set(r.person_id, { handle: r.idp_subject === null ? null : (handles.get(r.idp_subject) ?? null), displayName: r.display_name })
+  // the account is what a mark is made from, so that it is the same as in the other lists; a person without one has only the id of the model
+  const subjectOf = (r: PersonRow) => r.idp_subject ?? r.person_id
+  const labels = markNamesakes(rows.map((r) => ({ subject: subjectOf(r), name: r.display_name ?? '' })))
+  for (const r of rows) out.set(r.person_id, { handle: r.idp_subject === null ? null : (handles.get(r.idp_subject) ?? null), displayName: labels.get(subjectOf(r)) ?? r.display_name })
   for (const id of ids) if (!out.has(id)) out.set(id, { handle: null, displayName: null })
   return out
 }

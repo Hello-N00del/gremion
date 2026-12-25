@@ -5,6 +5,17 @@
 // (the members/[userId] DELETE, the committee API unit U10b) ends the membership through the kernel API and writes the
 // outbox row afterwards in the app transaction: a crash between the two leaves a person in the group the roster no longer
 // places there. The worker's own sync is additive (reconcileMembers never removes). This pass takes such a person out.
+// A membership that ends by its date ends the same way: nothing is called when the day passes.
+//
+// CHAT ROOM AND FOLDER FOLLOW. The unit's chat room and folder are not reached through the group, so for each person it takes
+// out the pass writes their removal to the outbox (member-remove-guard.ts, drained by the worker). The rows are written
+// dormant BEFORE the group is touched: the group membership is what makes the person a candidate again, so a person whose
+// rows cannot be written stays in the group. The rows are made due once the person is out (also when the group removal
+// failed: the roster does not place them) and deleted when the person has been placed meanwhile and is back in the group.
+// The worker asks the same question (placed.ts) before it carries a row out, so a person placed after the pass keeps chat
+// room and folder too: a live membership closes the row, an office or a later date makes it wait.
+// The drain gives a row up after a day of failures; the tick gives such a row a new window, because a person already out of
+// the group is no candidate again and the row is all that is left of their removal.
 //
 // A SUBTRACTIVE PASS FAILS CLOSED. Taking someone out of a group is the one act here that cannot be undone silently, so it
 // removes a person only when every one of these holds, and otherwise removes NOBODY and reports why:
@@ -30,14 +41,17 @@ import { getKeycloakAdminClientForCurrentTenant, type KeycloakAdminClient } from
 import type { SqlRunner } from '$lib/server/db/tx'
 import { getRolloutFresh } from '../../rollout'
 import { unitIdFor } from '../../roster/ids'
-import { kernelOrgUnitIdsWithOfficesForUser, kernelRosterFacts } from '../../roster/read'
+import { kernelRosterFacts } from '../../roster/read'
 import { kernelRead } from '../../roster/kernel-read'
 import type { RosterFacts } from '../../roster/types'
 import { getOrgUnit } from '../org-units-db'
-import { getResource, markResourceFailed } from './ledger'
+import { getResource, getResources, GIVE_UP_AFTER_SECONDS, markResourceFailed } from './ledger'
+import { getMemberOps, reviveGivenUpRemoveOps } from './member-ops'
+import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps } from './member-remove-guard'
 import { withUnitLock } from './mutex'
 import { defaultAdapters } from './orchestrator'
-import type { Adapters } from './types'
+import { isPlacedInKernel, lastPlacementEnd, withOpenMembership } from './placed'
+import type { Adapters, MemberOp, Subsystem } from './types'
 
 /** The audit actor of the worker: a fixed component identifier (audit_log.user_id accepts a uuid or `<token>-service`), never a person. */
 export const RECONCILE_ACTOR = 'provisioning-service'
@@ -56,7 +70,7 @@ export interface ReconcileRemovalsReport {
   removed: string[]
   /** the subjects taken out and put back because they were placed meanwhile */
   readded: string[]
-  /** removals that failed (the next pass tries them again) and put-backs that failed (the group row is marked, the additive sync adds the person) */
+  /** removals that failed (the next pass tries them again), people whose placement could not be read, and put-backs that failed (the group row is marked, the additive sync adds the person) */
   failed: number
   /** the error behind `skipped` (for the unreadable cases) or behind the last failed removal, as a short message without subject ids; null when there is none */
   reason: string | null
@@ -89,24 +103,6 @@ const skip = (unitId: string, skipped: ReconcileSkip, err?: unknown): ReconcileR
   ({ unitId, skipped, removed: [], readded: [], failed: 0, truncated: false, reason: err === undefined ? null : reasonOf(err) })
 
 /**
- * Subjects among `subjects` with a membership in the unit that is NOT ended (live, or still to start: the Keycloak add is made
- * at placement time, whatever the start date, so a person placed for next week is rightly in the group).
- */
-async function withOpenMembership(unitId: string, subjects: readonly string[]): Promise<Set<string>> {
-  if (subjects.length === 0) return new Set()
-  return kernelRead(async (tx) => {
-    const rows = await tx<{ subject: string }[]>`
-      SELECT DISTINCT p.idp_subject AS subject
-        FROM idt.membership m
-        JOIN idt.org_unit u ON u.org_unit_id = m.org_unit_id
-        JOIN idt.person p ON p.person_id = m.person_id
-       WHERE u.app_unit_id = ${unitId} AND p.idp_subject = ANY(${[...subjects]}::text[])
-         AND (m.ended_at IS NULL OR m.ended_at > now()) AND (m.valid_until IS NULL OR m.valid_until >= current_date)`
-    return new Set(rows.map((r) => r.subject))
-  })
-}
-
-/**
  * Subjects among `subjects` with a membership in the unit that HAS ended (ended at once, or its end date has passed): the
  * roster's positive evidence of a removal. A membership that has not started yet is not that: it is no evidence.
  */
@@ -124,16 +120,12 @@ async function withEndedMembership(unitId: string, subjects: readonly string[]):
   })
 }
 
-/**
- * Is the person placed in the unit: a live membership, a live office, or a membership still to start? A read that fails
- * answers "placed": nobody is removed on a guess.
- */
-async function placedNow(unitId: string, subject: string): Promise<boolean> {
+/** Is the person placed in the unit (placed.ts)? A read that fails is neither yes nor no: the answer is its error. */
+async function placedNow(unitId: string, subject: string): Promise<boolean | Error> {
   try {
-    if ((await kernelOrgUnitIdsWithOfficesForUser(subject)).includes(unitId)) return true
-    return (await withOpenMembership(unitId, [subject])).has(subject)
-  } catch {
-    return true
+    return await isPlacedInKernel(unitId, subject)
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err))
   }
 }
 
@@ -143,6 +135,39 @@ async function audit(unitId: string, subject: string): Promise<void> {
   } catch (err) {
     // the removal is done and is not taken back for a missing audit row; the failure is visible in the log, without ids
     console.error('[provisioning-reconcile] the audit entry of a reconciled removal could not be written:', err instanceof Error ? err.message : err)
+  }
+}
+
+/** What a unit holds outside that its Keycloak group does not decide: the chat room and the folder. */
+const OUTBOX_SUBSYSTEMS: readonly Subsystem[] = ['matrix', 'nextcloud']
+
+/** Will the drain still act on this row? Not when it is finished, nor when it has been failing for longer than the drain retries. */
+const canStillRun = (op: MemberOp): boolean =>
+  op.status !== 'ok' && (op.first_failed_at === null || Date.now() - new Date(op.first_failed_at).getTime() < GIVE_UP_AFTER_SECONDS * 1000)
+
+/**
+ * Writes the dormant removal rows of the person for what the unit holds outside, leaving out what already has a row that can
+ * run, and what a row has removed already: one that finished after the person's last placement here ended. Without that a
+ * group removal that keeps failing would write the same removal again on every visit.
+ */
+async function queueOutsideRemovals(unitId: string, subject: string): Promise<string[]> {
+  const held = (await getResources(unitId))
+    .filter((r) => r.external_id != null && OUTBOX_SUBSYSTEMS.includes(r.subsystem))
+    .map((r) => r.subsystem)
+  if (held.length === 0) return []
+  const own = (await getMemberOps(unitId)).filter((o) => o.user_keycloak_id === subject)
+  const ended = own.some((o) => o.status === 'ok') ? await lastPlacementEnd(unitId, subject) : null
+  const done = (o: MemberOp): boolean => o.status === 'ok' && ended !== null && new Date(o.updated_at).getTime() > ended.getTime()
+  const queued = new Set(own.filter((o) => canStillRun(o) || done(o)).map((o) => o.subsystem))
+  return enqueueDormantRemoveOps(unitId, subject, held.filter((s) => !queued.has(s)))
+}
+
+/** Makes the rows due. A failure does not stop the pass: the rows wake on their own. */
+async function makeDue(rows: readonly string[]): Promise<void> {
+  try {
+    await activateRemoveOps(rows)
+  } catch (err) {
+    console.error('[provisioning-reconcile] removal rows could not be made due, they wake up on their own:', reasonOf(err))
   }
 }
 
@@ -203,27 +228,53 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
 
     const report: ReconcileRemovalsReport = { unitId, skipped: null, removed: [], readded: [], failed: 0, truncated: candidates.length > limit, reason: null }
     for (const subject of candidates.slice(0, limit)) {
-      if (await placedNow(unitId, subject)) continue // added since the roster was read
+      const before = await placedNow(unitId, subject)
+      if (before === true) continue // added since the roster was read
+      if (before !== false) {
+        report.failed++
+        report.reason = reasonOf(before, [subject])
+        continue // nobody is removed on a guess
+      }
+      let rows: string[]
       try {
-        await adapters.keycloak.removeMember(group, subject)
+        rows = await queueOutsideRemovals(unitId, subject)
       } catch (err) {
         report.failed++
         report.reason = reasonOf(err, [subject])
         continue
       }
-      if (await placedNow(unitId, subject)) {
-        // placed between the check and the call: the group must hold them, and no unplacement is recorded
+      try {
+        await adapters.keycloak.removeMember(group, subject)
+      } catch (err) {
+        report.failed++
+        report.reason = reasonOf(err, [subject])
+        await makeDue(rows)
+        continue
+      }
+      const after = await placedNow(unitId, subject)
+      if (after !== false) {
+        // placed between the check and the call, or that cannot be told: the group takes them back and no unplacement is
+        // recorded. The rows are deleted only on a positive answer AND with the person back in the group, where the next
+        // pass finds them when that placement ends. Otherwise they stay dormant and the worker decides by the roster.
+        let failure: unknown = after === true ? null : after
         try {
           await adapters.keycloak.addMember(group, subject)
-          report.readded.push(subject)
+          if (after === true) {
+            await dropRemoveOps(rows)
+            report.readded.push(subject)
+          }
         } catch (err) {
-          report.failed++
-          report.reason = reasonOf(err, [subject])
+          failure = err
           // this pass only removes, so the next one would not add the person back: the row is marked failed, and the additive sync runs
-          await markResourceFailed(unitId, 'keycloak', `member add: ${report.reason}`)
+          await markResourceFailed(unitId, 'keycloak', `member add: ${reasonOf(err, [subject])}`)
+        }
+        if (failure !== null) {
+          report.failed++
+          report.reason = reasonOf(failure, [subject])
         }
         continue
       }
+      await makeDue(rows)
       report.removed.push(subject)
       await audit(unitId, subject)
     }
@@ -260,6 +311,16 @@ function logReport(r: ReconcileRemovalsReport): void {
  */
 export async function reconcileRemovalsTick(deps: ReconcileTickDeps = {}): Promise<ReconcileRemovalsReport[]> {
   if ((await getRolloutFresh('roster.source', getDb() as unknown as SqlRunner)) !== 'kernel') return []
+  // whoever this pass has taken out of a group is no candidate again: a removal row the drain gave up would be the last of it
+  try {
+    const revived = await reviveGivenUpRemoveOps(RECONCILE_MAX_REMOVALS)
+    if (revived.length > 0) {
+      const which = [...new Set(revived.map((r) => `${r.org_unit_id}/${r.subsystem}`))].join(', ')
+      console.error(`[provisioning-reconcile] ${revived.length} removal row(s) had given up and are tried again: ${which}`)
+    }
+  } catch (err) {
+    console.error('[provisioning-reconcile] given-up removals could not be taken up again:', reasonOf(err))
+  }
   const tenantId = requireTenant().id
   const ids = (await getDb()<{ org_unit_id: string }[]>`
     SELECT org_unit_id FROM provisioning_resources WHERE subsystem = 'keycloak' AND external_id IS NOT NULL ORDER BY org_unit_id`).map((r) => r.org_unit_id)

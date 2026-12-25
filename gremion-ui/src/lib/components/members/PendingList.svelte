@@ -7,7 +7,7 @@
   import { Button } from '$lib/components/ui/button'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { lang, t } from '$lib/i18n'
-  import { formatDate } from '$lib/i18n/format'
+  import { formatDate, formatDateTime } from '$lib/i18n/format'
   import { StepUpGate } from '../../../routes/members/roles/step-up-gate.svelte'
   import type { Warning } from '../../../routes/members/roles/rights-client'
   import InviteOutcome from './InviteOutcome.svelte'
@@ -21,13 +21,27 @@
     standing: 'elected' | 'voting' | 'non_voting' | null
     roleKeys: string[]
     admin: boolean
+    /** what of the choices the person has; null in a field: nothing to give, or not read */
+    access: {
+      standing: boolean | null
+      office: { title: string | null; given: boolean | null } | null
+      roles: { key: string; labelDe: string | null; labelEn: string | null; given: boolean | null }[]
+      admin: boolean | null
+    }
+    accountOff: boolean
     state: string
     invitedAt: string
-    expiresAt: string
+    /** when the link of the last confirmed mail stops working */
+    expiresAt: string | null
+    /** a mail that may have gone: when its link would stop working */
+    mayEndAt: string | null
     expired: boolean
     resendCount: number
     errorText: string | null
     invitedBy: { name: string | null }
+    /** there only where the server would refuse the action */
+    canResend?: false
+    canRevoke?: false
   }
   interface Props {
     invites: Row[]
@@ -35,15 +49,14 @@
     truncated: boolean
     error: { message: string | null } | null
     maxResends: number
-    lifespanSeconds: number
   }
 
-  let { invites, directoryUnavailable, truncated, error, maxResends, lifespanSeconds }: Props = $props()
+  let { invites, directoryUnavailable, truncated, error, maxResends }: Props = $props()
 
   let busy = $state(false)
   let alert = $state('')
   let status = $state<string[]>([])
-  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[]; expiresAt: number } | null>(null)
+  let outcome = $state<{ data: InviteData; chosen: Chosen; warnings: Warning[] } | null>(null)
   let outcomeBox = $state<ReturnType<typeof InviteOutcome> | null>(null)
   /** the invitation a confirmed second sign-in was about */
   let confirmed = $state<string | null>(null)
@@ -59,6 +72,18 @@
   let returnedFor: string | null = null
 
   const nameOf = (r: Row) => r.name ?? $t('members.admin.invite.pending.noName')
+
+  // What the invitation gives, each with whether it is entered. Only a definite "no" is marked; what could not be read is said once for the row.
+  const marked = (what: string, given: boolean | null) => (given === false ? $t('members.admin.invite.pending.notEntered', { what }) : what)
+  const standingText = (r: Row) => (r.standing === null ? null : marked($t(`members.admin.invite.standing.${r.standing}`), r.access.standing))
+  const officeText = (office: NonNullable<Row['access']['office']>) =>
+    marked(office.title === null ? $t('members.admin.invite.pending.officeUnnamed') : $t('members.admin.invite.pending.office', { name: office.title }), office.given)
+  const roleText = (role: Row['access']['roles'][number]) => marked(($lang === 'en' ? role.labelEn : role.labelDe) ?? $t('members.admin.invite.skippedRole'), role.given)
+  const unread = (r: Row) =>
+    (r.unitId !== null && r.access.standing === null) ||
+    r.access.office?.given === null ||
+    r.access.roles.some((role) => role.given === null) ||
+    (r.admin && r.access.admin === null)
 
   onMount(() => {
     const resend = resendGate.restore()
@@ -98,7 +123,7 @@
       resendGate.passed()
       returnedFor = null
       const chosen = { unit: row.unitId !== null, roles: row.roleKeys.length + (row.admin ? 1 : 0) }
-      outcome = { data: reply.data, chosen, warnings: reply.warnings, expiresAt: Date.now() + lifespanSeconds * 1000 }
+      outcome = { data: reply.data, chosen, warnings: reply.warnings }
     }
     await invalidateAll()
     await tick()
@@ -149,7 +174,7 @@
 
 <div class="min-w-0" lang={$lang}>
   {#if outcome}
-    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} expiresAt={outcome.expiresAt} roleName={() => $t('members.admin.invite.skippedRole')} listed />
+    <InviteOutcome bind:this={outcomeBox} data={outcome.data} chosen={outcome.chosen} warnings={outcome.warnings} roleName={() => $t('members.admin.invite.skippedRole')} listed />
   {/if}
   {#if alert}
     <p class="mb-3 text-sm text-rust" role="alert">{alert}</p>
@@ -185,13 +210,32 @@
             <div class="t">{nameOf(r)}</div>
             <div class="d">
               {r.unitName ?? $t('members.admin.invite.pending.noUnit')}{#if r.standing}
-                · {$t(`members.admin.invite.standing.${r.standing}`)}{/if}{#if r.admin}
-                · {$t('members.admin.invite.pending.admin')}{/if}
+                · {standingText(r)}{/if}{#if r.admin}
+                · {marked($t('members.admin.invite.pending.admin'), r.access.admin)}{/if}
             </div>
+            {#if r.access.office}
+              <div class="d">{officeText(r.access.office)}</div>
+            {/if}
+            {#if r.access.roles.length > 0}
+              <div class="d">{$t('members.admin.invite.pending.roles', { names: r.access.roles.map(roleText).join(', ') })}</div>
+            {/if}
+            {#if unread(r)}
+              <div class="d">{$t('members.admin.invite.pending.accessUnknown')}</div>
+            {/if}
             <div class="d">
               {$t('members.admin.invite.pending.invitedOn', { date: formatDate(r.invitedAt, $lang), name: r.invitedBy.name ?? $t('members.admin.invite.pending.unknownPerson') })}
             </div>
-            <div class="d">{$t('members.admin.invite.pending.expires', { date: formatDate(r.expiresAt, $lang) })}</div>
+            {#if r.expiresAt}
+              <div class="d">{$t('members.admin.invite.pending.expires', { date: formatDateTime(r.expiresAt, $lang) })}</div>
+            {:else if !r.mayEndAt}
+              <div class="d">{$t('members.admin.invite.pending.noLink')}</div>
+            {/if}
+            {#if r.mayEndAt}
+              <div class="d">{$t('members.admin.invite.pending.mayHaveGone', { date: formatDateTime(r.mayEndAt, $lang) })}</div>
+            {/if}
+            {#if r.accountOff}
+              <div class="d">{$t('members.admin.invite.pending.accountDisabled')}</div>
+            {/if}
             {#if r.errorText}
               <div class="d">{r.errorText}</div>
             {/if}
@@ -212,14 +256,16 @@
           {#if r.expired}
             <Pill tone="warn">{$t('members.admin.invite.pending.expired')}</Pill>
           {/if}
-          {#if r.resendCount < maxResends}
+          {#if r.resendCount < maxResends && r.canResend !== false}
             <Button variant="outline" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.resendNamed', { name: nameOf(r) })} onclick={() => resend(r)}>
               {$t('members.admin.invite.pending.resend')}
             </Button>
           {/if}
-          <Button variant="ghost" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.revokeNamed', { name: nameOf(r) })} onclick={() => askRevoke(r)}>
-            {$t('members.admin.invite.pending.revoke')}
-          </Button>
+          {#if r.canRevoke !== false}
+            <Button variant="ghost" size="sm" disabled={busy} aria-label={$t('members.admin.invite.pending.revokeNamed', { name: nameOf(r) })} onclick={() => askRevoke(r)}>
+              {$t('members.admin.invite.pending.revoke')}
+            </Button>
+          {/if}
         </li>
       {/each}
     </ul>

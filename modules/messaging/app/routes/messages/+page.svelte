@@ -3,20 +3,30 @@
   import { currentIntlTag } from '$lib/i18n/format'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import Icon from '$lib/components/ui/Icon.svelte'
-  import { onMount, onDestroy } from 'svelte'
+  import { onMount, onDestroy, tick, untrack } from 'svelte'
   import { page } from '$app/stores'
   import { page as pageState } from '$app/state'
   import { invalidate, replaceState } from '$app/navigation'
   import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
-  import type { MatrixMessage, RoomState } from '$lib/stores/matrix'
+  import type { MatrixMessage, RoomState, Gap } from '$lib/stores/matrix'
   import { callStore, startRoomCall } from '$lib/stores/call-store.svelte'
   import { hasRole, Role, type SessionUser } from '$lib/auth'
   import { resolveBrand } from '$lib/brand'
   import { deriveHue, deriveAbbr } from '$lib/governance/committee-color'
   import { toast } from 'svelte-sonner'
-  import { senderInitials, senderLabel } from '$lib/components/messaging/sender-label'
+  import { REMOVED_SENDER, senderInitials, senderLabel, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
   import { groupByDay } from '$lib/components/messaging/day-groups'
+  import { mergeMessages } from '$lib/components/messaging/merge-messages'
   import { messageCount, roomCount, unreadMessageCount } from '$lib/components/messaging/count'
+  import PollCard from '$lib/components/messaging/PollCard.svelte'
+  import MessageFiles from '$lib/components/messaging/MessageFiles.svelte'
+  import PollCreateDialog from '$lib/components/messaging/PollCreateDialog.svelte'
+  import AttachDialog from '$lib/components/messaging/AttachDialog.svelte'
+  import { MEDIA_ACCEPT } from '$lib/components/messaging/attachment-rules'
+  import Menu from '$lib/components/primitives/Menu.svelte'
+  import type { MenuEntry } from '$lib/components/primitives/types'
+  import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
+  import { Button } from '$lib/components/ui/button'
 
   let rooms = $derived(Object.values($roomStore))
   // FLOW-MSG-001 (TASK-009 lane B, row 15): archived rooms move to their own
@@ -39,6 +49,10 @@
       yesterday: $t('messaging.dayYesterday'),
       intlTag: currentIntlTag()
     })
+  )
+  // One keyed list, so that a message keeps its element when older ones of its day come in above it.
+  let rows = $derived(
+    dayGroups.flatMap((group) => group.messages.map((msg, i) => ({ msg, label: i === 0 ? group.label : null })))
   )
 
   let user = $derived($page.data.session?.user as SessionUser | undefined)
@@ -113,6 +127,17 @@
     return deriveAbbr(name)
   }
 
+  // The name of a delete button says which message it deletes: by whom, and when it was sent.
+  function deleteLabel(who: string, ts: number): string {
+    if (!ts) return $t('messages.deleteMessageFrom', { sender: who })
+    const time = new Date(ts).toLocaleString(currentIntlTag(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    return $t('messages.deleteMessageOf', { sender: who, time })
+  }
+
+  // A sender whose name is unknown or removed has an id that names nobody, and may be any number of people:
+  // the avatar shows a question mark, not initials that would read as one person's.
+  const nameless = (sender: string) => sender === UNKNOWN_SENDER || sender === REMOVED_SENDER
+
   // Room-list timestamp: HH:MM for today, else DD.MM. (lastMessageTs is in the
   // DTO but was previously unrendered.) 0 / falsy → no time shown.
   function fmtRoomTs(ts: number | undefined): string {
@@ -132,6 +157,8 @@
     try {
       const res = await fetch('/api/messages/rooms')
       const json = await res.json()
+      // The page was left meanwhile: its link and its open room are not acted on any more.
+      if (left) return
       if (json.success) {
         roomsLoadError = false
         roomsLoaded = true
@@ -139,7 +166,8 @@
         for (const r of json.data as Array<{
           roomId: string; name: string; unreadCount: number; lastMessageTs: number; archived?: boolean; encrypted?: boolean
         }>) {
-          loaded[r.roomId] = { ...r, messages: $roomStore[r.roomId]?.messages ?? [] }
+          const kept = $roomStore[r.roomId]
+          loaded[r.roomId] = { ...r, messages: kept?.messages ?? [], historyEnd: kept?.historyEnd, gaps: kept?.gaps }
         }
         roomStore.set(loaded)
         const linkedRoomId = linkedRoomPending ? pageState.url.searchParams.get('room') : null
@@ -170,11 +198,183 @@
         console.error('[messages] loadRooms: server reported failure', { body: json })
       }
     } catch (err) {
+      if (left) return
       roomsLoadError = true
       console.error('[messages] loadRooms failed', { error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomsCouldNotBe2'))
     }
   }
+
+  // ── Earlier messages ──
+  // The stream fills a room with what its first snapshot holds; the rest comes from the history route.
+  // The first sync asks for this many messages, polls and deletions per room (FIRST_SYNC_FILTER in
+  // $lib/server/messages/matrix-client.ts, which the page must not import at runtime). The chat server
+  // looks only at the newest events of a room for them, votes and calls included, so a room can arrive
+  // with fewer although it has more.
+  const FIRST_SYNC_LIMIT = 30
+  // A page can hold nothing new; one click then asks for the next, up to this many requests.
+  const CLICK_REQUEST_LIMIT = 3
+  // Every redaction the stream or a deletion on this page reported. All merges apply them, so an
+  // answer that was under way when a message was deleted does not bring it back.
+  const deletedIds = new Set<string>()
+  // Set when the page is left. The rooms stay in their store, but the deletions above end with this
+  // page, so an answer that arrives later is dropped; the page opened next asks for itself.
+  let left = false
+  // Rooms with a history request under way: one at a time per room.
+  let loadingHistory = $state<Record<string, boolean>>({})
+  // Rooms whose last history request failed: an empty list says so, and not that the room has nothing.
+  let historyFailed = $state<Record<string, boolean>>({})
+  // Entries per room in the first snapshot of the current stream; null before the first one.
+  let snapshotEntries = $state.raw<Map<string, number> | null>(null)
+  const askedForSnapshot = new Set<string>()
+  let awaitingFirstSnapshot = true
+  let chatBody = $state<HTMLElement | null>(null)
+  let loadButton = $state<HTMLButtonElement | null>(null)
+  let startLine = $state<HTMLElement | null>(null)
+  // The row that took over the focus of a button that is gone.
+  let focusRowId = $state<string | null>(null)
+  // The entries that have a place with missing messages after them, in the open room.
+  let placeAfter = $derived(new Set(activeRoom?.gaps?.map((gap) => gap.after)))
+
+  // One history page, newest first; end is null at the start of the room.
+  async function fetchHistory(roomId: string, from?: string): Promise<{ messages: MatrixMessage[]; end: string | null }> {
+    const query = from ? `?from=${encodeURIComponent(from)}` : ''
+    const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/messages${query}`)
+    if (!res.ok) throw new Error(`status ${res.status}`)
+    const data = (await res.json())?.data
+    if (!Array.isArray(data?.messages)) throw new Error('an answer without messages')
+    return { messages: data.messages, end: data.end || null }
+  }
+
+  // ── Missed messages ──
+  // A batch of the stream that the chat server cut off and that holds nothing known does not connect to the list:
+  // the place is marked, and nothing of it is asked for by itself. What closes such a place is a stretch of the
+  // room without a hole that reaches back to the entry before it: a batch, or a page asked for after the place
+  // was marked, from the newest message or from the place's own start (or that of a later one).
+
+  // The places that stay open. asked are those the entries start above; toStart: they go back to the room's start.
+  function stillOpen(gaps: Gap[], asked: Gap[], entries: MatrixMessage[], toStart = false): Gap[] {
+    const ids = new Set(entries.map((entry) => entry.eventId))
+    return gaps.filter((gap) => !(asked.includes(gap) && (toStart || ids.has(gap.after))))
+  }
+
+  // What a batch of the stream says about the list it is about to be merged into.
+  function placesAfter(room: RoomState, batch: { events: MatrixMessage[]; cutOffAt?: string }): Partial<RoomState> {
+    const gaps = stillOpen(room.gaps ?? [], room.gaps ?? [], batch.events)
+    const ids = new Set(batch.events.map((entry) => entry.eventId))
+    if (!batch.cutOffAt || room.messages.some((entry) => ids.has(entry.eventId))) return { gaps }
+    const after = room.messages.at(-1)?.eventId
+    // Nothing held: the history before this batch starts where it was cut off, so the start is not known.
+    if (!after) return { gaps, historyEnd: batch.cutOffAt }
+    return { gaps: [...gaps.filter((gap) => gap.after !== after), { after, from: batch.cutOffAt }] }
+  }
+
+  // Puts a page into its own room, open or not, and keeps the message at the top of the view where it
+  // is: the browser's scroll anchoring does that in most places, and what it has left is measured and
+  // scrolled here (at the very top it does nothing). A first page loaded again leaves a position that is
+  // already set. At the start of the room the line takes the place of the button, and its focus if it
+  // had it; a filled place hands the focus of its button to the entry before it. asked are the places that
+  // were open when the page was asked for and that it starts above; with gap, the page is one of that place,
+  // and the position at the top of the list stays as it is. Returns how many entries were new.
+  async function addHistory(
+    roomId: string,
+    history: { messages: MatrixMessage[]; end: string | null },
+    byHand: boolean,
+    asked: Gap[],
+    gap?: Gap
+  ): Promise<number> {
+    const body = $selectedRoomId === roomId ? chatBody : null
+    const viewTop = body?.getBoundingClientRect().top ?? 0
+    const row = Array.from(body?.querySelectorAll<HTMLElement>('.msg') ?? []).find(
+      (el) => el.getBoundingClientRect().bottom > viewTop
+    )
+    const rowTop = row?.getBoundingClientRect().top ?? 0
+    const onButton = body !== null && document.activeElement === loadButton
+    historyFailed[roomId] = false
+    const onPlace = body?.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.chat-gap') : null
+    let added = 0
+    roomStore.update((store) => {
+      const room = store[roomId]
+      if (!room) return store
+      const messages = mergeMessages(room.messages, [...history.messages].reverse(), deletedIds)
+      added = messages.length - room.messages.length
+      const toStart = history.end === null
+      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) =>
+        open === gap && history.end !== null ? { ...open, from: history.end } : open
+      )
+      const takesEnd = toStart || (!gap && (byHand || room.historyEnd === undefined))
+      const historyEnd = takesEnd ? history.end : room.historyEnd
+      return { ...store, [roomId]: { ...room, messages, historyEnd, gaps } }
+    })
+    await tick()
+    if (body && row?.isConnected) body.scrollTop += row.getBoundingClientRect().top - rowTop
+    if (onButton) startLine?.focus({ preventScroll: true })
+    if (onPlace && !onPlace.isConnected) {
+      focusRowId = onPlace.dataset.after ?? null
+      await tick()
+      messageRow(focusRowId!)?.focus({ preventScroll: true })
+    }
+    return added
+  }
+
+  async function loadFirstPage(roomId: string) {
+    loadingHistory[roomId] = true
+    const asked = $roomStore[roomId]?.gaps ?? []
+    try {
+      const history = await fetchHistory(roomId)
+      if (!left) await addHistory(roomId, history, false, asked)
+    } catch (err) {
+      historyFailed[roomId] = true
+      console.error('[messages] loading the first history page failed', { roomId, error: err instanceof Error ? err.message : String(err) })
+    } finally {
+      loadingHistory[roomId] = false
+    }
+  }
+
+  // One click on a load button: the one at the top of the list, or, with after, the one of the place after that entry.
+  async function loadEarlier(roomId: string, after?: string) {
+    if (loadingHistory[roomId]) return
+    loadingHistory[roomId] = true
+    try {
+      for (let request = 0; request < CLICK_REQUEST_LIMIT; request++) {
+        const room = $roomStore[roomId]
+        const gaps = room?.gaps ?? []
+        const at = gaps.findIndex((open) => open.after === after)
+        if (!room || (after === undefined ? room.historyEnd === null : at < 0)) break
+        const gap = after === undefined ? undefined : gaps[at]
+        const history = await fetchHistory(roomId, gap ? gap.from : (room.historyEnd ?? undefined))
+        if (left) break
+        // The places the page starts above: its own and those before it, or, from the newest message, every one.
+        const asked = gap ? gaps.slice(0, at + 1) : room.historyEnd === undefined ? gaps : []
+        if ((await addHistory(roomId, history, true, asked, gap)) > 0) break
+      }
+    } catch (err) {
+      historyFailed[roomId] = true
+      console.error('[messages] loading earlier messages failed', { roomId, error: err instanceof Error ? err.message : String(err) })
+      if (!left) toast.error($t('messages.earlierLoadFailed'))
+    } finally {
+      loadingHistory[roomId] = false
+    }
+  }
+
+  // By itself, at most once per first snapshot: the first history page of the open room, when the
+  // snapshot brought it fewer entries than the limit. A request already under way is waited for.
+  let openRoomId = $derived(activeRoom?.roomId ?? null)
+  $effect(() => {
+    const roomId = openRoomId
+    const entries = snapshotEntries
+    if (!roomId || !entries || loadingHistory[roomId] || askedForSnapshot.has(roomId)) return
+    if ((entries.get(roomId) ?? 0) >= FIRST_SYNC_LIMIT) return
+    askedForSnapshot.add(roomId)
+    untrack(() => void loadFirstPage(roomId))
+  })
+
+  // ── Polls: when a card asks for its result again ──
+  // Votes and end events per poll id, as the stream reports them.
+  let pollChanges = $state<Record<string, number>>({})
+  // Times the stream opened again after a break. A first snapshot leaves votes out, so every card asks once.
+  let streamReopened = $state(0)
+  let streamBroke = false
 
   onMount(async () => {
     clockTimer = setInterval(() => { clock = Date.now() }, CLOCK_TICK_MS)
@@ -185,10 +385,23 @@
     }
     syncStatus.set('connecting')
     await loadRooms()
+    // Left while the rooms were loading: a stream opened now would never be closed.
+    if (left) return
 
     eventSource = new EventSource('/api/messages/sync')
-    eventSource.onopen = () => syncStatus.set('live')
-    eventSource.onerror = () => syncStatus.set('error')
+    eventSource.onopen = () => {
+      // Every stream that opens, the first one and each reconnect, starts with a first snapshot.
+      awaitingFirstSnapshot = true
+      if (streamBroke) {
+        streamBroke = false
+        streamReopened++
+      }
+      syncStatus.set('live')
+    }
+    eventSource.onerror = () => {
+      streamBroke = true
+      syncStatus.set('error')
+    }
     // Server-side sync failure. It arrives as a NAMED event so it never reaches
     // onmessage below, whose parser only understands the { nextBatch, rooms }
     // snapshot shape — an error object there was silently dropped. The server
@@ -205,32 +418,47 @@
       try {
         const sync = JSON.parse(e.data as string) as {
           nextBatch: string
-          rooms: Array<{ roomId: string; events: MatrixMessage[]; unreadCount: number }>
+          rooms: Array<{
+            roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[]; cutOffAt?: string
+          }>
         }
         // Real data flowed again — re-arm the outage toast. Deliberately NOT on
         // onopen: a permanently failing sync reconnects every 15 s, and re-arming
         // there would toast on every cycle.
         syncErrorNotified = false
+        for (const r of sync.rooms) for (const eventId of r.redactions ?? []) deletedIds.add(eventId)
+        for (const r of sync.rooms) for (const pollId of r.pollUpdates ?? []) pollChanges[pollId] = (pollChanges[pollId] ?? 0) + 1
         roomStore.update((store) => {
           const updated = { ...store }
           for (const r of sync.rooms) {
             if (updated[r.roomId]) {
               updated[r.roomId] = {
                 ...updated[r.roomId],
-                messages: [...updated[r.roomId].messages, ...r.events],
+                ...placesAfter(updated[r.roomId]!, r),
+                messages: mergeMessages(updated[r.roomId].messages, r.events, deletedIds),
                 unreadCount: r.unreadCount
               }
             }
           }
           return updated
         })
-      } catch {
-        // ignore parse errors
+        if (awaitingFirstSnapshot) {
+          awaitingFirstSnapshot = false
+          askedForSnapshot.clear()
+          // A room that is not in the list got none of its entries.
+          snapshotEntries = new Map(
+            sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
+          )
+        }
+      } catch (err) {
+        // The kind of error only: its message can quote what the batch held.
+        console.error('[messages] a batch of the stream was not taken in', { error: err instanceof Error ? err.name : 'unknown error' })
       }
     }
   })
 
   onDestroy(() => {
+    left = true
     narrowQuery?.removeEventListener('change', onNarrowChange)
     eventSource?.close()
     if (clockTimer !== null) clearInterval(clockTimer)
@@ -291,6 +519,144 @@
     }
   }
 
+  // ── Deleting a message (issue 208): own messages in an active room; room admins every message ──
+  // Who may really delete is decided by the server; this only decides where the action is offered.
+  let pendingDelete = $state.raw<{ roomId: string; eventId: string } | null>(null)
+  let deleteReason = $state('')
+  let deletingMessage = $state(false)
+  // The step cannot be closed while the request runs, so the request gives up after this long.
+  const DELETE_LIMIT_MS = 30_000
+  // The message the typed reason is for: it stays there, also after a refused deletion.
+  let reasonFor: string | null = null
+
+  function askDelete(eventId: string) {
+    const roomId = $selectedRoomId
+    if (!roomId) return
+    if (eventId !== reasonFor) deleteReason = ''
+    reasonFor = eventId
+    pendingDelete = { roomId, eventId }
+  }
+
+  function closeDelete() {
+    if (deletingMessage || !pendingDelete) return
+    const { eventId } = pendingDelete
+    pendingDelete = null
+    void keepFocusAt(() => messageRow(eventId))
+  }
+
+  const messageRow = (eventId: string) =>
+    Array.from(chatBody?.querySelectorAll<HTMLElement>('.msg') ?? []).find((row) => row.dataset.event === eventId)
+
+  // When what had the focus is gone, it goes to what stands for it instead of falling to the page. The view does not
+  // move for it: the person may have scrolled on since.
+  async function keepFocusAt(place: () => HTMLElement | null | undefined) {
+    await tick()
+    if (document.activeElement === document.body) place()?.focus({ preventScroll: true })
+  }
+  // A deletion takes the buttons of its row, and a view that belongs to them: the focus stays at the row. Only a
+  // deleted row takes it. A room dialog can take the button that opened it: the focus then goes to the name of the
+  // room, or, after a room was deleted, to the button for a new one.
+  let roomName = $state<HTMLElement | null>(null)
+  let newRoomButton = $state<HTMLButtonElement | null>(null)
+
+  // Before the rows change: a deletion from the stream can take what has the focus.
+  $effect.pre(() => {
+    void rows
+    const focused = untrack(() => document.activeElement?.closest<HTMLElement>('.msg'))
+    if (focused) void keepFocusAt(() => (focused.isConnected ? focused : undefined))
+  })
+
+  function deleteFailure(status: number, code: unknown): string {
+    switch (code) {
+      case 'forbidden': return $t('messages.deleteForbidden')
+      case 'room_archived': return $t('messages.deleteRoomArchived')
+      case 'not_found': return $t('messages.deleteNotFound')
+      case 'chat_unavailable': return $t('messages.deleteChatUnavailable')
+      // A server error that is none of the above does not say whether the message is gone.
+      default: return status >= 500 ? $t('messages.deleteNoAnswer') : $t('messages.deleteFailed')
+    }
+  }
+
+  async function confirmDeleteMessage() {
+    if (!pendingDelete || deletingMessage) return
+    const { roomId, eventId } = pendingDelete
+    const reason = deleteReason.trim()
+    deletingMessage = true
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), DELETE_LIMIT_MS)
+    try {
+      const res = await fetch(
+        `/api/messages/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(eventId)}`,
+        {
+          method: 'DELETE',
+          signal: limit.signal,
+          ...(reason ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) } : {})
+        }
+      )
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        console.error('[messages] deleting a message failed', { roomId, status: res.status, body })
+        // Deleted, and only the entry in the record is missing: taken as deleted below.
+        if (body?.error !== 'deleted_audit_owed') {
+          toast.error(deleteFailure(res.status, body?.error))
+          return
+        }
+        toast.error($t('messages.deleteRecordOwed'))
+      }
+      // The server has deleted it: show that now, not only when the sync brings the redaction.
+      deletedIds.add(eventId)
+      roomStore.update((store) =>
+        store[roomId]
+          ? { ...store, [roomId]: { ...store[roomId], messages: mergeMessages(store[roomId].messages, [], [eventId]) } }
+          : store
+      )
+    } catch (err) {
+      console.error('[messages] deleting a message threw', { roomId, error: err instanceof Error ? err.message : String(err) })
+      toast.error($t('messages.deleteNoAnswer'))
+    } finally {
+      clearTimeout(timer)
+      deletingMessage = false
+      pendingDelete = null
+      void keepFocusAt(() => messageRow(eventId))
+    }
+  }
+
+  // ── The paperclip: what can be attached to a room. A new poll is one kind of attachment. ──
+  // The room the poll dialog was opened for; it stays that room, whatever is selected meanwhile.
+  let pollRoomId = $state<string | null>(null)
+
+  // Photos, videos and one file: the picker of the device opens inside the click, because browsers refuse it
+  // later. The dialog opens for what was chosen, and stays with the room of the menu entry.
+  let mediaPicker = $state<HTMLInputElement>()
+  let filePicker = $state<HTMLInputElement>()
+  let pickedFor: string | null = null
+  let attach = $state.raw<{ roomId: string; kind: 'media' | 'file'; files: File[]; text: string } | null>(null)
+
+  function pick(picker: HTMLInputElement | undefined) {
+    pickedFor = $selectedRoomId
+    picker?.click()
+  }
+
+  function picked(event: Event, kind: 'media' | 'file') {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    // Emptied, so that the same file can be chosen again.
+    input.value = ''
+    if (files.length && pickedFor) attach = { roomId: pickedFor, kind, files, text: messageInput }
+  }
+
+  function closeAttach(row?: string) {
+    if (row !== undefined) messageInput = row
+    attach = null
+  }
+
+  // The menu hands the focus back to the paperclip as it closes; a dialog takes it from there and returns it.
+  let attachEntries = $derived<MenuEntry[]>([
+    { id: 'media', label: $t('messaging.files.media'), icon: mediaIcon, onSelect: () => pick(mediaPicker) },
+    { id: 'file', label: $t('messaging.files.file'), icon: fileIcon, onSelect: () => pick(filePicker) },
+    { id: 'poll', label: $t('messaging.poll.menu'), icon: pollIcon, onSelect: () => (pollRoomId = $selectedRoomId) }
+  ])
+
   // ── Row 15: admin-only "Raum erstellen" (FLOW-MSG-001 / rows-plan.md S2.6) ──
   let showCreateDialog = $state(false)
   let creatableUnits = $state<Array<{ id: string; name: string }>>([])
@@ -319,20 +685,16 @@
     showCreateDialog = false
   }
 
-  // LOW (house review, TASK-009 fix round 2): the dialog backdrops were
-  // click-to-dismiss divs whose a11y warnings were suppressed rather than
-  // addressed. Genuinely keyboard-operable now: Enter/Space on a focused
-  // backdrop (tabindex="0", role="button") dismisses it the same as a
-  // click, and each dialog itself closes on Escape (attached at the
-  // markup sites below).
-  function handleBackdropKeydown(e: KeyboardEvent, close: () => void) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      close()
-    }
+  // The route answers codes for what the chat server did; they are said in words.
+  function createRoomFailure(status: number, code: unknown): string {
+    if (code === 'MATRIX_UNAVAILABLE') return $t('messages.roomCreateChatUnavailable')
+    // A server error does not say whether the room is there: the request can fail after the room was made.
+    if (status >= 500) return $t('messages.roomCreateUnclear')
+    return typeof code === 'string' ? code : $t('messages.roomCouldNotBe4')
   }
 
   async function submitCreateRoom() {
+    if (creating) return
     if (!createUnitId) {
       toast.error($t('messages.pleaseSelectCommitteeInitiative'))
       return
@@ -347,7 +709,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] submitCreateRoom failed', { status: res.status, body })
-        toast.error(body?.error ?? $t('messages.roomCouldNotBe4'))
+        toast.error(createRoomFailure(res.status, body?.error))
         return
       }
       const body = await res.json()
@@ -362,9 +724,11 @@
       selectedRoomId.set(roomId)
       conversationOpen = true
       closeCreateDialog()
+      void keepFocusAt(() => roomName)
     } catch (err) {
       console.error('[messages] submitCreateRoom threw', { error: err instanceof Error ? err.message : String(err) })
-      toast.error($t('messages.roomCouldNotBe4'))
+      // No answer, or one that cannot be read.
+      toast.error($t('messages.roomCreateUnclear'))
     } finally {
       creating = false
     }
@@ -441,35 +805,58 @@
     settingsRoomId = null
     settingsConfirm = null
   }
-  let settingsActionsDisabled = $derived(settingsBusy || settingsLoading || settingsLoadError)
+  // After an action: the dialog of its room closes, also one opened again meanwhile, not that of another room.
+  function closeSettingsOf(roomId: string) {
+    if (settingsRoomId === roomId) closeSettings()
+  }
+  // Without the unit of the room no action can be sent. While one runs, the buttons only wait: they stay
+  // focusable (aria-disabled), so that the focus does not fall out of the dialog.
+  let settingsActionsDisabled = $derived(settingsLoading || settingsLoadError)
+
+  // The question takes the place of the button that asked it, and gives it back: the focus goes along.
+  let settingsActions = $state<HTMLElement | null>(null)
+  async function askSettings(question: 'archive' | 'delete') {
+    if (settingsBusy) return
+    settingsConfirm = question
+    await tick()
+    settingsActions?.querySelector<HTMLElement>('[data-answer="no"]')?.focus()
+  }
+  async function dropQuestion() {
+    const asked = settingsConfirm
+    settingsConfirm = null
+    await tick()
+    settingsActions?.querySelector<HTMLElement>(`[data-ask="${asked}"]`)?.focus()
+  }
 
   async function saveSettingsName() {
-    if (!settingsRoomId || !settingsOrgUnitId) {
+    if (settingsBusy) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    const newName = settingsName
+    if (!roomId || !orgUnitId) {
       toast.error($t('messages.roomAssignmentNotFound'))
       return
     }
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId, name: settingsName })
+        body: JSON.stringify({ orgUnitId, name: newName })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] saveSettingsName failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] saveSettingsName failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe3'))
         return
       }
-      const roomId = settingsRoomId
-      const newName = settingsName
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], name: newName } } : store
       )
       toast.success($t('messages.roomRenamed', { name: newName }))
-      closeSettings()
+      closeSettingsOf(roomId)
     } catch (err) {
-      console.error('[messages] saveSettingsName threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] saveSettingsName threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe3'))
     } finally {
       settingsBusy = false
@@ -477,28 +864,31 @@
   }
 
   async function confirmArchive() {
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    if (settingsBusy) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
-      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(settingsRoomId)}/archive`, {
+      const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/archive`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgUnitId: settingsOrgUnitId })
+        body: JSON.stringify({ orgUnitId })
       })
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmArchive failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmArchive failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe2'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) =>
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], archived: true } } : store
       )
       toast.success($t('messages.roomArchived'))
-      closeSettings()
+      closeSettingsOf(roomId)
+      void keepFocusAt(() => roomName)
     } catch (err) {
-      console.error('[messages] confirmArchive threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmArchive threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe2'))
     } finally {
       settingsBusy = false
@@ -506,28 +896,31 @@
   }
 
   async function confirmDelete() {
-    if (!settingsRoomId || !settingsOrgUnitId) return
+    if (settingsBusy) return
+    const roomId = settingsRoomId
+    const orgUnitId = settingsOrgUnitId
+    if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
       const res = await fetch(
-        `/api/messages/rooms/${encodeURIComponent(settingsRoomId)}?orgUnitId=${encodeURIComponent(settingsOrgUnitId)}`,
+        `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(orgUnitId)}`,
         { method: 'DELETE' }
       )
       if (!res.ok) {
         const body = await res.json().catch(() => null)
-        console.error('[messages] confirmDelete failed', { roomId: settingsRoomId, status: res.status, body })
+        console.error('[messages] confirmDelete failed', { roomId, status: res.status, body })
         toast.error($t('messages.roomCouldNotBe'))
         return
       }
-      const roomId = settingsRoomId
       roomStore.update((store) => {
         const { [roomId]: _removed, ...rest } = store
         return rest
       })
       if ($selectedRoomId === roomId) selectedRoomId.set(null)
-      closeSettings()
+      closeSettingsOf(roomId)
+      void keepFocusAt(() => newRoomButton)
     } catch (err) {
-      console.error('[messages] confirmDelete threw', { roomId: settingsRoomId, error: err instanceof Error ? err.message : String(err) })
+      console.error('[messages] confirmDelete threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe'))
     } finally {
       settingsBusy = false
@@ -536,6 +929,11 @@
 </script>
 
 <PageTitle title={$t('nav.messages')} />
+
+{#snippet paperclipIcon()}<Icon name="attach" size={18} />{/snippet}
+{#snippet mediaIcon()}<Icon name="image" size={18} />{/snippet}
+{#snippet fileIcon()}<Icon name="file" size={18} />{/snippet}
+{#snippet pollIcon()}<Icon name="poll" size={18} />{/snippet}
 
 <div class="chat-shell" class:narrow>
   <!-- Room list -->
@@ -546,7 +944,7 @@
       <div class="room-list-title-row">
         <h3 class="room-list-title">{$t('nav.item.rooms')}</h3>
         {#if isRoomAdmin}
-          <button type="button" class="btn btn-ghost btn-sm" onclick={openCreateDialog} title={$t('messages.createRoom')}>
+          <button type="button" class="btn btn-ghost btn-sm" bind:this={newRoomButton} onclick={openCreateDialog} title={$t('messages.createRoom')}>
             <Icon name="plus" size={14} /> {$t('messages.createRoom')}
           </button>
         {/if}
@@ -643,7 +1041,7 @@
         {/if}
         <div class="ravatar" style="--c-hue: {hue};">{roomAbbr(activeRoom.name)}</div>
         <div class="chat-head-text">
-          <div class="chat-head-name">{activeRoom.name}</div>
+          <div class="chat-head-name" tabindex="-1" bind:this={roomName}>{activeRoom.name}</div>
           <div class="chat-head-sub mono">
             {messageCount(activeRoom.messages.length)}
             {#if activeRoom.encrypted === true} {$t('messages.endEndEncrypted')}{:else if activeRoom.encrypted === false} {$t('messages.transportEncrypted')}{/if}
@@ -677,26 +1075,86 @@
         </div>
       </div>
 
-      <div class="chat-body">
-        {#each dayGroups as group (group.messages[0]?.eventId)}
-          {#if group.label}
-            <div class="divider-label">{group.label}</div>
+      <div class="chat-body" bind:this={chatBody}>
+        <div class="chat-earlier">
+          {#if activeRoom.historyEnd === null}
+            <p class="chat-start mono" tabindex="-1" bind:this={startLine}>{$t('messages.roomStart')}</p>
+          {:else}
+            <!-- aria-disabled, not disabled: the focus stays on the button while its request runs. -->
+            <button
+              type="button"
+              class="btn btn-sm chat-load"
+              bind:this={loadButton}
+              aria-disabled={loadingHistory[activeRoom.roomId]}
+              onclick={() => void loadEarlier(activeRoom.roomId)}
+            >
+              {$t('messages.loadEarlier')}
+            </button>
           {/if}
-          {#each group.messages as msg (msg.eventId)}
-            {@const who = senderLabel(msg.sender, msg.senderDisplayName)}
-            <div class="msg">
-              <div class="mav">{senderInitials(who)}</div>
-              <div class="mbody">
-                <div class="mhead">
-                  <span class="mname">{who}</span>
-                  {#if msg.ts}<span class="mtime mono">{fmtRoomTs(msg.ts)}</span>{/if}
-                </div>
-                <div class="mtext">{msg.body}</div>
+        </div>
+        {#each rows as { msg, label } (msg.eventId)}
+          {@const who = senderLabel(msg.sender, msg.senderDisplayName)}
+          {#if label}
+            <div class="divider-label">{label}</div>
+          {/if}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 on a row that gets the focus handed to it; never in the tab order) -->
+          <div class="msg" data-event={msg.eventId} tabindex={msg.deleted || focusRowId === msg.eventId ? -1 : undefined}>
+            <div class="mav">{nameless(msg.sender) ? '?' : senderInitials(who)}</div>
+            <div class="mbody">
+              <div class="mhead">
+                <span class="mname">{who}</span>
+                {#if msg.ts}<span class="mtime mono">{fmtRoomTs(msg.ts)}</span>{/if}
               </div>
+              {#if msg.deleted}
+                <div class="mtext mdeleted">{$t('messages.messageDeleted')}</div>
+              {:else if msg.poll}
+                <PollCard
+                  roomId={activeRoom.roomId}
+                  eventId={msg.eventId}
+                  poll={msg.poll}
+                  readonly={activeRoom.archived === true}
+                  refresh={(pollChanges[msg.eventId] ?? 0) + streamReopened}
+                />
+              {:else if msg.files?.length}
+                <MessageFiles roomId={activeRoom.roomId} eventId={msg.eventId} files={msg.files} text={msg.body} />
+              {:else}
+                <div class="mtext">{msg.body}</div>
+              {/if}
             </div>
-          {/each}
+            {#if !msg.deleted && (isRoomAdmin || (msg.own && !activeRoom.archived))}
+              <button
+                type="button"
+                class="msg-delete"
+                onclick={() => askDelete(msg.eventId)}
+                aria-label={deleteLabel(who, msg.ts)}
+                title={$t('messages.deleteMessage')}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            {/if}
+          </div>
+          {#if placeAfter.has(msg.eventId)}
+            <div class="chat-gap" data-after={msg.eventId}>
+              <p class="mono">{$t('messages.missingHere')}</p>
+              <button
+                type="button"
+                class="btn btn-sm chat-load"
+                aria-disabled={loadingHistory[activeRoom.roomId]}
+                onclick={() => void loadEarlier(activeRoom.roomId, msg.eventId)}
+              >
+                {$t('messages.loadMissing')}
+              </button>
+            </div>
+          {/if}
         {:else}
-          <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+          <!-- That there is nothing is only said once the start of the room is reached. -->
+          {#if !loadingHistory[activeRoom.roomId]}
+            {#if activeRoom.historyEnd === null}
+              <div class="chat-empty mono">{$t('messages.noMessagesRoomYet')}</div>
+            {:else if historyFailed[activeRoom.roomId]}
+              <div class="chat-empty mono">{$t('messages.earlierLoadFailed')}</div>
+            {/if}
+          {/if}
         {/each}
       </div>
 
@@ -704,9 +1162,10 @@
         <div class="chat-input archived-notice mono">{$t('messages.roomArchivedReadOnly')}</div>
       {:else}
         <div class="chat-input">
-          <button type="button" class="btn btn-ghost btn-sm" title={$t('messages.attachment')} aria-label={$t('messages.addAttachment')}>
-            <Icon name="attach" size={15} />
-          </button>
+          <!-- Not in an encrypted room: the server could not count there. -->
+          {#if activeRoom.encrypted !== true}
+            <Menu triggerLabel={$t('messages.addAttachment')} items={attachEntries} trigger={paperclipIcon} />
+          {/if}
           <input
             bind:value={messageInput}
             placeholder={$t('messages.message', { name: activeRoom.name })}
@@ -732,120 +1191,114 @@
   {/if}
 </div>
 
-{#if showCreateDialog}
-  <div
-    class="dialog-backdrop"
-    role="button"
-    tabindex="0"
-    aria-label={$t('board.closeDialog')}
-    onclick={closeCreateDialog}
-    onkeydown={(e) => handleBackdropKeydown(e, closeCreateDialog)}
-  >
-    <div
-      class="dialog"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      aria-label={$t('messages.createRoom')}
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => { if (e.key === 'Escape') closeCreateDialog() }}
-    >
-      <div class="dialog-head">
-        <h3>{$t('messages.createRoom')}</h3>
-        <button class="dlg-close" onclick={closeCreateDialog} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
-      </div>
-      <div class="dialog-body">
-        <label class="field">
-          <span>{$t('messages.committeeInitiative')}</span>
-          <select bind:value={createUnitId}>
-            <option value="" disabled>{$t('messages.pleaseSelect')}</option>
-            {#each creatableUnits as unit (unit.id)}
-              <option value={unit.id}>{unit.name}</option>
-            {/each}
-          </select>
-          {#if creatableUnits.length === 0}
-            <span class="field-hint mono">{$t('messages.allCommitteesInitiativesAlready')}</span>
-          {/if}
-        </label>
-        <label class="field">
-          <span>{$t('messages.roomNameOptional')}</span>
-          <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
-        </label>
-      </div>
-      <div class="dialog-foot">
-        <button type="button" class="btn btn-ghost btn-sm" onclick={closeCreateDialog}>{$t('members.new.cancel')}</button>
-        <button type="button" class="btn btn-sm btn-primary" disabled={creating || !createUnitId} onclick={submitCreateRoom}>
-          {$t('members.new.submit')}
+<input type="file" hidden multiple accept={MEDIA_ACCEPT} bind:this={mediaPicker} onchange={(e) => picked(e, 'media')} />
+<input type="file" hidden bind:this={filePicker} onchange={(e) => picked(e, 'file')} />
+{#if attach}
+  <AttachDialog {...attach} onClose={closeAttach} />
+{/if}
+
+<PollCreateDialog roomId={pollRoomId} onClose={() => (pollRoomId = null)} />
+
+<Dialog open={pendingDelete !== null} onClose={closeDelete}>
+  <DialogHeader>
+    <DialogTitle>{$t('messages.deleteMessage')}</DialogTitle>
+  </DialogHeader>
+  <p class="text-sm text-ink-muted">{$t('messages.deleteMessageBody')}</p>
+  {#if isRoomAdmin}
+    <div>
+      <label class="field">
+        <span>{$t('messages.deleteReason')}</span>
+        <input class="delete-reason" bind:value={deleteReason} maxlength="200" />
+      </label>
+      <p class="field-hint mono">{$t('messages.deleteReasonHint')}</p>
+    </div>
+  {/if}
+  <!-- aria-disabled, not disabled, in all three dialogs: the focus stays on a button while its request runs. -->
+  <DialogFooter class="gap-2 chat-dialog-actions">
+    <Button variant="outline" class="min-h-11" aria-disabled={deletingMessage} onclick={closeDelete}>{$t('members.new.cancel')}</Button>
+    <Button variant="destructive" class="min-h-11" aria-disabled={deletingMessage} onclick={() => void confirmDeleteMessage()}>{$t('members.action.delete')}</Button>
+  </DialogFooter>
+</Dialog>
+
+<!-- The shared dialog: a space or Enter typed in a field stays with the field, and the focus returns on close. -->
+<Dialog open={showCreateDialog} onClose={closeCreateDialog}>
+  <DialogHeader>
+    <div class="dialog-head">
+      <DialogTitle>{$t('messages.createRoom')}</DialogTitle>
+      <button type="button" class="dlg-close" onclick={closeCreateDialog} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
+    </div>
+  </DialogHeader>
+  <div class="dialog-body">
+    <label class="field">
+      <span>{$t('messages.committeeInitiative')}</span>
+      <select bind:value={createUnitId}>
+        <option value="" disabled>{$t('messages.pleaseSelect')}</option>
+        {#each creatableUnits as unit (unit.id)}
+          <option value={unit.id}>{unit.name}</option>
+        {/each}
+      </select>
+      {#if creatableUnits.length === 0}
+        <span class="field-hint mono">{$t('messages.allCommitteesInitiativesAlready')}</span>
+      {/if}
+    </label>
+    <label class="field">
+      <span>{$t('messages.roomNameOptional')}</span>
+      <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
+    </label>
+  </div>
+  <DialogFooter class="gap-2 chat-dialog-actions">
+    <Button variant="outline" class="min-h-11" onclick={closeCreateDialog}>{$t('members.new.cancel')}</Button>
+    <Button class="min-h-11" disabled={!createUnitId} aria-disabled={creating} onclick={() => void submitCreateRoom()}>{$t('members.new.submit')}</Button>
+  </DialogFooter>
+</Dialog>
+
+<Dialog open={settingsRoomId !== null} onClose={closeSettings}>
+  <DialogHeader>
+    <div class="dialog-head">
+      <DialogTitle>{$t('nav.settings')}</DialogTitle>
+      <button type="button" class="dlg-close" onclick={closeSettings} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
+    </div>
+  </DialogHeader>
+  <div class="dialog-body">
+    <label class="field">
+      <span>{$t('messages.roomName')}</span>
+      <input bind:value={settingsName} maxlength="200" />
+    </label>
+    {#if settingsLoading}
+      <div class="field-hint mono">{$t('messages.loadingRoomAssignment')}</div>
+    {:else if settingsLoadError}
+      <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
+    {/if}
+
+    <div class="settings-actions" bind:this={settingsActions}>
+      <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} aria-disabled={settingsBusy} onclick={saveSettingsName}>
+        {$t('settings.general.save')}
+      </button>
+
+      {#if settingsConfirm === 'archive'}
+        <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
+        <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={confirmArchive}>{$t('elections.confirm')}</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-answer="no" onclick={() => void dropQuestion()}>{$t('members.new.cancel')}</button>
+      {:else}
+        <button type="button" class="btn btn-sm" data-ask="archive" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={() => void askSettings('archive')}>
+          {$t('messages.archive2')}
         </button>
-      </div>
-    </div>
-  </div>
-{/if}
+      {/if}
 
-{#if settingsRoomId}
-  <div
-    class="dialog-backdrop"
-    role="button"
-    tabindex="0"
-    aria-label={$t('board.closeDialog')}
-    onclick={closeSettings}
-    onkeydown={(e) => handleBackdropKeydown(e, closeSettings)}
-  >
-    <div
-      class="dialog"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      aria-label={$t('nav.settings')}
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => { if (e.key === 'Escape') closeSettings() }}
-    >
-      <div class="dialog-head">
-        <h3>{$t('nav.settings')}</h3>
-        <button class="dlg-close" onclick={closeSettings} aria-label={$t('palette.hint.close')}><Icon name="x" size={16} /></button>
-      </div>
-      <div class="dialog-body">
-        <label class="field">
-          <span>{$t('messages.roomName')}</span>
-          <input bind:value={settingsName} maxlength="200" />
-        </label>
-        {#if settingsLoading}
-          <div class="field-hint mono">{$t('messages.loadingRoomAssignment')}</div>
-        {:else if settingsLoadError}
-          <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
-        {/if}
-
-        <div class="settings-actions">
-          <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} onclick={saveSettingsName}>
-            {$t('settings.general.save')}
+      {#if isITAdmin}
+        {#if settingsConfirm === 'delete'}
+          <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
+          <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={confirmDelete}>{$t('elections.confirm')}</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-answer="no" onclick={() => void dropQuestion()}>{$t('members.new.cancel')}</button>
+        {:else}
+          <button type="button" class="btn btn-sm btn-ghost" data-ask="delete" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={() => void askSettings('delete')}>
+            {$t('members.action.delete')}
           </button>
-
-          {#if settingsConfirm === 'archive'}
-            <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
-            <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>{$t('elections.confirm')}</button>
-            <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
-          {:else}
-            <button type="button" class="btn btn-sm" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'archive')}>
-              {$t('messages.archive2')}
-            </button>
-          {/if}
-
-          {#if isITAdmin}
-            {#if settingsConfirm === 'delete'}
-              <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
-              <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>{$t('elections.confirm')}</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
-            {:else}
-              <button type="button" class="btn btn-sm btn-ghost" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'delete')}>
-                {$t('members.action.delete')}
-              </button>
-            {/if}
-          {/if}
-        </div>
-      </div>
+        {/if}
+      {/if}
     </div>
   </div>
-{/if}
+</Dialog>
 
 <style>
   /* Chat-shell (Task 3.2) — ported from the v5 prototype (screens-v4.jsx:19-126).
@@ -1126,10 +1579,41 @@
     gap: 14px;
     min-height: 0;
   }
+  .chat-earlier {
+    display: flex;
+    justify-content: center;
+  }
+  .chat-load {
+    min-height: 44px;
+  }
+  .chat-load[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: progress;
+  }
+  .chat-gap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .chat-gap p {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+  .chat-start {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
   .msg {
     display: flex;
     gap: 10px;
     align-items: flex-start;
+  }
+  .msg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .mav {
     width: 30px;
@@ -1172,6 +1656,34 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
+  .mdeleted {
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+  /* Always visible (no hover reveal): a 44 px target for touch and keyboard. */
+  .msg-delete {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+  .msg-delete:hover {
+    background: var(--surface-2);
+    color: var(--rust-ink, var(--rust));
+  }
+  .msg-delete:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .delete-reason {
+    min-height: 44px;
+  }
   .chat-empty,
   .chat-placeholder {
     color: var(--ink-muted);
@@ -1211,58 +1723,17 @@
     border-color: var(--accent);
   }
 
-  /* Row 15 dialogs (create room / settings) — same shape as PromoteDialog.svelte. */
-  .dialog-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--scrim);
-    backdrop-filter: blur(2px);
-    z-index: 200;
-    display: grid;
-    place-items: center;
-    /* A definite track, so the dialog's max-height: 100% means the height the padding leaves. */
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
-      calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
-  }
-  .dialog {
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: var(--r-md);
-    border: 1px solid var(--border);
-    box-shadow: var(--sh-3);
-    width: 100%;
-    max-width: 480px;
-    max-height: 100%;
-    /* The body scrolls; on a window too short even for head and foot, the whole dialog does. */
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-  }
+  /* The rows of the create-room and settings dialogs. */
   .dialog-head {
-    padding: 16px 20px 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 1px solid var(--border);
-  }
-  .dialog-head h3 {
-    font-size: 16px;
-    font-weight: 600;
-    margin: 0;
+    gap: 8px;
   }
   .dialog-body {
-    padding: 16px 20px;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    overflow: auto;
-  }
-  .dialog-foot {
-    padding: 12px 20px 16px;
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
   }
   .field {
     display: flex;
@@ -1306,6 +1777,12 @@
     color: #fff;
     background: var(--rust);
     border-color: var(--rust);
+  }
+  /* A button that waits for its request. The footers are the shared Dialog's buttons, hence :global. */
+  .settings-actions button[aria-disabled='true'],
+  :global(.chat-dialog-actions button[aria-disabled='true']) {
+    opacity: 0.5;
+    cursor: progress;
   }
   .dlg-close {
     background: none;

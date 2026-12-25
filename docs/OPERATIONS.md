@@ -15,6 +15,7 @@ layer: how to run, back up, monitor, and recover a deployment.
 - [Services & Databases](#services--databases)
 - [Runbooks](#runbooks)
 - [Backup & Restore](#backup--restore)
+- [Availability targets](#availability-targets)
 - [Monitoring & Logs](#monitoring--logs)
 - [Maintenance Tasks](#maintenance-tasks)
 - [Troubleshooting](#troubleshooting)
@@ -65,7 +66,8 @@ created by `gremion-tenant init`) and every customer's kernel database. Each
 enabled module has its own PostgreSQL server (`<id>-postgres`) and the governance
 databases live on `governance-postgres`. A read-only login role
 `gremion_public_reader` is also created by the init script (used by
-`gremion-public`); it is granted SELECT on app tables by migration 0058.
+`gremion-public`); what it may read of the app tables is set by the migrations 0058,
+0071 (rows) and 0072 (columns).
 
 ---
 
@@ -258,6 +260,23 @@ restic enforces retention with `restic forget --keep-within
 <BACKUP_LOCAL_RETENTION_DAYS>d --prune` (default 30 days) locally; the remote is
 a mirror via `rclone sync`. Per-tenant bundles are pruned by
 `TENANT_BACKUP_RETENTION_DAYS` (default 30).
+
+---
+
+## Availability targets
+
+Targets for a hosted installation, per calendar month:
+
+| Service | Target | Downtime that fits into a 30-day month |
+|---|---|---|
+| Customer app and sign-in | 99.5 % | about 3 h 36 min |
+| Mail | 99 % | about 7 h 12 min |
+
+These are targets, not a contractual guarantee. The platform runs on a single
+host with no high availability and no failover: when the host is down, nothing
+takes over (see the TOMs annex in
+[controller-processor-split.md](compliance/controller-processor-split.md)). No
+dashboard panel and no error-budget alert exists for these targets yet.
 
 ---
 
