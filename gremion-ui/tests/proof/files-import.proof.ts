@@ -75,7 +75,18 @@ function seen(read: () => string): string {
   try {
     return read()
   } catch (err) {
-    return `not read (${String(err).split('\n')[0].slice(0, 160)})`
+    return notRead(err)
+  }
+}
+
+const notRead = (err: unknown) => `not read (${String(err).split('\n')[0].slice(0, 160)})`
+
+/** The same for a look that has to be judged: the case reads and prints every figure before it asserts one. */
+async function looked<T>(read: () => T | Promise<T>): Promise<T | string> {
+  try {
+    return await read()
+  } catch (err) {
+    return notRead(err)
   }
 }
 
@@ -565,8 +576,8 @@ describe('files import', () => {
     const figures = async () => {
       __resetStorageLimitCache()
       return {
-        account: (await admin.userUsage()).get(leaver.id) ?? Number.NaN,
-        limit: (await storageOverview()).usedBytes ?? Number.NaN,
+        account: await looked(async () => (await admin.userUsage()).get(leaver.id) ?? Number.NaN),
+        limit: await looked(async () => (await storageOverview()).usedBytes ?? Number.NaN),
         occ: seen(() => JSON.stringify((JSON.parse(occ('user:info', leaver.id, '--output=json')) as { storage?: unknown }).storage))
       }
     }
@@ -584,28 +595,34 @@ describe('files import', () => {
     expect(answered, 'parts answered before the cancel').toBe(2)
     expect(await names(leaver, 'Abbruch'), 'no file').toEqual([])
 
-    const root = `/remote.php/dav/uploads/${leaver.id}/`
-    const folders = (await lsDav(leaver, root)) ?? []
-    let inUploads = 0
-    const listed: string[] = []
-    for (const folder of folders.filter((e) => e.dir)) {
-      const parts = (await lsDav(leaver, new URL(folder.href, 'http://localhost').pathname)) ?? []
-      inUploads += parts.reduce((sum, p) => sum + p.size, 0)
-      listed.push(`${folder.name}: ${parts.map((p) => `${p.name} (${p.size})`).join(', ')}`)
-    }
-    const data = occ('config:system:get', 'datadirectory')
-    const files = inNextcloud(`find '${data}/${leaver.id}' -type f -path '*uploads*' -printf '%s %P\\n'`).split('\n').filter(Boolean)
-    const onDisk = files.reduce((sum, line) => sum + Number(line.split(' ')[0]), 0)
+    // Nextcloud does not list the uploads home of a person: the folder is named by the upload id the page sent
+    const ids = [...new Set(run.answers.filter((a) => a.path === '/api/files/upload-chunk').map((a) => a.query.get('uploadId')))]
+    expect(ids, 'the upload ids the page sent').toHaveLength(1)
+    const where = `/remote.php/dav/uploads/${leaver.id}/${ids[0]}/`
+    const inFolder = await looked(() => lsDav(leaver, where))
+    const onDisk = await looked(() => {
+      const data = occ('config:system:get', 'datadirectory')
+      return inNextcloud(`find '${data}/${leaver.id}' -type f -path '*uploads*' -printf '%s %P\\n'`).split('\n').filter(Boolean)
+    })
     const after = await figures()
 
-    note(`cancelled upload, seen in the uploads folder over DAV: ${inUploads} bytes; ${listed.join(' | ') || 'no upload folder'}`)
-    note(`cancelled upload, on disk below the account's data: ${onDisk} bytes in ${files.length} files; ${files.join(' | ')}`)
+    const total = (sizes: number[]) => sizes.reduce((sum, size) => sum + size, 0)
+    note(`cancelled upload, seen over DAV in ${where}: ${
+      Array.isArray(inFolder)
+        ? `${total(inFolder.map((e) => e.size))} bytes: ${inFolder.map((e) => `${e.name} (${e.size})`).join(', ') || 'an empty folder'}`
+        : (inFolder ?? 'there is no such folder')
+    }`)
+    note(`cancelled upload, on disk below the account's data: ${
+      Array.isArray(onDisk) ? `${total(onDisk.map((line) => Number(line.split(' ')[0])))} bytes in ${onDisk.length} files; ${onDisk.join(' | ')}` : onDisk
+    }`)
     note(`cancelled upload, size the app's storage limit reads for the account: ${before.account} before, ${after.account} after`)
     note(`cancelled upload, the customer's figure of the storage limit: ${before.limit} before, ${after.limit} after`)
     note(`cancelled upload, occ user:info storage: ${before.occ} before, ${after.occ} after`)
     note(`cancelled upload, background jobs: mode ${seen(() => occ('config:app:get', 'core', 'backgroundjobs_mode'))}; upload jobs ${seen(() => occ('background-job:list', '--limit=200').split('\n').filter((l) => /upload/i.test(l)).join(' | ') || 'none listed')}`)
 
-    for (const [what, value] of Object.entries({ inUploads, onDisk, accountBefore: before.account, accountAfter: after.account, limitBefore: before.limit, limitAfter: after.limit })) {
+    expect(Array.isArray(inFolder), `the upload folder was not read: ${inFolder ?? 'there is no such folder'}`).toBe(true)
+    expect(Array.isArray(onDisk), `the files on disk were not read: ${onDisk}`).toBe(true)
+    for (const [what, value] of Object.entries({ accountBefore: before.account, accountAfter: after.account, limitBefore: before.limit, limitAfter: after.limit })) {
       expect(Number.isFinite(value), `${what} was not read: ${value}`).toBe(true)
     }
   })
