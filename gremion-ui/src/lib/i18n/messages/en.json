@@ -1295,6 +1295,8 @@
   "messages.loadEarlier": "Load earlier messages",
   "messages.roomStart": "This is the start of the room.",
   "messages.earlierLoadFailed": "Earlier messages could not be loaded",
+  "messages.missingHere": "Messages may be missing here.",
+  "messages.loadMissing": "Load missing messages",
   "messages.matrixSyncInterruptedConnection": "Chat sync interrupted – the connection is being re-established",
   "messages.roomsCouldNotBe2": "Rooms could not be loaded",
   "messages.roomNotRoomList": "This room is not in your room list. Only members of the room can read its history.",

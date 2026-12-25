@@ -1295,6 +1295,8 @@
   "messages.loadEarlier": "Ältere Nachrichten laden",
   "messages.roomStart": "Hier beginnt der Raum.",
   "messages.earlierLoadFailed": "Ältere Nachrichten konnten nicht geladen werden",
+  "messages.missingHere": "Hier können Nachrichten fehlen.",
+  "messages.loadMissing": "Fehlende Nachrichten laden",
   "messages.matrixSyncInterruptedConnection": "Chat-Sync unterbrochen – Verbindung wird neu aufgebaut",
   "messages.roomsCouldNotBe2": "Räume konnten nicht geladen werden",
   "messages.roomNotRoomList": "Dieser Raum ist in deiner Raumliste nicht vorhanden. Den Verlauf können nur Mitglieder des Raums lesen.",
