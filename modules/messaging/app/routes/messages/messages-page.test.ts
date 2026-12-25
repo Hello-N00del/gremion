@@ -499,8 +499,9 @@ describe('/messages — a room action whose answer comes after its dialog', () =
     },
   ]
 
-  /** Starts the action for the first room, closes its dialog and, with moveOn, opens the dialog of the other one. */
-  async function startThenLeave(start: () => Promise<void>, moveOn: boolean) {
+  /** Starts the action for the first room, closes its dialog and, with then, opens that dialog again or the one of
+   *  the other room. */
+  async function startThenLeave(start: () => Promise<void>, then?: 'reopen' | 'move on') {
     let answer!: () => void
     const answered = new Promise<void>((resolve) => (answer = resolve))
     const rest = makeFetchMock([ACTIVE_ROOM, OTHER])
@@ -517,7 +518,11 @@ describe('/messages — a room action whose answer comes after its dialog', () =
     await vi.waitFor(() => expect(within(document.body).getByText('Speichern')).toBeEnabled())
     await start()
     await fireEvent.click(document.querySelector('.dlg-close')!)
-    if (moveOn) {
+    if (then === 'reopen') {
+      await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
+      await within(document.body).findByDisplayValue('Vorstand')
+    }
+    if (then === 'move on') {
       await fireEvent.click(within(document.querySelector<HTMLElement>('.room-list')!).getByRole('button', { name: /Plenum/ }))
       await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
       await within(document.body).findByDisplayValue('Plenum')
@@ -533,18 +538,26 @@ describe('/messages — a room action whose answer comes after its dialog', () =
   }
 
   it.each(ACTIONS)('$action: changes its own room when the dialog was closed', async ({ start, applied }) => {
-    await startThenLeave(start, false)
+    await startThenLeave(start)
 
     expect(held(ACTIVE_ROOM)).toEqual(applied)
     expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
   })
 
   it.each(ACTIONS)('$action: changes its own room and leaves the dialog of another one open', async ({ start, applied }) => {
-    await startThenLeave(start, true)
+    await startThenLeave(start, 'move on')
 
     expect(held(ACTIVE_ROOM)).toEqual(applied)
     expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
     expect(within(document.body).getByDisplayValue('Plenum')).toBeInTheDocument()
     expect(get(selectedRoomId)).toBe(OTHER.roomId)
+  })
+
+  // What that dialog shows is from before the action: saving from it would take a new name back.
+  it.each(ACTIONS)('$action: closes the dialog of its room that was opened again', async ({ start, applied }) => {
+    await startThenLeave(start, 'reopen')
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(document.querySelector('.dlg-close')).toBeNull()
   })
 })

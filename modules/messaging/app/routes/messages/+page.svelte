@@ -805,9 +805,9 @@
     settingsRoomId = null
     settingsConfirm = null
   }
-  // After an action: its dialog closes, not one that was opened while the request ran.
-  function closeSettingsOf(dialog: number) {
-    if (dialog === settingsReqToken) closeSettings()
+  // After an action: the dialog of its room closes, also one opened again meanwhile, not that of another room.
+  function closeSettingsOf(roomId: string) {
+    if (settingsRoomId === roomId) closeSettings()
   }
   // Without the unit of the room no action can be sent. While one runs, the buttons only wait: they stay
   // focusable (aria-disabled), so that the focus does not fall out of the dialog.
@@ -833,7 +833,6 @@
     const roomId = settingsRoomId
     const orgUnitId = settingsOrgUnitId
     const newName = settingsName
-    const dialog = settingsReqToken
     if (!roomId || !orgUnitId) {
       toast.error($t('messages.roomAssignmentNotFound'))
       return
@@ -855,7 +854,7 @@
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], name: newName } } : store
       )
       toast.success($t('messages.roomRenamed', { name: newName }))
-      closeSettingsOf(dialog)
+      closeSettingsOf(roomId)
     } catch (err) {
       console.error('[messages] saveSettingsName threw', { roomId, error: err instanceof Error ? err.message : String(err) })
       toast.error($t('messages.roomCouldNotBe3'))
@@ -868,7 +867,6 @@
     if (settingsBusy) return
     const roomId = settingsRoomId
     const orgUnitId = settingsOrgUnitId
-    const dialog = settingsReqToken
     if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
@@ -887,7 +885,7 @@
         store[roomId] ? { ...store, [roomId]: { ...store[roomId], archived: true } } : store
       )
       toast.success($t('messages.roomArchived'))
-      closeSettingsOf(dialog)
+      closeSettingsOf(roomId)
       void keepFocusAt(() => roomName)
     } catch (err) {
       console.error('[messages] confirmArchive threw', { roomId, error: err instanceof Error ? err.message : String(err) })
@@ -901,7 +899,6 @@
     if (settingsBusy) return
     const roomId = settingsRoomId
     const orgUnitId = settingsOrgUnitId
-    const dialog = settingsReqToken
     if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
@@ -920,7 +917,7 @@
         return rest
       })
       if ($selectedRoomId === roomId) selectedRoomId.set(null)
-      closeSettingsOf(dialog)
+      closeSettingsOf(roomId)
       void keepFocusAt(() => newRoomButton)
     } catch (err) {
       console.error('[messages] confirmDelete threw', { roomId, error: err instanceof Error ? err.message : String(err) })
