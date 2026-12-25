@@ -1,5 +1,6 @@
 // Whether a message was sent before: the reads are a replaced function.
 import { describe, expect, it, vi } from 'vitest'
+import { statusOf } from './files/file-response'
 import { findSent, SEND_ID } from './send-once'
 
 const ANNA = '@anna:matrix.test'
@@ -27,6 +28,14 @@ describe('findSent', () => {
     const [query] = queries(read)
     expect([query!.get('dir'), query!.get('limit'), query!.get('from')]).toEqual(['b', '100', null])
     expect(JSON.parse(query!.get('filter')!)).toEqual({ types: ['m.room.message'], senders: [ANNA] })
+  })
+
+  it('asks for the events of another type when one is named', async () => {
+    const read = reading({ chunk: [event('$p', 'key-1')] })
+
+    await expect(findSent(read, ANNA, 'key-1', 'org.matrix.msc3381.poll.start')).resolves.toBe('$p')
+
+    expect(JSON.parse(queries(read)[0]!.get('filter')!)).toEqual({ types: ['org.matrix.msc3381.poll.start'], senders: [ANNA] })
   })
 
   it('does not take the key in the message of another sender', async () => {
@@ -88,6 +97,18 @@ describe('findSent', () => {
     })
 
     await expect(findSent(read, ANNA, 'key-1')).rejects.toThrow('no answer')
+  })
+
+  // The log of a failed send gets the status or the name of an error, never its words (statusOf).
+  it.each<[logged: string, userId: string]>([
+    ['NoChatIdForLookup', ''],
+    ['TooManyToLookThrough', ANNA],
+  ])('is logged as %s when it gives up', async (logged, userId) => {
+    const read = vi.fn(async (_query: string): Promise<unknown> => ({ chunk: [], end: 'more' }))
+
+    const error = await findSent(read, userId, 'key-1').catch((thrown: unknown) => thrown)
+
+    expect(statusOf(error)).toBe(logged)
   })
 
   it('refuses an empty chat id without a read', async () => {

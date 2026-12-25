@@ -256,11 +256,11 @@ class ServiceMatrixClient implements MatrixClientPort {
     await this.leaf.leafJson('messages.redact', '/api/v1/messages/redact', { userToken, roomId, eventId, reason })
   }
 
-  async sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
+  async sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
     const res = await this.leaf.leafJson<{ eventId: string }>(
       'messages.send',
       '/api/v1/messages/send',
-      { userToken, roomId, content, txnId },
+      { userToken, roomId, content, txnId, firstTry },
     )
     return res.eventId
   }
@@ -303,12 +303,12 @@ class ServiceMatrixClient implements MatrixClientPort {
   }
 
   // And messages.send with a type sends a poll event.
-  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')
     const res = await this.leaf.leafJson<{ eventId: string }>(
       'messages.send',
       '/api/v1/messages/send',
-      { userToken, roomId, type, content },
+      { userToken, roomId, type, content, txnId, firstTry },
     )
     return res.eventId
   }

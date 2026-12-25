@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "orgUnits": [
+    {
+      "key": "studierendenrat",
+      "name": "Studierendenrat",
+      "description": "Das StuRa-Plenum",
+      "kind": "council",
+      "parentKey": null,
+      "visibility": "all_members",
+      "wantsMatrixRoom": true,
+      "wantsNextcloudFolder": true,
+      "childTerm": "Referate, Fachschaften & Initiativen"
+    },
+    {
+      "key": "vorstand",
+      "name": "Vorstand",
+      "description": "Geschäftsführender Vorstand",
+      "kind": "committee",
+      "parentKey": "studierendenrat",
+      "visibility": "all_members",
+      "wantsMatrixRoom": true,
+      "wantsNextcloudFolder": true,
+      "childTerm": "Arbeitsgruppen",
+      "kindLabel": "Vorstand"
+    }
+  ],
+  "seats": [
+    { "key": "vorsitz", "orgUnitKey": "vorstand", "name": "Vorsitz", "electionMethod": "helios", "isElected": true },
+    { "key": "stellvertretung", "orgUnitKey": "vorstand", "name": "Stellvertretung", "electionMethod": "helios", "isElected": true }
+  ]
+}

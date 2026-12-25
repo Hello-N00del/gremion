@@ -5,6 +5,7 @@ import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/
 import type { SessionUser } from '$lib/auth'
 import { withSenderNames } from '$lib/server/messages/sender-names'
 import { ownUserId } from '$lib/server/messages/own-user-id'
+import { sendFailure, sendKey } from '$lib/server/messages/polls/poll-request'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -53,7 +54,11 @@ export const GET: RequestHandler = async (event) => {
 }
 
 const messageSchema = z.object({
-  body: z.string().min(1).max(32768)
+  body: z.string().min(1).max(32768),
+  // Made by the page for one message, and sent again with it: the message then stands in the room once.
+  sendId: z.string().uuid().optional(),
+  // The send id is new: there is nothing in the room to look for.
+  firstTry: z.boolean().optional()
 })
 
 export const POST: RequestHandler = async (event) => {
@@ -74,10 +79,18 @@ export const POST: RequestHandler = async (event) => {
     throw error(422, result.error.issues.map((i) => i.message).join(', '))
   }
 
-  const eventId = await mc.sendMessage(matrixToken, roomId, {
-    msgtype: 'm.text',
-    body: result.data.body
-  })
+  const content = { msgtype: 'm.text', body: result.data.body }
+  const { sendId, firstTry } = result.data
+  // Without a send id the call and its failures are as they were; a page opened before a release sends none.
+  if (!sendId) {
+    const eventId = await mc.sendMessage(matrixToken, roomId, content)
+    return json({ success: true, data: { eventId } })
+  }
 
-  return json({ success: true, data: { eventId } })
+  try {
+    const eventId = await mc.sendMessage(matrixToken, roomId, content, sendKey(sendId, content), firstTry)
+    return json({ success: true, data: { eventId } })
+  } catch (err) {
+    return sendFailure(err, 'a message')
+  }
 }

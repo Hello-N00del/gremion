@@ -100,3 +100,7 @@ export interface PublicProtocol {
   committee_name: string;
   pdf_url: string | null;
 }
+
+// A protocol in a list: without the text of the minutes and without the path of the file.
+// The page of one protocol and the PDF route read the whole PublicProtocol.
+export type PublicProtocolSummary = Omit<PublicProtocol, 'body_html' | 'pdf_nextcloud_path'>;

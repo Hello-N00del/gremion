@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=5b803e275c65e8942da48bc8f4901dbd8fd7662452cdc164f36260acaf613fee -->
+<!-- i18n-sync: source=README.md sha256=715f8ae3bbbb4aa3b048a672d9a76958338cbd05663d0b2f51aab5a3a414103c -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -79,8 +79,11 @@ Nachricht nichts erreicht, was beim Anfragen schon vorhanden war. Eine Antwort d
 dem Markieren einer Stelle angefragt wurde, verwendet sie nicht; ein Klick fragt dann erneut, und
 solange die Liste leer ist, fragt die Seite von selbst erneut. Das Fehlende wird
 nur auf Wunsch geladen, eine Seite des Verlaufs je Klick (höchstens drei Anfragen, wenn Seiten nichts
-Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Die Zeile für den
-Beginn eines Raums erscheint erst, wenn der Verlauf ihn erreicht hat.
+Neues bringen), bis eine Seite an das Vorhandene anschließt. Die Lesestelle bleibt. Auch der Knopf
+am Anfang der Liste nimmt eine Markierung weg, sobald seine Seiten bis zum Eintrag vor der Stelle
+zurückreichen, sofern sie an eine Seite ab der neuesten Nachricht anschließen, die nach dem Markieren
+der Stelle gelesen wurde. Die Zeile für den Beginn eines Raums erscheint erst, wenn der Verlauf ihn
+erreicht hat.
 
 ## Umfragen
 
@@ -174,11 +177,44 @@ große Dateien ist das zu kurz.
 
 ## Erneutes Senden
 
-Eine Nachricht mit Dateien trägt einen Schlüssel aus Sende-ID und Inhalt (`org.gremion.send_id`). Vor
-dem Senden werden die neuesten Nachrichten der absendenden Person in diesem Raum gelesen und mit dem
-Schlüssel verglichen; eine Wiederholung derselben Sendung antwortet so mit der ersten Nachricht, auch
-nach einem neuen Chat-Token. Bekannte Grenzen: Eine reine Textnachricht und eine neue Umfrage haben keine
-Sende-ID. Nach einer verlorenen Antwort erneut gesendet, können sie doppelt dastehen.
+Ein Text, eine Nachricht mit Dateien und eine neue Umfrage lassen sich nach einer verlorenen Antwort erneut
+senden und stehen dann einmal im Raum. Die Seite erzeugt für jede davon eine Sende-ID und behält sie, solange
+derselbe Inhalt erneut versucht wird. Der Server bildet aus Sende-ID und Inhalt einen Schlüssel und legt ihn
+im Ereignis ab (`org.gremion.send_id`). Die Seite sagt, welche Anfrage der erste Versuch einer Sende-ID ist
+(`firstTry`): Diese wird sofort gesendet, weil noch nichts im Raum einen neuen Schlüssel tragen kann. Vor jeder
+anderen Sendung mit Sende-ID liest der Server die neuesten Ereignisse dieser Art, die die absendende Person in
+diesem Raum geschickt hat, und eine Wiederholung antwortet mit dem ersten. Eine Nachricht mit Dateien wird bei
+jedem Versuch nachgeschlagen. Der Schlüssel steht im Ereignis und übersteht so ein neues Chat-Token, einen
+Neustart und einen Wechsel des App-Prozesses. Eine Anfrage ohne Sende-ID wird gesendet, wie sie ist: Derselbe
+Text oder dieselbe Umfrage, zweimal gesendet, steht zweimal da.
+
+Die Seite sagt, dass keine Antwort kam, und behält den Text im Feld oder die Umfrage im Dialog. Auf einen Text
+oder eine Umfrage wartet sie höchstens 30 Sekunden. Wird ein späterer Versuch abgelehnt, sagt die Seite
+trotzdem, dass der Text oder die Umfrage vielleicht schon im Raum steht.
+
+Grenzen:
+
+- Die Seite hält die Sende-ID nur im Speicher. Nach einem Neuladen, nach dem Leeren des Feldes oder des
+  Dialogs, nachdem ein anderer Text oder eine andere Umfrage gesendet wurde und in einem anderen Raum sind
+  dieselben Worte eine neue Nachricht. Ein Feld, das geleert oder geändert wird, während sein Text noch
+  unterwegs ist, zählt erst zwei Minuten, nachdem die Antwort ausblieb: Stehen dieselben Worte vorher wieder
+  darin, behalten sie die Sende-ID, auch wenn sie später gesendet werden.
+- Ein Schlüssel wird mindestens 65 Minuten lang gefunden. Das Lesen endet mit der ersten Seite von 100
+  Ereignissen, die so weit zurückreicht; eine spätere Wiederholung kann deshalb ein zweites Mal dastehen.
+- Die Wiederholung eines Textes oder einer Umfrage und jede Nachricht mit Dateien wird nicht gesendet, wenn
+  die Person innerhalb dieser 65 Minuten mehr als 1.000 Nachrichten (oder Umfragen) in einem Raum geschickt
+  hat oder wenn die früheren Ereignisse nicht gelesen werden können.
+- Zwei Sendungen mit demselben Schlüssel, die gleichzeitig laufen, werden nur unter demselben Chat-Token zu
+  einer. Unter zwei Tokens, etwa bei zwei App-Prozessen oder einem inzwischen erneuerten Token, können beide
+  erscheinen.
+- Eine gelöschte erste Nachricht oder Umfrage wird nicht erkannt: Die Wiederholung kann erneut erscheinen.
+- Eine Umfrage, deren Enddatum beim erneuten Senden vorbei ist, wird mit `invalid_end` beantwortet, auch wenn
+  die erste Sendung sie angelegt hat.
+- Die Wiederholung eines Textes oder einer Umfrage und jede Nachricht mit Dateien lesen vor dem Senden den
+  Raum: bis zu zehn Seiten zu je 100 Ereignissen.
+- Eine App eines früheren Releases ignoriert die Sende-ID eines Textes oder einer Umfrage, ein
+  Messages-Service eines früheren Releases die einer Umfrage. Bei einem Text liest ein solcher Service den
+  Raum unter Umständen auch vor dem ersten Versuch.
 
 ## Migrationen
 

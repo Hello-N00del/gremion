@@ -76,7 +76,9 @@ nothing that was held as the page asked for it. A history answer that was asked 
 was marked is not used; a click then asks again, and while the list is empty the page asks again by
 itself. The missing messages are loaded only on request, a history page per click (at most three
 requests when pages bring nothing new), until a page meets what was there. The reading position
-stays. The line for the start of a room appears only once the history reached it.
+stays. The button at the top of the list removes a mark as well once its pages reach back to the
+entry before the place, provided they go on from a page from the newest message that was read after
+the place was marked. The line for the start of a room appears only once the history reached it.
 
 ## Polls
 
@@ -162,10 +164,39 @@ short for large files.
 
 ## Sending again
 
-A message of files carries a key made of the send id and the content (`org.gremion.send_id`). Before
-a send, the sender's newest messages of the room are read and compared with that key, so a repeat of
-the same send answers with the first message, also after a new chat token. Known limits: a plain text message
-and a new poll have no send id. Sent again after a lost answer, they can stand twice.
+A text, a message of files and a new poll can be sent again after a lost answer and stand in the room
+once. The page makes a send id for each of them and keeps it while the same content is tried again. The
+server makes a key of the send id and the content and stores it in the event (`org.gremion.send_id`).
+The page says which request is the first try of a send id (`firstTry`): that one is sent at once, because
+nothing in the room can carry a new key. Before any other send with a send id, the server reads the
+sender's newest events of that kind in the room, and a repeat answers with the first one. A message of
+files is looked up on every try. The key is in the event, so it outlives a new chat token, a restart and a
+change of the app process. A request without a send id is sent as it is: the same text or poll sent twice
+stands twice.
+
+The page says that no answer came and keeps the text in the field, or the poll in its dialog. It gives up
+waiting for a text or a poll after 30 seconds. When a later try is refused, the page still says that the text
+or the poll may be in the room.
+
+Limits:
+
+- The page holds the send id in memory. After a reload, after the field or the dialog was emptied, after
+  another text or poll was sent, or in another room, the same words are a new message. A field emptied or
+  changed while its text is still on the way counts only two minutes after the answer was lost: the same
+  words standing there again before that keep the send id, also when they are sent later.
+- A key is found for at least 65 minutes. The read ends at the first page of 100 events that reaches
+  back that far, so a later repeat can stand a second time.
+- A repeat of a text or a poll, and every message of files, is not sent for a person with more than 1,000
+  messages (or polls) in one room within those 65 minutes, or whenever the earlier events cannot be read.
+- Two sends of one key that run at the same time become one only under one chat token. Under two tokens,
+  as with two app processes or a token that was renewed in between, both can be posted.
+- A deleted first message or poll is not recognised: the repeat can be posted again.
+- A poll whose end date has passed by the time it is sent again is answered `invalid_end`, also when the
+  first send made it.
+- A repeat of a text or a poll, and every message of files, costs a read of the room before it: up to ten
+  pages of 100 events.
+- An app of an earlier release ignores the send id of a text or a poll, and a messages service of an earlier
+  release that of a poll. For a text, such a service may read the room before the first try as well.
 
 ## Migrations
 

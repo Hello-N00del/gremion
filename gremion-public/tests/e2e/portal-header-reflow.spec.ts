@@ -10,6 +10,9 @@
 //
 // A ~75-character name also fits two lines at 390 px, and neither the header nor
 // the utility bar overflows at 360 px.
+//
+// The menu is there at every width. Below `md` it takes a row of its own, also
+// with scripts off; the login pill stays on the brand's row.
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -144,5 +147,82 @@ test.describe('Portal header on desktop', () => {
     test.skip((await cta.count()) === 0, 'server started without PUBLIC_MAIN_APP_URL: no CTA rendered');
     await expect(cta).toContainText('Login');
     await expect(cta).toContainText('Mitglieder');
+  });
+});
+
+const MENU = ['Übersicht', 'Organisation', 'Protokolle', 'Kontakt'];
+
+async function box(page: Page, testId: string) {
+  const b = await page.getByTestId(testId).boundingBox();
+  expect(b, testId).not.toBeNull();
+  return b!;
+}
+
+/** Every menu link is shown inside a viewport of this width, below the institution name. */
+async function expectMenuRow(page: Page, width: number) {
+  const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+  const name = await box(page, 'portal-institution-name');
+  for (const label of MENU) {
+    const link = nav.getByRole('link', { name: label });
+    await expect(link).toBeVisible();
+    const b = (await link.boundingBox())!;
+    expect(b.x, label).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width, label).toBeLessThanOrEqual(width);
+    expect(b.y, label).toBeGreaterThanOrEqual(name.y + name.height);
+    expect(b.height, label).toBeGreaterThanOrEqual(24); // WCAG 2.2, 2.5.8
+  }
+}
+
+for (const width of [320, 360, 390, 700]) {
+  test.describe(`Portal menu at ${width} px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test('has its own row under the brand, without overflow', async ({ page }) => {
+      await page.goto('/kontakt');
+      await page.waitForLoadState('networkidle');
+      await setName(page, LONG_NAME_75);
+      await expectMenuRow(page, width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+
+    test('keeps the login pill on the row of the brand, at the right', async ({ page }) => {
+      await page.goto('/kontakt');
+      await page.waitForLoadState('networkidle');
+      await setName(page, LONG_NAME_75);
+      const cta = page.getByTestId('portal-login-cta');
+      test.skip((await cta.count()) === 0, 'server started without PUBLIC_MAIN_APP_URL: no CTA rendered');
+      const pill = await box(page, 'portal-login-cta');
+      const name = await box(page, 'portal-institution-name');
+      const menu = (await page.getByRole('navigation', { name: 'Hauptnavigation' }).boundingBox())!;
+      expect(pill.y + pill.height).toBeLessThanOrEqual(menu.y);
+      expect(pill.y).toBeLessThan(name.y + name.height);
+      // at the right edge of the row, 20 px of padding
+      expect(width - (pill.x + pill.width)).toBeLessThanOrEqual(21);
+    });
+  });
+}
+
+test.describe('Portal menu with scripts off', () => {
+  test.use({ viewport: { width: 360, height: 780 }, javaScriptEnabled: false });
+
+  test('shows every link', async ({ page }) => {
+    await page.goto('/kontakt');
+    await expectMenuRow(page, 360);
+  });
+});
+
+test.describe('Portal menu on desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('stands on the row of the brand, between brand and login', async ({ page }) => {
+    await page.goto('/kontakt');
+    const menu = (await page.getByRole('navigation', { name: 'Hauptnavigation' }).boundingBox())!;
+    const name = await box(page, 'portal-institution-name');
+    expect(menu.y).toBeLessThan(name.y + name.height);
+    expect(menu.x).toBeGreaterThanOrEqual(name.x + name.width);
+    const cta = page.getByTestId('portal-login-cta');
+    if ((await cta.count()) > 0) {
+      expect(menu.x + menu.width).toBeLessThanOrEqual((await cta.boundingBox())!.x);
+    }
   });
 });

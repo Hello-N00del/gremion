@@ -14,7 +14,7 @@
 --                  plan        what was chosen at creation, by answer id (rule.ts of the messaging module)
 --                  run_at      when to look next; NULL = the row is closed
 --                  claim       the run that is working on the row
---                  give_up_at  set at the first claim: 24 hours later
+--                  give_up_at  when the job stops trying; first set at the first claim: 24 hours later
 --                  decision    the winning answer id, kept before anything is written
 --                  outcome,
 --                  target_id,

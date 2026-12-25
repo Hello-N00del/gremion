@@ -1,12 +1,12 @@
 // The pure half of the customer page's "Vertikale und Mitglieder" section:
-// the verticals the panel can name, the size caps (mirrors of the provisioning
+// the vertical id pattern, the size caps (mirrors of the provisioning
 // package, pinned equal by reading its source: the panel image has no such
 // dependency), and the validate summary read back from a request's events.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { IMPORT_LIST_MAX_BYTES, IMPORT_PAYLOAD_MAX_BYTES, isKnownVertical, parseImportSummary, redactAddresses, SUMMARY_LINE, VERTICALS, VERTICAL_ID } from './members'
+import { IMPORT_LIST_MAX_BYTES, IMPORT_PAYLOAD_MAX_BYTES, parseImportSummary, redactAddresses, SUMMARY_LINE, VERTICAL_ID } from './members'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '../../../../packages/provisioning/src/requests.ts')
 const SHA = 'a'.repeat(64)
@@ -24,17 +24,6 @@ describe('mirrors of @gremion/provisioning (read from its source)', () => {
   it('the vertical id pattern is the package VERTICAL_ID', () => {
     const m = /const VERTICAL_ID = \/(.*)\/\r?$/m.exec(src)?.[1] ?? ''
     expect(VERTICAL_ID.source).toBe(m)
-  })
-})
-
-describe('the verticals the panel can name', () => {
-  it('starts with stura, and every entry is a valid vertical id', () => {
-    expect(VERTICALS.map((v) => v.id)).toContain('stura')
-    for (const v of VERTICALS) expect(v.id).toMatch(VERTICAL_ID)
-  })
-  it('isKnownVertical accepts only the listed ids', () => {
-    expect(isKnownVertical('stura')).toBe(true)
-    for (const v of ['', 'Stura', 'stura ', 'nosuch', 'stura;ls', '-x']) expect(isKnownVertical(v)).toBe(false)
   })
 })
 

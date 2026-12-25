@@ -28,9 +28,14 @@ adopt-kernel-roster | render-router | suspend | resume | status | operator-add |
 bootstrap-provisioner | materialize-config | request-verify`, plus the module-gate,
 import, purge, Karenz, export and CD module-step verbs (`enable-module`, `disable-module`,
 `dpia-record`, `isolation-record`, `gate-status`, `regate`, `import-validate`,
-`import-apply`, `seed-vertical`, `purge-run`, `karenz-run`, `karenz-status`,
+`import-apply`, `seed-vertical`, `apply-structure`, `purge-run`, `karenz-run`, `karenz-status`,
 `export`, `export-verify`, `module-upgrade --all`); `--help` lists them. `provision` is retired and
 exits with a usage error.
+
+`apply-structure <slug> --structure-json <file>` writes the units and offices of a creation request into a
+customer that is not live yet, with the code of the vertical seed. It writes only when the customer then holds
+exactly that tree: it completes what an interrupted run left, keeps any other tree and writes nothing, and writes
+nothing to a customer that has been live. No step of a creation calls it yet.
 
 `adopt-kernel-roster <slug>` moves a customer's roster to the kernel model (the roster cutover, run by the
 provisioner as the service principal `provisioner-service`). A **new** customer is moved by its own creation, with no

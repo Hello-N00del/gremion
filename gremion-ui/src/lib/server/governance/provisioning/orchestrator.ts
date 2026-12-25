@@ -30,14 +30,11 @@ import type { PgTransaction } from '../../db/tx'
 import { withUnitLock } from './mutex'
 import { createKeycloakSubsystem } from './subsystems/keycloak'
 import { isNotFound } from './not-found'
-import { placementOf } from './placed'
+import { isUsable, UNFINISHED_MARK } from './resource-state'
+import { folderPeople, placementOf } from './placed'
 import type { Adapters, ProvisionContext, ProvisioningReport, SubsystemResult, Subsystem } from './types'
 
 const OPTIONAL: Subsystem[] = ['matrix', 'nextcloud']
-
-/** Starts the failure text of a row whose resource is usable but whose adapter left one step unfinished (types.ts
- *  `unfinished`). Such a row is retried like a failed one, but a single-member add still reaches its resource. */
-const UNFINISHED_MARK = 'unfinished: '
 
 /** Leads the `last_error` of a resource whose `ensureResource` failed: it may be there in part only. Every other failure is written on a resource
  *  that was usable. */
@@ -189,7 +186,7 @@ async function provisionOrgUnitLocked(
     const parentKc = await getResource(unit.parent_id, 'keycloak')
     parentKeycloakGroupId = parentKc?.status === 'ok' ? parentKc.external_id : null
   }
-  const ctx: ProvisionContext = { parentKeycloakGroupId }
+  const ctx: ProvisionContext = { parentKeycloakGroupId, unitPeople: () => folderPeople(unitId) }
 
   // The shared Matrix and Nextcloud are used only for a module that is served to the customer: level 2 narrowed
   // by level 1 (module-gate.ts). Read once per pass; undefined (no tenant scope) leaves the list unfiltered.
@@ -230,7 +227,9 @@ async function provisionOrgUnitLocked(
     const res = await getResource(unitId, r.subsystem)
     if (!res?.external_id) continue
     try {
-      await adapters[r.subsystem].reconcileMembers(res.external_id, memberIds)
+      // the folder also takes those who start later (placed.ts folderPeople); group and chat room take the live members
+      const ids = r.subsystem === 'nextcloud' ? (await folderPeople(unitId)).add : memberIds
+      await adapters[r.subsystem].reconcileMembers(res.external_id, ids)
     } catch (err) {
       const msg = errMsg(err)
       await markResourceFailed(unitId, r.subsystem, `member sync: ${msg}`)
@@ -511,7 +510,7 @@ async function fanOut(
   let asked: readonly Subsystem[] | null | undefined
   for (const r of resources) {
     // an ok resource, or one that is only unfinished (a refused folder rename): the resource is there and usable
-    const usable = r.status === 'ok' || (r.status === 'failed' && (r.last_error ?? '').startsWith(UNFINISHED_MARK))
+    const usable = isUsable(r)
     const behind = placed && r.status === 'failed' && !usable
     if (behind) {
       if (asked === undefined) asked = await askedSubsystems(unitId)

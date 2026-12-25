@@ -10,6 +10,7 @@
  *  - GET/POST /api/v1/events (happy + 4xx)
  *  - GET/PATCH/DELETE /api/v1/events/:id (happy + 404)
  *  - DELETE /api/v1/events/by-external/:source/:externalId
+ *  - removals that overlap another call, on two connections (a second removal, a new event, a change)
  *  - GET/POST /api/v1/event-types (incl. ?name= lookup)
  *  - GET/DELETE /api/v1/event-types/:id (incl. system-type delete guard)
  *  - GET/PUT /api/v1/committee-settings/:committeeId
@@ -25,7 +26,9 @@
 import http from 'node:http'
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import postgres from 'postgres'
-import { storeFor, _resetTenantStoreForTests, type TenantRef } from '../src/tenant-store.ts'
+import { storeFor, _resetTenantStoreForTests, type Sql, type TenantRef } from '../src/tenant-store.ts'
+import { deleteEvent, deleteEventsByExternalId } from '../src/store/events.ts'
+import { enqueueOutbox } from '../src/outbox.ts'
 import { createServer } from '../src/http/server.ts'
 import { buildApiRoutes } from '../src/http/routes.ts'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
@@ -414,6 +417,175 @@ describe('DELETE /api/v1/events/by-external/:source/:externalId', () => {
     for (const row of matching) {
       expect(row.payload.externalId).toBe('ext-bulk-outbox')
     }
+  })
+})
+
+// -- removals that overlap another call ---------------------------------------
+
+/** `tx`, with `meanwhile` run after its first statement, the removal's locking SELECT, has answered. */
+function withPause(tx: Sql, meanwhile: () => Promise<void>): Sql {
+  let first = true
+  return ((strings: TemplateStringsArray, ...values: never[]) => {
+    const query = tx(strings, ...values)
+    if (!first) return query
+    first = false
+    return query.then(async (rows) => {
+      await meanwhile()
+      return rows
+    })
+  }) as unknown as Sql
+}
+
+/** Resolves once a connection to this database waits for a lock. */
+async function lockWaiter(sql: Sql): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [row] = await sql<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+    `
+    if (row!.waiting > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('no connection waited for a lock')
+}
+
+/**
+ * Runs `work` in two transactions: the second starts once the first has done its writes, and the first is
+ * committed once a connection waits for a lock. Returns what each of them returned.
+ */
+async function overlapping<T>(sql: Sql, work: (tx: Sql) => Promise<T>): Promise<unknown[]> {
+  let commit = (): void => {}
+  const held = new Promise<void>((resolve) => {
+    commit = resolve
+  })
+  let written = (): void => {}
+  const firstHasWritten = new Promise<void>((resolve) => {
+    written = resolve
+  })
+
+  const first = sql.begin(async (tx) => {
+    const result = await work(tx as unknown as Sql)
+    written()
+    await held
+    return result
+  })
+  await Promise.race([firstHasWritten, first])
+  const second = sql.begin(async (tx) => work(tx as unknown as Sql))
+  // Attached now, so that a failure of either is reported to the caller.
+  const both = Promise.all([first, second])
+  both.catch(() => {})
+  try {
+    await lockWaiter(sql)
+  } finally {
+    commit()
+  }
+  return both
+}
+
+describe('removals that overlap another call', () => {
+  it('keeps an event of the same external id that is made while the others are being removed', async () => {
+    const body = { ...EVENT_BODY, source: 'helios', externalId: 'ext-between' }
+    const before = await callServer(server, 'POST', '/api/v1/events', guardHeaders(T1), body)
+    let between = ''
+
+    // The removal holds one connection; the create runs and commits on another one.
+    const removed = await sql1.begin(async (tx) =>
+      deleteEventsByExternalId(
+        withPause(tx as unknown as Sql, async () => {
+          const made = await callServer(server, 'POST', '/api/v1/events', guardHeaders(T1), body)
+          between = (made.body as { id: string }).id
+        }),
+        'helios',
+        'ext-between',
+      ),
+    )
+
+    expect(removed).toEqual([(before.body as { id: string }).id])
+    const left = await sql1<{ id: string }[]>`SELECT id FROM calendar_events WHERE external_id = 'ext-between'`
+    expect(left.map((row) => row.id)).toEqual([between])
+    const queued = await sql1<{ caldav_uid: string }[]>`
+      SELECT caldav_uid FROM caldav_sync_queue WHERE operation = 'delete'
+    `
+    expect(queued.map((row) => row.caldav_uid)).toEqual([(before.body as { caldavUid: string }).caldavUid])
+  })
+
+  it('makes a second removal of one event wait for the first one and then write nothing', async () => {
+    const created = await callServer(server, 'POST', '/api/v1/events', guardHeaders(T1), EVENT_BODY)
+    const id = (created.body as { id: string }).id
+
+    const uids = await overlapping(sql1, (tx) => deleteEvent(tx, id))
+
+    expect(uids).toEqual([(created.body as { caldavUid: string }).caldavUid, undefined])
+    const queued = await sql1<{ caldav_uid: string }[]>`
+      SELECT caldav_uid FROM caldav_sync_queue WHERE operation = 'delete'
+    `
+    expect(queued).toHaveLength(1)
+  })
+
+  it('makes a second bulk removal of one external id wait, then find and announce nothing', async () => {
+    const body = { ...EVENT_BODY, source: 'helios', externalId: 'ext-twice' }
+    const created = await callServer(server, 'POST', '/api/v1/events', guardHeaders(T1), body)
+    const id = (created.body as { id: string }).id
+
+    // What the route does in its transaction: remove, then one message per removed id.
+    const removed = await overlapping(sql1, async (tx) => {
+      const ids = await deleteEventsByExternalId(tx, 'helios', 'ext-twice')
+      for (const eventDbId of ids) {
+        await enqueueOutbox(tx, 'event.deleted', { eventDbId, externalId: 'ext-twice' }, eventDbId)
+      }
+      return ids
+    })
+
+    expect(removed).toEqual([[id], []])
+    const queued = await sql1<{ caldav_uid: string }[]>`
+      SELECT caldav_uid FROM caldav_sync_queue WHERE operation = 'delete'
+    `
+    expect(queued.map((row) => row.caldav_uid)).toEqual([(created.body as { caldavUid: string }).caldavUid])
+    const messages = await sql1<{ payload: { eventDbId: string } }[]>`
+      SELECT payload FROM outbox WHERE event_type = 'event.deleted'
+    `
+    expect(messages.map((row) => row.payload.eventDbId)).toEqual([id])
+  })
+
+  it('answers 404 to a change that waits for a removal of the same event, and writes nothing for it', async () => {
+    const created = await callServer(server, 'POST', '/api/v1/events', guardHeaders(T1), EVENT_BODY)
+    const id = (created.body as { id: string }).id
+    let commit = (): void => {}
+    const held = new Promise<void>((resolve) => {
+      commit = resolve
+    })
+    let written = (): void => {}
+    const removalHasWritten = new Promise<void>((resolve) => {
+      written = resolve
+    })
+    const removal = sql1.begin(async (tx) => {
+      await deleteEvent(tx as unknown as Sql, id)
+      written()
+      await held
+    })
+    await Promise.race([removalHasWritten, removal])
+
+    // The route still reads the event, then its UPDATE waits for the removal's row lock.
+    const change = callServer(server, 'PATCH', `/api/v1/events/${id}`, guardHeaders(T1), {
+      title: 'Zu spät',
+      committeeIds: ['00000000-0000-4000-8000-000000000001'],
+    })
+    try {
+      await lockWaiter(sql1)
+    } finally {
+      commit()
+    }
+    await removal
+
+    expect((await change).status).toBe(404)
+    const queued = await sql1<{ operation: string }[]>`
+      SELECT operation FROM caldav_sync_queue WHERE operation = 'update'
+    `
+    expect(queued).toHaveLength(0)
+    const messages = await sql1<{ event_type: string }[]>`
+      SELECT event_type FROM outbox WHERE event_type = 'event.updated'
+    `
+    expect(messages).toHaveLength(0)
   })
 })
 

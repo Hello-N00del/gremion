@@ -327,47 +327,52 @@ export async function createEvent(input: CreateEventInput): Promise<DbEvent> {
   const sql = getDb()
   const caldavUid = `${crypto.randomUUID()}@stura`
 
-  const rows = await sql<EventRow[]>`
-    INSERT INTO calendar_events (
-      title, description, location, start_at, end_at, all_day,
-      is_public, event_type_id, is_multi_committee, created_by, source, external_id, caldav_uid
-    ) VALUES (
-      ${input.title}, ${input.description}, ${input.location},
-      ${input.startAt}, ${input.endAt}, ${input.allDay},
-      ${input.isPublic ?? false}, ${input.eventTypeId}, ${input.isMultiCommittee},
-      ${input.createdBy}, ${input.source}, ${input.externalId}, ${caldavUid}
-    )
-    RETURNING *, NULL::text AS event_type_color, NULL::text AS event_type_name
-  `
-  const created = rows[0]!
-  const id = created.id
-
-  if (input.committeeIds.length > 0) {
-    await sql`
-      INSERT INTO event_committees (event_id, committee_id)
-      SELECT ${id}, UNNEST(${input.committeeIds}::uuid[])
-      ON CONFLICT DO NOTHING
-    `
-  }
-
-  if (input.recurrence) {
-    const r = input.recurrence
-    await sql`
-      INSERT INTO event_recurrence (event_id, frequency, interval, until, count, byday, exceptions)
-      VALUES (
-        ${id}, ${r.frequency}, ${r.interval},
-        ${r.until}, ${r.count},
-        ${r.byday as string[] | null},
-        ${r.exceptions as Date[] | null}
+  // All of the event's rows or none (the service does the same). The reload follows the commit: it reads on
+  // the pool, which sees committed rows only.
+  const id = await sql.begin(async (tx) => {
+    const rows = await tx<EventRow[]>`
+      INSERT INTO calendar_events (
+        title, description, location, start_at, end_at, all_day,
+        is_public, event_type_id, is_multi_committee, created_by, source, external_id, caldav_uid
+      ) VALUES (
+        ${input.title}, ${input.description}, ${input.location},
+        ${input.startAt}, ${input.endAt}, ${input.allDay},
+        ${input.isPublic ?? false}, ${input.eventTypeId}, ${input.isMultiCommittee},
+        ${input.createdBy}, ${input.source}, ${input.externalId}, ${caldavUid}
       )
+      RETURNING *, NULL::text AS event_type_color, NULL::text AS event_type_name
     `
-  }
+    const created = rows[0]!
+    const id = created.id
 
-  // Enqueue CalDAV create
-  await sql`
-    INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
-    VALUES (${id}, ${caldavUid}, 'create')
-  `
+    if (input.committeeIds.length > 0) {
+      await tx`
+        INSERT INTO event_committees (event_id, committee_id)
+        SELECT ${id}, UNNEST(${input.committeeIds}::uuid[])
+        ON CONFLICT DO NOTHING
+      `
+    }
+
+    if (input.recurrence) {
+      const r = input.recurrence
+      await tx`
+        INSERT INTO event_recurrence (event_id, frequency, interval, until, count, byday, exceptions)
+        VALUES (
+          ${id}, ${r.frequency}, ${r.interval},
+          ${r.until}, ${r.count},
+          ${r.byday as string[] | null},
+          ${r.exceptions as Date[] | null}
+        )
+      `
+    }
+
+    // Enqueue CalDAV create
+    await tx`
+      INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
+      VALUES (${id}, ${caldavUid}, 'create')
+    `
+    return id
+  })
 
   const reloaded = await getEvent(id)
   if (!reloaded) throw new Error('createEvent: reload failed')
@@ -382,59 +387,61 @@ export async function updateEvent(id: string, input: UpdateEventInput): Promise<
   const hasDescription = input.description !== undefined
   const hasLocation = input.location !== undefined
   const hasEventTypeId = input.eventTypeId !== undefined
-  await sql`
-    UPDATE calendar_events SET
-      title              = COALESCE(${input.title ?? null}, title),
-      description        = CASE WHEN ${hasDescription}::boolean THEN ${input.description ?? null}::text ELSE description END,
-      location           = CASE WHEN ${hasLocation}::boolean THEN ${input.location ?? null}::text ELSE location END,
-      start_at           = COALESCE(${input.startAt ?? null}, start_at),
-      end_at             = COALESCE(${input.endAt ?? null}, end_at),
-      all_day            = COALESCE(${input.allDay ?? null}, all_day),
-      is_public          = COALESCE(${input.isPublic ?? null}, is_public),
-      event_type_id      = CASE WHEN ${hasEventTypeId}::boolean THEN ${input.eventTypeId ?? null}::uuid ELSE event_type_id END,
-      is_multi_committee = COALESCE(${input.isMultiCommittee ?? null}, is_multi_committee),
-      updated_at         = now()
-    WHERE id = ${id}
-  `
-
-  if (input.committeeIds !== undefined) {
-    await sql`DELETE FROM event_committees WHERE event_id = ${id}`
-    if (input.committeeIds.length > 0) {
-      await sql`
-        INSERT INTO event_committees (event_id, committee_id)
-        SELECT ${id}, UNNEST(${input.committeeIds}::uuid[])
-        ON CONFLICT DO NOTHING
-      `
-    }
-  }
-
-  if (input.recurrence !== undefined) {
-    await sql`DELETE FROM event_recurrence WHERE event_id = ${id}`
-    if (input.recurrence) {
-      const r = input.recurrence
-      await sql`
-        INSERT INTO event_recurrence (event_id, frequency, interval, until, count, byday, exceptions)
-        VALUES (
-          ${id}, ${r.frequency}, ${r.interval},
-          ${r.until}, ${r.count},
-          ${r.byday as string[] | null},
-          ${r.exceptions as Date[] | null}
-        )
-      `
-    }
-  }
-
-  // Enqueue CalDAV update
-  const uidRows = await sql<{ caldav_uid: string | null }[]>`
-    SELECT caldav_uid FROM calendar_events WHERE id = ${id}
-  `
-  const caldavUid = uidRows[0]?.caldav_uid ?? null
-  if (caldavUid) {
-    await sql`
-      INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
-      VALUES (${id}, ${caldavUid}, 'update')
+  await sql.begin(async (tx) => {
+    await tx`
+      UPDATE calendar_events SET
+        title              = COALESCE(${input.title ?? null}, title),
+        description        = CASE WHEN ${hasDescription}::boolean THEN ${input.description ?? null}::text ELSE description END,
+        location           = CASE WHEN ${hasLocation}::boolean THEN ${input.location ?? null}::text ELSE location END,
+        start_at           = COALESCE(${input.startAt ?? null}, start_at),
+        end_at             = COALESCE(${input.endAt ?? null}, end_at),
+        all_day            = COALESCE(${input.allDay ?? null}, all_day),
+        is_public          = COALESCE(${input.isPublic ?? null}, is_public),
+        event_type_id      = CASE WHEN ${hasEventTypeId}::boolean THEN ${input.eventTypeId ?? null}::uuid ELSE event_type_id END,
+        is_multi_committee = COALESCE(${input.isMultiCommittee ?? null}, is_multi_committee),
+        updated_at         = now()
+      WHERE id = ${id}
     `
-  }
+
+    if (input.committeeIds !== undefined) {
+      await tx`DELETE FROM event_committees WHERE event_id = ${id}`
+      if (input.committeeIds.length > 0) {
+        await tx`
+          INSERT INTO event_committees (event_id, committee_id)
+          SELECT ${id}, UNNEST(${input.committeeIds}::uuid[])
+          ON CONFLICT DO NOTHING
+        `
+      }
+    }
+
+    if (input.recurrence !== undefined) {
+      await tx`DELETE FROM event_recurrence WHERE event_id = ${id}`
+      if (input.recurrence) {
+        const r = input.recurrence
+        await tx`
+          INSERT INTO event_recurrence (event_id, frequency, interval, until, count, byday, exceptions)
+          VALUES (
+            ${id}, ${r.frequency}, ${r.interval},
+            ${r.until}, ${r.count},
+            ${r.byday as string[] | null},
+            ${r.exceptions as Date[] | null}
+          )
+        `
+      }
+    }
+
+    // Enqueue CalDAV update
+    const uidRows = await tx<{ caldav_uid: string | null }[]>`
+      SELECT caldav_uid FROM calendar_events WHERE id = ${id}
+    `
+    const caldavUid = uidRows[0]?.caldav_uid ?? null
+    if (caldavUid) {
+      await tx`
+        INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
+        VALUES (${id}, ${caldavUid}, 'update')
+      `
+    }
+  })
 
   const reloaded = await getEvent(id)
   if (!reloaded) throw new Error(`updateEvent: event ${id} vanished`)
@@ -445,46 +452,57 @@ export async function updateEvent(id: string, input: UpdateEventInput): Promise<
 export async function deleteEvent(id: string): Promise<string | null> {
   const sql = getDb()
 
-  const uidRows = await sql<{ caldav_uid: string | null }[]>`
-    SELECT caldav_uid FROM calendar_events WHERE id = ${id}
-  `
-  const caldavUid = uidRows[0]?.caldav_uid ?? null
-
-  // Enqueue delete FIRST so caldav_uid survives event row removal.
-  if (caldavUid) {
-    await sql`
-      INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
-      VALUES (${id}, ${caldavUid}, 'delete')
+  return sql.begin(async (tx) => {
+    // Lock the row before the queue entry: that entry takes a key lock on it, and two deletes holding
+    // one each would wait for each other's DELETE.
+    const uidRows = await tx<{ caldav_uid: string | null }[]>`
+      SELECT caldav_uid FROM calendar_events WHERE id = ${id} FOR UPDATE
     `
-  }
+    const caldavUid = uidRows[0]?.caldav_uid ?? null
 
-  await sql`DELETE FROM calendar_events WHERE id = ${id}`
-  return caldavUid
+    // Enqueue delete FIRST so caldav_uid survives event row removal.
+    if (caldavUid) {
+      await tx`
+        INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
+        VALUES (${id}, ${caldavUid}, 'delete')
+      `
+    }
+
+    await tx`DELETE FROM calendar_events WHERE id = ${id}`
+    return caldavUid
+  })
 }
 
-/** Bulk-deletes events matching (source, external_id). Used by automation re-sync. */
+/**
+ * Bulk-deletes the events matching (source, external_id) when the call selects them, and returns their number.
+ * Used by automation re-sync.
+ */
 export async function deleteEventsByExternalId(
   source: EventSource,
   externalId: string
 ): Promise<number> {
   const sql = getDb()
-  const rows = await sql<{ id: string; caldav_uid: string | null }[]>`
-    SELECT id, caldav_uid FROM calendar_events
-    WHERE source = ${source} AND external_id = ${externalId}
-  `
-  for (const row of rows) {
-    if (row.caldav_uid) {
-      await sql`
-        INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
-        VALUES (${row.id}, ${row.caldav_uid}, 'delete')
-      `
+  return sql.begin(async (tx) => {
+    // Locked first, for the reason given in deleteEvent; in id order, so two calls take the rows alike.
+    const rows = await tx<{ id: string; caldav_uid: string | null }[]>`
+      SELECT id, caldav_uid FROM calendar_events
+      WHERE source = ${source} AND external_id = ${externalId}
+      ORDER BY id
+      FOR UPDATE
+    `
+    for (const row of rows) {
+      if (row.caldav_uid) {
+        await tx`
+          INSERT INTO caldav_sync_queue (event_id, caldav_uid, operation)
+          VALUES (${row.id}, ${row.caldav_uid}, 'delete')
+        `
+      }
     }
-  }
-  await sql`
-    DELETE FROM calendar_events
-    WHERE source = ${source} AND external_id = ${externalId}
-  `
-  return rows.length
+    // By id, not by (source, external_id) again: removed are the rows locked above, whose CalDAV copies are queued.
+    if (rows.length === 0) return 0
+    await tx`DELETE FROM calendar_events WHERE id = ANY(${rows.map((r) => r.id)}::uuid[])`
+    return rows.length
+  })
 }
 
 export async function markCaldavSynced(eventId: string): Promise<void> {

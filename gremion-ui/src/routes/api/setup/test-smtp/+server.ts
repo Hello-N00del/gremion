@@ -104,7 +104,7 @@ export const POST: RequestHandler = async (event) => {
   // #257-3: rate-limit BEFORE the auth check so refused attempts still count.
   // This endpoint opens an outbound SMTP connection to a body-supplied
   // host:port, so the cap also bounds its use as an SSRF/port-probe oracle.
-  const limited = requireSetupRateLimit(clientIpWithReason(event))
+  const limited = requireSetupRateLimit(clientIpWithReason(event), m['smtpTest.rateLimited']())
   if (limited) return limited
   // TASK-042 Q1 (PRD-IDN-005 [D R18-1]; OWASP 2021 A01/A05): the first-run
   // wizard and its bearer token are gone. The session plus Role.ITAdmin gates

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=about-gremion.md sha256=45653851ca9dadc8ecf7f1c2fbfa43cb2e6379a0b0c33b3e6f3137bb45d12284 -->
+<!-- i18n-sync: source=about-gremion.md sha256=eb3d7fd443f46e9de638dbeca64777c0892f068f8c968f16d899cd2c3c34b1bf -->
 [English](./about-gremion.md) | **Deutsch**
 
 # Über Gremion
@@ -34,7 +34,7 @@ Jedes Deployment ist eine **Vertikale**, die Konfiguration, i18n, Seed-Daten und
 - **Musterstadt**: eine kommunale *Gemeinderat*-Vertikale (Finanzen aus, kommunales Vokabular, drei *Fraktionen*) und der Nachweis, dass Gremion ein wiederverwendbares Framework ist und nicht StuRaOS mit Mandantenfähigkeit.
 - Ein generischer **Demo**-Mandant.
 
-Dieser Tree enthält zwei Vertikalen als Daten unter [`verticals/`](../verticals): `stura` und `municipal` (siehe [`verticals/README.md`](../verticals/README.md), englisch).
+Dieser Tree enthält drei Vertikalen als Daten unter [`verticals/`](../verticals): `stura`, `municipal` und `university` (siehe [`verticals/README.md`](../verticals/README.md), englisch).
 
 **Im Umfang:** personenbasierte Gremien, die als strikter Baum modelliert sind. **Nicht im Umfang** (eine eigene Schwester-Abstraktionshöhe): der Quadrant aus tokengewichteten, selbstausführenden, in Eigentum befindlichen und souveränen Körperschaften, also DAOs, Unternehmen und souveräne Stellen.
 
@@ -127,7 +127,7 @@ Den vollständigen Text und die Begründung enthalten [`../README.de.md`](../REA
 
 ## Repository-Topologie / Produktfamilie
 
-Gremion ist der offene Kern einer Produktfamilie. Das Ziel sind Module und Vertikalen in **getrennten Repositories**; heute enthält dieser Tree die Modulquellen unter `modules/` und zwei Vertikalen unter `verticals/`.
+Gremion ist der offene Kern einer Produktfamilie. Das Ziel sind Module und Vertikalen in **getrennten Repositories**; heute enthält dieser Tree die Modulquellen unter `modules/` und drei Vertikalen unter `verticals/`.
 
 | Repo | Sichtbarkeit | Rolle |
 |------|-----------|------|

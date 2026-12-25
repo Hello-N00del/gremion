@@ -1,19 +1,11 @@
 // The pure half of the customer page's "Vertikale und Mitglieder" section
-// (pilot creation path): which verticals the panel can name, the size caps of
-// a member list, and the validate summary read back from a request's events.
+// (pilot creation path): the vertical id pattern (the list of verticals is in
+// server/verticals.ts), the size caps of a member list, and the validate summary read back from a request's events.
 // Shared by the page load, the actions and the page. The panel mutates nothing
 // itself: seed_vertical and import_members are REQUESTS, and the host-side
 // executor and the container's verbs are the lines that hold.
-/**
- * The verticals the panel can name (a vertical is verticals/<id>/ in the
- * repository; the host's seed_vertical handler resolves the id). Start with
- * the one the pilot uses; more are added here and in nothing else.
- */
-export const VERTICALS: readonly { id: string; label: string }[] = Object.freeze([{ id: 'stura', label: 'Studierendenvertretung (stura)' }])
-
 /** Mirror of @gremion/provisioning's VERTICAL_ID (requests.ts); members.test.ts pins the two equal. */
 export const VERTICAL_ID = /^[a-z][a-z0-9-]{0,62}$/
-export const isKnownVertical = (v: string): boolean => VERTICAL_ID.test(v) && VERTICALS.some((x) => x.id === v)
 
 /** Mirror of @gremion/provisioning's IMPORT_LIST_MAX_BYTES: the member list (UTF-8 bytes) of one request. */
 export const IMPORT_LIST_MAX_BYTES = 1_048_576

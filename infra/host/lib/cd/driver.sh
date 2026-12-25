@@ -1524,7 +1524,12 @@ _cd_drv_candidate() {
     # the stored poll is read below (tip_unchanged keeps it): from the state as it is now
     _cd_drv_load
     case "$verdict" in
-        green) pv=green ;;
+        green)
+            # not final: the walk passed a commit that is still being checked. The candidate is
+            # released all the same, but the tip is not green yet, so it is stored as pending
+            pv=green
+            [[ "$final" == true ]] || pv=pending
+            ;;
         unknown)
             pv=unknown
             # a recheck of the stored RED tip that could not be answered (an error, the budget run

@@ -251,7 +251,9 @@
   // connect to the list: the place is marked, and nothing of it is asked for by itself. Such a stretch is a batch of
   // the stream that the chat server cut off, or a history page asked for from the newest message. What closes the
   // place is a stretch without a hole that reaches back to the entry before it: a batch, or a page asked for after
-  // the place was marked, from the newest message or from the place's own start (or that of a later one).
+  // the place was marked, from the newest message or from the place's own start (or that of a later one). Where a
+  // page from the newest message became the end of the earlier messages, the pages asked from there count as well,
+  // for the places that were open then.
   // An answer asked for before a place was marked is not taken in: nothing says how far it reaches towards what
   // came after the mark.
 
@@ -315,10 +317,11 @@
         return { ...store, [roomId]: { ...room, messages, ...placesAfter(room, { events: history.messages, cutOffAt: history.end }) } }
       }
       const toStart = history.end === null
-      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) =>
-        open === gap && history.end !== null ? { ...open, from: history.end } : open
-      )
       const takesEnd = toStart || (!gap && (byHand || !mustMeet || room.historyEnd === undefined))
+      const gaps = stillOpen(room.gaps ?? [], asked, history.messages, toStart).map((open) => {
+        if (open === gap && history.end !== null) return { ...open, from: history.end }
+        return takesEnd && asked.includes(open) ? { ...open, belowHistoryEnd: true } : open
+      })
       const historyEnd = takesEnd ? history.end : room.historyEnd
       return { ...store, [roomId]: { ...room, messages, historyEnd, gaps } }
     })
@@ -369,8 +372,11 @@
         if (left) break
         // A place was marked while this ran: asked again, from what is known now.
         if (marks.get(roomId) !== marked) continue
-        // The places the page starts above: its own and those before it, or, from the newest message, every one.
-        const asked = gap ? gaps.slice(0, at + 1) : from === undefined ? gaps : []
+        // The places the page starts above: its own and those before it; from the newest message every one;
+        // from the end of the earlier messages those marked before that end was taken from a page above them.
+        const asked = gap
+          ? gaps.slice(0, at + 1)
+          : from === undefined ? gaps : gaps.filter((open) => open.belowHistoryEnd)
         const mustMeet = from === undefined && room.messages.length > 0
         if (await addHistory(roomId, history, true, asked, mustMeet, gap)) break
       }
@@ -522,27 +528,67 @@
     }
   }
 
+  // The text that is being sent, with the key it keeps while it is sent again unchanged: the server then puts it in
+  // the room once (send-once.ts). A sent text, another text or room, and an emptied field end it. A field emptied
+  // or changed while the text is on its way does not at once: its answer can still be lost, and the same words are
+  // then that message. That holds for two minutes (`until`); the same words later are a message of their own. Once
+  // they stand in the field again within that time, the limit is gone, however much later they are sent.
+  // `unanswered`: a try under this key got no clear answer, so the message may stand in the room.
+  let unsent: { roomId: string; body: string; sendId: string; unanswered?: boolean; until?: number } | null = null
+  $effect(() => {
+    const text = messageInput.trim()
+    if (!text && !untrack(() => sending)) unsent = null
+    else if (text === unsent?.body && unsent.until !== undefined && Date.now() <= unsent.until) unsent.until = undefined
+  })
+  const CHANGED_KEY_MS = 2 * 60_000
+  // After this the answer counts as lost.
+  const SEND_LIMIT_MS = 30_000
+  // Set when the field holds something else than the text on its way: what stands in it later was typed anew, also
+  // when it reads the same.
+  let typedAnew = false
+  function typed(value: string) {
+    if (value.trim() !== unsent?.body) typedAnew = true
+  }
+
   async function sendMessage() {
     const roomId = $selectedRoomId
-    if (!roomId || !messageInput.trim()) return
+    const body = messageInput.trim()
+    // Enter is not held back by the disabled button.
+    if (sending || !roomId || !body) return
+    const firstTry = unsent?.roomId !== roomId || unsent.body !== body || (unsent.until !== undefined && Date.now() > unsent.until)
+    if (firstTry) unsent = { roomId, body, sendId: crypto.randomUUID() }
+    const attempt = unsent!
     sending = true
+    typedAnew = false
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), SEND_LIMIT_MS)
     try {
       // #208: a non-2xx response does not throw — check res.ok before clearing
       // the input so a rejected send isn't silently treated as delivered.
       const res = await fetch(`/api/messages/rooms/${encodeURIComponent(roomId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: messageInput.trim() })
+        body: JSON.stringify({ body, sendId: attempt.sendId, firstTry }),
+        signal: limit.signal
       })
       if (!res.ok) {
-        toast.error($t('messages.messageCouldNotBe'))
+        // Only a refusal says that the message is not there, and only of the try it answers. It may be there after a
+        // server error.
+        if (res.status >= 500) attempt.unanswered = true
+        toast.error($t(attempt.unanswered ? 'messages.sendNoAnswer' : 'messages.messageCouldNotBe'))
         return
       }
-      messageInput = ''
+      unsent = null
+      // Only what was sent is taken out; what was typed meanwhile stays, and so does a text that the page put there
+      // itself (a closed file dialog gives its text back without a key press).
+      if (!typedAnew && messageInput.trim() === body) messageInput = ''
     } catch {
-      toast.error($t('messages.messageCouldNotBe'))
+      attempt.unanswered = true
+      toast.error($t('messages.sendNoAnswer'))
     } finally {
+      clearTimeout(timer)
       sending = false
+      if (unsent === attempt && messageInput.trim() !== body) attempt.until = Date.now() + CHANGED_KEY_MS
     }
   }
 
@@ -712,12 +758,17 @@
     showCreateDialog = false
   }
 
-  // The route answers codes for what the chat server did; they are said in words.
+  // The route answers codes and English texts. They are said in the page's own words; none is shown as it came.
   function createRoomFailure(status: number, code: unknown): string {
     if (code === 'MATRIX_UNAVAILABLE') return $t('messages.roomCreateChatUnavailable')
     // A server error does not say whether the room is there: the request can fail after the room was made.
     if (status >= 500) return $t('messages.roomCreateUnclear')
-    return typeof code === 'string' ? code : $t('messages.roomCouldNotBe4')
+    // The text of a 404 names ids; the status says enough.
+    if (status === 404) return $t('messages.roomCreateNotFound')
+    switch (code) {
+      case 'room already exists': return $t('messages.roomCreateExists')
+      default: return $t('messages.roomCouldNotBe4')
+    }
   }
 
   async function submitCreateRoom() {
@@ -1195,6 +1246,7 @@
           {/if}
           <input
             bind:value={messageInput}
+            oninput={(e) => typed(e.currentTarget.value)}
             placeholder={$t('messages.message', { name: activeRoom.name })}
             onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage() } }}
           />

@@ -3,6 +3,7 @@
   "id": "municipal",
   "name": "Gemeinderat",
   "blueprint": "blueprint.json",
+  "start": "start.json",
   "wording": "wording.de.json",
   "roles": "roles.json"
 }
