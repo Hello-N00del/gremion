@@ -6,6 +6,7 @@ import { listOrgUnitMembers, listOrgUnits, isMemberOf } from '$lib/server/govern
 import { loadOrgSchema } from '$lib/server/governance/org-schema'
 import { listRoles, listHistory, getActiveAssignment } from '$lib/server/governance/governance-db'
 import { getResources } from '$lib/server/governance/provisioning/ledger'
+import { folderOffer } from '$lib/server/governance/committee-folder'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { m } from '$lib/i18n/paraglide/messages.js'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
@@ -72,6 +73,9 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     ? await moveParentsOf(user.id, { id: params.id, parent_id: committee.parent_id })
     : null
 
+  // a button for the files folder, where the committee has none and the person may manage its structure
+  const folder = await folderOffer(locals, committee, resources, controls ? controls.editStructure : isAdmin)
+
   const memberIds = members.map((m) => m.user_keycloak_id)
   const assignedIds = rolesWithAssignment
     .map((r) => r.currentAssignment?.user_keycloak_id)
@@ -127,6 +131,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     user, isAdmin, kindCatalogLabel,
     ...(controls ? { roster: 'kernel' as const, rights: controls } : {}),
     ...(groupSetting ? { groupSetting } : {}),
-    ...(moveParents ? { moveParents } : {})
+    ...(moveParents ? { moveParents } : {}),
+    ...(folder ? { folder } : {})
   }
 }
