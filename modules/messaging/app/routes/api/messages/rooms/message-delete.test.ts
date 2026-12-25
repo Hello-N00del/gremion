@@ -736,7 +736,7 @@ describe('DELETE message: the files of the message', () => {
 
     expectDeleted(await remove({ user: MEMBER }))
 
-    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('photo')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('photo')], expect.any(Function)]])
     after(h.removeFilesOf, h.redactEvent)
     expect(files.size).toBe(0)
   })
@@ -747,7 +747,7 @@ describe('DELETE message: the files of the message', () => {
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
-    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a'), mxc('b'), mxc('c')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a'), mxc('b'), mxc('c')], expect.any(Function)]])
     after(h.removeFilesOf, h.redactEventAsAdmin)
     expect(files.size).toBe(0)
     expectAudit('ca-1', 'ok')
@@ -759,7 +759,7 @@ describe('DELETE message: the files of the message', () => {
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
-    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')], expect.any(Function)]])
     after(h.removeFilesOf, h.redactEventAsAdmin)
   })
 
@@ -770,7 +770,7 @@ describe('DELETE message: the files of the message', () => {
 
     expectDeleted(await remove({ user: COUNCIL_ADMIN }))
 
-    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('a')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('a')], expect.any(Function)]])
   })
 
   it('stays when another person uploaded it; the message goes', async () => {
@@ -780,7 +780,7 @@ describe('DELETE message: the files of the message', () => {
     expectDeleted(await remove({ user: MEMBER }))
 
     expect(h.redactEvent).toHaveBeenCalledTimes(1)
-    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('theirs')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[ME, [mxc('theirs')], expect.any(Function)]])
     expect(files.size).toBe(1)
   })
 
@@ -788,16 +788,27 @@ describe('DELETE message: the files of the message', () => {
     ['their own message', MEMBER, ME],
     ['moderation', COUNCIL_ADMIN, OTHER],
   ])('that cannot be removed leave the message deleted, with one log line (%s)', async (_name, user, sender) => {
-    for (const fail of [() => h.removeFilesOf.mockResolvedValue(1), () => h.removeFilesOf.mockRejectedValue(new Error('down'))]) {
+    const stays = async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
+      for (const address of mxcs) onFailure(new Error('down'), address)
+      return mxcs.length
+    }
+    for (const fail of [() => h.removeFilesOf.mockImplementation(stays), () => h.removeFilesOf.mockRejectedValue(new Error('down'))]) {
       fail()
       vi.mocked(console.error).mockClear()
       h.getEvent.mockResolvedValue(withFiles(sender, 'a'))
 
-      expectDeleted(await remove({ user }))
+      // The pauses between the tries are skipped.
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      let answered = false
+      const answer = remove({ user }).finally(() => (answered = true))
+      while (!answered) await vi.advanceTimersByTimeAsync(100)
+      vi.useRealTimers()
+      expectDeleted(await answer)
 
       const lines = vi.mocked(console.error).mock.calls.map((args) => args.map(String).join(' '))
       expect(lines).toHaveLength(1)
       expect(lines[0]).toContain(ROOM)
+      expect(lines[0]).toMatch(/media ids: a$/)
       expect(lines[0]).not.toMatch(/mxc|example\.org|a\.png/)
     }
   })
@@ -820,7 +831,7 @@ describe('DELETE message: the files of the message', () => {
 
     await remove({ user: COUNCIL_ADMIN })
 
-    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')]]])
+    expect(h.removeFilesOf.mock.calls).toEqual([[OTHER, [mxc('a')], expect.any(Function)]])
   })
 
   it.each([

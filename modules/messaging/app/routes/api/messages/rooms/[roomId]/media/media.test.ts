@@ -598,7 +598,7 @@ describe('discarding what was uploaded and not sent', () => {
     const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
 
     expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 0 } } })
-    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/one', 'mxc://matrix.test/two']]])
+    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/one', 'mxc://matrix.test/two'], expect.any(Function)]])
   })
 
   it('takes an expired receipt', async () => {
@@ -606,11 +606,15 @@ describe('discarding what was uploaded and not sent', () => {
     expect(readReceipt(old, ROOM, ANNA)?.expired).toBe(true)
 
     expect((await discard({ receipts: [old] })).status).toBe(200)
-    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/old']]])
+    expect(chat.removeFilesOf.mock.calls).toEqual([[ANNA, ['mxc://matrix.test/old'], expect.any(Function)]])
   })
 
   it('answers how many files stayed', async () => {
-    chat.removeFilesOf.mockResolvedValue(1)
+    chat.removeFilesOf.mockImplementation(async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
+      const stayed = mxcs.filter((mxc) => mxc.endsWith('/two'))
+      for (const mxc of stayed) onFailure(new Error('down'), mxc)
+      return stayed.length
+    })
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const answered = await discard({ receipts: [receipt('one'), receipt('two')] })
