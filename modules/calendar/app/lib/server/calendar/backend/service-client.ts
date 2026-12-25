@@ -30,11 +30,19 @@ import type {
  */
 export class CalendarServiceError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** The leaf's own error text (`{ success:false, error }`); undefined when the body carried none. */
+  readonly code: string | undefined
+  constructor(status: number, message: string, code?: string) {
     super(`[calendar-service-client] Leaf returned ${status}: ${message}`)
     this.name = 'CalendarServiceError'
     this.status = status
+    this.code = code
   }
+}
+
+/** The leaf says the event is not there. Its other 404s (no database for the customer) say nothing about it. */
+function isMissingEvent(err: unknown): boolean {
+  return err instanceof CalendarServiceError && err.status === 404 && err.code === 'not found'
 }
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -195,14 +203,13 @@ export class ServiceCalendarClient implements CalendarBackendPort {
         signal: controller.signal,
       })
       if (!res.ok) {
-        let errMsg = `HTTP ${res.status}`
+        let code: string | undefined
         try {
-          const errBody = (await res.json()) as { error?: string }
-          if (errBody.error) errMsg = errBody.error
+          code = ((await res.json()) as { error?: string }).error
         } catch {
           /* ignore JSON parse failure */
         }
-        throw new CalendarServiceError(res.status, errMsg)
+        throw new CalendarServiceError(res.status, code || `HTTP ${res.status}`, code)
       }
       return res.json()
     } finally {
@@ -260,7 +267,7 @@ export class ServiceCalendarClient implements CalendarBackendPort {
       const res = (await this.leafFetch('GET', `/api/v1/events/${id}`)) as Record<string, unknown>
       return deserializeEvent(res)
     } catch (err) {
-      if (err instanceof CalendarServiceError && err.status === 404) return null
+      if (isMissingEvent(err)) return null
       throw err
     }
   }
@@ -270,19 +277,30 @@ export class ServiceCalendarClient implements CalendarBackendPort {
     return deserializeEvent(res)
   }
 
-  async updateEvent(id: string, input: UpdateEventInput): Promise<DbEvent> {
-    const res = (await this.leafFetch('PATCH', `/api/v1/events/${id}`, input)) as Record<
-      string,
-      unknown
-    >
-    return deserializeEvent(res)
+  async updateEvent(id: string, input: UpdateEventInput): Promise<DbEvent | null> {
+    try {
+      const res = (await this.leafFetch('PATCH', `/api/v1/events/${id}`, input)) as Record<
+        string,
+        unknown
+      >
+      return deserializeEvent(res)
+    } catch (err) {
+      if (isMissingEvent(err)) return null
+      throw err
+    }
   }
 
   async deleteEvent(id: string): Promise<string | null> {
-    const res = (await this.leafFetch('DELETE', `/api/v1/events/${id}`)) as {
-      caldavUid?: string | null
+    try {
+      const res = (await this.leafFetch('DELETE', `/api/v1/events/${id}`)) as {
+        caldavUid?: string | null
+      }
+      return res.caldavUid ?? null
+    } catch (err) {
+      // Another call removed the event meanwhile.
+      if (isMissingEvent(err)) return null
+      throw err
     }
-    return res.caldavUid ?? null
   }
 
   async deleteEventsByExternalId(source: EventSource, externalId: string): Promise<void> {

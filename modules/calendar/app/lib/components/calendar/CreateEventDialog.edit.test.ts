@@ -233,6 +233,31 @@ describe('edit form: saving', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('nicht mehr')
   })
 
+  it('an event that is gone also reloads the list behind the form, which stays open', async () => {
+    patchResponse = () => json(404, { success: false, error: 'Not found' })
+    const { onSaved, onClose } = await openEdit()
+    await fireEvent.input(screen.getByLabelText('Titel *'), { target: { value: 'x' } })
+    await save()
+    await waitFor(() => expect(gets.filter((u) => u.startsWith('/api/calendar/events?'))).toHaveLength(1))
+    expect(screen.getByRole('alert').textContent).toContain('nicht mehr')
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('keeps that sentence when the reload itself fails', async () => {
+    patchResponse = () => {
+      // Every request after the change attempt fails.
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+      return json(404, { success: false, error: 'Not found' })
+    }
+    await openEdit()
+    await fireEvent.input(screen.getByLabelText('Titel *'), { target: { value: 'x' } })
+    await save()
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Speichern' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.getByRole('alert').textContent).toContain('nicht mehr')
+  })
+
   it('a server answer that is no JSON is a German message, not a parser error', async () => {
     patchResponse = () => new Response('<html>oops</html>', { status: 502 })
     await openEdit()
