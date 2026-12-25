@@ -724,6 +724,22 @@ lint-dockerfile-workspace-closure:
 	 echo "[dockerfile-workspace-closure] suite: $$collected of $$declared declared test(s) ran"
 	@node scripts/check-dockerfile-workspace-closure.mjs
 
+# The patched dependencies (patches/): every image that installs copies them, each entry names one exact
+# version, and the lock file records every installed copy as patched. The suite runs over the real tree.
+.PHONY: lint-dependency-patches
+lint-dependency-patches:
+	@echo "Checking the patched dependencies..."
+	@declared=$$(grep -c '^test(' scripts/check-dependency-patches.test.mjs); \
+	 out=$$(node --test --test-reporter=tap scripts/check-dependency-patches.test.mjs 2>&1); \
+	 status=$$?; \
+	 [ "$$status" -eq 0 ] || { printf '%s\n' "$$out" >&2; exit "$$status"; }; \
+	 collected=$$(printf '%s\n' "$$out" | tr -d '\r' | sed -n 's/^1\.\.\([0-9][0-9]*\)$$/\1/p' | tail -n1); \
+	 if [ "$$declared" -lt 1 ] || [ "$$collected" != "$$declared" ]; then \
+	   echo "lint-dependency-patches: scripts/check-dependency-patches.test.mjs declares $$declared test(s) but node ran '$$collected'." >&2; \
+	   exit 1; \
+	 fi; \
+	 echo "[dependency-patches] suite: $$collected of $$declared declared test(s) ran"
+
 # The pull-request docker path filter (ci.yml `changes` job) and the image matrix it
 # gates. Runs the REAL filter step against a throwaway git repository, including a
 # change list far past the pipe buffer: under pipefail a quiet grep on a piped list
@@ -889,7 +905,7 @@ lint-image-digests:
 	@node scripts/release/check-image-digests.mjs
 	@node scripts/release/check-image-digests.mjs --render
 
-lint: lint-workflow-hygiene lint-sh lint-yaml lint-json lint-compose lint-compose-latest lint-pooled-stack lint-hygiene lint-tom-annex lint-cve-floors lint-node-floor lint-nats-nruns lint-packages lint-port-back lint-postgres-major lint-extraction-source lint-unshipped-migrations lint-compliance lint-tenant-db-access lint-edge-host lint-module-scan lint-module-migration-names lint-module-dockerfile-copy lint-dockerfile-workspace-closure lint-ci-docker-filter lint-traefik-stack-scope lint-migration-register lint-image-digests lint-synapse lint-ci-verify-coverage lint-unused
+lint: lint-workflow-hygiene lint-sh lint-yaml lint-json lint-compose lint-compose-latest lint-pooled-stack lint-hygiene lint-tom-annex lint-cve-floors lint-node-floor lint-nats-nruns lint-packages lint-port-back lint-postgres-major lint-extraction-source lint-unshipped-migrations lint-compliance lint-tenant-db-access lint-edge-host lint-module-scan lint-module-migration-names lint-module-dockerfile-copy lint-dockerfile-workspace-closure lint-dependency-patches lint-ci-docker-filter lint-traefik-stack-scope lint-migration-register lint-image-digests lint-synapse lint-ci-verify-coverage lint-unused
 	@echo "All linters passed."
 
 # ── Local gate (TASK-045, TRD-444/341) ──────────────────────────────────────

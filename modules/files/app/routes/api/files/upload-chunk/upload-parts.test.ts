@@ -26,6 +26,8 @@ const TOKEN = 'token-of-alice'
 const uploads = new Map<string, Map<string, Buffer>>()
 const files = new Map<string, Buffer>()
 const seen: string[] = []
+/** Every request with the file date it named, "-" for none. */
+const dates: string[] = []
 
 async function bodyOf(req: IncomingMessage): Promise<Buffer> {
   const parts: Buffer[] = []
@@ -38,6 +40,7 @@ const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
     const body = await bodyOf(req)
     seen.push(`${req.method} ${path}`)
+    dates.push(`${req.method} ${req.headers['x-oc-mtime'] ?? '-'}`)
     const answer = (status: number) => res.writeHead(status).end()
     const own = new RegExp(`^/remote\\.php/dav/(?:uploads|files)/${USER}/`)
     if (req.headers.authorization !== `Bearer ${TOKEN}` || !own.test(path)) return answer(403)
@@ -84,6 +87,7 @@ beforeEach(() => {
   uploads.clear()
   files.clear()
   seen.length = 0
+  dates.length = 0
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
@@ -97,12 +101,14 @@ interface Part {
   id?: string
   overwrite?: boolean
   token?: string | null
+  mtime?: string
 }
 
-async function send({ index, of, data, total, id = 'up-1', overwrite, token = TOKEN }: Part): Promise<{ status: number; body: unknown }> {
+async function send({ index, of, data, total, id = 'up-1', overwrite, token = TOKEN, mtime }: Part): Promise<{ status: number; body: unknown }> {
   const query = new URLSearchParams({ uploadId: id, finalPath: 'Docs/big.bin', chunkIndex: String(index), totalChunks: String(of) })
   if (total !== undefined) query.set('totalSize', String(total))
   if (overwrite !== undefined) query.set('overwrite', String(overwrite))
+  if (mtime !== undefined) query.set('mtime', mtime)
   const url = new URL(`http://localhost/api/files/upload-chunk?${query}`)
   const user = { id: USER, roles: [Role.Member] }
   const request = new Request(url, { method: 'POST', body: data, headers: { 'Content-Type': 'application/octet-stream' } })
@@ -123,6 +129,18 @@ describe('a file sent in parts', () => {
     expect(await send({ index: 2, of: 3, data: 'cc', total: 10 })).toEqual({ status: 200, body: { success: true, complete: true } })
     expect(files.get(AT)?.toString()).toBe('aaaabbbbcc')
     expect(seen[0]).toBe(`MKCOL /remote.php/dav/uploads/${USER}/up-1`)
+  })
+
+  it('names the date of the file to Nextcloud on the assembly, and on no other step', async () => {
+    await send({ index: 0, of: 2, data: 'aaaa', total: 6, mtime: '1262304000' })
+    await send({ index: 1, of: 2, data: 'bb', total: 6, mtime: '1262304000' })
+    expect(dates).toEqual(['MKCOL -', 'PUT -', 'PUT -', 'MOVE 1262304000'])
+  })
+
+  it.each(['abc', '86400', '9999999999'])('is stored without a date where the request names %j', async (mtime) => {
+    expect((await send({ index: 0, of: 1, data: 'new!', total: 4, mtime })).status).toBe(200)
+    expect(files.get(AT)?.toString()).toBe('new!')
+    expect(dates).toEqual(['MKCOL -', 'PUT -', 'MOVE -'])
   })
 
   it('takes a first part that is sent again, and keeps one copy of it', async () => {

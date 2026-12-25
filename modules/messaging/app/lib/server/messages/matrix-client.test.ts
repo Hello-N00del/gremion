@@ -391,7 +391,7 @@ describe('MatrixClient.sync — unread counts report their own failure', () => {
     )
     const { getMatrixClient } = await import('./matrix-client')
     const res = await getMatrixClient().sync('user-token')
-    expect(res.rooms).toEqual([{ roomId: '!a:matrix.test', events: [], unreadCount: 0, redactions: [] }])
+    expect(res.rooms).toEqual([{ roomId: '!a:matrix.test', events: [], unreadCount: 0, redactions: [], pollUpdates: [] }])
     expect(res.countsDegraded).toBe(true)
   })
 
@@ -435,5 +435,42 @@ describe('MatrixClient.sync — unread counts report their own failure', () => {
     const res = await getMatrixClient().sync('user-token')
     expect(res.rooms[0]?.unreadCount).toBe(1)
     expect(res.countsDegraded).toBeUndefined()
+  })
+})
+
+describe('MatrixClient.sync — a cut-off timeline', () => {
+  const answering = (timeline: Record<string, unknown>) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = url.includes('/notifications')
+          ? { notifications: [] }
+          : { next_batch: 's1', rooms: { join: { '!a:matrix.test': { timeline: { events: [], ...timeline } } } } }
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+    )
+  const synced = async (since?: string) => {
+    const { getMatrixClient } = await import('./matrix-client')
+    return (await getMatrixClient().sync('user-token', since)).rooms[0]!
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([undefined, 's0'])('says where the history before the batch begins (since %s)', async (since) => {
+    answering({ limited: true, prev_batch: 't7' })
+
+    expect((await synced(since)).cutOffAt).toBe('t7')
+  })
+
+  it.each([
+    ['the timeline is complete', { limited: false, prev_batch: 't7' }],
+    ['the chat server does not say', { prev_batch: 't7' }],
+    ['there is nowhere to start from', { limited: true }],
+  ])('says nothing when %s', async (_, timeline) => {
+    answering(timeline)
+
+    expect(await synced()).not.toHaveProperty('cutOffAt')
   })
 })

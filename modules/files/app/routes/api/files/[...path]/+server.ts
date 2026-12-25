@@ -6,7 +6,7 @@ import { NextcloudResponseError } from '$lib/server/files/backend'
 import { buildWebdavPath } from '$lib/server/files/webdav-path'
 import { createNextcloudClient } from '$lib/server/files/nextcloud-client'
 import { assertRoomFor, incomingBytes, type Settle } from '$lib/server/files/storage-limit'
-import { MAX_UPLOAD_BYTES } from '$lib/files/upload-limit'
+import { MAX_UPLOAD_BYTES, uploadMtime } from '$lib/files/upload-limit'
 import { isOwnHref } from '$lib/server/files/dav-own-href'
 import { lacksFolderAccess, mayLearnOfUnit } from '$lib/server/files/folder-access'
 import { nameTaken, describeUpstreamFailure, errorLogDescriptor, throwBadGateway, throwUploadFailure, upstreamStatus } from '$lib/server/files/upstream-failure'
@@ -288,6 +288,8 @@ export const PUT: RequestHandler = async (event) => {
   let stored = false
   // ?overwrite=false: a file that has the name is kept, and the answer is 409
   const onlyNew = event.url.searchParams.get('overwrite') === 'false'
+  // ?mtime=: the date the file has on the device
+  const mtime = uploadMtime(event.url.searchParams.get('mtime'))
 
   try {
     if (mkdir) {
@@ -298,6 +300,7 @@ export const PUT: RequestHandler = async (event) => {
       const opts = {
         ...(onlyNew ? { onlyNew } : {}),
         ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {}),
+        ...(mtime !== undefined ? { mtime } : {}),
       }
       await (Object.keys(opts).length > 0
         ? backend.upload(webdavPath, uname, body, contentType, opts)

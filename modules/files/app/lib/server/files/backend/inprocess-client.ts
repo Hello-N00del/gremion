@@ -53,7 +53,7 @@ export class InprocessFilesClient implements FilesBackendPort {
     return this.nc.download(webdavPath, uname)
   }
 
-  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number }): Promise<void> {
+  async upload(webdavPath: string, uname: string, body: BodyInit, contentType: string, opts?: { onlyNew?: boolean; length?: number; mtime?: number }): Promise<void> {
     await (opts ? this.nc.upload(webdavPath, uname, body, contentType, opts) : this.nc.upload(webdavPath, uname, body, contentType))
   }
 
@@ -123,7 +123,15 @@ export class InprocessFilesClient implements FilesBackendPort {
     const isLast = input.chunkIndex === input.totalChunks - 1
     // Note: Nextcloud upload sessions expire after 24 hours; ensure upload completes within that window.
     if (isLast) {
-      await call('Chunk assembly', `${folderUrl}/.file`, { method: 'MOVE', headers: { ...headers, Overwrite: input.overwrite ? 'T' : 'F' } })
+      await call('Chunk assembly', `${folderUrl}/.file`, {
+        method: 'MOVE',
+        headers: {
+          ...headers,
+          Overwrite: input.overwrite ? 'T' : 'F',
+          // Nextcloud reads the date of the file from the request that stores it
+          ...(input.mtime !== undefined ? { 'X-OC-Mtime': String(input.mtime) } : {}),
+        },
+      })
     }
 
     return { complete: isLast }

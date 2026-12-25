@@ -132,10 +132,12 @@ public_baseurl: "https://chat.example.org/"
 # MSC3266: room summary endpoint (element-call resolves room aliases via this)
 # MSC4222: send state events to non-members (MatrixRTC call signaling)
 # MSC4140: delayed events with configurable max delay (MatrixRTC call leave events)
+# MSC3381: push rules for polls (a new poll notifies, a vote does not)
 experimental_features:
   msc3266_enabled: true
   msc4222_enabled: true
   msc4140_enabled: true
+  msc3381_polls_enabled: true
 
 # Only the admin bot may create room aliases (createRoom room_alias_name and
 # PUT /directory/room): the meeting-room flow trusts an alias to name the room the
@@ -188,7 +190,8 @@ log_config: /etc/synapse/log.config
 # rows from a time with the index stay until they are removed or their room is purged.
 enable_search: false
 
-# Media retention — adjust to match your retention policy
+# Media retention — adjust to match your retention policy. The lifetime counts from
+# the last time a file was opened, not from its upload.
 media_retention:
   local_media_lifetime: 365d
 

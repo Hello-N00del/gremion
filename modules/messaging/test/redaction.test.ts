@@ -181,7 +181,9 @@ describe('leaf dispatch: single-message read and redaction', () => {
   it('messages.list with an eventId answers exactly the { event } envelope', async () => {
     fetchMock.mockImplementation(async () => json(redactedMessage))
     const hit = await run('messages.list', { userToken: 'tok', roomId: ROOM, eventId: EVENT })
-    expect(hit.body).toEqual({ event: { sender: '@a:matrix.test', type: 'm.room.message', deleted: true } })
+    expect(hit.body).toEqual({
+      event: { sender: '@a:matrix.test', type: 'm.room.message', deleted: true, redactedBy: '@a:matrix.test' },
+    })
 
     fetchMock.mockImplementation(async () => json({ errcode: 'M_NOT_FOUND' }, 404))
     const miss = await run('messages.list', { userToken: 'tok', roomId: ROOM, eventId: EVENT })

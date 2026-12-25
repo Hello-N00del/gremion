@@ -93,6 +93,7 @@ describe('vault leaf Dockerfile: workspace closure', () => {
     const closure = ['db', 'generated-clients', 'module-catalogue', 'tenant-store', 'storage', 'retention']
     expect(copies(dockerfile)).toEqual([
       'COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./',
+      'COPY patches ./patches/',
       ...closure.map((p) => `COPY packages/${p}/package.json ./packages/${p}/`),
       'COPY modules/vault/package.json ./modules/vault/',
       ...closure.map((p) => `COPY packages/${p} ./packages/${p}/`),

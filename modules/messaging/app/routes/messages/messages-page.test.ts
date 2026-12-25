@@ -15,9 +15,12 @@
 // exercises the admin surface, not the live-sync stream.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, fireEvent, within } from '@testing-library/svelte'
-import { readable } from 'svelte/store'
+import userEvent from '@testing-library/user-event'
+import { readable, get } from 'svelte/store'
 import { tick } from 'svelte'
+import { toast } from 'svelte-sonner'
 import { Role } from '$lib/auth/types'
+import { REMOVED_SENDER, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 
 let sessionUser: { id: string; roles: Role[] } | undefined
@@ -29,6 +32,7 @@ vi.mock('$app/state', () => ({
   page: { url: new URL('http://localhost/messages'), data: { brand: null } },
 }))
 vi.mock('$app/navigation', () => ({ invalidate: () => Promise.resolve() }))
+vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 class FakeEventSource {
   onopen: (() => void) | null = null
@@ -138,6 +142,100 @@ describe('/messages — create-room dialog (row 15)', () => {
     expect(createCall).toBeTruthy()
     const body = JSON.parse((createCall![1] as RequestInit).body as string)
     expect(body.orgUnitId).toBe('ou-9')
+  })
+})
+
+// A sender whose name is unknown or removed comes with an id that names nobody: it is not one person, and
+// its avatar must not read as the initials of one.
+describe('/messages — senders without a name', () => {
+  it('shows no initials for them, and initials for everybody else', async () => {
+    const sources: FakeEventSource[] = []
+    class Stream extends FakeEventSource {
+      constructor() {
+        super()
+        sources.push(this)
+      }
+    }
+    const { fetchMock } = renderAs(Role.Member, [ACTIVE_ROOM])
+    vi.stubGlobal('EventSource', Stream)
+    await vi.waitFor(() => expect(sources[0]?.onmessage).toBeTruthy())
+    const event = (n: number, sender: string, senderDisplayName: string) => ({
+      eventId: `$m${n}:matrix.test`, sender, senderDisplayName, type: 'm.text', body: `Beitrag ${n}`, ts: 1_750_000_000_000 + n,
+    })
+    const events = [
+      event(1, UNKNOWN_SENDER, 'Unbekannt'),
+      event(2, UNKNOWN_SENDER, 'Unbekannt'),
+      event(3, REMOVED_SENDER, 'Gelöschtes Mitglied'),
+      event(4, '@zwei:matrix.test', 'Testperson Zwei'),
+    ]
+
+    sources[0]!.onmessage!({ data: JSON.stringify({ nextBatch: 's1', rooms: [{ roomId: ACTIVE_ROOM.roomId, events, unreadCount: 0 }] }) } as MessageEvent)
+    await tick()
+
+    await vi.waitFor(() =>
+      expect([...document.querySelectorAll('.msg .mav')].map((el) => el.textContent)).toEqual(['?', '?', '?', 'TZ'])
+    )
+    expect(fetchMock).toHaveBeenCalled()
+  })
+})
+
+// The route answers codes; the person reads words. A server error, or no answer, does not say whether the
+// room is there: the chat server can have made it before the request failed.
+describe('/messages — a room that could not be created', () => {
+  const UNCLEAR = 'Ob der Raum angelegt wurde, ist unklar. Lade die Seite neu, bevor du es erneut versuchst.'
+
+  it.each([
+    ['503 MATRIX_UNAVAILABLE', 503, 'MATRIX_UNAVAILABLE', 'Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.'],
+    ['502 MATRIX_UPSTREAM_ERROR', 502, 'MATRIX_UPSTREAM_ERROR', UNCLEAR],
+    ['504 without a code', 504, undefined, UNCLEAR],
+    ['no answer at all', null, undefined, UNCLEAR],
+    ['403 without a code', 403, undefined, 'Raum konnte nicht erstellt werden'],
+  ])('says it in words for %s', async (_name, status, code, words) => {
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rest = makeFetchMock([])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST' && url === '/api/messages/rooms'
+        ? status === null
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : { ok: false, status, json: async () => ({ success: false, error: code }) }
+        : rest(url, init)
+    )
+    const { getByText } = renderWithFetch(Role.CouncilAdmin, fetchMock as ReturnType<typeof vi.fn>)
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const select = (await within(document.body).findByLabelText('Gremium oder Initiative')) as HTMLSelectElement
+    await within(select).findByText('AK Finanzen')
+    await fireEvent.change(select, { target: { value: 'ou-9' } })
+
+    await fireEvent.click(getByText('Erstellen'))
+
+    await vi.waitFor(() => expect(vi.mocked(toast.error).mock.calls).toEqual([[words]]))
+    expect(select.isConnected).toBe(true)
+  })
+})
+
+// A space and Enter belong to the field they are typed in: neither closes a dialog.
+describe('/messages — typing in the room dialogs', () => {
+  it('keeps the create-room dialog open for a name with a space and for Enter in a field', async () => {
+    renderAs(Role.CouncilAdmin, [])
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const name = (await within(document.body).findByLabelText('Raumname (optional)')) as HTMLInputElement
+
+    await userEvent.type(name, 'AK Finanzen{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'AK Finanzen'])
+  })
+
+  it('keeps the settings dialog open for a name with a space and for Enter in the field', async () => {
+    const { getByText, findByTitle, fetchMock } = renderAs(Role.CouncilAdmin, [ACTIVE_ROOM])
+    await findByTitle('Einstellungen')
+    await fireEvent.click(getByText('Einstellungen'))
+    const name = (await within(document.body).findByDisplayValue('Vorstand')) as HTMLInputElement
+
+    await userEvent.type(name, ' neu{Enter}')
+
+    expect([name.isConnected, name.value]).toEqual([true, 'Vorstand neu'])
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toEqual([])
   })
 })
 
@@ -368,5 +466,98 @@ describe('/messages — Archiv section (R23-5: read-only, no Einstellungen)', ()
     // all operate on the active room only — R23-5 says archived rooms stay
     // read-only, members kept, no further mutation surface).
     expect(document.querySelector('button[title="Einstellungen"]')).toBeNull()
+  })
+})
+
+// An action belongs to the room it was started for, however long its answer takes.
+describe('/messages — a room action whose answer comes after its dialog', () => {
+  const OTHER = { ...ACTIVE_ROOM, roomId: '!plenum:matrix.test', name: 'Plenum' }
+  const ACTIONS = [
+    {
+      action: 'rename',
+      start: async () => {
+        await fireEvent.input(await within(document.body).findByDisplayValue('Vorstand'), { target: { value: 'Vorstand (neu)' } })
+        await fireEvent.click(within(document.body).getByText('Speichern'))
+      },
+      applied: { name: 'Vorstand (neu)', archived: false },
+    },
+    {
+      action: 'archive',
+      start: async () => {
+        await fireEvent.click(within(document.body).getByText('Archivieren'))
+        await fireEvent.click(await within(document.body).findByText('Bestätigen'))
+      },
+      applied: { name: 'Vorstand', archived: true },
+    },
+    {
+      action: 'delete',
+      start: async () => {
+        await fireEvent.click(within(document.body).getByText('Löschen'))
+        await fireEvent.click(await within(document.body).findByText('Bestätigen'))
+      },
+      applied: undefined,
+    },
+  ]
+
+  /** Starts the action for the first room, closes its dialog and, with then, opens that dialog again or the one of
+   *  the other room. */
+  async function startThenLeave(start: () => Promise<void>, then?: 'reopen' | 'move on') {
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    const rest = makeFetchMock([ACTIVE_ROOM, OTHER])
+    renderWithFetch(
+      Role.ITAdmin,
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const action = init?.method === 'PATCH' || init?.method === 'DELETE' || /\/archive$/.test(url)
+        if (action) await answered
+        return rest(url, init)
+      })
+    )
+    await fireEvent.click(await within(document.body).findByTitle('Einstellungen'))
+    await within(document.body).findByDisplayValue('Vorstand')
+    await vi.waitFor(() => expect(within(document.body).getByText('Speichern')).toBeEnabled())
+    await start()
+    await fireEvent.click(document.querySelector('.dlg-close')!)
+    if (then === 'reopen') {
+      await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
+      await within(document.body).findByDisplayValue('Vorstand')
+    }
+    if (then === 'move on') {
+      await fireEvent.click(within(document.querySelector<HTMLElement>('.room-list')!).getByRole('button', { name: /Plenum/ }))
+      await fireEvent.click(within(document.body).getByTitle('Einstellungen'))
+      await within(document.body).findByDisplayValue('Plenum')
+    }
+    answer()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await tick()
+  }
+
+  const held = (room: typeof ACTIVE_ROOM) => {
+    const kept = get(roomStore)[room.roomId]
+    return kept && { name: kept.name, archived: kept.archived }
+  }
+
+  it.each(ACTIONS)('$action: changes its own room when the dialog was closed', async ({ start, applied }) => {
+    await startThenLeave(start)
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
+  })
+
+  it.each(ACTIONS)('$action: changes its own room and leaves the dialog of another one open', async ({ start, applied }) => {
+    await startThenLeave(start, 'move on')
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(held(OTHER)).toEqual({ name: 'Plenum', archived: false })
+    expect(within(document.body).getByDisplayValue('Plenum')).toBeInTheDocument()
+    expect(get(selectedRoomId)).toBe(OTHER.roomId)
+  })
+
+  // What that dialog shows is from before the action: saving from it would take a new name back.
+  it.each(ACTIONS)('$action: closes the dialog of its room that was opened again', async ({ start, applied }) => {
+    await startThenLeave(start, 'reopen')
+
+    expect(held(ACTIVE_ROOM)).toEqual(applied)
+    expect(document.querySelector('.dlg-close')).toBeNull()
   })
 })

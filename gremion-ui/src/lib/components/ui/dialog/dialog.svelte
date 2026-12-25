@@ -38,6 +38,11 @@
   let hasTitle = $state(false)
   setDialogContext({ titleId, registerTitle: () => (hasTitle = true) })
 
+  // The second click of a double click on what opened the dialog lands on the backdrop: it closes nothing.
+  function closeByBackdrop(event: MouseEvent) {
+    if (event.detail <= 1) onClose?.()
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     // stopPropagation: prevents keyboard events from leaking to parent handlers
     // Required due to known event leak in shadcn-svelte v4 Dialog (issue #10152)
@@ -51,7 +56,7 @@
     type="button"
     aria-label={$t('board.closeDialog')}
     class="fixed inset-0 z-40 bg-scrim backdrop-blur-xs border-0 cursor-default w-full"
-    onclick={onClose}
+    onclick={closeByBackdrop}
     tabindex="-1"
   ></button>
   <div

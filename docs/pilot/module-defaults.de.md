@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=module-defaults.md sha256=f9d07541ce03489c89e9408921f05405c40a91583968d6254c9461bedc78e6e5 -->
+<!-- i18n-sync: source=module-defaults.md sha256=b18dee0277f0af14b46261be6ec3021e2bacfd768919b4d74403c743642fdf92 -->
 [English](./module-defaults.md) | **Deutsch**
 
 # Modul-Standards im Pilot: was das Repository festhält, was gemessen ist, was übergeben wird
@@ -105,6 +105,6 @@ sein Board in der eigenen Datenbank beginnt.
 | TASK-043d (Create-Formular des Panels) | Das Formular listet die abschaltbaren `plt.module`-Zeilen (`apps/control-panel/src/lib/server/modules.ts`), content und publishing erscheinen also mit dem Katalog; votes, calendar, content, publishing, files, messaging und board ankreuzen, je mit einem DPIA-Verweis. 058 ändert `apps/control-panel` nicht. |
 | TASK-044-b | In der App erledigt: Stufe 1 wird einmal je Anfrage aufgelöst, fail-closed, und PATCH auf true ohne Stufe 1 antwortet mit 409. Die Lese-Rolle und ihre URL gehören zur Deploy-Verdrahtung; bevor die URL auf einer laufenden Installation gesetzt wird, prüfen, dass jedes genutzte Modul eine aktivierte Plattformzeile hat. Voraussetzung für jede „aus“-Zeile von Teil B. |
 | TASK-129 | Ein Feld `ackNotice` im Aktivierungsschritt, damit der Elections-Hinweis dort bestätigt wird, wo das Modul aktiviert wird; die Einbindung in der App ist bereits dauerhaft. |
-| TASK-038 (Runbook) | Eine Zeile: votes plus Messaging plus das Compose-Profil für Messaging, denn die Chat-Umfrage (Matrix MSC3381) braucht das Messaging-Profil. |
+| TASK-038 (Runbook) | Eine Zeile: Messaging plus das Compose-Profil für Messaging für die Chat-Umfrage (Matrix MSC3381). Die Umfrage gehört zum Modul Messaging und braucht votes nicht. |
 | Neue Einheit (Vendor-/Automatisierungsschalter) | Jede Automatisierung von Nextcloud-Umfragen zur Abstimmung hinter einen Files-Schalter legen. Nach der Entscheidung vom 2026-10-21 gibt es **kein** Nextcloud-Umfrage-Gate für die Veröffentlichung von Protokollen; dieser Schalter betrifft nur die votes-Umfrage. Hier nicht gebaut. |
 | Teil B (TASK-058-B) | Matrix der ausgeschalteten Module auf einem Scratch-Stack, sobald Stufe 1 auf diesem Stack verdrahtet ist; die Zeilen für finance und vault lassen sich früher nachweisen (sie liefern bereits 404). |

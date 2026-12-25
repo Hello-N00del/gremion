@@ -33,6 +33,17 @@ describe('GET /api/messages/rooms/[roomId]/unit', () => {
     expect(res.status).toBe(404)
   })
 
+  it('503s unit_unreadable, not 404, when the unit of the room cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    findUnitIdForRoom.mockRejectedValueOnce(new Error('the unit of room !r:matrix.test could not be read'))
+
+    const res = await GET(event({ id: 'u4', roles: [Role.CouncilAdmin] }, '!r:matrix.test'))
+
+    expect([res.status, await res.json()]).toEqual([503, { success: false, error: 'unit_unreadable' }])
+    expect(log).toHaveBeenCalledTimes(1)
+    log.mockRestore()
+  })
+
   it('200s with the orgUnitId for a CouncilAdmin', async () => {
     findUnitIdForRoom.mockResolvedValueOnce('ou-1')
     const res = await GET(event({ id: 'u3', roles: [Role.CouncilAdmin] }, '!r:matrix.test'))

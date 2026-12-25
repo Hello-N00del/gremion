@@ -85,6 +85,7 @@ export const CARVE_LINT_TARGETS = [
   // Three `make lint` targets merged to main (2026-10-29) without a row here, which left carve-lint.test.mjs
   // red on main until the rows below. Node-only, no external tool.
   { name: 'lint-dockerfile-workspace-closure', kind: 'make', target: 'lint-dockerfile-workspace-closure' },
+  { name: 'lint-dependency-patches', kind: 'make', target: 'lint-dependency-patches' },
   { name: 'lint-ci-docker-filter', kind: 'make', target: 'lint-ci-docker-filter' },
   { name: 'lint-traefik-stack-scope', kind: 'make', target: 'lint-traefik-stack-scope' },
   // The CI verify legs cover every required suite once, and the gate cannot be

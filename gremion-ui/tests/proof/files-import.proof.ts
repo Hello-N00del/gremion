@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { DOMParser } from '@xmldom/xmldom'
 import { describe, expect, it } from 'vitest'
 import { partBytesFor } from '$lib/files/upload-limit'
 import type { PickedFile } from '$lib/files/import-selection'
@@ -684,5 +685,111 @@ describe('files import', () => {
 
     expect(outcome(run), 'the import').toMatchObject({ uploaded: 200, failed: [], stopped: null })
     expect((await ls(s.writer, dav)).size, 'files in the folder').toBe(200)
+  })
+
+  // ── case 10 ───────────────────────────────────────────────────────────────
+
+  // two dates a file can have on a device, years before the run, with a fraction of a second
+  const FIRST = Date.UTC(2009, 4, 17, 12, 30, 45, 999)
+  const SECOND = Date.UTC(2014, 1, 3, 4, 5, 6, 1)
+  const whole = (ms: number) => Math.floor(ms / 1000)
+  const day = (at: number) => new Date(at * 1000).toISOString()
+
+  /** The modification date Nextcloud lists for a file (PROPFIND getlastmodified), in whole seconds. */
+  async function modified(who: Person, path: string): Promise<number> {
+    const res = await nc(who, filesPath(who, path), {
+      method: 'PROPFIND',
+      headers: { Depth: '0', 'Content-Type': 'application/xml' },
+      body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/></d:prop></d:propfind>'
+    })
+    if (res.status !== 207) throw new Error(`Nextcloud answered ${res.status} to PROPFIND ${path}`)
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/xml')
+    const text = doc.getElementsByTagNameNS('DAV:', 'getlastmodified')[0]?.textContent ?? ''
+    const ms = Date.parse(text)
+    if (Number.isNaN(ms)) throw new Error(`no modification date is listed for ${path}: ${JSON.stringify(text)}`)
+    return ms / 1000
+  }
+
+  /** A file of these bytes with this date, as a browser hands a picked one over. */
+  const dated = (file: File, lastModified: number) => new File([file], file.name, { lastModified })
+
+  it.each([['10a', 'one request', 200 * 1024], ['10b', 'parts', 25 * MiB]])(
+    '%s: a file sent in %s has the date it had on the device, new and overwritten',
+    async (_case, how, size) => {
+      const s = await setup()
+      const { app, dav } = await unitFolder(s, how === 'parts' ? 'case10-parts' : 'case10-one')
+      const path = `${dav}/datiert.bin`
+      /** The dates the page named in its requests that write. */
+      const namedIn = (run: { answers: { method: string; query: URLSearchParams }[] }) =>
+        run.answers.filter((a) => a.method !== 'GET').map((a) => a.query.get('mtime'))
+      const requests = (file: File) => (how === 'parts' ? partCount(file.size) : 1)
+
+      const one = await randomFile(s.dir, 'datiert.bin', size)
+      const first = await runImport(s.writer, app, [picked(dated(one.file, FIRST))])
+      expect(outcome(first), 'the import').toMatchObject({ uploaded: 1, failed: [], stopped: null })
+      const asNew = await modified(s.writer, path)
+
+      const two = await randomFile(s.dir, 'datiert.bin', size + 1024)
+      const second = await runImport(s.writer, app, [picked(dated(two.file, SECOND))], { choice: 'replace' })
+      expect(outcome(second), 'the import that replaces it').toMatchObject({ uploaded: 1, failed: [], stopped: null })
+      const overwritten = await modified(s.writer, path)
+      const on = versionsOn()
+      const kept = on ? await versionsOf(s.writer, dav, 'datiert.bin') : []
+      note(`date, ${how}: listed as ${day(asNew)} when new and ${day(overwritten)} when overwritten; versions ${on ? `on, ${kept.length} listed` : 'off'}`)
+
+      expect(namedIn(first), 'what the page named for the new file').toEqual(Array(requests(one.file)).fill(String(whole(FIRST))))
+      expect(namedIn(second), 'what the page named for the other file').toEqual(Array(requests(two.file)).fill(String(whole(SECOND))))
+      expect(asNew, 'the date of the new file').toBe(whole(FIRST))
+      expect(overwritten, 'the date of the overwritten file').toBe(whole(SECOND))
+      expect(await stored(s.writer, path), 'the bytes after the overwrite').toEqual({ sha: two.sha, size: two.file.size })
+      expect(!on || kept.includes(one.sha), 'with versions on, the versions hold the file that was replaced').toBe(true)
+    }
+  )
+
+  it('10c: a date that is none does not fail an upload, which is then dated by its arrival', async () => {
+    const s = await setup()
+    const { app, dav } = await unitFolder(s, 'case10-none')
+    // one second after 1970, which the page names and the app leaves out; and a year ahead of the clock
+    const early = new File([randomBytes(1000)], 'früh.bin', { lastModified: 1000 })
+    const late = dated((await randomFile(s.dir, 'spät.bin', 25 * MiB)).file, Date.now() + 365 * 86_400_000)
+    // what Nextcloud itself answers to such a date: only printed
+    const direct = await looked(async () => (await nc(s.writer, filesPath(s.writer, `${dav}/direkt.bin`), {
+      method: 'PUT', headers: { 'X-OC-Mtime': '1' }, body: 'x'
+    })).status)
+
+    const from = Math.floor(Date.now() / 1000) - 120
+    const run = await runImport(s.writer, app, [picked(early), picked(late)])
+    const dates = { early: await modified(s.writer, `${dav}/früh.bin`), late: await modified(s.writer, `${dav}/spät.bin`) }
+    const to = Math.floor(Date.now() / 1000) + 120
+    note(`date that is none: listed as ${day(dates.early)} and ${day(dates.late)}; Nextcloud itself answers ${direct} to a PUT that names second 1`)
+
+    expect(outcome(run), 'the import').toMatchObject({ uploaded: 2, failed: [], stopped: null })
+    for (const [which, at] of Object.entries(dates)) {
+      expect(at, `the date of the ${which} file is that of the upload`).toBeGreaterThanOrEqual(from)
+      expect(at, `the date of the ${which} file is that of the upload`).toBeLessThanOrEqual(to)
+    }
+  })
+
+  it('10d: a file replaced by another of the same date: the new bytes and the date; what the versions hold', async () => {
+    const s = await setup()
+    const { app, dav } = await unitFolder(s, 'case10-same')
+    const path = `${dav}/gleich.bin`
+    const one = await randomFile(s.dir, 'gleich.bin', 200 * 1024)
+    const two = await randomFile(s.dir, 'gleich.bin', 201 * 1024)
+    const first = await runImport(s.writer, app, [picked(dated(one.file, FIRST))])
+    await pause(2000)
+    const second = await runImport(s.writer, app, [picked(dated(two.file, FIRST))], { choice: 'replace' })
+    const on = versionsOn()
+    const kept = on ? await looked(() => versionsOf(s.writer, dav, 'gleich.bin')) : []
+    note(`same date replaced: versions ${
+      on
+        ? Array.isArray(kept) ? `on, ${kept.length} listed, the replaced bytes ${kept.includes(one.sha) ? 'among them' : 'NOT among them'}` : `on, ${kept}`
+        : 'off'
+    }`)
+
+    expect(outcome(first), 'the import').toMatchObject({ uploaded: 1, failed: [], stopped: null })
+    expect(outcome(second), 'the import that replaces it').toMatchObject({ uploaded: 1, failed: [], stopped: null })
+    expect(await modified(s.writer, path), 'the date of the file').toBe(whole(FIRST))
+    expect(await stored(s.writer, path), 'the bytes').toEqual({ sha: two.sha, size: two.file.size })
   })
 })

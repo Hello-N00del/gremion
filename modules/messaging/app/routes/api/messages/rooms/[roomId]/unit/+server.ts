@@ -17,7 +17,13 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 
-  const orgUnitId = await findUnitIdForRoom(params.roomId)
+  let orgUnitId: string | null
+  try {
+    orgUnitId = await findUnitIdForRoom(params.roomId)
+  } catch (err) {
+    console.error('[messages] the unit of a room could not be read', err instanceof Error ? err.message : String(err))
+    return json({ success: false, error: 'unit_unreadable' }, { status: 503 })
+  }
   if (!orgUnitId) {
     return json({ success: false, error: `no unit owns room ${params.roomId}` }, { status: 404 })
   }

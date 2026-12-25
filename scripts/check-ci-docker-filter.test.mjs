@@ -230,6 +230,7 @@ test('a change to any docker build input reports docker=true', () => {
     'services/kernel-api/Dockerfile',
     'packages/retention/src/index.ts',
     'pnpm-lock.yaml',
+    'patches/dependency@1.0.0.patch',
     '.github/workflows/ci.yml',
     'docker/legal/Dockerfile',
     'docker/fallback/index.html',

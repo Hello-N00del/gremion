@@ -23,11 +23,13 @@ import { getTenant } from '$lib/server/tenant/context'
 import { getKeycloakJwt } from '../matrix-creds'
 import { refuseNamespacedServiceBackend } from '../chat-identity-guard'
 import { roomNameFromMatrixId, dmRoomName } from '../livekit-client'
+import { isPollType, type PollData } from '../polls/poll-events'
 import type {
   LivekitPort,
   MatrixClientPort,
   MatrixCreds,
   MatrixEventInfo,
+  MediaDownload,
   MatrixMessage,
   MessagesBackendPort,
   MintTokenOptions,
@@ -94,6 +96,8 @@ function resolveSecret(): string {
 // side") assumes. Keyed per tenant so a token is never served across tenants.
 interface CachedMatrixToken {
   matrixToken: string
+  // The chat id the exchange named with the token; '' when it named none.
+  userId: string
   // Expire slightly before the Keycloak JWT does (a minted Matrix token lives up
   // to ~1 hour); bounded to 1 hour when the JWT carries no exp.
   expiresAt: number
@@ -178,7 +182,7 @@ class ServiceMatrixClient implements MatrixClientPort {
     }
 
     const loginPromise = this.leaf
-      .leafJson<{ matrixToken: string }>('auth.matrix-token', '/api/v1/auth/matrix-token', {
+      .leafJson<{ matrixToken: string; matrixUserId?: string }>('auth.matrix-token', '/api/v1/auth/matrix-token', {
         keycloakJwt,
         deviceId,
       })
@@ -190,7 +194,8 @@ class ServiceMatrixClient implements MatrixClientPort {
         // Safe: requests from an ended session stop at the authGuard
         // (session.error), Bearer callers have their JWT exp verified in hooks, and
         // web callers never see the Matrix token.
-        serviceMatrixTokenCache.set(cacheKey, { matrixToken, expiresAt: Date.now() + 3_600_000 })
+        const userId = res.matrixUserId ?? ''
+        serviceMatrixTokenCache.set(cacheKey, { matrixToken, userId, expiresAt: Date.now() + 3_600_000 })
         return matrixToken
       })
       .finally(() => {
@@ -199,6 +204,11 @@ class ServiceMatrixClient implements MatrixClientPort {
 
     serviceMatrixTokenInflight.set(cacheKey, loginPromise)
     return loginPromise
+  }
+
+  // The exchange named the id together with the token, so there is nothing to ask.
+  async getUserId(userToken: string): Promise<string> {
+    return [...serviceMatrixTokenCache.values()].find((entry) => entry.matrixToken === userToken)?.userId ?? ''
   }
 
   sync(userToken: string, since?: string): Promise<SyncResponse> {
@@ -246,11 +256,59 @@ class ServiceMatrixClient implements MatrixClientPort {
     await this.leaf.leafJson('messages.redact', '/api/v1/messages/redact', { userToken, roomId, eventId, reason })
   }
 
-  async sendMessage(userToken: string, roomId: string, content: { msgtype: string; body: string; url?: string }): Promise<string> {
+  async sendMessage(userToken: string, roomId: string, content: Record<string, unknown>, txnId?: string): Promise<string> {
     const res = await this.leaf.leafJson<{ eventId: string }>(
       'messages.send',
       '/api/v1/messages/send',
-      { userToken, roomId, content },
+      { userToken, roomId, content, txnId },
+    )
+    return res.eventId
+  }
+
+  // Polls have no operation of their own: messages.list with a pollId reads one poll with its votes.
+  async getPoll(userToken: string, roomId: string, pollId: string): Promise<PollData | null> {
+    const res = await this.leaf.leafJson<{ poll?: PollData | null }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, pollId },
+      true,
+    )
+    // Only an explicit null means there is no such poll.
+    if (res.poll === undefined) throw new MessagesServiceError(502, 'messages.list answered without a poll')
+    return res.poll
+  }
+
+  // With ends the same call answers only the ids of the poll's ends.
+  async getPollEndIds(userToken: string, roomId: string, pollId: string): Promise<string[]> {
+    const res = await this.leaf.leafJson<{ ends?: string[] }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, pollId, ends: true },
+      true,
+    )
+    if (!Array.isArray(res.ends)) throw new MessagesServiceError(502, 'messages.list answered without the ends of a poll')
+    return res.ends
+  }
+
+  // With files the same call answers only whether a message of the user holds one of them.
+  async holdsFile(userToken: string, roomId: string, mxcs: string[]): Promise<boolean> {
+    const res = await this.leaf.leafJson<{ held?: boolean }>(
+      'messages.list',
+      '/api/v1/messages/list',
+      { userToken, roomId, files: mxcs },
+      true,
+    )
+    if (typeof res.held !== 'boolean') throw new MessagesServiceError(502, 'messages.list answered without whether a file is held')
+    return res.held
+  }
+
+  // And messages.send with a type sends a poll event.
+  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+    if (!isPollType(type)) throw new Error('Not a poll event type')
+    const res = await this.leaf.leafJson<{ eventId: string }>(
+      'messages.send',
+      '/api/v1/messages/send',
+      { userToken, roomId, type, content },
     )
     return res.eventId
   }
@@ -272,20 +330,25 @@ class ServiceMatrixClient implements MatrixClientPort {
     return res.mxc
   }
 
-  async downloadMedia(mxcUri: string): Promise<{ data: ArrayBuffer; contentType: string }> {
-    const res = await this.leaf.leafJson<{ data: string; contentType: string }>(
+  async downloadMedia(mxcUri: string): Promise<MediaDownload | null> {
+    const res = await this.leaf.leafJson<{ data?: string | null; contentType?: string }>(
       'messages.media.download',
       '/api/v1/messages/media/download',
       { mxcUri },
       true,
     )
-    // Exact-size the decode: a small (<4096 byte) payload is allocated from Node's
-    // shared 8192-byte Buffer pool, so `.buffer` would return the WHOLE pool
-    // (garbage prefix at byteOffset + trailing pool memory from other requests).
-    // Slice to byteOffset/byteLength — matching the leaf's upload decode and the
-    // inprocess MatrixClient.downloadMedia exact-sized `await res.arrayBuffer()`.
-    const buf = Buffer.from(res.data, 'base64')
-    return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), contentType: res.contentType }
+    // Only an explicit null means the chat server no longer has the file.
+    if (res.data === undefined) throw new MessagesServiceError(502, 'messages.media.download answered without data')
+    if (res.data === null) return null
+    // A copy of exactly the decoded bytes: a small Buffer is a view into Node's shared pool.
+    const bytes = new Uint8Array(Buffer.from(res.data, 'base64'))
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes)
+        controller.close()
+      },
+    })
+    return { body, size: bytes.byteLength, contentType: res.contentType ?? 'application/octet-stream' }
   }
 
   async createRoom(name: string, topic: string, aliasLocalpart?: string): Promise<string> {

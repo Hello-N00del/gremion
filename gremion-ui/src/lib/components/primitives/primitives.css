@@ -66,6 +66,20 @@
   padding: 0;
   cursor: pointer;
 }
+/* A menu button that shows a picture: a square with a touch target's side, the same at every width. */
+.gp-menu-icon-button {
+  width: var(--field-min-height);
+  height: var(--field-min-height);
+  border-radius: var(--field-radius);
+}
+.gp-menu-icon-button:hover {
+  color: var(--popover-item-highlight-text);
+  background: var(--popover-item-highlight-background);
+}
+.gp-menu-icon-button:focus-visible {
+  outline: 2px solid var(--field-focus-ring);
+  outline-offset: 2px;
+}
 
 .gp-popover {
   z-index: 60;
@@ -91,6 +105,13 @@
   border-radius: var(--popover-item-radius);
   cursor: pointer;
   outline: none;
+}
+/* An entry with an icon: icon and label side by side at the start. */
+.gp-popover-item-icon {
+  justify-content: flex-start;
+}
+.gp-popover-item-icon > [aria-hidden] {
+  display: inline-flex;
 }
 .gp-popover-item[data-highlighted] {
   color: var(--popover-item-highlight-text);

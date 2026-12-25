@@ -36,7 +36,7 @@ import Page from './+page.svelte'
 const ROOM = { roomId: '!vorstand:matrix.test', name: 'Vorstand', unreadCount: 0, lastMessageTs: 0, archived: false }
 const OLD_ROOM = { roomId: '!altbau:matrix.test', name: 'Altbau-Initiative', unreadCount: 0, lastMessageTs: 0, archived: true }
 
-const DELETE_ACTION = 'Nachricht löschen'
+const DELETE_ACTION = /^Nachricht löschen: /
 const DELETED_LINE = 'Nachricht gelöscht'
 const CONFIRM = /^(Nachricht löschen|Löschen|Bestätigen)$/
 
@@ -70,7 +70,7 @@ const THEIRS: Msg = {
   ts: Date.UTC(2026, 0, 15, 10, 5),
 }
 
-type DeleteAnswer = () => Promise<unknown>
+type DeleteAnswer = (init: RequestInit) => Promise<unknown>
 
 const ok: DeleteAnswer = async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: null }) })
 const refused = (status: number, code: string): DeleteAnswer => async () => ({
@@ -99,7 +99,10 @@ async function open(
     if (url === '/api/messages/rooms' && !init?.method) {
       return { ok: true, json: async () => ({ success: true, data: [room] }) }
     }
-    if (init?.method === 'DELETE') return onDelete()
+    if (init?.method === 'DELETE') return onDelete(init)
+    if (url.endsWith('/messages') && !init?.method) {
+      return { ok: true, json: async () => ({ success: true, data: { messages: [] } }) }
+    }
     return { ok: true, json: async () => ({ success: true }) }
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -195,6 +198,17 @@ describe('/messages — who can delete a message', () => {
     expectDeletedRow('Testperson Zwei', THEIRS.body)
   })
 
+  it('names sender and time in each delete button', async () => {
+    await open(Role.ITAdmin)
+
+    const names = rows().map((row) => actionIn(row)!.getAttribute('aria-label'))
+
+    expect(names).toEqual([
+      expect.stringMatching(/^Nachricht löschen: Testperson Eins, 15\.01\., \d\d:00$/),
+      expect.stringMatching(/^Nachricht löschen: Testperson Zwei, 15\.01\., \d\d:05$/),
+    ])
+  })
+
   it('lets a room admin delete in an archived room, with a reason', async () => {
     const { fetchMock } = await open(Role.CouncilAdmin, { room: OLD_ROOM })
 
@@ -265,7 +279,7 @@ describe('/messages — a refused or failed deletion', () => {
       [503, 'chat_unavailable'],
     ]
     let next = 0
-    await open(Role.Member, { onDelete: () => refused(...codes[next]!)() })
+    await open(Role.Member, { onDelete: (init) => refused(...codes[next]!)(init) })
 
     const shown: string[] = []
     for (; next < codes.length; next++) {
@@ -295,6 +309,81 @@ describe('/messages — a refused or failed deletion', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     expect(within(rowOf('Testperson Eins')).getByText(MINE.body)).toBeTruthy()
     expect(within(rowOf('Testperson Eins')).queryByText(DELETED_LINE)).toBeNull()
+  })
+})
+
+describe('/messages — the typed reason', () => {
+  const reason = (step: HTMLElement) => within(step).getByRole('textbox', { name: /Grund|Begründung/ }) as HTMLInputElement
+
+  it('is kept after a refused deletion, for that message only', async () => {
+    await open(Role.ITAdmin, { onDelete: refused(503, 'chat_unavailable') })
+    let step = await startDelete('Testperson Zwei')
+    await fireEvent.input(reason(step), { target: { value: 'Testgrund' } })
+    await confirm(step)
+    await waitFor(() => expect(confirmStep()).toBeNull())
+
+    step = await startDelete('Testperson Zwei')
+    expect(reason(step).value).toBe('Testgrund')
+    await fireEvent.click(within(step).getByRole('button', { name: 'Abbrechen' }))
+    await waitFor(() => expect(confirmStep()).toBeNull())
+
+    expect(reason(await startDelete('Testperson Eins')).value).toBe('')
+  })
+})
+
+// What the page says when it cannot know whether the message is gone, or knows that it is.
+describe('/messages — an unclear or partly done deletion', () => {
+  const told = () => String(vi.mocked(toast.error).mock.calls[0]?.[0])
+
+  it.each([
+    ['the chat cannot be reached', refused(503, 'chat_unavailable')],
+    ['something in between answers with a server error', refused(504, 'no code of ours')],
+    ['no answer arrives', (async () => { throw new Error('offline') }) as DeleteAnswer],
+  ])('does not claim that nothing was deleted when %s', async (_name, onDelete) => {
+    await open(Role.Member, { onDelete })
+
+    await confirm(await startDelete('Testperson Eins'))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(told()).toContain('Prüfe, ob die Nachricht noch da ist')
+    expect(told()).not.toContain('nicht gelöscht')
+  })
+
+  it('takes a deletion whose record entry is owed as done, and says what is missing', async () => {
+    await open(Role.ITAdmin, { onDelete: refused(500, 'deleted_audit_owed') })
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+
+    await confirm(await startDelete('Testperson Zwei'))
+
+    await waitFor(() => expectDeletedRow('Testperson Zwei', THEIRS.body))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+    expect(confirmStep()).toBeNull()
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(told()).toContain('Die Nachricht ist gelöscht, aber der Protokolleintrag dazu fehlt')
+  })
+
+  describe('without an answer', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it('gives up after 30 s, so that the step is not stuck', async () => {
+      const never: DeleteAnswer = (init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      await open(Role.Member, { onDelete: never })
+      const step = await startDelete('Testperson Eins')
+      vi.useFakeTimers()
+
+      await confirm(step)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect([confirmStep() !== null, vi.mocked(toast.error).mock.calls.length]).toEqual([true, 0])
+      await vi.advanceTimersByTimeAsync(1)
+      await tick()
+
+      expect(confirmStep()).toBeNull()
+      expect(told()).toContain('Prüfe, ob die Nachricht noch da ist')
+      expect(within(rowOf('Testperson Eins')).getByText(MINE.body)).toBeTruthy()
+    })
   })
 })
 
@@ -345,12 +434,82 @@ describe('/messages — deleted messages', () => {
   })
 })
 
+// What the stream reported as deleted stays deleted, also for a message that only arrives afterwards.
+describe('/messages — a deletion and the message itself', () => {
+  const LATE: Msg = { ...THEIRS, eventId: '$late:matrix.test', body: 'Spät angekommen', ts: THEIRS.ts + 60_000 }
+  const stored = () => get(roomStore)[ROOM.roomId]!.messages.find((m) => m.eventId === LATE.eventId)
+
+  it('shows the deleted line for a message and its deletion that arrive in one batch', async () => {
+    await open(Role.Member)
+
+    await deliver(sync([LATE], [LATE.eventId]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+  })
+
+  it('keeps a message deleted whose deletion arrived before it', async () => {
+    await open(Role.Member)
+    await deliver(sync([], [LATE.eventId]))
+
+    await deliver(sync([LATE]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+  })
+
+  it('keeps a deleted message deleted when it is delivered again', async () => {
+    await open(Role.Member)
+    await deliver(sync([LATE]))
+    await deliver(sync([], [LATE.eventId]))
+
+    await deliver(sync([LATE]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+    expect(rows()).toHaveLength(3)
+  })
+})
+
+// The delete button goes with the message; the focus must not fall to the page with it.
+describe('/messages — the focus after a deletion', () => {
+  it('stays at the row of a message that was deleted in the step', async () => {
+    await open(Role.Member)
+    actionIn(rowOf('Testperson Eins'))!.focus()
+
+    await confirm(await startDelete('Testperson Eins'))
+
+    await waitFor(() => expectDeletedRow('Testperson Eins', MINE.body))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Eins')))
+  })
+
+  it('stays at the row when the message is deleted elsewhere while its button has the focus', async () => {
+    await open(Role.ITAdmin)
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+
+    await deliver(sync([], [THEIRS.eventId]))
+
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+  })
+
+  it('stays at the row when the message went while the step was open, and the step is cancelled', async () => {
+    await open(Role.ITAdmin)
+    actionIn(rowOf('Testperson Zwei'))!.focus()
+    const step = await startDelete('Testperson Zwei')
+    await deliver(sync([], [THEIRS.eventId]))
+
+    await fireEvent.click(within(step).getByRole('button', { name: 'Abbrechen' }))
+
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Testperson Zwei')))
+  })
+})
+
 describe('/messages — deleting in English', () => {
   it('uses "Delete message" and "Message deleted"', async () => {
     document.documentElement.lang = 'en'
     await open(Role.Member, { events: [MINE, { ...THEIRS, body: '', deleted: true }] })
 
-    expect(within(rowOf('Testperson Eins')).getByRole('button', { name: 'Delete message' })).toBeTruthy()
+    expect(within(rowOf('Testperson Eins')).getByRole('button', { name: /^Delete message: Testperson Eins, / })).toBeTruthy()
     expect(within(rowOf('Testperson Zwei')).getByText('Message deleted')).toBeTruthy()
   })
 })
