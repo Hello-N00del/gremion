@@ -141,6 +141,7 @@ const STATE_LINES = [
   `matrix=${FP}/gremion-synapse@sha256:${D('d')}`,
   // The pilot's file, office and video services (docker-compose.yml): built here, pinned like matrix.
   `nextcloud=${FP}/gremion-nextcloud@sha256:${D('5')}`,
+  `nextcloud-cron=${FP}/gremion-nextcloud@sha256:${D('5')}`,
   `collabora=${FP}/gremion-collabora@sha256:${D('6')}`,
   `element-call=${FP}/gremion-element-call@sha256:${D('a')}`,
   `fallback=${FP}/gremion-fallback@sha256:${D('9')}`,
@@ -167,7 +168,7 @@ test('048b: an app service in the state layer is refused, and a state service in
 
 test('048b: selectProject partitions one record by the derived sets; a service in neither project is refused', () => {
   const all = parsePinLines([...LINES, ...STATE_LINES].join('\n'))
-  assert.deepEqual([...selectProject(all, 'state').keys()], ['legal', 'vector', 'matrix', 'nextcloud', 'collabora', 'element-call', 'fallback'])
+  assert.deepEqual([...selectProject(all, 'state').keys()], ['legal', 'vector', 'matrix', 'nextcloud', 'nextcloud-cron', 'collabora', 'element-call', 'fallback'])
   assert.deepEqual([...selectProject(all, 'app').keys()], SERVICES)
   const stray = parsePinLines([...LINES, ...STATE_LINES, `postgres=${FP}/postgres@sha256:${D('a')}`].join('\n'))
   assert.throws(() => selectProject(stray, 'state'), /postgres is in no release project/)

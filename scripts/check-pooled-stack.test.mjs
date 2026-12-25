@@ -154,6 +154,22 @@ test('pilot services: the placement rows are the contract (networks per service)
   }
 })
 
+test('pilot services: nextcloud-cron is a state service on the state network only', () => {
+  assert.deepEqual(PLACEMENT.state['nextcloud-cron'], { class: 'council', networks: ['state'] })
+})
+
+test('real renders: nextcloud-cron is nextcloud with /cron.sh for an entrypoint and without the first-install login', () => {
+  const { services } = renderProject(PROJECTS[0])
+  const web = services.nextcloud
+  const cron = services['nextcloud-cron']
+  assert.ok(cron, 'the state project renders no nextcloud-cron')
+  for (const key of ['image', 'build', 'profiles', 'volumes', 'networks']) assert.deepEqual(cron[key], web[key], key)
+  assert.deepEqual(cron.entrypoint, ['/cron.sh'])
+  assert.deepEqual(cron.environment, { ...web.environment, NEXTCLOUD_ADMIN_USER: '', NEXTCLOUD_ADMIN_PASSWORD: '' })
+  assert.deepEqual(cron.healthcheck.test, ['CMD', 'gremion-cron-health'])
+  assert.equal(cron.depends_on.nextcloud.condition, 'service_healthy')
+})
+
 test('publishes: a port with no host address (or a wildcard, in any spelling) is refused, an edge-address publish is clean', () => {
   const r = stateRender()
   r.services.livekit.ports = [
