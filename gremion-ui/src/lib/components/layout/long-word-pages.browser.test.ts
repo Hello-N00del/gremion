@@ -49,11 +49,14 @@ const poll = {
   options: [{ id: 1, text: WORD, votes: { count: 0 } }],
 }
 
-const PAGES: Record<string, { page: unknown; data: unknown }> = {
+/** `also`: texts only one part of the page shows, so that the case cannot pass without that part. */
+const PAGES: Record<string, { page: unknown; data: unknown; also?: string[] }> = {
   election: { page: ElectionPage, data: { election, voters, questions: [], publicKey: null, isAdmin: true } },
   'closed election': {
     page: ElectionPage,
     data: { election: { ...election, lifecycle: 'closed' }, voters, result, questions: [], publicKey: null, isAdmin: true },
+    // The election's name is the long word too: the question and the second answer stand in the result section only.
+    also: ['Vorsitz', 'Nein'],
   },
   'election draft': { page: ElectionDraftPage, data: { election: { ...election, lifecycle: 'draft' }, voters } },
   'manage elections': { page: ElectionsManagePage, data: { heliosAdminUrl: '/helios', trackedUuids: [TRACKED] } },
@@ -75,7 +78,7 @@ afterEach(async () => {
 })
 
 describe('a long word in its data does not widen the page', () => {
-  for (const [name, { page, data }] of Object.entries(PAGES)) {
+  for (const [name, { page, data, also = [] }] of Object.entries(PAGES)) {
     for (const width of [320, 375]) {
       for (const [touch, base] of [[false, 14], [true, 18]] as const) {
         test(`${name}, ${width} px, ${touch ? 'coarse' : 'fine'} pointer, base ${base} px`, async () => {
@@ -88,6 +91,7 @@ describe('a long word in its data does not widen the page', () => {
           await document.fonts.ready
           expect(matchMedia('(pointer: coarse)').matches, 'control: the pointer').toBe(touch)
           expect(shell.main.textContent, 'control: the page shows its data').toContain(name === 'manage elections' ? TRACKED : WORD)
+          for (const text of also) expect(shell.main.textContent, 'control: the page shows its result').toContain(text)
           expect(shell.main.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(shell.main.clientWidth)
         })
       }
