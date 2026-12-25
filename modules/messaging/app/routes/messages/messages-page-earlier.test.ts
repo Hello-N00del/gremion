@@ -849,3 +849,21 @@ describe('/messages — an empty list', () => {
     expect(loadButton()).toBeTruthy()
   })
 })
+
+describe('/messages — a batch of the stream that cannot be taken in', () => {
+  it.each([
+    ['is no JSON', 'Beitrag geheim {', 'SyntaxError'],
+    ['has no list of rooms', JSON.stringify({ nextBatch: 's2', note: 'Beitrag geheim' }), 'TypeError'],
+  ])('logs the kind of error and nothing of the content when it %s', async (_, data, name) => {
+    await open()
+    await deliver([{ events: range(1, 30) }])
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    source().onmessage!({ data } as MessageEvent)
+    await settle()
+
+    expect(log).toHaveBeenCalledWith('[messages] a batch of the stream was not taken in', { error: name })
+    expect(JSON.stringify(log.mock.calls)).not.toContain('geheim')
+    expect(rows()).toHaveLength(30)
+  })
+})

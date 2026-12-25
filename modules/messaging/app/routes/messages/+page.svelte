@@ -450,8 +450,9 @@
             sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
           )
         }
-      } catch {
-        // ignore parse errors
+      } catch (err) {
+        // The kind of error only: its message can quote what the batch held.
+        console.error('[messages] a batch of the stream was not taken in', { error: err instanceof Error ? err.name : 'unknown error' })
       }
     }
   })
