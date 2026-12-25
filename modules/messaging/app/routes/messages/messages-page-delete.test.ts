@@ -348,6 +348,43 @@ describe('/messages — deleted messages', () => {
   })
 })
 
+// What the stream reported as deleted stays deleted, also for a message that only arrives afterwards.
+describe('/messages — a deletion and the message itself', () => {
+  const LATE: Msg = { ...THEIRS, eventId: '$late:matrix.test', body: 'Spät angekommen', ts: THEIRS.ts + 60_000 }
+  const stored = () => get(roomStore)[ROOM.roomId]!.messages.find((m) => m.eventId === LATE.eventId)
+
+  it('shows the deleted line for a message and its deletion that arrive in one batch', async () => {
+    await open(Role.Member)
+
+    await deliver(sync([LATE], [LATE.eventId]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+  })
+
+  it('keeps a message deleted whose deletion arrived before it', async () => {
+    await open(Role.Member)
+    await deliver(sync([], [LATE.eventId]))
+
+    await deliver(sync([LATE]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+  })
+
+  it('keeps a deleted message deleted when it is delivered again', async () => {
+    await open(Role.Member)
+    await deliver(sync([LATE]))
+    await deliver(sync([], [LATE.eventId]))
+
+    await deliver(sync([LATE]))
+
+    expect([stored()?.deleted, stored()?.body]).toEqual([true, ''])
+    expect(document.body.textContent).not.toContain(LATE.body)
+    expect(rows()).toHaveLength(3)
+  })
+})
+
 // The delete button goes with the message; the focus must not fall to the page with it.
 describe('/messages — the focus after a deletion', () => {
   it('stays at the row of a message that was deleted in the step', async () => {
