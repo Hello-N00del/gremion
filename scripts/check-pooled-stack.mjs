@@ -142,6 +142,8 @@ export const PLACEMENT = {
     // edge's file provider, so it is on _edge too; Element Call has no router (gremion-ui
     // proxies it) and sits on _state.
     nextcloud: { class: 'council', networks: ['state'] },
+    // Its background jobs (cron.php every 5 minutes), on the same image and data volume.
+    'nextcloud-cron': { class: 'council', networks: ['state'] },
     collabora: { class: 'council', networks: ['edge', 'state'] },
     'element-call': { class: 'council', networks: ['state'] },
     // LiveKit publishes its RTC ports on the edge addresses and is routed on _edge; it has no

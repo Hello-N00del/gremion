@@ -304,6 +304,30 @@ RC-HND-TRACK and RC-HND-SNAP).
 The kernel only guarantees the windows in the table above and the
 tenant-delete crypto-shred contract.
 
+### 2.3 Files in Nextcloud: trash, versions and unfinished uploads
+
+Where the files module runs, the file contents are in Nextcloud, and Nextcloud's
+own background jobs (every 5 minutes, the `nextcloud-cron` service) expire them.
+The kernel sets no retention there: these are Nextcloud's shipped defaults, not
+windows of this document.
+
+- **Trash** (`trashbin_retention_obligation`, default `auto`): a deleted file is
+  not removed because of its age alone. It stays in the trash until the account or
+  the group folder is short of space.
+- **Versions** (`versions_retention_obligation`, default `auto`): older versions of
+  a file are thinned out, in the end to one a day for 30 days and one a week after
+  that. In a group folder a job does this regularly as the versions age. In a
+  personal account it happens when the file is next saved (or moved, or an old
+  version restored), so a file nobody touches again keeps the versions it has. No
+  maximum age is set.
+- **Unfinished uploads** are removed once they are at least 24 hours old, at the
+  latest about two days after the last part, and **deleted calendar
+  entries** for good after 30 days.
+
+A controller who needs a fixed period for trash or versions has the operator set it
+in Nextcloud (`occ config:system:set`); [`ops/pilot-services.md`](ops/pilot-services.md)
+lists what the jobs do.
+
 ---
 
 ## 3. Tenant delete — crypto-shred contract
