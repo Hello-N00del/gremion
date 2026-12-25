@@ -9,6 +9,7 @@ import { buildEnvDeps } from '../src/http/deps.ts'
 
 const ROOM = '!room42:matrix.test'
 const ANNA = '@anna:matrix.test'
+const POLL_START = 'org.matrix.msc3381.poll.start'
 const GROUP = 'org.gremion.message.files'
 
 const json = (body: unknown, status = 200) =>
@@ -229,6 +230,58 @@ describe('the leaf: sending a file', () => {
     expect([second, events.length]).toEqual([first, 1])
   })
 
+  it('looks for an earlier poll before it sends one with a send id', async () => {
+    const events: Record<string, unknown>[] = []
+    const read: string[][] = []
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/account/whoami')) return who()
+      if (init.method === 'GET') {
+        const { types } = JSON.parse(new URL(url).searchParams.get('filter')!) as { types: string[] }
+        read.push(types)
+        return json({ chunk: events.filter((event) => types.includes(event.type as string)) })
+      }
+      const type = decodeURIComponent(new URL(url).pathname.split('/').at(-2)!)
+      const event = { event_id: `$poll${events.length + 1}`, type, sender: ANNA, origin_server_ts: Date.now(), content: JSON.parse(init.body as string) }
+      events.unshift(event)
+      return json({ event_id: event.event_id })
+    })
+    const poll = { type: POLL_START, content: { [POLL_START]: {} }, txnId: 'key-1' }
+
+    const first = await send({ userToken: 'token-a', ...poll })
+    const second = await send({ userToken: 'token-b', ...poll })
+
+    expect([second, events.length, read]).toEqual([first, 1, [[POLL_START], [POLL_START]]])
+  })
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['text', 'm.room.message', {}],
+    ['poll', POLL_START, { type: POLL_START }],
+  ])('makes one call for the first try of a %s, also when the chat server cannot be read', async (_name, type, more) => {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+      init.method === 'PUT' ? json({ event_id: '$sent' }) : json({ errcode: 'M_UNKNOWN' }, 500)
+    )
+
+    const answer = await send({ ...more, txnId: 'key-1', firstTry: true })
+
+    expect(answer).toEqual({ status: 200, body: { eventId: '$sent' } })
+    const calls = fetchMock.mock.calls as [string, RequestInit][]
+    expect(calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)).toEqual([
+      `PUT /_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/${type}/key-1`,
+    ])
+    expect(JSON.parse(calls[0]![1].body as string)['org.gremion.send_id']).toBe('key-1')
+  })
+
+  it('looks first unless the request says in so many words that it is a first try', async () => {
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/account/whoami')) return who()
+      return init.method === 'GET' ? json({ chunk: [] }) : json({ event_id: '$sent' })
+    })
+
+    await send({ txnId: 'key-1', firstTry: 'true' })
+
+    expect((fetchMock.mock.calls as [string, RequestInit][]).map(([, init]) => init.method)).toEqual(['GET', 'GET', 'PUT'])
+  })
+
   it('makes a transaction id of its own without one', async () => {
     fetchMock.mockResolvedValueOnce(json({ event_id: '$sent' }))
 
@@ -266,7 +319,7 @@ describe('the leaf: sending a file', () => {
     expect(JSON.stringify(answer.body)).not.toMatch(/anna|senders|filter/)
   })
 
-  it.each([403, 429])('answers 502 for a %i of a text message, as before', async (status) => {
+  it.each([403, 429])('answers 502 for a %i of a message without a send id, as before', async (status) => {
     fetchMock.mockResolvedValueOnce(json({ errcode: 'M_X' }, status))
 
     expect((await send({})).status).toBe(502)
