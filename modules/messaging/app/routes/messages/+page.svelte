@@ -613,6 +613,13 @@
     showCreateDialog = false
   }
 
+  // The route answers codes for what the chat server did; they are said in words.
+  function createRoomFailure(code: unknown): string {
+    if (code === 'MATRIX_UNAVAILABLE') return $t('messages.roomCreateChatUnavailable')
+    if (code === 'MATRIX_UPSTREAM_ERROR' || typeof code !== 'string') return $t('messages.roomCouldNotBe4')
+    return code
+  }
+
   async function submitCreateRoom() {
     if (!createUnitId) {
       toast.error($t('messages.pleaseSelectCommitteeInitiative'))
@@ -628,7 +635,7 @@
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] submitCreateRoom failed', { status: res.status, body })
-        toast.error(body?.error ?? $t('messages.roomCouldNotBe4'))
+        toast.error(createRoomFailure(body?.error))
         return
       }
       const body = await res.json()

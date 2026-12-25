@@ -1242,6 +1242,7 @@
   "messages.roomCouldNotBe3": "The room could not be renamed",
   "messages.roomAssignmentNotFound": "Room assignment not found",
   "messages.roomCouldNotBe4": "The room could not be created",
+  "messages.roomCreateChatUnavailable": "The chat cannot be reached right now. The room may have been created all the same: reload the page before you try again.",
   "messages.pleaseSelectCommitteeInitiative": "Please select a committee or an initiative",
   "messages.messageCouldNotBe": "The message could not be sent",
   "messages.deleteMessage": "Delete message",

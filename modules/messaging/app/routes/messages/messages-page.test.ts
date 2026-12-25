@@ -18,6 +18,7 @@ import { render, fireEvent, within } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { readable } from 'svelte/store'
 import { tick } from 'svelte'
+import { toast } from 'svelte-sonner'
 import { Role } from '$lib/auth/types'
 import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
 
@@ -30,6 +31,7 @@ vi.mock('$app/state', () => ({
   page: { url: new URL('http://localhost/messages'), data: { brand: null } },
 }))
 vi.mock('$app/navigation', () => ({ invalidate: () => Promise.resolve() }))
+vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 class FakeEventSource {
   onopen: (() => void) | null = null
@@ -139,6 +141,33 @@ describe('/messages — create-room dialog (row 15)', () => {
     expect(createCall).toBeTruthy()
     const body = JSON.parse((createCall![1] as RequestInit).body as string)
     expect(body.orgUnitId).toBe('ou-9')
+  })
+})
+
+// The route answers codes; the person reads words.
+describe('/messages — a room that could not be created', () => {
+  it.each([
+    [503, 'MATRIX_UNAVAILABLE', 'Der Chat ist gerade nicht erreichbar. Vielleicht wurde der Raum trotzdem angelegt: Lade die Seite neu, bevor du es erneut versuchst.'],
+    [502, 'MATRIX_UPSTREAM_ERROR', 'Raum konnte nicht erstellt werden'],
+  ])('says it in words for %i %s', async (status, code, words) => {
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rest = makeFetchMock([])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST' && url === '/api/messages/rooms'
+        ? { ok: false, status, json: async () => ({ success: false, error: code }) }
+        : rest(url, init)
+    )
+    const { getByText } = renderWithFetch(Role.CouncilAdmin, fetchMock as ReturnType<typeof vi.fn>)
+    await fireEvent.click(await within(document.body).findByText('Raum erstellen'))
+    const select = (await within(document.body).findByLabelText('Gremium oder Initiative')) as HTMLSelectElement
+    await within(select).findByText('AK Finanzen')
+    await fireEvent.change(select, { target: { value: 'ou-9' } })
+
+    await fireEvent.click(getByText('Erstellen'))
+
+    await vi.waitFor(() => expect(vi.mocked(toast.error).mock.calls).toEqual([[words]]))
+    expect(select.isConnected).toBe(true)
   })
 })
 
