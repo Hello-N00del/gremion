@@ -9,8 +9,14 @@ const PAUSES = [250, 1000]
 const TRY_WITHIN_MS = 5000
 
 /** Removes those of the named files that `sender` uploaded, tries what stayed again and answers how many could
- *  not be removed. Never throws: the message that named them is already gone, or was never sent. */
-export async function removeFiles(sender: string, mxcs: ReadonlyArray<string | null>, roomId: string): Promise<number> {
+ *  not be removed. Never throws: the message that named them is already gone, or was never sent. With `again`
+ *  false it tries once, for a removal that rests on a check made just before. */
+export async function removeFiles(
+  sender: string,
+  mxcs: ReadonlyArray<string | null>,
+  roomId: string,
+  { again = true } = {},
+): Promise<number> {
   const started = Date.now()
   let left = mxcs.filter((mxc) => mxc !== null)
   let cause: unknown
@@ -25,7 +31,7 @@ export async function removeFiles(sender: string, mxcs: ReadonlyArray<string | n
     } catch (error) {
       cause = error
     }
-    const pause = PAUSES[tried]
+    const pause = again ? PAUSES[tried] : undefined
     if (left.length === 0 || pause === undefined || Date.now() - started >= TRY_WITHIN_MS) break
     await new Promise((done) => setTimeout(done, pause))
   }

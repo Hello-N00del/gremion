@@ -682,6 +682,19 @@ describe('discarding what was uploaded and not sent', () => {
     expect(log.mock.calls).toEqual([['[messages] removing uploads failed', logged]])
   })
 
+  it('tries the removal once: a message can take the file while a later try would wait', async () => {
+    chat.removeFilesOf.mockImplementation(async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
+      for (const mxc of mxcs) onFailure(new Error('down'), mxc)
+      return mxcs.length
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const answered = await discard({ receipts: [receipt('one')] })
+
+    expect(answered).toEqual({ status: 200, body: { success: true, data: { failed: 1 } } })
+    expect(chat.removeFilesOf).toHaveBeenCalledTimes(1)
+  })
+
   it('answers how many files stayed', async () => {
     chat.removeFilesOf.mockImplementation(async (_sender: string, mxcs: string[], onFailure: (error: unknown, mxc: string) => void) => {
       const stayed = mxcs.filter((mxc) => mxc.endsWith('/two'))

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=48ff97aeb0e5265b8fc6d6244cccd607a502f514659649b465169646b6dfaef6 -->
+<!-- i18n-sync: source=compliance.md sha256=8b44ae64aba9340a6003a9ee607dc0080a3599dfeb5818099f5d1b427d691cb4 -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -231,9 +231,10 @@ Büroklammer-Menü („Foto oder Video“ oder „Datei“).
   [Aufbewahrungskatalogs](./compliance/retention-catalogue.md).
 - **Nicht gesendete Uploads.** Dateien werden beim Senden der Nachricht hochgeladen. Wird das Senden
   aufgegeben und kann keine Nachricht sie enthalten, entfernt die Seite, was sie hochgeladen hat. Der
-  Server tut das nur, solange die Upload-Quittung gültig ist (60 Minuten), für ein Mitglied des Raums,
-  solange der Raum nicht archiviert ist und solange keine Nachricht dieser Person im Raum die Datei
-  enthält: Eine gesendete Datei geht mit dem Löschen ihrer Nachricht. Eine übrig gebliebene Datei
+  Server tut das nur, solange die Upload-Quittung gültig ist (60 Minuten), für ein Mitglied des Raums
+  und solange der Raum nicht archiviert ist. Vor dem Entfernen sucht er nach einer Nachricht dieser
+  Person im Raum, die die Datei enthält, und lehnt ab, wenn es eine gibt: Eine gesendete Datei geht
+  mit dem Löschen ihrer Nachricht. Er versucht das Entfernen einmal. Eine übrig gebliebene Datei
   verschwindet nach der 365-Tage-Regel.
 - **Was eine Datei enthält.** Ein Foto, das als „Foto oder Video“ gewählt wird, wird vor dem Hochladen
   im Browser neu gezeichnet; dabei werden der Ort und die übrigen Kameradaten entfernt. Videos, GIFs

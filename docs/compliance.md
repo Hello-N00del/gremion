@@ -206,9 +206,10 @@ A member sends photos, videos, sound and documents in a chat message, from the p
   [retention catalogue](./compliance/retention-catalogue.md).
 - **Uploads that are not sent.** Files are uploaded when the message is sent. When a send is given
   up and no message can hold them, the page removes what it had uploaded. The server does this only
-  while the upload receipt is valid (60 minutes), for a member of the room, while the room is not
-  archived and while no message of that person in the room holds the file: a sent file goes with the
-  deletion of its message. A file that is left over goes by the 365 days.
+  while the upload receipt is valid (60 minutes), for a member of the room and while the room is not
+  archived. Before it removes, it looks for a message of that person in the room that holds the file,
+  and refuses when there is one: a sent file goes with the deletion of its message. It tries the
+  removal once. A file that is left over goes by the 365 days.
 - **What a file carries.** A photo chosen as "Photo or video" is drawn again in the browser before
   the upload, which removes the place and the other camera data. Videos, GIFs and everything sent as
   "File" are stored unchanged and can contain the place where they were taken. The drawing is done by

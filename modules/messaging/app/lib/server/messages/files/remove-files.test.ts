@@ -64,6 +64,17 @@ describe('removeFiles', () => {
     expect(lines).toEqual([])
   })
 
+  it('tries once when the caller asks for no other try, and logs what stayed', async () => {
+    h.removeFilesOf.mockImplementation(stay(new Error('secret'), DEF))
+
+    const answer = removeFiles(ANNA, MXCS, ROOM, { again: false })
+    await vi.runAllTimersAsync()
+
+    expect(await answer).toBe(1)
+    expect(asked()).toEqual([[ANNA, [ABC, DEF]]])
+    expectOneLine('Error', 'def')
+  })
+
   it('tries what stayed again, and says nothing when it goes then', async () => {
     h.removeFilesOf.mockImplementationOnce(stay(new Error('secret'), DEF))
 

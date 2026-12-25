@@ -130,6 +130,7 @@ export const DELETE: RequestHandler = async (event) => {
     return refuse(503, 'chat_unavailable')
   }
 
-  const failed = await removeFiles(userId, mxcs, roomId)
+  // One try: after a pause, a message may hold a file that none held when it was looked for.
+  const failed = await removeFiles(userId, mxcs, roomId, { again: false })
   return json({ success: true, data: { failed } })
 }
