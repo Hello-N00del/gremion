@@ -631,6 +631,7 @@
   }
 
   async function submitCreateRoom() {
+    if (creating) return
     if (!createUnitId) {
       toast.error($t('messages.pleaseSelectCommitteeInitiative'))
       return
@@ -739,9 +740,27 @@
     settingsRoomId = null
     settingsConfirm = null
   }
-  let settingsActionsDisabled = $derived(settingsBusy || settingsLoading || settingsLoadError)
+  // Without the unit of the room no action can be sent. While one runs, the buttons only wait: they stay
+  // focusable (aria-disabled), so that the focus does not fall out of the dialog.
+  let settingsActionsDisabled = $derived(settingsLoading || settingsLoadError)
+
+  // The question takes the place of the button that asked it, and gives it back: the focus goes along.
+  let settingsActions = $state<HTMLElement | null>(null)
+  async function askSettings(question: 'archive' | 'delete') {
+    if (settingsBusy) return
+    settingsConfirm = question
+    await tick()
+    settingsActions?.querySelector<HTMLElement>('[data-answer="no"]')?.focus()
+  }
+  async function dropQuestion() {
+    const asked = settingsConfirm
+    settingsConfirm = null
+    await tick()
+    settingsActions?.querySelector<HTMLElement>(`[data-ask="${asked}"]`)?.focus()
+  }
 
   async function saveSettingsName() {
+    if (settingsBusy) return
     if (!settingsRoomId || !settingsOrgUnitId) {
       toast.error($t('messages.roomAssignmentNotFound'))
       return
@@ -775,6 +794,7 @@
   }
 
   async function confirmArchive() {
+    if (settingsBusy) return
     if (!settingsRoomId || !settingsOrgUnitId) return
     settingsBusy = true
     try {
@@ -804,6 +824,7 @@
   }
 
   async function confirmDelete() {
+    if (settingsBusy) return
     if (!settingsRoomId || !settingsOrgUnitId) return
     settingsBusy = true
     try {
@@ -1100,9 +1121,10 @@
       <p class="field-hint mono">{$t('messages.deleteReasonHint')}</p>
     </div>
   {/if}
-  <DialogFooter class="gap-2">
-    <Button variant="outline" class="min-h-11" disabled={deletingMessage} onclick={closeDelete}>{$t('members.new.cancel')}</Button>
-    <Button variant="destructive" class="min-h-11" disabled={deletingMessage} onclick={() => void confirmDeleteMessage()}>{$t('members.action.delete')}</Button>
+  <!-- aria-disabled, not disabled, in all three dialogs: the focus stays on a button while its request runs. -->
+  <DialogFooter class="gap-2 chat-dialog-actions">
+    <Button variant="outline" class="min-h-11" aria-disabled={deletingMessage} onclick={closeDelete}>{$t('members.new.cancel')}</Button>
+    <Button variant="destructive" class="min-h-11" aria-disabled={deletingMessage} onclick={() => void confirmDeleteMessage()}>{$t('members.action.delete')}</Button>
   </DialogFooter>
 </Dialog>
 
@@ -1132,9 +1154,9 @@
       <input bind:value={createRoomName} maxlength="200" placeholder={$t('messages.otherwiseTakesNameUnit')} />
     </label>
   </div>
-  <DialogFooter class="gap-2">
+  <DialogFooter class="gap-2 chat-dialog-actions">
     <Button variant="outline" class="min-h-11" onclick={closeCreateDialog}>{$t('members.new.cancel')}</Button>
-    <Button class="min-h-11" disabled={creating || !createUnitId} onclick={() => void submitCreateRoom()}>{$t('members.new.submit')}</Button>
+    <Button class="min-h-11" disabled={!createUnitId} aria-disabled={creating} onclick={() => void submitCreateRoom()}>{$t('members.new.submit')}</Button>
   </DialogFooter>
 </Dialog>
 
@@ -1156,17 +1178,17 @@
       <div class="field-hint settings-load-error mono">{$t('messages.roomAssignmentCouldNot')}</div>
     {/if}
 
-    <div class="settings-actions">
-      <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} onclick={saveSettingsName}>
+    <div class="settings-actions" bind:this={settingsActions}>
+      <button type="button" class="btn btn-sm btn-primary" disabled={settingsActionsDisabled || !settingsName.trim()} aria-disabled={settingsBusy} onclick={saveSettingsName}>
         {$t('settings.general.save')}
       </button>
 
       {#if settingsConfirm === 'archive'}
         <span class="confirm-text mono">{$t('messages.reallyArchiveCannotBe')}</span>
-        <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmArchive}>{$t('elections.confirm')}</button>
-        <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
+        <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={confirmArchive}>{$t('elections.confirm')}</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-answer="no" onclick={() => void dropQuestion()}>{$t('members.new.cancel')}</button>
       {:else}
-        <button type="button" class="btn btn-sm" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'archive')}>
+        <button type="button" class="btn btn-sm" data-ask="archive" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={() => void askSettings('archive')}>
           {$t('messages.archive2')}
         </button>
       {/if}
@@ -1174,10 +1196,10 @@
       {#if isITAdmin}
         {#if settingsConfirm === 'delete'}
           <span class="confirm-text mono">{$t('messages.deletePermanentlyCannotBe')}</span>
-          <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} onclick={confirmDelete}>{$t('elections.confirm')}</button>
-          <button type="button" class="btn btn-sm btn-ghost" onclick={() => (settingsConfirm = null)}>{$t('members.new.cancel')}</button>
+          <button type="button" class="btn btn-sm btn-danger" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={confirmDelete}>{$t('elections.confirm')}</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-answer="no" onclick={() => void dropQuestion()}>{$t('members.new.cancel')}</button>
         {:else}
-          <button type="button" class="btn btn-sm btn-ghost" disabled={settingsActionsDisabled} onclick={() => (settingsConfirm = 'delete')}>
+          <button type="button" class="btn btn-sm btn-ghost" data-ask="delete" disabled={settingsActionsDisabled} aria-disabled={settingsBusy} onclick={() => void askSettings('delete')}>
             {$t('members.action.delete')}
           </button>
         {/if}
@@ -1652,6 +1674,12 @@
     color: #fff;
     background: var(--rust);
     border-color: var(--rust);
+  }
+  /* A button that waits for its request. The footers are the shared Dialog's buttons, hence :global. */
+  .settings-actions button[aria-disabled='true'],
+  :global(.chat-dialog-actions button[aria-disabled='true']) {
+    opacity: 0.5;
+    cursor: progress;
   }
   .dlg-close {
     background: none;
