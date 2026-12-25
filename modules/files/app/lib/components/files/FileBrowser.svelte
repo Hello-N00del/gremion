@@ -71,7 +71,7 @@
     noCreate = false
     try {
       // rootPath is decoded: encoded here, or a # or ? in a folder name would cut the URL off.
-      // ?list=1: a folder's name may end like a file name, which the API otherwise takes for a download
+      // ?list=1: the listing straight away, without the API first asking whether the path is a file
       const url = '/api/files/' + encodedPath(rootPath.replace(/^\/+/, '')) + '?list=1'
       const res = await fetch(url)
       if (res.status === 401) {
