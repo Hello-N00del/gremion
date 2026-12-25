@@ -834,7 +834,7 @@
                   {#if kernel && data.rights?.editRoles && row.roleId}
                     <a
                       href="/members/offices/{encodeURIComponent(row.roleId)}?unit={encodeURIComponent(data.committee.id)}"
-                      class="inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent underline"
+                      class="no-print inline-flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] items-center text-xs text-accent underline"
                       aria-label={$t('members.admin.committee.rights_of', { office: row.role })}
                       lang={$lang}>{$t('members.admin.committee.rights')}</a>
                   {/if}
