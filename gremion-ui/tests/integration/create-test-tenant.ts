@@ -19,7 +19,7 @@ export interface TestTenantOpts {
   host: string
   /** Keycloak realm; defaults to the slug. */
   realmName?: string
-  status?: 'active' | 'suspended'
+  status?: 'active' | 'suspended' | 'provisioning'
   /** Data-plane connection ref; defaults to the suite's env:DATABASE_URL. */
   dbConnRef?: string
 }

@@ -107,3 +107,12 @@ export type {
   SmtpReadBack,
   StoragePort,
 } from './ports.ts'
+export {
+  checkStructure,
+  DEFAULT_STRUCTURE_KINDS,
+  MAX_STRUCTURE_OFFICES,
+  MAX_STRUCTURE_UNITS,
+  normalizeStructureName,
+  structureNameKey,
+} from './structure-rules.ts'
+export type { Structure, StructureCheck, StructureContext, StructureKind, StructureOffice, StructureProblem, StructureProblemCode, StructureUnit } from './structure-rules.ts'
