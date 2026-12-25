@@ -227,12 +227,15 @@ export async function postponeResource(orgUnitId: string, subsystem: Subsystem):
 
 /** Org-units with at least one non-ok resource whose retry time has arrived,
  *  excluding resources that have been failing longer than GIVE_UP_AFTER_SECONDS
- *  wall-clock (terminal — stops retry storms; resets on any successful recovery). */
+ *  wall-clock (terminal — stops retry storms; resets on any successful recovery).
+ *  In the order the units were made, so that a parent comes before the units made under it. */
 export async function listDueOrgUnitIds(): Promise<readonly string[]> {
   const rows = await getDb()<Array<{ org_unit_id: string }>>`
-    SELECT DISTINCT org_unit_id FROM provisioning_resources
-    WHERE status <> 'ok'
-      AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-      AND (first_failed_at IS NULL OR now() - first_failed_at < make_interval(secs => ${GIVE_UP_AFTER_SECONDS}))`
+    SELECT r.org_unit_id FROM provisioning_resources r JOIN org_units u ON u.id = r.org_unit_id
+    WHERE r.status <> 'ok'
+      AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
+      AND (r.first_failed_at IS NULL OR now() - r.first_failed_at < make_interval(secs => ${GIVE_UP_AFTER_SECONDS}))
+    GROUP BY r.org_unit_id, u.created_at
+    ORDER BY u.created_at, r.org_unit_id`
   return rows.map((r) => r.org_unit_id)
 }
